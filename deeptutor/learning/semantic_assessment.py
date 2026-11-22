@@ -349,14 +349,34 @@ async def bind_questions(store, progress, questions, config=None):
 
     if not 1 <= len(questions) <= 4:
         raise AssessmentUnavailable("Bind one to four questions at a time.")
+    # A source that carries no PDF pages can never authorize a question here,
+    # so name it rather than letting the per-question "source does not support
+    # this question" verdict hide the real reason (#2859). Collected from the
+    # scope check validate_evidence already performs, not a second scan.
+    #
+    # The labels are kept per question, not pooled across the batch: questions
+    # may belong to different objectives, and a shared list let one question
+    # report materials that were selected only for another (#2859 review).
+    from deeptutor.learning.lesson_evidence import describe_skipped
+
     items, located = [], []
+    # Kept beside ``items`` rather than inside them: ``items`` is serialized
+    # straight into the model payload, so an extra key would leak a diagnostic
+    # into the prompt (#2859 review).
+    skipped_notes: dict[str, str] = {}
     prior_correct = None
     for question in questions:
         evidence = json.loads(
             json.dumps(progress.lesson_evidence.get(question.knowledge_point_id, {}))
         )
+        skipped_labels: list[str] = []
         validate_evidence(
-            store, progress, question.knowledge_point_id, evidence, allow_partial=True
+            store,
+            progress,
+            question.knowledge_point_id,
+            evidence,
+            allow_partial=True,
+            skipped=skipped_labels,
         )
         question.source_evidence = evidence
         if not evidence:
@@ -378,8 +398,15 @@ async def bind_questions(store, progress, questions, config=None):
             for i, s in enumerate(evidence.get("sources", []))
         ]
         items.append({"question": question_contract(question), "sources": sources})
+        # Rendered per question in _support_contract, so a failure on one
+        # question cannot blame a material another question selected.
+        skipped_notes[question.question_id] = describe_skipped(list(dict.fromkeys(skipped_labels)))
         located.extend(evidence.get("sources", []))
     if not items:
+        # A question with no bound evidence skips the source check; that is a
+        # legitimate no-op, not a failure. The skipped-material note is surfaced
+        # by validate_evidence's own failure path and by prepare_lesson, so the
+        # tutor still learns why its question was never verified (#2859).
         return
     schema = (
         '{"supported":true/false,"citations":[{"index":0,"quote":"exact supporting text"}],'
@@ -428,7 +455,10 @@ async def bind_questions(store, progress, questions, config=None):
             for item in items:
                 question_id = item["question"]["question_id"]
                 contracts[question_id] = _support_contract(
-                    by_id[question_id], item["sources"], decisions[question_id]
+                    by_id[question_id],
+                    item["sources"],
+                    decisions[question_id],
+                    skipped_notes.get(question_id, ""),
                 )
         except SourceQuoteMismatch:
             if attempt:
@@ -439,11 +469,17 @@ async def bind_questions(store, progress, questions, config=None):
             return
 
 
-def _support_contract(question, sources, data):
+def _support_contract(question, sources, data, skipped_note: str = ""):
     citations = data.get("citations")
     if data.get("supported") is not True or not isinstance(citations, list) or not citations:
+        # ``skipped_note`` names selected materials that carry no PDF pages. The
+        # verdict is still true — those materials cannot support an exact
+        # question — but without the note the tutor cannot tell a bad question
+        # from a question about a source that was never in the evidence chain
+        # (#2859).
         raise AssessmentUnavailable(
             "The selected source does not support this exact question and answer key."
+            + skipped_note
         )
     for citation in citations:
         if not isinstance(citation, dict):
