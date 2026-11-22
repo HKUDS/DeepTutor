@@ -68,6 +68,67 @@ class IndexingStallError(RuntimeError):
     """Raised when an indexing operation makes no progress for too long."""
 
 
+_PUBLICATION_CANCEL_GRACE_SECONDS = 2.0
+
+
+async def _publish_visual_assets(kb_dir, candidates, **kwargs) -> None:
+    """Bound cancellation latency while retaining ownership in the real worker."""
+    from deeptutor.knowledge.indexing_run import current_run
+
+    run = current_run()
+    key = str(kb_dir.resolve())
+    marker = _claim_index_worker(key)
+    try:
+        if run is not None:
+            run.retain_worker()
+    except BaseException:
+        _release_index_worker(key, marker)
+        raise
+
+    def release():
+        _release_index_worker(key, marker)
+        if run is not None:
+            run.release_worker()
+
+    def publish():
+        try:
+            VisualAssetStore(kb_dir).publish(candidates, **kwargs)
+        finally:
+            release()
+
+    try:
+        worker = asyncio.get_running_loop().run_in_executor(None, copy_context().run, publish)
+    except BaseException:
+        release()
+        raise
+
+    def consume_result(future):
+        if not future.cancelled():
+            future.exception()
+
+    try:
+        await asyncio.shield(worker)
+    except asyncio.CancelledError:
+        deadline = asyncio.get_running_loop().time() + _PUBLICATION_CANCEL_GRACE_SECONDS
+        while not worker.done():
+            remaining = deadline - asyncio.get_running_loop().time()
+            if remaining <= 0:
+                logging.getLogger(__name__).warning(
+                    "Source figure publication did not stop after cancellation; "
+                    "its worker retains KB ownership until it exits."
+                )
+                break
+            try:
+                await asyncio.wait({worker}, timeout=remaining)
+            except asyncio.CancelledError:
+                continue
+        if worker.done():
+            consume_result(worker)
+        else:
+            worker.add_done_callback(consume_result)
+        raise
+
+
 def _worker_busy_error() -> IndexingStallError:
     return IndexingStallError(
         "A previous indexing worker for this knowledge base is still running. "
@@ -279,7 +340,9 @@ class LlamaIndexPipeline:
             # #1802: validate and publish pixels before persisting nodes that
             # reference them. Failed indexing can leave unused immutable assets;
             # failed asset publication must not leave a partially accepted index.
-            VisualAssetStore(kb_dir).publish(visual_candidates, prune_missing=True)
+            # Figure validation and durable writes can outlast desktop health
+            # probes. Keep the API loop responsive until publication completes.
+            await _publish_visual_assets(kb_dir, visual_candidates, prune_missing=True)
 
             def checkpoint_document(path: Path, embedding_reused: bool) -> None:
                 if run is not None:
@@ -530,7 +593,7 @@ class LlamaIndexPipeline:
                     self._cleanup_failed_version_dir(plan.storage_dir, signature)
                 return False
 
-            VisualAssetStore(kb_dir).publish(visual_candidates)
+            await _publish_visual_assets(kb_dir, visual_candidates)
             if plan.existing_storage is not None:
                 self.logger.info(f"Loading existing index from {plan.existing_storage}...")
                 num_added = await _run_with_stall_guard(
