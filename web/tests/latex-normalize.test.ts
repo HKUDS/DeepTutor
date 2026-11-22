@@ -33,6 +33,17 @@ test("bare LaTeX stops at the first English word", () => {
   );
 });
 
+test("a control character left by JSON escape decoding becomes a backslash", () => {
+  // `\begin` in a tool argument decoded as JSON is U+0008 + "egin".
+  const corrupted = "\u0008egin{pmatrix} 0.5 & 0.5 \\\\ 0.5 & 0.5 \\end{pmatrix}";
+
+  const result = normalizeMathMarkup(corrupted);
+
+  assert.ok(result.includes("\\begin{pmatrix}"), result);
+  assert.ok(!result.includes("\u0008"), result);
+  assert.ok(result.includes("$$\n\\begin{pmatrix}"), result);
+});
+
 test("a bare environment is promoted to display math exactly once", () => {
   const result = normalizeMathMarkup(
     "\\begin{aligned}\na &= b \\\\\nc &= d\n\\end{aligned}",
