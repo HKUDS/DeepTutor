@@ -498,6 +498,7 @@ class AgenticLoopPipeline:
             workspace_note=self._workspace_system_note(context),
             capability_blocks=self._capability_system_blocks(context, enabled_tools),
             include_tool_manifest=include_tool_manifest,
+            runtime_blocks=self._capability_runtime_blocks(context),
         )
         stable_blocks, self._runtime_snapshots = self._prompt_assembler.split_for_replay(
             self._last_prompt_blocks
@@ -960,6 +961,25 @@ class AgenticLoopPipeline:
             )
             if extra_block is not None:
                 blocks.append(extra_block)
+        return blocks
+
+    def _capability_runtime_blocks(self, context: UnifiedContext) -> list[PromptBlock]:
+        """Per-capability facts that change within a session.
+
+        Collected from the optional ``runtime_snapshot`` hook and marked
+        ``runtime`` so :meth:`LoopPromptAssembler.split_for_replay` replays
+        them as append-only snapshots instead of rewriting the system prompt.
+        """
+        from dataclasses import replace
+
+        blocks: list[PromptBlock] = []
+        for cap in self._active_loop_capabilities(context):
+            hook = getattr(cap, "runtime_snapshot", None)
+            if not callable(hook):
+                continue
+            block = hook(context, language=self.language, prompts=self._prompts)
+            if block is not None and block.content.strip():
+                blocks.append(replace(block, runtime=True))
         return blocks
 
     def _capability_pre_loop_seed(self, context: UnifiedContext) -> str:

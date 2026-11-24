@@ -40,6 +40,11 @@ RUNTIME_BLOCK_NAMES = frozenset(
 )
 
 
+def is_runtime_block(block: PromptBlock) -> bool:
+    """Whether ``block`` is replayed as a snapshot instead of system text."""
+    return bool(getattr(block, "runtime", False)) or block.name in RUNTIME_BLOCK_NAMES
+
+
 class LoopPromptAssembler:
     """Build system prompts from explicit, category-named blocks."""
 
@@ -100,7 +105,7 @@ class LoopPromptAssembler:
         self, blocks: list[PromptBlock]
     ) -> tuple[list[PromptBlock], dict[str, str]]:
         """Separate standing instructions from independently updated facts."""
-        stable = [block for block in blocks if block.name not in RUNTIME_BLOCK_NAMES]
+        stable = [block for block in blocks if not is_runtime_block(block)]
         policy = self._t(
             "runtime_snapshot_policy",
             default=(
@@ -112,7 +117,7 @@ class LoopPromptAssembler:
         snapshots = {
             block.name: f"[Runtime context: {block.name}]\n{block.content.strip()}"
             for block in blocks
-            if block.name in RUNTIME_BLOCK_NAMES and block.content.strip()
+            if is_runtime_block(block) and block.content.strip()
         }
         return stable, snapshots
 
@@ -127,6 +132,7 @@ class LoopPromptAssembler:
         workspace_note: str = "",
         capability_blocks: list[PromptBlock] | None = None,
         include_tool_manifest: bool = True,
+        runtime_blocks: list[PromptBlock] | None = None,
     ) -> list[PromptBlock]:
         blocks: list[PromptBlock] = list(self.foundation_blocks(context))
         # Shared runtime constraint, including loops with their own foundation
@@ -182,6 +188,7 @@ class LoopPromptAssembler:
             blocks.append(PromptBlock("notebooks", notebook_manifest))
         if workspace_note:
             blocks.append(PromptBlock("workspace", workspace_note))
+        blocks.extend(runtime_blocks or [])
         # Volatile content deliberately gets NO system block: the KB seed
         # rides in the trailing user message, so the system prompt stays
         # byte-stable for the whole turn (every loop round shares one prefix).
@@ -330,4 +337,4 @@ class LoopPromptAssembler:
 #: Chat's assembler is the base one — chat is the loop the base blocks describe.
 ChatPromptAssembler = LoopPromptAssembler
 
-__all__ = ["ChatPromptAssembler", "LoopPromptAssembler", "PromptBlock"]
+__all__ = ["ChatPromptAssembler", "LoopPromptAssembler", "PromptBlock", "is_runtime_block"]
