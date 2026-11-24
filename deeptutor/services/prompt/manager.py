@@ -11,6 +11,7 @@ import yaml
 
 from deeptutor.runtime.home import PACKAGE_ROOT
 from deeptutor.services.config import parse_language
+from deeptutor.services.prompt.shared import expand_shared
 
 
 class PromptManager:
@@ -117,7 +118,7 @@ class PromptManager:
                 if prompt_file and prompt_file.exists():
                     try:
                         with open(prompt_file, encoding="utf-8") as f:
-                            return yaml.safe_load(f) or {}
+                            return expand_shared(yaml.safe_load(f) or {}, lang)
                     except Exception as e:
                         print(f"Warning: Failed to load {prompt_file}: {e}")
                         continue

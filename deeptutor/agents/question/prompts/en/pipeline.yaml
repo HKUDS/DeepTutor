@@ -97,7 +97,7 @@ explore:
     3. If you ran a diagnosis pass on prior quiz history, one sentence stating how this round will avoid prior questions and (when applicable) target weak areas.
     4. One closing sentence transitioning into the question set, e.g., "Now let me generate {num_questions} questions for you."
 
-    Use Markdown. Math in LaTeX: inline $...$, block $$...$$. Keep the whole FINISH under ~400 words.
+    Use Markdown. {{shared:math_latex}} Keep the whole FINISH under ~400 words.
   user_template: |-
     ## User request
     {user_message}
