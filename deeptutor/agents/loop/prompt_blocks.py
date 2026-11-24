@@ -36,6 +36,7 @@ RUNTIME_BLOCK_NAMES = frozenset(
         "tools",
         "knowledge_base_note",
         "extended_tools",
+        "sidebar_tutor_context",
     }
 )
 
@@ -158,13 +159,24 @@ class LoopPromptAssembler:
             if policy:
                 instructions = f"{policy}\n\n{instructions}"
             blocks.append(PromptBlock("workspace_instructions", instructions))
+        # The sidebar passage and the main-conversation transcript change from
+        # one selection to the next: a runtime snapshot (see RUNTIME_BLOCK_NAMES).
         if context.sidebar_context:
             blocks.append(PromptBlock("sidebar_tutor_context", context.sidebar_context))
         learner_profile = str((context.metadata or {}).get("learner_profile_prompt") or "")
         if learner_profile:
             blocks.append(PromptBlock("learner_profile", learner_profile))
         if context.persona_context:
-            blocks.append(PromptBlock("persona_style", context.persona_context))
+            # A chat persona is a per-turn composer choice, so it rides as a
+            # snapshot. A partner's Soul is its identity for the whole session
+            # and stays in the system prompt with the partner general block.
+            blocks.append(
+                PromptBlock(
+                    "persona_style",
+                    context.persona_context,
+                    runtime=not self._is_partner_turn(context),
+                )
+            )
         partner_policy = self._partner_turn_policy(context)
         if partner_policy:
             blocks.append(PromptBlock("partner_turn_policy", partner_policy))
@@ -271,11 +283,13 @@ class LoopPromptAssembler:
         except (KeyError, IndexError, ValueError):
             return f"{template} {dt_str}".strip()
 
-    def _partner_turn_policy(self, context: UnifiedContext) -> str:
+    @staticmethod
+    def _is_partner_turn(context: UnifiedContext) -> bool:
         identity = context.metadata.get("agent_identity")
-        if not isinstance(identity, dict):
-            return ""
-        if not str(identity.get("name") or "").strip():
+        return isinstance(identity, dict) and bool(str(identity.get("name") or "").strip())
+
+    def _partner_turn_policy(self, context: UnifiedContext) -> str:
+        if not self._is_partner_turn(context):
             return ""
         return self._t("partner_turn_policy", default="")
 
