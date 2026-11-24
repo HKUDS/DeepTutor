@@ -57,6 +57,10 @@ class LoopPromptAssembler:
         # directive can name.
         self.language = "zh" if language.lower().startswith("zh") else "en"
         self.output_language = (language or "en").strip().lower() or "en"
+        # Set by the pipeline when this request carries native tool schemas.
+        # The schemas already describe every mounted tool, so a text manifest
+        # would only repeat them (and re-append on every tool change).
+        self.native_tool_schemas = False
 
     def system_prompt(
         self,
@@ -171,7 +175,7 @@ class LoopPromptAssembler:
         # conversation expects the tutor to already know what "上次" was.
         if context.learning_journal_context:
             blocks.append(PromptBlock("learning_journal", context.learning_journal_context))
-        if include_tool_manifest:
+        if include_tool_manifest and not self.native_tool_schemas:
             tools = tool_manifest or self._fallback_empty_tool_list()
             if kb_note:
                 tools = f"{kb_note}\n\n{tools}"

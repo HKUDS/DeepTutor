@@ -41,7 +41,11 @@ class BrainstormTool(_PromptHintsMixin, BaseTool):
     def get_definition(self) -> ToolDefinition:
         return ToolDefinition(
             name="brainstorm",
-            description="Broadly explore multiple possibilities for a topic and give a short rationale for each.",
+            description=(
+                "Broadly explore multiple possibilities for a topic and give a short "
+                "rationale for each. Use for alternative angles or early-stage options "
+                "before committing to a solution."
+            ),
             parameters=[
                 ToolParameter(
                     name="topic",
@@ -249,8 +253,10 @@ class RAGTool(_PromptHintsMixin, BaseTool):
             name="rag",
             description=(
                 "Retrieve relevant passages from one of the knowledge bases the "
-                "user attached to this turn. Call once per knowledge base you "
-                "want to consult; the system runs them in parallel."
+                "user attached to this turn. Use when the answer is likely covered "
+                "by them (definitions, formulas, textbook explanations). Call once "
+                "per knowledge base you want to consult; the system runs them in "
+                "parallel."
             ),
             parameters=[
                 ToolParameter(name="query", type="string", description="Search query."),
@@ -820,7 +826,11 @@ class WebSearchTool(_PromptHintsMixin, BaseTool):
     def get_definition(self) -> ToolDefinition:
         return ToolDefinition(
             name="web_search",
-            description="Search the web and return summarised results with citations.",
+            description=(
+                "Search the web and return summarised results with citations. Use "
+                "when the knowledge base is insufficient or the task needs recent "
+                "events, real-world examples, or external references."
+            ),
             parameters=[
                 ToolParameter(name="query", type="string", description="Search query."),
             ],
@@ -887,7 +897,11 @@ class PaperSearchToolWrapper(_PromptHintsMixin, BaseTool):
     def get_definition(self) -> ToolDefinition:
         return ToolDefinition(
             name="paper_search",
-            description="Search arXiv preprints by keyword and return concise metadata.",
+            description=(
+                "Search arXiv preprints by keyword and return concise metadata. Use "
+                "for research papers, state-of-the-art methods, or scholarly "
+                "references; skip for standard textbook questions."
+            ),
             parameters=[
                 ToolParameter(name="query", type="string", description="Search query."),
                 ToolParameter(
@@ -978,8 +992,10 @@ class ZoteroSearchToolWrapper(_PromptHintsMixin, BaseTool):
         return ToolDefinition(
             name="zotero_search",
             description=(
-                "Search a Zotero user library by title, creator, or year. Requires the "
-                "numeric Zotero user ID; an API key is needed only for private libraries."
+                "Search a Zotero user library by title, creator, or year. Use when "
+                "the user asks for an item from their Zotero library; skip for public "
+                "web or arXiv searches. Requires the numeric Zotero user ID; an API "
+                "key is needed only for private libraries."
             ),
             parameters=[
                 ToolParameter(name="query", type="string", description="Search query."),
@@ -1369,7 +1385,8 @@ class WriteMemoryTool(_PromptHintsMixin, BaseTool):
             description=(
                 "Save an explicit user preference (writing style, language "
                 "choice, depth, format) to long-term memory. Call ONLY when "
-                "the user clearly states a preference — never speculate."
+                "the user clearly states a preference — never speculate or "
+                "infer one from a single, possibly situational comment."
             ),
             parameters=[
                 ToolParameter(
@@ -1937,7 +1954,9 @@ class GithubTool(_PromptHintsMixin, BaseTool):
             name="github",
             description=(
                 "Read-only queries against GitHub PRs / issues / repos / "
-                "CI runs via the gh CLI. This tool cannot write — no "
+                "CI runs via the gh CLI, for a specific GitHub resource. Do "
+                "not use it for general code-concept questions — answer those "
+                "directly or with web_search. This tool cannot write — no "
                 "comments, no closes, no merges."
             ),
             parameters=[

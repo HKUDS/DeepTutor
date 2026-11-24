@@ -52,11 +52,6 @@ class MasteryPromptAssembler(LoopPromptAssembler):
     three conflicting rule sets at once.
     """
 
-    def blocks(self, **kwargs):
-        if getattr(self, "native_tool_schemas", False):
-            kwargs["include_tool_manifest"] = False
-        return super().blocks(**kwargs)
-
     def session_modes_block(self) -> str:
         return self._t("session_frame")
 
@@ -348,9 +343,6 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
         return briefing.replace(snapshot, "", 1).strip() if snapshot else briefing
 
     def _build_system_prompt(self, enabled_tools, context, *, include_tool_manifest=True):
-        self._prompt_assembler.native_tool_schemas = (
-            bool(enabled_tools) and self._can_use_native_tool_calling()
-        )
         prompt = super()._build_system_prompt(
             enabled_tools,
             context,

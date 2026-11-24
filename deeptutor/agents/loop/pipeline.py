@@ -487,9 +487,15 @@ class AgenticLoopPipeline:
         # Assemble once, then render: the context-budget breakdown is measured
         # from these very blocks, so a second ``blocks()`` call could drift from
         # the prompt actually sent.
+        # Native schemas already describe every mounted tool; a text manifest
+        # on top would only repeat them (and re-append on each tool change).
+        native = (
+            include_tool_manifest and bool(enabled_tools) and self._can_use_native_tool_calling()
+        )
+        self._prompt_assembler.native_tool_schemas = native
         self._last_prompt_blocks = self._prompt_assembler.blocks(
             context=context,
-            tool_manifest=self._tool_manifest(enabled_tools),
+            tool_manifest="" if native else self._tool_manifest(enabled_tools),
             kb_note=self._kb_system_note(context),
             deferred_tools_manifest=(
                 self._deferred_tools_manifest() if include_tool_manifest else ""
