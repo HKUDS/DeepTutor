@@ -36,6 +36,7 @@ RUNTIME_BLOCK_NAMES = frozenset(
         "tools",
         "knowledge_base_note",
         "extended_tools",
+        "skills",
         "sidebar_tutor_context",
     }
 )
@@ -194,6 +195,11 @@ class LoopPromptAssembler:
             blocks.append(PromptBlock("tools", tools))
         elif kb_note:
             blocks.append(PromptBlock("knowledge_base_note", kb_note))
+        # Always-on skill playbooks are instructions and change only when the
+        # user installs one, so they stay in the system prompt; the on-demand
+        # list changes with every install/enable and is a runtime snapshot.
+        if context.active_skills_context:
+            blocks.append(PromptBlock("active_skills", context.active_skills_context))
         if context.skills_manifest:
             blocks.append(PromptBlock("skills", context.skills_manifest))
         if context.source_manifest:

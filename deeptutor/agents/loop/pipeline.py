@@ -838,7 +838,7 @@ class AgenticLoopPipeline:
                 # wrong question the learner owns up to (#1244). Product chat
                 # keeps the entries-exist gate.
                 has_question_bank=user_has_question_bank() or partner_can_record_questions(),
-                has_skills=bool(context.skills_manifest),
+                has_skills=bool(context.skills_manifest or context.active_skills_context),
                 has_deferred_tools=getattr(self, "_deferred_loader", None) is not None,
                 has_exec=getattr(self, "_exec_enabled", False),
                 # Reaching a mastery topic is a chat-wide affordance, not part

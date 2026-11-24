@@ -63,9 +63,11 @@ def test_manifest_excludes_always_and_marks_unavailable(tmp_path: Path) -> None:
     assert "**normal**" in manifest
     # always-skills are injected eagerly, not listed in the manifest
     assert "housekeeping" not in manifest
-    # unmet requirement is surfaced
-    assert "needs-git" in manifest
-    assert "unavailable" in manifest
+    # an unusable skill is not advertised by name — only counted, with the
+    # missing requirement, so the model does not try to read it
+    assert "needs-git" not in manifest
+    assert "1 more skill is installed but unavailable here" in manifest
+    assert "definitely-not-a-real-bin" in manifest
 
 
 def test_load_always_for_context(tmp_path: Path) -> None:

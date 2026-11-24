@@ -104,8 +104,6 @@ loop:
     Build the answer on the conversation above — the gathered evidence,
     memory, persona, and attached sources.
 
-    If a skill listed in the Skills block matches the task, call read_skill
-    before attempting that workflow, then follow the skill instructions.
     Use each tool according to its schema and tool-specific guidance. If an
     extended tool is listed but not loaded, call load_tools first with the
     exact tool name.
