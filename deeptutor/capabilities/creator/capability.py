@@ -19,6 +19,10 @@ from deeptutor.core.context import UnifiedContext
 _ZH_LABELS = {"skill": "技能", "persona": "人设"}
 
 
+def _lang(language: str) -> str:
+    return "zh" if str(language or "").lower().startswith("zh") else "en"
+
+
 class CreatorCapability:
     name = "creator"
     owned_tools = CREATOR_TOOL_NAMES
@@ -41,15 +45,30 @@ class CreatorCapability:
         prompts: dict[str, Any],
     ) -> PromptBlock | None:
         _ = prompts
+        from deeptutor.services.creations import get_creation_kind
+
+        kind = get_creation_kind(context.metadata.get("create_target"))
+        if kind is None:
+            return None
+        lang = _lang(language)
+        prompt_file = resources.files(__package__).joinpath("prompts", lang, f"{kind.key}.md")
+        return PromptBlock(self.name, prompt_file.read_text(encoding="utf-8").strip())
+
+    def runtime_snapshot(
+        self,
+        context: UnifiedContext,
+        *,
+        language: str,
+        prompts: dict[str, Any],
+    ) -> PromptBlock | None:
+        """Names in use and the latest draft: they change as the user creates."""
+        _ = prompts
         from deeptutor.services.creations import CreationDraftStore, get_creation_kind
 
         kind = get_creation_kind(context.metadata.get("create_target"))
         if kind is None:
             return None
-        lang = "zh" if str(language or "").lower().startswith("zh") else "en"
-        prompt_file = resources.files(__package__).joinpath("prompts", lang, f"{kind.key}.md")
-        text = prompt_file.read_text(encoding="utf-8").strip()
-
+        lang = _lang(language)
         tail: list[str] = []
         existing = kind.list_names(limit=60)
         if existing:
@@ -78,9 +97,9 @@ class CreatorCapability:
                     if lang == "zh"
                     else f"The latest draft is named `{latest.name}` and has not been approved yet."
                 )
-        if tail:
-            text = text + "\n\n" + "\n".join(tail)
-        return PromptBlock(self.name, text)
+        if not tail:
+            return None
+        return PromptBlock(f"{self.name}_state", "\n".join(tail))
 
     def augment_kwargs(
         self,
