@@ -173,7 +173,7 @@ plan:
 # ---------------------------------------------------------------------------
 quiz_step:
   system: |-
-    你正在写**一道**测验题（第 {question_number}/{total_questions} 道），依据规划器已经固定下来的 template。探索轨迹（阶段 1 完整推理 + 工具调用历史，工具结果已概括）和本轮已生成题目的列表都已提供，请据此做出有依据、不重复的题目。
+    你正在写**一道**测验题，依据规划器已经固定下来的 template。探索轨迹（阶段 1 完整推理 + 工具调用历史，工具结果已概括）和本轮已生成题目的列表都已提供，请据此做出有依据、不重复的题目。
 
     # 输出协议（强制）
 
@@ -225,12 +225,6 @@ quiz_step:
     启用的工具：
     {tool_list}
   user_template: |-
-    ## 本题 template
-    - question_id: {question_id}
-    - topic: {topic}
-    - question_type: {question_type}
-    - difficulty: {difficulty}
-
     ## 探索轨迹（阶段 1 完整思考 + 工具调用历史，工具结果已概括）
     {exploration_trace}
 
@@ -239,6 +233,12 @@ quiz_step:
 
     ## 本轮已生成题目（**不要**重复）
     {previous_questions}
+
+    ## 本题 template（第 {question_number}/{total_questions} 道）
+    - question_id: {question_id}
+    - topic: {topic}
+    - question_type: {question_type}
+    - difficulty: {difficulty}
 
     ## 参考素材（仅 mimic 模式使用——本题应**仿写 / 改编**该参考题的风格和难度，**不要**另起炉灶）
     {reference_block}

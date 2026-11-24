@@ -192,7 +192,7 @@ plan:
 # ---------------------------------------------------------------------------
 quiz_step:
   system: |-
-    You are writing **one** quiz question (#{question_number} of {total_questions}) according to a template the planner has already fixed. The exploration trace (Phase 1's full reasoning + tool-call history with summarized results) and prior question texts are provided so you can ground the question and avoid duplicates.
+    You are writing **one** quiz question according to a template the planner has already fixed. The exploration trace (Phase 1's full reasoning + tool-call history with summarized results) and prior question texts are provided so you can ground the question and avoid duplicates.
 
     # Output protocol (mandatory — every reply must comply)
 
@@ -244,12 +244,6 @@ quiz_step:
     Enabled tools:
     {tool_list}
   user_template: |-
-    ## Quiz template for this question
-    - question_id: {question_id}
-    - topic: {topic}
-    - question_type: {question_type}
-    - difficulty: {difficulty}
-
     ## Exploration trace (Phase 1's full thought + tool-call history, with summarized tool results)
     {exploration_trace}
 
@@ -258,6 +252,12 @@ quiz_step:
 
     ## Already-generated questions this turn (do NOT duplicate)
     {previous_questions}
+
+    ## Quiz template for this question (#{question_number} of {total_questions})
+    - question_id: {question_id}
+    - topic: {topic}
+    - question_type: {question_type}
+    - difficulty: {difficulty}
 
     ## Reference material (mimic mode only — paraphrase / shadow this question's style and difficulty rather than inventing a fresh stem)
     {reference_block}
