@@ -38,10 +38,19 @@ class VisionSolverAgent(BaseAgent):
             **kwargs,
         )
         self.vision_model = vision_model or model
-        prompt_file = Path(__file__).parent / "prompts" / "geogebra.md"
+        # The static instructions are the system prompt; the question goes in
+        # the user message so every call shares the same cached prefix.
+        prompts_dir = Path(__file__).parent / "prompts"
+        prompt_file = prompts_dir / "geogebra.md"
         self._prompt = prompt_file.read_text(encoding="utf-8") if prompt_file.exists() else ""
         if not self._prompt:
             self.logger.warning("geogebra prompt missing: %s", prompt_file)
+        user_file = prompts_dir / "geogebra_user.md"
+        self._user_template = (
+            user_file.read_text(encoding="utf-8")
+            if user_file.exists()
+            else "## 题目题干\n```\n{{ question_text }}\n```\n"
+        )
 
     # ==================== Public API ====================
 
@@ -100,13 +109,13 @@ class VisionSolverAgent(BaseAgent):
         *,
         repair: bool = False,
     ) -> dict[str, Any]:
-        prompt = self._prompt.replace("{{ question_text }}", question_text or "")
+        prompt = self._user_template.replace("{{ question_text }}", question_text or "")
         if repair:
             prompt += (
                 "\n\n## 修复\n上一次输出未能生成有效的 `commands`。请重新审视图片，"
                 "确保输出合法 JSON，且 `commands` 至少包含一条可执行的 GeoGebra 命令。"
             )
-        response = await self._call_vision_llm(prompt, image_base64)
+        response = await self._call_vision_llm(prompt, image_base64, system_prompt=self._prompt)
         try:
             data = self._extract_json(response)
         except (json.JSONDecodeError, ValueError):
@@ -119,8 +128,13 @@ class VisionSolverAgent(BaseAgent):
         prompt: str,
         image_base64: str,
         temperature: float = 0.3,
+        *,
+        system_prompt: str = "",
     ) -> str:
-        messages = [
+        messages: list[dict[str, Any]] = []
+        if system_prompt:
+            messages.append({"role": "system", "content": system_prompt})
+        messages.append(
             {
                 "role": "user",
                 "content": [
@@ -128,7 +142,7 @@ class VisionSolverAgent(BaseAgent):
                     {"type": "image_url", "image_url": {"url": image_base64}},
                 ],
             }
-        ]
+        )
         chunks: list[str] = []
         async for chunk in self.stream_llm(
             user_prompt="",
