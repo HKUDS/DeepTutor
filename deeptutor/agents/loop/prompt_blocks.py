@@ -24,6 +24,9 @@ from deeptutor.services.prompt.language import append_language_directive
 # These facts can change between turns without changing the tutor's rules.
 # They are replayed at their original history position, with a new snapshot
 # appended only when their rendered value changes.
+# The text tool list. Native requests omit it; a schema rejection restores it.
+TOOL_MANIFEST_SNAPSHOT = "tools"
+
 RUNTIME_BLOCK_NAMES = frozenset(
     {
         "runtime_context",
@@ -121,11 +124,16 @@ class LoopPromptAssembler:
         )
         stable.append(PromptBlock("runtime_snapshot_policy", policy))
         snapshots = {
-            block.name: f"[Runtime context: {block.name}]\n{block.content.strip()}"
+            block.name: self.snapshot(block)
             for block in blocks
             if is_runtime_block(block) and block.content.strip()
         }
         return stable, snapshots
+
+    @staticmethod
+    def snapshot(block: PromptBlock) -> str:
+        """Render one runtime block as its ``[Runtime context: <name>]`` message."""
+        return f"[Runtime context: {block.name}]\n{block.content.strip()}"
 
     def blocks(
         self,
@@ -361,4 +369,10 @@ class LoopPromptAssembler:
 #: Chat's assembler is the base one — chat is the loop the base blocks describe.
 ChatPromptAssembler = LoopPromptAssembler
 
-__all__ = ["ChatPromptAssembler", "LoopPromptAssembler", "PromptBlock", "is_runtime_block"]
+__all__ = [
+    "TOOL_MANIFEST_SNAPSHOT",
+    "ChatPromptAssembler",
+    "LoopPromptAssembler",
+    "PromptBlock",
+    "is_runtime_block",
+]

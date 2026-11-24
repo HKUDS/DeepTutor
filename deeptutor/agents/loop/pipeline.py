@@ -43,7 +43,7 @@ from deeptutor.agents._shared.tool_runtime import (
     drop_unconfigured_generation_tools,
 )
 from deeptutor.agents.loop.context_budget import LLMRequestSnapshot, build_context_budget
-from deeptutor.agents.loop.prompt_blocks import LoopPromptAssembler
+from deeptutor.agents.loop.prompt_blocks import TOOL_MANIFEST_SNAPSHOT, LoopPromptAssembler
 from deeptutor.capabilities import (
     LoopExtension,
     PromptBlock,
@@ -493,6 +493,14 @@ class AgenticLoopPipeline:
             include_tool_manifest and bool(enabled_tools) and self._can_use_native_tool_calling()
         )
         self._prompt_assembler.native_tool_schemas = native
+        runtime_blocks = self._capability_runtime_blocks(context)
+        if native and self._tool_schemas_rejected_last_turn(context):
+            # The provider refused the schemas last turn and the loop fell back
+            # to DSML with the text manifest. Keep that snapshot current instead
+            # of retracting it now and appending it again on the next fallback.
+            manifest_block = self._tool_manifest_block(enabled_tools)
+            if manifest_block is not None:
+                runtime_blocks.append(manifest_block)
         self._last_prompt_blocks = self._prompt_assembler.blocks(
             context=context,
             tool_manifest="" if native else self._tool_manifest(enabled_tools),
@@ -504,7 +512,7 @@ class AgenticLoopPipeline:
             workspace_note=self._workspace_system_note(context),
             capability_blocks=self._capability_system_blocks(context, enabled_tools),
             include_tool_manifest=include_tool_manifest,
-            runtime_blocks=self._capability_runtime_blocks(context),
+            runtime_blocks=runtime_blocks,
         )
         stable_blocks, self._runtime_snapshots = self._prompt_assembler.split_for_replay(
             self._last_prompt_blocks
@@ -601,6 +609,28 @@ class AgenticLoopPipeline:
 
     def _settle_exhausted_instruction(self) -> str:
         return self._prompt_assembler.settle_exhausted_instruction()
+
+    def _tool_manifest_block(self, enabled_tools: list[str]) -> PromptBlock | None:
+        """The text tool list as the ``tools`` runtime block, for DSML fallback.
+
+        Native requests leave it out (the schemas describe every tool). When a
+        provider rejects the schemas, the retry has nothing else to show the
+        model, so the agent loop puts this block back as a snapshot.
+        """
+        manifest = self._tool_manifest(enabled_tools).strip()
+        return PromptBlock(TOOL_MANIFEST_SNAPSHOT, manifest) if manifest else None
+
+    def _tool_manifest_snapshot(self, enabled_tools: list[str]) -> str:
+        block = self._tool_manifest_block(enabled_tools)
+        return self._prompt_assembler.snapshot(block) if block is not None else ""
+
+    def _tool_schemas_rejected_last_turn(self, context: UnifiedContext) -> bool:
+        """Whether the previous turn on this route fell back to text tool calls."""
+        previous = context.runtime.previous_model_turn or {}
+        return bool(previous.get("tool_schemas_rejected")) and previous.get("route") == {
+            "provider": self.binding,
+            "model": self.model,
+        }
 
     def _tool_manifest(self, enabled_tools: list[str]) -> str:
         names = list(enabled_tools)

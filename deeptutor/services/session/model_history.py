@@ -102,7 +102,7 @@ def normalize_model_turn(value: Any) -> dict[str, Any] | None:
     if pending:
         return None
     record = {"version": MODEL_TURN_VERSION, "messages": cleaned}
-    for key in ("system", "tools", "route", "request_fingerprint"):
+    for key in ("system", "tools", "route", "request_fingerprint", "tool_schemas_rejected"):
         if key in value:
             record[key] = value[key]
     try:
