@@ -790,7 +790,6 @@ class ResearchPipeline:
             "rephrase.system",
             max_rounds=self.rephrase_max_rounds,
             max_questions_per_round=self.rephrase_max_questions_per_round,
-            topic=topic,
         )
         user_prompt = self._t("rephrase.user_template", topic=topic)
         messages = self._build_system_user_messages(
@@ -976,19 +975,24 @@ class ResearchPipeline:
         )
         kb_note = self._kb_system_note()
 
+        # Every block of a run shares this system prompt byte-for-byte, so
+        # the long protocol stays in the cached prefix. Block-level facts
+        # (topic, sub-topic, mode, the turn's output folder) go into the
+        # user message instead.
         system_prompt = self._t(
             "research_step.system",
-            topic=topic,
-            block_title=block.sub_topic,
-            block_overview=block.overview or "(no overview)",
-            mode=self.research_mode,
             max_iterations=effective_max_iterations,
             kb_note=kb_note,
             tool_list=tool_list,
         )
-        from deeptutor.agents._shared.workspace_prompt import workspace_system_note
+        from deeptutor.agents._shared.workspace_prompt import (
+            workspace_system_note,
+            workspace_turn_note,
+        )
 
-        workspace_note = workspace_system_note(context, language=self.language)
+        workspace_note = workspace_system_note(
+            context, language=self.language, state_turn_path=False
+        )
         if workspace_note:
             system_prompt = f"{system_prompt}\n\n{workspace_note}"
         system_prompt = append_language_directive(system_prompt, self.language)
@@ -996,11 +1000,18 @@ class ResearchPipeline:
         sibling_topics = self._render_sibling_topics(queue, block)
         user_prompt = self._t(
             "research_step.user_template",
+            topic=topic,
+            block_title=block.sub_topic,
+            block_overview=block.overview or "(no overview)",
+            mode=self.research_mode,
             accumulated_knowledge=self._t(
                 "empty.no_evidence", default="(no evidence collected yet)"
             ),
             sibling_topics=sibling_topics,
         )
+        turn_note = workspace_turn_note(context, language=self.language)
+        if turn_note:
+            user_prompt = f"{user_prompt}\n\n{turn_note}"
         messages = self._build_system_user_messages(system_prompt, user_prompt)
 
         host = _BlockLoopHost(
@@ -1789,7 +1800,7 @@ class ResearchPipeline:
         evidence = self._render_section_evidence(
             section=section, blocks=blocks, citations=citations
         )
-        system_prompt = self._t("report.section.system", section_number=section_number)
+        system_prompt = self._t("report.section.system")
         user_prompt = self._t(
             "report.section.user_template",
             topic=topic,
