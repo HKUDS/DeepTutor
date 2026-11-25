@@ -209,6 +209,23 @@ function isAnswerCorrect(question: QuizQuestion, answer: AnswerState): boolean {
   );
 }
 
+/**
+ * Choice / true-false items graded by exact match. A key that names no
+ * option or no truth value ("Richtig, weil …", or no key at all) leaves the
+ * item to the AI judge instead.
+ */
+function hasObjectiveKey(question: QuizQuestion): boolean {
+  const key = question.correct_answer.trim();
+  if (!key) return false;
+  if (isMultipleChoice(question)) {
+    return resolveChoiceAnswerKey(key, question.options) in question.options!;
+  }
+  if (isConceptQuizQuestion(question.question_type)) {
+    return resolveConceptAnswer(key) !== "";
+  }
+  return false;
+}
+
 /** Exact matching first; the AI verdict only grades what it cannot. */
 function getAssessment(
   question: QuizQuestion,
@@ -217,9 +234,7 @@ function getAssessment(
 ) {
   return resolveQuizAssessment({
     exactCorrect: isAnswerCorrect(question, answer),
-    objective:
-      isMultipleChoice(question) ||
-      isConceptQuizQuestion(question.question_type),
+    objective: hasObjectiveKey(question),
     hasImages: answer.images.length > 0,
     verdict,
   });

@@ -503,6 +503,38 @@ describe("QuizViewer smoke", () => {
     expect(screen.queryByText("Incorrect")).toBeNull();
   });
 
+  it("lets the judge grade a true/false item whose key names no truth value", async () => {
+    const user = userEvent.setup();
+    renderViewer(
+      [{ ...conceptQuestion, correct_answer: "Richtig, weil ..." }],
+      { sessionId: "session-1", turnId: "turn-1" },
+    );
+    await user.click(screen.getByRole("button", { name: "True" }));
+    await user.click(screen.getByRole("button", { name: /Check Answer/ }));
+    await user.click(screen.getByRole("button", { name: /AI Judge/ }));
+    const verdict = {
+      result: "correct" as const,
+      is_correct: true,
+      final: true,
+      confidence: 0.9,
+      steps: [],
+    };
+    act(() => {
+      mocks.judgeHandlers!.onVerdict!(verdict);
+      mocks.judgeHandlers!.onDone("Right.");
+    });
+
+    // Exact matching cannot read the key, so it must not overrule the judge.
+    await waitFor(() => {
+      expect(mocks.updateNotebookEntry).toHaveBeenCalledWith(11, {
+        ai_judgment: "Right.",
+        ai_verdict: verdict,
+        is_correct: true,
+        result: "correct",
+      });
+    });
+  });
+
   it("closes in-flight judge handles on unmount", async () => {
     const user = userEvent.setup();
     const { unmount } = renderViewer([shortAnswerQuestion]);
