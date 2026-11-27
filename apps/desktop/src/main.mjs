@@ -42,8 +42,11 @@ let ui = { language: 'en', theme: 'light' };
 let interfaceWatcher;
 let interfaceTimer;
 let windowStateTimer;
+let windowStateSnapshot;
 let windowStateWrite = Promise.resolve();
 let layoutTimer;
+let displaySyncTimer;
+let displayClampPending = false;
 let busy = false;
 let quitting = false;
 let exitAllowed = false;
@@ -84,20 +87,24 @@ function resolveWindowBounds(saved) {
   if (!saved || ![saved.x, saved.y, saved.width, saved.height].every(Number.isFinite)) {
     return defaultWindowBounds();
   }
-  const restored = restoreWindowBounds(saved, screen.getAllDisplays());
-  if (!restored) return defaultWindowBounds();
-  return { ...restored, maximized: Boolean(saved.maximized) };
+  const restored = restoreWindowBounds(saved, screen.getAllDisplays()) ?? defaultWindowBounds();
+  return { ...restored, maximized: saved.maximized === true };
 }
 
 function persistWindowState(immediate = false) {
-  if (!WINDOWS || !window || window.isDestroyed()) return windowStateWrite;
-  // Never overwrite maximized/normal bounds while minimized or in fullscreen.
-  if (window.isMinimized() || window.isFullScreen()) return windowStateWrite;
+  if (!WINDOWS || !window || window.isDestroyed() || (quitting && !immediate)) return windowStateWrite;
+  const minimized = window.isMinimized();
+  const fullscreen = window.isFullScreen();
+  if (!minimized && !fullscreen) {
+    windowStateSnapshot = { ...window.getNormalBounds(), maximized: window.isMaximized() };
+  } else if (immediate && minimized && !fullscreen) {
+    // Win32 clears isMaximized() on minimize, but still exposes the normal bounds.
+    windowStateSnapshot = { ...window.getNormalBounds(), maximized: windowStateSnapshot?.maximized === true };
+  }
+  if (!immediate && (minimized || fullscreen)) return windowStateWrite;
   clearTimeout(windowStateTimer);
-  const payload = {
-    ...window.getNormalBounds(),
-    maximized: window.isMaximized(),
-  };
+  const payload = windowStateSnapshot;
+  if (!payload) return windowStateWrite;
   const write = () => {
     windowStateWrite = windowStateWrite.then(() => writeJSON(windowStateFile, payload)).catch(console.error);
   };
@@ -190,7 +197,15 @@ function scheduleLayout() {
   layoutTimer = setTimeout(layout, 60);
 }
 
-function syncDisplayConstraints({ clampPosition = false } = {}) {
+function scheduleDisplayConstraints({ clampPosition = false } = {}) {
+  // A topology change must survive minimize/maximize/fullscreen until normal bounds are editable.
+  displayClampPending ||= clampPosition;
+  clearTimeout(displaySyncTimer);
+  // Win32 can ignore setBounds until the native restore transition has settled.
+  displaySyncTimer = setTimeout(() => { syncDisplayConstraints(); persistWindowState(); }, 60);
+}
+
+function syncDisplayConstraints() {
   if (!window || window.isDestroyed() || window.isMinimized()) return;
   const currentBounds = window.getBounds();
   const display = screen.getDisplayMatching(currentBounds);
@@ -198,7 +213,8 @@ function syncDisplayConstraints({ clampPosition = false } = {}) {
   const { minWidth, minHeight } = minWindowSize(workArea);
   window.setMinimumSize(minWidth, minHeight);
 
-  if (clampPosition && !window.isMaximized() && !window.isFullScreen()) {
+  if (displayClampPending && !window.isMaximized() && !window.isFullScreen()) {
+    displayClampPending = false;
     const width = Math.min(workArea.width, Math.max(minWidth, currentBounds.width));
     const height = Math.min(workArea.height, Math.max(minHeight, currentBounds.height));
     const x = Math.min(Math.max(currentBounds.x, workArea.x), workArea.x + workArea.width - width);
@@ -529,6 +545,7 @@ else {
         height: Math.max(size.minHeight, size.height + size.height - measured.height),
       });
     }
+    windowStateSnapshot = { ...window.getNormalBounds(), maximized: initialBounds.maximized };
     if (initialBounds.maximized) window.maximize();
     const syncLayoutAndState = () => {
       scheduleLayout();
@@ -536,18 +553,20 @@ else {
     };
     window.on('resize', syncLayoutAndState);
     window.on('move', () => persistWindowState());
-    window.on('moved', () => syncDisplayConstraints());
+    window.on('moved', () => scheduleDisplayConstraints());
     window.on('maximize', syncLayoutAndState);
-    window.on('unmaximize', syncLayoutAndState);
-    window.on('restore', () => syncDisplayConstraints());
+    window.on('unmaximize', () => scheduleDisplayConstraints());
+    window.on('restore', () => scheduleDisplayConstraints());
     window.on('enter-full-screen', scheduleLayout);
-    window.on('leave-full-screen', scheduleLayout);
+    window.on('leave-full-screen', () => scheduleDisplayConstraints());
 
-    const onDisplayChanged = () => syncDisplayConstraints({ clampPosition: true });
+    const onDisplayChanged = () => scheduleDisplayConstraints({ clampPosition: true });
     screen.on('display-metrics-changed', onDisplayChanged);
     screen.on('display-removed', onDisplayChanged);
     window.once('closed', () => {
       clearTimeout(layoutTimer);
+      clearTimeout(windowStateTimer);
+      clearTimeout(displaySyncTimer);
       screen.off('display-metrics-changed', onDisplayChanged);
       screen.off('display-removed', onDisplayChanged);
     });
