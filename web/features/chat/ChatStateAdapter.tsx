@@ -444,6 +444,7 @@ interface ProviderState {
 
 interface RunnerRecord {
   key: string;
+  epoch: number | undefined;
   client: UnifiedTurnClient;
   frameCount: number;
   postDone?: boolean;
@@ -559,6 +560,7 @@ type Action =
     }
   | { type: "DELETE_TURN"; key: string; deletedIds: DeleteMessageResult["deletedMessageIds"] }
   | { type: "DISCARD_FAILED_SUBMISSION"; key: string; messageId: number; submissionId: string }
+  | { type: "FORGET_SESSION"; key: string; draftKey: string }
   | {
       type: "NEW_SESSION";
       key: string;
@@ -1705,6 +1707,15 @@ function reduce(state: ProviderState, action: Action): ProviderState {
         ...state,
         sidebarRefreshToken: state.sidebarRefreshToken + 1,
       };
+    case "FORGET_SESSION": {
+      if (!state.sessions[action.key]) return state;
+      const sessions = { ...state.sessions };
+      delete sessions[action.key];
+      const next = { ...state, sessions };
+      return state.selectedKey === action.key
+        ? selectFreshDraft(next, action.draftKey)
+        : next;
+    }
     case "NEW_SESSION":
       return selectFreshDraft(state, action.key, action.configuration);
     case "CONFIGURE_SESSION": {
@@ -1869,6 +1880,8 @@ interface ChatContextValue {
   switchBranch: (parentMessageId: MessageId | null, childId: MessageId) => void;
   renameSessionTitle: (title: string) => Promise<void>;
   newSession: (configuration?: SessionConfiguration) => string;
+  /** Evict a deleted or moved session without cancelling another session's turn. */
+  forgetSession: (sessionId: string) => void;
   /** Apply route-owned preferences to an explicit loaded session (or the
    * selected draft). Dispatching by key keeps this safe immediately after
    * LOAD_SESSION, before React has committed a new context render. */
@@ -2129,6 +2142,7 @@ export function ChatStateAdapterProvider({
   const [state, dispatch] = useReducer(reducer, initialState);
   const stateRef = useRef(initialState);
   const runtimeGeneration = useRef(0);
+  const sessionEpochsRef = useRef(new Map<string, number>());
   const runnersRef = useRef(new Map<string, RunnerRecord>());
   const draftCounterRef = useRef(0);
   // A composer awaits admission. Cancelling a retry must also settle that promise.
@@ -2171,6 +2185,7 @@ export function ChatStateAdapterProvider({
       if (principal !== null) principalResolvedRef.current = true;
       if (!firstResolution) {
         runtimeGeneration.current += 1;
+        sessionEpochsRef.current.clear();
         runnersRef.current.forEach(({ client }) => client.disconnect());
         runnersRef.current.clear();
         retryTimersRef.current.forEach((cancel) => cancel());
@@ -2304,6 +2319,7 @@ export function ChatStateAdapterProvider({
     }
     runnersRef.current.delete(oldKey);
     runner.key = newKey;
+    runner.epoch = sessionEpochsRef.current.get(newKey);
     runnersRef.current.set(newKey, runner);
     return true;
   }, []);
@@ -2610,16 +2626,22 @@ export function ChatStateAdapterProvider({
       const generation = runtimeGeneration.current;
       const record: RunnerRecord = {
         key,
+        epoch: sessionEpochsRef.current.get(key),
         frameCount: 0,
         client: new UnifiedTurnClient(
           (event) => {
-            if (generation !== runtimeGeneration.current) return;
+            // Normal DONE keeps accepting title updates; only eviction invalidates them.
+            if (
+              generation !== runtimeGeneration.current ||
+              sessionEpochsRef.current.get(record.key) !== record.epoch
+            ) {
+              return;
+            }
             record.frameCount += 1;
             handleRunnerEvent(record, event);
           },
           () => {
-            if (generation !== runtimeGeneration.current) return;
-            if (runnersRef.current.get(record.key) !== record) return;
+            if (generation !== runtimeGeneration.current || runnersRef.current.get(record.key) !== record) return;
             const session = stateRef.current.sessions[record.key];
             if (session?.isStreaming) {
               if (
@@ -2862,8 +2884,15 @@ export function ChatStateAdapterProvider({
       const reconcileFrom = options?.reconcileFrom;
       const runner = reconcileFrom ? runnersRef.current.get(sessionId) : undefined;
       const frameCount = runner?.frameCount;
+      const epoch = sessionEpochsRef.current.get(sessionId);
       const session = await getSession(sessionId, options?.signal);
-      if (options?.signal?.aborted || generation !== runtimeGeneration.current) return;
+      if (
+        options?.signal?.aborted ||
+        generation !== runtimeGeneration.current ||
+        epoch !== sessionEpochsRef.current.get(sessionId)
+      ) {
+        return;
+      }
       // Frames received during the fetch can still be queued for rendering.
       if (reconcileFrom && (runner !== runnersRef.current.get(sessionId) || runner?.frameCount !== frameCount)) return;
       const key = session.session_id || session.id;
@@ -4190,6 +4219,30 @@ export function ChatStateAdapterProvider({
     [makeDraftKey],
   );
 
+  const forgetSession = useCallback((sessionId: string) => {
+    // A response already in flight must not restore the removed transcript.
+    sessionEpochsRef.current.set(sessionId, (sessionEpochsRef.current.get(sessionId) ?? 0) + 1);
+    const runner = runnersRef.current.get(sessionId);
+    runnersRef.current.delete(sessionId);
+    runner?.client.disconnect();
+    pendingSubmissionIdsRef.current.delete(sessionId);
+    pendingRegenerateRef.current.delete(sessionId);
+    pendingResendRef.current.delete(sessionId);
+    resolvingResendRef.current.delete(sessionId);
+    for (const key of resumedParkedTurnsRef.current) {
+      if (key.startsWith(`${sessionId}:`)) resumedParkedTurnsRef.current.delete(key);
+    }
+    for (const [key, controller] of traceRequestsRef.current) {
+      if (!key.startsWith(`${sessionId}:`)) continue;
+      controller.abort();
+      traceRequestsRef.current.delete(key);
+    }
+    for (const message of stateRef.current.sessions[sessionId]?.messages ?? []) {
+      traceCacheRef.current.release(`${sessionId}:${message.id}`);
+    }
+    dispatch({ type: "FORGET_SESSION", key: sessionId, draftKey: makeDraftKey() });
+  }, [makeDraftKey]);
+
   const configureSession = useCallback(
     (configuration: SessionConfiguration, sessionKey?: string) => {
       dispatch({
@@ -4578,6 +4631,7 @@ export function ChatStateAdapterProvider({
       switchBranch,
       renameSessionTitle,
       newSession,
+      forgetSession,
       configureSession,
       loadSession,
       showCachedSession,
@@ -4617,6 +4671,7 @@ export function ChatStateAdapterProvider({
       switchBranch,
       renameSessionTitle,
       newSession,
+      forgetSession,
       configureSession,
       loadSession,
       showCachedSession,
