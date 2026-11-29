@@ -339,21 +339,25 @@ class AgenticLoopPipeline:
             api_format=getattr(self.llm_config, "api_format", None) or "auto",
         )
 
-    def _load_prompt_pack(self) -> dict[str, Any]:
+    def _load_prompt_pack(self, *, language: str | None = None) -> dict[str, Any]:
         """This loop's copy, with :attr:`prompt_base_module` merged underneath."""
-        pack = self._read_prompt_pack(self.prompt_module, self.prompt_agent)
+        pack = self._read_prompt_pack(self.prompt_module, self.prompt_agent, language=language)
         if not self.prompt_base_module or not self.prompt_base_agent:
             return pack
-        base = self._read_prompt_pack(self.prompt_base_module, self.prompt_base_agent)
+        base = self._read_prompt_pack(
+            self.prompt_base_module, self.prompt_base_agent, language=language
+        )
         return _merge_prompt_packs(base, pack)
 
-    def _read_prompt_pack(self, module_name: str, agent_name: str) -> dict[str, Any]:
+    def _read_prompt_pack(
+        self, module_name: str, agent_name: str, *, language: str | None = None
+    ) -> dict[str, Any]:
         try:
             return (
                 get_prompt_manager().load_prompts(
                     module_name=module_name,
                     agent_name=agent_name,
-                    language=self.language,
+                    language=language or self.language,
                 )
                 or {}
             )
@@ -418,6 +422,7 @@ class AgenticLoopPipeline:
         return self.respond_max_tokens
 
     async def run(self, context: UnifiedContext, stream: StreamBus) -> dict[str, Any]:
+        self._ui_prompts = self._load_prompt_pack(language=context.status_language)
         if context.runtime.workspace is None:
             from deeptutor.services.workspace import get_content_workspace_service
 
@@ -2143,6 +2148,8 @@ class AgenticLoopPipeline:
 
     def _t(self, key: str, default: str = "", **kwargs: Any) -> str:
         value: Any = self._prompts
+        if key.startswith(("labels.", "notices.")):
+            value = getattr(self, "_ui_prompts", self._prompts)
         for part in key.split("."):
             if not isinstance(value, dict) or part not in value:
                 value = default
