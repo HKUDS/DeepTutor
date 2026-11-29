@@ -1023,6 +1023,7 @@ class ResearchPipeline:
             stream=stream,
             context=context,
             client=client,
+            tool_schemas=tool_schemas,
         )
         try:
             outcome = await run_agentic_loop(
@@ -1063,10 +1064,18 @@ class ResearchPipeline:
         stream: StreamBus,
         start_iteration: int,
         block: TopicBlock,
+        tool_schemas: list[dict[str, Any]] | None = None,
     ) -> tuple[str, bool, int]:
         """Per-block ``LoopHost.force_finalize`` recovery: prompt the model
         to emit a final ``FINISH`` consolidating what was learned so far,
-        with a small retry budget for protocol-repair attempts."""
+        with a small retry budget for protocol-repair attempts.
+
+        The block's tools stay in the request, so it starts with the same
+        bytes as the block's earlier rounds and their cached prefix is
+        reused; the prompt tells the model to stop calling tools. Dropping
+        them, or ``tool_choice="none"`` (DeepSeek renders that like no
+        tools), re-sends the whole block uncached. A tool call here is not
+        dispatched; it counts as a failed attempt and gets the repair note."""
         calls = 0
         messages.append({"role": "user", "content": self._t("protocol.force_finish")})
         await stream.progress(
@@ -1086,7 +1095,7 @@ class ResearchPipeline:
             result = await self._run_labeled_step(
                 client=client,
                 messages=messages,
-                tool_schemas=None,
+                tool_schemas=tool_schemas,
                 protocol=LabelProtocol(
                     allowed=(LABEL_FINISH,),
                     terminal=frozenset({LABEL_FINISH}),
@@ -2729,9 +2738,11 @@ class _BlockLoopHost:
         stream: StreamBus,
         context: UnifiedContext,
         client: Any,
+        tool_schemas: list[dict[str, Any]] | None = None,
     ) -> None:
         self._pipeline = pipeline
         self._block = block
+        self._tool_schemas = tool_schemas
         self._queue = queue
         self._citations = citations
         self._topic = topic
@@ -2947,6 +2958,7 @@ class _BlockLoopHost:
             stream=self._stream,
             block=self._block,
             start_iteration=start_iteration,
+            tool_schemas=self._tool_schemas,
         )
 
     async def on_intermediate(self, label: str, text: str) -> str | None:

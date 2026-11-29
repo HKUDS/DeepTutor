@@ -9,6 +9,7 @@ prompt must not carry the per-turn output folder.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -168,3 +169,112 @@ async def test_explore_system_is_identical_across_turns(monkeypatch, language) -
     assert user1.rstrip().endswith("]")
     assert "outputs/deep_question/s1/t-1/" in user1.rsplit("\n\n", 1)[-1]
     assert "outputs/deep_question/s1/t-2/" in user2.rsplit("\n\n", 1)[-1]
+
+
+_SCHEMAS = [{"type": "function", "function": {"name": "web_search", "parameters": {}}}]
+
+
+class _RecordingClient:
+    """Answers every request with ``FINISH`` and keeps the request kwargs."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+        parent = self
+
+        class _Completions:
+            async def create(self, **kwargs: Any):
+                parent.calls.append(dict(kwargs))
+
+                async def _stream():
+                    yield SimpleNamespace(
+                        choices=[
+                            SimpleNamespace(
+                                delta=SimpleNamespace(content="``FINISH``\nDone.", tool_calls=None),
+                                finish_reason=None,
+                            )
+                        ],
+                        usage=None,
+                    )
+
+                return _stream()
+
+        self.chat = SimpleNamespace(completions=_Completions())
+
+
+def _capture_host(monkeypatch) -> dict[str, Any]:
+    seen: dict[str, Any] = {}
+
+    async def fake_loop(*, host, tool_schemas, **_kwargs):
+        seen["host"] = host
+        seen["tool_schemas"] = tool_schemas
+        raise _Captured
+
+    monkeypatch.setattr("deeptutor.agents.question.pipeline.run_agentic_loop", fake_loop)
+    return seen
+
+
+async def _force_finish_request(seen: dict[str, Any]) -> dict[str, Any]:
+    client = _RecordingClient()
+    host = seen["host"]
+    host._client = client
+    text, completed, _calls = await host.force_finalize(
+        messages=[{"role": "system", "content": "s"}, {"role": "user", "content": "u"}],
+        start_iteration=3,
+    )
+    assert completed and text == "Done."
+    return client.calls[0]
+
+
+def _native_tools(pipeline: QuestionPipeline, monkeypatch) -> None:
+    monkeypatch.setattr(pipeline, "_use_native_tools", lambda _context: True)
+    monkeypatch.setattr(pipeline, "_build_llm_tool_schemas", lambda _context: _SCHEMAS)
+
+
+async def test_a_forced_explore_finish_keeps_the_explore_tools(monkeypatch) -> None:
+    """Running out of explore rounds must not drop the tools from the forced
+    FINISH request; the request keeps the explore rounds' cached prefix."""
+    pipeline = QuestionPipeline(language="en")
+    _native_tools(pipeline, monkeypatch)
+    seen = _capture_host(monkeypatch)
+    with pytest.raises(_Captured):
+        await pipeline._explore(
+            context=_context("t-1"),
+            user_message="Quiz me on Newton's laws",
+            num_questions=3,
+            difficulty="",
+            allowed_types=[],
+            per_type_counts={},
+            conversation_context="",
+            attachments=[],
+            image_attachments=[],
+            quiz_history=[],
+            stream=StreamBus(),
+            client=None,
+        )
+
+    request = await _force_finish_request(seen)
+    assert request["tools"] == seen["tool_schemas"] == _SCHEMAS
+    assert request["tool_choice"] == "auto"
+
+
+async def test_a_forced_quiz_finish_keeps_the_quiz_tools(monkeypatch) -> None:
+    pipeline = QuestionPipeline(language="en")
+    _native_tools(pipeline, monkeypatch)
+    seen = _capture_host(monkeypatch)
+    with pytest.raises(_Captured):
+        await pipeline._quiz_one(
+            template=_PLAN.templates[0],
+            question_number=1,
+            total_questions=len(_PLAN.templates),
+            exploration_trace="EXPLORATION TRACE BODY",
+            plan=_PLAN,
+            previous_pairs=[],
+            image_attachments=[],
+            context=_context("t-1"),
+            stream=StreamBus(),
+            client=None,
+        )
+
+    request = await _force_finish_request(seen)
+    assert request["tools"] == seen["tool_schemas"] == _SCHEMAS
+    assert request["tool_choice"] == "auto"

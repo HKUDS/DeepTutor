@@ -689,7 +689,13 @@ class QuestionPipeline:
             self._build_llm_tool_schemas(context) if self._use_native_tools(context) else None
         )
 
-        host = _ExploreLoopHost(pipeline=self, stream=stream, context=context, client=client)
+        host = _ExploreLoopHost(
+            pipeline=self,
+            stream=stream,
+            context=context,
+            client=client,
+            tool_schemas=tool_schemas,
+        )
         outcome = await run_agentic_loop(
             initial_messages=messages,
             protocol=_PROTOCOL_EXPLORE,
@@ -935,6 +941,7 @@ class QuestionPipeline:
             stream=stream,
             context=context,
             client=client,
+            tool_schemas=tool_schemas,
         )
         outcome = await run_agentic_loop(
             initial_messages=messages,
@@ -1560,7 +1567,12 @@ class QuestionPipeline:
         trace_root: str,
         trace_extras: dict[str, Any],
         stream_body_live: bool,
+        tool_schemas: list[dict[str, Any]] | None = None,
     ) -> tuple[str, bool, int]:
+        # The loop's tools stay in the request so the forced round shares the
+        # cached prefix of the rounds before it; the prompt tells the model to
+        # stop calling tools. A tool call here is not dispatched: it fails the
+        # attempt and gets the repair note.
         messages.append({"role": "user", "content": self._t("protocol.force_finish")})
         await stream.progress(
             self._t("notices.max_iterations_reached"),
@@ -1591,7 +1603,7 @@ class QuestionPipeline:
             step = await self._run_labeled_step(
                 client=client,
                 messages=messages,
-                tool_schemas=None,
+                tool_schemas=tool_schemas,
                 protocol=_PROTOCOL_REPAIR,
                 stream=stream,
                 stage=stage,
@@ -2087,11 +2099,13 @@ class _BaseLoopHost:
         stream: StreamBus,
         context: UnifiedContext,
         client: Any,
+        tool_schemas: list[dict[str, Any]] | None = None,
     ) -> None:
         self._pipeline = pipeline
         self._stream = stream
         self._context = context
         self._client = client
+        self._tool_schemas = tool_schemas
 
     async def guard_context_window(self, messages: list[dict[str, Any]]) -> None:
         # v1 doesn't run an in-loop trimmer for the quiz pipeline. Per-phase
@@ -2279,6 +2293,7 @@ class _ExploreLoopHost(_BaseLoopHost):
                 "trace_group": "stage",
             },
             stream_body_live=True,
+            tool_schemas=self._tool_schemas,
         )
 
 
@@ -2301,8 +2316,15 @@ class _QuizLoopHost(_BaseLoopHost):
         stream: StreamBus,
         context: UnifiedContext,
         client: Any,
+        tool_schemas: list[dict[str, Any]] | None = None,
     ) -> None:
-        super().__init__(pipeline=pipeline, stream=stream, context=context, client=client)
+        super().__init__(
+            pipeline=pipeline,
+            stream=stream,
+            context=context,
+            client=client,
+            tool_schemas=tool_schemas,
+        )
         self._template = template
         self._trace_id_prefix = f"quiz-{template.question_id}-iter"
 
@@ -2347,6 +2369,7 @@ class _QuizLoopHost(_BaseLoopHost):
                 "question_id": self._template.question_id,
             },
             stream_body_live=False,
+            tool_schemas=self._tool_schemas,
         )
 
 
