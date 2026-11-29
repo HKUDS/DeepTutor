@@ -281,6 +281,18 @@ auth enabled, add exact frontend origins:
 }
 ```
 
+### Unreadable account store (`users.json`)
+
+`data/system/auth/users.json` is never rewritten when it cannot be read as a
+JSON object — a stray trailing comma, a truncated file, an unreadable file, or a
+non-empty top-level array leaves the bytes exactly as they are. Registration and
+admin provisioning then answer 503 until the file is repaired, while the log
+records the full path and the reason. Because that file is the only copy of the
+account password hashes, recovery is an operator action: fix the JSON or restore
+the file from a backup, as nothing in the application replaces it. A store that
+is absent, empty, whitespace-only, byte-order-mark-only, `null`, `[]` or a JSON
+scalar holds no accounts and is treated as a new store instead.
+
 ### Host LLM providers (Ollama / LM Studio / llama.cpp / vLLM / Lemonade)
 
 Inside Docker, `localhost` is the container itself, not your host
