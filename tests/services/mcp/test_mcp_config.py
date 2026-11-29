@@ -6,7 +6,7 @@ import pytest
 
 from deeptutor.services.mcp.config import MCPConfig, MCPServerConfig
 from deeptutor.services.mcp.manager import wrapped_tool_name
-from deeptutor.services.mcp.network import validate_mcp_url
+from deeptutor.services.mcp.network import validate_mcp_url, warn_fake_ip_config_if_set
 
 
 def test_resolved_type_stdio() -> None:
@@ -167,3 +167,26 @@ def test_invalid_fake_ip_entries_are_ignored(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setenv("DEEPTUTOR_MCP_FAKE_IP_RANGES", "not-a-range, fd27:712::/32")
     _resolve_to(monkeypatch, "fd27:712::c600:116b")
     assert validate_mcp_url("https://gitmcp.io/docs", strict=True) == (True, "")
+
+
+def test_warn_fake_ip_config_if_set_logs_warning(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr("deeptutor.services.mcp.network._fake_ip_warned", False)
+    monkeypatch.setenv("DEEPTUTOR_MCP_FAKE_IP_RANGES", "198.18.0.0/15")
+    with caplog.at_level("WARNING"):
+        logged = warn_fake_ip_config_if_set()
+    assert logged is True
+    assert "DEEPTUTOR_MCP_FAKE_IP_RANGES is set" in caplog.text
+    assert "single-user/desktop installs only" in caplog.text
+
+
+def test_warn_fake_ip_config_if_set_noop_when_empty(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr("deeptutor.services.mcp.network._fake_ip_warned", False)
+    monkeypatch.delenv("DEEPTUTOR_MCP_FAKE_IP_RANGES", raising=False)
+    with caplog.at_level("WARNING"):
+        logged = warn_fake_ip_config_if_set()
+    assert logged is False
+    assert "DEEPTUTOR_MCP_FAKE_IP_RANGES" not in caplog.text

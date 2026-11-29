@@ -31,6 +31,11 @@ operator can list those ranges in ``DEEPTUTOR_MCP_FAKE_IP_RANGES`` (comma
 separated CIDRs). Within them, an address a *hostname* resolves to is not
 rejected as private in strict mode. IP-literal URLs, loopback and the
 link-local / metadata ranges above stay blocked whatever the setting says.
+
+**Security Trade-off & Single-User Notice:** Declaring Fake-IP ranges disables
+hostname-based SSRF protection for hostnames that resolve to addresses within
+those ranges, because the proxy resolves the real target hostname and connects.
+This setting is intended strictly for single-user / desktop installations.
 """
 
 from __future__ import annotations
@@ -88,9 +93,37 @@ def _is_blocked(
 
 _LOOPBACK = (ipaddress.ip_network("127.0.0.0/8"), ipaddress.ip_network("::1/128"))
 
+_fake_ip_warned = False
+
+
+def warn_fake_ip_config_if_set() -> bool:
+    """Log a startup security warning if DEEPTUTOR_MCP_FAKE_IP_RANGES is set.
+
+    Declaring Fake-IP ranges disables hostname-based SSRF protection for hostnames
+    that resolve to synthetic addresses within those ranges, as the proxy resolves the
+    target hostname and connects. This opt-in is intended strictly for single-user /
+    desktop installations.
+    """
+    global _fake_ip_warned
+    if _fake_ip_warned:
+        return False
+    raw = os.environ.get(FAKE_IP_RANGES_ENV, "").strip()
+    if not raw:
+        return False
+    logger.warning(
+        "%s is set (%r). Declaring Fake-IP ranges disables hostname-based SSRF protection "
+        "for target hostnames resolving into these ranges. This opt-in is intended for "
+        "single-user/desktop installs only.",
+        FAKE_IP_RANGES_ENV,
+        raw,
+    )
+    _fake_ip_warned = True
+    return True
+
 
 def _fake_ip_networks() -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
     """Ranges the operator declared as Fake-IP proxy answers (read per call)."""
+    warn_fake_ip_config_if_set()
     networks = []
     for item in os.environ.get(FAKE_IP_RANGES_ENV, "").split(","):
         item = item.strip()
@@ -186,7 +219,7 @@ async def validate_mcp_url_async(
     )
 
 
-__all__ = ["validate_mcp_url", "validate_mcp_url_async"]
+__all__ = ["validate_mcp_url", "validate_mcp_url_async", "warn_fake_ip_config_if_set"]
 
 
 _RFC1918 = tuple(
