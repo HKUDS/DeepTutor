@@ -41,6 +41,7 @@ const MATH_WORDS = new Set([
   "sec",
   "csc",
   "log",
+  "ln",
   "exp",
   "lim",
   "max",
@@ -53,7 +54,53 @@ const MATH_WORDS = new Set([
   "lcm",
   "mod",
   "arg",
+  "argmax",
+  "argmin",
 ]);
+// Statistics and linear-algebra names. `Var(X)` and `Cov(X, Y)` are ordinary
+// prose to the Latin-word heuristic unless these are known, which used to make
+// `escapeStrayDollars` turn `$Var(N)$` back into literal source. Most are also
+// English words or keywords ("$52k mean, $48k median", `var x = 1`), so they
+// only count when written as a call.
+const FUNCTION_NAMES = new Set([
+  "var",
+  "cov",
+  "corr",
+  "std",
+  "sd",
+  "mean",
+  "median",
+  "mode",
+  "prob",
+  "pdf",
+  "cdf",
+  "pmf",
+  "mgf",
+  "rank",
+  "tr",
+  "trace",
+  "span",
+  "ker",
+  "deg",
+]);
+
+/** Is every Latin word of at least `minLength` letters in `value` maths? */
+function wordsAreMath(
+  value: string,
+  minLength: number,
+  allow: (word: string) => boolean = () => false,
+): boolean {
+  for (const match of value.matchAll(/[A-Za-z]+/g)) {
+    const word = match[0];
+    if (word.length < minLength) continue;
+    const name = word.toLowerCase();
+    if (MATH_WORDS.has(name) || allow(word)) continue;
+    const called = /^\s*\(/.test(value.slice(match.index + word.length));
+    if (FUNCTION_NAMES.has(name) && called) continue;
+    return false;
+  }
+  return true;
+}
 
 // ---------------------------------------------------------------------------
 // masking
@@ -208,8 +255,7 @@ function plausibleMathBody(body: string, tight: boolean): boolean {
 
   // Latin prose gives itself away with words. `x + y`, `f(x)` and `E = mc` are
   // all formulas; "5 and the value of " is not.
-  const words = value.match(/[A-Za-z]{3,}/g) ?? [];
-  return words.every((word) => MATH_WORDS.has(word.toLowerCase()));
+  return wordsAreMath(value, 3);
 }
 
 /**
@@ -234,11 +280,10 @@ function looksLikePlainMathExpression(value: string): boolean {
 
   // Multi-letter runs are variables juxtaposed for multiplication (`AB`, `BCD`)
   // or named functions — never lowercase words like `npm run dev`.
-  const words = value.match(/[A-Za-z]{2,}/g) ?? [];
-  return words.every(
-    (word) =>
-      MATH_WORDS.has(word.toLowerCase()) ||
-      (word.length <= 4 && word === word.toUpperCase()),
+  return wordsAreMath(
+    value,
+    2,
+    (word) => word.length <= 4 && word === word.toUpperCase(),
   );
 }
 

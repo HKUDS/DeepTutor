@@ -126,6 +126,13 @@ test("a code span holding code stays code", () => {
   }
 });
 
+test("a statistics name only reads as maths when it is called", () => {
+  // `var` is a keyword in a page that also has real maths, not Var(X).
+  const code = "设 $x$ 为变量，代码写成 `var x = 1`。";
+  assert.equal(normalizeMathMarkup(code), code);
+  assert.equal(normalizeMathMarkup("方差 $Var (N)$ 与 $Cov(X, Y)$。"), "方差 $Var (N)$ 与 $Cov(X, Y)$。");
+});
+
 // ---------------------------------------------------------------------------
 // backslashes that are not maths
 // ---------------------------------------------------------------------------
@@ -215,6 +222,11 @@ test("currency is escaped so remark-math cannot swallow it", () => {
     normalizeMathMarkup("It costs $5 and the value of $x$ is 2."),
     "It costs \\$5 and the value of $x$ is 2.",
   );
+  // Statistics names are English words too: between two prices they are prose.
+  assert.equal(
+    normalizeMathMarkup("Salaries: $52k mean, $48k median."),
+    "Salaries: \\$52k mean, $48k median.",
+  );
 });
 
 test("real formulas survive the same pass", () => {
@@ -223,6 +235,9 @@ test("real formulas survive the same pass", () => {
     "设 $x$ 为变量，$y$ 为常量。",
     "$\\text{速度} = \\frac{s}{t}$",
     "已知 $速度 = 路程/时间$ 求解。",
+    "求 $N$ 的方差 $Var(N)$。",
+    "> 方差 $Var(N)$ 已知。",
+    "统计量 $Cov(X,Y)$ 与 $Corr(X,Y)$。",
     "$$\n\\overline{A+B}=\\bar{A}\\bar{B}\n$$",
   ]) {
     assert.equal(normalizeMathMarkup(input), input);
@@ -261,6 +276,9 @@ test("routing agrees with what normalisation produces", () => {
     assert.equal(hasMarkdownMath(input), true, input);
     assert.notEqual(normalizeMathMarkup(input), input, input);
   }
+  // Already-delimited statistics notation must route to KaTeX and survive
+  // normalisation byte-for-byte.
+  assert.equal(hasMarkdownMath("求 $N$ 的方差 $Var(N)$。"), true);
 
   const shouldNot = [
     "价格是 $5 和 $10。",
