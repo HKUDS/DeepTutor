@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import {
   memo,
   useCallback,
@@ -64,7 +65,10 @@ import ComposerResources, {
 } from "./ComposerResources";
 import KnowledgeSelector from "./KnowledgeSelector";
 import ModelSelector from "./ModelSelector";
-import ReasoningEffortSelector from "./ReasoningEffortSelector";
+const ReasoningEffortSelector = dynamic(
+  () => import("./ReasoningEffortSelector"),
+  { ssr: false },
+);
 import styles from "./ChatComposer.module.css";
 import { ComposerTray, type TrayCreate, type TrayMode } from "./ComposerTray";
 import type { AnswerModeProps, PartnerLinkProps } from "./AnswerModeMenu";
@@ -1624,12 +1628,14 @@ export default memo(function ChatComposer({
                 {/* Per-conversation reasoning-effort override (#641). Hidden
                     by the selector itself when the selected model exposes no
                     selectable level. */}
-                <ReasoningEffortSelector
-                  option={effortModelOption}
-                  value={llmSelection?.reasoning_effort ?? null}
-                  onChange={handleSelectReasoningEffort}
-                  disabled={llmOptionsLoading}
-                />
+                {effortModelOption ? (
+                  <ReasoningEffortSelector
+                    option={effortModelOption}
+                    value={llmSelection?.reasoning_effort ?? null}
+                    onChange={handleSelectReasoningEffort}
+                    disabled={llmOptionsLoading}
+                  />
+                ) : null}
 
                 {contextBudget ? <ContextBudgetChip budget={contextBudget} /> : null}
 

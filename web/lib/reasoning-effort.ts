@@ -58,6 +58,19 @@ const PROVIDER_ALIASES: Record<string, string> = {
   anthropic_compatible: "custom_anthropic",
 };
 
+const STD_LEVELS = ["none", "low", "medium", "high"];
+const ADAPTIVE_LEVELS = ["none", "adaptive"];
+
+const DEEPSEEK_DEFAULT_ON = [
+  "deepseek-reasoner",
+  "deepseek-v4-pro",
+  "deepseek-v4-flash",
+  "deepseek-v4.1-flash",
+  "deepseek-flash",
+];
+
+const QWEN_THINKING = ["qwen3", "qwen-3", "qwq", "qwen-plus"];
+
 const OPENAI_PROVIDERS = new Set([
   "openai",
   "azure_openai",
@@ -73,6 +86,22 @@ const BINARY_THINKING_PROVIDERS = new Set([
   "dashscope",
   "minimax",
 ]);
+const EXTRA_MINIMAL_OFF_PROVIDERS = new Set([
+  "siliconflow",
+  "zhipu",
+  "moonshot",
+]);
+
+function isMinimalOffProvider(provider: string): boolean {
+  return (
+    BINARY_THINKING_PROVIDERS.has(provider) ||
+    EXTRA_MINIMAL_OFF_PROVIDERS.has(provider)
+  );
+}
+
+function isThinkingEnabled(value: string): boolean {
+  return value !== "none" && value !== "minimal" && value !== "minimum";
+}
 
 function includesAny(value: string, patterns: string[]): boolean {
   return patterns.some((pattern) => value.includes(pattern));
@@ -116,7 +145,7 @@ export function reasoningEffortOptions(
   // nothing, "no" hides the control (a stored value stays visible so it can
   // still be reset).
   if (declaredReasoning === true && fromTables.length === 0) {
-    return options(["none", "low", "medium", "high"], current);
+    return options(STD_LEVELS, current);
   }
   if (declaredReasoning === false) {
     return options([], current);
@@ -129,16 +158,15 @@ function tableReasoningEffortOptions(
   model: string | null | undefined,
   current: string,
 ): ReasoningEffortOption[] {
-  const canonical = (binding ?? "").trim().toLowerCase().replaceAll("-", "_");
-  const provider = PROVIDER_ALIASES[canonical] ?? canonical;
+  const provider = canonicalProvider(binding);
   const modelName = (model ?? "").trim().toLowerCase();
 
-  if (["minimax", "minimax_anthropic"].includes(provider)) {
+  if (provider === "minimax" || provider === "minimax_anthropic") {
     if (modelName === "minimax-m3.1-flash") {
       return options(["low", "medium", "high", "xhigh", "max"], current);
     }
     if (modelName === "minimax-m3") {
-      return options(["none", "adaptive"], current);
+      return options(ADAPTIVE_LEVELS, current);
     }
   }
 
@@ -149,10 +177,10 @@ function tableReasoningEffortOptions(
     ) {
       return options(["minimal", "low", "medium", "high"], current);
     }
-    if (modelName.includes("gemini-2.5")) {
-      return options(["none", "low", "medium", "high"], current);
-    }
-    return options(["low", "medium", "high"], current);
+    return options(
+      modelName.includes("gemini-2.5") ? STD_LEVELS : STD_LEVELS.slice(1),
+      current,
+    );
   }
 
   if (
@@ -165,31 +193,36 @@ function tableReasoningEffortOptions(
     // families are the mirror image and 400 on adaptive. Keep the two lists
     // aligned with _EFFORT_BASED_FAMILIES in
     // deeptutor/services/llm/provider_core/anthropic_provider.py.
-    const effortBased = includesAny(modelName, [
-      "opus-4-7",
-      "opus-4-8",
-      "opus-5",
-      "sonnet-5",
-      "fable-5",
-      "mythos-5",
-    ]);
-    if (effortBased) {
-      return options(["none", "adaptive"], current);
+    if (
+      includesAny(modelName, [
+        "opus-4-7",
+        "opus-4-8",
+        "opus-5",
+        "sonnet-5",
+        "fable-5",
+        "mythos-5",
+      ])
+    ) {
+      return options(ADAPTIVE_LEVELS, current);
     }
-    const supportsThinking = includesAny(modelName, [
-      "claude-3-7",
-      "claude-4",
-      "claude-sonnet-4",
-      "claude-opus-4",
-      "claude-haiku-4",
-    ]);
-    return supportsThinking
-      ? options(["none", "low", "medium", "high"], current)
-      : options([], current);
+    return options(
+      includesAny(modelName, [
+        "claude-3-7",
+        "claude-4",
+        "claude-sonnet-4",
+        "claude-opus-4",
+        "claude-haiku-4",
+      ])
+        ? STD_LEVELS
+        : [],
+      current,
+    );
   }
 
   if (
-    (OPENAI_PROVIDERS.has(provider) || provider === "custom" || provider === "zhipu") &&
+    (OPENAI_PROVIDERS.has(provider) ||
+      provider === "custom" ||
+      provider === "zhipu") &&
     (modelName === "glm-5.3" || modelName.endsWith("/glm-5.3"))
   ) {
     // GLM-5.3 always thinks; older GLM families have different controls.
@@ -201,33 +234,15 @@ function tableReasoningEffortOptions(
     // A user-supplied OpenAI-compatible endpoint may route to any upstream
     // model, so expose the common cross-gateway levels and let Auto handle
     // providers without an explicit control.
-    return options(["none", "low", "medium", "high"], current);
+    return options(STD_LEVELS, current);
   }
 
   if (BINARY_THINKING_PROVIDERS.has(provider)) {
     const supported =
       provider === "minimax" ||
-      includesAny(modelName, [
-        "deepseek-reasoner",
-        "deepseek-v4-pro",
-        "deepseek-v4-flash",
-        "deepseek-v4.1-flash",
-        "deepseek-flash",
-        "qwen3",
-        "qwen-3",
-        "qwq",
-        "qwen-plus",
-      ]);
-    if (supported) {
-      return options(["minimal", "high"], current);
-    }
-    if (BINARY_THINKING_PROVIDERS.has(provider)) {
-      // Deliberately no selector for the rest — VolcEngine/BytePlus thinking
-      // models are switched on by the backend from the spec's
-      // reasoning_model_patterns, so an explicit per-model choice here would
-      // duplicate a decision the registry already owns.
-      return options([], current);
-    }
+      includesAny(modelName, DEEPSEEK_DEFAULT_ON) ||
+      includesAny(modelName, QWEN_THINKING);
+    return options(supported ? ["minimal", "high"] : [], current);
   }
 
   if (OPENAI_PROVIDERS.has(provider)) {
@@ -247,14 +262,12 @@ function tableReasoningEffortOptions(
         current,
       );
     }
-    const isGpt5OrCodex = includesAny(modelName, ["gpt-5", "codex"]);
-    if (isGpt5OrCodex) {
+    if (includesAny(modelName, ["gpt-5", "codex"])) {
       return options(["minimal", "low", "medium", "high", "xhigh"], current);
     }
     if (includesAny(modelName, ["o1", "o3", "o4"])) {
-      return options(["low", "medium", "high"], current);
+      return options(STD_LEVELS.slice(1), current);
     }
-    return options([], current);
   }
 
   return options([], current);
@@ -304,22 +317,8 @@ export interface ReasoningEffortModelOption {
 
 const R1_TOKEN_RE = /(?:^|[^a-z0-9])r1(?:$|[^a-z0-9])/;
 
-const BINARY_MINIMAL_OFF_PROVIDERS = new Set([
-  "deepseek",
-  "dashscope",
-  "volcengine",
-  "volcengine_coding_plan",
-  "byteplus",
-  "byteplus_coding_plan",
-  "siliconflow",
-  "zhipu",
-  "moonshot",
-  "minimax",
-]);
-
 function isQwenInstruct(modelName: string): boolean {
-  if (!modelName.includes("qwen")) return false;
-  return modelName.split(/[-_/]/).includes("instruct");
+  return modelName.includes("qwen") && modelName.split(/[-_/]/).includes("instruct");
 }
 
 function canonicalProvider(provider: string | null | undefined): string {
@@ -333,39 +332,16 @@ function deriveToggleDefaultOn(
   modelName: string,
 ): boolean {
   const configured = (option.reasoning_effort ?? "").trim().toLowerCase();
-  if (configured) {
-    return (
-      configured !== "none" &&
-      configured !== "minimal" &&
-      configured !== "minimum"
-    );
-  }
+  if (configured) return isThinkingEnabled(configured);
   if (isQwenInstruct(modelName)) return false;
-  if (provider === "deepseek") {
-    return includesAny(modelName, [
-      "deepseek-v4-pro",
-      "deepseek-reasoner",
-      "deepseek-flash",
-      "deepseek-v4-flash",
-      "deepseek-v4.1-flash",
-    ]);
-  }
-  if (provider === "dashscope") {
-    return includesAny(modelName, ["qwen3", "qwen-3", "qwq", "qwen-plus"]);
-  }
+  if (provider === "deepseek") return includesAny(modelName, DEEPSEEK_DEFAULT_ON);
+  if (provider === "dashscope") return includesAny(modelName, QWEN_THINKING);
   if (provider === "custom" || provider === "siliconflow") {
-    return includesAny(modelName, [
-      "qwen3",
-      "qwen-3",
-      "qwq",
-      "qwen-plus",
-      "deepseek-v4-pro",
-      "deepseek-reasoner",
-      "deepseek-r1",
-      "deepseek-flash",
-      "deepseek-v4-flash",
-      "deepseek-v4.1-flash",
-    ]);
+    return (
+      includesAny(modelName, QWEN_THINKING) ||
+      includesAny(modelName, DEEPSEEK_DEFAULT_ON) ||
+      modelName.includes("deepseek-r1")
+    );
   }
   return false;
 }
@@ -407,38 +383,17 @@ export function supportedReasoningEffortValues(
 ): string[] {
   if (!option || option.declared_reasoning === false) return [];
 
-  if (option.reasoning_control) {
-    const ctrl = option.reasoning_control;
-    if (ctrl.mode === "none") return [];
-    if (ctrl.mode === "toggle") {
-      const offValue = normalizeReasoningEffort(ctrl.off_value) ?? "none";
-      const onValue = normalizeReasoningEffort(ctrl.on_value) ?? "high";
-      return [...new Set([offValue, onValue])].filter((value) =>
-        VALID_REASONING_EFFORTS.has(value),
-      );
+  if (
+    !option.reasoning_control &&
+    !Array.isArray(option.supported_reasoning_efforts)
+  ) {
+    const modelName = (option.model ?? "").trim().toLowerCase();
+    if (option.declared_reasoning !== true && isQwenInstruct(modelName)) {
+      return [];
     }
-    if (ctrl.mode === "levels") {
-      return [
-        ...new Set(
-          (ctrl.levels ?? [])
-            .map((v) => normalizeReasoningEffort(v))
-            .filter((v): v is string => Boolean(v)),
-        ),
-      ];
-    }
+    const fromTables = tableSupportedReasoningEffortValues(option);
+    if (fromTables.length > 0) return fromTables;
   }
-
-  if (Array.isArray(option.supported_reasoning_efforts)) {
-    return tableSupportedReasoningEffortValues(option);
-  }
-
-  const modelName = (option.model ?? "").trim().toLowerCase();
-  if (option.declared_reasoning !== true && isQwenInstruct(modelName)) {
-    return [];
-  }
-
-  const fromTables = tableSupportedReasoningEffortValues(option);
-  if (fromTables.length > 0) return fromTables;
 
   const control = resolveReasoningControl(option);
   if (control.kind === "toggle") {
@@ -501,19 +456,6 @@ export type ReasoningControlMode =
   | { kind: "toggle"; offValue: string; onValue: string; defaultOn: boolean }
   | { kind: "levels"; options: ReasoningEffortOption[] };
 
-const TOGGLE_ONLY_PROVIDERS = new Set([
-  "deepseek",
-  "dashscope",
-  "volcengine",
-  "volcengine_coding_plan",
-  "byteplus",
-  "byteplus_coding_plan",
-  "siliconflow",
-  "zhipu",
-  "moonshot",
-  "custom",
-]);
-
 /**
  * Auto-detect the chat composer's reasoning control mode for a selected model:
  * 0. Server-resolved `reasoning_control` (single source of truth).
@@ -538,34 +480,38 @@ export function resolveReasoningControl(
     const ctrl = option.reasoning_control;
     if (ctrl.mode === "none") return { kind: "none" };
     if (ctrl.mode === "toggle") {
-      const offValue = normalizeReasoningEffort(ctrl.off_value) ?? "none";
-      const onValue = normalizeReasoningEffort(ctrl.on_value) ?? "high";
-      const defaultOn =
-        typeof ctrl.default_on === "boolean"
-          ? ctrl.default_on
-          : deriveToggleDefaultOn(option, provider, modelName);
-      return { kind: "toggle", offValue, onValue, defaultOn };
+      return {
+        kind: "toggle",
+        offValue: normalizeReasoningEffort(ctrl.off_value) ?? "none",
+        onValue: normalizeReasoningEffort(ctrl.on_value) ?? "high",
+        defaultOn:
+          typeof ctrl.default_on === "boolean"
+            ? ctrl.default_on
+            : deriveToggleDefaultOn(option, provider, modelName),
+      };
     }
     if (ctrl.mode === "levels") {
       const validLevels = (ctrl.levels ?? [])
         .map((v) => normalizeReasoningEffort(v))
         .filter((v): v is string => Boolean(v));
-      if (validLevels.length === 0) return { kind: "none" };
-      return {
-        kind: "levels",
-        options: reasoningEffortOptionsFromSupportedLevels(validLevels),
-      };
+      return validLevels.length === 0
+        ? { kind: "none" }
+        : {
+            kind: "levels",
+            options: reasoningEffortOptionsFromSupportedLevels(validLevels),
+          };
     }
   }
 
   // 1. Live provider-advertised levels always take precedence (#2732: null means absent).
   if (Array.isArray(option.supported_reasoning_efforts)) {
     const valid = tableSupportedReasoningEffortValues(option);
-    if (valid.length === 0) return { kind: "none" };
-    return {
-      kind: "levels",
-      options: reasoningEffortOptionsFromSupportedLevels(valid),
-    };
+    return valid.length === 0
+      ? { kind: "none" }
+      : {
+          kind: "levels",
+          options: reasoningEffortOptionsFromSupportedLevels(valid),
+        };
   }
 
   if (option.declared_reasoning !== true && isQwenInstruct(modelName)) {
@@ -574,12 +520,7 @@ export function resolveReasoningControl(
 
   const valid = tableSupportedReasoningEffortValues(option);
 
-  // 2. GLM-5.3 and MiniMax M3.1 Flash explicitly support multi-level effort.
-  const isGlm53 = modelName === "glm-5.3" || modelName.endsWith("/glm-5.3");
-  const isMiniMaxMulti =
-    ["minimax", "minimax_anthropic"].includes(provider) &&
-    modelName === "minimax-m3.1-flash";
-
+  // 2. Known multi-level effort providers and families.
   const isMultiLevelProvider =
     OPENAI_PROVIDERS.has(provider) ||
     provider === "gemini" ||
@@ -587,8 +528,10 @@ export function resolveReasoningControl(
     provider === "custom_anthropic" ||
     modelName.includes("gemini") ||
     modelName.includes("claude") ||
-    isGlm53 ||
-    isMiniMaxMulti;
+    modelName === "glm-5.3" ||
+    modelName.endsWith("/glm-5.3") ||
+    ((provider === "minimax" || provider === "minimax_anthropic") &&
+      modelName === "minimax-m3.1-flash");
 
   if (isMultiLevelProvider && valid.length > 0) {
     return {
@@ -598,42 +541,35 @@ export function resolveReasoningControl(
   }
 
   // 3. Binary thinking vendors & general/custom models default to Thinking on/off toggle.
+  const isToggleCandidate =
+    isMinimalOffProvider(provider) ||
+    provider === "custom" ||
+    option.declared_reasoning === true;
+
   if (
-    TOGGLE_ONLY_PROVIDERS.has(provider) ||
-    provider === "minimax" ||
-    option.declared_reasoning === true
-  ) {
-    const isBinaryDomesticModel =
-      provider === "custom" ||
+    isToggleCandidate &&
+    (provider === "custom" ||
       option.declared_reasoning === true ||
       provider === "minimax" ||
       valid.length > 0 ||
       R1_TOKEN_RE.test(modelName) ||
+      includesAny(modelName, QWEN_THINKING) ||
       includesAny(modelName, [
         "deepseek",
-        "qwen3",
-        "qwen-3",
-        "qwq",
-        "qwen-plus",
         "doubao",
         "thinking",
         "reasoner",
         "glm-4",
         "glm-5",
         "kimi",
-      ]);
-
-    if (isBinaryDomesticModel) {
-      const offValue = BINARY_MINIMAL_OFF_PROVIDERS.has(provider)
-        ? "minimal"
-        : "none";
-      return {
-        kind: "toggle",
-        offValue,
-        onValue: "high",
-        defaultOn: deriveToggleDefaultOn(option, provider, modelName),
-      };
-    }
+      ]))
+  ) {
+    return {
+      kind: "toggle",
+      offValue: isMinimalOffProvider(provider) ? "minimal" : "none",
+      onValue: "high",
+      defaultOn: deriveToggleDefaultOn(option, provider, modelName),
+    };
   }
 
   if (valid.length > 0) {

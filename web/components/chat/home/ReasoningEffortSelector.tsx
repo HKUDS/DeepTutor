@@ -22,6 +22,11 @@ import {
  *   endpoints.
  * - Hidden when the selected model does not support reasoning controls.
  */
+const TRIGGER_BASE =
+  "inline-flex h-8 shrink-0 items-center rounded-lg font-medium duration-150 active:scale-[0.97]";
+const IDLE_TONE =
+  "text-[var(--muted-foreground)] hover:bg-[var(--muted)]/55 hover:text-[var(--foreground)]";
+
 export default function ReasoningEffortSelector({
   option,
   value,
@@ -74,12 +79,12 @@ export default function ReasoningEffortSelector({
           onClick={() =>
             onChange(isThinkingOn ? control.offValue : control.onValue)
           }
-          className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-[13px] font-medium transition-[background-color,color,border-color,transform] duration-150 active:scale-[0.97] ${
+          className={`${TRIGGER_BASE} gap-1.5 border px-2.5 text-[13px] transition-[background-color,color,border-color,transform] ${
             disabled
               ? "cursor-not-allowed border-transparent text-[var(--border)]"
               : isThinkingOn
                 ? "border-[var(--primary)]/35 bg-[var(--primary)]/10 text-[var(--primary)] hover:bg-[var(--primary)]/15"
-                : "border-transparent text-[var(--muted-foreground)] hover:bg-[var(--muted)]/55 hover:text-[var(--foreground)]"
+                : `border-transparent ${IDLE_TONE}`
           }`}
         >
           <Brain size={15} strokeWidth={1.8} className="shrink-0" />
@@ -110,12 +115,12 @@ export default function ReasoningEffortSelector({
           onClick={() => setOpen((current) => !current)}
           aria-label={t("Reasoning effort")}
           aria-expanded={open}
-          className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-[14px] font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.97] ${
+          className={`${TRIGGER_BASE} gap-1 px-2 text-[14px] transition-[background-color,color,transform] ${
             disabled
               ? "cursor-not-allowed text-[var(--border)]"
               : open
                 ? "bg-[var(--muted)] text-[var(--foreground)]"
-                : "text-[var(--muted-foreground)] hover:bg-[var(--muted)]/55 hover:text-[var(--foreground)]"
+                : IDLE_TONE
           }`}
         >
           <Brain size={16} strokeWidth={1.7} className="shrink-0" />
