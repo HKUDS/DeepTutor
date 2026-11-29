@@ -112,6 +112,65 @@ def submission_service(monkeypatch, tmp_path):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("pause_at", ["insert_receipt", "link"])
+async def test_stop_during_reply_persistence_keeps_one_linked_reply(
+    submission_service, monkeypatch, pause_at
+):
+    service, store, coordinator, registry, _ = submission_service
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    saved_ids = []
+    add_message = store.add_message
+    link_turn_message = store.link_turn_message
+
+    async def delayed_add_message(*args, **kwargs):
+        message_id = await add_message(*args, **kwargs)
+        if kwargs.get("role") == "assistant":
+            saved_ids.append(message_id)
+            if pause_at == "insert_receipt" and len(saved_ids) == 1:
+                entered.set()
+                await release.wait()
+        return message_id
+
+    async def delayed_link(*args, **kwargs):
+        if pause_at == "link" and not entered.is_set():
+            entered.set()
+            await release.wait()
+        return await link_turn_message(*args, **kwargs)
+
+    monkeypatch.setattr(store, "add_message", delayed_add_message)
+    monkeypatch.setattr(store, "link_turn_message", delayed_link)
+    session, turn = await service.start_turn({"content": "Explain Fourier transforms"})
+    turn_id = turn["id"]
+    stopping = None
+    try:
+        await asyncio.wait_for(entered.wait(), 3)
+        task = registry.get(store)._executions[turn_id].task
+        stopping = asyncio.create_task(service.cancel_turn_and_wait(turn_id, timeout_seconds=3))
+        async with asyncio.timeout(3):
+            while not task.cancelling() and not task.done():
+                await asyncio.sleep(0.01)
+        release.set()
+        assert await stopping
+        restarted = SQLiteSessionStore(store.db_path)
+        persisted = await restarted.get_turn(turn_id)
+        assert persisted["status"] == "cancelled"
+        assert await coordinator.get_lease(turn_id) is None
+        assert saved_ids == [persisted["assistant_message_id"]]
+        messages = await restarted.get_messages(session["id"])
+        assert [message["role"] for message in messages] == ["user", "assistant"]
+        assert messages[-1]["content"] == "Recovered answer"
+        events = await restarted.get_events(turn_id)
+        assert [event["type"] for event in events][-2:] == ["error", "done"]
+        assert events[-1]["metadata"]["status"] == "cancelled"
+    finally:
+        release.set()
+        if stopping is not None:
+            await asyncio.gather(stopping, return_exceptions=True)
+        await registry.get(store).close()
+
+
+@pytest.mark.asyncio
 async def test_subscriber_waits_for_owned_terminal_envelope_and_replays_after_eviction(tmp_path):
     """A slow subscriber must get the real DONE ids even across cleanup (#1971)."""
     store = SQLiteSessionStore(tmp_path / "turns.db")
