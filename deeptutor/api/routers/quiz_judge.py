@@ -25,7 +25,7 @@ from pydantic import (
     model_validator,
 )
 
-from deeptutor.learning.semantic_assessment import FINAL_CONFIDENCE, Verdict
+from deeptutor.core.assessment import FINAL_CONFIDENCE, Verdict
 from deeptutor.services.config import PROJECT_ROOT, load_config_with_main
 from deeptutor.services.llm import stream as llm_stream
 from deeptutor.services.settings.interface_settings import get_response_language

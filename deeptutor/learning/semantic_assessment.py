@@ -10,10 +10,9 @@ import asyncio
 import hashlib
 import json
 import re
-from typing import Literal
 import unicodedata
 
-from pydantic import BaseModel, ConfigDict, Field
+from deeptutor.core.assessment import Verdict
 
 # Only strip known table layout tags. A generic <...> pattern also consumes
 # mathematical inequalities, and Markdown characters may be math operators.
@@ -39,32 +38,6 @@ class AssessmentUnavailable(ValueError):
 
 class SourceQuoteMismatch(AssessmentUnavailable):
     """The verifier returned a quotation that does not occur in its source."""
-
-
-VerdictResult = Literal["correct", "partial", "incorrect", "ungraded"]
-# A provider verdict below this confidence is recorded as ``ungraded``.
-FINAL_CONFIDENCE = 0.8
-
-
-class Verdict(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    result: VerdictResult
-    confidence: float = Field(ge=0, le=1)
-    feedback: str = Field(min_length=1, max_length=2000)
-    reference_answer: str = Field(default="", max_length=6000)
-
-    def receipt(self):
-        final = self.result != "ungraded" and self.confidence >= FINAL_CONFIDENCE
-        result = self.result if final else "ungraded"
-        return {
-            "result": result,
-            "final": final,
-            "needs_clarification": not final,
-            "is_correct": True if result == "correct" else False if result == "incorrect" else None,
-            "feedback": self.feedback,
-            "confidence": self.confidence,
-            **({"reference_answer": self.reference_answer} if self.reference_answer else {}),
-        }
 
 
 def fingerprint(value) -> str:

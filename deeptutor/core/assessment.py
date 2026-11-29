@@ -2,6 +2,8 @@
 
 from typing import Literal, get_args
 
+from pydantic import BaseModel, ConfigDict, Field
+
 AssessmentSource = Literal[
     "deep_question", "mastery_path", "immersive_reading", "book", "partner_chat", "import"
 ]
@@ -13,3 +15,29 @@ ASSESSMENT_SOURCES = frozenset(get_args(AssessmentSource))
 QUESTION_ORIGIN_TYPES = frozenset(get_args(QuestionOriginType))
 ASSESSMENT_TYPES = frozenset(get_args(AssessmentType))
 ASSESSMENT_RESULTS = frozenset(get_args(AssessmentResult))
+
+
+VerdictResult = Literal["correct", "partial", "incorrect", "ungraded"]
+# A provider verdict below this confidence is recorded as ``ungraded``.
+FINAL_CONFIDENCE = 0.8
+
+
+class Verdict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    result: VerdictResult
+    confidence: float = Field(ge=0, le=1)
+    feedback: str = Field(min_length=1, max_length=2000)
+    reference_answer: str = Field(default="", max_length=6000)
+
+    def receipt(self):
+        final = self.result != "ungraded" and self.confidence >= FINAL_CONFIDENCE
+        result = self.result if final else "ungraded"
+        return {
+            "result": result,
+            "final": final,
+            "needs_clarification": not final,
+            "is_correct": True if result == "correct" else False if result == "incorrect" else None,
+            "feedback": self.feedback,
+            "confidence": self.confidence,
+            **({"reference_answer": self.reference_answer} if self.reference_answer else {}),
+        }

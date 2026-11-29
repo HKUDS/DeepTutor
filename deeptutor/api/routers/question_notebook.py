@@ -14,8 +14,12 @@ import uuid as _uuid
 from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from deeptutor.core.assessment import AssessmentResult, AssessmentSource, QuestionOriginType
-from deeptutor.learning.semantic_assessment import VerdictResult
+from deeptutor.core.assessment import (
+    AssessmentResult,
+    AssessmentSource,
+    QuestionOriginType,
+    VerdictResult,
+)
 from deeptutor.services.session import get_sqlite_session_store
 from deeptutor.services.storage import get_attachment_store
 
