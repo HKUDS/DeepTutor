@@ -10,6 +10,7 @@ let frames: Map<number, FrameRequestCallback>;
 let nextFrame: number;
 let mutations: Array<() => void>;
 let resizes: Array<() => void>;
+let scrollHeightReads: number;
 
 function flushLayout() {
   act(() => {
@@ -37,10 +38,13 @@ function Harness({
 }
 
 beforeEach(() => {
-  height = 1000; top = 0; nextFrame = 0;
+  height = 1000; top = 0; nextFrame = 0; scrollHeightReads = 0;
   frames = new Map(); mutations = []; resizes = [];
   vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(200);
-  vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(() => height);
+  vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(() => {
+    scrollHeightReads += 1;
+    return height;
+  });
   vi.spyOn(Element.prototype, "scrollTop", "get").mockImplementation(() => top);
   vi.spyOn(Element.prototype, "scrollTop", "set").mockImplementation(value => {
     top = Math.max(0, Math.min(value, height - 200));
@@ -142,12 +146,13 @@ it("does not pin the transcript when only the composer height changes (#2745)", 
   const { rerender } = render(<Harness composerHeight={80} />);
   flushLayout();
   expect(top).toBe(800);
-  // Reader left the live end; composer autosize must not yank them back.
-  fireEvent.wheel(screen.getByTestId("scroll"), { deltaY: -20 });
-  top = 400;
-  fireEvent.scroll(screen.getByTestId("scroll"));
+  expect(following.current).toBe(true);
+  scrollHeightReads = 0;
+
+  // Keep follow mode armed: the regression was a composer-only rerender
+  // synchronously reading the expensive transcript layout while typing.
   rerender(<Harness composerHeight={160} />);
-  flushLayout();
-  expect(top).toBe(400);
-  expect(following.current).toBe(false);
+  expect(scrollHeightReads).toBe(0);
+  expect(top).toBe(800);
+  expect(following.current).toBe(true);
 });

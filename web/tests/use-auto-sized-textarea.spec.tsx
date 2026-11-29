@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useAutoSizedTextarea } from "@/lib/use-auto-sized-textarea";
 
@@ -7,10 +7,25 @@ let notifyResize: ResizeObserverCallback;
 const disconnect = vi.fn();
 let contentHeight = 26;
 
-function Input({ value = "", min = 28 }: { value?: string; min?: number }) {
+function Input({
+  value = "",
+  min = 28,
+  fontSize,
+}: {
+  value?: string;
+  min?: number;
+  fontSize?: number;
+}) {
   const ref = useRef<HTMLTextAreaElement>(null);
   useAutoSizedTextarea(ref, value, { min, max: 200 });
-  return <textarea ref={ref} value={value} readOnly rows={1} placeholder="Ask about this material…" />;
+  return <textarea
+    ref={ref}
+    value={value}
+    readOnly
+    rows={1}
+    placeholder="Ask about this material…"
+    style={fontSize ? { fontSize } : undefined}
+  />;
 }
 
 function resize(width: number) {
@@ -88,4 +103,49 @@ it("remeasures after a hidden panel reopens at the same width", () => {
   contentHeight = 208;
   resize(400);
   expect(screen.getByRole("textbox")).toHaveStyle({ height: "200px", overflowY: "auto" });
+});
+
+it("refreshes mirror styles when switching between same-width textareas", () => {
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(248);
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return Number.parseInt(this.style.fontSize, 10) || contentHeight;
+  });
+
+  const first = render(<Input value="Question" min={0} fontSize={32} />);
+  expect(screen.getByRole("textbox")).toHaveStyle({ height: "32px" });
+  first.unmount();
+
+  render(<Input value="Question" min={0} fontSize={48} />);
+  expect(screen.getByRole("textbox")).toHaveStyle({ height: "48px" });
+});
+
+it("defers a queued resize when IME composition starts before its frame", () => {
+  const frames: FrameRequestCallback[] = [];
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    frames.push(callback);
+    return frames.length;
+  });
+  vi.stubGlobal("cancelAnimationFrame", () => {});
+  const flushNextFrame = () => {
+    const callback = frames.shift();
+    if (!callback) throw new Error("Expected a queued animation frame");
+    act(() => callback(0));
+  };
+
+  const { rerender } = render(<Input value="a" />);
+  flushNextFrame();
+  const input = screen.getByRole("textbox");
+  expect(input).toHaveStyle({ height: "28px" });
+
+  contentHeight = 130;
+  rerender(<Input value="composing text" />);
+  fireEvent.compositionStart(input);
+  flushNextFrame();
+  expect(input).toHaveStyle({ height: "28px" });
+
+  fireEvent.compositionEnd(input);
+  flushNextFrame();
+  expect(input).toHaveStyle({ height: "130px" });
 });

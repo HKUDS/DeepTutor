@@ -15,8 +15,8 @@
  * full computed-style snapshot each time. On a KaTeX-heavy chat that layout
  * work dominated ComposerInput commits (hundreds of ms Layout effects in
  * Firefox — #2745 / #2743). Reuse one mirror per document, refresh styles
- * only when width changes, skip no-op height writes, and defer while IME
- * composition is active.
+ * when width or the source textarea changes, skip no-op height writes, and
+ * defer while IME composition is active.
  */
 
 import { useCallback, useLayoutEffect, useRef, type RefObject } from "react";
@@ -35,6 +35,7 @@ const MEASUREMENT_STYLES = [
 type MirrorState = {
   mirror: HTMLTextAreaElement;
   styleWidth: number;
+  styleSource: HTMLTextAreaElement | null;
 };
 
 const mirrorsByDocument = new WeakMap<Document, MirrorState>();
@@ -54,7 +55,7 @@ function mirrorFor(doc: Document): MirrorState {
     transition: "none", pointerEvents: "none",
   });
   doc.body.appendChild(mirror);
-  state = { mirror, styleWidth: Number.NaN };
+  state = { mirror, styleWidth: Number.NaN, styleSource: null };
   mirrorsByDocument.set(doc, state);
   return state;
 }
@@ -64,8 +65,9 @@ function syncMirrorStyles(
   state: MirrorState,
   width: number,
 ): void {
-  if (state.styleWidth === width) return;
+  if (state.styleWidth === width && state.styleSource === el) return;
   state.styleWidth = width;
+  state.styleSource = el;
   const computed = el.ownerDocument.defaultView!.getComputedStyle(el);
   for (const property of MEASUREMENT_STYLES) {
     state.mirror.style.setProperty(property, computed.getPropertyValue(property));
@@ -83,8 +85,10 @@ function measureContentHeight(el: HTMLTextAreaElement): number {
   if (width > 0) {
     syncMirrorStyles(el, state, width);
     state.mirror.style.width = `${width}px`;
-  } else if (Number.isNaN(state.styleWidth)) {
-    syncMirrorStyles(el, state, 0);
+  } else if (Number.isNaN(state.styleWidth) || state.styleSource !== el) {
+    const cachedWidth = Number.isNaN(state.styleWidth) ? 0 : state.styleWidth;
+    syncMirrorStyles(el, state, cachedWidth);
+    if (cachedWidth > 0) state.mirror.style.width = `${cachedWidth}px`;
   }
   state.mirror.value = el.value;
   return state.mirror.scrollHeight;
@@ -107,6 +111,10 @@ export function useAutoSizedTextarea(
   const rafRef = useRef(0);
 
   const resize = useCallback(() => {
+    if (composingRef.current) {
+      pendingResizeRef.current = true;
+      return;
+    }
     const el = ref.current;
     if (!el) return;
     const natural = measureContentHeight(el);
