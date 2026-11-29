@@ -220,3 +220,38 @@ To test a subpath preview build locally:
 cd docs && DOCS_BASE=/DeepTutor/pr-1 DOCS_NOINDEX=1 ASTRO_TELEMETRY_DISABLED=1 npm run build && cd ..
 DOCS_BASE=/DeepTutor/pr-1 python3 docs/scripts/check_docs.py dist
 ```
+
+### Upstream Worker previews for docs PRs
+
+The existing Docs PR path filters select preview builds. The build stores its
+checked static site for two days. A trusted upstream workflow downloads the
+artifact from that run and updates a named Cloudflare Worker Preview and one
+PR comment. Contributors can keep Pages disabled on their forks.
+
+To enable the integration:
+
+1. Put `.github/workflows/docs-worker-preview.yml` and its script on the
+   **default branch** (required for workflow-run and scheduled events). Put the
+   Docs artifact step and close-event handler on the target docs branch too.
+2. Reserve a dedicated assets-only Worker for this repository's previews with a
+   public workers.dev preview URL, no production bindings, and the `pr-N`
+   namespace reserved for this workflow. In the upstream `docs-preview`
+   GitHub environment set variables `DOCS_PREVIEW_ACCOUNT_ID`,
+   `DOCS_PREVIEW_WORKER`, and `DOCS_PREVIEW_COMPATIBILITY_DATE`. Add the
+   preview account's Workers deployment token as secret `DOCS_PREVIEW_API_TOKEN`.
+   Restrict environment access to trusted upstream refs. The upload uses the
+   pinned Wrangler CLI and an explicit assets-only config in a temporary
+   directory. No Cloudflare Git connection is required.
+3. Set the **repository variable** `DOCS_WORKER_PREVIEWS` to `true` after
+   the above setup. Until then the Pages workflow handles previews as before.
+
+Test from a fork with Pages disabled: edit a sentence in a Chinese guide, open
+the PR, and follow the comment link. Push another edit and check the displayed
+PR head and rendered text. The site is built from GitHub's PR merge checkout.
+Close one test PR without merging and merge another. In both cases verify the
+named Preview and all its deployments disappear from the dedicated Worker.
+
+Close handling is independent of changed paths. A daily sweep also checks the
+Worker's reserved preview names against GitHub. Re-run **Docs Worker preview**
+manually with a closed PR number to retry cleanup or repair its comment.
+Before disabling the integration, clean up outstanding previews.
