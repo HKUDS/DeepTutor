@@ -185,6 +185,7 @@ def test_list_llm_options_includes_reasoning_control():
                                 "model": "deepseek-chat",
                                 "reasoning_effort": "high",
                             },
+                            {"id": "m5", "name": "deepseek-chat-default", "model": "deepseek-chat"},
                         ],
                     },
                     {
@@ -203,7 +204,7 @@ def test_list_llm_options_includes_reasoning_control():
         "mode": "toggle",
         "off_value": "minimal",
         "on_value": "high",
-        "default_on": False,
+        "default_on": True,
     }
     assert by_id["m3"]["reasoning_control"] == {
         "mode": "toggle",
@@ -216,5 +217,11 @@ def test_list_llm_options_includes_reasoning_control():
         "off_value": "minimal",
         "on_value": "high",
         "default_on": True,
+    }
+    assert by_id["m5"]["reasoning_control"] == {
+        "mode": "toggle",
+        "off_value": "minimal",
+        "on_value": "high",
+        "default_on": False,
     }
     assert by_id["m2"]["reasoning_control"]["mode"] == "levels"

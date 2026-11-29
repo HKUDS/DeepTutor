@@ -129,7 +129,7 @@ it("renders a one-click Thinking toggle for binary domestic and custom models", 
   const onChange = vi.fn();
   const { rerender } = render(
     <ReasoningEffortSelector
-      option={option({ provider: "deepseek", model: "deepseek-flash" })}
+      option={option({ provider: "deepseek", model: "deepseek-chat" })}
       value={null}
       onChange={onChange}
     />,
@@ -141,7 +141,7 @@ it("renders a one-click Thinking toggle for binary domestic and custom models", 
 
   rerender(
     <ReasoningEffortSelector
-      option={option({ provider: "deepseek", model: "deepseek-flash" })}
+      option={option({ provider: "deepseek", model: "deepseek-chat" })}
       value="high"
       onChange={onChange}
     />,
@@ -151,6 +151,34 @@ it("renders a one-click Thinking toggle for binary domestic and custom models", 
   ).toBe("true");
   fireEvent.click(screen.getByRole("button", { name: "Reasoning effort" }));
   expect(onChange).toHaveBeenLastCalledWith("minimal");
+});
+
+it("shows DeepSeek Flash thinking as on by default and turns it off on the first click", () => {
+  const onChange = vi.fn();
+  const { rerender } = render(
+    <ReasoningEffortSelector
+      option={option({ provider: "deepseek", model: "deepseek-flash" })}
+      value={null}
+      onChange={onChange}
+    />,
+  );
+  const toggle = screen.getByRole("button", { name: "Reasoning effort" });
+  expect(toggle.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(toggle);
+  expect(onChange).toHaveBeenLastCalledWith("minimal");
+
+  rerender(
+    <ReasoningEffortSelector
+      option={option({ provider: "deepseek", model: "deepseek-flash" })}
+      value="minimal"
+      onChange={onChange}
+    />,
+  );
+  expect(
+    screen.getByRole("button", { name: "Reasoning effort" }).getAttribute("aria-pressed"),
+  ).toBe("false");
+  fireEvent.click(screen.getByRole("button", { name: "Reasoning effort" }));
+  expect(onChange).toHaveBeenLastCalledWith("high");
 });
 
 it("aligns default-on toggle state so models enabled by default turn off on a single click", () => {

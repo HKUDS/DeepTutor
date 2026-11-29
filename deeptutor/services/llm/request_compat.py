@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from typing import Literal
 
 import httpx
 
@@ -114,64 +115,153 @@ def is_response_format_unsupported(exc: Exception) -> bool:
     )
 
 
-def is_reasoning_param_unsupported(exc: Exception) -> bool:
-    """Whether a provider rejected reasoning/thinking request parameters (HTTP 400/422).
+_REASONING_FIELD_MARKERS = (
+    "reasoning_effort",
+    "reasoning effort",
+    "reasoning.effort",
+    "enable_thinking",
+    "reasoning_split",
+    "extra_body.thinking",
+    "extra_body.reasoning",
+    "thinking.type",
+    "'thinking'",
+    '"thinking"',
+    "'reasoning'",
+    '"reasoning"',
+    "parameter: reasoning",
+    "parameter reasoning",
+    "argument: reasoning",
+    "argument reasoning",
+    "field: reasoning",
+    "field reasoning",
+    "parameter: thinking",
+    "parameter thinking",
+    "argument: thinking",
+    "argument thinking",
+    "field: thinking",
+    "field thinking",
+    "reasoning is not supported",
+    "reasoning is unsupported",
+    "does not support reasoning",
+    "thinking is not supported",
+    "thinking is unsupported",
+    "does not support thinking",
+)
 
-    Gated strictly behind both a reasoning parameter mention and an
-    unsupported/unknown/invalid parameter marker so auth, quota, or unrelated
-    validation errors are never silently retried without thinking.
+_REASONING_PARAM_UNKNOWN_MARKERS = (
+    "unknown parameter",
+    "unknown_parameter",
+    "unrecognized request argument",
+    "unsupported parameter",
+    "unsupported_parameter",
+    "extra inputs are not permitted",
+    "extra_forbidden",
+    "unexpected keyword",
+)
+
+_REASONING_VALUE_MARKERS = (
+    "unsupported parameter value",
+    "unsupported_parameter_value",
+    "invalid value",
+    "invalid_value",
+    "unsupported value",
+    "unsupported_value",
+    "invalid_enum_value",
+    "literal_error",
+    "not a valid",
+    "is not valid",
+    "not valid",
+    "invalid choice",
+    "invalid option",
+    "supported values",
+    "allowed values",
+    "valid values",
+    "must be one of",
+    "expected one of",
+    "should be one of",
+    "input should be",
+    "only supports",
+    "only accepts",
+    "invalid reasoning_effort",
+    "invalid reasoning effort",
+    "unsupported reasoning_effort value",
+    "unsupported reasoning effort value",
+)
+
+_REASONING_VALUE_CONSTRAINT_RE = re.compile(
+    r"(?:reasoning[_ .]effort|thinking(?:\.type)?)\s+must\s+be\b"
+)
+
+_EFFORT_VALUE_TOKEN = (
+    r"(?:none|minimal|minimum|low|medium|high|xhigh|max|adaptive|enabled|disabled)"
+)
+_REASONING_VALUE_IN_UNSUPPORTED_RE = re.compile(
+    rf"(?:"
+    rf"(?:['\"]?(?:reasoning[_ .]effort|thinking(?:\.type)?)['\"]?\s+does\s+not\s+support)"
+    rf"|(?:['\"]?reasoning[_ .]effort['\"]?\s*(?:=|:|\s+)\s*['\"]?{_EFFORT_VALUE_TOKEN}['\"]?(?:$|[^a-z0-9_]))"
+    rf"|(?:(?:['\"]{_EFFORT_VALUE_TOKEN}['\"]|\b{_EFFORT_VALUE_TOKEN}\b)\s+(?:is\s+)?(?:not\s+(?:a\s+)?supported|unsupported|not\s+allowed|invalid))"
+    rf"|(?:does\s+not\s+support\s+(?:the\s+)?(?:value\s+|level\s+|effort\s+)?['\"]?{_EFFORT_VALUE_TOKEN}['\"]?(?:$|[^a-z0-9_]))"
+    rf"|(?:(?:invalid|unsupported)\s+(?:value|level|effort|mode))"
+    rf")"
+)
+
+
+def classify_reasoning_param_error(exc: Exception) -> Literal["param", "value"] | None:
+    """Classify an HTTP 400/422 reasoning-parameter rejection.
+
+    Returns:
+      - ``"param"`` when the upstream explicitly rejected the reasoning
+        parameter itself (safe to cache disablement for this endpoint/model).
+      - ``"value"`` when the upstream rejected a specific effort/mode value
+        (safe for a one-off retry without reasoning params, must NOT disable
+        other valid levels such as ``"low"`` on subsequent requests).
+      - ``None`` for auth, quota, transport, or unrelated validation errors.
     """
     status = getattr(exc, "status_code", None)
     if status is None:
         response = getattr(exc, "response", None)
         status = getattr(response, "status_code", None)
     if status is not None and status not in {400, 422}:
-        return False
+        return None
 
     text = error_text(exc)
-    mentions_reasoning = any(
-        field in text
-        for field in (
-            "reasoning_effort",
-            "reasoning effort",
-            "enable_thinking",
-            "reasoning_split",
-            "extra_body.thinking",
-            "extra_body.reasoning",
-            "'thinking'",
-            '"thinking"',
-            "'reasoning'",
-            '"reasoning"',
-            "parameter: reasoning",
-            "parameter reasoning",
-            "argument: reasoning",
-            "argument reasoning",
-            "field: reasoning",
-            "field reasoning",
-            "reasoning is not supported",
-            "reasoning is unsupported",
-            "does not support reasoning",
-            "thinking is not supported",
-            "does not support thinking",
-        )
+    if not any(field in text for field in _REASONING_FIELD_MARKERS):
+        return None
+
+    is_unsupported_param_value = (
+        "unsupported parameter value" in text or "unsupported_parameter_value" in text
     )
-    if not mentions_reasoning:
-        return False
-    return any(
-        marker in text
-        for marker in (
-            "unknown parameter",
-            "unrecognized request argument",
-            "unsupported parameter",
-            "not supported",
-            "unsupported",
-            "extra inputs are not permitted",
-            "unexpected keyword",
-            "invalid value",
-            "not valid",
-            "does not support",
-        )
-    )
+    if not is_unsupported_param_value and any(
+        marker in text for marker in _REASONING_PARAM_UNKNOWN_MARKERS
+    ):
+        return "param"
+
+    if any(
+        marker in text for marker in _REASONING_VALUE_MARKERS
+    ) or _REASONING_VALUE_CONSTRAINT_RE.search(text):
+        return "value"
+
+    if any(marker in text for marker in ("not supported", "unsupported", "does not support")):
+        if _REASONING_VALUE_IN_UNSUPPORTED_RE.search(text):
+            return "value"
+        return "param"
+
+    return None
+
+
+def is_reasoning_param_error(exc: Exception) -> bool:
+    """Whether a provider rejected a reasoning parameter or its value (HTTP 400/422)."""
+    return classify_reasoning_param_error(exc) is not None
+
+
+def is_reasoning_param_unsupported(exc: Exception) -> bool:
+    """Whether a provider rejected the reasoning/thinking parameter itself (HTTP 400/422).
+
+    Returns ``False`` for value-specific rejections (e.g. ``invalid value`` for
+    ``reasoning_effort``) so callers can still do a one-off retry without
+    caching a permanent disablement across other valid effort levels.
+    """
+    return classify_reasoning_param_error(exc) == "param"
 
 
 def is_forced_tool_choice_unsupported(exc: Exception) -> bool:
@@ -324,8 +414,10 @@ def is_transient_transport_error(exc: Exception) -> bool:
 
 
 __all__ = [
+    "classify_reasoning_param_error",
     "error_text",
     "is_image_input_unsupported",
+    "is_reasoning_param_error",
     "is_reasoning_param_unsupported",
     "is_response_format_unsupported",
     "is_stream_options_unsupported",

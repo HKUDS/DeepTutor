@@ -338,6 +338,16 @@ def _is_qwen_instruct(model_name: str) -> bool:
     return "instruct" in tokens
 
 
+# Models whose upstream API enables thinking by default even when the request
+# omits ``thinking`` / ``reasoning_effort``. Kept separate from
+# ``_PROVIDER_REASONING_PATTERNS`` so requests without an explicit override
+# continue to omit wire parameters and rely on the API default, while the UI
+# toggle starts ON and disables thinking on the first click.
+_PROVIDER_IMPLICIT_THINKING_ON_PATTERNS: dict[str, tuple[str, ...]] = {
+    "deepseek": ("deepseek-flash", "deepseek-v4-flash", "deepseek-v4.1-flash"),
+}
+
+
 def _default_toggle_on(
     resolved_provider: str,
     model_name: str,
@@ -352,9 +362,14 @@ def _default_toggle_on(
     patterns = _PROVIDER_REASONING_PATTERNS.get(resolved_provider, ())
     if patterns and _matches(model_name, patterns):
         return True
+    implicit_on = _PROVIDER_IMPLICIT_THINKING_ON_PATTERNS.get(resolved_provider, ())
+    if implicit_on and _matches(model_name, implicit_on):
+        return True
     if resolved_provider in {"custom", "siliconflow"}:
         custom_style, custom_patterns = _custom_thinking_style(model_name)
         if custom_style and custom_patterns and _matches(model_name, custom_patterns):
+            return True
+        if _matches(model_name, _PROVIDER_IMPLICIT_THINKING_ON_PATTERNS["deepseek"]):
             return True
     return False
 

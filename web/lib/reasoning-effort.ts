@@ -211,6 +211,7 @@ function tableReasoningEffortOptions(
         "deepseek-reasoner",
         "deepseek-v4-pro",
         "deepseek-v4-flash",
+        "deepseek-v4.1-flash",
         "deepseek-flash",
         "qwen3",
         "qwen-3",
@@ -341,7 +342,13 @@ function deriveToggleDefaultOn(
   }
   if (isQwenInstruct(modelName)) return false;
   if (provider === "deepseek") {
-    return includesAny(modelName, ["deepseek-v4-pro", "deepseek-reasoner"]);
+    return includesAny(modelName, [
+      "deepseek-v4-pro",
+      "deepseek-reasoner",
+      "deepseek-flash",
+      "deepseek-v4-flash",
+      "deepseek-v4.1-flash",
+    ]);
   }
   if (provider === "dashscope") {
     return includesAny(modelName, ["qwen3", "qwen-3", "qwq", "qwen-plus"]);
@@ -355,6 +362,9 @@ function deriveToggleDefaultOn(
       "deepseek-v4-pro",
       "deepseek-reasoner",
       "deepseek-r1",
+      "deepseek-flash",
+      "deepseek-v4-flash",
+      "deepseek-v4.1-flash",
     ]);
   }
   return false;

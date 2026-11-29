@@ -387,6 +387,14 @@ test("deepseek-flash and deepseek-v4-flash expose binary thinking controls in se
 
   assert.deepEqual(
     resolveReasoningControl({ provider: "deepseek", model: "deepseek-flash" }),
+    { kind: "toggle", offValue: "minimal", onValue: "high", defaultOn: true },
+  );
+  assert.deepEqual(
+    resolveReasoningControl({ provider: "deepseek", model: "deepseek-v4-flash" }),
+    { kind: "toggle", offValue: "minimal", onValue: "high", defaultOn: true },
+  );
+  assert.deepEqual(
+    resolveReasoningControl({ provider: "deepseek", model: "deepseek-chat" }),
     { kind: "toggle", offValue: "minimal", onValue: "high", defaultOn: false },
   );
   assert.deepEqual(

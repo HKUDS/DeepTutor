@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 import threading
+from urllib.parse import urlsplit
 
 # Provider capabilities configuration
 # Keys are binding names (lowercase), values are capability dictionaries
@@ -568,28 +569,60 @@ def is_forced_tool_choice_disabled_at_runtime(
     return (binding.lower(), model.lower()) in _RUNTIME_DISABLED_FORCED_TOOL_CHOICE
 
 
-# Runtime cache for providers/models that reject reasoning/thinking parameters
-# (HTTP 400/422). Keyed by (binding_lower, model_lower) so multi-turn / tool-call
-# loops skip reasoning parameters directly after the first rejection instead of
-# paying a 400 round-trip on every turn.
-_RUNTIME_DISABLED_REASONING_PARAMS: set[tuple[str, str]] = set()
+# Runtime cache for endpoints/models that reject reasoning/thinking parameters
+# themselves (HTTP 400/422). Keyed by (binding_lower, model_lower, endpoint) so
+# multi-turn / tool-call loops skip unsupported parameters on the same endpoint
+# without leaking disablement across different relays that share a binding and
+# model ID.
+_RUNTIME_DISABLED_REASONING_PARAMS: set[tuple[str, str, str]] = set()
 
 
-def disable_reasoning_params_at_runtime(binding: str | None, model: str | None) -> None:
-    """Mark a (binding, model) pair as rejecting reasoning/thinking parameters."""
+def _normalize_runtime_endpoint(api_base: str | None) -> str:
+    raw = str(api_base or "").strip()
+    if not raw:
+        return ""
+    parsed = urlsplit(raw)
+    if parsed.scheme and parsed.netloc:
+        scheme = parsed.scheme.lower()
+        netloc = parsed.netloc.lower()
+        if (scheme == "https" and netloc.endswith(":443")) or (
+            scheme == "http" and netloc.endswith(":80")
+        ):
+            netloc = netloc.rsplit(":", 1)[0]
+        path = parsed.path.rstrip("/")
+        normalized = f"{scheme}://{netloc}{path}"
+        if parsed.query:
+            normalized = f"{normalized}?{parsed.query}"
+        return normalized
+    return raw.rstrip("/").lower()
+
+
+def disable_reasoning_params_at_runtime(
+    binding: str | None,
+    model: str | None,
+    api_base: str | None = None,
+) -> None:
+    """Mark a (binding, model, endpoint) tuple as rejecting reasoning/thinking parameters."""
     if not binding or not model:
         return
-    _RUNTIME_DISABLED_REASONING_PARAMS.add((binding.lower(), model.lower()))
+    _RUNTIME_DISABLED_REASONING_PARAMS.add(
+        (binding.lower(), model.lower(), _normalize_runtime_endpoint(api_base))
+    )
 
 
 def is_reasoning_params_disabled_at_runtime(
     binding: str | None,
     model: str | None,
+    api_base: str | None = None,
 ) -> bool:
-    """Whether this pair was recorded by :func:`disable_reasoning_params_at_runtime`."""
+    """Whether this (binding, model, endpoint) was recorded by :func:`disable_reasoning_params_at_runtime`."""
     if not binding or not model:
         return False
-    return (binding.lower(), model.lower()) in _RUNTIME_DISABLED_REASONING_PARAMS
+    return (
+        binding.lower(),
+        model.lower(),
+        _normalize_runtime_endpoint(api_base),
+    ) in _RUNTIME_DISABLED_REASONING_PARAMS
 
 
 def supports_response_format(binding: str, model: str | None = None) -> bool:

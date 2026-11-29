@@ -151,7 +151,23 @@ def test_resolve_reasoning_control_single_source_of_truth():
         strip_reasoning_kwargs,
     )
 
-    assert resolve_reasoning_control("deepseek", "deepseek-flash") == {
+    for flash_model in ("deepseek-flash", "deepseek-v4-flash", "deepseek-v4.1-flash"):
+        assert resolve_reasoning_control("deepseek", flash_model) == {
+            "mode": "toggle",
+            "off_value": "minimal",
+            "on_value": "high",
+            "default_on": True,
+        }
+        assert (
+            build_openai_compatible_reasoning_kwargs(
+                spec=None, binding="deepseek", model=flash_model, reasoning_effort=None
+            )
+            == {}
+        )
+        assert build_openai_compatible_reasoning_kwargs(
+            spec=None, binding="deepseek", model=flash_model, reasoning_effort="minimal"
+        ) == {"extra_body": {"thinking": {"type": "disabled"}}}
+    assert resolve_reasoning_control("deepseek", "deepseek-chat") == {
         "mode": "toggle",
         "off_value": "minimal",
         "on_value": "high",

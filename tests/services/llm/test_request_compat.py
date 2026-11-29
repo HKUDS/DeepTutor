@@ -132,8 +132,14 @@ def test_response_format_classifier_ignores_unrelated_unsupported_params() -> No
 
 def test_is_reasoning_param_unsupported_matches_only_400_reasoning_rejections():
     from deeptutor.services.llm import request_compat
-    from deeptutor.services.llm.request_compat import is_reasoning_param_unsupported
+    from deeptutor.services.llm.request_compat import (
+        classify_reasoning_param_error,
+        is_reasoning_param_error,
+        is_reasoning_param_unsupported,
+    )
 
+    assert "classify_reasoning_param_error" in request_compat.__all__
+    assert "is_reasoning_param_error" in request_compat.__all__
     assert "is_reasoning_param_unsupported" in request_compat.__all__
 
     class FakeBadRequest(Exception):
@@ -141,26 +147,56 @@ def test_is_reasoning_param_unsupported_matches_only_400_reasoning_rejections():
             super().__init__(msg)
             self.status_code = status_code
 
-    assert is_reasoning_param_unsupported(
-        FakeBadRequest("Unknown parameter: 'reasoning_effort'", 400)
-    )
-    assert is_reasoning_param_unsupported(
-        FakeBadRequest("Extra inputs are not permitted: enable_thinking", 422)
-    )
-    assert is_reasoning_param_unsupported(FakeBadRequest("Unknown parameter: 'reasoning'", 400))
-    assert is_reasoning_param_unsupported(
-        FakeBadRequest("Unsupported parameter: extra_body.reasoning", 400)
-    )
-    assert is_reasoning_param_unsupported(
-        FakeBadRequest("Field reasoning is not supported by this model", 400)
-    )
-    assert not is_reasoning_param_unsupported(FakeBadRequest("Incorrect API key provided", 401))
-    assert not is_reasoning_param_unsupported(
-        FakeBadRequest("Rate limit reached for reasoning_effort requests", 429)
-    )
-    assert not is_reasoning_param_unsupported(
-        FakeBadRequest("Unknown parameter: 'max_tokens'", 400)
-    )
+    # Parameter-level rejections: retryable AND safe to cache per endpoint.
+    for msg, status in (
+        ("Unknown parameter: 'reasoning_effort'", 400),
+        ("Extra inputs are not permitted: enable_thinking", 422),
+        ("Unknown parameter: 'reasoning'", 400),
+        ("Unsupported parameter: extra_body.reasoning", 400),
+        ("Field reasoning is not supported by this model", 400),
+        ("This model does not support reasoning_effort", 400),
+    ):
+        exc = FakeBadRequest(msg, status)
+        assert classify_reasoning_param_error(exc) == "param", msg
+        assert is_reasoning_param_unsupported(exc) is True, msg
+        assert is_reasoning_param_error(exc) is True, msg
+
+    # Value-level rejections: retryable once, must NOT cache parameter disablement.
+    for msg, status in (
+        ("Invalid value: 'high' for 'reasoning_effort'", 400),
+        (
+            "Unsupported value: 'reasoning_effort' does not support 'high' with this model. "
+            "Supported values are: 'low' and 'medium'.",
+            400,
+        ),
+        ("Unsupported parameter value: 'high' for 'reasoning_effort'", 400),
+        ("reasoning_effort='high' is not supported", 400),
+        ("'high' is not supported for reasoning_effort", 400),
+        ("Model does not support 'high' for reasoning_effort", 400),
+        ("reasoning_effort must be one of ['low', 'medium']", 400),
+        (
+            "{'detail': [{'type': 'literal_error', 'loc': ['body', 'reasoning_effort'], "
+            "'msg': \"Input should be 'low' or 'medium'\", 'input': 'high'}]}",
+            422,
+        ),
+    ):
+        exc = FakeBadRequest(msg, status)
+        assert classify_reasoning_param_error(exc) == "value", msg
+        assert is_reasoning_param_unsupported(exc) is False, msg
+        assert is_reasoning_param_error(exc) is True, msg
+
+    # Unrelated errors: neither retryable nor cacheable.
+    for msg, status in (
+        ("Incorrect API key provided", 401),
+        ("Rate limit reached for reasoning_effort requests", 429),
+        ("Unknown parameter: 'max_tokens'", 400),
+        ("Thinking mode does not support this tool_choice", 400),
+        ("Maximum context length exceeded (reasoning_effort=high)", 400),
+    ):
+        exc = FakeBadRequest(msg, status)
+        assert classify_reasoning_param_error(exc) is None, msg
+        assert is_reasoning_param_unsupported(exc) is False, msg
+        assert is_reasoning_param_error(exc) is False, msg
 
 
 def test_openai_compat_provider_caches_reasoning_400_fallback_across_turns() -> None:
@@ -230,7 +266,25 @@ def test_openai_compat_provider_caches_reasoning_400_fallback_across_turns() -> 
         assert len(seen_kwargs) == 2
         assert seen_kwargs[0].get("reasoning_effort") == "high"
         assert "reasoning_effort" not in seen_kwargs[1]
-        assert is_reasoning_params_disabled_at_runtime("custom", "custom-chat") is True
+        assert (
+            is_reasoning_params_disabled_at_runtime(
+                "custom", "custom-chat", "https://relay.example.com/v1"
+            )
+            is True
+        )
+        assert (
+            is_reasoning_params_disabled_at_runtime(
+                "custom", "custom-chat", "https://RELAY.EXAMPLE.COM/v1/"
+            )
+            is True
+        )
+        assert (
+            is_reasoning_params_disabled_at_runtime(
+                "custom", "custom-chat", "https://other-relay.example.com/v1"
+            )
+            is False
+        )
+        assert is_reasoning_params_disabled_at_runtime("custom", "custom-chat") is False
 
         # Second call (streaming) skips reasoning params upfront without another 400 round-trip.
         second = asyncio.run(
@@ -304,6 +358,350 @@ def test_openai_compat_provider_stream_400_fallback_caches_disablement() -> None
         assert len(seen_kwargs) == 2
         assert seen_kwargs[0]["extra_body"] == {"enable_thinking": True}
         assert "extra_body" not in seen_kwargs[1]
-        assert is_reasoning_params_disabled_at_runtime("siliconflow", "vendor/no-thinking-model")
+        assert is_reasoning_params_disabled_at_runtime(
+            "siliconflow", "vendor/no-thinking-model", "https://api.siliconflow.cn/v1"
+        )
+        assert not is_reasoning_params_disabled_at_runtime(
+            "siliconflow", "vendor/no-thinking-model", "https://other.siliconflow.cn/v1"
+        )
+    finally:
+        llm_capabilities._RUNTIME_DISABLED_REASONING_PARAMS.clear()
+
+
+def test_openai_compat_provider_value_rejection_retries_once_without_disabling_low_on_a_or_b() -> (
+    None
+):
+    """A relay rejecting ``high`` as an invalid value retries once but still receives ``low``,
+    and another relay with the same binding and model ID is unaffected."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from deeptutor.services.llm import capabilities as llm_capabilities
+    from deeptutor.services.llm.capabilities import is_reasoning_params_disabled_at_runtime
+    from deeptutor.services.llm.provider_core.openai_compat_provider import OpenAICompatProvider
+    from deeptutor.services.provider_registry import find_by_name
+
+    class FakeBadRequest(Exception):
+        def __init__(self, msg: str, status_code: int = 400):
+            super().__init__(msg)
+            self.status_code = status_code
+
+    def _ok_response(stream: bool):
+        if stream:
+
+            async def _stream():
+                yield SimpleNamespace(
+                    choices=[
+                        SimpleNamespace(
+                            delta=SimpleNamespace(content="ok", tool_calls=None),
+                            finish_reason="stop",
+                        )
+                    ]
+                )
+
+            return _stream()
+        return SimpleNamespace(
+            choices=[
+                SimpleNamespace(
+                    message=SimpleNamespace(content="ok", tool_calls=None),
+                    finish_reason="stop",
+                )
+            ],
+            usage=None,
+        )
+
+    for use_stream in (False, True):
+        llm_capabilities._RUNTIME_DISABLED_REASONING_PARAMS.clear()
+        try:
+            relay_a = OpenAICompatProvider(
+                api_key="key-a",
+                api_base="https://relay-a.example.com/v1",
+                default_model="shared-model",
+                spec=find_by_name("custom"),
+                provider_name="custom",
+                configure_env=False,
+            )
+            relay_b = OpenAICompatProvider(
+                api_key="key-b",
+                api_base="https://relay-b.example.com/v1",
+                default_model="shared-model",
+                spec=find_by_name("custom"),
+                provider_name="custom",
+                configure_env=False,
+            )
+            seen_a: list[dict] = []
+            seen_b: list[dict] = []
+
+            async def fake_a(**kwargs):
+                seen_a.append(dict(kwargs))
+                if kwargs.get("reasoning_effort") == "high":
+                    raise FakeBadRequest(
+                        "Invalid value: 'high' for 'reasoning_effort'. Supported values are: 'low'.",
+                        400,
+                    )
+                return _ok_response(bool(kwargs.get("stream")))
+
+            async def fake_b(**kwargs):
+                seen_b.append(dict(kwargs))
+                return _ok_response(bool(kwargs.get("stream")))
+
+            relay_a._client.chat.completions.create = fake_a  # type: ignore[method-assign]
+            relay_b._client.chat.completions.create = fake_b  # type: ignore[method-assign]
+
+            async def _call(provider: OpenAICompatProvider, effort: str):
+                if use_stream:
+                    return await provider.chat_stream(
+                        messages=[{"role": "user", "content": "hi"}],
+                        model="shared-model",
+                        reasoning_effort=effort,
+                    )
+                return await provider.chat(
+                    messages=[{"role": "user", "content": "hi"}],
+                    model="shared-model",
+                    reasoning_effort=effort,
+                )
+
+            # 1. Send high to A -> rejected with 400, retries once without reasoning_effort.
+            res1 = asyncio.run(_call(relay_a, "high"))
+            assert res1.content == "ok"
+            assert len(seen_a) == 2
+            assert seen_a[0].get("reasoning_effort") == "high"
+            assert "reasoning_effort" not in seen_a[1]
+            assert not is_reasoning_params_disabled_at_runtime(
+                "custom", "shared-model", "https://relay-a.example.com/v1"
+            )
+
+            # 2. Send low to A -> A still receives low.
+            res2 = asyncio.run(_call(relay_a, "low"))
+            assert res2.content == "ok"
+            assert len(seen_a) == 3
+            assert seen_a[2].get("reasoning_effort") == "low"
+
+            # 3. Send low to B -> B still receives low.
+            res3 = asyncio.run(_call(relay_b, "low"))
+            assert res3.content == "ok"
+            assert len(seen_b) == 1
+            assert seen_b[0].get("reasoning_effort") == "low"
+        finally:
+            llm_capabilities._RUNTIME_DISABLED_REASONING_PARAMS.clear()
+
+
+def test_openai_compat_provider_param_rejection_cache_is_scoped_by_endpoint() -> None:
+    """Caching a parameter-level rejection on Relay A must not disable reasoning params on Relay B."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from deeptutor.services.llm import capabilities as llm_capabilities
+    from deeptutor.services.llm.capabilities import is_reasoning_params_disabled_at_runtime
+    from deeptutor.services.llm.provider_core.openai_compat_provider import OpenAICompatProvider
+    from deeptutor.services.provider_registry import find_by_name
+
+    class FakeBadRequest(Exception):
+        def __init__(self, msg: str, status_code: int = 400):
+            super().__init__(msg)
+            self.status_code = status_code
+
+    def _ok():
+        return SimpleNamespace(
+            choices=[
+                SimpleNamespace(
+                    message=SimpleNamespace(content="ok", tool_calls=None),
+                    finish_reason="stop",
+                )
+            ],
+            usage=None,
+        )
+
+    llm_capabilities._RUNTIME_DISABLED_REASONING_PARAMS.clear()
+    try:
+        relay_a = OpenAICompatProvider(
+            api_key="key-a",
+            api_base="https://relay-a.example.com/v1",
+            default_model="shared-model",
+            spec=find_by_name("custom"),
+            provider_name="custom",
+            configure_env=False,
+        )
+        relay_b = OpenAICompatProvider(
+            api_key="key-b",
+            api_base="https://relay-b.example.com/v1",
+            default_model="shared-model",
+            spec=find_by_name("custom"),
+            provider_name="custom",
+            configure_env=False,
+        )
+        seen_a: list[dict] = []
+        seen_b: list[dict] = []
+
+        async def fake_a(**kwargs):
+            seen_a.append(dict(kwargs))
+            if "reasoning_effort" in kwargs:
+                raise FakeBadRequest("Unknown parameter: 'reasoning_effort'", 400)
+            return _ok()
+
+        async def fake_b(**kwargs):
+            seen_b.append(dict(kwargs))
+            return _ok()
+
+        relay_a._client.chat.completions.create = fake_a  # type: ignore[method-assign]
+        relay_b._client.chat.completions.create = fake_b  # type: ignore[method-assign]
+
+        # Relay A rejects the parameter itself -> retried once and cached for Relay A's endpoint.
+        first = asyncio.run(
+            relay_a.chat(
+                messages=[{"role": "user", "content": "hi"}],
+                model="shared-model",
+                reasoning_effort="high",
+            )
+        )
+        assert first.content == "ok"
+        assert len(seen_a) == 2
+        assert seen_a[0].get("reasoning_effort") == "high"
+        assert "reasoning_effort" not in seen_a[1]
+        assert is_reasoning_params_disabled_at_runtime(
+            "custom", "shared-model", "https://relay-a.example.com/v1"
+        )
+        assert not is_reasoning_params_disabled_at_runtime(
+            "custom", "shared-model", "https://relay-b.example.com/v1"
+        )
+
+        # Follow-up request to Relay A skips reasoning_effort upfront.
+        second = asyncio.run(
+            relay_a.chat(
+                messages=[{"role": "user", "content": "again"}],
+                model="shared-model",
+                reasoning_effort="low",
+            )
+        )
+        assert second.content == "ok"
+        assert len(seen_a) == 3
+        assert "reasoning_effort" not in seen_a[2]
+
+        # Relay B (same binding + model ID, different API base) still receives low.
+        third = asyncio.run(
+            relay_b.chat(
+                messages=[{"role": "user", "content": "hi B"}],
+                model="shared-model",
+                reasoning_effort="low",
+            )
+        )
+        assert third.content == "ok"
+        assert len(seen_b) == 1
+        assert seen_b[0].get("reasoning_effort") == "low"
+    finally:
+        llm_capabilities._RUNTIME_DISABLED_REASONING_PARAMS.clear()
+
+
+def test_openai_compat_provider_real_sdk_two_mocked_relays_preserve_low() -> None:
+    """Exercise the real AsyncOpenAI SDK + BadRequestError path against two mocked relays."""
+    import asyncio
+    import importlib
+    import json
+
+    from deeptutor.services.llm import capabilities as llm_capabilities
+    from deeptutor.services.llm.provider_core.openai_compat_provider import OpenAICompatProvider
+    from deeptutor.services.provider_registry import find_by_name
+
+    def _attach_mock_transport(provider: OpenAICompatProvider, handler):
+        sdk = provider._client
+        base = importlib.import_module(type(sdk).__module__.split(".")[0] + "._base_client")
+        transport_mod = getattr(base, "httpx2", None) or base.httpx
+
+        def _adapt(request):
+            status, payload = handler(json.loads(request.content.decode("utf-8")))
+            return transport_mod.Response(status, json=payload)
+
+        provider._client = sdk.with_options(
+            http_client=transport_mod.AsyncClient(transport=transport_mod.MockTransport(_adapt))
+        )
+
+    ok_body = {
+        "id": "chatcmpl-test",
+        "object": "chat.completion",
+        "created": 0,
+        "model": "shared-model",
+        "choices": [
+            {
+                "index": 0,
+                "message": {"role": "assistant", "content": "ok"},
+                "finish_reason": "stop",
+            }
+        ],
+    }
+
+    async def _run() -> None:
+        relay_a = OpenAICompatProvider(
+            api_key="key-a",
+            api_base="https://relay-a.example.com/v1",
+            default_model="shared-model",
+            spec=find_by_name("custom"),
+            provider_name="custom",
+            configure_env=False,
+        )
+        relay_b = OpenAICompatProvider(
+            api_key="key-b",
+            api_base="https://relay-b.example.com/v1",
+            default_model="shared-model",
+            spec=find_by_name("custom"),
+            provider_name="custom",
+            configure_env=False,
+        )
+        bodies_a: list[dict] = []
+        bodies_b: list[dict] = []
+
+        def handle_a(body: dict):
+            bodies_a.append(body)
+            if body.get("reasoning_effort") == "high":
+                return (
+                    400,
+                    {
+                        "error": {
+                            "message": "Invalid value: 'high'. Supported values are: 'low'.",
+                            "type": "invalid_request_error",
+                            "param": "reasoning_effort",
+                            "code": "invalid_value",
+                        }
+                    },
+                )
+            return 200, ok_body
+
+        def handle_b(body: dict):
+            bodies_b.append(body)
+            return 200, ok_body
+
+        _attach_mock_transport(relay_a, handle_a)
+        _attach_mock_transport(relay_b, handle_b)
+
+        try:
+            r1 = await relay_a.chat(
+                messages=[{"role": "user", "content": "1"}],
+                model="shared-model",
+                reasoning_effort="high",
+            )
+            assert r1.content == "ok"
+            assert [b.get("reasoning_effort") for b in bodies_a] == ["high", None]
+
+            r2 = await relay_a.chat(
+                messages=[{"role": "user", "content": "2"}],
+                model="shared-model",
+                reasoning_effort="low",
+            )
+            assert r2.content == "ok"
+            assert [b.get("reasoning_effort") for b in bodies_a] == ["high", None, "low"]
+
+            r3 = await relay_b.chat(
+                messages=[{"role": "user", "content": "3"}],
+                model="shared-model",
+                reasoning_effort="low",
+            )
+            assert r3.content == "ok"
+            assert [b.get("reasoning_effort") for b in bodies_b] == ["low"]
+        finally:
+            await relay_a._client.close()
+            await relay_b._client.close()
+
+    llm_capabilities._RUNTIME_DISABLED_REASONING_PARAMS.clear()
+    try:
+        asyncio.run(_run())
     finally:
         llm_capabilities._RUNTIME_DISABLED_REASONING_PARAMS.clear()
