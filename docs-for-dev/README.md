@@ -60,6 +60,8 @@ installation before deciding to reinstall it.
 - [Knowledge migration](KNOWLEDGE_MIGRATION.md), [indexing recovery](INDEXING_RECOVERY.md),
   and [source visuals](SOURCE_VISUALS.md): ingestion, publication, original
   evidence and visual assessment.
+- [Multi-vector embedding](MULTI_VECTOR_EMBEDDING.md): the OmniEVIE provider,
+  per-version vector stores, MaxSim retrieval and the server API.
 - [Scientific research](SCIENTIFIC_RESEARCH.md): paper tools, evidence and MCP
   authorization.
 - [Practice](PRACTICE.md): question imports, review records and scheduling.

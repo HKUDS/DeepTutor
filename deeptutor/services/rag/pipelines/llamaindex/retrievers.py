@@ -189,6 +189,21 @@ def persist_bm25_retriever(index: Any, storage_dir: Path, *, top_k: int) -> bool
         return False
 
 
+def _dense_retriever(
+    index: Any, storage_dir: Path | None, top_k: int, node_ids: set[str] | None = None
+) -> Any:
+    """The dense leg: MaxSim where the version stores multi-vector embeddings
+    (multivector.py), else the vector store's nearest neighbours."""
+    from . import multivector
+
+    try:
+        found = multivector.retriever(index, storage_dir, top_k, node_ids=node_ids)
+    except Exception:
+        logger.exception("Multi-vector store unreadable in %s; using the vector store", storage_dir)
+        found = None
+    return found if found is not None else index.as_retriever(similarity_top_k=top_k)
+
+
 def build_retriever(
     index: Any,
     storage_dir: Path,
@@ -200,7 +215,7 @@ def build_retriever(
     top_k = max(1, int(top_k))
     retrieval_config = config or retrieval_config_from_settings()
     if retrieval_config.profile == VECTOR_PROFILE:
-        return index.as_retriever(similarity_top_k=top_k)
+        return _dense_retriever(index, storage_dir, top_k)
 
     bm25_top_k = retrieval_config.candidate_top_k(top_k, retrieval_config.bm25_top_k_multiplier)
     bm25_retriever = build_bm25_retriever(index, storage_dir, top_k=bm25_top_k)
@@ -213,13 +228,13 @@ def build_retriever(
             "or switch the profile to 'vector'.",
             retrieval_config.profile,
         )
-        return index.as_retriever(similarity_top_k=top_k)
+        return _dense_retriever(index, storage_dir, top_k)
 
     if retrieval_config.profile == HYBRID_PROFILE:
         vector_top_k = retrieval_config.candidate_top_k(
             top_k, retrieval_config.vector_top_k_multiplier
         )
-        vector_retriever = index.as_retriever(similarity_top_k=vector_top_k)
+        vector_retriever = _dense_retriever(index, storage_dir, vector_top_k)
         return QueryFusionRetriever(
             [vector_retriever, _MatchedOnlyRetriever(bm25_retriever)],
             llm=MockLLM(),
@@ -229,7 +244,7 @@ def build_retriever(
             use_async=False,
         )
 
-    return index.as_retriever(similarity_top_k=top_k)
+    return _dense_retriever(index, storage_dir, top_k)
 
 
 def retrieve_nodes(
@@ -354,6 +369,7 @@ def retrieve_scoped_nodes(
     *,
     top_k: int = 8,
     raw_root: Path | None = None,
+    storage_dir: Path | None = None,
 ) -> list[Any]:
     """Restrict the corpus before retrieval, including the BM25 component."""
     index = _scoped_index(
@@ -364,7 +380,7 @@ def retrieve_scoped_nodes(
     nodes = list(index.docstore.docs.values())
     ids = {node.node_id for node in nodes}
     count = min(top_k, len(nodes))
-    vector = index.as_retriever(similarity_top_k=count)
+    vector = _dense_retriever(index, storage_dir, count, node_ids=ids)
     bm25_cls = _import_bm25_retriever()
     if bm25_cls is not None:
         lexical = bm25_cls.from_defaults(

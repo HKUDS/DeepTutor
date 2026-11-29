@@ -107,6 +107,7 @@ EMBEDDING_PROVIDER_LABELS = {
     "jina": "Jina",
     "vllm": "vLLM / LM Studio",
     "lemonade": "Lemonade Server",
+    "omnievie": "OmniEVIE (multi-vector)",
     "siliconflow": "SiliconFlow",
     "ollama": "Ollama",
     "cohere": "Cohere",
@@ -124,6 +125,7 @@ EMBEDDING_PROVIDER_DEFAULT_ENDPOINTS = {
     "ollama": "http://localhost:11434/api/embed",
     "vllm": "http://localhost:8000/v1/embeddings",
     "lemonade": "http://localhost:13305/v1/embeddings",
+    "omnievie": "http://localhost:8116/v1/embeddings",
     "siliconflow": "https://api.siliconflow.cn/v1/embeddings",
     "aliyun": (
         "https://dashscope.aliyuncs.com/api/v1/services/embeddings/"
@@ -140,6 +142,7 @@ EMBEDDING_PROVIDERS_REQUIRING_EMBEDDINGS_PATH = {
     "jina",
     "vllm",
     "lemonade",
+    "omnievie",
     "siliconflow",
 }
 
