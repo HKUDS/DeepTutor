@@ -1,5 +1,5 @@
 {
-  "fingerprint": "ab4750b2816666dd64a003a7bf6c822f9cc040eb0ee9ab3c6ef4b23c73fe7a46",
+  "fingerprint": "dd0ba06068633b33a72cf6dc2f1e459eb1d87aabf963c667bde5c2860f535244",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -5837,6 +5837,14 @@
       }
     ],
     "deeptutor.api.routers.attachments:router": [
+      {
+        "path": "/{session_id}/{attachment_id}/{filename:path}",
+        "name": "get_attachment",
+        "kind": "http",
+        "methods": [
+          "HEAD"
+        ]
+      },
       {
         "path": "/{session_id}/{attachment_id}/{filename:path}",
         "name": "get_attachment",
