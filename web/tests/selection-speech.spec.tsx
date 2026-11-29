@@ -179,13 +179,14 @@ describe('streaming chat speech', () => {
   function useWebAudio(duration = 2 / 24000) {
     const clock = { now: 1 }
     const close = vi.fn(async () => {})
+    const resume = vi.fn(async () => {})
     const start = vi.fn()
     const sources: Array<{ onended: (() => void) | null }> = []
     const samples = new Float32Array(2)
     vi.stubGlobal('AudioContext', class {
       get currentTime() { return clock.now }
       destination = {}
-      resume = async () => {}
+      resume = resume
       close = close
       createBuffer = () => ({ duration, getChannelData: () => samples })
       createBufferSource = () => {
@@ -194,7 +195,7 @@ describe('streaming chat speech', () => {
         return source
       }
     })
-    return { clock, close, start, samples, sources }
+    return { clock, close, resume, start, samples, sources }
   }
 
   function clickSpeaker() {
@@ -214,6 +215,22 @@ describe('streaming chat speech', () => {
   }
 
   afterEach(() => vi.unstubAllGlobals())
+
+  it('unlocks Web Audio during the click and releases it if stopped before the response arrives', async () => {
+    const audio = useWebAudio()
+    let respond!: (response: Response) => void
+    mock.fetch.mockReturnValue(new Promise<Response>(resolve => { respond = resolve }))
+    clickSpeaker()
+    expect(audio.resume).toHaveBeenCalledBefore(mock.fetch)
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
+    expect(audio.close).toHaveBeenCalledOnce()
+    await act(async () => respond(new Response('{"done":true}\n', {
+      headers: { 'Content-Type': 'application/x-ndjson' },
+    })))
+    expect(audio.start).not.toHaveBeenCalled()
+    expect(mock.notify).not.toHaveBeenCalled()
+    expect(mock.fetch).toHaveBeenCalledOnce()
+  })
 
   it('plays signed PCM as soon as the first frame arrives and waits for queued audio to finish', async () => {
     const audio = useWebAudio()

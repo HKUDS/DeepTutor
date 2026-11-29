@@ -7,26 +7,17 @@ type Segment = {
 
 /** Schedules the mono PCM16 frames from a single read-aloud response. */
 export class StreamingSpeech {
-  private readonly ready: Promise<boolean>
   private readonly segments = new Set<Segment>()
   private nextStart = 0
   private drained?: () => void
   private reader?: ReadableStreamDefaultReader<Uint8Array>
   private stopped = false
 
-  private constructor(private readonly context: AudioContext, private rate: number) {
-    this.ready = context.resume().then(() => true, () => false)
-  }
-
-  static open(rate: number): StreamingSpeech | null {
-    if (typeof AudioContext === 'undefined') return null
-    try {
-      return new StreamingSpeech(new AudioContext(), rate)
-    } catch {
-      // A browser can expose Web Audio but refuse to allocate another context.
-      return null
-    }
-  }
+  constructor(
+    private readonly context: AudioContext,
+    private readonly ready: Promise<boolean>,
+    private rate: number,
+  ) {}
 
   private schedule(buffer: AudioBuffer, offset = 0) {
     const source = this.context.createBufferSource()
