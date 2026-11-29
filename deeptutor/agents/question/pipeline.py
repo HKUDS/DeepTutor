@@ -1198,7 +1198,13 @@ class QuestionPipeline:
                     metadata=merge_trace_metadata(meta, {"trace_kind": "llm_chunk"}),
                 )
             # Zero-char defaults: the summarizer has no estimate fallback.
-            record_streamed_usage(self.usage, usage_seen)
+            # per-stage usage attribution
+            record_streamed_usage(
+                self.usage,
+                usage_seen,
+                agent_name="tool_summarizer",
+                stage=f"tool:{tool_name}",
+            )
         except Exception as exc:
             logger.warning("Tool summarizer failed for %s: %s", tool_name, exc)
             await stream.progress(

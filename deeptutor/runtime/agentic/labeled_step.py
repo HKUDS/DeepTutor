@@ -647,6 +647,8 @@ async def run_labeled_step(
         usage_seen,
         input_chars=sum(message_content_chars(message) for message in messages),
         output_chars=output_chars_seen,
+        agent_name=source,  # per-stage usage attribution
+        stage=stage,
     )
 
     if sub_trace_opened:

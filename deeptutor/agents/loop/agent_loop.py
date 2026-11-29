@@ -1436,6 +1436,8 @@ class AgentLoop:
             usage_seen,
             input_chars=sum(message_content_chars(message) for message in messages),
             output_chars=output_chars,
+            agent_name=self.source,  # per-stage usage attribution
+            stage=stage,
         )
 
         tool_calls = tool_acc.collected()
