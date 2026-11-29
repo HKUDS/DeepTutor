@@ -8,10 +8,12 @@ Settings catalog UI.
 
 from __future__ import annotations
 
+from collections.abc import AsyncGenerator
 from typing import Any
 
 from deeptutor.services.voice.adapters import get_stt_adapter, get_tts_adapter
 from deeptutor.services.voice.base import (
+    BaseTTSAdapter,
     TranscriptCue,
     VoiceProviderError,
     strip_markdown_for_speech,
@@ -30,7 +32,7 @@ def _math_speak_from_settings() -> bool:
         return True
 
 
-async def synthesize_speech(
+def _prepare_speech(
     text: str,
     *,
     catalog: dict[str, Any] | None = None,
@@ -38,13 +40,7 @@ async def synthesize_speech(
     response_format: str | None = None,
     strip_markdown: bool = True,
     math_speak: bool | None = None,
-) -> tuple[bytes, str]:
-    """Synthesize ``text`` using the active TTS catalog selection.
-
-    Returns ``(audio_bytes, content_type)``. ``voice`` / ``response_format``
-    override the catalog defaults for this call. ``math_speak`` defaults to
-    the Settings › Text-to-Speech preference (on).
-    """
+) -> tuple[BaseTTSAdapter, str, TTSConfig]:
     from deeptutor.services.config.provider_runtime import resolve_tts_runtime_config
 
     config = resolve_tts_runtime_config(catalog=catalog)
@@ -60,7 +56,40 @@ async def synthesize_speech(
     )
     if not prepared:
         raise VoiceProviderError("Nothing to speak after cleaning the text.")
-    adapter = get_tts_adapter(config.adapter)
+    return get_tts_adapter(config.adapter), prepared, config
+
+
+async def synthesize_speech(
+    text: str,
+    *,
+    catalog: dict[str, Any] | None = None,
+    voice: str | None = None,
+    response_format: str | None = None,
+    strip_markdown: bool = True,
+    math_speak: bool | None = None,
+) -> tuple[bytes, str]:
+    """Synthesize a complete audio file using the active TTS catalog selection."""
+    speech = _prepare_speech(
+        text,
+        catalog=catalog,
+        voice=voice,
+        response_format=response_format,
+        strip_markdown=strip_markdown,
+        math_speak=math_speak,
+    )
+    return await synthesize_with_timeout(*speech)
+
+
+async def synthesize_for_playback(
+    text: str,
+    *,
+    voice: str | None = None,
+) -> AsyncGenerator[bytes, None] | tuple[bytes, str]:
+    """Negotiate streaming or file audio before sending a single provider request."""
+    adapter, prepared, config = _prepare_speech(text, voice=voice)
+    stream = adapter.stream_pcm(prepared, config)
+    if stream is not None:
+        return stream
     return await synthesize_with_timeout(adapter, prepared, config)
 
 
@@ -112,6 +141,7 @@ __all__ = [
     "TTSConfig",
     "STTConfig",
     "synthesize_speech",
+    "synthesize_for_playback",
     "transcribe_audio",
     "transcribe_audio_cues",
     "strip_markdown_for_speech",

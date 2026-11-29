@@ -7,6 +7,7 @@ import Tooltip from '@/shared/ui/Tooltip'
 import { apiFetch, apiUrl } from '@/lib/api'
 import { notify } from '@/lib/notifications'
 import { useVoiceAutoplay } from '@/hooks/useVoiceAutoplay'
+import { StreamingSpeech } from '@/lib/streaming-speech'
 import { SPEECH_PLAYBACK_FAILURE_MESSAGE, SPEECH_TIMEOUT_MESSAGE } from '@/lib/voice-settings'
 
 // Speaker button: synthesizes this one reply and plays it. Auto-play of later
@@ -49,10 +50,12 @@ export function PlayAudioButton({
   const { autoplayEnabled } = useVoiceAutoplay(conversationKey)
   const [state, setState] = useState<'idle' | 'loading' | 'playing'>('idle')
   const audioRef = useRef<HTMLAudioElement | null>(null)
+  const streamRef = useRef<StreamingSpeech | null>(null)
   const rateRef = useRef(playbackRate)
   useEffect(() => {
     rateRef.current = playbackRate
     if (audioRef.current) audioRef.current.playbackRate = playbackRate
+    streamRef.current?.setPlaybackRate(playbackRate)
   }, [playbackRate])
   const urlRef = useRef<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
@@ -63,6 +66,8 @@ export function PlayAudioButton({
   const cleanup = useCallback(() => {
     abortRef.current?.abort()
     abortRef.current = null
+    streamRef.current?.stop()
+    streamRef.current = null
     if (audioRef.current) {
       audioRef.current.pause()
       audioRef.current = null
@@ -99,11 +104,18 @@ export function PlayAudioButton({
     })
 
     try {
+      // Unlock Web Audio in the same user gesture as the file player. Providers
+      // choose the response format on this one request.
+      const stream = selection ? null : StreamingSpeech.open(rateRef.current)
+      streamRef.current = stream
       // Let the active provider apply the user's configured voice, format and
       // language. Provider-specific voice IDs are not portable across services.
       const resp = await apiFetch(apiUrl('/api/voice/tts'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(stream && { Accept: 'application/x-ndjson, audio/*' }),
+        },
         body: JSON.stringify({ text: content }),
         signal: ac.signal,
       })
@@ -121,6 +133,14 @@ export function PlayAudioButton({
         stop()
         return
       }
+      if (stream && resp.headers.get('Content-Type')?.split(';')[0] === 'application/x-ndjson') {
+        if (!resp.body) throw new Error('Missing speech stream')
+        await stream.play(resp.body, () => setState('playing'))
+        if (gen === genRef.current) stop()
+        return
+      }
+      stream?.stop()
+      streamRef.current = null
       const blob = await resp.blob()
       if (!blob.size) throw new Error('Speech returned empty audio')
       if (gen !== genRef.current) return
@@ -160,7 +180,7 @@ export function PlayAudioButton({
       })
       stop()
     }
-  }, [cleanup, content, stop, t])
+  }, [cleanup, content, selection, stop, t])
 
   const handleClick = useCallback(() => {
     if (state === 'playing' || state === 'loading') {
