@@ -77,6 +77,13 @@ test("a code span holding code stays code", () => {
   }
 });
 
+test("a statistics name only reads as maths when it is called", () => {
+  // `var` is a keyword in a page that also has real maths, not Var(X).
+  const code = "设 $x$ 为变量，代码写成 `var x = 1`。";
+  assert.equal(normalizeMathMarkup(code), code);
+  assert.equal(normalizeMathMarkup("方差 $Var (N)$ 与 $Cov(X, Y)$。"), "方差 $Var (N)$ 与 $Cov(X, Y)$。");
+});
+
 // ---------------------------------------------------------------------------
 // backslashes that are not maths
 // ---------------------------------------------------------------------------
@@ -165,6 +172,11 @@ test("currency is escaped so remark-math cannot swallow it", () => {
   assert.equal(
     normalizeMathMarkup("It costs $5 and the value of $x$ is 2."),
     "It costs \\$5 and the value of $x$ is 2.",
+  );
+  // Statistics names are English words too: between two prices they are prose.
+  assert.equal(
+    normalizeMathMarkup("Salaries: $52k mean, $48k median."),
+    "Salaries: \\$52k mean, $48k median.",
   );
 });
 
