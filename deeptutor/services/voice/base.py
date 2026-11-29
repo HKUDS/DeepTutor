@@ -192,7 +192,7 @@ _BOLD_UNDERS = re.compile(r"__(.+?)__", re.DOTALL)
 _STRIKE = re.compile(r"~~(.+?)~~", re.DOTALL)
 _ITALIC_STARS = re.compile(r"(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)", re.DOTALL)
 _ITALIC_UNDERS = re.compile(r"(?<!\w)_(?!_)(.+?)(?<!_)_(?!\w)", re.DOTALL)
-_HTML_TAG = re.compile(r"<[^>]+>")
+_HTML_TAG = re.compile(r"<(?=[!?/a-zA-Z])[^<>]+>")
 _TABLE_PIPE = re.compile(r"^\s*\|.*\|\s*$", re.MULTILINE)
 _WHITESPACE = re.compile(r"[ \t]+")
 _BLANK_LINES = re.compile(r"\n{3,}")
@@ -216,7 +216,9 @@ def _unwrap_emphasis_for_speech(text: str) -> str:
     return out
 
 
-def strip_markdown_for_speech(text: str, *, max_chars: int = 0, math_speak: bool = True) -> str:
+def strip_markdown_for_speech(
+    text: str, *, max_chars: int = 0, math_speak: bool = True, language: str | None = None
+) -> str:
     """Reduce Markdown to plain prose suitable for TTS.
 
     Drops code blocks and tables outright (they read terribly), unwraps links
@@ -244,6 +246,7 @@ def strip_markdown_for_speech(text: str, *, max_chars: int = 0, math_speak: bool
     out = verbalize_latex_for_speech(
         out,
         math_speak=math_speak,
+        language=language,
         prose_transform=_unwrap_emphasis_for_speech if not math_speak else None,
     )
     if math_speak:

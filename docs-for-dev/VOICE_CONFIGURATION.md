@@ -41,6 +41,13 @@ Preserve distinct authentication, region/model, permission, rate-limit, timeout
 and audio-download errors without exposing credential-bearing responses.
 Retain cancellation and configured timeouts rather than adding unbounded retries.
 
+## Reading elementary math in Chinese
+
+Enable **Math speak** and select Chinese as the TTS model's language to hear
+worksheet arithmetic and fractions in Chinese, including “四分之三” for `\frac{3}{4}`.
+With the language set to Auto or left unset, a worksheet prompt such as “算一算”
+also selects Chinese wording, while a formula alone keeps the default reading.
+
 ## Source map
 
 | Responsibility | Implementation |
