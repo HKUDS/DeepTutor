@@ -127,6 +127,41 @@ async def test_mastery_turn_does_not_mount_a_deleted_kb(account, monkeypatch):
     assert mounted == [[]]
 
 
+@pytest.mark.asyncio
+async def test_mastery_turn_filters_the_kbs_the_caller_already_carries(account, monkeypatch):
+    """An open study session keeps sending the base it was mounted with.
+
+    The caller's ``knowledge_bases`` list is merged with the topic's sources, so
+    a base deleted in another tab while this session stayed mounted would
+    otherwise reach the tool bundles and raise ``AccessError``.
+    """
+    _create_topic(delete_kb=False)
+    mounted: list[list[str]] = []
+
+    async def run(self, context, stream):
+        mounted.append(list(context.knowledge_bases))
+        return {}
+
+    monkeypatch.setattr(AgenticLoopPipeline, "run", run)
+
+    token = set_scoped_llm_config(LLMConfig(model="test-model", api_key="sk-test"))
+    try:
+        live = UnifiedContext(metadata={"mastery_path_id": PATH_ID}, knowledge_bases=[KB_NAME])
+        await MasteryLoopPipeline().run(live, None)
+
+        assert current_kb_manager().delete_knowledge_base(KB_NAME, confirm=True) is True
+
+        stale = UnifiedContext(metadata={"mastery_path_id": PATH_ID}, knowledge_bases=[KB_NAME])
+        await MasteryLoopPipeline().run(stale, None)
+    finally:
+        reset_scoped_llm_config(token)
+
+    # A live base the caller named is still mounted; the same name is dropped
+    # once the base is gone.
+    assert mounted == [[KB_NAME], []]
+    assert stale.knowledge_bases == []
+
+
 def test_a_live_kb_source_stays_available(account):
     topic = _create_topic(delete_kb=False)
 
