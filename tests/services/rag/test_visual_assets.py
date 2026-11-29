@@ -6,6 +6,7 @@ import asyncio
 import base64
 import json
 from pathlib import Path
+import re
 from types import SimpleNamespace
 import zipfile
 
@@ -522,7 +523,14 @@ def test_long_visual_caption_does_not_exhaust_chunk_metadata_budget(tmp_path: Pa
     visual = [doc for doc in documents if doc.metadata.get("content_type") == "source_visual"]
     assert len(visual) == 1
 
-    nodes = SentenceSplitter(chunk_size=512, chunk_overlap=50).get_nodes_from_documents(visual)
+    # Split sentences on CJK and Latin end punctuation so the test does not need
+    # NLTK's punkt data, which the CI runners refuse to load.
+    splitter = SentenceSplitter(
+        chunk_size=512,
+        chunk_overlap=50,
+        chunking_tokenizer_fn=lambda text: re.findall(r"[^。！？.!?]+[。！？.!?]?", text),
+    )
+    nodes = splitter.get_nodes_from_documents(visual)
 
     assert nodes
     assert nodes[0].text.startswith("[Source visual] lesson.epub: 图4.1-2")
