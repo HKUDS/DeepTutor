@@ -59,7 +59,7 @@ import { ActivityHeader } from "@/components/activity";
 
 import { ModeSwitch } from "./ModeSwitch";
 import { MasteryPathCrumb } from "@/components/layout/instance-crumbs";
-import { buildMasteryAnswerTurn } from "@/lib/mastery-question";
+import { buildMasteryAnswerTurn } from "@/lib/mastery-answer-turn";
 import { PageBarSlot, usePageBarOffers } from "@/components/layout/PageChrome";
 import { topicDisplayName, type Translate } from "./format";
 

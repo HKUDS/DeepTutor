@@ -169,7 +169,7 @@ import SelectionActions, {
   type SelectionAnchor,
 } from "@/features/chat/components/SelectionActions";
 import { shouldReturnToChatAfterResearch } from "@/lib/deep-research-report";
-import { buildMasteryAnswerTurn } from "@/lib/mastery-question";
+import { buildMasteryAnswerTurn } from "@/lib/mastery-answer-turn";
 
 const FilePreviewDrawer = dynamic(
   () => import("@/components/chat/preview/FilePreviewDrawer"),
