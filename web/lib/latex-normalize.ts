@@ -23,7 +23,7 @@
 
 import { fromMarkdown } from "mdast-util-from-markdown";
 import type { Nodes } from "mdast";
-import { isKnownLatexCommand, isMathTriggerCommand } from "./latex-commands";
+import { KATEX_COMMANDS, isKnownLatexCommand, isMathTriggerCommand } from "./latex-commands";
 
 const FENCE_LINE_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const INLINE_CODE_SPAN_RE = /(`+)([^`\n]+?)\1/g;
@@ -756,12 +756,21 @@ function normalizeProse(text: string, mathContext: boolean): string {
  * Tab and newline are left alone: they are ordinary whitespace far more often
  * than they are `\theta` or `\nabla`.
  */
-const DECODED_LATEX_ESCAPE_RE = /[\u0008\u000C\u000D](?=[A-Za-z])/g;
+const DECODED_LATEX_ESCAPE_RE = /([\u0008\u000C\u000D])([A-Za-z]+)/g;
 const DECODED_LATEX_ESCAPE: Record<string, string> = {
-  "\u0008": "\\b",
-  "\u000C": "\\f",
-  "\u000D": "\\r",
+  "\u0008": "b",
+  "\u000C": "f",
+  "\u000D": "r",
 };
+
+/**
+ * Only spell the escape out when it restores a command KaTeX knows: a form
+ * feed between extracted PDF pages ("\fChapter") is not a mangled `\frac`.
+ */
+function restoreDecodedEscape(match: string, character: string, letters: string): string {
+  const name = DECODED_LATEX_ESCAPE[character] + letters;
+  return KATEX_COMMANDS.has(name) ? `\\${name}` : match;
+}
 
 /**
  * Rewrite a model's maths into delimiters remark-math reads correctly.
@@ -769,10 +778,7 @@ const DECODED_LATEX_ESCAPE: Record<string, string> = {
  */
 export function normalizeMathMarkup(content: string): string {
   if (!content) return content;
-  const value = String(content).replace(
-    DECODED_LATEX_ESCAPE_RE,
-    (character) => DECODED_LATEX_ESCAPE[character] ?? character,
-  );
+  const value = String(content).replace(DECODED_LATEX_ESCAPE_RE, restoreDecodedEscape);
   // Decided once for the whole document, not per paragraph: the evidence that
   // a page is about maths is usually in a different paragraph from the
   // undecorated expression that needs the benefit of the doubt.

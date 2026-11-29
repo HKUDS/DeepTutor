@@ -44,6 +44,12 @@ test("a control character left by JSON escape decoding becomes a backslash", () 
   assert.ok(result.includes("$$\n\\begin{pmatrix}"), result);
 });
 
+test("a control character that does not hide a LaTeX command is left alone", () => {
+  // A form feed between extracted PDF pages, not a mangled `\f…` command.
+  const text = "第一页结束\u000CChapter 2 begins here.";
+  assert.equal(normalizeMathMarkup(text), text);
+});
+
 test("a bare environment is promoted to display math exactly once", () => {
   const result = normalizeMathMarkup(
     "\\begin{aligned}\na &= b \\\\\nc &= d\n\\end{aligned}",
