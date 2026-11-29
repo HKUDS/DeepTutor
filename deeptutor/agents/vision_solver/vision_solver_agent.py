@@ -14,6 +14,7 @@ import re
 from typing import Any
 
 from deeptutor.agents.base_agent import BaseAgent
+from deeptutor.services.prompt.language import append_language_directive
 
 
 class VisionSolverAgent(BaseAgent):
@@ -121,13 +122,14 @@ class VisionSolverAgent(BaseAgent):
         temperature: float = 0.3,
     ) -> str:
         messages = [
+            {"role": "system", "content": append_language_directive("", self.language)},
             {
                 "role": "user",
                 "content": [
                     {"type": "text", "text": prompt},
                     {"type": "image_url", "image_url": {"url": image_base64}},
                 ],
-            }
+            },
         ]
         chunks: list[str] = []
         async for chunk in self.stream_llm(

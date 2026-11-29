@@ -72,6 +72,7 @@ class TestCallVisionLlmKwargs:
 
     def test_stream_llm_receives_no_verbose_kwarg(self) -> None:
         agent = VisionSolverAgent.__new__(VisionSolverAgent)
+        agent.language = "en"
         agent.vision_model = None
         agent.get_model = lambda: "main-model"  # type: ignore[method-assign]
 
@@ -97,5 +98,5 @@ class TestCallVisionLlmKwargs:
         assert "verbose" not in captured
         # The multimodal message shape must still be built and routed.
         assert captured["model"] == "main-model"
-        content = captured["messages"][0]["content"]
+        content = captured["messages"][-1]["content"]
         assert any(part.get("type") == "image_url" for part in content)

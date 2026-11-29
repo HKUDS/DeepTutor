@@ -64,6 +64,7 @@ class BrainstormTool(_PromptHintsMixin, BaseTool):
         result = await brainstorm(
             topic=kwargs.get("topic", ""),
             context=kwargs.get("context", ""),
+            language=kwargs.get("_language"),
         )
         return ToolResult(content=result.get("answer", ""), metadata=result)
 
@@ -879,6 +880,7 @@ class ReasonTool(_PromptHintsMixin, BaseTool):
         result = await reason(
             query=kwargs.get("query", ""),
             context=kwargs.get("context", ""),
+            language=kwargs.get("_language"),
         )
         return ToolResult(content=result.get("answer", ""), metadata=result)
 
@@ -1126,7 +1128,7 @@ class GeoGebraAnalysisTool(_PromptHintsMixin, BaseTool):
         image_base64 = kwargs.get("image_base64", "")
         # language is server-injected from the user's session setting by the
         # chat pipeline; never accept an LLM-provided override.
-        language = kwargs.get("language") or "zh"
+        language = kwargs.get("_language") or kwargs.get("language") or "zh"
 
         if not image_base64:
             return ToolResult(
