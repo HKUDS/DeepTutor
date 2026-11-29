@@ -2,6 +2,7 @@
 
 import { COMMAND_CONFIRMATION_FAILED } from "@/features/chat/transport/command-delivery";
 
+import { useChatPartnerChoice } from "@/features/chat/controllers/useChatPartnerChoice";
 import { ResourceReuseContext, useResourceReusePolicy } from "@/components/chat/home/ResourceReuse";
 import { retainedKnowledgeBases } from "@/lib/resource-reuse";
 import { knowledgeBaseRef } from "@/lib/knowledge-helpers";
@@ -272,6 +273,16 @@ interface KnowledgeBase {
 /*  Helpers                                                           */
 /* ------------------------------------------------------------------ */
 
+/** Capabilities whose config card must be confirmed before sending. */
+const CONFIG_REQUIRED_CAPABILITIES = new Set([
+  "deep_question",
+  "visualize",
+  "deep_research",
+]);
+
+function capabilityRequiresConfig(value: string | null | undefined): boolean {
+  return CONFIG_REQUIRED_CAPABILITIES.has(value || "");
+}
 
 /* ------------------------------------------------------------------ */
 /*  Chat page                                                         */
@@ -469,8 +480,8 @@ export default function ChatWorkspace() {
    * Force the panel open on its Activity home. Used by the send-gate when the
    * user tries to send while the active capability still needs its config
    * confirmed — the config card lives on the Activity home, so we open the
-   * panel and switch to it. Also used by the capability-switch auto-open
-   * effect below.
+   * panel and switch to it. Also used when the user picks a capability that
+   * needs configuration (see `handleSelectCapability`).
    */
   const viewerPanelRef = useRef<SessionViewerPanelHandle | null>(null);
   const ensureActivityPanelOpen = useCallback(() => {
@@ -700,7 +711,7 @@ export default function ChatWorkspace() {
       router.replace(watchingRoute(sessionIdParam, state.workspaceId || ""), { scroll: false });
     }
   }, [state.activeCapability, state.sessionId, state.workspaceId, sessionIdParam, router]);
-  const capabilityNeedsConfig = isQuizMode || isVisualizeMode || isResearchMode;
+  const capabilityNeedsConfig = capabilityRequiresConfig(activeCap.value);
   const returnedResearchTurnRef = useRef<string | null>(null);
 
   // Deep Research is a one-shot workflow: once its confirmed-outline turn
@@ -765,25 +776,6 @@ export default function ChatWorkspace() {
     setCapabilityConfigConfirmed(true);
   }, []);
 
-  /**
-   * Auto-open the right-side Activity panel when the user switches into a
-   * capability that requires manual configuration (Quiz / Animator /
-   * Visualize / Research). We only fire on the transition from "doesn't
-   * need config" → "needs config" so we don't fight the user if they
-   * close the panel themselves while still in a config-needing mode.
-   *
-   * Tracking via a ref (instead of deps) avoids re-firing whenever the
-   * panel toggles — the open-state flip should be one-shot per cap
-   * transition.
-   */
-  const lastCapabilityNeedsConfigRef = useRef(capabilityNeedsConfig);
-  useEffect(() => {
-    const prev = lastCapabilityNeedsConfigRef.current;
-    lastCapabilityNeedsConfigRef.current = capabilityNeedsConfig;
-    if (!prev && capabilityNeedsConfig) {
-      ensureActivityPanelOpen();
-    }
-  }, [capabilityNeedsConfig, ensureActivityPanelOpen]);
   // Adopt UI preferences the assistant changed mid-conversation: the browser
   // otherwise keeps serving its own cached language/theme and the user is told
   // "done" while nothing visibly changes.
@@ -1584,6 +1576,13 @@ export default function ChatWorkspace() {
         capabilities[0] ??
         getChatCapability("");
       setCapability(cap.value || null);
+      // Picking a capability that needs configuration (Quiz / Visualize /
+      // Research) brings up its config card. Only this explicit switch does
+      // it: a session that loads or reloads already in such a mode keeps the
+      // panel as the user left it instead of covering the conversation.
+      if (capabilityRequiresConfig(cap.value) && !capabilityNeedsConfig) {
+        ensureActivityPanelOpen();
+      }
       // Per-capability tool selection now derives from the user's saved
       // settings (/settings#tools) intersected with the capability's
       // allow-list.
@@ -1603,7 +1602,15 @@ export default function ChatWorkspace() {
       // with `""` — a no-op for this guard.
       if (cap.value) setCreateTarget(null);
     },
-    [capabilities, setCapability, setTools, setCreateTarget, userEnabledTools],
+    [
+      capabilities,
+      capabilityNeedsConfig,
+      ensureActivityPanelOpen,
+      setCapability,
+      setTools,
+      setCreateTarget,
+      userEnabledTools,
+    ],
   );
 
   const fileToAttachment = fileToPendingAttachment;
@@ -1999,12 +2006,12 @@ export default function ChatWorkspace() {
   // How many times DeepTutor may consult the selected agent this turn. Seeded
   // from the configured default; the composer's stepper overrides it per turn.
   const [subagentBudget, setSubagentBudget] = useState<number | null>(null);
-  const [selectedPartner, setSelectedPartner] = useState<string | null>(null);
-  const [selectedPartnerGroup, setSelectedPartnerGroup] = useState<string | null>(null);
+  const { selectedPartner, selectedPartnerGroup, setChoice: setPartnerChoice } =
+    useChatPartnerChoice(state, resourceReuse.policy);
   // Who answers instead of DeepTutor. The conversation holds it, so a
   // hand-over lasts until the learner takes it back, survives the draft
   // becoming a session, and never follows them to another chat.
-  const answerBy = state.answerBy;
+  const answerBy = selectedPartner || selectedPartnerGroup ? null : state.answerBy;
 
   useEffect(() => {
     void getSubagentSettings()
@@ -2156,8 +2163,8 @@ export default function ChatWorkspace() {
       if (selectedAgent && subagentBudget) {
         config = { ...(config ?? {}), subagent_consult_budget: subagentBudget };
       }
-      if (selectedPartner) config = { ...(config ?? {}), consult_partner_id: selectedPartner };
-      if (selectedPartnerGroup) config = { ...(config ?? {}), partner_discussion_group_id: selectedPartnerGroup };
+      if (selectedPartner) config = { ...(config ?? {}), consult_partner_id: selectedPartner, answer_by: "" };
+      if (selectedPartnerGroup) config = { ...(config ?? {}), partner_discussion_group_id: selectedPartnerGroup, answer_by: "" };
       config = { ...(config ?? {}),
         _resource_reuse: resourceReuse.policy,
         _persistent_knowledge_bases: retainedKnowledgeBases(state.knowledgeBases, agentNameSet, resourceReuse.policy),
@@ -2229,8 +2236,8 @@ export default function ChatWorkspace() {
       if (!resourceReuse.policy.persona) setPersonaSelection("");
       setResourceSelection({skills: resourceReuse.policy.skills ? state.resourceSelection.skills : [], mcp: resourceReuse.policy.mcp ? state.resourceSelection.mcp : []});
       shouldAutoScrollRef.current = true;
-      if (!resourceReuse.policy.partner) setSelectedPartner(null);
-      if (!resourceReuse.policy.partner_group) setSelectedPartnerGroup(null);
+      if ((selectedPartner && !resourceReuse.policy.partner) ||
+          (selectedPartnerGroup && !resourceReuse.policy.partner_group)) setPartnerChoice(null);
       // A quote belongs to the message it was sent with, whatever the policy.
       setAttachments((prev) =>
         resourceReuse.policy.attachments ? prev.filter((a) => !isQuoteAttachment(a)) : [],
@@ -2280,6 +2287,7 @@ export default function ChatWorkspace() {
       subagentBudget,
       selectedPartnerGroup,
       selectedPartner,
+      setPartnerChoice,
       submitUserReply,
       t,
       visualizeConfig,
@@ -2437,17 +2445,17 @@ export default function ChatWorkspace() {
   // Asking someone and handing the turn to someone exclude each other, and
   // so do the three ways of asking: one helper per turn.
   const handleSelectPartnerGroup = useCallback((id: string | null) => {
-    setSelectedPartnerGroup(id);
-    if (id) { setSelectedPartner(null); handleSelectAgent(null); setAnswerBy(null); }
-  }, [handleSelectAgent, setAnswerBy]);
+    setPartnerChoice(id ? `group:${id}` : null);
+    if (id) { handleSelectAgent(null); setAnswerBy(null); }
+  }, [handleSelectAgent, setAnswerBy, setPartnerChoice]);
   const handleSelectPartner = useCallback((id: string | null) => {
-    setSelectedPartner(id);
-    if (id) { setSelectedPartnerGroup(null); handleSelectAgent(null); setAnswerBy(null); }
-  }, [handleSelectAgent, setAnswerBy]);
+    setPartnerChoice(id ? `partner:${id}` : null);
+    if (id) { handleSelectAgent(null); setAnswerBy(null); }
+  }, [handleSelectAgent, setAnswerBy, setPartnerChoice]);
   const handleAnswerBy = useCallback((value: string | null) => {
     setAnswerBy(value);
-    if (value) { setSelectedPartner(null); setSelectedPartnerGroup(null); handleSelectAgent(null); }
-  }, [handleSelectAgent, setAnswerBy]);
+    if (value) { setPartnerChoice(null); handleSelectAgent(null); }
+  }, [handleSelectAgent, setAnswerBy, setPartnerChoice]);
 
   // Honor `?agent=<name>` once its connection KB has loaded: preselect it so a
   // partner opened from the partner list starts the chat already targeting it.
@@ -2969,7 +2977,7 @@ export default function ChatWorkspace() {
                 knowledgeBases={kbOptions}
                 connectedAgents={agentOptions}
                 selectedAgent={selectedPartnerGroup || selectedPartner ? null : selectedAgent}
-                onSelectAgent={(name) => { if (name) { setSelectedPartnerGroup(null); setSelectedPartner(null); setAnswerBy(null); } handleSelectAgent(name); }}
+                onSelectAgent={(name) => { if (name) { setPartnerChoice(null); setAnswerBy(null); } handleSelectAgent(name); }}
         selectedPartnerGroup={selectedPartnerGroup}
         onSelectPartnerGroup={handleSelectPartnerGroup}
         answerBy={answerBy}
