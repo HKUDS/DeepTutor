@@ -209,14 +209,27 @@ export function QuickModelSetupWorkspace() {
   );
 
   const handleSelectVendor = (vendorId: string) => {
+    if (vendorId === selectedVendorId) return;
     setSelectedVendorId(vendorId);
     setSelectedRegionId(null);
+    setApiKey("");
+    setShowApiKey(false);
     setErrorState(null);
     setShowRawError(false);
     setSetupResult(null);
     setSyncedServices([]);
     setManualModel("");
     setShowModelPicker(false);
+  };
+
+  const handleSelectRegion = (regionId: string) => {
+    if (regionId === activeRegion?.id) return;
+    setSelectedRegionId(regionId);
+    setApiKey("");
+    setShowApiKey(false);
+    setErrorState(null);
+    setShowRawError(false);
+    setSetupResult(null);
   };
 
   const handleQuickConnect = async (event: React.FormEvent) => {
@@ -387,6 +400,7 @@ export function QuickModelSetupWorkspace() {
         probeSkipped,
       });
       setApiKey("");
+      setShowApiKey(false);
     } catch (error) {
       setErrorState(
         formatFriendlySetupError(
@@ -1183,7 +1197,7 @@ export function QuickModelSetupWorkspace() {
                           key={region.id}
                           type="button"
                           aria-pressed={isActive}
-                          onClick={() => setSelectedRegionId(region.id)}
+                          onClick={() => handleSelectRegion(region.id)}
                           className={`rounded-lg border px-3 py-1.5 text-[12.5px] font-medium transition-colors ${
                             isActive
                               ? "border-[var(--foreground)] bg-[color-mix(in_srgb,var(--foreground)_5%,var(--background))] text-[var(--foreground)]"

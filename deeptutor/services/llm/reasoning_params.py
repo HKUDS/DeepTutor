@@ -448,6 +448,8 @@ def resolve_reasoning_control(
             )
         ):
             return {"mode": "levels", "levels": ["none", "low", "medium", "high"]}
+        if declared_reasoning is True:
+            return {"mode": "levels", "levels": ["none", "low", "medium", "high"]}
         return {"mode": "none"}
 
     if (

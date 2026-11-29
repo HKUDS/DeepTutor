@@ -1209,6 +1209,79 @@ class OpenAICompatProvider(LLMProvider):
             or re.search(r"invalid.*parameter.*function", text) is not None
         )
 
+    async def _create_chat_completion_with_compat_retry(
+        self,
+        request_kwargs: dict[str, Any],
+        *,
+        streaming: bool = False,
+    ) -> Any:
+        """Issue ``chat.completions.create`` with bounded parameter-compatibility retries.
+
+        Handles providers that reject ``response_format`` and/or reasoning
+        parameters sequentially (at most one strip per compatibility class,
+        capped at 2 degradation retries so malformed requests never loop).
+        """
+        current_kwargs = dict(request_kwargs)
+        if is_reasoning_params_disabled_at_runtime(
+            self._binding_name(), current_kwargs.get("model"), self._endpoint_base()
+        ):
+            current_kwargs = strip_reasoning_kwargs(current_kwargs)
+
+        stripped_response_format = False
+        stripped_reasoning = False
+
+        for _ in range(3):
+            try:
+                return await self._create_with_key_rotation(
+                    self._client.chat.completions.create, current_kwargs
+                )
+            except Exception as exc:
+                if (
+                    not stripped_response_format
+                    and current_kwargs.get("response_format") is not None
+                    and self._is_response_format_error(exc)
+                ):
+                    disable_response_format_at_runtime(
+                        self._binding_name(), current_kwargs.get("model")
+                    )
+                    current_kwargs = dict(current_kwargs)
+                    current_kwargs.pop("response_format", None)
+                    stripped_response_format = True
+                    continue
+
+                if (
+                    not stripped_reasoning
+                    and has_reasoning_kwargs(current_kwargs)
+                    and (reasoning_rejection := classify_reasoning_param_error(exc))
+                ):
+                    mode = "streaming model" if streaming else "model"
+                    if reasoning_rejection == "param":
+                        disable_reasoning_params_at_runtime(
+                            self._binding_name(),
+                            current_kwargs.get("model"),
+                            self._endpoint_base(),
+                        )
+                        logger.warning(
+                            "provider rejected reasoning parameters for {}={}; retrying without reasoning params. error={}",
+                            mode,
+                            current_kwargs.get("model"),
+                            str(exc)[:200],
+                        )
+                    else:
+                        logger.warning(
+                            "provider rejected reasoning parameter value for {}={}; retrying once without reasoning params. error={}",
+                            mode,
+                            current_kwargs.get("model"),
+                            str(exc)[:200],
+                        )
+                    current_kwargs = strip_reasoning_kwargs(current_kwargs)
+                    stripped_reasoning = True
+                    continue
+
+                raise
+
+        raise RuntimeError("chat completion compatibility retries exhausted")
+
     async def chat(
         self,
         messages: list[dict[str, Any]],
@@ -1259,56 +1332,11 @@ class OpenAICompatProvider(LLMProvider):
                 tool_choice,
             )
             request_kwargs.update({k: v for k, v in extra_kwargs.items() if v is not None})
-            if is_reasoning_params_disabled_at_runtime(
-                self._binding_name(), request_kwargs.get("model"), self._endpoint_base()
-            ):
-                request_kwargs = strip_reasoning_kwargs(request_kwargs)
-            try:
-                return self._parse(
-                    await self._create_with_key_rotation(
-                        self._client.chat.completions.create, request_kwargs
-                    )
+            return self._parse(
+                await self._create_chat_completion_with_compat_retry(
+                    request_kwargs, streaming=False
                 )
-            except Exception as exc:
-                if request_kwargs.get(
-                    "response_format"
-                ) is not None and self._is_response_format_error(exc):
-                    binding = self._binding_name()
-                    disable_response_format_at_runtime(binding, request_kwargs.get("model"))
-                    retry_kwargs = dict(request_kwargs)
-                    retry_kwargs.pop("response_format", None)
-                    return self._parse(
-                        await self._create_with_key_rotation(
-                            self._client.chat.completions.create, retry_kwargs
-                        )
-                    )
-                if has_reasoning_kwargs(request_kwargs) and (
-                    reasoning_rejection := classify_reasoning_param_error(exc)
-                ):
-                    if reasoning_rejection == "param":
-                        disable_reasoning_params_at_runtime(
-                            self._binding_name(),
-                            request_kwargs.get("model"),
-                            self._endpoint_base(),
-                        )
-                        logger.warning(
-                            "provider rejected reasoning parameters for model={}; retrying without reasoning params. error={}",
-                            request_kwargs.get("model"),
-                            str(exc)[:200],
-                        )
-                    else:
-                        logger.warning(
-                            "provider rejected reasoning parameter value for model={}; retrying once without reasoning params. error={}",
-                            request_kwargs.get("model"),
-                            str(exc)[:200],
-                        )
-                    retry_kwargs = strip_reasoning_kwargs(request_kwargs)
-                    return self._parse(
-                        await self._create_with_key_rotation(
-                            self._client.chat.completions.create, retry_kwargs
-                        )
-                    )
-                raise
+            )
         except Exception as e:
             if self._note_forced_tool_choice_rejected(e, tool_choice, model):
                 # ``"required"`` cannot be refused for the same reason, so this
@@ -1517,51 +1545,9 @@ class OpenAICompatProvider(LLMProvider):
             request_kwargs["stream"] = True
             if self._spec is None or self._spec.supports_stream_options:
                 request_kwargs["stream_options"] = {"include_usage": True}
-            if is_reasoning_params_disabled_at_runtime(
-                self._binding_name(), request_kwargs.get("model"), self._endpoint_base()
-            ):
-                request_kwargs = strip_reasoning_kwargs(request_kwargs)
-            try:
-                stream = await self._create_with_key_rotation(
-                    self._client.chat.completions.create, request_kwargs
-                )
-            except Exception as exc:
-                if request_kwargs.get(
-                    "response_format"
-                ) is not None and self._is_response_format_error(exc):
-                    binding = self._binding_name()
-                    disable_response_format_at_runtime(binding, request_kwargs.get("model"))
-                    retry_kwargs = dict(request_kwargs)
-                    retry_kwargs.pop("response_format", None)
-                    stream = await self._create_with_key_rotation(
-                        self._client.chat.completions.create, retry_kwargs
-                    )
-                elif has_reasoning_kwargs(request_kwargs) and (
-                    reasoning_rejection := classify_reasoning_param_error(exc)
-                ):
-                    if reasoning_rejection == "param":
-                        disable_reasoning_params_at_runtime(
-                            self._binding_name(),
-                            request_kwargs.get("model"),
-                            self._endpoint_base(),
-                        )
-                        logger.warning(
-                            "provider rejected reasoning parameters for streaming model={}; retrying without reasoning params. error={}",
-                            request_kwargs.get("model"),
-                            str(exc)[:200],
-                        )
-                    else:
-                        logger.warning(
-                            "provider rejected reasoning parameter value for streaming model={}; retrying once without reasoning params. error={}",
-                            request_kwargs.get("model"),
-                            str(exc)[:200],
-                        )
-                    retry_kwargs = strip_reasoning_kwargs(request_kwargs)
-                    stream = await self._create_with_key_rotation(
-                        self._client.chat.completions.create, retry_kwargs
-                    )
-                else:
-                    raise
+            stream = await self._create_chat_completion_with_compat_retry(
+                request_kwargs, streaming=True
+            )
 
             async with managed_openai_stream(stream):
                 chunks: list[Any] = []

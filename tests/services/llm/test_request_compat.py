@@ -705,3 +705,169 @@ def test_openai_compat_provider_real_sdk_two_mocked_relays_preserve_low() -> Non
         asyncio.run(_run())
     finally:
         llm_capabilities._RUNTIME_DISABLED_REASONING_PARAMS.clear()
+
+
+def test_openai_compat_provider_degrades_both_response_format_and_reasoning_in_one_turn() -> None:
+    """When a provider rejects both ``response_format`` and reasoning params sequentially,
+    both non-streaming and streaming calls degrade through both in a single turn."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from deeptutor.services.llm import capabilities as llm_capabilities
+    from deeptutor.services.llm.capabilities import (
+        is_reasoning_params_disabled_at_runtime,
+        is_response_format_disabled_at_runtime,
+    )
+    from deeptutor.services.llm.provider_core.openai_compat_provider import OpenAICompatProvider
+    from deeptutor.services.provider_registry import find_by_name
+
+    class FakeBadRequest(Exception):
+        def __init__(self, msg: str, status_code: int = 400):
+            super().__init__(msg)
+            self.status_code = status_code
+
+    def _ok_response(stream: bool):
+        if stream:
+
+            async def _stream():
+                yield SimpleNamespace(
+                    choices=[
+                        SimpleNamespace(
+                            delta=SimpleNamespace(content='{"ok": true}', tool_calls=None),
+                            finish_reason="stop",
+                        )
+                    ]
+                )
+
+            return _stream()
+        return SimpleNamespace(
+            choices=[
+                SimpleNamespace(
+                    message=SimpleNamespace(content='{"ok": true}', tool_calls=None),
+                    finish_reason="stop",
+                )
+            ],
+            usage=None,
+        )
+
+    for use_stream in (False, True):
+        for order in ("response_format_first", "reasoning_first"):
+            llm_capabilities._RUNTIME_DISABLED_RESPONSE_FORMAT.clear()
+            llm_capabilities._RUNTIME_DISABLED_REASONING_PARAMS.clear()
+            try:
+                provider = OpenAICompatProvider(
+                    api_key="test-key",
+                    api_base="https://combo-relay.example.com/v1",
+                    default_model="combo-model",
+                    spec=find_by_name("custom"),
+                    provider_name="custom",
+                    configure_env=False,
+                )
+                seen_kwargs: list[dict] = []
+
+                async def fake_create(**kwargs):
+                    seen_kwargs.append(dict(kwargs))
+                    has_rf = kwargs.get("response_format") is not None
+                    has_r = "reasoning_effort" in kwargs
+                    if order == "response_format_first":
+                        if has_rf:
+                            raise FakeBadRequest(
+                                "'json_object' is not supported by this model", 400
+                            )
+                        if has_r:
+                            raise FakeBadRequest("Unknown parameter: 'reasoning_effort'", 400)
+                    else:
+                        if has_r:
+                            raise FakeBadRequest("Unknown parameter: 'reasoning_effort'", 400)
+                        if has_rf:
+                            raise FakeBadRequest(
+                                "'json_object' is not supported by this model", 400
+                            )
+                    return _ok_response(bool(kwargs.get("stream")))
+
+                provider._client.chat.completions.create = fake_create  # type: ignore[method-assign]
+
+                async def _invoke():
+                    if use_stream:
+                        return await provider.chat_stream(
+                            messages=[{"role": "user", "content": "hi"}],
+                            model="combo-model",
+                            reasoning_effort="high",
+                            response_format={"type": "json_object"},
+                        )
+                    return await provider.chat(
+                        messages=[{"role": "user", "content": "hi"}],
+                        model="combo-model",
+                        reasoning_effort="high",
+                        response_format={"type": "json_object"},
+                    )
+
+                res = asyncio.run(_invoke())
+                assert res.content == '{"ok": true}'
+                assert len(seen_kwargs) == 3
+                assert seen_kwargs[0].get("response_format") == {"type": "json_object"}
+                assert seen_kwargs[0].get("reasoning_effort") == "high"
+                assert "response_format" not in seen_kwargs[2]
+                assert "reasoning_effort" not in seen_kwargs[2]
+                assert is_response_format_disabled_at_runtime("custom", "combo-model") is True
+                assert (
+                    is_reasoning_params_disabled_at_runtime(
+                        "custom", "combo-model", "https://combo-relay.example.com/v1"
+                    )
+                    is True
+                )
+            finally:
+                llm_capabilities._RUNTIME_DISABLED_RESPONSE_FORMAT.clear()
+                llm_capabilities._RUNTIME_DISABLED_REASONING_PARAMS.clear()
+
+
+def test_openai_compat_provider_compat_retry_is_bounded_on_persistent_error() -> None:
+    """Compatibility degradation retries at most once per parameter class and never loops."""
+    import asyncio
+
+    from deeptutor.services.llm import capabilities as llm_capabilities
+    from deeptutor.services.llm.provider_core.openai_compat_provider import OpenAICompatProvider
+    from deeptutor.services.provider_registry import find_by_name
+
+    class FakeBadRequest(Exception):
+        def __init__(self, msg: str, status_code: int = 400):
+            super().__init__(msg)
+            self.status_code = status_code
+
+    llm_capabilities._RUNTIME_DISABLED_RESPONSE_FORMAT.clear()
+    llm_capabilities._RUNTIME_DISABLED_REASONING_PARAMS.clear()
+    try:
+        provider = OpenAICompatProvider(
+            api_key="test-key",
+            api_base="https://broken-relay.example.com/v1",
+            default_model="broken-model",
+            spec=find_by_name("custom"),
+            provider_name="custom",
+            configure_env=False,
+        )
+        calls = 0
+
+        async def fake_create(**kwargs):
+            nonlocal calls
+            calls += 1
+            if kwargs.get("response_format") is not None:
+                raise FakeBadRequest("'json_object' is not supported by this model", 400)
+            if "reasoning_effort" in kwargs:
+                raise FakeBadRequest("Unknown parameter: 'reasoning_effort'", 400)
+            raise FakeBadRequest("Invalid messages payload", 400)
+
+        provider._client.chat.completions.create = fake_create  # type: ignore[method-assign]
+
+        result = asyncio.run(
+            provider.chat(
+                messages=[{"role": "user", "content": "hi"}],
+                model="broken-model",
+                reasoning_effort="high",
+                response_format={"type": "json_object"},
+            )
+        )
+        assert result.finish_reason == "error"
+        assert calls == 3
+    finally:
+        llm_capabilities._RUNTIME_DISABLED_RESPONSE_FORMAT.clear()
+        llm_capabilities._RUNTIME_DISABLED_REASONING_PARAMS.clear()

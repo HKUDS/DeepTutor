@@ -273,3 +273,23 @@ def test_domestic_provider_thinking_styles_wire_mapping() -> None:
     assert build_openai_compatible_reasoning_kwargs(
         spec=None, binding="moonshot", model="kimi-k2.5", reasoning_effort="high"
     ) == {"reasoning_effort": "high", "extra_body": {"thinking": {"type": "enabled"}}}
+
+
+def test_resolve_reasoning_control_respects_declared_reasoning_for_unlisted_anthropic_models() -> (
+    None
+):
+    from deeptutor.services.llm.reasoning_params import resolve_reasoning_control
+
+    for provider, model in (
+        ("anthropic", "claude-custom-preview"),
+        ("custom_anthropic", "my-gateway-model"),
+        ("custom", "claude-future-thinking"),
+    ):
+        assert resolve_reasoning_control(provider, model) == {"mode": "none"}
+        assert resolve_reasoning_control(provider, model, declared_reasoning=True) == {
+            "mode": "levels",
+            "levels": ["none", "low", "medium", "high"],
+        }
+    assert resolve_reasoning_control("anthropic", "claude-sonnet-4", declared_reasoning=False) == {
+        "mode": "none"
+    }

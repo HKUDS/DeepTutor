@@ -532,4 +532,25 @@ test("supportedReasoningEffortValues and dropUnvalidatedReasoningEffort align wi
     }),
     { kind: "none" },
   );
+
+  // Manual declared_reasoning=true works for unlisted Anthropic models too.
+  assert.deepEqual(
+    resolveReasoningControl({
+      provider: "anthropic",
+      model: "claude-custom-preview",
+    }),
+    { kind: "none" },
+  );
+  const customClaude = resolveReasoningControl({
+    provider: "anthropic",
+    model: "claude-custom-preview",
+    declared_reasoning: true,
+  });
+  assert.equal(customClaude.kind, "levels");
+  if (customClaude.kind === "levels") {
+    assert.deepEqual(
+      customClaude.options.map((item) => item.value),
+      ["", "none", "low", "medium", "high"],
+    );
+  }
 });

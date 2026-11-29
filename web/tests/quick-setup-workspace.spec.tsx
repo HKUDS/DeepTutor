@@ -268,4 +268,53 @@ describe("QuickModelSetupWorkspace", () => {
     });
     expect(mockInvalidateLLMOptionsCache).toHaveBeenCalledTimes(1);
   });
+
+  it("clears apiKey and resets visibility when switching vendors to prevent credential disclosure", () => {
+    mockUseSettings.mockReturnValue(makeSettings());
+    render(<QuickModelSetupWorkspace />);
+
+    const keyInput = screen.getByPlaceholderText("sk-...") as HTMLInputElement;
+    fireEvent.change(keyInput, { target: { value: "sk-deepseek-secret" } });
+    fireEvent.click(screen.getByRole("button", { name: "quickSetup.action.showKey" }));
+    expect(keyInput.value).toBe("sk-deepseek-secret");
+    expect(keyInput.type).toBe("text");
+
+    // Re-clicking the active vendor preserves the key being typed.
+    fireEvent.click(screen.getByText("quickSetup.vendor.deepseek.name"));
+    expect(keyInput.value).toBe("sk-deepseek-secret");
+
+    // Switching to another vendor clears the key and hides it again.
+    fireEvent.click(screen.getByText("quickSetup.vendor.siliconflow.name"));
+    expect(keyInput.value).toBe("");
+    expect(keyInput.type).toBe("password");
+
+    // Submitting without re-entering a key is blocked client-side and never probes the new vendor.
+    fireEvent.click(screen.getByRole("button", { name: /quickSetup\.action\.verifyAndEnable/ }));
+    expect(screen.getByText("quickSetup.error.missingKeyTitle")).toBeTruthy();
+    expect(mockApiFetch).not.toHaveBeenCalled();
+  });
+
+  it("clears apiKey when switching provider regions so credentials are re-confirmed", () => {
+    mockUseSettings.mockReturnValue(makeSettings());
+    render(<QuickModelSetupWorkspace />);
+
+    fireEvent.click(screen.getByText("quickSetup.step1.moreProviders"));
+    fireEvent.click(screen.getByText("quickSetup.vendor.minimax.name"));
+
+    const keyInput = screen.getByPlaceholderText("quickSetup.placeholder.apiKey") as HTMLInputElement;
+    fireEvent.change(keyInput, { target: { value: "minimax-cn-secret" } });
+    expect(keyInput.value).toBe("minimax-cn-secret");
+
+    // Clicking the already-active China region keeps the entered key.
+    fireEvent.click(screen.getByRole("button", { name: "quickSetup.region.minimax.cn" }));
+    expect(keyInput.value).toBe("minimax-cn-secret");
+
+    // Switching to International clears the key so the CN key cannot be sent to the global endpoint.
+    fireEvent.click(screen.getByRole("button", { name: "quickSetup.region.minimax.global" }));
+    expect(keyInput.value).toBe("");
+
+    fireEvent.click(screen.getByRole("button", { name: /quickSetup\.action\.verifyAndEnable/ }));
+    expect(screen.getByText("quickSetup.error.missingKeyTitle")).toBeTruthy();
+    expect(mockApiFetch).not.toHaveBeenCalled();
+  });
 });
