@@ -198,6 +198,7 @@
     "faiss-cpu>=1.12.0,<2.0.0; python_version >= '3.14'",
     "numpy>=1.24.0,<3.0.0"
   ],
+  "requirements_note": "nltk is capped below 3.10.4 because 3.10.4 routes punkt through nltk/redos.py, whose 5s regex budget is charged against process-wide CPU time; concurrent indexing and streaming in one process exhausts that budget together and raises TimeoutError (#3030). Drop the cap only once upstream budgets wall-clock time instead.",
   "executables": [],
   "http_paths": [
     "/api/subagents/connections",
