@@ -1,6 +1,7 @@
 'use client'
 
 import Markdown from '@/components/common/MarkdownRenderer'
+import AskTutorButton from '@/components/coco/practice/AskTutorButton'
 import { practiceMarkdown } from '@/lib/practice-content'
 import { randomUuid } from '@/lib/random-uuid'
 import { useEffect, useRef, useState } from 'react'
@@ -330,6 +331,12 @@ function PracticeTurn({
               >
                 {t('I have mastered this')}
               </button>
+              <AskTutorButton
+                question={entry.question}
+                options={entry.options}
+                answer={answer}
+                revealed={false}
+              />
               <button
                 type="button"
                 onClick={onSkip}
@@ -366,6 +373,14 @@ function PracticeTurn({
                   )}
                 </div>
               </div>
+              <AskTutorButton
+                question={entry.question}
+                options={entry.options}
+                answer={answer}
+                revealed
+                reference={entry.correct_answer}
+                explanation={entry.explanation}
+              />
               {correct !== null ? (
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <p className="text-xs text-muted-foreground">
