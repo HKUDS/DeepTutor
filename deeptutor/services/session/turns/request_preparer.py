@@ -41,6 +41,8 @@ from .._turn_runtime_shared import (
     _reading_material_id,
     _reading_material_revision,
     _reading_references,
+    _reading_selection_viewport,
+    _reading_viewport,
     _reading_workspace_id,
     _resolve_side_chat_context,
     _timed_media_id,
@@ -1256,6 +1258,17 @@ class TurnRequestPreparer:
                     payload[field] = overrides[field]
                 elif snapshot_key in snapshot:
                     payload[field] = snapshot[snapshot_key]
+
+        if "reading_viewport" in overrides:
+            payload["reading_viewport"] = _reading_viewport(overrides["reading_viewport"])
+        elif (
+            payload.get("reading_material_id")
+            and payload["reading_material_id"] == snapshot.get("readingMaterialId")
+            and payload.get("reading_material_revision") == snapshot.get("readingMaterialRevision")
+        ):
+            viewport = _reading_selection_viewport(snapshot)
+            if viewport:
+                payload["reading_viewport"] = viewport
 
         # Validate the complete replay request before removing the answer it
         # supersedes. A malformed stored snapshot or override must leave the

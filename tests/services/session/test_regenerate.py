@@ -521,6 +521,51 @@ class TestRegenerateLastTurn:
         ]
         assert asyncio.run(store.get_active_turn(sid)) is None
 
+    @pytest.mark.parametrize("replay_snapshot", [False, True])
+    @pytest.mark.parametrize(
+        ("changes", "expected"),
+        [
+            ({}, {"selection": "saved passage", "locator": 7}),
+            ({"reading_material_id": "cafebabe"}, None),
+            ({"reading_material_revision": 4}, None),
+            ({"reading_viewport": {}}, {}),
+            ({"reading_viewport": {"selection": "new passage"}}, {"selection": "new passage"}),
+        ],
+    )
+    def test_reading_selection_survives_replay_of_same_revision(
+        self, store, replay_snapshot, changes, expected
+    ):
+        from deeptutor.services.session._turn_runtime_shared import _request_snapshot_metadata
+
+        metadata = _request_snapshot_metadata(
+            payload={
+                "reading_material_id": "deadbeef",
+                "reading_material_revision": 3,
+                "reading_viewport": {"selection": "saved passage", "locator": 7},
+            },
+            content="Explain this",
+            capability="chat",
+            config={},
+            attachments=[],
+            notebook_references=[],
+            history_references=[],
+            partner_group_references=[],
+            question_notebook_references=[],
+            book_references=[],
+            persona="",
+            memory_references=[],
+            llm_selection=None,
+        )
+        sid, _, _ = _seed_session(store, user_content="Explain this", user_metadata=metadata)
+        runtime = TurnRuntimeManager(store=store)
+        with patch.object(runtime, "start_turn", new=_FakeStartTurnRecorder(store)) as recorder:
+            asyncio.run(
+                runtime.regenerate_last_turn(
+                    sid, overrides={"replay_snapshot": replay_snapshot, **changes}
+                )
+            )
+        assert recorder.calls[0].get("reading_viewport") == expected
+
     def test_replays_book_references_from_request_snapshot(self, store: SQLiteSessionStore) -> None:
         sid, _, _ = _seed_session(
             store,
