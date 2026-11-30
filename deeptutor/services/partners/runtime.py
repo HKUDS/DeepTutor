@@ -906,9 +906,6 @@ class PartnerRunner:
             )
             return "", ""
 
-    def _build_skills_manifest(self) -> str:
-        return "\n\n".join(part for part in self._build_skill_context() if part)
-
     def _list_kb_names(self) -> list[str]:
         if getattr(self.config, "workspace_id", ""):
             from deeptutor.knowledge.kb_types import supports_rag_retrieval
