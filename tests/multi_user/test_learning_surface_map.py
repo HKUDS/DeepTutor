@@ -216,6 +216,16 @@ def test_learner_settings_write_allowlist(
         # The chat composer records a question and reads answers aloud.
         ("/api/voice/stt", "POST", "/api/voice/stt", "chat"),
         ("/api/voice/tts", "POST", "/api/voice/tts", "chat"),
+        ("/api/dashboard/suggestions", "GET", "/api/dashboard/suggestions", "chat"),
+        (
+            "/api/dashboard/suggestions/refresh",
+            "POST",
+            "/api/dashboard/suggestions/refresh",
+            "chat",
+        ),
+        ("/api/dashboard/suggestions", "GET", "/api/dashboard/{entry_id}", ""),
+        ("/api/dashboard/suggestions", "POST", "/api/dashboard/suggestions", ""),
+        ("/api/dashboard/suggestions/refresh", "GET", "/api/dashboard/suggestions/refresh", ""),
         # Exact route template and method only: the admin voice catalog shares
         # the prefix, and the router serves no GET under it.
         ("/api/voice/stt", "GET", "/api/voice/stt", ""),
@@ -225,7 +235,7 @@ def test_learner_settings_write_allowlist(
         ("/api/voice/tts/clone", "POST", "/api/voice/tts/clone", ""),
     ],
 )
-def test_learner_voice_allowlist(path: str, method: str, route_path: str, expected: str) -> None:
+def test_learner_chat_allowlist(path: str, method: str, route_path: str, expected: str) -> None:
     assert _learning_surface_for_path(path, method, route_path=route_path) == expected
     if expected:
         # Without the resolved route template the guard must stay denied:
