@@ -6703,6 +6703,7 @@
   "Allow creating, uploading, renaming and deleting files in {{name}}. DeepTutor system folders and databases are unaffected.": "Дозволити створювати, завантажувати, перейменовувати та видаляти файли в {{name}}. Системні теки та бази даних DeepTutor не зачіпаються.",
   "Deleted files go to trash first and can be restored at any time.": "Видалені файли спершу потрапляють до кошика, і їх можна відновити будь-коли.",
   "An entry with this name already exists.": "Запис із такою назвою вже існує.",
+  "Replace the existing file \"{{name}}\"?": "Замінити наявний файл «{{name}}»?",
   "The name cannot contain path separators.": "Назва не може містити роздільників шляху.",
   "This file type cannot be uploaded to the workspace.": "Цей тип файлу не можна завантажити в робочу теку.",
   "The file exceeds the 50 MB upload limit.": "Файл перевищує обмеження завантаження 50 МБ.",

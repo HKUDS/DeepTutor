@@ -18,6 +18,7 @@ import {
   revokeWorkspaceFiles,
   trashWorkspaceEntry,
   uploadWorkspaceFile,
+  WorkspaceUploadConflictError,
   type WorkspaceFileEntry,
   type WorkspaceFileGrant,
   type WorkspaceTrashBatch,
@@ -166,6 +167,11 @@ export function WorkspaceFileManager({
     }
   }
 
+  const cancelGrant = () => {
+    pendingAction.current = null
+    setConfirmGrant(false)
+  }
+
   const handleRevoke = async () => {
     setBusy(true)
     setError(null)
@@ -179,22 +185,39 @@ export function WorkspaceFileManager({
     }
   }
 
-  const handleUpload = async (files: FileList | null) => {
-    if (!files || files.length === 0) return
+  const handleUpload = async (input: HTMLInputElement) => {
+    const files = Array.from(input.files ?? [])
+    if (files.length === 0) return
+    input.value = ''
     await withGrant(async () => {
-      let last = ''
-      for (const file of Array.from(files)) {
-        const saved = await uploadWorkspaceFile(workspaceId, path, file)
-        last = saved.name
+      setNotice(null)
+      const uploaded: string[] = []
+      try {
+        for (const file of files) {
+          let saved: WorkspaceFileEntry
+          try {
+            saved = await uploadWorkspaceFile(workspaceId, path, file)
+          } catch (exc) {
+            if (!(exc instanceof WorkspaceUploadConflictError)) throw exc
+            if (!window.confirm(t('Replace the existing file "{{name}}"?', { name: file.name }))) {
+              continue
+            }
+            saved = await uploadWorkspaceFile(workspaceId, path, file, true)
+            setPreview(current => current?.path === saved.path ? null : current)
+          }
+          uploaded.push(saved.name)
+        }
+      } finally {
+        if (uploaded.length > 0) {
+          setNotice(
+            uploaded.length === 1
+              ? t('Uploaded {{name}}.', { name: uploaded[0] })
+              : t('Uploaded {{count}} files.', { count: uploaded.length })
+          )
+          await refresh()
+        }
       }
-      setNotice(
-        files.length === 1
-          ? t('Uploaded {{name}}.', { name: last })
-          : t('Uploaded {{count}} files.', { count: files.length })
-      )
-      await refresh()
     })
-    if (fileInputRef.current) fileInputRef.current.value = ''
   }
 
   const handleCreateFolder = async () => {
@@ -286,6 +309,7 @@ export function WorkspaceFileManager({
         onClose={onClose}
         size="xl"
         busy={busy}
+        closeOnEscape={!confirmGrant}
         closeLabel={t('Close')}
         closeTooltip={false}
         footer={
@@ -399,7 +423,7 @@ export function WorkspaceFileManager({
                   type="file"
                   multiple
                   className="hidden"
-                  onChange={event => void handleUpload(event.target.files)}
+                  onChange={event => void handleUpload(event.currentTarget)}
                 />
               </div>
 
@@ -524,13 +548,13 @@ export function WorkspaceFileManager({
           'Allow creating, uploading, renaming and deleting files in {{name}}. DeepTutor system folders and databases are unaffected.',
           { name: workspaceName }
         )}
-        onClose={() => setConfirmGrant(false)}
+        onClose={cancelGrant}
         size="sm"
         closeLabel={t('Close')}
         closeTooltip={false}
         footer={
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" size="sm" onClick={() => setConfirmGrant(false)}>
+            <Button variant="secondary" size="sm" onClick={cancelGrant}>
               {t('Cancel')}
             </Button>
             <Button size="sm" onClick={handleGrant} disabled={busy}>

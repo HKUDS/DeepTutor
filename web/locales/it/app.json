@@ -6699,6 +6699,7 @@
   "Allow creating, uploading, renaming and deleting files in {{name}}. DeepTutor system folders and databases are unaffected.": "Consenti di creare, caricare, rinominare ed eliminare file in {{name}}. Le cartelle di sistema e i database di DeepTutor non sono interessati.",
   "Deleted files go to trash first and can be restored at any time.": "I file eliminati vanno prima nel cestino e possono essere ripristinati in qualsiasi momento.",
   "An entry with this name already exists.": "Esiste già una voce con questo nome.",
+  "Replace the existing file \"{{name}}\"?": "Sostituire il file esistente «{{name}}»?",
   "The name cannot contain path separators.": "Il nome non può contenere separatori di percorso.",
   "This file type cannot be uploaded to the workspace.": "Questo tipo di file non può essere caricato nello spazio di lavoro.",
   "The file exceeds the 50 MB upload limit.": "Il file supera il limite di caricamento di 50 MB.",

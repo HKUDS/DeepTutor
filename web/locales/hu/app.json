@@ -6681,6 +6681,7 @@
   "Allow creating, uploading, renaming and deleting files in {{name}}. DeepTutor system folders and databases are unaffected.": "Fájlok létrehozásának, feltöltésének, átnevezésének és törlésének engedélyezése itt: {{name}}. A DeepTutor rendszermappái és adatbázisai érintetlenek maradnak.",
   "Deleted files go to trash first and can be restored at any time.": "A törölt fájlok először a kukába kerülnek, és bármikor visszaállíthatók.",
   "An entry with this name already exists.": "Már létezik bejegyzés ezzel a névvel.",
+  "Replace the existing file \"{{name}}\"?": "Lecseréli a meglévő „{{name}}” fájlt?",
   "The name cannot contain path separators.": "A név nem tartalmazhat elérési út elválasztót.",
   "This file type cannot be uploaded to the workspace.": "Ez a fájltípus nem tölthető fel a munkaterületre.",
   "The file exceeds the 50 MB upload limit.": "A fájl meghaladja az 50 MB-os feltöltési korlátot.",

@@ -48,6 +48,10 @@ class RestoreBody(BaseModel):
     destination: str = Field(default="", max_length=1024)
 
 
+class UploadConflictBody(BaseModel):
+    detail: str
+
+
 def _binding(workspace_id: str):
     if not str(workspace_id or "").strip():
         return get_content_workspace_service().current_binding()
@@ -61,6 +65,8 @@ async def _run(function, *args, **kwargs) -> Any:
     """Execute a blocking file operation; map workspace errors to 4xx."""
     try:
         return await asyncio.to_thread(function, *args, **kwargs)
+    except files.UploadConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except files.FileManagerError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except file_grants.FileGrantError as exc:
@@ -120,10 +126,19 @@ async def post_folder(workspace_id: str = "", body: CreateFolderBody | None = No
     return await _run(files.create_folder, service, binding, body.path)
 
 
-@router.post("/files/upload")
+@router.post(
+    "/files/upload",
+    responses={
+        409: {
+            "model": UploadConflictBody,
+            "description": "An existing file requires overwrite permission.",
+        }
+    },
+)
 async def post_upload(
     workspace_id: str = "",
     path: str = ".",
+    overwrite: bool = True,
     file: UploadFile | None = None,
 ) -> dict:
     if file is None or not str(file.filename or "").strip():
@@ -152,7 +167,9 @@ async def post_upload(
     service = get_content_workspace_service()
     binding = _binding(workspace_id)
     _require_grant(binding.workspace_id)
-    return await _run(files.save_upload, service, binding, path, file.filename, payload)
+    return await _run(
+        files.save_upload, service, binding, path, file.filename, payload, overwrite=overwrite
+    )
 
 
 @router.patch("/files/rename")

@@ -6681,6 +6681,7 @@
   "Allow creating, uploading, renaming and deleting files in {{name}}. DeepTutor system folders and databases are unaffected.": "{{name}} içinde dosya oluşturmaya, yüklemeye, yeniden adlandırmaya ve silmeye izin ver. DeepTutor sistem klasörleri ve veritabanları etkilenmez.",
   "Deleted files go to trash first and can be restored at any time.": "Silinen dosyalar önce çöp kutusuna gider ve istediğiniz zaman geri yüklenebilir.",
   "An entry with this name already exists.": "Bu ada sahip bir öğe zaten var.",
+  "Replace the existing file \"{{name}}\"?": "Mevcut “{{name}}” dosyası değiştirilsin mi?",
   "The name cannot contain path separators.": "Ad, yol ayırıcıları içeremez.",
   "This file type cannot be uploaded to the workspace.": "Bu dosya türü çalışma alanına yüklenemez.",
   "The file exceeds the 50 MB upload limit.": "Dosya 50 MB yükleme sınırını aşıyor.",

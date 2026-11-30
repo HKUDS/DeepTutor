@@ -6681,6 +6681,7 @@
   "Allow creating, uploading, renaming and deleting files in {{name}}. DeepTutor system folders and databases are unaffected.": "允许在此工作区（{{name}}）内新建、上传、重命名和删除文件。DeepTutor 的系统目录与数据库不受影响。",
   "Deleted files go to trash first and can be restored at any time.": "删除的文件会先进入回收站，可随时恢复。",
   "An entry with this name already exists.": "已存在同名文件或文件夹。",
+  "Replace the existing file \"{{name}}\"?": "要替换现有文件“{{name}}”吗？",
   "The name cannot contain path separators.": "名称不能包含路径分隔符。",
   "This file type cannot be uploaded to the workspace.": "此文件类型不能上传到工作区。",
   "The file exceeds the 50 MB upload limit.": "文件超过 50 MB 上传限制。",

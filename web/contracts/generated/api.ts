@@ -18671,6 +18671,11 @@ export interface components {
       readonly name?: string | null;
       readonly resources?: components["schemas"]["WorkspaceResources"] | null;
     };
+    /** UploadConflictBody */
+    readonly UploadConflictBody: {
+      /** Detail */
+      readonly detail: string;
+    };
     /** UpsertEntryRequest */
     readonly UpsertEntryRequest: {
       /**
@@ -19844,6 +19849,8 @@ export type SchemaUpdateVideoNoteRequest =
   components["schemas"]["UpdateVideoNoteRequest"];
 export type SchemaUpdateWorkspacePayload =
   components["schemas"]["UpdateWorkspacePayload"];
+export type SchemaUploadConflictBody =
+  components["schemas"]["UploadConflictBody"];
 export type SchemaUpsertEntryRequest =
   components["schemas"]["UpsertEntryRequest"];
 export type SchemaUrlImportRequest = components["schemas"]["UrlImportRequest"];
@@ -42554,6 +42561,7 @@ export interface operations {
   readonly post_upload_api_settings_workspace_files_upload_post: {
     readonly parameters: {
       readonly query?: {
+        readonly overwrite?: boolean;
         readonly path?: string;
         readonly workspace_id?: string;
       };
@@ -42580,6 +42588,15 @@ export interface operations {
           readonly "application/json": {
             readonly [key: string]: unknown;
           };
+        };
+      };
+      /** @description An existing file requires overwrite permission. */
+      readonly 409: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["UploadConflictBody"];
         };
       };
       /** @description Validation Error */

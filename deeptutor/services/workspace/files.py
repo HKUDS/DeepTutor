@@ -50,6 +50,10 @@ class FileManagerError(WorkspaceError):
     """User-facing file-manager failure (bad name, protected path, …)."""
 
 
+class UploadConflictError(FileManagerError):
+    """An upload would replace an existing file."""
+
+
 @dataclass(frozen=True)
 class _Entry:
     path: str
@@ -205,6 +209,8 @@ def save_upload(
     directory: str,
     filename: str,
     payload: bytes,
+    *,
+    overwrite: bool = True,
 ) -> dict[str, Any]:
     """Write one uploaded file into ``directory`` with size and name guards."""
     file_grants.require_file_grant(binding.workspace_id)
@@ -221,10 +227,22 @@ def save_upload(
         target.relative_to(binding.root)
     except ValueError as exc:
         raise FileManagerError("The upload path leaves the workspace.") from exc
-    # Uploads overwrite same-named files, matching every desktop file manager;
-    # the UI confirms before the request is sent.
     try:
-        target.write_bytes(payload)
+        if overwrite:
+            target.write_bytes(payload)
+        else:
+            # Exclusive creation catches conflicts even if the browser's listing is stale.
+            handle = target.open("xb")
+            try:
+                with handle:
+                    handle.write(payload)
+            except OSError:
+                target.unlink(missing_ok=True)
+                raise
+    except FileExistsError as exc:
+        if not overwrite and target.is_file():
+            raise UploadConflictError("An entry with this name already exists.") from exc
+        raise FileManagerError("An entry with this name already exists.") from exc
     except OSError as exc:
         raise FileManagerError(f"The file could not be saved: {exc}") from exc
     stat = target.stat()

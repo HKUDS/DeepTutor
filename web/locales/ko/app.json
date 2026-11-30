@@ -690,6 +690,7 @@
   "Allow creating, uploading, renaming and deleting files in {{name}}. DeepTutor system folders and databases are unaffected.": "{{name}}에서 파일 생성, 업로드, 이름 변경 및 삭제를 허용합니다. DeepTutor 시스템 폴더와 데이터베이스는 영향을 받지 않습니다.",
   "Deleted files go to trash first and can be restored at any time.": "삭제한 파일은 먼저 휴지통으로 이동하며 언제든지 복원할 수 있습니다.",
   "An entry with this name already exists.": "같은 이름의 항목이 이미 있습니다.",
+  "Replace the existing file \"{{name}}\"?": "기존 파일 “{{name}}”을(를) 바꾸시겠습니까?",
   "The name cannot contain path separators.": "이름에는 경로 구분자를 포함할 수 없습니다.",
   "This file type cannot be uploaded to the workspace.": "이 파일 형식은 작업 공간에 업로드할 수 없습니다.",
   "The file exceeds the 50 MB upload limit.": "파일이 50MB 업로드 한도를 초과합니다.",

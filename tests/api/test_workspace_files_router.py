@@ -241,6 +241,31 @@ def test_upload_rejects_oversize_body_before_buffering(client) -> None:
     assert "50 MB" in response.json()["detail"]
 
 
+def test_upload_conflict_preserves_file_until_overwrite_is_requested(client) -> None:
+    http, service = client
+    binding = service.current_binding(ensure_output=True)
+    http.post("/api/settings/workspace/files/grant")
+    endpoint = "/api/settings/workspace/files/upload"
+    target = binding.root / "notes.md"
+
+    created = http.post(
+        endpoint, params={"overwrite": "false"}, files={"file": ("notes.md", b"original")}
+    )
+    assert created.status_code == 200, created.text
+
+    conflict = http.post(
+        endpoint, params={"overwrite": "false"}, files={"file": ("notes.md", b"updated")}
+    )
+    assert conflict.status_code == 409, conflict.text
+    assert target.read_bytes() == b"original"
+
+    replaced = http.post(
+        endpoint, params={"overwrite": "true"}, files={"file": ("notes.md", b"updated")}
+    )
+    assert replaced.status_code == 200, replaced.text
+    assert target.read_bytes() == b"updated"
+
+
 def files_limit() -> int:
     from deeptutor.services.workspace.files import MAX_UPLOAD_BYTES
 

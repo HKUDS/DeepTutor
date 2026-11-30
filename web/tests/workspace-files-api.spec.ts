@@ -5,6 +5,8 @@ import {
   getWorkspaceFileGrant,
   listWorkspaceFiles,
   trashWorkspaceEntry,
+  uploadWorkspaceFile,
+  WorkspaceUploadConflictError,
   type WorkspaceFileListing,
 } from "@/lib/workspace-files-api";
 
@@ -115,6 +117,21 @@ describe("workspace files API client", () => {
     await expect(listWorkspaceFiles("ws_abc")).rejects.toThrow(
       /File management is not enabled/,
     );
+  });
+
+  it("sends overwrite only when requested and surfaces upload conflicts", async () => {
+    const file = new File(["new content"], "notes.md");
+    const conflict = stubFetch(jsonResponse({ detail: "File already exists." }, 409));
+    await expect(uploadWorkspaceFile("ws_abc", ".", file)).rejects.toThrow(
+      WorkspaceUploadConflictError,
+    );
+    expect(conflict[0].url).toContain("overwrite=false");
+
+    const replacement = stubFetch(jsonResponse({ name: file.name }));
+    await expect(uploadWorkspaceFile("ws_abc", ".", file, true)).resolves.toMatchObject({
+      name: file.name,
+    });
+    expect(replacement[0].url).toContain("overwrite=true");
   });
 
   it("formats sizes for the listing", () => {

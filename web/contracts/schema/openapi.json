@@ -14750,6 +14750,19 @@
         "title": "UpdateWorkspacePayload",
         "type": "object"
       },
+      "UploadConflictBody": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "UploadConflictBody",
+        "type": "object"
+      },
       "UpsertEntryRequest": {
         "properties": {
           "assessment_type": {
@@ -62902,6 +62915,16 @@
             }
           },
           {
+            "in": "query",
+            "name": "overwrite",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Overwrite",
+              "type": "boolean"
+            }
+          },
+          {
             "in": "header",
             "name": "Authorization",
             "required": false,
@@ -62955,6 +62978,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadConflictBody"
+                }
+              }
+            },
+            "description": "An existing file requires overwrite permission."
           },
           "422": {
             "content": {

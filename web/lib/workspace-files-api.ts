@@ -119,15 +119,21 @@ export async function createWorkspaceFolder(
 export async function uploadWorkspaceFile(
   workspaceId: string,
   directory: string,
-  file: File
+  file: File,
+  overwrite = false
 ): Promise<WorkspaceFileEntry> {
   const form = new FormData()
   form.append('file', file)
-  const url = withWorkspace(workspaceId, { path: directory }).replace('/files', '/files/upload')
+  const url = withWorkspace(workspaceId, { path: directory, overwrite: String(overwrite) }).replace('/files', '/files/upload')
   const response = await apiFetch(apiUrl(url), { method: 'POST', body: form })
+  if (response.status === 409) {
+    throw new WorkspaceUploadConflictError(await errorMessage(response))
+  }
   await ensureOk(response)
   return (await response.json()) as WorkspaceFileEntry
 }
+
+export class WorkspaceUploadConflictError extends Error {}
 
 export async function renameWorkspaceEntry(
   workspaceId: string,

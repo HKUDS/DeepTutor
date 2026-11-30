@@ -6681,6 +6681,7 @@
   "Allow creating, uploading, renaming and deleting files in {{name}}. DeepTutor system folders and databases are unaffected.": "Cho phép tạo, tải lên, đổi tên và xóa tệp trong {{name}}. Thư mục hệ thống và cơ sở dữ liệu của DeepTutor không bị ảnh hưởng.",
   "Deleted files go to trash first and can be restored at any time.": "Tệp đã xóa sẽ vào thùng rác trước và có thể khôi phục bất cứ lúc nào.",
   "An entry with this name already exists.": "Đã có một mục với tên này.",
+  "Replace the existing file \"{{name}}\"?": "Thay thế tệp hiện có “{{name}}”?",
   "The name cannot contain path separators.": "Tên không được chứa dấu phân cách đường dẫn.",
   "This file type cannot be uploaded to the workspace.": "Không thể tải loại tệp này lên không gian làm việc.",
   "The file exceeds the 50 MB upload limit.": "Tệp vượt quá giới hạn tải lên 50 MB.",

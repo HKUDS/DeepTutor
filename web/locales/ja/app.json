@@ -6681,6 +6681,7 @@
   "Allow creating, uploading, renaming and deleting files in {{name}}. DeepTutor system folders and databases are unaffected.": "{{name}} でファイルの作成、アップロード、名前の変更、削除を許可します。DeepTutor のシステムフォルダーとデータベースは影響を受けません。",
   "Deleted files go to trash first and can be restored at any time.": "削除したファイルはまずゴミ箱に移動し、いつでも復元できます。",
   "An entry with this name already exists.": "同じ名前の項目がすでに存在します。",
+  "Replace the existing file \"{{name}}\"?": "既存のファイル「{{name}}」を置き換えますか？",
   "The name cannot contain path separators.": "名前にパス区切り文字を含めることはできません。",
   "This file type cannot be uploaded to the workspace.": "この種類のファイルはワークスペースにアップロードできません。",
   "The file exceeds the 50 MB upload limit.": "ファイルが 50 MB のアップロード上限を超えています。",
