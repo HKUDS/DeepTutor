@@ -262,6 +262,60 @@ def test_root_and_individual_migrations_preserve_files_ids_and_artifact_urls(ser
     assert service.system_binding().root.parent == tmp_path / "third-root"
 
 
+def test_moved_runtime_home_reanchors_managed_workspaces(service, tmp_path, monkeypatch):
+    """#3106: moving the whole runtime home must not strand managed workspaces."""
+    import json
+    import shutil
+    import sqlite3
+
+    from deeptutor.services.workspace import service as module
+
+    general = service.general_binding()
+    system = service.system_binding()
+    managed = service.create_workspace("Algebra")
+    (Path(managed["path"]) / "notes.txt").write_text("algebra", encoding="utf-8")
+    picked_root = tmp_path / "picked"
+    picked_root.mkdir()
+    picked = service.create_workspace("Picked", str(picked_root))
+
+    old_home = tmp_path / "runtime"
+    new_home = tmp_path / "moved" / "runtime"
+    new_home.parent.mkdir()
+    shutil.move(str(old_home), str(new_home))
+    shutil.rmtree(picked_root)
+    paths = PathService(workspace_root=new_home)
+    monkeypatch.setattr(module, "get_path_service", lambda: paths)
+    moved = ContentWorkspaceService()
+
+    # The workspace list is often the first thing to read the catalog.
+    listing = {row["workspace_id"]: row for row in moved.list_workspaces()}
+    for workspace_id in (general.workspace_id, system.workspace_id, managed["workspace_id"]):
+        assert listing[workspace_id]["error"] == ""
+        assert Path(listing[workspace_id]["path"]).is_relative_to(new_home.resolve())
+    assert listing[picked["workspace_id"]]["error"]
+
+    for binding in (general, system):
+        relocated = moved.binding_by_id(binding.workspace_id)
+        assert relocated.root.is_dir()
+        assert relocated.root.is_relative_to(new_home.resolve())
+    algebra = moved.validate_chat_binding(managed["workspace_id"])
+    assert (algebra.root / "notes.txt").read_text(encoding="utf-8") == "algebra"
+
+    catalog = moved._catalog_file()
+    with sqlite3.connect(catalog) as conn:
+        rows = {
+            row["workspace_id"]: row
+            for row in (json.loads(r[0]) for r in conn.execute("SELECT payload FROM workspaces"))
+        }
+    assert rows[managed["workspace_id"]]["path"] == str(algebra.root)
+    assert rows[managed["workspace_id"]]["previous_paths"] == [managed["path"]]
+
+    # A folder the user picked is never guessed at.
+    with pytest.raises(WorkspaceError, match="does not exist"):
+        moved.validate_chat_binding(picked["workspace_id"])
+    assert rows[picked["workspace_id"]]["path"] == picked["path"]
+
+
 def test_failed_migration_preserves_source_and_binding(service, tmp_path, monkeypatch):
     from deeptutor.services.workspace import migration
 

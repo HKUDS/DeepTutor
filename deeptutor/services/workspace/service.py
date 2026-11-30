@@ -209,6 +209,11 @@ class ContentWorkspaceService(WorkspaceCatalogMixin):
     def _ensure_ready(self, binding: WorkspaceBinding) -> None:
         root = binding.root
         if not root.exists() or not root.is_dir():
+            # The path stays in the server log: the message can reach users who
+            # should not learn the deployment's directory layout.
+            logging.getLogger(__name__).warning(
+                "workspace %s folder does not exist: %s", binding.workspace_id, root
+            )
             raise WorkspaceError("The selected workspace folder does not exist.")
         self._assert_allowed_root(root)
         if not os.access(root, os.R_OK):
