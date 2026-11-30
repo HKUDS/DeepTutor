@@ -26,7 +26,10 @@ describe("shared UI primitives", () => {
     );
     const button = screen.getByRole("button", { name: "Open details" });
     await user.tab();
-    const tooltip = screen.getByRole("tooltip");
+    // The visible layer is portalled on focus; the inline description is only
+    // the sr-only fallback (and deliberately has no tooltip role, so it can
+    // live inside a tablist without invalid ARIA children).
+    const tooltip = await screen.findByRole("tooltip");
     expect(button).toHaveAttribute("aria-describedby", tooltip.id);
   });
 

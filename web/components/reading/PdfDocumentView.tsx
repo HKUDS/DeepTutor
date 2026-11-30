@@ -171,6 +171,12 @@ export function PdfDocumentView({
     materialId: string;
     box: NormalisedBox | null;
   } | null>(null);
+  // The pre-measure is for the very first paint only. After that, a zoom mode
+  // switch must keep the mounted pages (and their scroll anchor) intact.
+  // A fixed initial zoom already has an honest page box, so it starts painted.
+  const [pagesPainted, setPagesPainted] = useState(
+    () => !cropsPageMargins(loadPdfZoom()),
+  );
   // What the pane can give the page. The page's own width is derived from this
   // and the zoom preference, so a zoom change is never mistaken for a resize.
   const [measuredWidth, setMeasuredWidth] = useState(0);
@@ -276,10 +282,14 @@ export function PdfDocumentView({
       .getPage(1)
       .then((page) => measurePageInkBox(page, `${materialId}:1`))
       .then((box) => {
-        if (!cancelled) setFirstPageInk({ materialId, box });
+        if (cancelled) return;
+        setFirstPageInk({ materialId, box });
+        setPagesPainted(true);
       })
       .catch(() => {
-        if (!cancelled) setFirstPageInk({ materialId, box: null });
+        if (cancelled) return;
+        setFirstPageInk({ materialId, box: null });
+        setPagesPainted(true);
       });
     return () => {
       cancelled = true;
@@ -309,10 +319,13 @@ export function PdfDocumentView({
       ? firstPageInk.box
       : undefined;
   // Fit text has no honest page height until its ink box is known. Hold the
-  // loader for that one measurement instead of painting a shorter A4 page and
-  // growing it under the reader.
+  // loader for that first measurement instead of painting a shorter A4 page
+  // and growing it under the reader. Once the list has painted, later mode
+  // switches keep their pages and anchors.
   const awaitingPageBox =
-    cropsMargins && firstPageInk?.materialId !== materialId;
+    !pagesPainted &&
+    cropsMargins &&
+    firstPageInk?.materialId !== materialId;
   // The ratio the page is drawn at, derived from committed state rather than the
   // gesture ref: render must not read a ref, and this is the value the toolbar's
   // enablement describes. Memoised because the compiler cannot hoist a plain
