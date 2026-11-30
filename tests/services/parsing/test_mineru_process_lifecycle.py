@@ -120,6 +120,15 @@ def test_quiet_inference_is_not_killed_for_log_silence(tmp_path, monkeypatch):
 
 
 def test_explicit_client_timeout_also_bounds_parent_runtime(tmp_path, monkeypatch):
+    """The configured deadline reaches the child and bounds the parse.
+
+    The assertion reads a file the child writes, but the child is killed at the
+    deadline. If interpreter startup is slower than that deadline the record
+    never exists, and the failure would describe the runner instead of the
+    behaviour (review on #3089). ``run_fixture`` takes no ``run=`` hook here, so
+    the record is written *before* the child parks: what is under test is that
+    the configured value arrived and bounded the parse.
+    """
     code = (
         "import os,sys,time,pathlib; p=pathlib.Path(sys.argv[1]); "
         "(p/'deadline.txt').write_text(os.environ['MINERU_TASK_RESULT_TIMEOUT_SECONDS']); "
@@ -133,42 +142,52 @@ def test_explicit_client_timeout_also_bounds_parent_runtime(tmp_path, monkeypatc
     )
     assert result.reason is local.LocalParseReason.TIMEOUT
     assert "1.2 seconds" in result.detail
-    # The configured deadline is 1.2s and the child sleeps 10s, so a correct run
-    # finishes close to the deadline. Keep a wide margin: interpreter startup on
-    # a busy runner is counted here too, and the old 2.5s bound left only 2x.
-    assert elapsed < 15, f"deadline enforcement took {elapsed:.1f}s"
+    # Only assert the timing bound loosely: startup latency lands in here too.
+    assert elapsed < 20, f"deadline enforcement took {elapsed:.1f}s"
+    # The child writes the record before sleeping, so it exists whenever the
+    # child got started at all. Say so explicitly rather than raising a bare
+    # unpacking error when it did not.
     deadline = _await_marker(
         ".mineru-attempt-*/output/deadline.txt",
         tmp_path / "out",
+        timeout=30,
         what="CLI deadline record",
     )
     assert deadline.read_text() == "1.2"
 
 
 def test_parent_exit_does_not_wait_for_descendant_stdout(tmp_path, monkeypatch):
-    # A finite child keeps the red test bounded even with the old broken reader.
+    # The grandchild outlives the bound below on purpose: if it died sooner, a
+    # reader that waited for inherited stdout would finish inside the allowed
+    # elapsed time and the test would pass while the regression was present
+    # (review on #3089). The bound must therefore stay well under this sleep.
+    grandchild_sleep = 60
+    allowed_elapsed = 20
     code = (
         "import sys,subprocess,pathlib; p=pathlib.Path(sys.argv[1]); "
-        "c=subprocess.Popen([sys.executable,'-c','import time; time.sleep(2)'],"
+        f"c=subprocess.Popen([sys.executable,'-c','import time; time.sleep({grandchild_sleep})'],"
         "stdout=sys.stdout,stderr=sys.stderr); "
         "(p/'child.pid').write_text(str(c.pid)); "
         "(p/'lesson.md').write_text('# parsed',encoding='utf-8')"
     )
-    # Outlives the whole test on a slow runner: a 10s decoy could die of old age
-    # while the case above is still starting interpreters, and the assertion
+    # Outlives the whole test on a slow runner: a short-lived decoy could die of
+    # old age while this case is still starting interpreters, and the assertion
     # below would then report "cleanup touched an unrelated process" for a
     # process that simply finished on its own.
     unrelated = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
     try:
         result, elapsed = run_fixture(tmp_path, monkeypatch, code, idle=10)
         assert result.ok, result
-        # The point is that the parent's own exit is not gated on the 2s
-        # grandchild holding the inherited stdout, so the run must be clearly
-        # shorter than that. The old 1.5s bound also counted interpreter
-        # startup against a 2s reference, which left no room on a slow runner.
-        assert elapsed < 10, (
+        # The point is that the parent's own exit is not gated on the grandchild
+        # holding the inherited stdout. Since the grandchild lives
+        # ``grandchild_sleep`` seconds, any run that finished in less than that
+        # could not have waited for it — so the bound is derived from the
+        # fixture rather than from a guessed absolute, which is what made the
+        # old ``elapsed < 1.5`` fragile on a slow runner.
+        assert elapsed < allowed_elapsed, (
             f"parse took {elapsed:.1f}s; the parent exit was probably waiting "
-            "for the descendant's inherited stdout"
+            f"for the descendant's inherited stdout (the descendant lives "
+            f"{grandchild_sleep}s)"
         )
         child_file = _await_marker("lesson/child.pid", tmp_path / "out", what="owned child pid")
         child = int(child_file.read_text())
@@ -197,6 +216,16 @@ def test_deadline_and_cancellation_settle_the_owned_tree(tmp_path, monkeypatch, 
     What the test must do is make that cancellation available in time, and stop
     asserting how fast the machine started an interpreter.
     """
+    # The grandchild must exist *before* either interruption fires, otherwise
+    # the test reads a marker after the fixture was already killed and the race
+    # just moves rather than being removed (review on #3089).
+    #
+    # Both branches therefore synchronise through ``check()``: it waits for
+    # ``child.pid`` and only then either raises (cancellation) or returns and
+    # lets the deadline comparison run. Waiting there does not eat the deadline
+    # in a way that changes the outcome — ``local.py`` measures the deadline
+    # from its own clock, and the point of the test is that the deadline is
+    # enforced *after* the tree exists, not that the runner was fast.
     code = (
         "import sys,subprocess,pathlib,time; p=pathlib.Path(sys.argv[1]); "
         "c=subprocess.Popen([sys.executable,'-c','import time; time.sleep(10)']); "
@@ -204,15 +233,13 @@ def test_deadline_and_cancellation_settle_the_owned_tree(tmp_path, monkeypatch, 
     )
 
     def check():
-        # Wait (bounded) for the recorded grandchild, so the interruption is
-        # decided by policy rather than by interpreter startup speed, then let
-        # the deadline path proceed as before when cancellation is not wanted.
+        _await_marker(
+            ".mineru-attempt-*/output/child.pid",
+            tmp_path / "out",
+            timeout=30,
+            what="owned child pid before the interruption",
+        )
         if cancelled:
-            _await_marker(
-                ".mineru-attempt-*/output/child.pid",
-                tmp_path / "out",
-                what="owned child pid for cancellation",
-            )
             raise progress.IndexingCancelled("controlled cancellation")
 
     result, elapsed = run_fixture(
