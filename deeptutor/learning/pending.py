@@ -14,7 +14,10 @@ from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, Any
 
-from deeptutor.utils.text_display import decode_escaped_unicode_for_display
+from deeptutor.utils.text_display import (
+    decode_escaped_unicode_for_display,
+    inline_formatting_markers,
+)
 
 if TYPE_CHECKING:
     from deeptutor.learning.models import PendingQuestion
@@ -96,10 +99,14 @@ def has_option_bodies(options: dict[str, str]) -> bool:
 
 def _clean_answer_body(value: str) -> str:
     """Fold whitespace, case, and benign Markdown/LaTeX wrapper tokens."""
-    stripped = str(value or "")
-    for token in ("**", "__", "`", "$"):
-        stripped = stripped.replace(token, "")
-    return _squeezed(stripped)
+    text = str(value or "")
+    parts = []
+    offset = 0
+    for start, end in sorted(inline_formatting_markers(text).items()):
+        parts.append(text[offset:start])
+        offset = end
+    parts.append(text[offset:])
+    return _squeezed("".join(parts))
 
 
 def resolve_answer(answer: str, options: dict[str, str]) -> str:
@@ -123,7 +130,7 @@ def resolve_answer(answer: str, options: dict[str, str]) -> str:
     if exact:
         return ""
 
-    if not _clean_answer_body(candidate):
+    if not _squeezed(candidate).strip("*_`$") or not _clean_answer_body(candidate):
         return ""
     for normalize in (_squeezed, _clean_answer_body):
         normalized = normalize(candidate)

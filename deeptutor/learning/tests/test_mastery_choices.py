@@ -255,6 +255,7 @@ def test_resolve_answer_tolerates_spacing_and_formatting_wrappers():
         == "A"
     )
     assert resolve_answer("__alpha__", {"A": "alpha", "B": "beta"}) == "A"
+    assert resolve_answer(r"\(x + 1\)", {"A": "x+1", "B": "x-1"}) == "A"
 
 
 def test_resolve_answer_prefers_exact_normalized_over_substring_and_keeps_ambiguity():
@@ -270,6 +271,7 @@ def test_resolve_answer_does_not_match_normalized_substrings():
     assert resolve_answer("$e$", {"A": "the derivative", "B": "梯度下降"}) == ""
     assert resolve_answer("$n$", {"A": "Newton's method", "B": "梯度"}) == ""
     assert resolve_answer("$x$", {"A": "max value", "B": "梯度"}) == ""
+    assert resolve_answer("2**3", {"A": "23", "B": "8"}) == ""
 
 
 def test_resolve_choice_submission_accepts_label_or_exact_body_only():
