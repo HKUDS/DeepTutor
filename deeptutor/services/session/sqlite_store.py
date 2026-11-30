@@ -2051,7 +2051,7 @@ class SQLiteSessionStore:
             conn.commit()
         return cur.rowcount > 0
 
-    async def delete_session(self, session_id: str) -> bool:
+    async def delete_session(self, session_id: str, *, raise_on_error: bool = False) -> bool:
         """Permanently remove a conversation and its stored messages."""
         return await self._run(self._delete_session_sync, session_id)
 

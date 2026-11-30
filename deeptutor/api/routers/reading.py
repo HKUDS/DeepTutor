@@ -794,7 +794,7 @@ async def delete_workspace(workspace_id: str) -> dict[str, Any]:
             raise MaterialNotFound(f"reading workspace {workspace_id!r} not found")
         session_store = get_session_store()
         for session_id in sessions:
-            await session_store.delete_session(session_id)
+            await session_store.delete_session(session_id, raise_on_error=True)
             catalog.finish_session_deletion(workspace_id, session_id)
         return {"status": "ok", "workspace_id": workspace_id}
     except Exception as exc:
