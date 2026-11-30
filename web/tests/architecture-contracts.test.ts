@@ -66,14 +66,14 @@ test("source modules cannot import Next route pages", () => {
   assert.deepEqual(violations, []);
 });
 
-test("the canonical tooltip owns every tooltip role and guards import paths", () => {
+test("the canonical tooltip layer owns the tooltip role and guards import paths", () => {
   const roleOwners = allSources
     .filter((file) => /role=["']tooltip["']/.test(fs.readFileSync(file, "utf8")))
     .map((file) => portablePath(path.relative(root, file)));
-  assert.deepEqual(roleOwners.sort(), [
-    "shared/ui/Tooltip.tsx",
-    "shared/ui/TooltipLayer.tsx",
-  ].sort());
+  // The hidden description span is a plain aria-describedby target; only the
+  // visual layer needs role="tooltip" (and it is portaled outside ARIA
+  // widgets such as the sidebar tablist).
+  assert.deepEqual(roleOwners.sort(), ["shared/ui/TooltipLayer.tsx"]);
   assert.equal(fs.existsSync(path.join(root, "components/common/Tooltip.tsx")), false);
   assert.equal(fs.existsSync(path.join(root, "components/ui/Tooltip.tsx")), false);
 
