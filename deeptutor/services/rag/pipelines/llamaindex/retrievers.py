@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from functools import lru_cache
+import hashlib
+import json
 import logging
 from pathlib import Path
 import shutil
@@ -11,6 +13,7 @@ from typing import Any
 from llama_index.core.llms.mock import MockLLM
 from llama_index.core.retrievers import BaseRetriever, QueryFusionRetriever
 from llama_index.core.retrievers.fusion_retriever import FUSION_MODES
+from llama_index.core.vector_stores.utils import node_to_metadata_dict
 
 from .config import (
     HYBRID_PROFILE,
@@ -25,6 +28,7 @@ logger = logging.getLogger(__name__)
 
 BM25_PERSIST_DIRNAME = "bm25_retriever"
 _BM25_TOKEN_PATTERN_FILENAME = "token_pattern.txt"
+_BM25_SNAPSHOT_FILENAME = "snapshot.json"
 # Split word runs before adjacent dotted numbers, retaining single-character terms.
 # Check for an identifier only at the start of a digit run to avoid quadratic scans.
 BM25_TOKEN_PATTERN = r"(?u)\b[vV]\d+(?:\.\d+)+|\d+(?:\.\d+)+|(?:(?!(?<!\d)\d+\.\d)\w)+"
@@ -57,6 +61,58 @@ def _import_bm25_retriever():
 
 def _bm25_persist_dir(storage_dir: Path) -> Path:
     return storage_dir / BM25_PERSIST_DIRNAME
+
+
+def _uses_current_bm25_tokens(persist_dir: Path) -> bool:
+    pattern = persist_dir / _BM25_TOKEN_PATTERN_FILENAME
+    return pattern.is_file() and pattern.read_text(encoding="utf-8") == BM25_TOKEN_PATTERN
+
+
+def _bm25_snapshot(storage_dir: Path, persist_dir: Path) -> dict[str, Any]:
+    with (storage_dir / "docstore.json").open("rb") as docstore:
+        docstore_digest = hashlib.file_digest(docstore, "sha256").hexdigest()
+    return {
+        "docstore_sha256": docstore_digest,
+        "files": {
+            path.name: path.stat().st_size
+            for path in persist_dir.iterdir()
+            if path.name != _BM25_SNAPSHOT_FILENAME and path.is_file()
+        },
+    }
+
+
+def record_bm25_snapshot(storage_dir: Path, staged_dir: Path) -> None:
+    """Bind the staged sidecar to its persisted docstore before publishing it."""
+    snapshot = _bm25_snapshot(storage_dir, staged_dir)
+    (staged_dir / _BM25_SNAPSHOT_FILENAME).write_text(json.dumps(snapshot), encoding="utf-8")
+
+
+def has_complete_bm25_sidecar(index: Any, storage_dir: Path) -> bool:
+    """Reuse a sidecar only when it belongs to the resumed docstore."""
+    persist_dir = _bm25_persist_dir(storage_dir)
+    try:
+        if not _uses_current_bm25_tokens(persist_dir):
+            return False
+        snapshot_path = persist_dir / _BM25_SNAPSHOT_FILENAME
+        if snapshot_path.exists():
+            return json.loads(snapshot_path.read_text(encoding="utf-8")) == _bm25_snapshot(
+                storage_dir, persist_dir
+            )
+        # Older sidecars have no snapshot record. Load them without copying the
+        # corpus into memory and verify the saved nodes against the docstore.
+        bm25_cls = _import_bm25_retriever()
+        if bm25_cls is None:
+            return False
+        corpus = bm25_cls.from_persist_dir(str(persist_dir), mmap=True).corpus
+        nodes = dict(index.docstore.docs)
+        for row in corpus:
+            node = nodes.pop(row["node_id"], None)
+            if node is None or row != (node_to_metadata_dict(node) | {"node_id": node.node_id}):
+                return False
+        return not nodes
+    except Exception as exc:  # noqa: BLE001 - unreadable accelerators can be rebuilt
+        logger.debug("Cannot reuse BM25 sidecar from %s: %s", persist_dir, exc)
+        return False
 
 
 def _set_similarity_top_k(retriever: Any, top_k: int) -> Any:
@@ -131,11 +187,7 @@ def build_bm25_retriever(index: Any, storage_dir: Path, *, top_k: int) -> Any | 
     persist_dir = _bm25_persist_dir(storage_dir)
     if persist_dir.exists():
         try:
-            pattern_path = persist_dir / _BM25_TOKEN_PATTERN_FILENAME
-            if (
-                pattern_path.is_file()
-                and pattern_path.read_text(encoding="utf-8") == BM25_TOKEN_PATTERN
-            ):
+            if _uses_current_bm25_tokens(persist_dir):
                 retriever = bm25_cls.from_persist_dir(str(persist_dir))
                 # The upstream adapter does not persist its token_pattern.
                 retriever.token_pattern = BM25_TOKEN_PATTERN
@@ -451,6 +503,7 @@ __all__ = [
     "BM25_PERSIST_DIRNAME",
     "bm25_available",
     "build_bm25_retriever",
+    "has_complete_bm25_sidecar",
     "build_retriever",
     "effective_retrieval_profile",
     "persist_bm25_retriever",

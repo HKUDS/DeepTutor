@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .models import Block, BlockStatus, BlockType, Book, Page, Spine
+from .models import Block, BlockStatus, BlockType, Book, Page, Spine, pages_in_reading_order
 
 _SAFE_FILENAME = re.compile(r"[^\w.-]+")
 
@@ -225,12 +225,19 @@ def _render_timeline(payload: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _fenced_code(code: str, language: str) -> str:
+    """Keep literal backtick runs inside the exported code block."""
+    longest = max((len(run) for run in re.findall(r"`+", code)), default=0)
+    fence = "`" * max(3, longest + 1)
+    return f"{fence}{language}\n{code}\n{fence}"
+
+
 def _render_code(payload: dict[str, Any]) -> str:
     code = _payload_text(payload, "code")
     if not code:
         return ""
     language = _payload_text(payload, "language")
-    parts = [f"```{language}\n{code}\n```"]
+    parts = [_fenced_code(code, language)]
     explanation = _payload_text(payload, "explanation")
     if explanation:
         parts.append(explanation)
@@ -249,9 +256,9 @@ def _render_visual(payload: dict[str, Any], kind: str, labels: dict[str, str]) -
         content = _payload_text(code, "content")
         language = _payload_text(code, "language")
         if content:
-            parts.append(f"```{language}\n{content}\n```")
+            parts.append(_fenced_code(content, language))
     elif _payload_text(payload, "mermaid"):
-        parts.append(f"```mermaid\n{_payload_text(payload, 'mermaid')}\n```")
+        parts.append(_fenced_code(_payload_text(payload, "mermaid"), "mermaid"))
 
     video = _payload_text(payload, "video_url")
     if video:
@@ -351,7 +358,7 @@ def render_book_markdown(book: Book, spine: Spine | None, pages: list[Page]) -> 
 
     out.append("---")
 
-    for page in sorted(pages, key=lambda p: (p.order, p.created_at)):
+    for page in pages_in_reading_order(pages, spine):
         out.append(f"## {page.title or labels['untitled_chapter']}")
 
         if page.learning_objectives:
