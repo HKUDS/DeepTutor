@@ -85,6 +85,7 @@ from deeptutor.learning.question_card import (
     build_grade_result,
     build_question_card,
 )
+from deeptutor.utils.text_display import inline_formatting_markers
 
 if TYPE_CHECKING:
     from deeptutor.learning.models import LearningProgress
@@ -170,14 +171,12 @@ def _normalize_with_spans(text: str) -> tuple[str, list[tuple[int, int]]]:
     """Fold formatting wrappers and whitespace while retaining offsets into *text*."""
     chars: list[str] = []
     spans: list[tuple[int, int]] = []
+    markers = inline_formatting_markers(text)
     n = len(text)
     i = 0
     while i < n:
-        if text[i : i + 2] in ("**", "__"):
-            i += 2
-            continue
-        if text[i] in ("`", "$"):
-            i += 1
+        if i in markers:
+            i = markers[i]
             continue
         start = i
         ch = text[i].translate(_FULL_WIDTH_ASCII)
@@ -211,7 +210,7 @@ def _normalize_with_spans(text: str) -> tuple[str, list[tuple[int, int]]]:
 def _find_excerpt_span(published: str, quote: str) -> tuple[int, int] | None:
     """Locate *quote* in *published*, allowing benign Markdown/LaTeX/spacing differences."""
     norm_quote, _ = _normalize_with_spans(quote)
-    if not norm_quote:
+    if not norm_quote.strip("*_`$ "):
         return None
     start = published.rfind(quote)
     if start >= 0:

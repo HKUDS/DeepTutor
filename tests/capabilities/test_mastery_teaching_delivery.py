@@ -360,3 +360,22 @@ async def test_wrapper_only_quote_cannot_be_recorded(lesson):
     )
     assert not result.success
     assert not lesson.store.load("p").explained_objectives
+
+
+@pytest.mark.asyncio
+async def test_literal_math_operator_cannot_be_omitted_from_a_quote(lesson):
+    bus = StreamBus(assign_seq=True)
+    await bus.content(
+        "Python evaluates `2**3` as eight.", source="mastery_path", stage="responding"
+    )
+    result = await tools.MasteryNoteExplainedTool().execute(
+        _mastery_path_id="p",
+        _session_id="s",
+        _turn_id="t",
+        knowledge_point_id="kp",
+        summary="Exponentiation.",
+        explanation_quote="Python evaluates 23 as eight.",
+        _teaching_delivery=delivery(bus),
+    )
+    assert not result.success
+    assert not lesson.store.load("p").explained_objectives
