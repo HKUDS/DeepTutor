@@ -241,8 +241,9 @@ def test_trash_and_restore_round_trip(workspace_service) -> None:
     assert len(trash["batches"]) == 1
     assert trash["batches"][0]["items"][0]["name"] == "真题.md"
 
+    item = trash["batches"][0]["items"][0]
     restored = files.restore_entry(
-        service, binding, trash["batches"][0]["batch"], "真题.md", "题库"
+        service, binding, trash["batches"][0]["batch"], item["slot"], "题库"
     )
     assert restored["path"] == "题库/真题.md"
     assert (binding.root / "题库" / "真题.md").read_text(encoding="utf-8") == "题目"
@@ -269,7 +270,7 @@ def test_restore_rejects_bad_batch(workspace_service) -> None:
     with pytest.raises(files.FileManagerError, match="invalid"):
         files.restore_entry(service, binding, "../../etc", "x")
     with pytest.raises(files.FileManagerError, match="no longer exists|invalid"):
-        files.restore_entry(service, binding, "20200101-000000", "no-such-file")
+        files.restore_entry(service, binding, "20200101-000000", "no-such-slot")
 
 
 # ── preview ─────────────────────────────────────────────────────────────────
@@ -287,3 +288,241 @@ def test_preview_reads_managed_text_only(workspace_service) -> None:
 
     with pytest.raises(files.FileManagerError, match="internal"):
         files.read_managed_text(service, binding, ".deeptutor/secret.md")
+
+
+# ── root destination (regression: #review root 400) ─────────────────────────
+
+
+def test_upload_into_workspace_root(workspace_service) -> None:
+    """The workspace root is a legitimate upload target, not a stray ``.``.
+
+    ``_normalise_relative`` rejects ``"."`` because a file path may never be
+    empty; the *destination directory* default is the root, so it must bypass
+    that normalisation instead of failing with "cannot leave the workspace".
+    """
+    service, _ = workspace_service
+    binding = service.current_binding(ensure_output=True)
+    file_grants.grant_files(binding.workspace_id)
+
+    saved = files.save_upload(service, binding, ".", "root.md", "根目录".encode("utf-8"))
+    assert saved["path"] == "root.md"
+    assert (binding.root / "root.md").read_text(encoding="utf-8") == "根目录"
+
+    # The empty string is the history-file default and must behave the same.
+    saved_blank = files.save_upload(service, binding, "", "root2.md", b"x")
+    assert saved_blank["path"] == "root2.md"
+
+
+def test_restore_into_workspace_root(workspace_service) -> None:
+    """Restoring with the default destination returns to the original folder."""
+    service, _ = workspace_service
+    binding = service.current_binding(ensure_output=True)
+    file_grants.grant_files(binding.workspace_id)
+    (binding.root / "loose.md").write_text("root file", encoding="utf-8")
+
+    trashed = files.trash_entry(service, binding, "loose.md")
+    assert (binding.root / "loose.md").exists() is False
+
+    item = files.list_trash(service, binding)["batches"][0]["items"][0]
+    restored = files.restore_entry(service, binding, trashed["batch"], item["slot"])
+    assert restored["path"] == "loose.md"
+    assert (binding.root / "loose.md").read_text(encoding="utf-8") == "root file"
+
+
+def test_restore_returns_to_original_subfolder(workspace_service) -> None:
+    """A deleted file goes back where it came from, not to the browse folder."""
+    service, _ = workspace_service
+    binding = service.current_binding(ensure_output=True)
+    file_grants.grant_files(binding.workspace_id)
+    (binding.root / "题库").mkdir()
+    (binding.root / "题库" / "真题.md").write_text("题目", encoding="utf-8")
+
+    trashed = files.trash_entry(service, binding, "题库/真题.md")
+    assert trashed["trash_path"].startswith(".deeptutor/trash/")
+    # The entry lives in its own slot; the original path is recorded in the
+    # batch manifest so restore knows where it came from.
+    assert "/entries/" in trashed["trash_path"]
+    item = files.list_trash(service, binding)["batches"][0]["items"][0]
+    assert item["original"] == "题库/真题.md"
+
+    item = files.list_trash(service, binding)["batches"][0]["items"][0]
+    restored = files.restore_entry(service, binding, trashed["batch"], item["slot"])
+    assert restored["path"] == "题库/真题.md"
+    assert (binding.root / "题库" / "真题.md").read_text(encoding="utf-8") == "题目"
+
+
+def test_same_name_in_two_folders_does_not_collide(workspace_service) -> None:
+    service, _ = workspace_service
+    binding = service.current_binding(ensure_output=True)
+    file_grants.grant_files(binding.workspace_id)
+    for folder in ("甲", "乙"):
+        (binding.root / folder).mkdir()
+        (binding.root / folder / "同名.md").write_text(folder, encoding="utf-8")
+
+    first = files.trash_entry(service, binding, "甲/同名.md")
+    second = files.trash_entry(service, binding, "乙/同名.md")
+
+    assert first["trash_path"] != second["trash_path"]
+    listing = files.list_managed_entries(service, binding, "甲")
+    assert listing["entries"] == []
+
+
+def test_trash_listing_exposes_original_path(workspace_service) -> None:
+    service, _ = workspace_service
+    binding = service.current_binding(ensure_output=True)
+    file_grants.grant_files(binding.workspace_id)
+    (binding.root / "notes").mkdir()
+    (binding.root / "notes" / "a.md").write_text("x", encoding="utf-8")
+    files.trash_entry(service, binding, "notes/a.md")
+
+    trash = files.list_trash(service, binding)
+    item = trash["batches"][0]["items"][0]
+    assert item["original"] == "notes/a.md"
+    assert item["slot"]
+
+
+def test_restore_keeps_original_name(workspace_service) -> None:
+    """A restore uses the recorded name, never a trash-side suffix."""
+    service, _ = workspace_service
+    binding = service.current_binding(ensure_output=True)
+    file_grants.grant_files(binding.workspace_id)
+    (binding.root / "dup.md").write_text("v1", encoding="utf-8")
+
+    trashed = files.trash_entry(service, binding, "dup.md")
+    item = files.list_trash(service, binding)["batches"][0]["items"][0]
+    restored = files.restore_entry(service, binding, trashed["batch"], item["slot"])
+
+    assert restored["name"] == "dup.md"
+    assert (binding.root / "dup.md").read_text(encoding="utf-8") == "v1"
+
+
+def test_preview_refuses_database_suffix(workspace_service) -> None:
+    """The listing hides ``.db``; the preview must refuse it too."""
+    service, _ = workspace_service
+    binding = service.current_binding(ensure_output=True)
+
+    with pytest.raises(files.FileManagerError, match="file type|Database"):
+        files.read_managed_text(service, binding, "cache.sqlite3")
+
+
+# ── folder trash / restore (regression: folders vanished from trash) ─────────
+
+
+def test_trash_empty_folder_appears_and_restores(workspace_service) -> None:
+    """An empty folder must be listed and restorable, not silently dropped."""
+    service, _ = workspace_service
+    binding = service.current_binding(ensure_output=True)
+    file_grants.grant_files(binding.workspace_id)
+    (binding.root / "空文件夹").mkdir()
+
+    trashed = files.trash_entry(service, binding, "空文件夹")
+    assert "空文件夹" in trashed["trash_path"]
+
+    trash = files.list_trash(service, binding)
+    items = [i for b in trash["batches"] for i in b["items"]]
+    assert len(items) == 1
+    assert items[0]["original"] == "空文件夹"
+    assert items[0]["kind"] == "directory"
+
+    restored = files.restore_entry(service, binding, trashed["batch"], items[0]["slot"])
+    assert restored["path"] == "空文件夹"
+    assert (binding.root / "空文件夹").is_dir()
+
+
+def test_trash_folder_with_children_restores_whole(workspace_service) -> None:
+    """A deleted folder is one trash row, and restoring it brings the tree back."""
+    service, _ = workspace_service
+    binding = service.current_binding(ensure_output=True)
+    file_grants.grant_files(binding.workspace_id)
+    (binding.root / "题库").mkdir()
+    (binding.root / "题库" / "真题.md").write_text("题目", encoding="utf-8")
+    (binding.root / "题库" / "解析.md").write_text("解析", encoding="utf-8")
+
+    trashed = files.trash_entry(service, binding, "题库")
+    assert (binding.root / "题库").exists() is False
+
+    trash = files.list_trash(service, binding)
+    items = [i for b in trash["batches"] for i in b["items"]]
+    # One row for the folder — its children are not listed separately.
+    assert len(items) == 1
+    assert items[0]["original"] == "题库"
+    assert items[0]["kind"] == "directory"
+
+    restored = files.restore_entry(service, binding, trashed["batch"], items[0]["slot"])
+    assert restored["path"] == "题库"
+    assert (binding.root / "题库" / "真题.md").read_text(encoding="utf-8") == "题目"
+    assert (binding.root / "题库" / "解析.md").read_text(encoding="utf-8") == "解析"
+
+
+def test_restore_recreates_missing_parent_folder(workspace_service) -> None:
+    """Restoring a file whose parent was trashed must not 400 on the missing dir."""
+    service, _ = workspace_service
+    binding = service.current_binding(ensure_output=True)
+    file_grants.grant_files(binding.workspace_id)
+    (binding.root / "外").mkdir()
+    (binding.root / "外" / "内").mkdir()
+    (binding.root / "外" / "内" / "a.md").write_text("x", encoding="utf-8")
+
+    # Trash the file, then trash the whole parent tree.
+    trashed_file = files.trash_entry(service, binding, "外/内/a.md")
+    files.trash_entry(service, binding, "外")
+    assert (binding.root / "外").exists() is False
+
+    # The file's own slot must still restore, rebuilding the missing parents.
+    restored = files.restore_entry(service, binding, trashed_file["batch"], trashed_file["slot"])
+    assert restored["path"] == "外/内/a.md"
+    assert (binding.root / "外" / "内" / "a.md").read_text(encoding="utf-8") == "x"
+
+
+def test_each_delete_in_a_batch_is_its_own_row(workspace_service) -> None:
+    """Two same-named files deleted in one second stay distinguishable."""
+    service, _ = workspace_service
+    binding = service.current_binding(ensure_output=True)
+    file_grants.grant_files(binding.workspace_id)
+    for folder in ("甲", "乙"):
+        (binding.root / folder).mkdir()
+        (binding.root / folder / "同名.md").write_text(folder, encoding="utf-8")
+
+    first = files.trash_entry(service, binding, "甲/同名.md")
+    second = files.trash_entry(service, binding, "乙/同名.md")
+    assert first["slot"] != second["slot"]
+
+    items = [
+        i
+        for b in files.list_trash(service, binding)["batches"]
+        if b["batch"] == first["batch"]
+        for i in b["items"]
+    ]
+    assert sorted(i["original"] for i in items) == ["乙/同名.md", "甲/同名.md"]
+    # Restore one and leave the other alone.
+    target = next(i for i in items if i["original"] == "甲/同名.md")
+    files.restore_entry(service, binding, first["batch"], target["slot"])
+    assert (binding.root / "甲" / "同名.md").read_text(encoding="utf-8") == "甲"
+    assert (binding.root / "乙" / "同名.md").exists() is False
+
+
+@pytest.mark.parametrize("name", ["report.1", "data.2", "v1.10", "a.b.c", "正常.md"])
+def test_restore_keeps_names_that_look_like_collision_suffixes(
+    workspace_service, name: str
+) -> None:
+    """A trailing ``.N`` is part of the name, not a trash collision marker.
+
+    Once slot directories carry the identity, the trash never appends ``.1`` /
+    ``.2``; stripping a numeric tail would corrupt ``report.1`` or ``v1.10``.
+    """
+    service, _ = workspace_service
+    binding = service.current_binding(ensure_output=True)
+    file_grants.grant_files(binding.workspace_id)
+    (binding.root / name).write_text("payload", encoding="utf-8")
+
+    trashed = files.trash_entry(service, binding, name)
+    item = next(
+        item
+        for batch in files.list_trash(service, binding)["batches"]
+        if batch["batch"] == trashed["batch"]
+        for item in batch["items"]
+    )
+    restored = files.restore_entry(service, binding, trashed["batch"], item["slot"])
+
+    assert restored["name"] == name
+    assert (binding.root / name).read_text(encoding="utf-8") == "payload"

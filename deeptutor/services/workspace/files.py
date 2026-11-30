@@ -23,10 +23,12 @@ their relative path, so a mistaken delete is reversible without backup tooling.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
 from pathlib import Path, PurePosixPath
 import shutil
 import time
 from typing import Any
+import uuid
 
 from deeptutor.services.workspace import file_grants
 from deeptutor.services.workspace.models import WorkspaceBinding, WorkspaceError
@@ -39,6 +41,9 @@ _PROTECTED_SUFFIXES = (".db", ".sqlite", ".sqlite3", ".db-journal", ".sqlite-wal
 _MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 _MAX_NAME_LENGTH = 255
 _MAX_TRASH_KEEP = 30
+
+#: Public alias so the router can reject an oversize body before buffering it.
+MAX_UPLOAD_BYTES = _MAX_UPLOAD_BYTES
 
 
 class FileManagerError(WorkspaceError):
@@ -174,6 +179,26 @@ def create_folder(
     }
 
 
+def _resolve_target_dir(
+    service: ContentWorkspaceService, binding: WorkspaceBinding, directory: str
+) -> Path:
+    """Resolve a destination directory, treating ``""``/``"."`` as the root.
+
+    ``_normalise_relative`` rejects ``"."`` because a workspace-relative file
+    path may never be empty. A *destination directory*, however, is legitimately
+    the workspace root — the file manager's default upload target and the trash
+    restore default. Resolving it through ``_normalise_relative`` made both
+    operations fail with "cannot leave the workspace" (400) on the root.
+
+    The root bypasses only the relative-path normalisation; the protected-dir
+    check still applies, so a write can never land inside ``.deeptutor``.
+    """
+    raw = str(directory or "").strip()
+    if raw in {"", "."}:
+        return binding.root
+    return _assert_editable(service, binding, raw)
+
+
 def save_upload(
     service: ContentWorkspaceService,
     binding: WorkspaceBinding,
@@ -188,9 +213,7 @@ def save_upload(
     name = _guard_name(filename)
     if _protected_file(name):
         raise FileManagerError("This file type cannot be uploaded to the workspace.")
-    target_dir = _assert_editable(
-        service, binding, directory if directory not in {"", "."} else "."
-    )
+    target_dir = _resolve_target_dir(service, binding, directory)
     if not target_dir.is_dir():
         raise FileManagerError("The target folder does not exist.")
     target = (target_dir / name).resolve()
@@ -252,99 +275,207 @@ def rename_entry(
     }
 
 
+def _slot_manifest(batch_dir: Path) -> dict[str, dict[str, Any]]:
+    """Read the batch's ``manifest.json`` (entry slot -> original metadata)."""
+    path = batch_dir / "manifest.json"
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, OSError, json.JSONDecodeError):
+        return {}
+    entries = raw.get("entries") if isinstance(raw, dict) else None
+    return {str(k): v for k, v in (entries or {}).items() if isinstance(v, dict)}
+
+
+def _write_slot_manifest(batch_dir: Path, manifest: dict[str, dict[str, Any]]) -> None:
+    (batch_dir / "manifest.json").write_text(
+        json.dumps({"entries": manifest}, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
 def trash_entry(
     service: ContentWorkspaceService, binding: WorkspaceBinding, path: str
 ) -> dict[str, Any]:
-    """Soft delete: move the entry under ``.deeptutor/trash/``."""
+    """Soft delete: move one entry into ``.deeptutor/trash/<batch>/``.
+
+    Each delete gets its own slot directory, so deleting a folder keeps the
+    folder intact instead of scattering its children into sibling rows. The
+    slot records the original workspace-relative path, which is what restore
+    uses to put the entry back — including recreating a missing parent.
+
+    Symlinks move as links and are never followed: resolving one first would
+    trash the target it points at.
+    """
     file_grants.require_file_grant(binding.workspace_id)
-    source = _assert_editable(service, binding, path)
+    from deeptutor.services.workspace.service import _normalise_relative
+
+    normalised = _normalise_relative(path)
+    parts = tuple(PurePosixPath(normalised).parts)
+    if _protected_parts(parts):
+        raise FileManagerError("DeepTutor's internal workspace files cannot be managed here.")
+    for part in parts:
+        _guard_name(part)
+    if _protected_file(parts[-1]):
+        raise FileManagerError("Database files cannot be managed in the file manager.")
+    source = binding.root / Path(*parts)
+    try:
+        source.relative_to(binding.root)
+    except ValueError as exc:
+        raise FileManagerError("The path leaves the selected workspace.") from exc
     if not source.exists() and not source.is_symlink():
         raise FileManagerError("The entry no longer exists.")
+
     batch = time.strftime("%Y%m%d-%H%M%S")
-    destination_dir = _trash_root(service, binding) / batch
-    destination_dir.mkdir(parents=True, exist_ok=True)
-    destination = destination_dir / source.name
-    counter = 1
-    while destination.exists():
-        destination = destination_dir / f"{source.name}.{counter}"
-        counter += 1
+    batch_dir = _trash_root(service, binding) / batch
+    batch_dir.mkdir(parents=True, exist_ok=True)
+    manifest = _slot_manifest(batch_dir)
+    slot = uuid.uuid4().hex[:12]
+    slot_dir = batch_dir / "entries" / slot
+    slot_dir.mkdir(parents=True, exist_ok=True)
+    destination = slot_dir / parts[-1]
     try:
         shutil.move(str(source), str(destination))
     except OSError as exc:
         raise FileManagerError(f"The entry could not be moved to trash: {exc}") from exc
+
+    manifest[slot] = {
+        "original": normalised,
+        "name": parts[-1],
+        "kind": "directory" if destination.is_dir() else "file",
+    }
+    _write_slot_manifest(batch_dir, manifest)
     _prune_trash(binding)
     return {
-        "path": service.relative_path(binding, source) if source.exists() else path,
+        "path": normalised,
         "trashed": True,
-        "trash_path": service.relative_path(binding, destination),
+        "trash_path": f".deeptutor/trash/{batch}/entries/{slot}/{parts[-1]}",
         "batch": batch,
+        "slot": slot,
     }
 
 
 def list_trash(service: ContentWorkspaceService, binding: WorkspaceBinding) -> dict[str, Any]:
-    """List restorable trash batches, newest first."""
+    """List restorable trash batches, newest first.
+
+    One row per delete operation. A trashed folder appears as a single
+    restorable entry, not as its scattered children.
+    """
     trash = _trash_root(service, binding)
     batches: list[dict[str, Any]] = []
     for entry in sorted(trash.iterdir(), key=lambda item: item.name, reverse=True):
         if not entry.is_dir() or entry.is_symlink():
             continue
-        items = []
-        for child in sorted(entry.iterdir(), key=lambda item: item.name):
+        manifest = _slot_manifest(entry)
+        items: list[dict[str, Any]] = []
+        entries_dir = entry / "entries"
+        for slot, meta in sorted(manifest.items()):
+            slot_dir = entries_dir / slot
+            name = str(meta.get("name") or "")
+            original = str(meta.get("original") or name)
+            if not slot_dir.is_dir() or not name:
+                continue
+            target = slot_dir / name
+            if not target.exists() and not target.is_symlink():
+                continue
+            is_dir = target.is_dir()
             items.append(
                 {
-                    "name": child.name,
-                    "kind": "directory" if child.is_dir() else "file",
-                    "size_bytes": None if child.is_dir() else child.stat().st_size,
-                    "original": _strip_collision_suffix(child.name),
+                    "slot": slot,
+                    "name": name,
+                    "original": original,
+                    "kind": "directory" if is_dir else "file",
+                    "size_bytes": None if is_dir else target.stat().st_size,
                 }
             )
-        batches.append({"batch": entry.name, "items": items})
+        if items:
+            batches.append({"batch": entry.name, "items": items})
     return {"batches": batches}
-
-
-def _strip_collision_suffix(name: str) -> str:
-    if "." not in name:
-        return name
-    stem, _, suffix = name.rpartition(".")
-    return stem if suffix.isdigit() else name
 
 
 def restore_entry(
     service: ContentWorkspaceService,
     binding: WorkspaceBinding,
     batch: str,
-    name: str,
-    destination: str = ".",
+    slot: str,
+    destination: str = "",
 ) -> dict[str, Any]:
-    """Restore one trashed entry back into the workspace."""
+    """Restore one trashed entry.
+
+    ``destination`` re-targets the restore; left empty, the entry returns to the
+    exact folder it was deleted from. A parent folder removed by the same delete
+    is recreated — otherwise restoring a file out of a trashed folder would fail
+    because the folder no longer exists.
+    """
     file_grants.require_file_grant(binding.workspace_id)
     batch_name = str(batch or "").strip()
     if not batch_name or any(ch in batch_name for ch in {"/", "\\", ".."}):
         raise FileManagerError("The trash batch is invalid.")
-    entry_name = _guard_name(name)
-    trash_root = _trash_root(service, binding)
-    source = (trash_root / batch_name / entry_name).resolve()
+    slot_name = str(slot or "").strip()
+    if not slot_name or any(ch in slot_name for ch in {"/", "\\", ".."}):
+        raise FileManagerError("The trash entry is invalid.")
+
+    batch_dir = (_trash_root(service, binding) / batch_name).resolve()
     try:
-        source.relative_to(trash_root)
+        batch_dir.relative_to(_trash_root(service, binding).resolve())
     except ValueError as exc:
         raise FileManagerError("The trash entry is invalid.") from exc
-    if not source.exists():
+    manifest = _slot_manifest(batch_dir)
+    meta = manifest.get(slot_name)
+    if not meta:
         raise FileManagerError("The trashed entry no longer exists.")
-    target_dir = _assert_editable(
-        service, binding, destination if destination not in {"", "."} else "."
-    )
-    if not target_dir.is_dir():
-        raise FileManagerError("The restore folder does not exist.")
-    target = (target_dir / entry_name).resolve()
+    name = _guard_name(str(meta.get("name") or ""))
+    original = str(meta.get("original") or name)
+    candidate = (batch_dir / "entries" / slot_name / name).resolve()
+    try:
+        candidate.relative_to(batch_dir)
+    except ValueError as exc:
+        raise FileManagerError("The trash entry is invalid.") from exc
+    if not candidate.exists() and not candidate.is_symlink():
+        raise FileManagerError("The trashed entry no longer exists.")
+
+    # Restore under the recorded name verbatim. The slot is a UUID, so the
+    # trash never needs collision suffixes any more — and stripping a trailing
+    # ``.N`` would corrupt a file legitimately named ``report.1`` or ``v1.10``.
+    restore_name = name
+    if destination:
+        target_dir = _resolve_target_dir(service, binding, destination)
+        if not target_dir.is_dir():
+            raise FileManagerError("The restore folder does not exist.")
+    else:
+        parent_rel = PurePosixPath(original).parent.as_posix()
+        if parent_rel in {"", "."}:
+            target_dir = binding.root
+        else:
+            # Recreate parents removed by the same delete (trashing a folder
+            # takes its children's directories with it).
+            rebuilt = binding.root / Path(*PurePosixPath(parent_rel).parts)
+            try:
+                rebuilt.relative_to(binding.root)
+            except ValueError as exc:
+                raise FileManagerError("The restore path leaves the workspace.") from exc
+            if _protected_parts(tuple(PurePosixPath(parent_rel).parts)):
+                raise FileManagerError(
+                    "DeepTutor's internal workspace files cannot be restored here."
+                )
+            rebuilt.mkdir(parents=True, exist_ok=True)
+            target_dir = rebuilt
+
+    target = (target_dir / restore_name).resolve()
+    try:
+        target.relative_to(binding.root)
+    except ValueError as exc:
+        raise FileManagerError("The restore path leaves the workspace.") from exc
     counter = 1
     while target.exists():
-        stem = entry_name
-        target = (target_dir / f"{stem}.{counter}").resolve()
+        target = (target_dir / f"{restore_name}.{counter}").resolve()
         counter += 1
     try:
-        shutil.move(str(source), str(target))
+        shutil.move(str(candidate), str(target))
     except OSError as exc:
         raise FileManagerError(f"The entry could not be restored: {exc}") from exc
+
+    manifest.pop(slot_name, None)
+    _write_slot_manifest(batch_dir, manifest)
     return {
         "path": service.relative_path(binding, target),
         "name": target.name,
@@ -362,6 +493,10 @@ def read_managed_text(
     parts = tuple(PurePosixPath(normalised).parts)
     if _protected_parts(parts):
         raise FileManagerError("DeepTutor's internal workspace files cannot be read here.")
+    # The listing hides ``.db``/``.sqlite`` files, and writes refuse them; the
+    # preview must match or a caller could read a database through it.
+    if parts and _protected_file(parts[-1]):
+        raise FileManagerError("Database files cannot be read in the file manager.")
     result = service.read_text(binding, normalised, offset=0, limit=2000)
     return result
 

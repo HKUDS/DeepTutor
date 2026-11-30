@@ -171,12 +171,15 @@ def test_list_then_grant_then_full_cycle(client) -> None:
     trash = http.get("/api/settings/workspace/files/trash")
     assert trash.status_code == 200
     batch = trash.json()["batches"][0]
+    item = batch["items"][0]
+    assert item["original"] == "题库/总汇-2024.md"
 
+    # Empty destination restores to the folder it was deleted from.
     restored = http.post(
         "/api/settings/workspace/files/restore",
-        json={"batch": batch["batch"], "name": "总汇-2024.md", "destination": "题库"},
+        json={"batch": batch["batch"], "slot": item["slot"]},
     )
-    assert restored.status_code == 200
+    assert restored.status_code == 200, restored.text
     assert (binding.root / "题库" / "总汇-2024.md").read_text(encoding="utf-8") == "题目内容"
 
     revoked = http.request("DELETE", "/api/settings/workspace/files/grant")
@@ -202,3 +205,43 @@ def test_preview_and_protection(client) -> None:
     )
     assert internal.status_code == 400
     assert "internal" in internal.json()["detail"]
+
+
+def test_upload_into_workspace_root_via_http(client) -> None:
+    """The default upload target is the root; it must not 400."""
+    http, service = client
+    binding = service.current_binding(ensure_output=True)
+    http.post("/api/settings/workspace/files/grant")
+
+    response = http.post(
+        "/api/settings/workspace/files/upload",
+        params={"path": "."},
+        files={"file": ("root.md", b"hello", "text/markdown")},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["path"] == "root.md"
+    assert (binding.root / "root.md").read_bytes() == b"hello"
+
+
+def test_upload_rejects_oversize_body_before_buffering(client) -> None:
+    """An oversize upload answers 413, not a 50 MB string held in memory."""
+    http, service = client
+    service.current_binding(ensure_output=True)
+    http.post("/api/settings/workspace/files/grant")
+
+    oversize = b"x" * (files_limit() + 1)
+    response = http.post(
+        "/api/settings/workspace/files/upload",
+        params={"path": "."},
+        files={"file": ("big.bin", oversize, "application/octet-stream")},
+    )
+
+    assert response.status_code == 413
+    assert "50 MB" in response.json()["detail"]
+
+
+def files_limit() -> int:
+    from deeptutor.services.workspace.files import MAX_UPLOAD_BYTES
+
+    return MAX_UPLOAD_BYTES

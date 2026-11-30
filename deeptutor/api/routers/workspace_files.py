@@ -41,8 +41,11 @@ class DeleteBody(BaseModel):
 
 class RestoreBody(BaseModel):
     batch: str = Field(min_length=1, max_length=64)
-    name: str = Field(min_length=1, max_length=255)
-    destination: str = Field(default=".", max_length=1024)
+    # Identifies the delete operation within the batch. A trashed folder keeps
+    # its children inside one slot, so the slot — not a filename — is the unit.
+    slot: str = Field(min_length=1, max_length=64)
+    # Empty destination restores to the folder the entry was deleted from.
+    destination: str = Field(default="", max_length=1024)
 
 
 def _binding(workspace_id: str):
@@ -125,7 +128,27 @@ async def post_upload(
 ) -> dict:
     if file is None or not str(file.filename or "").strip():
         raise HTTPException(status_code=422, detail="A file is required.")
-    payload = await file.read()
+    # Reject an oversize body before buffering it: ``file.read()`` would pull a
+    # multi-GB upload into RAM before ``save_upload`` ever got to check the cap.
+    # Starlette spools the part to disk past 1 MB, so reading in chunks both
+    # bounds memory and lets the limit fire early.
+    declared = getattr(file, "size", None)
+    if isinstance(declared, int) and declared > files.MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail="The file exceeds the 50 MB upload limit.",
+        )
+    chunks: list[bytes] = []
+    total = 0
+    while chunk := await file.read(1024 * 1024):
+        total += len(chunk)
+        if total > files.MAX_UPLOAD_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail="The file exceeds the 50 MB upload limit.",
+            )
+        chunks.append(chunk)
+    payload = b"".join(chunks)
     service = get_content_workspace_service()
     binding = _binding(workspace_id)
     _require_grant(binding.workspace_id)
@@ -162,12 +185,17 @@ async def get_trash(workspace_id: str = "") -> dict:
 @router.post("/files/restore")
 async def post_restore(workspace_id: str = "", body: RestoreBody | None = None) -> dict:
     if body is None:
-        raise HTTPException(status_code=422, detail="A trash batch and entry name are required.")
+        raise HTTPException(status_code=422, detail="A trash batch and slot are required.")
     service = get_content_workspace_service()
     binding = _binding(workspace_id)
     _require_grant(binding.workspace_id)
     return await _run(
-        files.restore_entry, service, binding, body.batch, body.name, body.destination
+        files.restore_entry,
+        service,
+        binding,
+        body.batch,
+        body.slot,
+        body.destination,
     )
 
 
