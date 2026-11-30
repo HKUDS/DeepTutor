@@ -21,12 +21,12 @@ from deeptutor.core.context import UnifiedContext
 from deeptutor.runtime.agentic.tool_dispatch import MAX_PARALLEL_TOOL_CALLS
 from deeptutor.services.prompt.language import append_language_directive
 
-# These facts can change between turns without changing the tutor's rules.
-# They are replayed at their original history position, with a new snapshot
-# appended only when their rendered value changes.
 # The text tool list. Native requests omit it; a schema rejection restores it.
 TOOL_MANIFEST_SNAPSHOT = "tools"
 
+# These facts can change between turns without changing the tutor's rules.
+# They are replayed at their original history position, with a new snapshot
+# appended only when their rendered value changes.
 RUNTIME_BLOCK_NAMES = frozenset(
     {
         "runtime_context",
