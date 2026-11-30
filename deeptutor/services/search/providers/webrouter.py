@@ -2,9 +2,11 @@
 
 WebRouter (https://github.com/Nimbleway/webrouter) is an open-source library
 that sends one search to whichever of its backends can serve it, falling back
-from one to the next when a backend fails. With no key it uses keyless tiers;
-each backend key found in the process environment (``TAVILY_API_KEY``,
-``EXA_API_KEY``, ``BRAVE_SEARCH_API_KEY``, ...) adds that backend to the route.
+from one to the next when a backend fails. The default uses only keyless
+backends and ignores process-environment credentials. Programmatic callers
+can select a backend and pass its key explicitly, for example
+``WebRouterProvider(backend="brave", api_key=key)``. Settings and the setup
+wizard use the keyless default; their proxy is not forwarded.
 """
 
 from __future__ import annotations
@@ -42,7 +44,13 @@ class WebRouterProvider(BaseSearchProvider):
             ) from e
 
         count = max(1, min(int(max_results), 20))
-        with WebRouter() as router:
+        backend = self.config.get("backend", "auto")
+        if self.api_key and backend == "auto":
+            raise ValueError("An explicit WebRouter api_key also requires a backend name.")
+        provider_config = {backend: {"api_key": self.api_key}} if self.api_key else {}
+        with WebRouter(
+            provider=backend, provider_config=provider_config, use_environment=False
+        ) as router:
             response = router.search(
                 query, max_results=count, timeout=float(timeout), data_apis=False
             )

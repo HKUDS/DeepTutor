@@ -1061,7 +1061,10 @@ def test_webrouter_sends_capped_count_timeout_and_skips_data_apis(webrouter_call
     WebRouterProvider().search("attention", max_results=50, timeout=12)
 
     (call,) = webrouter_calls
-    assert call["init"] == ((), {})
+    assert call["init"] == (
+        (),
+        {"provider": "auto", "provider_config": {}, "use_environment": False},
+    )
     assert call["query"] == "attention"
     assert call["max_results"] == 20
     assert call["timeout"] == 12.0
@@ -1155,16 +1158,27 @@ def test_webrouter_maps_a_real_library_response(monkeypatch) -> None:
         return httpx.Response(200, json=body)
 
     real_router = web_router.WebRouter
-    brave = {"api_key": "test-key", "transport": httpx.MockTransport(_brave)}
+    transport = httpx.MockTransport(_brave)
+    monkeypatch.setenv("BRAVE_SEARCH_API_KEY", "ambient-key-must-not-be-used")
     monkeypatch.setattr(
         web_router,
         "WebRouter",
-        lambda: real_router("brave", provider_config={"brave": brave}),
+        lambda **kwargs: real_router(
+            **{
+                **kwargs,
+                "provider_config": {
+                    "brave": {**kwargs["provider_config"]["brave"], "transport": transport}
+                },
+            }
+        ),
     )
 
-    response = WebRouterProvider().search("attention", max_results=3)
+    response = WebRouterProvider(backend="brave", api_key="test-key").search(
+        "attention", max_results=3
+    )
 
     assert sent and sent[0].url.host == "api.search.brave.com"
+    assert sent[0].headers["X-Subscription-Token"] == "test-key"
     assert sent[0].url.params["q"] == "attention"
     assert response.model == "webrouter:brave"
     (row,) = response.search_results
@@ -1172,6 +1186,54 @@ def test_webrouter_maps_a_real_library_response(monkeypatch) -> None:
     assert row.url == "https://arxiv.org/abs/1706.03762"
     assert row.snippet == "The Transformer paper."
     assert row.source == "arxiv.org"
+
+
+def test_webrouter_real_auto_members_ignore_environment_keys(monkeypatch, tmp_path) -> None:
+    web_router = pytest.importorskip("web_router")
+    from deeptutor.services.search.providers.webrouter import WebRouterProvider
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("BRAVE_SEARCH_API_KEY", "synthetic-ambient-brave")
+    monkeypatch.setenv("EXA_API_KEY", "synthetic-ambient-exa")
+    real_router = web_router.WebRouter
+
+    class CheckedMembers(Exception):
+        pass
+
+    def inspect_router(**kwargs):
+        with real_router(**kwargs) as router:
+            members = router.get_provider().members
+            assert "brave" not in members
+            assert "exa" not in members
+            assert members
+        raise CheckedMembers
+
+    monkeypatch.setattr(web_router, "WebRouter", inspect_router)
+    with pytest.raises(CheckedMembers):
+        WebRouterProvider().search("attention")
+
+
+def test_webrouter_real_selected_backend_refuses_environment_key(monkeypatch, tmp_path) -> None:
+    httpx = pytest.importorskip("httpx")
+    web_router = pytest.importorskip("web_router")
+    from deeptutor.services.search.providers.webrouter import WebRouterProvider
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("BRAVE_SEARCH_API_KEY", "synthetic-ambient-brave")
+
+    def forbid_network(*args, **kwargs):
+        pytest.fail("An environment-only key must not reach HTTP")
+
+    monkeypatch.setattr(httpx.Client, "send", forbid_network)
+    with pytest.raises(web_router.ConfigurationError, match="api_key"):
+        WebRouterProvider(backend="brave").search("attention")
+
+
+def test_webrouter_explicit_key_requires_a_backend() -> None:
+    from deeptutor.services.search.providers.webrouter import WebRouterProvider
+
+    with pytest.raises(ValueError, match="backend name"):
+        WebRouterProvider(api_key="synthetic-explicit-key").search("attention")
 
 
 # --------------------------------------------------------------------------
