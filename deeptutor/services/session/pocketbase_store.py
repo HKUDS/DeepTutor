@@ -489,11 +489,7 @@ class PocketBaseSessionStore:
             _pb().collection("sessions").delete(record.id)
             return True
 
-        try:
-            return await asyncio.to_thread(_do)
-        except Exception as exc:
-            logger.warning(f"delete_session failed: {exc}")
-            return False
+        return await asyncio.to_thread(_do)
 
     @_captured_store_context
     async def soft_delete_session(self, session_id: str) -> bool:

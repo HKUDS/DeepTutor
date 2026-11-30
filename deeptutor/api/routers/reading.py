@@ -789,12 +789,13 @@ async def delete_workspace(workspace_id: str) -> dict[str, Any]:
 
     try:
         catalog = _catalog()
-        sessions = catalog.list_sessions(workspace_id)
-        if not catalog.delete_workspace(workspace_id):
+        sessions = catalog.begin_workspace_deletion(workspace_id)
+        if sessions is None:
             raise MaterialNotFound(f"reading workspace {workspace_id!r} not found")
         session_store = get_session_store()
-        for session in sessions:
-            await session_store.delete_session(session.session_id)
+        for session_id in sessions:
+            await session_store.delete_session(session_id)
+            catalog.finish_session_deletion(workspace_id, session_id)
         return {"status": "ok", "workspace_id": workspace_id}
     except Exception as exc:
         raise _http_error(exc) from exc
@@ -915,12 +916,16 @@ async def create_reading_session(
                 "reading_material_id": active_material_id or "",
             },
         )
-        reading_session = catalog.attach_session(
-            workspace_id,
-            session["id"],
-            title=payload.title,
-            active_material_id=active_material_id,
-        )
+        try:
+            reading_session = catalog.attach_session(
+                workspace_id,
+                session["id"],
+                title=payload.title,
+                active_material_id=active_material_id,
+            )
+        except ReadingError:
+            await session_store.delete_session(session["id"])
+            raise
         return {"session": reading_session.to_dict()}
     except Exception as exc:
         raise _http_error(exc) from exc
