@@ -83,6 +83,16 @@ class TestParseJsonResponseMarkdown:
 
         assert parse_json_response(json.dumps(payload)) == payload
 
+    @pytest.mark.parametrize("opener", ["```json\n", "```\n", "Here it is:\n```json\n"])
+    def test_fenced_code_inside_fenced_json_string_is_kept(self, opener: str) -> None:
+        payload = {
+            "explanation": "Use a loop.",
+            "code": "```python\nfor i in range(3):\n    print(i)\n```",
+        }
+        response = opener + json.dumps(payload, indent=2) + "\n```"
+
+        assert parse_json_response(response) == payload
+
 
 # ---------------------------------------------------------------------------
 # parse_json_response — json-repair

@@ -1473,4 +1473,12 @@ def test_detached_venv_launcher_has_no_console(tmp_path, monkeypatch):
         if marker.exists() and marker.stat().st_size:
             break
         time.sleep(0.05)
+    # Say which failure this is. A bare ``read_text()`` raised FileNotFoundError
+    # when the detached launcher never got far enough to write, which reads as a
+    # test bug rather than "the child did not start within 15s" — the same
+    # ambiguity that made the Windows job's CI failures hard to triage.
+    assert marker.exists(), (
+        f"detached launcher wrote no console marker within 15s ({marker}); "
+        "it never reached its first write"
+    )
     assert marker.read_text() == "False"
