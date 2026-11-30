@@ -1013,8 +1013,10 @@ def render_skills_manifest(entries: list[SkillSummaryEntry]) -> str:
     excluded — their full bodies are already injected eagerly, so listing them
     again would only waste tokens. Unavailable skills collapse into one count
     line (with their unmet requirements) so the model can still explain why a
-    workflow is missing without paying a row per skill. Duplicate names keep
-    their first occurrence (caller orders user > admin > builtin).
+    workflow is missing without paying a row per skill. With no usable skill
+    the result is empty: no header, and no ``read_skill`` mounted for a list
+    the model cannot use. Duplicate names keep their first occurrence (caller
+    orders user > admin > builtin).
     """
     seen: set[str] = set()
     lines: list[str] = []
@@ -1030,12 +1032,12 @@ def render_skills_manifest(entries: list[SkillSummaryEntry]) -> str:
             continue
         description = entry.description or entry.name
         lines.append(f"- **{entry.name}** — {description}")
+    if not lines:
+        return ""
     if unavailable:
         reason = f" (missing: {', '.join(missing)})" if missing else ""
         noun = "skill is" if unavailable == 1 else "skills are"
         lines.append(f"- {unavailable} more {noun} installed but unavailable here{reason}.")
-    if not lines:
-        return ""
     return (
         "## Skills\n"
         "Specialised playbooks available on demand. When a task matches a "
