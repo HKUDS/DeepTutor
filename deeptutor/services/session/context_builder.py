@@ -638,7 +638,7 @@ class ContextBuilder:
         llm_config: LLMConfig,
         language: str = "en",
         on_event: Callable[[StreamEvent], Awaitable[None]] | None = None,
-        leaf_message_id: int | None = None,
+        leaf_message_id: int | str | None = None,
     ) -> ContextBuildResult:
         session = await self.store.get_session(session_id)
         # When ``leaf_message_id`` is given (edit-branch turn), only the

@@ -994,7 +994,7 @@ def _format_question_bank_entry(entry: dict[str, Any]) -> str:
 async def _count_branch_user_turns(
     store: SessionStoreProtocol,
     session_id: str,
-    leaf_message_id: int | None,
+    leaf_message_id: int | str | None,
 ) -> int:
     """Count user messages on the active branch's ancestor chain.
 
@@ -1486,6 +1486,7 @@ class _TurnExecution:
     coordination_task: asyncio.Task[None] | None = None
     lease_lost: bool = False
     shutdown_requested: bool = False
+    replace_assistant_message_id: int | str | None = None
 
 
 # Compatibility for saved requests and clients using passage-based tutoring.

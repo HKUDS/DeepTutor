@@ -150,6 +150,7 @@ class MessageRepository(Protocol):
         attachments: list[dict[str, Any]] | None = None,
         metadata: dict[str, Any] | None = None,
         parent_message_id: int | str | None = None,
+        replace_assistant_message_id: int | str | None = None,
     ) -> int | str: ...
 
     async def get_messages(self, session_id: str) -> list[dict[str, Any]]: ...
@@ -222,6 +223,7 @@ class SessionStoreProtocol(SessionRepository, TurnRepository, MessageRepository,
         attachments: list[dict[str, Any]] | None = None,
         metadata: dict[str, Any] | None = None,
         parent_message_id: int | str | None = None,
+        replace_assistant_message_id: int | str | None = None,
     ) -> int | str: ...
 
     async def delete_message(self, message_id: int | str) -> bool: ...
@@ -235,7 +237,7 @@ class SessionStoreProtocol(SessionRepository, TurnRepository, MessageRepository,
     async def get_messages(self, session_id: str) -> list[dict[str, Any]]: ...
 
     async def get_messages_for_context(
-        self, session_id: str, leaf_message_id: int | None = None
+        self, session_id: str, leaf_message_id: int | str | None = None
     ) -> list[dict[str, Any]]: ...
 
     async def list_sessions(

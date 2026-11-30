@@ -2117,6 +2117,7 @@ class SQLiteSessionStore:
         attachments: list[dict[str, Any]] | None = None,
         metadata: dict[str, Any] | None = None,
         parent_message_id: int | str | None | _Unset = _PARENT_AUTO,
+        replace_assistant_message_id: int | str | None = None,
     ) -> int:
         now = time.time()
         with self._connect() as conn:
@@ -2163,6 +2164,18 @@ class SQLiteSessionStore:
                 ),
             )
 
+            if replace_assistant_message_id is not None:
+                if role != "assistant":
+                    raise ValueError("Only an assistant message can replace an answer")
+                old_id = int(replace_assistant_message_id)
+                deleted = conn.execute(
+                    "DELETE FROM messages WHERE session_id = ? AND role = 'assistant' AND id = ?",
+                    (session_id, old_id),
+                )
+                if not deleted.rowcount:
+                    raise ValueError("Previous assistant message no longer exists")
+                self._detach_threads_for_messages_sync(conn, session_id, [old_id])
+
             # Title is no longer derived from the first user message — the
             # turn runtime calls an LLM to generate a real summary title
             # once the first user+assistant pair is complete. Until then
@@ -2188,6 +2201,7 @@ class SQLiteSessionStore:
         # record ids); on the SQLite backend a non-None parent is always the
         # integer rowid this store itself returned.
         parent_message_id: int | str | None | _Unset = _PARENT_AUTO,
+        replace_assistant_message_id: int | str | None = None,
     ) -> int:
         return await self._run(
             self._add_message_sync,
@@ -2199,6 +2213,7 @@ class SQLiteSessionStore:
             attachments,
             metadata,
             parent_message_id,
+            replace_assistant_message_id,
         )
 
     @staticmethod
@@ -2895,7 +2910,7 @@ class SQLiteSessionStore:
         return await self._run(self._get_message_role_sync, session_id, numeric_id)
 
     def _get_messages_for_context_sync(
-        self, session_id: str, leaf_message_id: int | None = None
+        self, session_id: str, leaf_message_id: int | str | None = None
     ) -> list[dict[str, Any]]:
         with self._connect() as conn:
             if leaf_message_id is None:
@@ -2963,7 +2978,7 @@ class SQLiteSessionStore:
         return chain
 
     async def get_messages_for_context(
-        self, session_id: str, leaf_message_id: int | None = None
+        self, session_id: str, leaf_message_id: int | str | None = None
     ) -> list[dict[str, Any]]:
         return await self._run(self._get_messages_for_context_sync, session_id, leaf_message_id)
 

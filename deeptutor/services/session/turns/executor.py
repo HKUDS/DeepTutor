@@ -279,8 +279,10 @@ class TurnExecutor:
             # store auto-appends to the latest message in the session.
             branch_parent_explicit = "parent_message_id" in payload
             branch_parent_raw = payload.get("parent_message_id")
-            branch_parent_id: int | None
-            if branch_parent_explicit:
+            branch_parent_id: int | str | None
+            if execution.replace_assistant_message_id is not None:
+                branch_parent_id = payload["regenerated_from_message_id"]
+            elif branch_parent_explicit:
                 try:
                     branch_parent_id = (
                         int(branch_parent_raw) if branch_parent_raw is not None else None
@@ -1216,44 +1218,19 @@ class TurnExecutor:
             # that; if we did not (regenerate path) and the caller pinned a
             # parent, we use it; otherwise we let the store auto-append
             # (legacy behavior).
+            turn_status, turn_error = _resolve_turn_outcome(assistant_events, pending_done_event)
+            answer_options: dict[str, Any] = {}
             if new_user_message_id is not None:
-                assistant_message_id = await self.store.add_message(
-                    session_id=session_id,
-                    role="assistant",
-                    content=assistant_content,
-                    capability=capability_name,
-                    events=[],
-                    attachments=generated_attachments or None,
-                    parent_message_id=new_user_message_id,
-                    metadata=assistant_provider_metadata,
-                )
+                answer_options["parent_message_id"] = new_user_message_id
             elif branch_parent_explicit:
-                assistant_message_id = await self.store.add_message(
-                    session_id=session_id,
-                    role="assistant",
-                    content=assistant_content,
-                    capability=capability_name,
-                    events=[],
-                    attachments=generated_attachments or None,
-                    parent_message_id=branch_parent_id,
-                    metadata=assistant_provider_metadata,
-                )
+                answer_options["parent_message_id"] = branch_parent_id
             elif is_regenerate and payload.get("regenerated_from_message_id") is not None:
-                # Regenerate reuses the saved user row. PocketBase ids are
-                # strings, so they cannot travel through the SQLite-only
-                # parent_message_id request field, but the assistant still
-                # needs an explicit link to hide an older failed attempt.
-                assistant_message_id = await self.store.add_message(
-                    session_id=session_id,
-                    role="assistant",
-                    content=assistant_content,
-                    capability=capability_name,
-                    events=[],
-                    attachments=generated_attachments or None,
-                    parent_message_id=payload["regenerated_from_message_id"],
-                    metadata=assistant_provider_metadata,
-                )
-            else:
+                answer_options["parent_message_id"] = payload["regenerated_from_message_id"]
+            replacement_id = execution.replace_assistant_message_id
+            assistant_message_id = None
+            if replacement_id is None or turn_status == "completed":
+                if replacement_id is not None:
+                    answer_options["replace_assistant_message_id"] = replacement_id
                 assistant_message_id = await self.store.add_message(
                     session_id=session_id,
                     role="assistant",
@@ -1262,12 +1239,12 @@ class TurnExecutor:
                     events=[],
                     attachments=generated_attachments or None,
                     metadata=assistant_provider_metadata,
+                    **answer_options,
                 )
-            await self.store.link_turn_message(turn_id, assistant_message_id)
-            turn_status, turn_error = _resolve_turn_outcome(
-                assistant_events,
-                pending_done_event,
-            )
+                if replacement_id is not None and not assistant_message_id:
+                    raise RuntimeError("Unable to persist the replacement assistant message")
+            if assistant_message_id:
+                await self.store.link_turn_message(turn_id, assistant_message_id)
             failure_code, retryable = _resolve_turn_failure_metadata(assistant_events)
             if pending_done_event is None:
                 pending_done_event = StreamEvent(
@@ -1424,7 +1401,9 @@ class TurnExecutor:
             # suppressed separately so the status update below always runs —
             # a turn left "running" gets mislabelled as a restart orphan.
             partial_content = _persisted_answer()
-            if partial_content or generated_attachments or assistant_events:
+            if execution.replace_assistant_message_id is None and (
+                partial_content or generated_attachments or assistant_events
+            ):
                 with contextlib.suppress(Exception):
                     assistant_message_id = await asyncio.shield(
                         self.store.add_message(
