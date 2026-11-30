@@ -1110,9 +1110,14 @@ class ResearchPipeline:
             calls += 1
             if result.label == LABEL_FINISH and result.text.strip():
                 return result.text, True, calls
+            content = result.text[:500]
+            if result.tool_calls and not content.strip():
+                # Anthropic rejects an empty text block next to the thinking
+                # blocks, so the skipped call leaves a short note.
+                content = self._t("protocol.force_finish_tool_call_skipped")
             messages.append(
                 assistant_message(
-                    result.text[:500],
+                    content,
                     reasoning_content=result.reasoning_content or None,
                     thinking_blocks=list(result.thinking_blocks) or None,
                 )

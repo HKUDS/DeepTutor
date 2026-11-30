@@ -1616,9 +1616,14 @@ class QuestionPipeline:
                 step.text, allowed_labels=_PROTOCOL_EXPLORE.allowed
             ):
                 return step.text, True, calls
+            content = step.text[:500]
+            if step.tool_calls and not content.strip():
+                # Anthropic rejects an empty text block next to the thinking
+                # blocks, so the skipped call leaves a short note.
+                content = self._t("protocol.force_finish_tool_call_skipped")
             messages.append(
                 assistant_message(
-                    step.text[:500],
+                    content,
                     reasoning_content=step.reasoning_content,
                     thinking_blocks=list(step.thinking_blocks) or None,
                 )

@@ -75,6 +75,8 @@ protocol:
     本研究块已达迭代上限。请停止调用工具，用一条 ``FINISH`` 把已掌握的信息整理输出。
   force_finish_repair: |
     上一条强制收尾的回复仍不符合协议。请在首行写 ``FINISH``，下方直接写正文；不要调用任何工具，也不要使用其它标签。
+  force_finish_tool_call_skipped: |-
+    （工具调用未执行：本轮必须收尾。）
   fallback_final: |
     未能产出合规的 FINISH，返回该研究块的最小化收尾说明。
 

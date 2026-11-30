@@ -319,4 +319,10 @@ async def test_a_tool_call_in_the_forced_finish_is_repaired_not_run() -> None:
     assert [c["tools"] for c in client.calls] == [_SCHEMAS, _SCHEMAS]
     assert not any(m.get("role") == "tool" or m.get("tool_calls") for m in messages)
     assert messages[-1] == {"role": "user", "content": pipeline._t("protocol.force_finish_repair")}
-    assert messages[-2]["role"] == "assistant"
+    # Anthropic rejects an empty text block, so the skipped call leaves a
+    # short note instead of empty content.
+    assert messages[-2] == {
+        "role": "assistant",
+        "content": pipeline._t("protocol.force_finish_tool_call_skipped"),
+    }
+    assert messages[-2]["content"].strip()

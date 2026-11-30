@@ -84,6 +84,8 @@ protocol:
     You have reached the maximum number of iterations for this block. Stop calling tools and produce a single ``FINISH`` response consolidating what you have learned.
   force_finish_repair: |
     The previous forced-finish reply still violated the protocol. Reply with exactly one ``FINISH`` label on the first line; no tool calls, no other labels.
+  force_finish_tool_call_skipped: |-
+    (Tool call not run: this round must finish.)
   fallback_final: |
     Unable to produce a clean FINISH; falling back to a minimal closing note for this block.
 
