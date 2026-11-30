@@ -43,11 +43,20 @@ def shared_fragment(name: str, language: str | None = "en") -> str:
 
 
 def expand_shared(value: Any, language: str | None) -> Any:
-    """Replace every ``{{shared:<name>}}`` marker inside a loaded prompt pack."""
+    """Replace every ``{{shared:<name>}}`` marker inside a loaded prompt pack.
+
+    An unknown name raises :class:`KeyError` and a marker that does not match
+    ``{{shared:<lowercase_name>}}`` raises :class:`ValueError`: a typo in a
+    prompt pack must fail the load, not reach the model as literal text.
+    """
     if isinstance(value, str):
         if "{{shared:" not in value:
             return value
-        return _MARKER.sub(lambda m: shared_fragment(m.group(1), language), value)
+        expanded = _MARKER.sub(lambda m: shared_fragment(m.group(1), language), value)
+        if "{{shared:" in expanded:
+            start = expanded.index("{{shared:")
+            raise ValueError(f"Malformed shared prompt marker: {expanded[start : start + 40]!r}")
+        return expanded
     if isinstance(value, dict):
         return {k: expand_shared(v, language) for k, v in value.items()}
     if isinstance(value, list):

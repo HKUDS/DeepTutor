@@ -22,6 +22,8 @@ MATH_PACKS = [
     ("question", "pipeline", None),
 ]
 
+_MARKER = re.compile(r"\{\{shared:([a-z0-9_]+)\}\}")
+
 # Distinctive spellings of the dollar-delimiter rule.
 _MATH_RULE_COPY = re.compile(r"inline \$\.\.\.\$|\$\.\.\.\$ inline|行内 \$\.\.\.\$|美元定界符")
 
@@ -89,3 +91,82 @@ def test_expand_shared_walks_nested_values_and_rejects_unknown_names() -> None:
 def test_unsupported_language_falls_back_to_english() -> None:
     assert shared_fragment("math_latex", "fr") == shared_fragment("math_latex", "en")
     assert shared_fragment("math_latex", "zh-CN") == shared_fragment("math_latex", "zh")
+
+
+# --- A broken marker must fail loudly, not load a different pack -----------
+
+
+def _manager_with_pack(tmp_path, monkeypatch, files: dict[str, str]):
+    from deeptutor.services.prompt import manager as manager_module
+
+    for relative, text in files.items():
+        path = tmp_path / "deeptutor" / "agents" / "demo" / "prompts" / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    monkeypatch.setattr(manager_module, "PACKAGE_ROOT", tmp_path)
+    monkeypatch.setattr(manager_module.PromptManager, "_cache", {})
+    return manager_module.PromptManager()
+
+
+@pytest.mark.parametrize(
+    "marker",
+    [
+        "{{shared:no_such_rule}}",
+        "{{shared:Math_Latex}}",
+        "{{shared: math_latex}}",
+        "{{shared:math-latex}}",
+    ],
+)
+def test_prompt_manager_raises_on_a_broken_shared_marker(
+    tmp_path, monkeypatch, marker: str
+) -> None:
+    manager = _manager_with_pack(
+        tmp_path,
+        monkeypatch,
+        {
+            "zh/agent.yaml": f"system: |\n  规则 {marker}\n",
+            # A healthy fallback file must not hide the broken one.
+            "en/agent.yaml": "system: rule {{shared:math_latex}}\n",
+        },
+    )
+    with pytest.raises((KeyError, ValueError), match="shared"):
+        manager.load_prompts("demo", "agent", "zh")
+
+
+def test_prompt_manager_still_falls_back_when_a_file_is_not_valid_yaml(
+    tmp_path, monkeypatch
+) -> None:
+    manager = _manager_with_pack(
+        tmp_path,
+        monkeypatch,
+        {"zh/agent.yaml": "system: [unclosed\n", "en/agent.yaml": "system: ok\n"},
+    )
+    assert manager.load_prompts("demo", "agent", "zh") == {"system": "ok"}
+
+
+def _prompt_yaml_files() -> list[Path]:
+    return sorted(p for p in PACKAGE.rglob("*.yaml") if "prompts" in p.relative_to(PACKAGE).parts)
+
+
+def test_every_shared_marker_in_the_package_names_a_fragment_in_both_languages() -> None:
+    en = yaml.safe_load((FRAGMENTS / "en.yaml").read_text(encoding="utf-8"))
+    zh = yaml.safe_load((FRAGMENTS / "zh.yaml").read_text(encoding="utf-8"))
+    used: dict[str, list[str]] = {}
+    for path in _prompt_yaml_files():
+        text = path.read_text(encoding="utf-8")
+        relative = path.relative_to(PACKAGE).as_posix()
+        for start in (m.start() for m in re.finditer(re.escape("{{shared:"), text)):
+            match = _MARKER.match(text, start)
+            assert match, f"malformed shared marker in {relative}: {text[start : start + 40]!r}"
+            used.setdefault(match.group(1), []).append(relative)
+    assert used, "expected at least one shared marker in the prompt packs"
+    for name, paths in used.items():
+        assert name in en and name in zh, (name, paths)
+
+
+def test_loaded_prompt_packs_carry_no_leftover_markers() -> None:
+    for path in _prompt_yaml_files():
+        language = "zh" if "zh" in path.relative_to(PACKAGE).parts else "en"
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        texts = list(_strings(expand_shared(data, language)))
+        assert not any("{{shared:" in text for text in texts), path.relative_to(PACKAGE)

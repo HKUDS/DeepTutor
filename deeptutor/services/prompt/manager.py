@@ -118,10 +118,13 @@ class PromptManager:
                 if prompt_file and prompt_file.exists():
                     try:
                         with open(prompt_file, encoding="utf-8") as f:
-                            return expand_shared(yaml.safe_load(f) or {}, lang)
+                            data = yaml.safe_load(f) or {}
                     except Exception as e:
                         print(f"Warning: Failed to load {prompt_file}: {e}")
                         continue
+                    # Outside the try: a broken {{shared:...}} marker is a bug
+                    # in the pack and must not silently load another language.
+                    return expand_shared(data, lang)
 
         print(f"Warning: No prompt file found for {module_name}/{agent_name}")
         return {}
