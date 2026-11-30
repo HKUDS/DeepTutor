@@ -120,30 +120,21 @@ def resolve_answer(answer: str, options: dict[str, str]) -> str:
     exact = [label for label, text in options.items() if text.casefold() == needle]
     if len(exact) == 1:
         return exact[0]
-    contained = [label for label, text in options.items() if needle in text.casefold()]
-    if len(contained) == 1:
-        return contained[0]
-
-    squeezed_needle = _squeezed(candidate)
-    if squeezed_needle:
-        squeezed_exact = [
-            label for label, text in options.items() if _squeezed(text) == squeezed_needle
-        ]
-        if len(squeezed_exact) == 1:
-            return squeezed_exact[0]
-
-    clean_needle = _clean_answer_body(candidate)
-    if not clean_needle:
+    if exact:
         return ""
-    clean_exact = [
-        label for label, text in options.items() if _clean_answer_body(text) == clean_needle
-    ]
-    if len(clean_exact) == 1:
-        return clean_exact[0]
-    clean_contained = [
-        label for label, text in options.items() if clean_needle in _clean_answer_body(text)
-    ]
-    return clean_contained[0] if len(clean_contained) == 1 else ""
+
+    if not _clean_answer_body(candidate):
+        return ""
+    for normalize in (_squeezed, _clean_answer_body):
+        normalized = normalize(candidate)
+        matches = [label for label, text in options.items() if normalize(text) == normalized]
+        if matches:
+            return matches[0] if len(matches) == 1 else ""
+
+    # Keep legacy fragments without turning a wrapped variable into a substring
+    # of an unrelated option (for example, $e$ into "the derivative").
+    contained = [label for label, text in options.items() if needle in text.casefold()]
+    return contained[0] if len(contained) == 1 else ""
 
 
 def _squeezed(value: str) -> str:
