@@ -35,7 +35,7 @@ DeepTutor 提供的是学习界面与工具，回答问题需要接上一个 **A
 
 启动 **Open DeepTutor**。第一次打开会先解压自带运行时，稍等片刻后弹出工作区窗口。当侧栏里出现 **主页（Home）** 时，就可以继续。如果几分钟后仍停在启动画面，退出再重新打开一次。
 
-<!-- TODO(screenshot): 补充首次打开桌面端工作区的截图，标出左上角工作区菜单 -> 设置（Settings）入口（建议保存到 docs/public/screenshots/dev/quickstart-workspace.png）。 -->
+![首次打开 DeepTutor 工作区，左上角工作区菜单中显示 Settings（设置）入口](/screenshots/dev/quickstart-workspace.png)
 
 ## 2. 接上你的第一个语言模型
 
@@ -48,7 +48,7 @@ DeepTutor 提供的是学习界面与工具，回答问题需要接上一个 **A
 1. 点击左上角的工作区名称（例如 **General workspace**），选择 **Settings（设置）**。
 2. 在 **常规（General）** 页面找到 **Set up chat first（先配置对话）**，按顺序完成三步。
 
-<!-- TODO(screenshot): 补充“设置 -> 常规”页面中“Set up chat first”三步引导区的截图（建议保存到 docs/public/screenshots/dev/quickstart-setup-checklist.png）。 -->
+![设置 → 常规页面中的 Set up chat first 三步引导区](/screenshots/dev/quickstart-setup-checklist.png)
 
 ### 第 1 步：连接提供方（Provider）
 
@@ -67,7 +67,7 @@ DeepTutor 提供的是学习界面与工具，回答问题需要接上一个 **A
 先看[模型配置指南](/zh-cn/get-started/models/)，里面对比了三种获取模型的方式，并整理了“网页会员 ≠ API 额度”等新手常见避坑点。
 :::
 
-<!-- TODO(screenshot): 补充“设置 -> 提供方 -> Add provider”页面截图，展示 API key 填写与“Test provider”按钮（使用脱敏示例数据，建议保存到 docs/public/screenshots/dev/quickstart-add-provider.png）。 -->
+![设置 → 提供方 → Add provider 页面，展示 API key 输入框与 Test provider 按钮](/screenshots/dev/quickstart-add-provider.png)
 
 ### 第 2 步：选择具体模型并测试
 
@@ -84,7 +84,7 @@ DeepTutor 提供的是学习界面与工具，回答问题需要接上一个 **A
 
 确认所选模型显示 **Default model**，且页面状态变为 **Applied**。**Save draft** 只保存草稿、暂不启用；点击 **Apply changes** 才会正式生效。
 
-<!-- TODO(screenshot): 补充“设置 -> 语言模型”页面截图，标出 Test model、Default model 标签以及底部 Apply changes 按钮（建议保存到 docs/public/screenshots/dev/quickstart-apply-model.png）。 -->
+![设置 → 语言模型页面，显示 Default model 标记、Test model 按钮及底部 Apply changes 栏](/screenshots/dev/quickstart-apply-model.png)
 
 ## 3. 完成你的第一次学习对话
 

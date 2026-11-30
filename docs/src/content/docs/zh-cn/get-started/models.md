@@ -8,7 +8,7 @@ quadrant: explanation
 
 这篇指南帮你弄清三件事：**这些词分别是什么意思**、**第一天真正需要配哪一个**，以及**新手最常踩哪些坑**。如果你已经熟悉概念、想直接查各平台的默认地址和本地模型参数，请看[提供方与参数参考](/zh-cn/get-started/providers/)。
 
-<!-- TODO(screenshot): 补充“设置 -> 模型与服务”左侧导航栏截图，展示七个模型与服务入口（建议保存到 docs/public/screenshots/dev/models-settings-overview.png）。 -->
+![设置 → 模型与服务左侧导航栏，展示七个模型与服务入口](/screenshots/dev/models-settings-overview.png)
 
 ## 1. 一分钟看懂四个核心词
 
@@ -60,7 +60,7 @@ quadrant: explanation
 
 在 **设置 → 模型与服务 → 语言模型** 中，DeepTutor 会根据型号自动识别模型能力，你也可以按需要手动调整四项开关：
 
-<!-- TODO(screenshot): 补充“设置 -> 语言模型”中单个模型卡片的截图，标出 Tool calling、Image input、JSON output、Reasoning 四项能力开关（建议保存到 docs/public/screenshots/dev/models-capabilities.png）。 -->
+![设置 → 语言模型中的模型卡片，展开显示 Tool calling、Vision、JSON output 与 Reasoning 四项能力开关](/screenshots/dev/models-capabilities.png)
 
 | 能力标记 | 影响什么体验 | 选型建议 |
 | --- | --- | --- |

@@ -35,7 +35,7 @@ Windows builds are currently unsigned, so SmartScreen may ask you to confirm. Ch
 
 Launch **Open DeepTutor**. The first start unpacks the bundled runtime, then opens the workspace window. You can continue when **Home** appears in the sidebar. If the startup screen stays up for several minutes, quit and reopen the app.
 
-<!-- TODO(screenshot): Add a screenshot of the first-launch DeepTutor workspace showing the top-left workspace menu -> Settings entry (save to docs/public/screenshots/dev/quickstart-workspace.png). -->
+![First-launch DeepTutor workspace with the upper-left workspace menu open to Settings](/screenshots/dev/quickstart-workspace.png)
 
 ## 2. Connect your first language model
 
@@ -48,7 +48,7 @@ Follow the built-in three-step checklist in Settings:
 1. Click the workspace name in the upper-left corner (for example, **General workspace**) and choose **Settings**.
 2. On **General**, find **Set up chat first** and complete the three steps in order.
 
-<!-- TODO(screenshot): Add a screenshot of Settings -> General highlighting the "Set up chat first" 3-step checklist (save to docs/public/screenshots/dev/quickstart-setup-checklist.png). -->
+![Settings → General showing the Set up chat first three-step checklist](/screenshots/dev/quickstart-setup-checklist.png)
 
 ### Step 1: Connect a provider
 
@@ -67,7 +67,7 @@ A **provider** is the platform or local server that supplies your AI model. Clic
 Read [Model setup guide](/get-started/models/) first—it explains the three ways to get a model and clears up common beginner pitfalls such as web subscriptions vs. API credits.
 :::
 
-<!-- TODO(screenshot): Add a screenshot of Settings -> Providers -> Add provider showing API key input and the "Test provider" button with synthetic/redacted values (save to docs/public/screenshots/dev/quickstart-add-provider.png). -->
+![Settings → Providers → Add provider showing API key input and the Test provider button](/screenshots/dev/quickstart-add-provider.png)
 
 ### Step 2: Choose a model and test it
 
@@ -84,7 +84,7 @@ Click **Apply changes** on the bottom bar.
 
 Confirm that the model shows **Default model** and the status changes to **Applied**. **Save draft** stores edits without activating them; **Apply changes** makes them live.
 
-<!-- TODO(screenshot): Add a screenshot of Settings -> Language models showing "Test model", "Default model" badge, and the bottom "Apply changes" bar (save to docs/public/screenshots/dev/quickstart-apply-model.png). -->
+![Settings → Language models showing the Default model badge, Test model button, and the bottom Apply changes bar](/screenshots/dev/quickstart-apply-model.png)
 
 ## 3. Finish your first study exchange
 

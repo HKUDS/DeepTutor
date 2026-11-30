@@ -8,7 +8,7 @@ When you open **Settings → Models & services**, you see seven sections: Provid
 
 This guide explains what those terms mean, which single model you need on day one, how to choose among the three access paths, and how to avoid the most common beginner mistakes. If you already know the concepts and want default base URLs or local endpoints, go to [Provider reference](/get-started/providers/).
 
-<!-- TODO(screenshot): Add a screenshot of Settings -> Models & services navigation rail showing all seven sections (save to docs/public/screenshots/dev/models-settings-overview.png). -->
+![Settings → Models & services navigation rail showing all seven service sections](/screenshots/dev/models-settings-overview.png)
 
 ## 1. Four core terms in plain language
 
@@ -60,7 +60,7 @@ Paid web chat plans (such as ChatGPT Plus or standard consumer web memberships) 
 
 In **Settings → Models & services → Language models**, DeepTutor detects each model's capabilities automatically, and you can override four switches per model when needed:
 
-<!-- TODO(screenshot): Add a screenshot of a Language model card in Settings -> Language models showing the Tool calling, Image input, JSON output, and Reasoning toggles (save to docs/public/screenshots/dev/models-capabilities.png). -->
+![Language model card in Settings → Language models showing the Tool calling, Vision, JSON output, and Reasoning toggles](/screenshots/dev/models-capabilities.png)
 
 | Capability | What it affects | How to choose |
 | --- | --- | --- |
