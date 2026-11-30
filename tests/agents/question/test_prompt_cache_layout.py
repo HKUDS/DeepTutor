@@ -174,27 +174,44 @@ async def test_explore_system_is_identical_across_turns(monkeypatch, language) -
 _SCHEMAS = [{"type": "function", "function": {"name": "web_search", "parameters": {}}}]
 
 
-class _RecordingClient:
-    """Answers every request with ``FINISH`` and keeps the request kwargs."""
+def _delta(content: str | None, tool_calls: list | None = None) -> SimpleNamespace:
+    return SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                delta=SimpleNamespace(content=content, tool_calls=tool_calls),
+                finish_reason=None,
+            )
+        ],
+        usage=None,
+    )
 
-    def __init__(self) -> None:
+
+_TOOL_CALL = SimpleNamespace(
+    index=0,
+    id="call_1",
+    type="function",
+    function=SimpleNamespace(name="web_search", arguments='{"query": "x"}'),
+)
+
+
+class _RecordingClient:
+    """Answers with ``FINISH`` (after ``tool_rounds`` tool-call replies) and
+    keeps the request kwargs."""
+
+    def __init__(self, *, tool_rounds: int = 0) -> None:
         self.calls: list[dict[str, Any]] = []
         parent = self
 
         class _Completions:
             async def create(self, **kwargs: Any):
                 parent.calls.append(dict(kwargs))
+                calls_tool = len(parent.calls) <= tool_rounds
 
                 async def _stream():
-                    yield SimpleNamespace(
-                        choices=[
-                            SimpleNamespace(
-                                delta=SimpleNamespace(content="``FINISH``\nDone.", tool_calls=None),
-                                finish_reason=None,
-                            )
-                        ],
-                        usage=None,
-                    )
+                    if calls_tool:
+                        yield _delta(None, [_TOOL_CALL])
+                    else:
+                        yield _delta("``FINISH``\nDone.")
 
                 return _stream()
 
@@ -278,3 +295,28 @@ async def test_a_forced_quiz_finish_keeps_the_quiz_tools(monkeypatch) -> None:
     request = await _force_finish_request(seen)
     assert request["tools"] == seen["tool_schemas"] == _SCHEMAS
     assert request["tool_choice"] == "auto"
+
+
+async def test_a_tool_call_in_the_forced_finish_is_repaired_not_run() -> None:
+    """The tools are still offered, so the model may call one anyway. That
+    attempt is not dispatched; the repair note asks for FINISH again."""
+    pipeline = QuestionPipeline(language="en")
+    client = _RecordingClient(tool_rounds=1)
+    messages = [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}]
+
+    text, completed, calls = await pipeline._force_finish(
+        client=client,
+        messages=messages,
+        stream=StreamBus(),
+        stage="generation",
+        trace_root="quiz-q_1",
+        trace_extras={},
+        stream_body_live=False,
+        tool_schemas=_SCHEMAS,
+    )
+
+    assert completed and text == "Done." and calls == 2
+    assert [c["tools"] for c in client.calls] == [_SCHEMAS, _SCHEMAS]
+    assert not any(m.get("role") == "tool" or m.get("tool_calls") for m in messages)
+    assert messages[-1] == {"role": "user", "content": pipeline._t("protocol.force_finish_repair")}
+    assert messages[-2]["role"] == "assistant"
