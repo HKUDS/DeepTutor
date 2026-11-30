@@ -119,6 +119,8 @@ body {
 :root[data-phase="ready"] .titlebar { border-bottom-color: var(--line); }
 :root[data-phase="ready"] .titlebar-name { opacity: .88; }
 
+:root:not([data-platform="win32"]) .titlebar { display: none; }
+
 /* Windows inline menu bar merged into the WCO title bar. */
 :root[data-platform="win32"] .titlebar {
   height: 38px;
