@@ -500,7 +500,9 @@ async function openContent(ready, installed) {
     status(ready);
     content.focus();
     if (WINDOWS) buildMenu();
+    return true;
   }
+  return false;
 }
 
 function trustedShell(event) {
@@ -567,6 +569,13 @@ async function recoverInterruptedUpgrade() {
   await writeJSON(transactionFile, { ...transaction, phase: 'recovered' });
 }
 
+async function openAndActivate(ready, installed, transaction) {
+  if (!await openContent(ready, installed) || quitting) return false;
+  await writeJSON(activeFile, installed.manifest);
+  if (transaction) await writeJSON(transactionFile, { ...transaction, phase: 'complete' });
+  return true;
+}
+
 async function logStartupFailure(error) {
   // Bundle extraction can fail before the supervisor creates the runtime log.
   console.error(error);
@@ -624,11 +633,9 @@ async function boot() {
     }
     const ready = await launchRuntime(active);
     if (quitting) return;
-    await writeJSON(activeFile, active.manifest);
-    if (transaction) await writeJSON(transactionFile, { ...transaction, phase: 'complete' });
     watchInterface();
     await refreshInterface();
-    await openContent(ready, active);
+    await openAndActivate(ready, active, transaction);
   } catch (error) {
     if (quitting) return;
     await logStartupFailure(error);
@@ -668,9 +675,7 @@ async function installUpdate() {
     transaction = { phase: 'testing', previous: active.manifest, candidate: next.manifest, backup };
     await writeJSON(transactionFile, transaction);
     const ready = await launchRuntime(next);
-    await openContent(ready, next);
-    await writeJSON(activeFile, next.manifest);
-    await writeJSON(transactionFile, { ...transaction, phase: 'complete' });
+    if (!await openAndActivate(ready, next, transaction)) return;
     active = next;
     buildMenu();
     publish();
