@@ -140,7 +140,7 @@ test("document parsing controls expose their setting names", async ({ page }) =>
   await expect(page.getByRole("switch", { name: "Extract tables" })).toHaveAttribute("aria-checked", "true");
   await expect(page.getByRole("switch", { name: "Force OCR" })).toHaveAttribute("aria-checked", "false");
   await expect(page.getByRole("combobox", { name: "Download source" })).toBeVisible();
-  await expect(page.getByRole("combobox", { name: "Download model type" })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Download models: Type" })).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Model version" })).toBeVisible();
 
   // Tooltip descriptions are portalled: a role=tooltip may not sit inside a tablist.

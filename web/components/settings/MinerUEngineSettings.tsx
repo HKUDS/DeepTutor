@@ -472,7 +472,7 @@ export function MinerUEngineSettings() {
             control={
               <div className="flex items-center gap-2">
                 <select
-                  aria-label={t("Download model type")}
+                  aria-label={`${t("Download models")}: ${t("Type")}`}
                   className={`${nativeSelectClass} w-28`}
                   value={downloadType}
                   onChange={(e) =>
