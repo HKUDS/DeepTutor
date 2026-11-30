@@ -770,6 +770,11 @@ class AgentLoop:
             usage_seen: Any = None
             text_parts: list[str] = []
             reasoning_parts: list[str] = []
+            # Whether the provider sent ``reasoning_content`` at all, even as
+            # an empty string. A thinking model that skips reasoning on a tool
+            # round still declares the field; that round must go back with
+            # ``""`` or the next request of the turn is rejected (#2976).
+            reasoning_declared = False
             response_output_items: list[dict[str, Any]] = []
             thinking_blocks: list[dict[str, Any]] = []
             tool_acc = ToolCallAccumulator()
@@ -989,7 +994,10 @@ class AgentLoop:
                     if delta is None:
                         continue
 
-                    reasoning_text = getattr(delta, "reasoning_content", None) or getattr(
+                    declared_reasoning = getattr(delta, "reasoning_content", None)
+                    if isinstance(declared_reasoning, str):
+                        reasoning_declared = True
+                    reasoning_text = declared_reasoning or getattr(
                         delta,
                         "reasoning",
                         None,
@@ -1312,6 +1320,7 @@ class AgentLoop:
             visible_text=visible_text,
             response_output_items=response_output_items,
             reasoning_content="".join(reasoning_parts),
+            reasoning_declared=reasoning_declared,
             tool_calls=tool_calls,
             thinking_blocks=thinking_blocks,
             usage=usage_details,
