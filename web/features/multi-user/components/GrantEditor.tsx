@@ -12,6 +12,10 @@ import { useTranslation } from "react-i18next";
 import McpToolGroups from "@/components/common/McpToolGroups";
 import { toggleToolName as toggleName } from "@/lib/mcp-tool-groups";
 import { fetchAdminResources, fetchUserGrant, saveUserGrant } from "../api";
+import {
+  countAssignedModels,
+  pruneUnavailableModelGrants,
+} from "../grant-models";
 import type {
   GrantPayload,
   LearningPolicy,
@@ -225,12 +229,8 @@ export function GrantEditor({
   );
 
   const selectedModelCount = useMemo(
-    () =>
-      grant.models.llm.reduce((total, item) => {
-        if (Array.isArray(item.model_ids)) return total + item.model_ids.length;
-        return total + 1;
-      }, 0),
-    [grant.models.llm],
+    () => countAssignedModels(grant, resources?.models.llm),
+    [grant, resources],
   );
 
   const saving = saveState === "saving";
@@ -385,7 +385,12 @@ export function GrantEditor({
     setSaveState("saving");
     setMessage("");
     try {
-      const saved = await saveUserGrant(userId, grant);
+      // Models deleted from Settings linger in stored grants; drop them here
+      // so saving assignments is how an admin clears them.
+      const saved = await saveUserGrant(
+        userId,
+        pruneUnavailableModelGrants(grant, resources?.models.llm),
+      );
       setGrant(saved);
       setSavedFingerprint(grantFingerprint(saved));
       setSaveState("saved");
