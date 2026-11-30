@@ -579,6 +579,7 @@ async def test_a_call_tool_round_runs_the_named_tool_and_keeps_the_models_call(
         text="",
         tool_calls=[model_call],
         reasoning_content="",
+        reasoning_declared=False,
         thinking_blocks=None,
         finish_reason="tool_calls",
         response_output_items=None,
