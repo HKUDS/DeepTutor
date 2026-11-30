@@ -25,10 +25,15 @@ requirements.
   The web UI recognises the app by the `OpenDeepTutor/<version> (macOS; arm64)`
   user-agent marker (`(macOS; x64)`, `(Windows; x64)`); names live in
   `src/platform.mjs` and `web/lib/version.ts`.
-- The shell (start screen, menus, dialogs) starts in English and then follows
-  the interface language and theme chosen in DeepTutor's Settings
-  (`data/user/settings/interface.json`), including live changes. Copy lives in
-  `src/i18n.mjs` for every language the web UI ships.
+- The shell (start screen, menus, dialogs) follows the interface language and
+  theme in `data/user/settings/interface.json`, including live changes. On
+  Windows, Preferences also changes these settings: it updates the Web page's
+  localStorage and sends `/api/settings/ui`, falling back to the settings file
+  while the backend is unavailable. The Web interface supports 13 languages;
+  shell copy in `src/i18n.mjs` currently covers English, Chinese, German, French,
+  Polish, Ukrainian, Vietnamese, Portuguese and Turkish. Japanese, Korean,
+  Italian and Hungarian remain valid Web preferences but shell copy falls back
+  to English. Selecting one does not change the saved language to English.
 
 ## Layout
 
@@ -59,12 +64,24 @@ Every build file of a target goes to `.local/<target>/`; downloads go to `out/`.
 | Data     | `~/Library/Application Support/Open DeepTutor/workspace/data` | `%LOCALAPPDATA%\Open DeepTutor\workspace\data` |
 | Runtimes | `…/Open DeepTutor/runtimes/<runtime-id>`               | same, under `%LOCALAPPDATA%`              |
 | Logs     | `…/Open DeepTutor/logs/runtime.log`                    | same, under `%LOCALAPPDATA%`              |
-| Window   | the shell's own title bar under the traffic lights     | native title bar and menu bar             |
+| Window   | the shell's own title bar under the traffic lights     | overlay title bar with shell buttons and native popup menus             |
 | Shutdown | SIGTERM to each service's process group, then SIGKILL  | `taskkill /T /F` on each service's tree   |
+
+On Windows, **Open DeepTutor**, **Preferences**, **View**, and **Core** are
+in the title bar. Preferences changes language, theme and Modern/Classic layout;
+**View** also offers always-on-top and force reload. Use the window caption to
+minimize and the focused editor's shortcuts for cut, copy, paste, undo, redo and
+select all. macOS keeps its existing menu structure.
 
 Quitting stops the services this app started. It does not stop a separately
 running `deeptutor start`. Web content has no preload, Node integration or
 desktop IPC privileges; only the private shell page owns the native bridge.
+
+In Windows conversations, click a file to preview it. The right-click menu
+also lets you save the conversation copy or copy readable text. If the
+workspace original is available, you can choose an associated Windows app,
+select the original in File Explorer, or copy its path. When a file is
+unavailable, use **Back to conversation** to close its preview.
 
 ## Build
 
@@ -121,20 +138,15 @@ the release as complete.
 `.github/workflows/desktop-release.yml` runs when a DeepTutor GitHub Release is
 published. For each target it verifies the tag matches
 `deeptutor/__version__.py`, builds and smoke-tests the runtime, packages the
-app and attaches the downloads to the release. It needs the
-`DESKTOP_RUNTIME_SIGNING_KEY` secret; Developer ID signing and notarization run
-when the Apple secrets listed in the workflow are present. Pull requests that
-touch `apps/desktop` run the same builds with a throwaway key and keep the
-downloads as workflow artifacts instead of publishing them.
+app and attaches the downloads to the release. Signed builds read the runtime
+key and Apple signing and notarization credentials from the protected
+`desktop-release` environment after deployment approval.
 
-Pushes to `dev` that change the desktop app also build all three targets with
-the configured runtime key and Apple signing credentials, keeping the results
-as workflow artifacts without publishing a release. Manual runs default to the
-same validation mode on the selected branch. To attach downloads to an existing
-release, explicitly enable `publish` and supply its tag. GitHub only exposes the
-manual entry point after the workflow reaches the default branch. Apple
-notarization additionally needs `APPLE_ID` and `APPLE_APP_PASSWORD`; a Developer
-ID signature alone does not mean the app is notarized. Windows Authenticode
+Pull requests, pushes to `dev` and manual branch validations use disposable
+runtime keys. To validate signing, dispatch the workflow on a version tag.
+To attach downloads to an existing release, select that same tag as the
+workflow ref and the tag input, and enable `publish`. The notarization
+diagnostics workflow also runs manually on version tags. Windows Authenticode
 signing is not configured by this workflow.
 
 ## Core updates

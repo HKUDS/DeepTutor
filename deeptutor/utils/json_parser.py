@@ -180,6 +180,14 @@ def parse_json_response(
         decoded = _decode_longest_json_value(extracted_response)
         if decoded is not _UNSET:
             return decoded
+        # A fence inside a JSON string value ends the fenced block early, so
+        # decode the value from where the block starts in the full response.
+        block_start = response.find(extracted_response)
+        if block_start > 0 and extracted_response.startswith(("{", "[")):
+            try:
+                return json.JSONDecoder().raw_decode(response, block_start)[0]
+            except (json.JSONDecodeError, RecursionError):
+                pass
 
     # Strategy 2: Try json-repair if available
     if repair_json is None:

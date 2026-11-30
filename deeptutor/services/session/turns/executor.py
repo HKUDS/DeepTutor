@@ -372,17 +372,16 @@ class TurnExecutor:
                         exc,
                     )
 
-            from deeptutor.utils.document_extractor import extract_documents_from_records
+            from deeptutor.utils.document_extractor import extract_chat_documents
 
             # Keep the built-in extractor as a graceful fallback, then replace
-            # every PDF's result with the configured parser output. Running the
-            # configured parser regardless of a native text layer is what lets
-            # OCR/layout engines see scanned pages and figures.
+            # each PDF's result with the configured parser output. OCR/layout
+            # engines still see scanned pages and figures even with native text.
             # A quote is text the learner pointed at, not a document: read it
             # back as-is and keep it out of extraction.
             quotes = read_quotes(attachment_records)
             quote_records = [r for r in attachment_records if is_quote(r)]
-            document_texts, attachment_records = extract_documents_from_records(
+            document_texts, attachment_records = await extract_chat_documents(
                 [r for r in attachment_records if not is_quote(r)]
             )
             attachment_records = quote_records + attachment_records
@@ -637,9 +636,9 @@ class TurnExecutor:
             )
             active_persona = requested_persona if persona_context else ""
 
-            from deeptutor.services.skill.runtime import skill_manifest
+            from deeptutor.services.skill.runtime import skill_context
 
-            skills_manifest = skill_manifest()
+            active_skills, skills_manifest = skill_context()
 
             # Chat capability uses the lightweight manifest + read_source
             # affordance (no upstream LLM call, no wholesale-dump into the
@@ -1017,6 +1016,7 @@ class TurnExecutor:
                 persona_context=persona_context,
                 sidebar_context=sidebar_system_context,
                 skills_manifest=skills_manifest,
+                active_skills_context=active_skills,
                 source_manifest=source_manifest_text,
                 runtime=TurnRuntimeContext(
                     model_history=getattr(history_result, "model_history", None),

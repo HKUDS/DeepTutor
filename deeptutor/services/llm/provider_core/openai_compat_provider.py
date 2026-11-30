@@ -178,6 +178,39 @@ def _provider_state_output_items(message: dict[str, Any]) -> list[dict[str, Any]
     return [dict(item) for item in items if isinstance(item, dict)]
 
 
+def _fill_empty_tool_round_reasoning(messages: list[dict[str, Any]]) -> None:
+    """Give a reasoning-less tool-call round an explicit empty reasoning field.
+
+    A thinking model occasionally streams a tool call with no reasoning at all.
+    The loop only writes ``reasoning_content`` when there is text, so that
+    round went back without the field, and DeepSeek rejected the next request
+    of the same turn: "The `reasoning_content` in the thinking mode must be
+    passed back to the API". An empty string satisfies it.
+
+    A field that is present but ``None`` counts as missing: it would go out as
+    ``null``. The field is only added once another assistant message in the
+    request already carries reasoning, i.e. the provider has shown it speaks this
+    dialect; an ordinary history stays untouched.
+    """
+    speaks_reasoning = any(
+        isinstance(message, dict)
+        and message.get("role") == "assistant"
+        and isinstance(message.get("reasoning_content"), str)
+        and message["reasoning_content"]
+        for message in messages
+    )
+    if not speaks_reasoning:
+        return
+    for message in messages:
+        if (
+            isinstance(message, dict)
+            and message.get("role") == "assistant"
+            and message.get("tool_calls")
+            and message.get("reasoning_content") is None
+        ):
+            message["reasoning_content"] = ""
+
+
 def _is_direct_openai_base(api_base: str | None) -> bool:
     if not api_base:
         return False
@@ -492,6 +525,9 @@ class OpenAICompatProvider(LLMProvider):
                 if isinstance(reasoning_content, str) and reasoning_content:
                     clean.setdefault("reasoning_content", reasoning_content)
             prepared.append(clean)
+
+        if not responses_api:
+            _fill_empty_tool_round_reasoning(prepared)
 
         sanitized = LLMProvider._sanitize_request_messages(prepared, _ALLOWED_MSG_KEYS)
         if responses_api:
