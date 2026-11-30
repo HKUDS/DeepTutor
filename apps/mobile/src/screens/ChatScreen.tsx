@@ -221,7 +221,9 @@ export function ChatScreen({
             />
           )}
         </View>
-        {awaitingInput || (phase === 'ready' && messages.length > 0) ? (
+        {awaitingInput ||
+        canLeaveTurn ||
+        (phase === 'ready' && messages.length > 0) ? (
           <View style={styles.secondaryRow}>
             {awaitingInput ? (
               <Action
