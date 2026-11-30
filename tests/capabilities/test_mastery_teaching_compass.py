@@ -251,7 +251,13 @@ async def test_native_snapshot_delivers_preferences_and_only_current_concept(mon
     assert "Outside the layer" in result.content
     assert "Tentative transport difficulty" not in result.content
     assert "unknown" in result.content
-    assert "change" in result.content.lower()
+    # The fixed teaching guidance reaches the model once, through the system prompt.
+    from deeptutor.capabilities.mastery.snapshot import status_guide
+    from deeptutor.learning.teaching import TEACHING_FOCUS_INSTRUCTION, TEACHING_GUIDANCE
+
+    assert TEACHING_GUIDANCE not in result.content
+    assert TEACHING_FOCUS_INSTRUCTION in status_guide("{teaching_focus}")
+    assert "change" in TEACHING_FOCUS_INSTRUCTION.lower()
 
 
 @pytest.mark.asyncio
@@ -378,3 +384,11 @@ async def test_tentative_teaching_note_does_not_complete_learner_intake(monkeypa
         status["learner_profile"]["teaching_observations"]["boundary-definition"]["basis"]
         == "tentative"
     )
+
+
+def test_teaching_updates_schema_documents_observation_only_fields():
+    props = MasteryProfileTool().get_definition().parameters
+    items = next(p for p in props if p.name == "teaching_updates").items
+    for field in ("knowledge_point_id", "strategy", "outcome"):
+        description = items["properties"][field].get("description", "")
+        assert "observation" in description, field
