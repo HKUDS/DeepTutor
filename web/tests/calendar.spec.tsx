@@ -202,10 +202,11 @@ it('jumps to a chosen month and year from the toolbar heading and toggles closed
 
   fireEvent.click(toggle)
   const dialog = within(screen.getByRole('dialog', { name: 'Calendar' }))
-  const targetYear = new Date().getFullYear() + 2
-  fireEvent.change(dialog.getByRole('combobox', { name: 'Years' }), {
-    target: { value: String(targetYear) },
-  })
+  const currentYear = new Date().getFullYear()
+  const targetYear = currentYear + 14
+  fireEvent.click(dialog.getByRole('button', { name: String(currentYear) }))
+  fireEvent.click(dialog.getByRole('button', { name: 'Next' }))
+  fireEvent.click(dialog.getByRole('button', { name: String(targetYear) }))
   fireEvent.click(dialog.getByRole('button', { name: 'Feb' }))
   expect(screen.queryByRole('dialog', { name: 'Calendar' })).not.toBeInTheDocument()
   expect(heading).toHaveTextContent(`February ${targetYear}`)
@@ -230,7 +231,7 @@ it('picks a month and year from the mini calendar and keeps year synced when ste
 
   fireEvent.click(rail.getByRole('button', { name: `January ${prevYear}` }))
   fireEvent.click(rail.getByRole('button', { name: 'Previous month' }))
-  expect(rail.getByRole('combobox', { name: 'Years' })).toHaveValue(String(prevYear - 1))
+  expect(rail.getByRole('button', { name: String(prevYear - 1) })).toBeInTheDocument()
 })
 
 describe('calendar models', () => {

@@ -288,19 +288,24 @@ button.dt-cal-rail-link {
   gap: 6px;
   margin-bottom: 10px;
 }
-.dt-cal-ym-select {
+.dt-cal-ym-year {
   flex: 1;
   height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   padding: 0 8px;
   border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--background);
   color: var(--foreground);
   font-size: 13px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  text-align: center;
-  cursor: pointer;
+  transition: background-color 120ms;
+}
+.dt-cal-ym-year:hover,
+.dt-cal-ym-year[aria-expanded='true'] {
+  background: var(--secondary);
 }
 .dt-cal-ym-grid {
   display: grid;
@@ -311,6 +316,7 @@ button.dt-cal-rail-link {
   height: 30px;
   border-radius: 6px;
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
   color: var(--foreground);
   transition: background-color 120ms, color 120ms;
 }
