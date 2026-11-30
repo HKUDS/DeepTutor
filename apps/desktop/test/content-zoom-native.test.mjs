@@ -32,3 +32,22 @@ test('Windows content zoom changes rendered pixels and survives a cold Electron 
   }
   assert.deepEqual(JSON.parse(await readFile(path.join(root, 'content-zoom.json'), 'utf8')), { factor: 1.25 });
 });
+
+test('the Windows View menu renders and persists zoom through the desktop app', {
+  skip: process.platform !== 'win32' && 'requires a Windows desktop',
+  timeout: 30_000,
+}, async t => {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'deeptutor-menu-zoom-'));
+  t.after(() => rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
+  const { default: electron } = await import('electron');
+  const env = { ...process.env, OPEN_DEEPTUTOR_TEST_HOME: home };
+  delete env.ELECTRON_RUN_AS_NODE;
+  try {
+    await exec(electron, [fileURLToPath(new URL('./fixtures/content-zoom-menu.mjs', import.meta.url))], {
+      env, timeout: 25_000,
+    });
+  } catch (error) {
+    assert.fail(`Native Electron menu failed:\n${error.stdout ?? ''}\n${error.stderr ?? ''}`);
+  }
+  assert.deepEqual(JSON.parse(await readFile(path.join(home, 'content-zoom.json'), 'utf8')), { factor: 1.1 });
+});

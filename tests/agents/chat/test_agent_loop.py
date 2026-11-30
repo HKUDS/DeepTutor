@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import httpx
+import openai
 import pytest
 
 from deeptutor.agents.chat.agentic_pipeline import AgenticChatPipeline
@@ -24,7 +25,11 @@ from deeptutor.core.trace import ANSWER_BEARING_CALL_KINDS
 from deeptutor.learning.models import KnowledgePoint, LearningModule, LearningProgress
 from deeptutor.learning.storage import LearningStore
 from deeptutor.runtime.stream_bus import StreamBus
-from deeptutor.services.llm import LLMProviderTransportError, LLMReasoningBudgetExhausted
+from deeptutor.services.llm import (
+    LLMProviderError,
+    LLMProviderTransportError,
+    LLMReasoningBudgetExhausted,
+)
 from deeptutor.services.llm.provider_core.openai_responses import convert_messages
 
 
@@ -1305,6 +1310,65 @@ async def test_tool_round_then_finish(monkeypatch: pytest.MonkeyPatch) -> None:
     # RESULT still reports the closing answer alone — it is what an SDK caller
     # or a title generator asked for, not the running commentary.
     assert result.metadata["response"] == "Found what was needed."
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("thinking", [True, False])
+async def test_reasoning_less_tool_rounds_send_back_declared_empty_reasoning(
+    monkeypatch: pytest.MonkeyPatch, thinking: bool
+) -> None:
+    """A thinking model can call tools without reasoning from the very first
+    round. It still sends ``reasoning_content: ""``; the rounds must go back
+    with that empty field, or DeepSeek rejects the next request of the turn
+    (#2976). A model that never sends the field gets nothing added."""
+    from deeptutor.runtime.agentic.client import _sanitize_chat_client
+
+    reasoning = "" if thinking else None
+
+    def tool_round(call_id: str, query: str) -> list[SimpleNamespace]:
+        return [
+            _llm_chunk(reasoning_content=reasoning),
+            _llm_chunk(
+                tool_calls=[
+                    {
+                        "id": call_id,
+                        "name": "web_search",
+                        "arguments": json.dumps({"query": query}),
+                    }
+                ]
+            ),
+        ]
+
+    registry = _Registry()
+    client = _ScriptedChatClient(
+        [
+            tool_round("call-1", "first"),
+            tool_round("call-2", "second"),
+            [_llm_chunk(content="Done.", reasoning_content=reasoning)],
+        ]
+    )
+    pipeline = AgenticChatPipeline(language="en")
+    pipeline.registry = registry
+    monkeypatch.setattr(pipeline, "_compose_enabled_tools", lambda _context: ["web_search"])
+    # The production wrapper around raw SDK clients, so the assertion is on
+    # what would actually cross the wire.
+    monkeypatch.setattr(pipeline, "_build_openai_client", lambda: _sanitize_chat_client(client))
+
+    await _run(
+        pipeline,
+        UnifiedContext(session_id="s1", user_message="Look it up", enabled_tools=["web_search"]),
+    )
+
+    assert client.call_count == 3
+    wire = client.calls[2]["messages"]
+    tool_rounds = [m for m in wire if m.get("role") == "assistant" and m.get("tool_calls")]
+    assert len(tool_rounds) == 2
+    for message in tool_rounds:
+        if thinking:
+            assert message["reasoning_content"] == ""
+        else:
+            assert "reasoning_content" not in message
+        assert "_provider_response_state" not in message
 
 
 @pytest.mark.asyncio
@@ -3294,6 +3358,118 @@ async def test_forced_finish_transport_failure_remains_structured(
     assert raised.value.error_code == "provider_transport"
     assert raised.value.retryable is True
     assert raised.value.partial_response is False
+
+
+@pytest.mark.asyncio
+async def test_forced_finish_provider_error_propagates_instead_of_empty_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Non-transport provider errors in forced finish must not become empty success."""
+
+    class _ToolThenProviderErrorClient:
+        def __init__(self) -> None:
+            self.call_count = 0
+            parent = self
+
+            class _Completions:
+                async def create(self, **kwargs):
+                    parent.call_count += 1
+                    if parent.call_count == 1:
+                        return _async_llm_stream(
+                            [
+                                _llm_chunk(
+                                    tool_calls=[
+                                        {
+                                            "id": "call-1",
+                                            "name": "web_search",
+                                            "arguments": json.dumps({"query": "q"}),
+                                        }
+                                    ]
+                                )
+                            ]
+                        )
+                    raise LLMProviderError("Error: unknown_parameter input[15].async_")
+
+            self.chat = SimpleNamespace(completions=_Completions())
+
+    client = _ToolThenProviderErrorClient()
+    pipeline = AgenticChatPipeline(language="en")
+    pipeline.registry = _Registry()
+    monkeypatch.setattr(agent_loop_mod, "_PROVIDER_RETRY_DELAYS", (0, 0))
+    monkeypatch.setattr(pipeline, "_compose_enabled_tools", lambda _context: ["web_search"])
+    monkeypatch.setattr(pipeline, "_build_openai_client", lambda: client)
+
+    context = UnifiedContext(session_id="s1", user_message="Look up", enabled_tools=["web_search"])
+    bus = StreamBus()
+    events, consumer = await _collect_bus_events(bus)
+    with pytest.raises(LLMProviderError, match="unknown_parameter"):
+        await pipeline.run(context, bus)
+    await bus.close()
+    await consumer
+
+    assert client.call_count == 3
+    assert "useful response" not in _answer_text(events).lower()
+    assert context.runtime.model_turn is not None
+    assert not any(
+        "useful response" in str(msg.get("content") or "").lower()
+        for msg in context.runtime.model_turn["messages"]
+    )
+
+
+@pytest.mark.asyncio
+async def test_forced_finish_openai_api_error_propagates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Direct OpenAI SDK APIError during forced finish must propagate."""
+
+    class _ToolThenBadRequestClient:
+        def __init__(self) -> None:
+            self.call_count = 0
+            parent = self
+
+            class _Completions:
+                async def create(self, **kwargs):
+                    parent.call_count += 1
+                    if parent.call_count == 1:
+                        return _async_llm_stream(
+                            [
+                                _llm_chunk(
+                                    tool_calls=[
+                                        {
+                                            "id": "call-1",
+                                            "name": "web_search",
+                                            "arguments": json.dumps({"query": "q"}),
+                                        }
+                                    ]
+                                )
+                            ]
+                        )
+                    req = httpx.Request("POST", "https://api.example.com/v1/responses")
+                    resp = httpx.Response(400, request=req)
+                    raise openai.BadRequestError(
+                        "invalid_request_error: malformed input", response=resp, body={}
+                    )
+
+            self.chat = SimpleNamespace(completions=_Completions())
+
+    client = _ToolThenBadRequestClient()
+    pipeline = AgenticChatPipeline(language="en")
+    pipeline.registry = _Registry()
+    monkeypatch.setattr(agent_loop_mod, "_PROVIDER_RETRY_DELAYS", (0, 0))
+    monkeypatch.setattr(pipeline, "_compose_enabled_tools", lambda _context: ["web_search"])
+    monkeypatch.setattr(pipeline, "_build_openai_client", lambda: client)
+
+    bus = StreamBus()
+    _events, consumer = await _collect_bus_events(bus)
+    with pytest.raises(openai.BadRequestError):
+        await pipeline.run(
+            UnifiedContext(session_id="s1", user_message="Look up", enabled_tools=["web_search"]),
+            bus,
+        )
+    await bus.close()
+    await consumer
+
+    assert client.call_count == 3
 
 
 @pytest.mark.asyncio
