@@ -51,10 +51,8 @@ test('a second wake restarts the window', () => {
   assert.equal(grace.shouldTolerate(), true);
 });
 
-test('the default grace outlasts the health monitor failure window', () => {
-  // The monitor runs every 10s and fails after 3 misses: 30s of tolerance
-  // covers exactly that window, so a wake cannot trip the breaker by itself.
-  assert.ok(WAKE_GRACE_MS >= 30_000, `grace ${WAKE_GRACE_MS}ms is shorter than 3 probes`);
+test('the default wake grace is 30 seconds', () => {
+  assert.equal(WAKE_GRACE_MS, 30_000);
 });
 
 // ── Recovering the window and its view ────────────────────────────────────

@@ -14,10 +14,8 @@
  * How long after a wake to stop treating a failed health probe as fatal.
  *
  * Waking re-establishes the network stack asynchronously: the loopback socket the
- * backend listens on can refuse connections for a moment, and the health monitor
- * runs every 10 seconds and fails the core after 3 consecutive misses. Three
- * quick misses right after a wake therefore rebooted a core that was never
- * broken. 30 seconds covers that three-probe window with room to spare.
+ * backend listens on can refuse connections for a moment. Allow 30 seconds
+ * for that recovery before failed probes start the unresponsive timer.
  */
 export const WAKE_GRACE_MS = 30_000;
 
