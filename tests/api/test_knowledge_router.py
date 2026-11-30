@@ -26,6 +26,7 @@ from deeptutor.services.rag.pipelines.ima.client import (
     ImaRateLimitError,
 )
 import deeptutor.services.rag.pipelines.ima.config as ima_config_module
+from deeptutor.services.rag.pipelines.ima.models import ImaDocument, ImaFolder, ImaKnowledgePage
 
 try:
     from fastapi import FastAPI, HTTPException
@@ -346,6 +347,72 @@ class _ImaListStub:
         if self.error is not None:
             raise self.error
         return self.result
+
+
+def test_browse_ima_files_uses_bound_library_and_paginates(monkeypatch) -> None:
+    def resolve(ref):
+        assert ref == "admin:kb:course"
+        return SimpleNamespace(name="course")
+
+    manager = SimpleNamespace(
+        config={
+            "knowledge_bases": {
+                "course": {
+                    "type": "ima",
+                    "knowledge_base_id": "bound-ima-kb",
+                    "client_id": "private-client",
+                    "api_key": "private-key",
+                }
+            }
+        }
+    )
+
+    manager._load_config = lambda: manager.config
+
+    class StubClient:
+        def __init__(self, config, *, timeout):
+            assert config.knowledge_base_id == "bound-ima-kb"
+            assert config.api_key == "private-key"
+
+        async def get_knowledge_list(self, *, folder_id, cursor, limit):
+            assert limit == 50
+            if not folder_id:
+                assert not cursor
+                return ImaKnowledgePage(
+                    folders=(ImaFolder("sub", "Notes"),),
+                    documents=(ImaDocument("root-file", "Syllabus.md"),),
+                    is_end=True,
+                )
+            assert folder_id == "sub"
+            if not cursor:
+                return ImaKnowledgePage(
+                    documents=(ImaDocument("first", "Limits.md"),),
+                    next_cursor="next",
+                )
+            assert cursor == "next"
+            return ImaKnowledgePage(
+                documents=(ImaDocument("last", "Series.md"),),
+                next_cursor="ignored",
+                is_end=True,
+            )
+
+    monkeypatch.setattr(knowledge_router_module, "resolve_kb", resolve)
+    monkeypatch.setattr(knowledge_router_module, "manager_for_resource", lambda _resource: manager)
+    monkeypatch.setattr(knowledge_router_module, "ImaClient", StubClient)
+    with TestClient(_build_app()) as client:
+        url = "/api/knowledge-bases/admin:kb:course/ima-files"
+        root = client.get(url)
+        assert root.status_code == 200
+        assert root.json() == {
+            "folders": [{"id": "sub", "name": "Notes"}],
+            "files": [{"id": "root-file", "name": "Syllabus.md"}],
+            "next_cursor": "",
+        }
+        assert "private-key" not in root.text
+        assert client.get(url, params={"folder_id": "sub"}).json()["next_cursor"] == "next"
+        last = client.get(url, params={"folder_id": "sub", "cursor": "next"}).json()
+        assert last["files"] == [{"id": "last", "name": "Series.md"}]
+        assert last["next_cursor"] == ""
 
 
 def test_list_ima_returns_normalized_page(monkeypatch) -> None:

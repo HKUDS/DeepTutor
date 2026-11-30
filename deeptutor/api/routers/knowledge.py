@@ -35,6 +35,7 @@ from fastapi import (
     WebSocketDisconnect,
 )
 from fastapi.responses import FileResponse, PlainTextResponse, Response, StreamingResponse
+import httpx
 from pydantic import BaseModel, Field
 
 from deeptutor.api.routers.auth import require_admin
@@ -48,7 +49,7 @@ from deeptutor.knowledge.add_documents import (
     remove_raw_document,
 )
 from deeptutor.knowledge.initializer import KnowledgeBaseInitializer
-from deeptutor.knowledge.kb_types import is_connected_kb, supports_local_raw_files
+from deeptutor.knowledge.kb_types import IMA_KB_TYPE, is_connected_kb, supports_local_raw_files
 from deeptutor.knowledge.manager import KnowledgeBaseManager
 from deeptutor.knowledge.naming import validate_knowledge_base_name
 from deeptutor.knowledge.progress_tracker import ProgressStage, ProgressTracker
@@ -95,7 +96,9 @@ from deeptutor.services.rag.pipelines.ima.client import (
 from deeptutor.services.rag.pipelines.ima.config import (
     ImaConfig,
     ImaCredentials,
+    ImaNotConfiguredError,
     get_account_credentials,
+    resolve_kb_config,
 )
 from deeptutor.services.rag.visual_assets import VisualAssetStore
 from deeptutor.services.web_source.scheduler import get_web_source_sync_scheduler
@@ -3141,6 +3144,46 @@ def _resolve_kb_raw_file_or_404(kb_name: str, filename: str) -> Path:
     raw_dir = _resolve_kb_raw_dir(kb_name)
     assert raw_dir is not None  # allow_unsupported=False guarantees a path
     return _resolve_raw_file_or_404(raw_dir, filename)
+
+
+@router.get("/knowledge-bases/{kb_name}/ima-files")
+async def list_ima_kb_files(
+    kb_name: str,
+    folder_id: Annotated[str, Query(max_length=512)] = "",
+    cursor: Annotated[str, Query(max_length=4096)] = "",
+):
+    """Browse one page of a connected IMA library using its stored credentials."""
+    resource = resolve_kb(kb_name)
+    entry = _load_kb_entry_or_404(manager_for_resource(resource), resource.name)
+    if entry.get("type") != IMA_KB_TYPE:
+        raise HTTPException(status_code=409, detail="This knowledge base is not connected to IMA.")
+    try:
+        config = resolve_kb_config(entry)
+        page = await ImaClient(config, timeout=10.0).get_knowledge_list(
+            folder_id=folder_id, cursor=cursor, limit=MAX_PAGE_LIMIT
+        )
+    except ImaNotConfiguredError as exc:
+        raise HTTPException(
+            status_code=409, detail="Configure IMA credentials to browse files."
+        ) from exc
+    except ImaAuthError as exc:
+        raise HTTPException(status_code=403, detail="IMA denied access to this library.") from exc
+    except ImaRateLimitError as exc:
+        raise HTTPException(
+            status_code=429, detail="IMA rate limit reached. Try again shortly."
+        ) from exc
+    except (ImaAPIError, httpx.RequestError) as exc:
+        raise HTTPException(
+            status_code=502, detail="Could not read files from Tencent IMA."
+        ) from exc
+
+    return {
+        "folders": [{"id": folder.folder_id, "name": folder.name} for folder in page.folders],
+        "files": [
+            {"id": doc.media_id, "name": doc.title} for doc in page.documents if doc.media_id
+        ],
+        "next_cursor": "" if page.is_end or page.next_cursor == cursor else page.next_cursor,
+    }
 
 
 @router.get("/knowledge-bases/{kb_name}/files")

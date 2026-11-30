@@ -1,5 +1,5 @@
 {
-  "fingerprint": "f3ba19f95ca5674ca06144b9d0a6e5f645d0b3d08bcbdbd1b720e3c477791b9c",
+  "fingerprint": "8ae9f70216a615434db9697c5e57c1040698524cd42dd38388f17fd9fa83f0fe",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -788,6 +788,14 @@
       {
         "path": "/knowledge-bases/{kb_name}",
         "name": "get_knowledge_base_details",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/knowledge-bases/{kb_name}/ima-files",
+        "name": "list_ima_kb_files",
         "kind": "http",
         "methods": [
           "GET"
