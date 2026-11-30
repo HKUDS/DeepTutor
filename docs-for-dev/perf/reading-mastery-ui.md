@@ -107,8 +107,8 @@ are at or above the project's accessibility target of 95.
 - **CLS**: books desktop 0.123 → 0.020, books mobile 0.261 → 0.053, reading
   mobile 0.212 → 0.001, reading desktop 0.038 → 0.012. Mastery mobile remains
   **0.385** and desktop 0.091.
-- **LCP** stays within 0.5–1.1 s of baseline (all far under 2.5 s). The mobile
-  mastery page is 164 ms faster; reading/books moves are within run-to-run
+- **LCP** remains 0.50–1.04 s in absolute terms (all far under 2.5 s). The
+  mobile mastery page is 164 ms faster; the other moves are within run-to-run
   variance.
 - **Requests/bytes**: mobile pages drop ~60–100 KB because the wordmark no
   longer requests 1200w. Reading desktop gains two requests from the lazy
