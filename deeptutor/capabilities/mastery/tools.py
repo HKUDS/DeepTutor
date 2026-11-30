@@ -2134,6 +2134,9 @@ class MasteryAssessTool(BaseTool):
                 "are assessed, and the result records that limit. "
                 "A non-passing result may carry `next_step`: ask for exactly the missing element "
                 "it names (explain it first if it was not taught yet), not other sub-questions. "
+                "When only a focus-scoped PDF packet exists, the first call prepares objective-scoped "
+                "evidence for this objective once and re-assesses the same answer, so do not repeat "
+                "the learner's answer yourself and do not prepare the same objective again. "
                 "A `coverage_gap` result records nothing: follow its `instruction`, do not rebuild "
                 "unchanged objective preparation, and tell the learner the answer was not recorded."
             ),
@@ -2159,6 +2162,13 @@ class MasteryAssessTool(BaseTool):
         )
 
     async def execute(self, **kwargs: Any) -> ToolResult:
+        lock = kwargs.get("_assessment_lock")
+        if isinstance(lock, asyncio.Lock):
+            async with lock:
+                return await self._assess(**kwargs)
+        return await self._assess(**kwargs)
+
+    async def _assess(self, **kwargs: Any) -> ToolResult:
         refusal = _wrong_mode_result("mastery_assess", kwargs)
         if refusal is not None:
             return refusal
@@ -2192,36 +2202,83 @@ class MasteryAssessTool(BaseTool):
                 ),
                 success=False,
             )
-        from deeptutor.learning.lesson_evidence import COVERED_SOURCES, CoverageGap
+        from deeptutor.learning.lesson_evidence import (
+            COVERED_SOURCES,
+            CoverageGap,
+            LessonUnavailable,
+            prepare_lesson,
+        )
         from deeptutor.learning.review_strategy import scheduler_for_path
         from deeptutor.learning.service import MasteryInteractionError
+        from deeptutor.runtime.stream_bus import get_bus
+        from deeptutor.services.llm.config import LLMConfigError, get_llm_config
 
         report = kwargs.get("_assessment_outcome")
         report = report if callable(report) else (lambda _outcome: None)
-        try:
-            progress, receipt = await service.assess_qualitative_semantic(
+        claim_preparation = kwargs.get("_claim_assessment_preparation")
+        session_id, turn_id = _resolve_session_id(kwargs), _resolve_turn_id(kwargs)
+        scheduler = scheduler_for_path(service.store, path_id)
+
+        async def assess():
+            return await service.assess_qualitative_semantic(
                 path_id,
                 kp_id,
                 learner_answer=learner_answer,
-                scheduler=scheduler_for_path(service.store, path_id),
-                session_id=_resolve_session_id(kwargs),
-                turn_id=_resolve_turn_id(kwargs),
+                scheduler=scheduler,
+                session_id=session_id,
+                turn_id=turn_id,
             )
+
+        try:
+            try:
+                progress, receipt = await assess()
+            except MasteryInteractionError as exc:
+                gap = exc.__cause__
+                if (
+                    not isinstance(gap, CoverageGap)
+                    or not gap.retry_prepare
+                    or not callable(claim_preparation)
+                    or not claim_preparation()
+                ):
+                    raise
+                try:
+                    await prepare_lesson(
+                        service.store,
+                        path_id,
+                        kp_id,
+                        get_llm_config(),
+                        stream=get_bus(turn_id),
+                        language=kwargs.get("_language") or "en",
+                    )
+                except (LessonUnavailable, LLMConfigError) as preparation_error:
+                    # Preserve the refusal's evidence identity when preparation
+                    # cannot replace the teaching packet.
+                    raise MasteryInteractionError(str(preparation_error)) from gap
+                progress, receipt = await assess()
         except MasteryInteractionError as exc:
             gap = exc.__cause__
             if not isinstance(gap, CoverageGap):
                 report("not_recorded")
                 return ToolResult(content=str(exc), success=False)
-            report("coverage_gap")
-            # A structured stop, not an invitation to rebuild the same packet:
-            # unchanged objective preparation returns the same gap (#2363).
+            note_refusal = kwargs.get("_assessment_refusal")
+            retained = callable(note_refusal) and bool(session_id)
+            report("coverage_gap_retained" if retained else "coverage_gap")
+            if callable(note_refusal) and gap.evidence_id:
+                note_refusal(kp_id, gap.evidence_id)
+            retry_prepare = gap.retry_prepare and not callable(claim_preparation)
             instruction = (
                 "Only a focus-scoped teaching packet exists. Call mastery_prepare_lesson once for "
                 "this objective without a focus, then call mastery_assess again. Do not repeat "
                 "that preparation if it reports incomplete coverage."
-                if gap.retry_prepare
+                if retry_prepare
                 else "Do not call mastery_prepare_lesson again for this objective: unchanged "
-                "objective preparation returns the same gap."
+                "objective preparation cannot resolve this coverage gap. Only retry after "
+                "the source evidence changes."
+            )
+            status = (
+                "has been retained for later assessment but was not graded"
+                if retained
+                else "was not recorded as an assessment"
             )
             return _json_result(
                 {
@@ -2229,10 +2286,10 @@ class MasteryAssessTool(BaseTool):
                     "status": "coverage_gap",
                     "recorded": False,
                     "missing": gap.missing,
-                    "retry_prepare": gap.retry_prepare,
+                    "retry_prepare": retry_prepare,
                     "instruction": instruction
-                    + " Tell the learner in the reply language that this answer was not recorded "
-                    "as an assessment and why; continue teaching the covered material.",
+                    + f" Tell the learner in the reply language that this answer {status} "
+                    "and why; continue teaching the covered material.",
                 },
                 meta_key="mastery_assess",
                 success=False,
@@ -2240,7 +2297,7 @@ class MasteryAssessTool(BaseTool):
         if not receipt["final"]:
             # In a session the explanation is kept and graded together with the
             # follow-up, so "progress unchanged" alone would misstate it.
-            report("needs_clarification" if _resolve_session_id(kwargs) else "not_recorded")
+            report("needs_clarification" if session_id else "not_recorded")
             return _json_result({"knowledge_point_id": kp_id, **receipt}, meta_key="mastery_assess")
         report("covered_only" if receipt.get("assessment_scope") == COVERED_SOURCES else "recorded")
         passed = receipt["result"] == "correct"
@@ -2259,8 +2316,8 @@ class MasteryAssessTool(BaseTool):
         )
         await _sync_qualitative_to_question_bank(
             path_id=path_id,
-            session_id=_resolve_session_id(kwargs),
-            turn_id=_resolve_turn_id(kwargs),
+            session_id=session_id,
+            turn_id=turn_id,
             knowledge_point_id=kp_id,
             knowledge_point_name=kp.name,
             passed=passed,
@@ -4059,7 +4116,7 @@ class MasteryPrepareLessonTool(BaseTool):
     def get_definition(self) -> ToolDefinition:
         return ToolDefinition(
             name="mastery_prepare_lesson",
-            description="Privately prepare source evidence for the next teaching or practice step within an objective; this does not display source pages to the learner. To intentionally show a teaching image, use rag with an exact source view and presentation=teaching; use presentation=reveal after an answer. Reuses validated evidence. A partial packet supports teaching only its covered material and alone does not authorize assessment; use a specific focus to resolve the evidence needed for a question and its key. For requested exam questions, focus on actual questions and solutions in the selected question bank, not merely topic summaries. Administrative discussion, learner feedback and outline edits do not require preparation. Uses only the path's selected materials.",
+            description="Privately prepare source evidence for the next teaching or practice step within an objective; this does not display source pages to the learner. To intentionally show a teaching image, use rag with an exact source view and presentation=teaching; use presentation=reveal after an answer. Reuses validated evidence. A partial packet supports teaching only its covered material and alone does not authorize assessment; use a specific focus to resolve the evidence needed for a question and its key. Omit focus to prepare objective-scoped evidence for a concept or design assessment. For requested exam questions, focus on actual questions and solutions in the selected question bank, not merely topic summaries. Administrative discussion, learner feedback and outline edits do not require preparation. Uses only the path's selected materials.",
             parameters=[
                 ToolParameter(
                     name="knowledge_point_id",

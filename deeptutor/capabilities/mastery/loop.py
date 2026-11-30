@@ -14,6 +14,7 @@ it is only ever a clarifying question.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 import json
 import logging
@@ -121,8 +122,6 @@ class MasteryLoopCapability:
         path_id = str(context.metadata.get("mastery_path_id") or "").strip()
         state = context.extension("mastery")
         if tool_name == "rag":
-            import asyncio
-
             from deeptutor.learning.service import LearningService
 
             session_id = str(context.session_id or "").strip()
@@ -206,21 +205,50 @@ class MasteryLoopCapability:
             if tool_name == "mastery_assess":
                 selection = int(state.get("assessment_selection", 0)) + 1
                 state["assessment_selection"] = selection
+                binding = _assessment_binding(context)
+                objective = str(kwargs.get("knowledge_point_id") or "").strip()
+                # Parallel calls can differ only in feedback. Run same-objective
+                # calls in order so a later call sees the committed verdict.
+                locks = state.setdefault("assessment_locks", {})
+                updated["_assessment_lock"] = locks.setdefault(
+                    (binding[:3], objective), asyncio.Lock()
+                )
+
+                def claim_preparation():
+                    if not self.is_active(context) or _assessment_binding(context) != binding:
+                        return False
+                    attempts = state.setdefault("assessment_preparations", set())
+                    key = (binding[:3], objective)
+                    if key in attempts:
+                        return False
+                    attempts.add(key)
+                    return True
 
                 def assessment_outcome(outcome):
-                    # Only the latest assessment of this turn and path decides
-                    # whether the learner sees an "answer not recorded" notice.
                     if (
                         state.get("assessment_selection") != selection
-                        or context.metadata.get("mastery_path_id") != path_id
+                        or _assessment_binding(context) != binding
                     ):
                         return
+                    state.pop("assessment_stop", None)
                     if outcome == "recorded":
                         state.pop("assessment_notice", None)
                     else:
                         state["assessment_notice"] = outcome
 
+                def assessment_refusal(kp_id, evidence_id):
+                    if _assessment_binding(context) != binding:
+                        return
+                    refusals = state.setdefault("assessment_refusals", set())
+                    key = (binding, kp_id, evidence_id)
+                    if key in refusals and state.get("assessment_selection") == selection:
+                        state["assessment_stop"] = key
+                    refusals.add(key)
+
+                updated["_language"] = context.language
                 updated["_assessment_outcome"] = assessment_outcome
+                updated["_claim_assessment_preparation"] = claim_preparation
+                updated["_assessment_refusal"] = assessment_refusal
 
             if tool_name == "mastery_note_explained":
                 session_id = str(context.session_id or "").strip()
@@ -388,7 +416,7 @@ class MasteryLoopCapability:
         return None
 
     def final_text_override(self, context: UnifiedContext, final_text: str) -> str | None:
-        """End the turn on the card once a question has been posed.
+        """End the turn on a posed question or a repeated coverage refusal.
 
         A posed question used to park the turn inside ``pause_for_user``: the
         runtime moved it to ``waiting_input`` and waited on a reply queue, so
@@ -411,9 +439,14 @@ class MasteryLoopCapability:
         if not self.is_active(context):
             return None
         state = context.extension("mastery")
+        stop_assessment = (
+            not final_text.strip()
+            and not state.get("quiz_requested")
+            and _unchanged_assessment_refusal(context)
+        )
         notices = []
         if state.get("profile_write_pending") or state.get("assessment_notice"):
-            if not final_text.strip() and not state.get("card_posted"):
+            if not final_text.strip() and not state.get("card_posted") and not stop_assessment:
                 # This hook also runs after every tool batch. An optional
                 # storage notice cannot end work still in progress; append it
                 # only to a real final answer or an accepted question card.
@@ -431,6 +464,7 @@ class MasteryLoopCapability:
                 notices.append(prompt_text(pack, ("notices", "profile_not_saved")))
             assessment = state.pop("assessment_notice", None)
             if assessment:
+                state.pop("assessment_stop", None)
                 # An answer that was not graded must not look graded (#2363);
                 # the tutor's prose alone is not a reliable carrier for that.
                 notices.append(prompt_text(pack, ("notices", "assessment_" + assessment)))
@@ -665,6 +699,31 @@ class MasteryLoopCapability:
                 "put it last."
             )
         return "\n".join(lines)
+
+
+def _assessment_binding(context: UnifiedContext) -> tuple[Any, ...]:
+    return (
+        context.metadata.get("mastery_path_id"),
+        context.session_id,
+        context.metadata.get("turn_id"),
+        context.metadata.get("mastery_session_mode"),
+    )
+
+
+def _unchanged_assessment_refusal(context: UnifiedContext) -> bool:
+    stop = context.extension("mastery").get("assessment_stop")
+    if not stop:
+        return False
+    binding, kp_id, evidence_id = stop
+    if _assessment_binding(context) != binding:
+        return False
+
+    from deeptutor.learning.lesson_evidence import assessment_evidence
+    from deeptutor.learning.storage import LearningStore
+
+    # A sibling tool in the same batch may have repaired the source packet.
+    progress = LearningStore().load(binding[0])
+    return progress is not None and assessment_evidence(progress, kp_id).get("id") == evidence_id
 
 
 def _card_end_marker(context: UnifiedContext) -> Callable[[], None]:
