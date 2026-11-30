@@ -59,6 +59,9 @@ CONCURRENCY = 4
 # cut off at the cap is an error rather than a silently shortened page.
 PAGE_MAX_TOKENS = 16000
 CHECK_MAX_TOKENS = 32000
+# Characters of transcript per check request (a few problems), so the model
+# starts answering well inside the provider's 90 s stream-idle timeout.
+CHECK_PART_CHARS = 4000
 UNCLEAR = "【看不清】"
 # Bump when a prompt changes so cached pages are transcribed again.
 PROMPT_VERSION = "2"
@@ -119,7 +122,7 @@ HEADINGS_PROMPT = """下面是一份小学数学讲义的目录：按顺序列�
 {outline}"""
 
 CHECK_PROMPT = f"""\
-下面是从扫描页转写、或从笔记整理出来的小学数学资料。你是数学老师，请复核：
+下面是从扫描页转写、或从笔记整理出来的小学数学资料。资料较长时会分段发给你，这里可能只是其中一段：知识导航、对应表里提到、但本段没有的题，在别的段里，不要报成缺失。你是数学老师，请复核：
 1. 每道有答案的题，自己从题目重新算一遍，再逐个核对解析里的每个算式。
 2. 找出：算式算错；答案和题目、解析对不上；题目条件缺失或自相矛盾（很可能是转写看错了数字）；推理不严谨；每一处 {UNCLEAR} 和「原文没有答案」。
 
@@ -384,19 +387,61 @@ async def digitize(
         print(f"  注意：统一标题没有完成（{exc}），保留原标题")
         answer = ""
     document = apply_headings(document, answer)
-    print("  正在复核每道题的计算……")
-    try:
-        check = strip_fences(
-            await llm(
-                CHECK_PROMPT.format(document=document),
-                system_prompt="你是严谨的小学数学老师。",
-                max_tokens=CHECK_MAX_TOKENS,
-            )
-        )
-    except RuntimeError as exc:
-        # The transcript is still worth keeping; say plainly the check did not run.
-        check = f"**自动复核没有完成**（{exc}）。请对照原件逐题核对，或稍后加 --force 重跑。"
-    return document, check
+    return document, await check_document(document, llm)
+
+
+def check_batches(document: str, limit: int = CHECK_PART_CHARS) -> list[str]:
+    """Cut the document into runs of whole ``##`` sections of at most ``limit`` chars.
+
+    One request for a whole lesson made the model think for minutes before its
+    first token, and the provider dropped the stream as stalled after 90 s.
+    A section longer than ``limit`` stays whole in a batch of its own.
+    """
+    units = re.split(r"(?m)^(?=## )", document)
+    if len(units) > 1 and not units[0].lstrip().startswith("## "):
+        units = [units[0] + units[1], *units[2:]]  # title line rides with the first section
+    batches: list[str] = []
+    for unit in units:
+        if batches and len(batches[-1]) + len(unit) <= limit:
+            batches[-1] += unit
+        else:
+            batches.append(unit)
+    return [b for b in batches if b]
+
+
+def _batch_label(batch: str) -> str:
+    titles = re.findall(r"(?m)^## (.+?)\s*$", batch)
+    if not titles:
+        return "开头部分"
+    return titles[0] if len(titles) == 1 else f"{titles[0]} … {titles[-1]}"
+
+
+async def check_document(document: str, llm: Llm, limit: int = CHECK_PART_CHARS) -> str:
+    """Re-derive every answer, a few sections per request; merge the findings."""
+    batches = check_batches(document, limit)
+    print(f"  正在复核每道题的计算（分 {len(batches)} 批）……")
+    semaphore = asyncio.Semaphore(CONCURRENCY)
+
+    async def one(batch: str) -> str:
+        async with semaphore:
+            try:
+                return strip_fences(
+                    await llm(
+                        CHECK_PROMPT.format(document=batch),
+                        system_prompt="你是严谨的小学数学老师。",
+                        max_tokens=CHECK_MAX_TOKENS,
+                    )
+                )
+            except RuntimeError as exc:
+                # Keep the other batches; say plainly which part was not checked.
+                return (
+                    f"- **自动复核没有完成**：{_batch_label(batch)}（{exc}）。"
+                    "这部分请对照原件逐题核对，或稍后加 --force 重跑。"
+                )
+
+    results = await asyncio.gather(*(one(b) for b in batches))
+    findings = [r.strip() for r in results if r.strip() and r.strip() != "未发现问题"]
+    return "\n".join(findings) if findings else "未发现问题"
 
 
 def output_paths(out_dir: Path, title: str) -> tuple[Path, Path]:

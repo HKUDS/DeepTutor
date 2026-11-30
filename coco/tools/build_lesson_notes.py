@@ -39,7 +39,23 @@ PROMO_COVER_SECONDS = 2.5  # series/promo PROMO_COVER
 PROMO_END_SECONDS = 4.0  # series/promo PROMO_END
 FADE_COVER_SECONDS = 1.5  # l910/kit COVER_FRAMES
 
-KEEP_HEADING_WORDS = ("讲法", "题目", "复核", "教学目标", "七集安排", "统一画法", "怎么讲")
+KEEP_HEADING_WORDS = (
+    "讲法",
+    "题目",
+    "复核",
+    "教学目标",
+    "七集安排",
+    "统一画法",
+    "怎么讲",
+    # Q10 template: 原题、答案、老师方法 / 线段图 / 算式链; summary 全讲主线 / 母题要点 / 分集
+    "原题",
+    "答案",
+    "线段图",
+    "算式链",
+    "主线",
+    "母题",
+    "分集",
+)
 SPEAKER_NAMES = {"dad": "爸爸", "daughter": "女儿", "daughter_v2": "女儿", "mom": "妈妈"}
 MATCH_THRESHOLD = 0.6
 MIN_SUBSTRING_LEN = 4  # shorter lines ("对！") must match a cell exactly
@@ -121,40 +137,58 @@ def clip_sort_key(clip: str) -> tuple[int, str]:
 # ---------------------------------------------------------- video timeline
 
 
-def _cover_frames(promo: bool) -> int:
-    return js_round((PROMO_COVER_SECONDS if promo else FADE_COVER_SECONDS) * FPS)
+@dataclass(frozen=True)
+class Wrapper:
+    """How a remotion episode component lays out its cover and clips."""
+
+    jsx: str  # the component tag rendered in EpN.tsx
+    cover_seconds: float
+    overlap_frames: int  # frames each clip overlaps its neighbour (cross-fade)
+    end_seconds: float  # closing card after the last clip
+    label: str  # shown in the run report
 
 
-def clip_offsets(durations: list[float], promo: bool) -> list[float]:
+WRAPPERS = {
+    "promo": Wrapper(
+        "PromoEpisode", PROMO_COVER_SECONDS, FADE_FRAMES, PROMO_END_SECONDS, "片头2.5秒"
+    ),
+    "fade": Wrapper("FadeEpisode", FADE_COVER_SECONDS, FADE_FRAMES, 0.0, "片头1.5秒"),
+    # l910/kit <Episode>: a plain <Series>, clips back to back (Q10 第1集).
+    "series": Wrapper("Episode", FADE_COVER_SECONDS, 0, 0.0, "片头1.5秒·无过渡"),
+}
+NO_WRAPPER_LABEL = "无动画工程·相对时间"
+
+
+def clip_offsets(durations: list[float], wrapper: str) -> list[float]:
     """Absolute start (seconds) of each clip in the rendered episode.
 
     Mirrors remotion ``PromoEpisode`` / ``FadeEpisode``: the first clip starts
     ``FADE`` frames before the cover ends and every clip overlaps the next by
-    ``FADE`` frames.
+    ``FADE`` frames. ``Episode`` (series) has no overlap.
     """
-    start = _cover_frames(promo) - FADE_FRAMES
+    spec = WRAPPERS[wrapper]
+    start = js_round(spec.cover_seconds * FPS) - spec.overlap_frames
     offsets = []
     for duration in durations:
         offsets.append(start / FPS)
-        start += js_round(duration * FPS) - FADE_FRAMES
+        start += js_round(duration * FPS) - spec.overlap_frames
     return offsets
 
 
-def episode_frames(durations: list[float], promo: bool) -> int:
-    body = sum(js_round(d * FPS) for d in durations) - FADE_FRAMES * len(durations)
-    end = js_round(PROMO_END_SECONDS * FPS) if promo else 0
-    return _cover_frames(promo) + body + end
+def episode_frames(durations: list[float], wrapper: str) -> int:
+    spec = WRAPPERS[wrapper]
+    body = sum(js_round(d * FPS) for d in durations) - spec.overlap_frames * len(durations)
+    return js_round(spec.cover_seconds * FPS) + body + js_round(spec.end_seconds * FPS)
 
 
-def is_promo(tsx: Path | None) -> bool | None:
-    """Detect the episode wrapper actually rendered (``<PromoEpisode`` JSX)."""
+def episode_wrapper(tsx: Path | None) -> str | None:
+    """Detect the episode wrapper actually rendered (its JSX tag, not imports)."""
     if tsx is None or not tsx.exists():
         return None
     source = read_text(tsx)
-    if re.search(r"<\s*PromoEpisode\b", source):
-        return True
-    if re.search(r"<\s*FadeEpisode\b", source):
-        return False
+    for name, spec in WRAPPERS.items():
+        if re.search(rf"<\s*{spec.jsx}\b", source):
+            return name
     return None
 
 
@@ -177,7 +211,8 @@ def _match_score(target: str, cell: str) -> float:
         return 0.0
     if target == cell:
         return 1.0
-    if len(target) >= MIN_SUBSTRING_LEN and (target in cell or cell in target):
+    # The contained side must be long too: a header cell "段" sits inside many lines.
+    if min(len(target), len(cell)) >= MIN_SUBSTRING_LEN and (target in cell or cell in target):
         return 0.99
     return difflib.SequenceMatcher(None, target, cell).ratio()
 
@@ -209,6 +244,60 @@ def find_visual(text: str, rows: list[list[str]], clip: str = "") -> str:
             return visual
     score, visual = _best_visual(target, rows)
     return visual if score >= MATCH_THRESHOLD else ""
+
+
+SENTENCE_MARK = re.compile(r"第\s*(\d+)(?:\s*[–\-~～]\s*(\d+))?\s*句\s*[：:]")
+
+
+def _split_by_sentence(cell: str) -> dict[int, str]:
+    """``前置。第 3 句：甲。第 4–5 句：乙`` -> {1: 前置。, 3: 甲。, 4: 乙, 5: 乙}."""
+    marks = list(SENTENCE_MARK.finditer(cell))
+    out: dict[int, str] = {}
+    preamble = cell[: marks[0].start()] if marks else cell
+    if preamble.strip():
+        out[1] = preamble.strip()
+    for i, m in enumerate(marks):
+        end = marks[i + 1].start() if i + 1 < len(marks) else len(cell)
+        text = cell[m.end() : end].strip()
+        first = int(m.group(1))
+        last = int(m.group(2) or first)
+        for n in range(first, last + 1):
+            if text:
+                out.setdefault(n, text)
+    return out
+
+
+def line_visuals(markdown: str) -> dict[tuple[str, int], str]:
+    """Visuals keyed by (clip, line) from storyboard (分镜) sections.
+
+    Covers the two layouts the Q10 sheets use instead of one row per dialogue
+    line: one row per clip whose 画面 cell says ``第 N 句：…``, and per-line
+    tables (``| 行 | 画面 |``) under ``### C01 …`` headings.
+    """
+    visuals: dict[tuple[str, int], str] = {}
+    in_storyboard, clip = False, ""
+    for raw in markdown.splitlines():
+        if raw.startswith("## "):
+            in_storyboard, clip = "分镜" in raw, ""
+            continue
+        if not in_storyboard:
+            continue
+        heading = re.match(r"^#{3,}\s*(C\d+)", raw)
+        if heading:
+            clip = heading.group(1)
+            continue
+        rows = table_rows(raw)
+        if not rows:
+            continue
+        cells = rows[0]
+        visual = clean_markdown(cells[-1]).strip()
+        head = re.match(r"^(C\d+)\b", cells[0])
+        if head and len(cells) >= 3:
+            for n, text in _split_by_sentence(visual).items():
+                visuals.setdefault((head.group(1), n), text)
+        elif clip and cells[0].isdigit() and visual not in ("", "—", "-"):
+            visuals.setdefault((clip, int(cells[0])), visual)
+    return visuals
 
 
 def _drop_checklists(section: str) -> str:
@@ -255,7 +344,10 @@ def find_timing(douyin_root: Path, name: str, number: int) -> Path:
     ]
     latest = latest_version(dirs, label=lambda d: d.name)
     if latest is None:
-        raise FileNotFoundError(f"第{number}集缺少配音 timing.json（配音/{name}-第{number}集-*/）")
+        raise FileNotFoundError(
+            f"第{number}集缺少配音 timing.json（配音/{name}-第{number}集-*/）。"
+            "配音文件夹的讲名和课程目录不同时，用 --voice-name 指定"
+        )
     return latest / "timing.json"
 
 
@@ -305,11 +397,13 @@ def load_clips(timing_path: Path) -> list[tuple[str, dict]]:
     return sorted(clips, key=lambda kv: clip_sort_key(kv[0]))
 
 
-def build_lines(episode: Episode, promo: bool | None) -> tuple[list[Line], list[float]]:
+def build_lines(episode: Episode, wrapper: str | None) -> tuple[list[Line], list[float]]:
     clips = load_clips(episode.timing)
     durations = [float(c["duration"]) for _, c in clips]
-    offsets = clip_offsets(durations, promo) if promo is not None else [0.0] * len(clips)
-    rows = table_rows(read_text(episode.sheet))
+    offsets = clip_offsets(durations, wrapper) if wrapper else [0.0] * len(clips)
+    sheet = read_text(episode.sheet)
+    rows = table_rows(sheet)
+    by_line = line_visuals(sheet)
     lines = []
     for (clip, data), offset in zip(clips, offsets):
         for item in data["lines"]:
@@ -322,7 +416,8 @@ def build_lines(episode: Episode, promo: bool | None) -> tuple[list[Line], list[
                     item["text"],
                     round(offset + float(item["start"]), 2),
                     round(offset + float(item["end"]), 2),
-                    find_visual(item["text"], rows, clip),
+                    find_visual(item["text"], rows, clip)
+                    or by_line.get((clip, int(item["line"])), ""),
                 )
             )
     return lines, durations
@@ -354,17 +449,17 @@ def render_episode(
     episode: Episode,
     lines: list[Line],
     durations: list[float],
-    promo: bool | None,
+    wrapper: str | None,
 ) -> str:
     sections = kept_sections(read_text(episode.sheet))
     video = episode.video.name if episode.video else "（未找到成片）"
-    length = fmt_time(episode_frames(durations, promo) / FPS) if promo is not None else "未知"
+    length = fmt_time(episode_frames(durations, wrapper) / FPS) if wrapper else "未知"
     head = [
         f"# {code_name} · 第{episode.number}集 · {episode.title}（教学版）",
         "",
         f"> {grade}数学思维 · {code_name} · 第{episode.number}集。成片：{video}，时长约 {length}。",
         "> 由 coco/tools/build_lesson_notes.py 从讲解总表和配音 timing.json 生成，供 AI 辅导检索。",
-        "> 讲解时请沿用视频里的画法和说法：先画平均线、柱底写人数、每份差乘份数。",
+        "> 讲解时请沿用视频里的画法和说法。",
         "",
     ]
     math_checks = [s for s in sections if "复核" in s.splitlines()[0]]
@@ -372,7 +467,7 @@ def render_episode(
     body = (
         method
         + [""]
-        + render_dialogue(code_name, episode.number, lines, promo is not None)
+        + render_dialogue(code_name, episode.number, lines, wrapper is not None)
         + math_checks
     )
     return "\n".join(head + body).rstrip() + "\n"
@@ -397,34 +492,40 @@ class Output:
 
 
 def build_episode(grade: str, code_name: str, episode: Episode) -> list[Output]:
-    promo = is_promo(episode.tsx)
-    lines, durations = build_lines(episode, promo)
+    wrapper = episode_wrapper(episode.tsx)
+    lines, durations = build_lines(episode, wrapper)
     stem = f"{code_name}-第{episode.number}集-{episode.title}"
     timeline = {
         "lesson": code_name,
         "episode": episode.number,
         "title": episode.title,
         "video": episode.video.name if episode.video else None,
-        "absolute_times": promo is not None,
+        "absolute_times": wrapper is not None,
         "lines": [asdict(ln) for ln in lines],
     }
     matched = sum(1 for ln in lines if ln.visual) * 100 // max(len(lines), 1)
-    layout = {True: "片头2.5秒", False: "片头1.5秒", None: "无动画工程·相对时间"}[promo]
+    layout = WRAPPERS[wrapper].label if wrapper else NO_WRAPPER_LABEL
     report = f"第{episode.number}集  画面匹配 {matched:3d}%  {layout}  -> {stem}.md"
     return [
         Output(
             f"notes/{stem}.md",
-            render_episode(grade, code_name, episode, lines, durations, promo),
+            render_episode(grade, code_name, episode, lines, durations, wrapper),
             report,
         ),
         Output(f"timeline/{stem}.json", json.dumps(timeline, ensure_ascii=False, indent=1), ""),
     ]
 
 
-def build_lesson(lesson_dir: Path, douyin_root: Path) -> tuple[str, str, list[Output]]:
-    """Build every output in memory so a bad file never leaves half a lesson."""
+def build_lesson(
+    lesson_dir: Path, douyin_root: Path, voice_name: str = ""
+) -> tuple[str, str, list[Output]]:
+    """Build every output in memory so a bad file never leaves half a lesson.
+
+    ``voice_name`` is the name used in the 配音 folders when it differs from
+    the lesson folder (四年级-Q10相遇问题II is voiced as 行程问题II-第N集-…).
+    """
     grade, code_name, name, lecture = lesson_identity(lesson_dir)
-    episodes = discover_episodes(lesson_dir, douyin_root, lecture, name)
+    episodes = discover_episodes(lesson_dir, douyin_root, lecture, voice_name.strip() or name)
     if not episodes:
         raise FileNotFoundError(f"课程目录里没有「讲解总表-第N集-*.md」：{lesson_dir}")
     outputs = [o for ep in episodes for o in build_episode(grade, code_name, ep)]
@@ -459,6 +560,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         "--douyin-root", type=Path, default=None, help="douYinGZ 根目录（默认由课程目录推出）"
     )
     parser.add_argument("--out-root", type=Path, default=DEFAULT_OUT_ROOT, help="输出根目录")
+    parser.add_argument(
+        "--voice-name",
+        default="",
+        help="配音文件夹里的讲名，和课程目录名不同时填写（如 行程问题II）",
+    )
     return parser.parse_args(argv)
 
 
@@ -470,7 +576,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     douyin_root = (args.douyin_root or lesson_dir.parent.parent).resolve()
     try:
-        grade, code_name, outputs = build_lesson(lesson_dir, douyin_root)
+        grade, code_name, outputs = build_lesson(lesson_dir, douyin_root, args.voice_name)
     except (ValueError, FileNotFoundError, KeyError) as exc:
         print(f"生成失败，未写入任何文件：{exc}", file=sys.stderr)
         return 2

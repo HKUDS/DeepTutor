@@ -171,6 +171,49 @@ def test_failed_check_keeps_transcript_and_says_so(tmp_path: Path) -> None:
     assert "自动复核没有完成" in check and "截断" in check
 
 
+def test_check_batches_keep_whole_sections_under_the_limit() -> None:
+    doc = "# t\n\n## 例1\n" + "甲" * 30 + "\n## 例2\n" + "乙" * 30 + "\n## 例3\n短\n"
+    batches = dm.check_batches(doc, limit=50)
+    # 例1 (with the title) fills a batch; 例2 + the short 例3 fit together.
+    assert [b.count("## 例") for b in batches] == [1, 2]
+    assert batches[0].startswith("# t") and "## 例3\n短" in batches[1]
+    assert "".join(batches) == doc
+    assert dm.check_batches(doc, limit=10_000) == [doc]
+
+
+def _sections_doc(n: int) -> str:
+    return "# t\n" + "".join(f"## 例{i}\n" + "数" * 40 + "\n" for i in range(1, n + 1))
+
+
+def test_check_runs_per_batch_and_merges_findings() -> None:
+    prompts: list[str] = []
+
+    async def llm(prompt: str, **kwargs: Any) -> str:
+        prompts.append(prompt)
+        return "- **例2** — 12×5 算错" if "## 例2" in prompt else "未发现问题"
+
+    check = asyncio.run(dm.check_document(_sections_doc(3), llm, limit=60))
+    assert len(prompts) == 3
+    assert all("不要报成缺失" in p for p in prompts)  # each batch knows it is a part
+    assert check == "- **例2** — 12×5 算错"
+
+    async def clean(prompt: str, **kwargs: Any) -> str:
+        return "未发现问题"
+
+    assert asyncio.run(dm.check_document(_sections_doc(3), clean, limit=60)) == "未发现问题"
+
+
+def test_one_failed_batch_names_its_problems_and_keeps_the_rest() -> None:
+    async def llm(prompt: str, **kwargs: Any) -> str:
+        if "## 例2" in prompt:
+            raise RuntimeError("stream stalled")
+        return "- **例3** — 缺条件" if "## 例3" in prompt else "未发现问题"
+
+    check = asyncio.run(dm.check_document(_sections_doc(3), llm, limit=60))
+    assert "自动复核没有完成" in check and "例2" in check and "stream stalled" in check
+    assert "- **例3** — 缺条件" in check
+
+
 def test_page_error_names_the_page(tmp_path: Path) -> None:
     page = dm.collect_pages([_png(tmp_path / "第7页.png")], "t", tmp_path / "r")[0]
 

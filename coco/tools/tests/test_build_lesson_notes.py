@@ -106,24 +106,36 @@ def test_clip_sort_key_is_natural() -> None:
 
 def test_episode_frames_matches_rendered_episode_two() -> None:
     # 讲解总表 第2集 records 8265 frames for clips totalling 271 s (PromoEpisode).
-    assert bln.episode_frames([13, 48, 38, 54, 71, 47], promo=True) == 8265
+    assert bln.episode_frames([13, 48, 38, 54, 71, 47], "promo") == 8265
 
 
 def test_clip_offsets_account_for_cover_and_fades() -> None:
-    offsets = bln.clip_offsets([13, 48], promo=True)
+    offsets = bln.clip_offsets([13, 48], "promo")
     assert offsets[0] == pytest.approx((75 - 10) / 30)
     assert offsets[1] == pytest.approx((65 + 390 - 10) / 30)
-    assert bln.clip_offsets([10], promo=False)[0] == pytest.approx((45 - 10) / 30)
+    assert bln.clip_offsets([10], "fade")[0] == pytest.approx((45 - 10) / 30)
 
 
-def test_is_promo_detects_jsx_usage_only(tmp_path: Path) -> None:
+def test_series_wrapper_plays_clips_back_to_back() -> None:
+    # l910/kit <Episode>: 1.5 s cover, then clips in a <Series> with no overlap.
+    assert bln.clip_offsets([13, 48], "series") == pytest.approx([45 / 30, (45 + 390) / 30])
+    assert bln.episode_frames([13, 48], "series") == 45 + 390 + 1440
+
+
+def test_episode_wrapper_detects_jsx_usage_only(tmp_path: Path) -> None:
     tsx = tmp_path / "Ep.tsx"
     tsx.write_text(
         "import {PromoEpisode} from 'x';\nexport const A=()=> <FadeEpisode ep={e}/>;",
         encoding="utf-8",
     )
-    assert bln.is_promo(tsx) is False
-    assert bln.is_promo(None) is None
+    assert bln.episode_wrapper(tsx) == "fade"
+    tsx.write_text("export const A=()=> <PromoEpisode ep={e}/>;", encoding="utf-8")
+    assert bln.episode_wrapper(tsx) == "promo"
+    tsx.write_text("import {Episode} from '../l910/kit';\n<Episode ep={e}/>", encoding="utf-8")
+    assert bln.episode_wrapper(tsx) == "series"
+    tsx.write_text("export const A=()=> <div/>;", encoding="utf-8")
+    assert bln.episode_wrapper(tsx) is None
+    assert bln.episode_wrapper(None) is None
 
 
 def test_table_rows_handles_indent_and_escaped_pipes() -> None:
@@ -148,11 +160,60 @@ def test_find_visual_rejects_empty_and_prefers_same_clip() -> None:
     assert bln.find_visual("对！", rows, "C01") == "第一段的对"
 
 
+def test_find_visual_ignores_short_header_cells_inside_long_lines() -> None:
+    rows = bln.table_rows("| 段 | 对白行 | 画面、动作与揭晓顺序 |\n|---|---|---|\n")
+    assert bln.find_visual("不是慢的那段只飞了一小时。", rows) == ""
+
+
 def test_kept_sections_keeps_teaching_and_drops_production() -> None:
     md = "# T\n## 本集讲法\n要点\n## 画图坐标与动画执行\nx=1\n## 数学复核\n- 验算\n- 清单1–5：略\n## 进度\n略\n"
     sections = bln.kept_sections(md)
     assert [s.splitlines()[0] for s in sections] == ["## 本集讲法", "## 数学复核"]
     assert "清单" not in sections[1] and "- 验算" in sections[1]
+
+
+def test_kept_sections_keeps_q10_template_teaching_sections() -> None:
+    md = (
+        "## 沉淀和复盘\n略\n## 原题、答案、老师方法\n| Exp3 | 240 |\n## 线段图\n图\n"
+        "## 第 2 步 分镜（16:9）\n略\n## 算式链（自查第 12 条）\n60×4\n## 交稿自查\n略\n"
+        "## 二、全讲主线\n一招\n## 三、母题要点\n表\n## 四、分集\n表\n## 六、记录\n略\n"
+    )
+    headings = [s.splitlines()[0] for s in bln.kept_sections(md)]
+    assert headings == [
+        "## 原题、答案、老师方法",
+        "## 线段图",
+        "## 算式链（自查第 12 条）",
+        "## 二、全讲主线",
+        "## 三、母题要点",
+        "## 四、分集",
+    ]
+
+
+Q10_PER_CLIP = (
+    "## 第 2 步 分镜（16:9）\n"
+    "| 段 | 对白行 | 画面、动作与揭晓顺序 |\n|---|---|---|\n"
+    "| C01 开场 | 1–3 | 标题「第1集」 |\n"
+    "| C02 Warm Up | 1–6 | 线段图 100 千米。第 3 句：算式卡 12.5。第 4–5 句：打叉。第 2 句后停 1 秒 |\n"
+    "## Remotion 动画计划\n### C02\n| 1 | 不应读到 |\n"
+)
+Q10_PER_LINE = (
+    "## 第 2 步 分镜（逐句）\n### C01 开场\n| 行 | 画面 |\n|---|---|\n"
+    "| 1 | 标题 |\n| 2 | — |\n### C02 拓展 1\n| 句 | 画面 |\n|---|---|\n| 1 | 题目卡 |\n"
+)
+
+
+def test_line_visuals_splits_per_clip_rows_by_sentence() -> None:
+    visuals = bln.line_visuals(Q10_PER_CLIP)
+    assert visuals[("C01", 1)] == "标题「第1集」"
+    assert visuals[("C02", 1)] == "线段图 100 千米。"
+    assert visuals[("C02", 3)] == "算式卡 12.5。"
+    assert visuals[("C02", 4)] == visuals[("C02", 5)] == "打叉。第 2 句后停 1 秒"
+    assert ("C02", 2) not in visuals
+
+
+def test_line_visuals_reads_per_line_tables_under_clip_headings() -> None:
+    visuals = bln.line_visuals(Q10_PER_LINE)
+    assert visuals == {("C01", 1): "标题", ("C02", 1): "题目卡"}
 
 
 def test_lesson_identity() -> None:
@@ -202,6 +263,28 @@ def test_main_reads_bom_files(tmp_path: Path) -> None:
     assert "画面：画平均线" in note_text(out_root)
 
 
+def test_main_series_wrapper_uses_absolute_times(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out_root = tmp_path / "out"
+    assert run(make_lesson(tmp_path, tsx="<Episode ep={ep}/>"), out_root) == 0
+    assert "片头1.5秒·无过渡" in capsys.readouterr().out
+    assert "**0:01**" in note_text(out_root)  # 45/30 + 0.3 s
+
+
+def test_main_falls_back_to_per_clip_storyboard(tmp_path: Path) -> None:
+    lesson = make_lesson(tmp_path)
+    (lesson / "讲解总表-第2集-移多补少-v1.md").write_text(
+        "## 第 2 步 分镜（16:9）\n| 段 | 对白行 | 画面 |\n|---|---|---|\n"
+        "| C01 开场 | 1–2 | 题目卡。第 2 句：打勾 |\n",
+        encoding="utf-8",
+    )
+    out_root = tmp_path / "out"
+    assert run(lesson, out_root) == 0
+    note = note_text(out_root)
+    assert "画面：题目卡。" in note and "画面：打勾" in note
+
+
 def test_main_without_remotion_uses_relative_times(tmp_path: Path) -> None:
     out_root = tmp_path / "out"
     assert run(make_lesson(tmp_path, tsx=None), out_root) == 0
@@ -228,6 +311,18 @@ def test_main_missing_timing_fails_cleanly(
     assert run(lesson, out_root) == 2
     assert "缺少配音 timing.json" in capsys.readouterr().err
     assert not out_root.exists()
+
+
+def test_main_voice_name_overrides_folder_name(tmp_path: Path) -> None:
+    """Q10 lives in 四年级-Q10相遇问题II but its voice folders say 行程问题II."""
+    lesson = make_lesson(tmp_path)
+    voice_root = lesson.parent.parent / "配音"
+    (voice_root / "平均数II-第2集-移多补少-v1").rename(voice_root / "行程问题II-第2集-移多补少-v1")
+    out_root = tmp_path / "out"
+    assert run(lesson, out_root) == 2
+    args = ["--lesson-dir", str(lesson), "--out-root", str(out_root), "--voice-name", "行程问题II"]
+    assert bln.main(args) == 0
+    assert "画面：画平均线" in note_text(out_root)
 
 
 def test_main_rejects_bad_directory(tmp_path: Path) -> None:
