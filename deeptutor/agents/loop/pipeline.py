@@ -43,7 +43,11 @@ from deeptutor.agents._shared.tool_runtime import (
     drop_unconfigured_generation_tools,
 )
 from deeptutor.agents.loop.context_budget import LLMRequestSnapshot, build_context_budget
-from deeptutor.agents.loop.prompt_blocks import LoopPromptAssembler
+from deeptutor.agents.loop.prompt_blocks import (
+    TOOL_MANIFEST_SNAPSHOT,
+    LoopPromptAssembler,
+    retracted_snapshot,
+)
 from deeptutor.capabilities import (
     LoopExtension,
     PromptBlock,
@@ -487,9 +491,23 @@ class AgenticLoopPipeline:
         # Assemble once, then render: the context-budget breakdown is measured
         # from these very blocks, so a second ``blocks()`` call could drift from
         # the prompt actually sent.
+        # Native schemas already describe every mounted tool; a text manifest
+        # on top would only repeat them (and re-append on each tool change).
+        native = (
+            include_tool_manifest and bool(enabled_tools) and self._can_use_native_tool_calling()
+        )
+        self._prompt_assembler.native_tool_schemas = native
+        runtime_blocks = self._capability_runtime_blocks(context)
+        if native and self._tool_schemas_rejected_last_turn(context):
+            # The provider refused the schemas last turn and the loop fell back
+            # to DSML with the text manifest. Keep that snapshot current instead
+            # of retracting it now and appending it again on the next fallback.
+            manifest_block = self._tool_manifest_block(enabled_tools)
+            if manifest_block is not None:
+                runtime_blocks.append(manifest_block)
         self._last_prompt_blocks = self._prompt_assembler.blocks(
             context=context,
-            tool_manifest=self._tool_manifest(enabled_tools),
+            tool_manifest="" if native else self._tool_manifest(enabled_tools),
             kb_note=self._kb_system_note(context),
             deferred_tools_manifest=(
                 self._deferred_tools_manifest() if include_tool_manifest else ""
@@ -498,6 +516,7 @@ class AgenticLoopPipeline:
             workspace_note=self._workspace_system_note(context),
             capability_blocks=self._capability_system_blocks(context, enabled_tools),
             include_tool_manifest=include_tool_manifest,
+            runtime_blocks=runtime_blocks,
         )
         stable_blocks, self._runtime_snapshots = self._prompt_assembler.split_for_replay(
             self._last_prompt_blocks
@@ -578,9 +597,7 @@ class AgenticLoopPipeline:
         if summary_row is not None:
             snapshots[SUMMARY_SNAPSHOT_NAME] = summary_row["content"]
         for name in sorted(previous_snapshots.keys() - snapshots.keys()):
-            snapshots[name] = (
-                f"[Runtime context: {name}]\nThis section is now empty; earlier values no longer apply."
-            )
+            snapshots[name] = retracted_snapshot(name)
         # Already-sent snapshots belong to the cache prefix; append their updates.
         self._model_turn_start = len(messages)
         for name, snapshot in snapshots.items():
@@ -594,6 +611,28 @@ class AgenticLoopPipeline:
 
     def _settle_exhausted_instruction(self) -> str:
         return self._prompt_assembler.settle_exhausted_instruction()
+
+    def _tool_manifest_block(self, enabled_tools: list[str]) -> PromptBlock | None:
+        """The text tool list as the ``tools`` runtime block, for DSML fallback.
+
+        Native requests leave it out (the schemas describe every tool). When a
+        provider rejects the schemas, the retry has nothing else to show the
+        model, so the agent loop puts this block back as a snapshot.
+        """
+        manifest = self._tool_manifest(enabled_tools).strip()
+        return PromptBlock(TOOL_MANIFEST_SNAPSHOT, manifest) if manifest else None
+
+    def _tool_manifest_snapshot(self, enabled_tools: list[str]) -> str:
+        block = self._tool_manifest_block(enabled_tools)
+        return self._prompt_assembler.snapshot(block) if block is not None else ""
+
+    def _tool_schemas_rejected_last_turn(self, context: UnifiedContext) -> bool:
+        """Whether the previous turn on this route fell back to text tool calls."""
+        previous = context.runtime.previous_model_turn or {}
+        return bool(previous.get("tool_schemas_rejected")) and previous.get("route") == {
+            "provider": self.binding,
+            "model": self.model,
+        }
 
     def _tool_manifest(self, enabled_tools: list[str]) -> str:
         names = list(enabled_tools)
@@ -831,7 +870,7 @@ class AgenticLoopPipeline:
                 # wrong question the learner owns up to (#1244). Product chat
                 # keeps the entries-exist gate.
                 has_question_bank=user_has_question_bank() or partner_can_record_questions(),
-                has_skills=bool(context.skills_manifest),
+                has_skills=bool(context.skills_manifest or context.active_skills_context),
                 has_deferred_tools=getattr(self, "_deferred_loader", None) is not None,
                 has_exec=getattr(self, "_exec_enabled", False),
                 # Reaching a mastery topic is a chat-wide affordance, not part
@@ -960,6 +999,25 @@ class AgenticLoopPipeline:
             )
             if extra_block is not None:
                 blocks.append(extra_block)
+        return blocks
+
+    def _capability_runtime_blocks(self, context: UnifiedContext) -> list[PromptBlock]:
+        """Per-capability facts that change within a session.
+
+        Collected from the optional ``runtime_snapshot`` hook and marked
+        ``runtime`` so :meth:`LoopPromptAssembler.split_for_replay` replays
+        them as append-only snapshots instead of rewriting the system prompt.
+        """
+        from dataclasses import replace
+
+        blocks: list[PromptBlock] = []
+        for cap in self._active_loop_capabilities(context):
+            hook = getattr(cap, "runtime_snapshot", None)
+            if not callable(hook):
+                continue
+            block = hook(context, language=self.language, prompts=self._prompts)
+            if block is not None and block.content.strip():
+                blocks.append(replace(block, runtime=True))
         return blocks
 
     def _capability_pre_loop_seed(self, context: UnifiedContext) -> str:

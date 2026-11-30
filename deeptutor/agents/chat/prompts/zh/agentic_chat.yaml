@@ -76,7 +76,6 @@ loop:
     也不要逐字复述你的工作笔记，并按工具结果原样引用生成文件。
     基于上面的对话——已收集的证据、记忆、persona 和附件来源——作答。
 
-    如果 Skills 区域里有匹配任务的 skill，先调用 read_skill 再执行该工作流，并遵循 skill 的指示。
     按各工具的 schema 和工具专属说明使用工具。如果 Extended Tools 里列出的工具尚未加载，
     先用精确工具名调用 load_tools。
 
