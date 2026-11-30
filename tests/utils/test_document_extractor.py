@@ -634,9 +634,7 @@ class TestExtractPdf:
             return original(page, *args, **kwargs)
 
         monkeypatch.setattr(Page, "extract_text", tracked)
-        text = extract_text_from_bytes(
-            "multi.pdf", _make_pdf_with_reordered_number_on_page(3, 2)
-        )
+        text = extract_text_from_bytes("multi.pdf", _make_pdf_with_reordered_number_on_page(3, 2))
 
         assert "7,0" in text
         assert calls == [2]

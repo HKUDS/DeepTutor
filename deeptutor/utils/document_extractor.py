@@ -418,9 +418,7 @@ def _escape_page_markers(text: str) -> str:
     return _PAGE_MARKER_LINE.sub(r"\\\1", text)
 
 
-def _pdfplumber_pages(
-    data: bytes, page_numbers: list[int] | None = None
-) -> dict[int, str]:
+def _pdfplumber_pages(data: bytes, page_numbers: list[int] | None = None) -> dict[int, str]:
     """Read selected pages with pdfplumber, which orders glyphs by position."""
     try:
         import pdfplumber
