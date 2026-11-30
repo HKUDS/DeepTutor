@@ -1,15 +1,15 @@
 const MODE_BADGE_LABELS: Record<string, string> = {
-  chat: "Chat",
-  ask_questions: "Ask Questions",
-  deep_solve: "Deep Solve",
-  deep_question: "Quiz Generation",
-  deep_research: "Deep Research",
-  math_animator: "Math Animator",
-  video_lesson: "Video Lesson",
-  visualize: "Visualize",
-  mastery_path: "Mastery Path",
-  immersive_reading: "Immersive Reading",
-};
+  chat: 'Chat',
+  ask_questions: 'Ask Questions',
+  deep_solve: 'Deep Solve',
+  deep_question: 'Quiz Generation',
+  deep_research: 'Deep Research',
+  math_animator: 'Math Animator',
+  video_lesson: 'Video Lesson',
+  visualize: 'Visualize',
+  mastery_path: 'Mastery Path',
+  immersive_reading: 'Immersive Reading',
+}
 
 /**
  * Returns the i18n key (and a sensible fallback) for the capability badge
@@ -19,12 +19,12 @@ const MODE_BADGE_LABELS: Record<string, string> = {
  * without pulling the markdown/transcript stack into the empty chat route.
  */
 export function getModeBadgeLabel(capability?: string | null): string {
-  if (!capability) return MODE_BADGE_LABELS.chat;
-  const known = MODE_BADGE_LABELS[capability];
-  if (known) return known;
+  if (!capability) return MODE_BADGE_LABELS.chat
+  const known = MODE_BADGE_LABELS[capability]
+  if (known) return known
   return capability
-    .split("_")
+    .split('_')
     .filter(Boolean)
-    .map((word) => word[0].toUpperCase() + word.slice(1))
-    .join(" ");
+    .map(word => word[0].toUpperCase() + word.slice(1))
+    .join(' ')
 }
