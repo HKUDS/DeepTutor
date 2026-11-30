@@ -28,6 +28,7 @@ from .ask_user_trace import (
 )
 from .model_history import (
     SUMMARY_SNAPSHOT_NAME,
+    has_model_turn,
     history_groups,
     model_turn,
     replay_history,
@@ -380,7 +381,7 @@ class ContextBuilder:
         route: dict[str, str] | None = None,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         groups = history_groups(messages)
-        if any(model_turn(row) is not None for row in messages):
+        if any(has_model_turn(row) for row in messages):
             # Rebuild each group once, then find the longest fitting suffix.
             # Images are shared across turns: adding per-group costs overcounts
             # repeats, while replaying every growing tail is quadratic work.
@@ -389,7 +390,7 @@ class ContextBuilder:
             while start < end:
                 middle = (start + end) // 2
                 candidate = [message for group in replay_groups[middle:] for message in group]
-                if _count_projected_model_tokens(candidate) <= recent_budget:
+                if self._recent_history_tokens(candidate) <= recent_budget:
                     end = middle
                 else:
                     start = middle + 1
@@ -413,13 +414,17 @@ class ContextBuilder:
         cutoff = len(messages) - len(selected)
         return messages[:cutoff], selected
 
+    def _recent_history_tokens(self, replayed: list[dict[str, Any]]) -> int:
+        """Size a replayed tail when choosing how much history stays exact."""
+        return _count_projected_model_tokens(replayed)
+
     def _model_tokens(
         self,
         messages: list[dict[str, Any]],
         summary: str = "",
         route: dict[str, str] | None = None,
     ) -> int:
-        if any(model_turn(row) is not None for row in messages):
+        if any(has_model_turn(row) for row in messages):
             replayed = replay_history(messages, route=route)
             tokens = _count_projected_model_tokens(replayed)
             # The answer loop appends the summary as a trailing snapshot, but
