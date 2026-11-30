@@ -2375,15 +2375,52 @@ class CallToolTool(_PromptHintsMixin, BaseTool):
             ],
         )
 
+    #: What to tell the model for each reason ``call_tool`` was not forwarded
+    #: (:data:`deeptutor.runtime.registry.deferred_tools.PROXY_REFUSALS`).
+    _REFUSALS: dict[str, str] = {
+        "missing_name": (
+            "call_tool needs `name`: the exact name of a tool whose definition "
+            "`load_tools` returned."
+        ),
+        "self": (
+            "call_tool cannot call itself. Put the loaded tool's name in `name` and "
+            "its parameters in `arguments`."
+        ),
+        "in_tool_list": ("`{name}` is in your tool list. Call it directly, not through call_tool."),
+        "proxy_off": (
+            "call_tool is not in use in this conversation: loaded tools appear in your "
+            "tool list. Call `{name}` directly (load it with `load_tools` first if it "
+            "is not there)."
+        ),
+        "unknown": (
+            "`{name}` is not a tool available in this conversation. Use an exact name "
+            "from the Extended Tools section."
+        ),
+        "not_loaded": (
+            "`{name}` is not loaded yet. Call `load_tools` with it first; its result "
+            "gives the definition and says how to call it."
+        ),
+        "bad_arguments": (
+            "`arguments` must be a JSON object of `{name}`'s parameters, e.g. "
+            '{{"name": "{name}", "arguments": {{"key": "value"}}}}. Nothing was run.'
+        ),
+    }
+
     async def execute(self, **kwargs: Any) -> ToolResult:
-        name = str(kwargs.get("name") or "").strip() or "(missing)"
+        from deeptutor.runtime.registry.deferred_tools import proxy_call_refusal
+
+        name = str(kwargs.get("name") or "").strip()
+        reason, _ = proxy_call_refusal(kwargs.get("_tool_loader"), name, kwargs.get("arguments"))
+        # ``None`` means the call was forwardable but reached this tool anyway
+        # (a caller outside the chat loop); say so rather than guess.
+        template = self._REFUSALS.get(reason or "", "") or (
+            "`{name}` could not be called through call_tool here. Call it from a chat "
+            "turn after `load_tools` returned its definition."
+        )
         return ToolResult(
-            content=(
-                f"`{name}` cannot be called through call_tool: only Extended Tools "
-                "loaded with `load_tools` in this conversation can. Load it first, "
-                "or call a tool from your tool list directly."
-            ),
+            content=template.format(name=name or "(missing)"),
             success=False,
+            metadata={"refusal": reason or "not_forwarded"},
         )
 
 

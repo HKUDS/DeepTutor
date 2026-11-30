@@ -114,6 +114,7 @@ knowledge_base_seed:
     将它们作为有根据的上下文。它们可能不完整或部分无关；如果仍不够，用 rag 继续检索。
 
 notices:
+  proxied_tools_hint: "[提示：{tools} 已加载，但不在你的工具列表里，要通过 `call_tool` 调用。如果上面已经看不到它们的定义，用这些名字再调用一次 `load_tools` 即可重新拿到。]"
   research_tools_hint: "[提示：如果需要查找、阅读或核查论文，可以用 `load_tools` 加载研究工具（{tools}）。]"
   context_length_exceeded: "对话已达到模型的上下文上限，回答因此中断。请新建对话或缩短历史记录后重试。"
   conversation_summary_header: "[对话摘要]"

@@ -28,6 +28,7 @@ cheap call away.
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any
 
@@ -212,11 +213,48 @@ class DeferredToolLoader:
         """Whether loading ``name`` this turn goes through ``call_tool``."""
         return self.proxy and name in self._capability_names
 
+    @property
+    def proxyable(self) -> bool:
+        """Whether any tool this turn could be reached through ``call_tool``."""
+        return bool(self._capability_names)
+
     def callable_through_proxy(self, name: str) -> bool:
         """Whether ``call_tool`` may forward a call to ``name`` this turn."""
-        return (
-            self.proxy and name in self._proxied and name in self._loaded and self._is_allowed(name)
-        )
+        return self.proxy_refusal(name) is None
+
+    def proxy_refusal(self, name: str) -> str | None:
+        """Why ``call_tool`` cannot forward to ``name`` — one of
+        :data:`PROXY_REFUSALS` — or ``None`` when it can.
+
+        The single place this is decided: the pipeline consults it before
+        dispatch (``_resolve_proxied_tool_calls``), and ``CallToolTool``
+        reports the same reason when a call reaches it unforwarded.
+        """
+        name = str(name or "").strip()
+        if not name:
+            return "missing_name"
+        if name == "call_tool":
+            return "self"
+        if name in self._live_names():
+            return "in_tool_list"
+        if not self.proxy:
+            return "proxy_off"
+        tool = self._registry.get(name)
+        if tool is None or not self._is_allowed(name):
+            return "unknown"
+        if name not in self._loaded:
+            return "not_loaded"
+        if name not in self._proxied:
+            return "in_tool_list"  # Loaded natively: its schema is in ``tools[]``.
+        return None
+
+    def _live_names(self) -> set[str]:
+        names: set[str] = set()
+        for schema in self._live_schemas or ():
+            function = schema.get("function") if isinstance(schema, dict) else None
+            if isinstance(function, dict) and function.get("name"):
+                names.add(str(function["name"]))
+        return names
 
     def _schema(self, name: str) -> dict[str, Any] | None:
         tool = self._registry.get(name)
@@ -328,6 +366,56 @@ class DeferredToolLoader:
             logger.warning("failed to persist deferred-tool state", exc_info=True)
 
 
+#: Reasons :meth:`DeferredToolLoader.proxy_refusal` (and the argument check in
+#: :func:`proxy_arguments`) can give for not forwarding a ``call_tool`` call.
+PROXY_REFUSALS: tuple[str, ...] = (
+    "missing_name",
+    "self",
+    "in_tool_list",
+    "proxy_off",
+    "unknown",
+    "not_loaded",
+    "bad_arguments",
+)
+
+
+def proxy_arguments(raw: Any) -> dict[str, Any] | None:
+    """The target tool's arguments from ``call_tool``'s ``arguments`` field.
+
+    An object is taken as is; a string is accepted only when it is valid JSON
+    for an object (some models double-encode nested objects); a missing or
+    empty value means no arguments. Anything else is ``None`` — refused, not
+    guessed at.
+    """
+    if raw is None or raw == "":
+        return {}
+    if isinstance(raw, dict):
+        return raw
+    if isinstance(raw, str):
+        try:
+            parsed = json.loads(raw)
+        except ValueError:
+            return None
+        return parsed if isinstance(parsed, dict) else None
+    return None
+
+
+def proxy_call_refusal(
+    loader: DeferredToolLoader | None, name: Any, arguments: Any
+) -> tuple[str | None, dict[str, Any] | None]:
+    """Decide one ``call_tool`` call: ``(None, target_arguments)`` when it can
+    be forwarded, else ``(reason, None)`` with a :data:`PROXY_REFUSALS` entry."""
+    if loader is None:
+        return "proxy_off", None
+    reason = loader.proxy_refusal(str(name or ""))
+    if reason is not None:
+        return reason, None
+    inner = proxy_arguments(arguments)
+    if inner is None:
+        return "bad_arguments", None
+    return None, inner
+
+
 def _recorded_proxied_tools(session_id: str) -> set[str]:
     try:
         from deeptutor.services.mcp.session_state import load_proxied_tools
@@ -339,7 +427,10 @@ def _recorded_proxied_tools(session_id: str) -> set[str]:
 
 
 __all__ = [
+    "PROXY_REFUSALS",
     "DeferredToolLoader",
+    "proxy_arguments",
+    "proxy_call_refusal",
     "provider_identity",
     "render_deferred_tools_manifest",
 ]

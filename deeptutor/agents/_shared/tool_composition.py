@@ -62,7 +62,7 @@ _CONDITIONAL_MOUNT_FLAGS: dict[str, str] = {
     "load_tools": "has_deferred_tools",
     # Reaches tools loaded through ``load_tools`` without adding them to
     # ``tools[]`` (see ``DeferredToolLoader.proxy``).
-    "call_tool": "has_deferred_tools",
+    "call_tool": "has_proxyable_tools",
     # The single execution surface for source code and shell scripts.
     "exec": "has_exec",
     "mastery_topics": "has_mastery_topics",
@@ -179,6 +179,7 @@ class ToolMountFlags:
     has_question_bank: bool = False
     has_skills: bool = False
     has_deferred_tools: bool = False
+    has_proxyable_tools: bool = False
     has_scientific_research: bool = False
     has_exec: bool = False
     #: The learner has at least one mastery topic to be sent back to.

@@ -29,6 +29,7 @@ import pytest
 from deeptutor.agents.chat.agentic_pipeline import AgenticChatPipeline
 from deeptutor.capabilities.setup import SETUP_TOOL_NAMES
 from deeptutor.core.context import TurnRuntimeContext, UnifiedContext
+from deeptutor.core.tool_protocol import BaseTool, ToolDefinition, ToolResult
 from deeptutor.tools.research_tools import SCIENTIFIC_TOOL_NAMES
 
 SESSION = "stable-tools-session"
@@ -287,12 +288,207 @@ def test_recording_the_loaded_set_keeps_the_proxied_subset(
     assert load_proxied_tools(SESSION) == set()
 
 
+class _FakeDeferredTool(BaseTool):
+    """A minimal deferred tool; ``server`` makes it a provider (MCP) tool."""
+
+    deferred = True
+
+    def __init__(self, name: str, *, server: str = "") -> None:
+        self._name = name
+        if server:
+            self.server_name = server
+
+    def get_definition(self) -> ToolDefinition:
+        return ToolDefinition(
+            name=self._name,
+            description=f"desc for {self._name}",
+            raw_parameters={"type": "object", "properties": {}},
+        )
+
+    async def execute(self, **kwargs: Any) -> ToolResult:
+        return ToolResult(content="ok")
+
+
+def _proxy_loader(*, proxy: bool = True):
+    """A loader with one natively loaded MCP tool and one proxied capability tool."""
+    from deeptutor.runtime.registry.deferred_tools import DeferredToolLoader
+    from deeptutor.runtime.registry.tool_registry import ToolRegistry
+
+    registry = ToolRegistry()
+    for tool in (
+        _FakeDeferredTool("mcp_gh_search", server="gh"),
+        _FakeDeferredTool("cap_lookup"),
+        _FakeDeferredTool("cap_unloaded"),
+    ):
+        registry.register(tool)
+    loader = DeferredToolLoader(
+        registry=registry,
+        session_id=SESSION,
+        loaded=set(),
+        capability_names={"cap_lookup", "cap_unloaded"},
+        proxied=set(),
+    )
+    live: list[dict[str, Any]] = [
+        {"type": "function", "function": {"name": "web_fetch", "parameters": {}}},
+        {"type": "function", "function": {"name": "call_tool", "parameters": {}}},
+    ]
+    loader.bind_live_schemas(live)
+    loader.proxy = True
+    loader.load(["mcp_gh_search", "cap_lookup"])
+    assert [item["function"]["name"] for item in live][-1] == "mcp_gh_search"
+    loader.proxy = proxy
+    return loader
+
+
+def _call(call_id: str, name: Any, arguments: Any = None, *, raw: Any = None) -> dict[str, Any]:
+    if raw is None:
+        body: dict[str, Any] = {"name": name}
+        if arguments is not None:
+            body["arguments"] = arguments
+        raw = json.dumps(body)
+    return {"id": call_id, "name": "call_tool", "arguments": raw}
+
+
 @pytest.mark.asyncio
-async def test_call_tool_refuses_what_it_cannot_forward() -> None:
+@pytest.mark.parametrize(
+    ("call", "reason", "says"),
+    [
+        (_call("c", "cap_unloaded"), "not_loaded", "is not loaded yet"),
+        (_call("c", "no_such_tool"), "unknown", "not a tool available"),
+        (_call("c", "call_tool", {}), "self", "cannot call itself"),
+        (_call("c", ""), "missing_name", "needs `name`"),
+        # Already in ``tools[]``: an MCP tool loads natively, and a built-in.
+        (_call("c", "mcp_gh_search", {}), "in_tool_list", "Call it directly"),
+        (_call("c", "web_fetch", {}), "in_tool_list", "Call it directly"),
+        # Arguments that are not an object, or a string that is not one.
+        (_call("c", "cap_lookup", ["q"]), "bad_arguments", "must be a JSON object"),
+        (_call("c", "cap_lookup", "not json"), "bad_arguments", "must be a JSON object"),
+        (_call("c", "cap_lookup", '["q"]'), "bad_arguments", "must be a JSON object"),
+        (_call("c", None, raw="{not json"), "missing_name", "needs `name`"),
+    ],
+)
+async def test_call_tool_says_why_it_cannot_forward_a_call(
+    _isolated_runtime: dict[str, bool], call: dict[str, Any], reason: str, says: str
+) -> None:
+    """Every refusal used to read "load it first" — wrong, and a loop, for a
+    tool that is already in ``tools[]`` or for malformed arguments."""
     from deeptutor.tools.builtin import CallToolTool
 
-    result = await CallToolTool().execute(name="apply_setting", arguments={})
-    assert not result.success and "load_tools" in result.content
+    pipeline = AgenticChatPipeline(language="en")
+    pipeline._deferred_loader = _proxy_loader()
+    calls, renamed = pipeline._resolve_proxied_tool_calls([call])
+    assert calls == [call] and renamed == set(), "a refused call is left as the model sent it"
+
+    raw = json.loads(call["arguments"]) if call["arguments"].startswith('{"') else {}
+    result = await CallToolTool().execute(**raw, _tool_loader=pipeline._deferred_loader)
+    assert not result.success
+    assert result.metadata["refusal"] == reason
+    assert says in result.content
+
+
+@pytest.mark.asyncio
+async def test_call_tool_forwards_an_arguments_string_holding_an_object(
+    _isolated_runtime: dict[str, bool],
+) -> None:
+    """Some models double-encode nested objects; a string that is valid JSON for
+    an object is accepted rather than refused."""
+    pipeline = AgenticChatPipeline(language="en")
+    pipeline._deferred_loader = _proxy_loader()
+    calls, renamed = pipeline._resolve_proxied_tool_calls(
+        [
+            _call("c1", "cap_lookup", json.dumps({"q": "x"})),
+            _call("c2", "cap_lookup"),  # No arguments at all: an empty object.
+            # No id: still forwarded, but not marked for renaming — an empty
+            # id would rename every id-less tool message.
+            {**_call("", "cap_lookup", {}), "id": None},
+        ]
+    )
+    assert [call["name"] for call in calls] == ["cap_lookup"] * 3
+    assert json.loads(calls[0]["arguments"]) == {"q": "x"}
+    assert json.loads(calls[1]["arguments"]) == {}
+    assert renamed == {"c1", "c2"}
+
+
+@pytest.mark.asyncio
+async def test_call_tool_does_not_forward_when_the_turn_does_not_proxy(
+    _isolated_runtime: dict[str, bool],
+) -> None:
+    from deeptutor.tools.builtin import CallToolTool
+
+    pipeline = AgenticChatPipeline(language="en")
+    pipeline._deferred_loader = _proxy_loader(proxy=False)
+    call = _call("c", "cap_lookup", {})
+    assert pipeline._resolve_proxied_tool_calls([call]) == ([call], set())
+    result = await CallToolTool().execute(
+        name="cap_lookup", arguments={}, _tool_loader=pipeline._deferred_loader
+    )
+    assert result.metadata["refusal"] == "proxy_off"
+    assert "Call `cap_lookup` directly" in result.content
+
+
+@pytest.mark.asyncio
+async def test_call_tool_is_not_mounted_without_anything_to_reach(
+    _isolated_runtime: dict[str, bool],
+) -> None:
+    """A loader serving provider tools alone (no built-in/capability tools to
+    proxy) keeps ``load_tools`` but has no use for ``call_tool``."""
+    from deeptutor.runtime.registry.deferred_tools import DeferredToolLoader
+
+    pipeline = AgenticChatPipeline(language="en")
+    context = UnifiedContext(session_id=SESSION, user_message="hi", language="en")
+    await pipeline._prepare_deferred_tools(context)
+    pipeline._exec_enabled = False
+    assert "call_tool" in pipeline._compose_enabled_tools(context)
+    pipeline._deferred_loader = DeferredToolLoader(
+        registry=pipeline.registry, session_id=SESSION, loaded=set(), proxied=set()
+    )
+    names = pipeline._compose_enabled_tools(context)
+    assert "load_tools" in names
+    assert "call_tool" not in names
+
+
+@pytest.mark.asyncio
+async def test_opening_setup_mode_makes_proxied_setup_tools_native(
+    _isolated_runtime: dict[str, bool],
+) -> None:
+    """Setup tools first loaded through ``load_tools`` are proxied. Opening setup
+    mode used to leave them that way: not in ``tools[]``, no rules (they were
+    already "loaded"), and a note that never mentioned ``call_tool``."""
+    from deeptutor.tools.builtin import LoadToolsTool
+
+    chat = _Conversation(language="en")
+    first = await chat.turn("hello")
+    await LoadToolsTool().execute(
+        names=list(SETUP_TOOL_NAMES), _tool_loader=first["pipeline"]._deferred_loader
+    )
+    assert not set(SETUP_TOOL_NAMES) & set(first["names"])
+
+    opened = await chat.turn("show me my settings", active_capability="setup")
+    assert set(SETUP_TOOL_NAMES) <= set(opened["names"])
+    assert _only_extends(first["tools"], opened["tools"])
+    assert not opened["pipeline"]._deferred_loader.callable_through_proxy("apply_setting")
+    assert _CONFIRM_RULE in opened["note"]
+    assert opened["note"].count(_CONFIRM_RULE) == 1
+
+    left = await chat.turn("back to calculus")
+    assert left["tools"] == opened["tools"]
+
+
+@pytest.mark.asyncio
+async def test_a_setup_turn_says_how_to_reach_proxied_setup_tools(
+    _isolated_runtime: dict[str, bool],
+) -> None:
+    from deeptutor.tools.builtin import LoadToolsTool
+
+    chat = _Conversation(language="en")
+    first = await chat.turn("hello")
+    await LoadToolsTool().execute(
+        names=list(SETUP_TOOL_NAMES), _tool_loader=first["pipeline"]._deferred_loader
+    )
+    intent = await chat.turn("switch the chat model to gpt-4o")
+    assert not set(SETUP_TOOL_NAMES) & set(intent["names"])
+    assert _CONFIRM_RULE in intent["note"]
+    assert "call_tool" in intent["note"]
 
 
 @pytest.mark.asyncio
@@ -455,10 +651,12 @@ async def test_loaded_setup_tools_get_their_rules_again_on_a_setup_turn(
     again = await chat.turn("and the theme?", active_capability="setup")
     assert _CONFIRM_RULE in again["note"]
 
-    # An ordinary turn stays quiet even though the tools are loaded.
+    # An ordinary turn stays quiet even though the tools are loaded. (Opening
+    # the mode made the proxied setup tools native — see
+    # test_opening_setup_mode_makes_proxied_setup_tools_native.)
     plain = await chat.turn("back to calculus")
     assert not plain["note"]
-    assert plain["tools"] == first["tools"]
+    assert plain["tools"] == again["tools"]
 
 
 @pytest.mark.asyncio

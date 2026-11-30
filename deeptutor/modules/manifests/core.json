@@ -102,7 +102,7 @@
     },
     "call_tool": {
       "class_path": "deeptutor.tools.builtin:CallToolTool",
-      "order": 16
+      "order": 103
     },
     "web_fetch": {
       "class_path": "deeptutor.tools.builtin:WebFetchTool",
