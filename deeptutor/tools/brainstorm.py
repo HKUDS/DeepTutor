@@ -53,7 +53,7 @@ async def brainstorm(
 ) -> dict[str, Any]:
     """Generate breadth-first ideas for a topic via one LLM call."""
     from deeptutor.services.config import get_agent_params
-    from deeptutor.services.llm import get_token_limit_kwargs
+    from deeptutor.services.llm import StreamOutcome, get_token_limit_kwargs
     from deeptutor.services.llm import stream as llm_stream
     from deeptutor.services.llm.config import get_llm_config
 
@@ -85,6 +85,7 @@ async def brainstorm(
 
     logger.debug("brainstorm tool: model=%s, topic=%s...", model, topic[:80])
 
+    outcome = StreamOutcome()
     _chunks: list[str] = []
     async for _c in llm_stream(
         prompt=user_prompt,
@@ -92,13 +93,17 @@ async def brainstorm(
         model=model,
         api_key=api_key,
         base_url=base_url,
+        outcome=outcome,
         **kwargs,
     ):
         _chunks.append(_c)
     answer = "".join(_chunks)
 
-    return {
+    result: dict[str, Any] = {
         "topic": topic,
         "answer": answer.strip(),
         "model": model,
     }
+    if outcome.truncated:
+        result["truncated"] = True
+    return result

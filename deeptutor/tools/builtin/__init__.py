@@ -37,6 +37,13 @@ class _PromptHintsMixin:
         return load_prompt_hints(self.name, language=language)
 
 
+def _model_tool_result(result: dict[str, Any]) -> ToolResult:
+    content = result.get("answer", "")
+    if result.get("truncated"):
+        content = f"{content}\n\n[Partial answer: the model reached its output limit.]".strip()
+    return ToolResult(content=content, metadata=result)
+
+
 class BrainstormTool(_PromptHintsMixin, BaseTool):
     def get_definition(self) -> ToolDefinition:
         return ToolDefinition(
@@ -69,7 +76,7 @@ class BrainstormTool(_PromptHintsMixin, BaseTool):
             topic=kwargs.get("topic", ""),
             context=kwargs.get("context", ""),
         )
-        return ToolResult(content=result.get("answer", ""), metadata=result)
+        return _model_tool_result(result)
 
 
 def _rag_sources(result: dict[str, Any], *, query: str, kb_name: str) -> list[dict[str, Any]]:
@@ -896,7 +903,7 @@ class ReasonTool(_PromptHintsMixin, BaseTool):
             query=kwargs.get("query", ""),
             context=kwargs.get("context", ""),
         )
-        return ToolResult(content=result.get("answer", ""), metadata=result)
+        return _model_tool_result(result)
 
 
 class PaperSearchToolWrapper(_PromptHintsMixin, BaseTool):
