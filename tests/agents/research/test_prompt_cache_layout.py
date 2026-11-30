@@ -127,7 +127,7 @@ async def test_research_block_system_is_identical_across_blocks_and_turns(
     users = [call[1]["content"] for call in calls]
     assert "Steering geometry" in users[1] and "Trail and caster." in users[1]
     assert "How do bicycles stay upright?" in users[0]
-    assert "report" in users[0]
+    assert "``report``" in users[0]  # the run's output mode
     assert "outputs/deep_research/s1/t-1/" in users[0].rsplit("\n\n", 1)[-1]
     assert "outputs/deep_research/s1/t-2/" in users[2].rsplit("\n\n", 1)[-1]
 
@@ -216,7 +216,7 @@ class _RecordingClient:
 
 async def test_a_forced_block_finish_keeps_the_block_tools(monkeypatch) -> None:
     """When a block runs out of rounds, the forced FINISH request must carry
-    the same tools as the block's rounds (with ``tool_choice="none"``);
+    the same tools as the block's rounds, with ``tool_choice="auto"``;
     dropping them changes the first bytes and loses the cached prefix."""
     pipeline = _make_pipeline("en")
     schemas = [{"type": "function", "function": {"name": "web_search", "parameters": {}}}]

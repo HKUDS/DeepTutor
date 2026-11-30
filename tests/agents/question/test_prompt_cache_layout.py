@@ -124,7 +124,8 @@ async def test_quiz_step_user_puts_shared_context_first(monkeypatch, language) -
         plan_at = user.index("[q_3]")
         own_at = user.index(f"- topic: {template.topic}")
         assert trace_at < plan_at < own_at
-        assert f"{number}" in user[own_at - 80 : own_at]  # "#n of 3" / "第 n/3 道"
+        position = f"#{number} of 3" if language == "en" else f"第 {number}/3 道"
+        assert position in user[own_at - 80 : own_at]
         assert "{question_number}" not in user and "{exploration_trace}" not in user
 
     # Everything before the "already generated" list is the same for every
