@@ -43,7 +43,11 @@ from deeptutor.agents._shared.tool_runtime import (
     drop_unconfigured_generation_tools,
 )
 from deeptutor.agents.loop.context_budget import LLMRequestSnapshot, build_context_budget
-from deeptutor.agents.loop.prompt_blocks import TOOL_MANIFEST_SNAPSHOT, LoopPromptAssembler
+from deeptutor.agents.loop.prompt_blocks import (
+    TOOL_MANIFEST_SNAPSHOT,
+    LoopPromptAssembler,
+    retracted_snapshot,
+)
 from deeptutor.capabilities import (
     LoopExtension,
     PromptBlock,
@@ -593,9 +597,7 @@ class AgenticLoopPipeline:
         if summary_row is not None:
             snapshots[SUMMARY_SNAPSHOT_NAME] = summary_row["content"]
         for name in sorted(previous_snapshots.keys() - snapshots.keys()):
-            snapshots[name] = (
-                f"[Runtime context: {name}]\nThis section is now empty; earlier values no longer apply."
-            )
+            snapshots[name] = retracted_snapshot(name)
         # Already-sent snapshots belong to the cache prefix; append their updates.
         self._model_turn_start = len(messages)
         for name, snapshot in snapshots.items():

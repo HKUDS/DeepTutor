@@ -23,6 +23,9 @@ from tests.agents.chat.test_agent_loop import _async_llm_stream, _llm_chunk, _Re
 
 _MANIFEST = "- `web_search` - Search the web"
 _HEADER = "[Runtime context: tools]"
+_NATIVE_RETRACTION = (
+    "Tools are now provided as native function schemas; this list no longer applies."
+)
 
 
 @pytest.fixture(autouse=True)
@@ -174,8 +177,54 @@ async def test_accepted_schemas_retire_the_fallback_manifest(
     assert len(accepted.calls) == 1
     assert _manifests(accepted.calls[0]["messages"]) == [f"{_HEADER}\n{_MANIFEST}"]
     assert "tool_schemas_rejected" not in context.runtime.model_turn
-    # ...so the next turn retires it like any snapshot that went away.
+    # ...so the next turn retires it, saying the schemas replace it rather
+    # than that the model has no tools.
     later, _ = await _turn(monkeypatch, rows, reject=False)
+    assert later.calls[0]["tools"]
     tail = later.calls[0]["messages"][-2]["content"]
-    assert tail.startswith(_HEADER)
-    assert "This section is now empty" in tail
+    assert tail == f"{_HEADER}\n{_NATIVE_RETRACTION}"
+    assert "This section is now empty" not in tail
+
+
+@pytest.mark.asyncio
+async def test_session_from_before_native_requests_retracts_its_tool_list(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A session stored before this change always carried the text manifest as
+    # a ``tools`` snapshot, even on native requests.
+    rows: list[dict[str, Any]] = [
+        {"role": "user", "content": "Question 0"},
+        {
+            "role": "assistant",
+            "content": "Answer.",
+            "metadata": {
+                "model_turn": {
+                    "version": 1,
+                    "route": {"provider": "openai", "model": "gpt-test"},
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": f"{_HEADER}\n{_MANIFEST}",
+                            "_context_snapshot": "tools",
+                        },
+                        {"role": "user", "content": "Question 0"},
+                        {"role": "assistant", "content": "Answer."},
+                    ],
+                }
+            },
+        },
+    ]
+    client, _ = await _turn(monkeypatch, rows, reject=False)
+
+    (request,) = client.calls
+    assert request["tools"]
+    messages = request["messages"]
+    # The old list is replayed as it was sent, then retracted in favour of the
+    # native schemas, just before the learner's new message.
+    assert _manifests(messages) == [
+        f"{_HEADER}\n{_MANIFEST}",
+        f"{_HEADER}\n{_NATIVE_RETRACTION}",
+    ]
+    assert messages[-2]["content"] == f"{_HEADER}\n{_NATIVE_RETRACTION}"
+    assert messages[-1]["content"].startswith("Question 2")
+    assert all("This section is now empty" not in str(m.get("content")) for m in messages)

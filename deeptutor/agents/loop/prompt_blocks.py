@@ -24,6 +24,23 @@ from deeptutor.services.prompt.language import append_language_directive
 # The text tool list. Native requests omit it; a schema rejection restores it.
 TOOL_MANIFEST_SNAPSHOT = "tools"
 
+# What a retracted snapshot says. The generic text would tell a model that
+# replays an older ``tools`` list (sessions from before native requests dropped
+# it, or a turn after a schema-rejection fallback) that it has no tools, while
+# the request does carry native schemas.
+_RETRACTION_TEXT = {
+    TOOL_MANIFEST_SNAPSHOT: (
+        "Tools are now provided as native function schemas; this list no longer applies."
+    ),
+}
+_DEFAULT_RETRACTION_TEXT = "This section is now empty; earlier values no longer apply."
+
+
+def retracted_snapshot(name: str) -> str:
+    """The snapshot appended when a previously sent section goes away."""
+    return f"[Runtime context: {name}]\n{_RETRACTION_TEXT.get(name, _DEFAULT_RETRACTION_TEXT)}"
+
+
 # These facts can change between turns without changing the tutor's rules.
 # They are replayed at their original history position, with a new snapshot
 # appended only when their rendered value changes.
@@ -375,4 +392,5 @@ __all__ = [
     "LoopPromptAssembler",
     "PromptBlock",
     "is_runtime_block",
+    "retracted_snapshot",
 ]
