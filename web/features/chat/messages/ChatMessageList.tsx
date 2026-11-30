@@ -1,5 +1,7 @@
 "use client";
 
+import type { MasteryCardTurnAnswer } from "@/lib/mastery-question";
+
 import dynamic from "next/dynamic";
 import { UsageFooter } from "./UsageFooter";
 import { cumulativeMessageUsage, messageUsage } from "./usage-summary";
@@ -634,11 +636,7 @@ export const AssistantMessage = memo(function AssistantMessage({
    * the answer starts the next one, exactly as typing it would. That is what
    * keeps the learner free to answer, ask something else, or come back later.
    */
-  onAnswerMasteryQuestion?: (answer: {
-    questionId: string;
-    text: string;
-    answers?: Array<{ questionId: string; text: string }>;
-  }) => void | boolean | Promise<void | boolean>;
+  onAnswerMasteryQuestion?: (answer: MasteryCardTurnAnswer) => void | boolean | Promise<void | boolean>;
   /** Drop a question the learner does not want to answer. Same turn-starting
    *  shape as answering it, because the engine holds one open question per
    *  path: without this the tutor's next question is this same one again. */
@@ -769,11 +767,12 @@ export const AssistantMessage = memo(function AssistantMessage({
           skipped={masterySkips?.has(question.questionId) ?? false}
           submittedAnswer={grade?.learnerAnswer ?? ""}
           rejectionKey={!grade || grade.complete === false || grade.final === false ? masteryAnswerRejections?.get(question.questionId)?.retryKey : undefined}
-          onSubmit={({ text, answers }) =>
+          onSubmit={({ text, answers, images }) =>
             onAnswerMasteryQuestion
               ? onAnswerMasteryQuestion({
                   questionId: question.questionId,
                   text: String(text ?? ""),
+                  images,
                   ...(question.questionType === "group" ? { answers } : {}),
                 })
               : false
@@ -1868,11 +1867,7 @@ export const ChatMessageList = memo(function ChatMessageList({
    * ``AssistantMessage``). Separate from ``onSubmitUserReply`` because these
    * cards outlive their turn by design.
    */
-  onAnswerMasteryQuestion?: (answer: {
-    questionId: string;
-    text: string;
-    answers?: Array<{ questionId: string; text: string }>;
-  }) => void | boolean | Promise<void | boolean>;
+  onAnswerMasteryQuestion?: (answer: MasteryCardTurnAnswer) => void | boolean | Promise<void | boolean>;
   /** Drop a question instead of answering it; also starts a turn. */
   onSkipMasteryQuestion?: (
     questionId: string,

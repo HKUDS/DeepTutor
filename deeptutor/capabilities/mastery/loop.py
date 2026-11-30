@@ -176,6 +176,10 @@ class MasteryLoopCapability:
                 state["quiz_awaiting_grade"] = False
                 state["quiz_graded"] = True
             updated["_mastery_path_id"] = path_id
+            updated.pop("_card_image_transcription", None)
+            updated["_image_answer_rejected"] = (
+                context.metadata.get("mastery_card_rejection") or {}
+            ).get("reason") == "image_answer"
             updated["_attached_kb_names"] = list(context.knowledge_bases)
             updated["_inspected_image_hashes"] = list(
                 context.extension("source_visual_evidence").get("image_hashes", [])
@@ -544,7 +548,15 @@ class MasteryLoopCapability:
         pending question. Return an empty string without a stale rejection.
         """
         rejection = context.metadata.get("mastery_card_rejection")
-        if not isinstance(rejection, dict) or rejection.get("reason") != "stale_card":
+        if not isinstance(rejection, dict):
+            return ""
+        if rejection.get("reason") == "image_answer":
+            return (
+                "[Mastery] This image answer did not pass submission or assessment. "
+                "Do not grade, assess, skip, or replace this card in this turn. "
+                "Ask for a clear image or a typed answer on the same card. No score was saved."
+            )
+        if rejection.get("reason") != "stale_card":
             return ""
         return (
             "[Mastery] The learner replied to a card that was already completed. "
