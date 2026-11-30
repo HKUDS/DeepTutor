@@ -62,13 +62,21 @@ def _strings(value):
 
 
 def test_math_rule_has_a_single_source_in_the_package() -> None:
-    hits = []
-    for path in PACKAGE.rglob("*"):
-        if path.suffix not in {".py", ".yaml", ".yml"} or "tests" in path.parts:
-            continue
-        if _MATH_RULE_COPY.search(path.read_text(encoding="utf-8", errors="ignore")):
-            hits.append(path.relative_to(PACKAGE).as_posix())
-    assert sorted(hits) == [
+    # Prompt packs, capability code and capability Markdown prompts are where
+    # a copy of the rule would reach the model; the fragment files are the one
+    # allowed source.
+    candidates = [
+        *_prompt_yaml_files(),
+        *(PACKAGE / "capabilities").rglob("*.py"),
+        *(PACKAGE / "capabilities").rglob("*.md"),
+        *FRAGMENTS.glob("*.yaml"),
+    ]
+    hits = sorted(
+        path.relative_to(PACKAGE).as_posix()
+        for path in candidates
+        if _MATH_RULE_COPY.search(path.read_text(encoding="utf-8"))
+    )
+    assert hits == [
         "services/prompt/fragments/en.yaml",
         "services/prompt/fragments/zh.yaml",
     ]
