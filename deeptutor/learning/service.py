@@ -2967,6 +2967,7 @@ class LearningService:
             learner_answer=evidence,
             feedback=verdict.get("feedback", "") if verdict else "",
             reference_answer=verdict.get("reference_answer", "") if verdict else "",
+            missing=verdict.get("missing", "") if verdict else "",
             assessment_scope=verdict.get("assessment_scope", "") if verdict else "",
             attempt_count=1,
             session_id=session_id,
@@ -3115,6 +3116,7 @@ class LearningService:
                     confidence=existing.confidence if existing.confidence is not None else 1.0,
                     feedback=existing.feedback or "Previously saved assessment.",
                     reference_answer=existing.reference_answer,
+                    missing=existing.missing,
                 ).receipt()
                 if existing.assessment_scope:
                     receipt["assessment_scope"] = existing.assessment_scope

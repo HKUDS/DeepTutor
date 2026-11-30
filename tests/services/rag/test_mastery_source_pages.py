@@ -1729,9 +1729,13 @@ async def test_partial_assess_targets_missing_element_and_excludes_sibling_scope
 
     monkeypatch.setattr(semantic, "judge_answers", judge)
     monkeypatch.setattr(tools, "_new_service", lambda: LearningService(material.store))
-    result = await tools.MasteryAssessTool().execute(
-        _mastery_path_id="path", knowledge_point_id="kp", _learner_message="Lipids form a bilayer."
-    )
+    assessment = {
+        "_mastery_path_id": "path",
+        "_turn_id": "t1",
+        "knowledge_point_id": "kp",
+        "_learner_message": "Lipids form a bilayer.",
+    }
+    result = await tools.MasteryAssessTool().execute(**assessment)
     payload = json.loads(result.content)
     assert seen[0]["out_of_scope"] == ["Steering behaviour via incentives"]
     assert payload["result"] == "partial"
@@ -1739,6 +1743,11 @@ async def test_partial_assess_targets_missing_element_and_excludes_sibling_scope
     assert "exactly this missing element: why the bilayer forms a barrier" in payload["next_step"]
     # The generic "explain it again" move would pull the tutor off the gap.
     assert payload["instruction"] == payload["next_step"]
+    replay = json.loads((await tools.MasteryAssessTool().execute(**assessment)).content)
+    assert replay["missing"] == payload["missing"]
+    assert replay["instruction"] == payload["instruction"]
+    assert len(seen) == 1
+    assert len(material.store.load("path").learning_evidence) == 1
 
 
 @pytest.mark.asyncio
