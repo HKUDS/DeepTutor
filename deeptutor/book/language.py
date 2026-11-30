@@ -36,6 +36,7 @@ _LANGUAGE_CUES: tuple[tuple[str, str], ...] = (
         r"|用越南(?:语|語|文))",
     ),
     ("tr", r"(?:\btürkçe\s+olarak\b|\btürkçe\s+yaz(?:ın)?\b|\bin\s+turkish\b|用土耳其(?:语|文))"),
+    ("hu", r"(?:\bmagyarul\b|\bmagyar\s+nyelven\b|\bin\s+hungarian\b|\bauf\s+ungarisch\b)"),
     ("en", r"(?:\bin\s+english\b|英語で|用(?:英语|英文)|\ben\s+anglais\b|\ben\s+inglés\b)"),
 )
 

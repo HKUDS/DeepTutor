@@ -104,8 +104,6 @@ loop:
     Build the answer on the conversation above — the gathered evidence,
     memory, persona, and attached sources.
 
-    If a skill listed in the Skills block matches the task, call read_skill
-    before attempting that workflow, then follow the skill instructions.
     Use each tool according to its schema and tool-specific guidance. If an
     extended tool is listed but not loaded, call load_tools first with the
     exact tool name.
@@ -159,6 +157,9 @@ knowledge_base_seed:
     irrelevant; if they are not enough, retrieve more with rag.
 
 notices:
+  proxied_tools_hint: "[Hint: {tools} are loaded but not in your tool list: call them through `call_tool`. If their definitions are no longer above, call `load_tools` with their names again to read them.]"
+  research_tools_hint: "[Hint: if reading or auditing academic papers is needed, the research tools ({tools}) can be loaded with `load_tools`.]"
+  context_length_exceeded: "The conversation filled the model's context window, so the answer was cut off. Start a new chat or shorten the history and try again."
   conversation_summary_header: "[Conversation summary]"
   tool_result_snipped: "[earlier tool result snipped to stay within context window; call the same tool again if the content is still needed]"
   ask_user_resolved_directive: "[ask_user resolved. Continue the user's original request using these answers. Do not stop with an acknowledgement.]"
@@ -170,7 +171,7 @@ notices:
   loop_budget_exhausted: "Exploration budget reached; answering with what has been gathered."
   loop_settlement: "Exploration budget reached; completing required follow-up before the final answer."
   output_truncated: "The model output reached its token limit; asked it to continue."
-  tool_call_truncated: "The model reached its output token limit while writing a tool call, so the call may be incomplete. If this repeats, raise this capability's max tokens or pick a model that reasons less."
+  tool_call_truncated: "The model reached its output token limit while writing a tool call. The call was not executed. If this repeats, raise this capability's max tokens or pick a model that reasons less."
   loop_error_finish: "A step failed ({error}); answering with what has been gathered."
   provider_retry: "The model provider connection was interrupted; retrying."
   provider_unavailable: "Unable to reach the model provider. Please retry."
@@ -183,7 +184,9 @@ notices:
   reasoning_only_final_response: "The model produced internal reasoning but no usable answer. Please try again or narrow the request."
   empty_finish_nudged: "The round produced only internal reasoning; asked the model to continue."
   reasoning_progress: "The model is still reasoning; it has not produced an answer or tool action yet."
-  reasoning_budget_exhausted: "The model exhausted its output budget on internal reasoning twice without producing an answer or tool action. Please retry, lower reasoning effort, or split the task into smaller steps."
+  reasoning_budget_exhausted: "The model exhausted its output budget on internal reasoning without producing an answer or tool action. Please retry, lower reasoning effort, or split the task into smaller steps."
+  reasoning_budget_recovery: "Internal reasoning used the output budget; requesting one retry with the same {next_max_tokens}-token output limit."
+  reasoning_budget_increased: "Internal reasoning used the output budget; requesting one retry with up to {next_max_tokens} output tokens (previously {previous_max_tokens}). This may increase latency and cost."
 
 empty:
   empty_reply: "(empty reply)"

@@ -29,6 +29,14 @@ class Attachment:
     # Populated by ``extract_documents_from_records`` so the frontend can
     # show "what the LLM saw" when previewing office files.
     extracted_text: str = ""
+    # True when this image was NOT uploaded with the current message but
+    # re-attached from an earlier message of the same conversation (#2632).
+    # The multimodal layer labels such images so the model does not mistake
+    # them for a fresh upload. Current-turn uploads keep the default.
+    historical: bool = False
+    # Id of the message the attachment originally arrived with; empty for
+    # current-turn uploads.
+    source_message_id: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,10 +125,12 @@ class UnifiedContext:
             first token; empty when no persona is active).
         sidebar_context: High-priority grounding for an isolated sidebar tutor
             (for example, the exact passage selected in another chat).
-        skills_manifest: System-prompt Skills block — one line per
-            capability skill visible to this user, plus any ``always``
-            skills' full bodies. The model pulls full skill content on
-            demand via the ``read_skill`` tool.
+        skills_manifest: Skills list — one line per available skill visible
+            to this user (unavailable ones are only counted). Replayed as a
+            runtime snapshot; the model pulls full skill content on demand
+            via the ``read_skill`` tool.
+        active_skills_context: Full bodies of available ``always`` skills,
+            kept in the system prompt (empty when none).
         source_manifest: Plain-text manifest of attached sources (one line per
             source: id/name/type/preview). Empty when no sources are attached.
             Consumed by the chat capability to render an "Attached Sources"
@@ -148,6 +158,7 @@ class UnifiedContext:
     persona_context: str = ""
     sidebar_context: str = ""
     skills_manifest: str = ""
+    active_skills_context: str = ""
     source_manifest: str = ""
     runtime: TurnRuntimeContext = field(default_factory=TurnRuntimeContext)
     interaction: InteractionState = field(default_factory=InteractionState)

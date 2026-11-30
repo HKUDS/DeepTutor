@@ -27,6 +27,7 @@ class ObsidianCapability(KnowledgeCapability):
 
     name = "obsidian"
     owned_tools = OBSIDIAN_TOOL_NAMES
+    coexisting_tools = ("web_search", "web_fetch")
 
     def is_active(self, context: UnifiedContext) -> bool:
         return vault_for_turn(context) is not None
@@ -49,7 +50,24 @@ class ObsidianCapability(KnowledgeCapability):
             return None
         override = _prompt_text(prompts, ("obsidian", "system"))
         content = override or _load_system_prompt(language)
+        # The name is per-turn data and lives in the ``obsidian_vault`` snapshot; a
+        # custom override that still carries the legacy placeholder keeps working.
         return PromptBlock("obsidian", content.replace("{vault_name}", binding["name"]))
+
+    def runtime_snapshot(
+        self,
+        context: UnifiedContext,
+        *,
+        language: str,
+        prompts: dict[str, Any],
+    ) -> PromptBlock | None:
+        _ = prompts
+        binding = vault_for_turn(context)
+        if binding is None:
+            return None
+        if str(language or "").lower().startswith("zh"):
+            return PromptBlock("obsidian_vault", f"已连接的 Obsidian 知识库：**{binding['name']}**")
+        return PromptBlock("obsidian_vault", f"Connected Obsidian vault: **{binding['name']}**")
 
     def augment_kwargs(
         self,

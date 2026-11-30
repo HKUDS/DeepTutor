@@ -23,6 +23,8 @@ from deeptutor.book.language import resolve_book_language
         ("Please write the book in Traditional Chinese", "zh-tw"),
         ("Write the book in Mandarin, please", "zh"),
         ("Hazlo en español", "es"),
+        ("Írd meg a könyvet magyarul", "hu"),
+        ("Please write the book in Hungarian", "hu"),
     ],
 )
 def test_auto_uses_high_confidence_language_signals(intent: str, expected: str) -> None:
