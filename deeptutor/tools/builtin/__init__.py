@@ -259,7 +259,9 @@ class RAGTool(_PromptHintsMixin, BaseTool):
                 "parallel."
             ),
             parameters=[
-                ToolParameter(name="query", type="string", description="Search query."),
+                ToolParameter(
+                    name="query", type="string", description="Non-empty natural-language query."
+                ),
                 ToolParameter(
                     name="kb_name",
                     type="string",
@@ -832,7 +834,9 @@ class WebSearchTool(_PromptHintsMixin, BaseTool):
                 "events, real-world examples, or external references."
             ),
             parameters=[
-                ToolParameter(name="query", type="string", description="Search query."),
+                ToolParameter(
+                    name="query", type="string", description="Natural-language search query."
+                ),
             ],
         )
 
@@ -865,18 +869,20 @@ class ReasonTool(_PromptHintsMixin, BaseTool):
             name="reason",
             description=(
                 "Perform deep reasoning on a complex sub-problem using a dedicated LLM call. "
-                "Use when the current context is insufficient for a confident answer."
+                "Use when the context is ambiguous, several steps must be synthesized, or a "
+                "hard sub-problem needs deeper analysis; not when retrieval or a calculation "
+                "is enough."
             ),
             parameters=[
                 ToolParameter(
                     name="query",
                     type="string",
-                    description="The sub-problem to reason about.",
+                    description="One focused sub-problem to reason about.",
                 ),
                 ToolParameter(
                     name="context",
                     type="string",
-                    description="Supporting context for reasoning.",
+                    description="Only the supporting context this sub-problem needs.",
                     required=False,
                 ),
             ],
@@ -903,7 +909,14 @@ class PaperSearchToolWrapper(_PromptHintsMixin, BaseTool):
                 "references; skip for standard textbook questions."
             ),
             parameters=[
-                ToolParameter(name="query", type="string", description="Search query."),
+                ToolParameter(
+                    name="query",
+                    type="string",
+                    description=(
+                        "At most 3 English words, e.g. 'agent harness'. No full "
+                        "sentences or stacked noun phrases."
+                    ),
+                ),
                 ToolParameter(
                     name="max_results",
                     type="integer",
@@ -1002,12 +1015,18 @@ class ZoteroSearchToolWrapper(_PromptHintsMixin, BaseTool):
                 ToolParameter(
                     name="user_id",
                     type="string",
-                    description="Numeric Zotero user ID from the Zotero account settings page.",
+                    description=(
+                        "Numeric Zotero user ID from the Zotero account settings page. "
+                        "Never invent one; ask the user when it is missing."
+                    ),
                 ),
                 ToolParameter(
                     name="api_key",
                     type="string",
-                    description="Zotero API key, required only for a private library.",
+                    description=(
+                        "Zotero API key for a private library. Pass it only when the user "
+                        "supplies one."
+                    ),
                     required=False,
                     default="",
                     sensitive=True,
