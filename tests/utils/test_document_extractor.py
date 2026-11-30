@@ -95,6 +95,38 @@ def _make_pdf_with_reordered_number_spans() -> bytes:
     return buf.getvalue()
 
 
+def _make_pdf_with_reordered_number_on_page(page_count: int, page_number: int) -> bytes:
+    """A multi-page PDF with reversed glyphs on one page only."""
+    from reportlab.pdfgen import canvas
+
+    buf = io.BytesIO()
+    pdf = canvas.Canvas(buf, pagesize=(300, 200))
+    pdf.setFont("Helvetica", 12)
+    for number in range(1, page_count + 1):
+        if number == page_number:
+            for x, text in ((143, "0"), (140, ","), (134, "7")):
+                pdf.drawString(x, 150, text)
+        else:
+            pdf.drawString(40, 150, f"Page {number} body")
+        pdf.showPage()
+    pdf.save()
+    return buf.getvalue()
+
+
+def _make_pdf_with_spatial_order() -> bytes:
+    """A PDF whose body is written before the heading above it."""
+    from reportlab.pdfgen import canvas
+
+    buf = io.BytesIO()
+    pdf = canvas.Canvas(buf, pagesize=(300, 200))
+    pdf.setFont("Helvetica", 12)
+    # Draw the body first, then the heading above it.
+    pdf.drawString(40, 80, "Body paragraph")
+    pdf.drawString(40, 160, "Heading paragraph")
+    pdf.save()
+    return buf.getvalue()
+
+
 _CONTAINER_XML = (
     '<?xml version="1.0"?>'
     '<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
@@ -586,6 +618,56 @@ class TestExtractPdf:
         assert "12,9" in text
         assert "0,7" not in text
         assert "19,2" not in text
+
+    def test_layout_fallback_only_reads_flagged_pages(self, monkeypatch) -> None:
+        pytest.importorskip("fitz")
+        pdfplumber = pytest.importorskip("pdfplumber")
+        pytest.importorskip("reportlab")
+
+        from pdfplumber.page import Page
+
+        calls: list[int] = []
+        original = Page.extract_text
+
+        def tracked(page, *args, **kwargs):
+            calls.append(page.page_number)
+            return original(page, *args, **kwargs)
+
+        monkeypatch.setattr(Page, "extract_text", tracked)
+        text = extract_text_from_bytes(
+            "multi.pdf", _make_pdf_with_reordered_number_on_page(3, 2)
+        )
+
+        assert "7,0" in text
+        assert calls == [2]
+
+    def test_unflagged_pages_keep_spatial_order(self) -> None:
+        pytest.importorskip("fitz")
+        pytest.importorskip("reportlab")
+
+        text = extract_text_from_bytes("order.pdf", _make_pdf_with_spatial_order())
+
+        assert text.index("Heading paragraph") < text.index("Body paragraph")
+
+    def test_literal_page_marker_is_escaped(self) -> None:
+        pymupdf = pytest.importorskip("pymupdf")
+
+        document = pymupdf.open()
+        first = document.new_page()
+        first.insert_text((12, 36), "First paragraph")
+        first.insert_text((12, 72), "--- Page 2 ---")
+        first.insert_text((12, 108), "Second paragraph")
+        second = document.new_page()
+        second.insert_text((12, 36), "Page two body")
+        data = document.tobytes()
+        document.close()
+
+        text = extract_text_from_bytes("literal-marker.pdf", data)
+
+        assert "First paragraph" in text
+        assert "Second paragraph" in text
+        assert "Page two body" in text
+        assert "\\--- Page 2 ---" in text
 
 
 # ---------------------------------------------------------------------------

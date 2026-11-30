@@ -131,6 +131,16 @@ def _list_item_pieces(value: Any) -> list[str]:
 
 
 _PAGE_MARKER_RE = re.compile(r"^--- Page (\d+) ---\s*$", re.MULTILINE)
+_IMAGE_MARKER_RE = re.compile(r"\[图片\s+\d+:[^\]]*\]")
+
+
+def _has_searchable_text(text: str) -> bool:
+    """Whether page text carries more than image placeholders.
+
+    A scan with no text layer parses to ``[图片 1: image-01.png]``; indexing
+    that as text marks the page searchable and hides the OCR status.
+    """
+    return bool(_IMAGE_MARKER_RE.sub("", text).strip())
 
 
 def _markdown_page_texts(markdown: str | None) -> dict[int, str]:
@@ -208,10 +218,10 @@ def build_pdf_documents(path: Path, parsed: Any, kb_dir: Path) -> list[Any]:
             # Furniture-only pages must not fall back to the text layer, or the
             # printed page number is indexed after its block was dropped.
             # Pages with other blocks keep the previous native-text fallback.
-            if located.strip():
+            if located.strip() and _has_searchable_text(located):
                 text = located.strip()
                 from_parsed = True
-            elif index in markdown_pages:
+            elif index in markdown_pages and _has_searchable_text(markdown_pages[index]):
                 text = markdown_pages[index]
                 from_parsed = True
             elif index in furniture_pages and index not in content_pages:
