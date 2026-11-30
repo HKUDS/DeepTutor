@@ -313,7 +313,9 @@ def test_powerpoint_preview_resolves_missing_fonts_and_refreshes_cache(
         fontconfig = Path(env["FONTCONFIG_FILE"])
         assert fontconfig.parent == Path(env["FONTCONFIG_PATH"])
         config = fontconfig.read_text(encoding="utf-8")
-        assert "<dir>/System/Library/Fonts</dir>" in config
+        # Mocking sys.platform leaves pathlib's host path semantics in place.
+        system_fonts = Path("/System/Library/Fonts")
+        assert f"<dir>{system_fonts}</dir>" in config
         assert f"<dir>{asset}</dir>" in config
         path = Path(args[-1])
         runs = Presentation(path).slides[0].shapes[0].text_frame.paragraphs[0].runs
