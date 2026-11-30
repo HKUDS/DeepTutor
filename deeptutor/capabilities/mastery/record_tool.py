@@ -11,6 +11,7 @@ from deeptutor.core.tool_protocol import BaseTool, ToolDefinition, ToolParameter
 _FIELDS = ("prompt", "options", "learner_answer", "feedback")
 _PREVIEW_CHARS = 200
 _DETAIL_CHARS = 6000
+_MAX_SQLITE_OFFSET = 2**63 - 1
 
 
 def _project(row: dict[str, Any]) -> dict[str, Any]:
@@ -31,7 +32,7 @@ def _project(row: dict[str, Any]) -> dict[str, Any]:
         "options": json.dumps(question["options"], ensure_ascii=False)
         if question.get("options")
         else None,
-        "learner_answer": row["learner_answer"],
+        "learner_answer": row["learner_answer"] or None,
         "feedback": payload.get("feedback") or payload.get("diagnosis") or None,
     }
 
@@ -75,6 +76,7 @@ class MasteryRecordTool(BaseTool):
                     "Next offset from a previous list response.",
                     required=False,
                     minimum=0,
+                    maximum=_MAX_SQLITE_OFFSET,
                 ),
                 ToolParameter(
                     "record_id", "string", "Exact record ID from this path's list.", required=False
@@ -112,7 +114,8 @@ class MasteryRecordTool(BaseTool):
         if (
             any(type(v) is not int for v in (limit, offset, text_offset))
             or not 1 <= limit <= 20
-            or min(offset, text_offset) < 0
+            or not 0 <= offset <= _MAX_SQLITE_OFFSET
+            or text_offset < 0
         ):
             return ToolResult(
                 content="Use limit 1–20 and nonnegative integer offsets.", success=False

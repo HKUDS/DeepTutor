@@ -155,6 +155,7 @@ async def test_path_and_workspace_scope_and_invalid_inputs(store, tmp_path, monk
         {"limit": 0},
         {"limit": 21},
         {"offset": -1},
+        {"offset": 2**63, "expected_revision": store.load("path").version},
         {"limit": True},
         {"text_offset": "0"},
     ):
@@ -258,6 +259,11 @@ async def test_qualitative_originals_missing_fields_and_empty_path(store, monkey
         "反馈原文",
         "partial",
     )
+    progress = store.load("path")
+    progress.learning_evidence[0].learner_answer = ""
+    store.save(progress)
+    result = json.loads((await tool.execute(_mastery_path_id="path")).content)
+    assert result["records"][0]["learner_answer"] is None
 
 
 def test_group_parent_does_not_duplicate_completed_leaves(store):
