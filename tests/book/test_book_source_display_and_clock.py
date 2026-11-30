@@ -83,6 +83,34 @@ def test_source_summaries_dedupes_and_drops_blank_labels() -> None:
     assert [s.label for s in source_summaries(inputs)] == ["Same", "Other"]
 
 
+def test_source_summaries_skips_knowledge_bases_and_goal() -> None:
+    """A KB must not be listed twice: it has its own field on the book.
+
+    ``BookCreator.tsx`` sends selected KBs through both ``source_refs`` (via
+    ``hydrateTopicSource``) and ``knowledge_bases``, so without the filter the
+    proposal form rendered duplicate chips (#2762 review).
+    """
+    inputs = BookInputs(
+        user_intent="Learn attention",
+        knowledge_bases=["textbook-kb"],
+        source_refs=[
+            {
+                "kind": "knowledge_base",
+                "label": "textbook-kb",
+                "source_id": "textbook-kb",
+                "available": True,
+            },
+            {"kind": "goal", "label": "Pass the exam", "source_id": "goal-1"},
+            {"kind": "notebook", "label": "My notes", "source_id": "nb-1"},
+        ],
+    )
+
+    summaries = source_summaries(inputs)
+
+    # Only the genuinely non-KB material is projected.
+    assert [(s.kind, s.label) for s in summaries] == [("notebook", "My notes")]
+
+
 def test_book_payload_reports_saved_sources() -> None:
     """The book carries its sources, so the form never claims it has none."""
     book = Book(
@@ -192,3 +220,72 @@ async def test_resuming_after_a_restart_starts_a_fresh_clock() -> None:
     stamped = engine.storage.book.metadata["compile_started_at"]
     assert stamped > stale
     assert stamped == pytest.approx(time.time(), abs=30.0)
+
+
+# ── 3. The spine-synthesis stretch is on the clock too ─────────────────────
+
+
+class _RecordingStorage(_InMemoryStorage):
+    """Adds the bits ``confirm_proposal`` touches before it reaches the model."""
+
+    def load_inputs(self, book_id: str) -> BookInputs | None:
+        return BookInputs(user_intent="Learn attention", knowledge_bases=[])
+
+    def save_exploration(self, *args, **kwargs) -> None:
+        return None
+
+
+@pytest.mark.asyncio
+async def test_confirm_proposal_stamps_the_run_start(monkeypatch) -> None:
+    """Issue #2762 names "Synthesise the spine" specifically.
+
+    ``compile_started_at`` used to be stamped only in ``confirm_spine``, so
+    during ``confirm_proposal`` ``generation.started_at`` was 0 and the reader
+    fell back to ``progress.startedAt`` — the first event its own tab saw. That
+    is the reset the issue reports, one stage earlier than the path the first
+    fix covered.
+    """
+    from deeptutor.book import engine as engine_module
+
+    book = Book(title="Clock", status=BookStatus.DRAFT)
+    book.metadata = {}
+    engine = BookEngine.__new__(BookEngine)
+    engine._global_lock = asyncio.Lock()
+    engine._runtimes = {}
+    engine._run_owners = set()
+    engine.storage = _RecordingStorage(book, Spine(book_id=book.id, chapters=[]), [])
+
+    # Stop before any model call: the stamp must already be written.
+    # Exploration is wrapped in ``except Exception`` (it degrades to a
+    # proposal-only spine), so the stop has to come from the synthesis stage,
+    # which is not guarded.
+    class _Stop(Exception):
+        pass
+
+    class _Explorer:
+        def __init__(self, **kwargs) -> None:
+            pass
+
+        async def explore(self, **kwargs):
+            raise RuntimeError("no network in this test")
+
+    class _Synthesizer:
+        def __init__(self, **kwargs) -> None:
+            pass
+
+        async def synthesize(self, **kwargs):
+            raise _Stop
+
+    monkeypatch.setattr(engine_module, "SourceExplorer", _Explorer)
+    monkeypatch.setattr(engine_module, "SpineSynthesizer", _Synthesizer)
+
+    before = time.time()
+    with pytest.raises(_Stop):
+        await engine.confirm_proposal(book_id=book.id)
+    after = time.time()
+
+    stamped = engine.storage.book.metadata.get("compile_started_at")
+    assert stamped is not None, "confirm_proposal did not stamp the run start"
+    assert before - 1.0 <= stamped <= after + 1.0
+    # And the run is claimed, so a later open keeps this clock.
+    assert book.id in engine._run_owners

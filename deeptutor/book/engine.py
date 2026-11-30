@@ -306,6 +306,15 @@ def source_summaries(inputs: BookInputs) -> list[BookSourceSummary]:
     for row in inputs.source_refs or []:
         if not isinstance(row, dict):
             continue
+        # ``source_refs`` carries every selected material, including the
+        # knowledge bases that already have their own field. ``BookCreator.tsx``
+        # sends selected KBs through both channels (``hydrateTopicSource`` and
+        # ``knowledge_bases``), so without this filter ``Book.sources`` repeats
+        # every KB beside ``Book.knowledge_bases`` and the proposal form renders
+        # duplicate chips. ``goal`` is excluded for the same reason: it is
+        # bookkeeping, not a citable material.
+        if str(row.get("kind") or "") in {"knowledge_base", "goal"}:
+            continue
         add(
             str(row.get("kind") or ""),
             str(row.get("label") or ""),
@@ -650,6 +659,26 @@ class BookEngine:
             knowledge_bases=list(book.knowledge_bases),
             language=book.language,
         )
+
+        # Stamp the run before the spine synthesis, not only in confirm_spine.
+        # Issue #2762 reports the clock restarting during "Synthesise the spine",
+        # which is exactly this stretch: nothing had stamped a start yet, so
+        # ``generation.started_at`` was 0 and the reader fell back to
+        # ``progress.startedAt`` (this tab's first event). Confirming the
+        # proposal is when the run visibly begins for the reader, so it owns the
+        # stamp; confirm_spine keeps re-stamping because compiling is a new
+        # stretch of work with its own queue.
+        #
+        # ``_run_owners`` is what makes a later ``resume_book`` keep this clock
+        # instead of resetting it on every open.
+        book.metadata = {
+            **(book.metadata or {}),
+            "compile_started_at": time.time(),
+        }
+        run_owners = getattr(self, "_run_owners", None)
+        if run_owners is not None:
+            run_owners.add(book.id)
+        self.storage.save_book(book)
 
         async with bstream.stage(STAGE_SPINE):
             # ── Sub-stage 1: Source exploration ──────────────────────

@@ -161,8 +161,15 @@ export default function BookCreator({
     }
   }
   const currentProposal = editProposal || proposal
-  const summaryChips = selected.size
-    ? [{ icon: Database, label: t('{{count}} selected', { count: selected.size }) }]
+  // Reopening a draft restores no local picker state, so ``selected`` is empty
+  // even though the book does have inputs. Falling back to the book keeps the
+  // collapsed header from claiming "No knowledge sources selected" directly
+  // above a proposal that lists the sources it used (#2762 review).
+  const savedSourceCount =
+    (book?.knowledge_bases?.length || 0) + (book?.sources?.length || 0)
+  const chipCount = selected.size || savedSourceCount
+  const summaryChips = chipCount
+    ? [{ icon: Database, label: t('{{count}} selected', { count: chipCount }) }]
     : []
 
   return (
@@ -454,7 +461,9 @@ function ProposalForm({
               ))}
               {usableSources.map((source, index) => (
                 <span
-                  key={`src:${source.source_id || index}`}
+                  // Include the kind and the index: the same source id can
+                  // appear under more than one kind, and a bare id collides.
+                  key={`src:${source.kind || ''}:${source.source_id || index}:${index}`}
                   title={
                     source.available === false
                       ? t('Selected, but could not be read when this book was created.')

@@ -126,4 +126,42 @@ describe('BookCreator source display (#2762)', () => {
     expect(chip).toHaveTextContent('broken.pdf')
     expect(chip.className).toContain('line-through')
   })
+
+  // ── Review follow-up (#2762) ──────────────────────────────────────────
+
+  it('does not duplicate a knowledge base that is also in sources', () => {
+    // The engine projects ``source_summaries`` without KBs, but an older book
+    // may still carry one; the form must not render the same KB twice.
+    renderWith(
+      book({
+        knowledge_bases: ['course-kb'],
+        sources: [
+          { kind: 'knowledge_base', label: 'nested/notes-kb' },
+          { kind: 'notebook', label: 'Section notes' },
+        ],
+      })
+    )
+
+    expect(screen.getAllByText('course-kb')).toHaveLength(1)
+  })
+
+  it('does not claim no sources on a reopened draft with saved inputs', () => {
+    // Reopening a draft restores no local picker state, so ``selected`` is
+    // empty; the collapsed header used to say "No knowledge sources selected"
+    // directly above the proposal's "Sources used" list.
+    renderWith(
+      book({
+        knowledge_bases: ['course-kb'],
+        sources: [{ kind: 'notebook', label: 'Section notes' }],
+      })
+    )
+
+    expect(screen.queryByText('No knowledge sources selected')).not.toBeInTheDocument()
+  })
+
+  it('still says no sources when the book really has none', () => {
+    renderWith(book({ knowledge_bases: [], sources: [] }))
+
+    expect(screen.getByText('No knowledge sources selected')).toBeInTheDocument()
+  })
 })
