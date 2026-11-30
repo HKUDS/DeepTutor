@@ -120,40 +120,32 @@ def test_quiet_inference_is_not_killed_for_log_silence(tmp_path, monkeypatch):
 
 
 def test_explicit_client_timeout_also_bounds_parent_runtime(tmp_path, monkeypatch):
-    """The configured deadline reaches the child and bounds the parse.
-
-    The assertion reads a file the child writes, but the child is killed at the
-    deadline. If interpreter startup is slower than that deadline the record
-    never exists, and the failure would describe the runner instead of the
-    behaviour (review on #3089). ``run_fixture`` takes no ``run=`` hook here, so
-    the record is written *before* the child parks: what is under test is that
-    the configured value arrived and bounded the parse.
-    """
     code = (
         "import os,sys,time,pathlib; p=pathlib.Path(sys.argv[1]); "
-        "(p/'deadline.txt').write_text(os.environ['MINERU_TASK_RESULT_TIMEOUT_SECONDS']); "
-        "time.sleep(10)"
+        "record=p/'deadline.tmp'; "
+        "record.write_text(os.environ['MINERU_TASK_RESULT_TIMEOUT_SECONDS']); "
+        "record.rename(p/'deadline.txt'); time.sleep(60)"
     )
+
+    def wait_for_deadline_record() -> Path:
+        return _await_marker(
+            ".mineru-attempt-*/output/deadline.txt",
+            tmp_path / "out",
+            what="CLI deadline record",
+        )
+
+    # Let the fixture record the configuration before the parent can time out.
     result, elapsed = run_fixture(
         tmp_path,
         monkeypatch,
         code,
+        run=SimpleNamespace(check=wait_for_deadline_record),
         extra_env={"MINERU_TASK_RESULT_TIMEOUT_SECONDS": "1.2"},
     )
     assert result.reason is local.LocalParseReason.TIMEOUT
     assert "1.2 seconds" in result.detail
-    # Only assert the timing bound loosely: startup latency lands in here too.
     assert elapsed < 20, f"deadline enforcement took {elapsed:.1f}s"
-    # The child writes the record before sleeping, so it exists whenever the
-    # child got started at all. Say so explicitly rather than raising a bare
-    # unpacking error when it did not.
-    deadline = _await_marker(
-        ".mineru-attempt-*/output/deadline.txt",
-        tmp_path / "out",
-        timeout=30,
-        what="CLI deadline record",
-    )
-    assert deadline.read_text() == "1.2"
+    assert wait_for_deadline_record().read_text() == "1.2"
 
 
 def test_parent_exit_does_not_wait_for_descendant_stdout(tmp_path, monkeypatch):
