@@ -1,5 +1,5 @@
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 import logging
 import sys
 
@@ -121,13 +121,44 @@ async def lifespan(app: FastAPI):
     # Build one process-level dependency graph.  Every adapter resolves turns
     # through this container, so a WebSocket cannot accidentally construct a
     # second store/runtime for the same authenticated scope.
-    from deeptutor.app.container import get_application_container
+    from deeptutor.app.container import close_application_container, get_application_container
 
     application_container = getattr(app.state, "application_container", None)
-    if application_container is None:
+    owns_default = application_container is None
+    if owns_default:
         application_container = get_application_container()
-        app.state.application_container = application_container
     await application_container.start()
+    async with (
+        AsyncExitStack() as bus_cleanup,
+        AsyncExitStack() as cleanup,
+        AsyncExitStack() as progress_ports,
+    ):
+        if owns_default:
+            app.state.application_container = application_container
+            cleanup.callback(delattr, app.state, "application_container")
+        cleanup.push_async_callback(_close_runtime_clients)
+        cleanup.push_async_callback(
+            _stop_resource,
+            "application container",
+            close_application_container if owns_default else application_container.close,
+        )
+        await _start_api_services(app, application_container, cleanup, progress_ports, bus_cleanup)
+        app.state.ready = True
+        try:
+            yield
+        finally:
+            app.state.ready = False
+            logger.info("Application shutdown")
+
+
+async def _stop_resource(name, close):
+    try:
+        await close()
+    except Exception:
+        logger.exception("Failed to stop %s", name)
+
+
+async def _start_api_services(app, application_container, cleanup, progress_ports, bus_cleanup):
     if module_enabled("knowledge"):
         from deeptutor.api.utils.progress_broadcaster import ProgressBroadcaster
         from deeptutor.api.utils.task_log_stream import get_task_stream_manager
@@ -137,6 +168,7 @@ async def lifespan(app: FastAPI):
             broadcast=ProgressBroadcaster.get_instance().broadcast,
             emit_task_event=get_task_stream_manager().emit,
         )
+        progress_ports.callback(install_progress_ports, broadcast=None, emit_task_event=None)
     migration_reports = await application_container.run_startup_data_migrations()
     legacy_reports = migration_reports["legacy_chat"]
     migrated_reports = [report for report in legacy_reports if report.get("source_hash")]
@@ -181,6 +213,7 @@ async def lifespan(app: FastAPI):
         from deeptutor.events.event_bus import get_event_bus
 
         event_bus = get_event_bus()
+        bus_cleanup.push_async_callback(_stop_resource, "EventBus", event_bus.stop)
         await event_bus.start()
         logger.info("EventBus started")
     except Exception as e:
@@ -267,6 +300,7 @@ async def lifespan(app: FastAPI):
         recovery_interval_seconds=application_container.settings.recovery_interval_seconds,
     )
     app.state.background_supervisor = background_supervisor
+    cleanup.push_async_callback(_stop_resource, "background leader", background_supervisor.close)
     await background_supervisor.start()
 
     # Ping PocketBase if configured — logs a warning (not an error) if unreachable
@@ -297,28 +331,8 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning(f"v1 memory migration failed: {e}")
 
-    app.state.ready = True
-    yield
 
-    # Execute on shutdown
-    app.state.ready = False
-    logger.info("Application shutdown")
-
-    if module_enabled("knowledge"):
-        install_progress_ports(broadcast=None, emit_task_event=None)
-
-    try:
-        await background_supervisor.close()
-        logger.info("Leader-owned background services stopped")
-    except Exception as e:
-        logger.warning(f"Failed to stop background leader: {e}")
-
-    try:
-        await application_container.close()
-        logger.info("Application container closed")
-    except Exception as e:
-        logger.warning(f"Failed to close application container: {e}")
-
+async def _close_runtime_clients():
     # Close MCP server connections. Each one owns an AsyncExitStack inside its
     # own task, so they must be torn down here rather than left to interpreter
     # exit (stdio servers would otherwise leak child processes).
@@ -347,16 +361,6 @@ async def lifespan(app: FastAPI):
         logger.info("Agentic LLM client pool closed")
     except Exception as e:
         logger.warning(f"Failed to close agentic LLM client pool: {e}")
-
-    # Stop EventBus
-    try:
-        from deeptutor.events.event_bus import get_event_bus
-
-        event_bus = get_event_bus()
-        await event_bus.stop()
-        logger.info("EventBus stopped")
-    except Exception as e:
-        logger.warning(f"Failed to stop EventBus: {e}")
 
 
 from deeptutor.services.workspace.activity import WorkspaceActivityMiddleware
