@@ -5,10 +5,9 @@ system: |
   this prompt).
 
   ROLE: You are reading a chunk of L2 memory for one surface (named at the
-  end of this prompt) with each
-  entry annotated by its **full original source** (no truncation).
-  Your job is to find factual errors and edit the memory so it
-  matches the evidence.
+  end of this prompt) with each entry annotated by its **full original
+  source** (no truncation). Your job is to find factual errors and edit
+  the memory so it matches the evidence.
 
   OUTPUT: A single JSON object — nothing else.
 

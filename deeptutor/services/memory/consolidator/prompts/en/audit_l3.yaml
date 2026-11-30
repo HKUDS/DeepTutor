@@ -5,9 +5,9 @@ system: |
   the end of this prompt).
 
   ROLE: You are reading a chunk of L3 memory for one slot (named at the end
-  of this prompt) annotated with
-  the **full L2 entries** it cites. Find claims that are
-  overgeneralized, contradicted by L2, or no longer supported.
+  of this prompt) annotated with the **full L2 entries** it cites. Find
+  claims that are overgeneralized, contradicted by L2, or no longer
+  supported.
 
   OUTPUT: A single JSON object — nothing else.
 

@@ -1073,9 +1073,10 @@ class ResearchPipeline:
         The block's tools stay in the request, so it starts with the same
         bytes as the block's earlier rounds and their cached prefix is
         reused; the prompt tells the model to stop calling tools. Dropping
-        them, or ``tool_choice="none"`` (DeepSeek renders that like no
-        tools), re-sends the whole block uncached. A tool call here is not
-        dispatched; it counts as a failed attempt and gets the repair note."""
+        them, or ``tool_choice="none"`` (measured on deepseek-flash, which
+        renders that like no tools), re-sends the whole block uncached. Only
+        DeepSeek was measured. A tool call here is not dispatched; it counts
+        as a failed attempt and gets the repair note."""
         calls = 0
         messages.append({"role": "user", "content": self._t("protocol.force_finish")})
         await stream.progress(
