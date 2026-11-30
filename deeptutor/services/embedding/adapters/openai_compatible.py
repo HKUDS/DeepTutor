@@ -46,6 +46,7 @@ def rejects_absent_encoding_format(status_code: int, body: str) -> bool:
 
 class OpenAICompatibleEmbeddingAdapter(BaseEmbeddingAdapter):
     NO_KEY_SENTINEL = "sk-no-key-required"
+    PROVIDER_NAME = "openai_compat"
 
     MODELS_INFO = {
         "text-embedding-3-large": {"default": 3072, "dimensions": [256, 512, 1024, 3072]},
@@ -133,6 +134,23 @@ class OpenAICompatibleEmbeddingAdapter(BaseEmbeddingAdapter):
             first = c[0]
             # list of {"embedding":[...]}
             if isinstance(first, dict) and "embedding" in first:
+                if any(isinstance(item, dict) and "index" in item for item in c):
+                    # An explicit provider index identifies the input, not the
+                    # position of this row in the response array. Do not let a
+                    # partial/duplicate mapping silently attach vectors to the
+                    # wrong documents. Index-free proxy schemas retain their
+                    # historical positional behavior.
+                    indices = [item.get("index") if isinstance(item, dict) else None for item in c]
+                    if any(type(index) is not int for index in indices) or set(indices) != set(
+                        range(len(c))
+                    ):
+                        raise ValueError(
+                            "Embedding response indices must identify each input exactly once."
+                        )
+                    return [
+                        item.get("embedding") or []
+                        for item in sorted(c, key=lambda item: item["index"])
+                    ]
                 return [item.get("embedding") or [] for item in c if isinstance(item, dict)]
             # list of vectors [[...], ...]
             if isinstance(first, list):
@@ -145,6 +163,7 @@ class OpenAICompatibleEmbeddingAdapter(BaseEmbeddingAdapter):
         )
 
     _MAX_RETRIES = 5
+    _MAX_RATE_LIMIT_RETRIES = 8
     _RETRY_BACKOFF = 1.0
     _RATE_LIMIT_BACKOFF = 5.0
 
@@ -168,14 +187,8 @@ class OpenAICompatibleEmbeddingAdapter(BaseEmbeddingAdapter):
             send_dimensions=self.send_dimensions,
         )
 
-    async def embed(self, request: EmbeddingRequest) -> EmbeddingResponse:
-        import asyncio
-
-        headers = {"Content-Type": "application/json"}
-        api_key = self._auth_api_key()
-        self._set_auth_header(headers, api_key)
-        headers.update({str(k): str(v) for k, v in self.extra_headers.items()})
-
+    def _build_payload(self, request: EmbeddingRequest) -> dict[str, Any]:
+        """Build provider parameters independently of the shared HTTP transport."""
         # Multimodal: pass `contents` through as `input` only for model names
         # that clearly advertise image/vision embedding support. This prevents
         # image indexing from accidentally hitting ordinary text-embedding
@@ -209,6 +222,17 @@ class OpenAICompatibleEmbeddingAdapter(BaseEmbeddingAdapter):
         dim_value = request.dimensions or self.dimensions
         if dim_value and self._should_send_dimensions(model):
             payload["dimensions"] = dim_value
+        return payload
+
+    async def embed(self, request: EmbeddingRequest) -> EmbeddingResponse:
+        import asyncio
+
+        headers = {"Content-Type": "application/json"}
+        api_key = self._auth_api_key()
+        self._set_auth_header(headers, api_key)
+        headers.update({str(k): str(v) for k, v in self.extra_headers.items()})
+        model = request.model or self.model
+        payload = self._build_payload(request)
 
         # URL transparency: hit `base_url` verbatim. Azure's `?api-version=...`
         # is a query param (not a path component) so we still append it.
@@ -229,10 +253,13 @@ class OpenAICompatibleEmbeddingAdapter(BaseEmbeddingAdapter):
         )
         last_exc: Exception | None = None
         rate_limit_retries = 0
+        transport_retries = 0
         # 槽位必须 > 限流重试上限：429 的 continue 也消耗 attempt，若循环
         # 先耗尽而 last_exc 仍为 None，会静默落到循环外的 data 引用上
-        # （UnboundLocalError）。多给 4 个槽位兜住 8 轮限流 + 网络重试。
-        for attempt in range(1 + max(self._MAX_RETRIES, 10)):
+        # （UnboundLocalError）。限流与网络重试各自计数，槽位按两者之和
+        # （_MAX_RATE_LIMIT_RETRIES 轮限流 + _MAX_RETRIES 次网络重试
+        # + 1 次 encoding_format 重试）给足。
+        for _attempt in range(1 + self._MAX_RETRIES + self._MAX_RATE_LIMIT_RETRIES + 1):
             try:
                 async with httpx.AsyncClient(
                     timeout=timeout, verify=not disable_ssl_verify_enabled()
@@ -244,10 +271,10 @@ class OpenAICompatibleEmbeddingAdapter(BaseEmbeddingAdapter):
                         if self._key_pool:
                             self._key_pool.mark_429(api_key)
                         # 滑动窗口 429 是瞬态的：长跑（全库 reindex 数小时）里
-                        # 单次 429 不该报废整跑。最多 8 轮，每轮等窗口滑过
+                        # 单次 429 不该报废整跑。最多 _MAX_RATE_LIMIT_RETRIES 轮，每轮等窗口滑过
                         # （Retry-After 优先，无头保守 60s）。月度额度耗尽的
-                        # 429 会连挂 8 轮后仍然 raise，不会无限空转。
-                        if rate_limit_retries < 8:
+                        # 429 会连挂 _MAX_RATE_LIMIT_RETRIES 轮后仍然 raise，不会无限空转。
+                        if rate_limit_retries < self._MAX_RATE_LIMIT_RETRIES:
                             rate_limit_retries += 1
                             retry_after = parse_retry_after_seconds(
                                 response.headers.get("Retry-After")
@@ -269,7 +296,7 @@ class OpenAICompatibleEmbeddingAdapter(BaseEmbeddingAdapter):
                             status=429,
                             model=model,
                             url=url,
-                            provider="openai_compat",
+                            provider=self.PROVIDER_NAME,
                         )
 
                     if response.status_code >= 400:
@@ -291,7 +318,7 @@ class OpenAICompatibleEmbeddingAdapter(BaseEmbeddingAdapter):
                             body=body_text,
                             model=model,
                             url=url,
-                            provider="openai_compat",
+                            provider=self.PROVIDER_NAME,
                         )
 
                     # A 2xx response with non-JSON body usually means the
@@ -328,7 +355,7 @@ class OpenAICompatibleEmbeddingAdapter(BaseEmbeddingAdapter):
                             body=body_text,
                             model=model,
                             url=url,
-                            provider="openai_compat",
+                            provider=self.PROVIDER_NAME,
                         ) from exc
                 break
             except httpx.TransportError as exc:
@@ -338,11 +365,12 @@ class OpenAICompatibleEmbeddingAdapter(BaseEmbeddingAdapter):
                 # Retrying any of these with backoff is safe and obviates the
                 # need to keep extending an explicit allow-list.
                 last_exc = exc
-                if attempt < self._MAX_RETRIES:
-                    wait = self._RETRY_BACKOFF * (2**attempt)
+                if transport_retries < self._MAX_RETRIES:
+                    wait = self._RETRY_BACKOFF * (2**transport_retries)
+                    transport_retries += 1
                     logger.warning(
                         f"Embedding request transport error ({type(exc).__name__}: {exc}) "
-                        f"on attempt {attempt + 1}/{1 + self._MAX_RETRIES}, "
+                        f"on attempt {transport_retries}/{1 + self._MAX_RETRIES}, "
                         f"retrying in {wait:.1f}s..."
                     )
                     await asyncio.sleep(wait)

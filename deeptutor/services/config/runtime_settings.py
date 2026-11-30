@@ -3,8 +3,11 @@ from __future__ import annotations
 from copy import deepcopy
 from dataclasses import dataclass
 import json
+import logging
 import os
 from pathlib import Path
+import threading
+import time
 from typing import Any, Callable
 
 from deeptutor.services.file_io import atomic_write_json as _atomic_write_json
@@ -12,6 +15,8 @@ from deeptutor.services.path_service import get_path_service
 
 from .image_description import normalize_image_description_model
 from .origins import normalize_origins
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_SYSTEM_SETTINGS: dict[str, Any] = {
     "version": 1,
@@ -38,6 +43,12 @@ DEFAULT_SYSTEM_SETTINGS: dict[str, Any] = {
     # Conservative chat -> deep_question routing. Explicit requests only, and
     # callers can still pass config.auto_route=false for a single turn.
     "capability_routing_enabled": False,
+    # Which backend serves web_fetch calls (issue #2448): "local" (the
+    # in-process extractor, default) or a registered remote backend such as
+    # "deepseek". Read at call time so a change applies to the next fetch;
+    # validated against the FETCH_PROVIDERS table in _normalize_system.
+    # DEEPTUTOR_FETCH_BACKEND is the deployment override.
+    "web_fetch_backend": "local",
     # Reference policy applied after every web-search provider. This belongs in
     # runtime JSON so packaged installs and the settings service share one
     # source of truth; project main.yaml is intentionally not an operator
@@ -222,6 +233,9 @@ _DEFAULT_DOCLING_ENGINE: dict[str, Any] = {
     "do_ocr": False,
     "do_table_structure": True,
     "allow_local_model_download": False,
+    "do_formula_enrichment": False,
+    "do_picture_classification": False,
+    "do_picture_description": False,
 }
 
 # markitdown engine slice. Pure-Python, no model downloads. Optionally uses
@@ -397,6 +411,7 @@ DEFAULT_LIGHTRAG_SETTINGS: dict[str, Any] = {
     "version": 2,
     "top_k": 60,
     "response_type": "Multiple Paragraphs",
+    "reranker_model": "",
     "max_concurrent_files": 1,
     "llm_model_max_async": 4,
     "entity_extract_max_gleaning": 1,
@@ -475,14 +490,55 @@ def _deepcopy_default(defaults: dict[str, Any]) -> dict[str, Any]:
     return deepcopy(defaults)
 
 
-def _json_object(path: Path) -> dict[str, Any]:
+# An unparseable document is reported at most once per interval per path.
+# The startup load runs before logging is configured, so that first record
+# reaches only the process output; the throttle lets a later load — after
+# logging is set up — report the same document again, without letting a
+# per-request load flood the log.
+_UNREADABLE_DOCUMENT_WARNING_INTERVAL_SECONDS = 60.0
+_unreadable_document_warned_at: dict[Path, float] = {}
+_unreadable_document_warning_lock = threading.Lock()
+
+
+def _warn_unreadable_document(name: str, path: Path, problem: str) -> None:
+    """Report a settings document that cannot be parsed, once a minute per path."""
+    now = time.monotonic()
+    with _unreadable_document_warning_lock:
+        last_warned_at = _unreadable_document_warned_at.get(path)
+        if (
+            last_warned_at is not None
+            and now - last_warned_at < _UNREADABLE_DOCUMENT_WARNING_INTERVAL_SECONDS
+        ):
+            return
+        _unreadable_document_warned_at[path] = now
+    logger.warning(
+        "Ignoring unreadable %s settings document %s (%s); using defaults for this "
+        "process and leaving the file untouched.",
+        name,
+        path,
+        problem,
+    )
+
+
+def _json_document(path: Path) -> tuple[dict[str, Any], str]:
+    """Read one settings document, reporting why it is not usable.
+
+    Returns ``(document, problem)``. ``problem`` is empty both for a usable
+    document and for a file that is merely absent or empty — the caller then
+    creates it from defaults. A file that exists but does not decode, or
+    decodes to something other than a JSON object, is reported instead of
+    being flattened to ``{}``, so the caller can keep the operator's bytes
+    rather than overwrite them with defaults.
+    """
     if not path.exists() or path.stat().st_size == 0:
-        return {}
+        return {}, ""
     try:
         loaded = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
-        return {}
-    return loaded if isinstance(loaded, dict) else {}
+    except Exception as exc:  # noqa: BLE001 - the message is what we report
+        return {}, f"{type(exc).__name__}: {exc}"
+    if not isinstance(loaded, dict):
+        return {}, f"expected a JSON object, found {type(loaded).__name__}"
+    return loaded, ""
 
 
 def _string(value: Any) -> str:
@@ -502,8 +558,31 @@ def _host_list(value: Any) -> list[str]:
 
 def _string_or_list(value: Any) -> str | list[str]:
     if isinstance(value, list):
-        return [item for raw in value if (item := _string(raw))]
+        return [_string(raw) for raw in value if (item := _string(raw))]
     return _string(value)
+
+
+def _normalize_web_fetch_backend(value: Any) -> str:
+    """Validate the web_fetch backend against the FETCH_PROVIDERS table.
+
+    Unknown or missing values resolve to the default ("local") rather than
+    failing the whole system-settings load — a bad value must never break
+    web_fetch — and a non-empty unknown value warns so the operator sees the
+    setting was ignored. Imported lazily: provider_runtime pulls a wide
+    dependency chain that runtime_settings, loaded very early, must not drag
+    in.
+    """
+    from .provider_runtime import DEFAULT_FETCH_PROVIDER, SUPPORTED_FETCH_PROVIDERS
+
+    backend = _string(value).lower()
+    if backend and backend not in SUPPORTED_FETCH_PROVIDERS:
+        logger.warning(
+            "Ignoring unknown web_fetch_backend=%r; using the %r fetch backend.",
+            backend,
+            DEFAULT_FETCH_PROVIDER,
+        )
+        return DEFAULT_FETCH_PROVIDER
+    return backend if backend in SUPPORTED_FETCH_PROVIDERS else DEFAULT_FETCH_PROVIDER
 
 
 class RuntimeSettingsService:
@@ -866,12 +945,21 @@ class RuntimeSettingsService:
         normalizer: Callable[[dict[str, Any]], dict[str, Any]],
     ) -> dict[str, Any]:
         path = self.path_for(name)
-        loaded = _json_object(path)
+        loaded, problem = _json_document(path)
         if loaded:
             normalized = normalizer({**defaults, **loaded})
             if normalized != loaded:
                 _atomic_write_json(path, normalized)
             return normalized
+
+        if problem:
+            # The document exists but is not a JSON object. Keep the operator's
+            # bytes and serve the defaults for this process: rewriting the file
+            # would silently drop settings the operator wrote by hand, and
+            # raising is not an option because load_system also runs per
+            # request.
+            _warn_unreadable_document(name, path, problem)
+            return normalizer(_deepcopy_default(defaults))
 
         normalized = normalizer(_deepcopy_default(defaults))
         _atomic_write_json(path, normalized)
@@ -929,6 +1017,8 @@ class RuntimeSettingsService:
             payload["sandbox_allow_subprocess"] = value
         if value := self._process_env_value("DEEPTUTOR_CAPABILITY_ROUTING_ENABLED"):
             payload["capability_routing_enabled"] = value
+        if value := self._process_env_value("DEEPTUTOR_FETCH_BACKEND"):
+            payload["web_fetch_backend"] = value
         if value := self._process_env_value("CHAT_ATTACHMENT_MAX_FILE_MB"):
             payload["chat_attachment_max_file_mb"] = value
         if value := self._process_env_value("CHAT_ATTACHMENT_MAX_TOTAL_MB"):
@@ -1162,6 +1252,7 @@ class RuntimeSettingsService:
             "version": 2 if roles is not None or settings.get("version") == 2 else 1,
             "top_k": _coerce_clamped_int(settings.get("top_k"), 60, 1, 200),
             "response_type": self._normalize_response_type(settings.get("response_type")),
+            "reranker_model": _string(settings.get("reranker_model"))[:200],
             "max_concurrent_files": _coerce_clamped_int(
                 settings.get("max_concurrent_files"), 1, 1, 16
             ),
@@ -1288,6 +1379,11 @@ class RuntimeSettingsService:
             "api_token": _string(settings.get("api_token")),
             "do_ocr": _coerce_bool(settings.get("do_ocr"), False),
             "do_table_structure": _coerce_bool(settings.get("do_table_structure"), True),
+            "do_formula_enrichment": _coerce_bool(settings.get("do_formula_enrichment"), False),
+            "do_picture_classification": _coerce_bool(
+                settings.get("do_picture_classification"), False
+            ),
+            "do_picture_description": _coerce_bool(settings.get("do_picture_description"), False),
             "allow_local_model_download": _coerce_bool(
                 settings.get("allow_local_model_download"), False
             ),
@@ -1385,6 +1481,7 @@ class RuntimeSettingsService:
             "capability_routing_enabled": _coerce_bool(
                 settings.get("capability_routing_enabled"), False
             ),
+            "web_fetch_backend": _normalize_web_fetch_backend(settings.get("web_fetch_backend")),
             "web_search_source_filtering": {
                 "enabled": _coerce_bool(source_filter.get("enabled"), True),
                 "blocked_domains": _string_or_list(source_filter.get("blocked_domains")),

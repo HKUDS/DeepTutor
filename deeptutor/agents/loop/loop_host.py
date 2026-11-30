@@ -6,6 +6,7 @@ It runs inside the originating Python task to preserve account/workspace scopes.
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING, Any
 
 from deeptutor.runtime.agentic.messages import (
@@ -14,6 +15,7 @@ from deeptutor.runtime.agentic.messages import (
 )
 from deeptutor.runtime.agentic.tool_dispatch import DispatchOutcome
 from deeptutor.services.llm import LLMReasoningBudgetExhausted, finish_was_truncated
+from deeptutor.services.llm.types import CONTEXT_LENGTH_EXCEEDED_FINISH
 
 from . import loop_state as values
 
@@ -45,6 +47,8 @@ class AgentLoopHost:
         self.override_after_tools = False
         self.recovery_tools: frozenset[str] | None = None
         self.recovery_schemas: list[dict[str, Any]] | None = None
+        self.round_max_tokens = self.pipeline.loop_max_tokens
+        self.next_round_max_tokens: int | None = None
 
     async def invoke(self, operation: str, args: dict[str, Any], state: dict[str, Any]) -> Any:
         operations = {
@@ -147,6 +151,8 @@ class AgentLoopHost:
     async def call_round(self, *, settling: bool, first: bool) -> dict[str, bool]:
         self.override_after_tools = False
         await self.read_inbox()
+        self.round_max_tokens = self.next_round_max_tokens or self.pipeline.loop_max_tokens
+        self.next_round_max_tokens = None
         self.result = await self.loop._call_llm(
             messages=self.messages,
             label=self.pipeline._t("labels.final_response", default="Final response")
@@ -154,13 +160,23 @@ class AgentLoopHost:
             else self.pipeline._t("labels.exploring", default="Exploring"),
             call_kind="agent_loop_round",
             trace_role="response" if settling else "explore",
-            max_tokens=self.pipeline.loop_max_tokens,
+            max_tokens=self.round_max_tokens,
             tool_schemas=self.recovery_schemas
             if self.recovery_tools is not None
             else self.loop.tool_schemas,
             defer_visible_output=self.pipeline._capability_buffers_visible_output(self.context),
             tool_choice=self.pipeline.initial_tool_choice if first else None,
         )
+        if str(self.result.finish_reason or "").strip().lower() == CONTEXT_LENGTH_EXCEEDED_FINISH:
+            # The input context is full, so resuming (``continue_truncated``) would
+            # resend the same history. Finish the round and tell the reader why.
+            await self.warning(
+                "notices.context_length_exceeded",
+                (
+                    "The conversation filled the model's context window, so the answer was cut "
+                    "off. Start a new chat or shorten the history and try again."
+                ),
+            )
         rejected = self.recovery_tools is not None and any(
             str(call.get("name") or "").strip() not in self.recovery_tools
             for call in self.result.tool_calls
@@ -175,7 +191,7 @@ class AgentLoopHost:
             "hasText": bool(self.loop._clean(self.result.text)),
             "truncated": finish_was_truncated(self.result.finish_reason),
             "reasoningBudgetExhausted": values._reasoning_budget_exhausted(
-                self.result, self.pipeline.loop_max_tokens
+                self.result, self.round_max_tokens
             ),
         }
 
@@ -186,7 +202,7 @@ class AgentLoopHost:
             self.pipeline._t(
                 "notices.reasoning_budget_exhausted",
                 default=(
-                    "The model exhausted its output budget on internal reasoning twice without "
+                    "The model exhausted its output budget on internal reasoning without "
                     "producing an answer or tool action. Please retry, lower reasoning effort, "
                     "or split the task into smaller steps."
                 ),
@@ -196,17 +212,53 @@ class AgentLoopHost:
                 "reasoning_chars": self.result.reasoning_chars,
                 "completion_tokens": self.result.usage.get("completion_tokens"),
                 "reasoning_tokens": self.result.usage.get("reasoning_tokens"),
+                "requested_max_tokens": self.round_max_tokens,
+                "recovery_strategy": self.pipeline.reasoning_budget_recovery.strategy,
+                "usage": self.pipeline.usage.summary(),
             },
         )
 
     async def continue_truncated(self) -> None:
         result = self.result
         assert result is not None
+        if values._reasoning_budget_exhausted(result, self.round_max_tokens):
+            policy = self.pipeline.reasoning_budget_recovery
+            if policy.strategy == "stop":
+                await self.raise_reasoning_budget()
+            next_budget = (
+                policy.max_tokens
+                if policy.strategy == "increase_output_budget"
+                else self.pipeline.loop_max_tokens
+            )
+            self.next_round_max_tokens = next_budget
+            await self.stream.progress(
+                self.pipeline._t(
+                    "notices.reasoning_budget_increased"
+                    if policy.strategy == "increase_output_budget"
+                    else "notices.reasoning_budget_recovery",
+                    previous_max_tokens=self.round_max_tokens,
+                    next_max_tokens=next_budget,
+                    default="Internal reasoning used the output budget; applying the configured recovery policy.",
+                ),
+                source=self.loop.source,
+                stage=self.loop.stage,
+                metadata={
+                    "trace_kind": "warning",
+                    "recovery_kind": "reasoning_budget",
+                    "recovery_strategy": policy.strategy,
+                    "previous_max_tokens": self.round_max_tokens,
+                    "next_max_tokens": next_budget,
+                    "reasoning_effort": self.pipeline.reasoning_effort,
+                    "recovery_attempt": self.state.reasoning_budget_recoveries,
+                    "usage": self.pipeline.usage.summary(),
+                },
+            )
+        else:
+            await self.warning(
+                "notices.output_truncated",
+                "The model output reached its token limit; asked it to continue.",
+            )
         await self.loop._release_deferred_output(result)
-        await self.warning(
-            "notices.output_truncated",
-            "The model output reached its token limit; asked it to continue.",
-        )
         if result.visible_text:
             self.continued.append(result.visible_text)
         if values._has_replayable_assistant_state(result):
@@ -321,6 +373,50 @@ class AgentLoopHost:
             ),
         )
 
+    async def _refuse_truncated_tool_calls(self, result: values.LLMCallResult) -> DispatchOutcome:
+        """Tell the model each call in a cut-off round was not executed.
+
+        Display parsing uses the stdlib decoder only. A partial value is never
+        repaired and never passed to a tool.
+        """
+        notice = (
+            "Model output was truncated. No tools in this batch were executed; "
+            "retry with complete arguments."
+        )
+        tool_messages: list[dict[str, Any]] = []
+        for call in result.tool_calls:
+            name = str(call.get("name") or "")
+            raw = call.get("arguments") or ""
+            parsed: Any
+            try:
+                parsed = json.loads(raw) if isinstance(raw, str) else raw
+            except json.JSONDecodeError:
+                parsed = None
+            display = parsed if isinstance(parsed, dict) else {"arguments": raw}
+            await self.stream.tool_call(
+                tool_name=name,
+                args=display,
+                source=self.loop.source,
+                stage=self.loop.stage,
+                metadata={"trace_kind": "tool_call", "truncated": True},
+            )
+            await self.stream.tool_result(
+                tool_name=name,
+                result=notice,
+                source=self.loop.source,
+                stage=self.loop.stage,
+                metadata={"trace_kind": "tool_result", "truncated": True},
+            )
+            tool_messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": call.get("id") or "",
+                    "name": name,
+                    "content": notice,
+                }
+            )
+        return DispatchOutcome(tool_messages=tool_messages)
+
     async def dispatch_tools(self) -> dict[str, bool]:
         result = self.result
         assert result is not None
@@ -328,9 +424,9 @@ class AgentLoopHost:
             await self.warning(
                 "notices.tool_call_truncated",
                 (
-                    "The model reached its output token limit while writing a tool call, so the call "
-                    "may be incomplete. If this repeats, raise this capability's max tokens or pick "
-                    "a model that reasons less."
+                    "The model reached its output token limit while writing a tool call. "
+                    "The call was not executed. If this repeats, raise this capability's "
+                    "max tokens or pick a model that reasons less."
                 ),
             )
         tool_names = tuple(str(call.get("name") or "") for call in result.tool_calls)
@@ -353,13 +449,18 @@ class AgentLoopHost:
         if provider_state is not None:
             assistant["_provider_response_state"] = provider_state
         self.messages.append(assistant)
-        self.dispatch = await self.pipeline._dispatch_tool_calls(
-            tool_calls=result.tool_calls,
-            context=self.context,
-            stream=self.stream,
-            iteration_index=self.state.tool_steps,
-            stage=self.loop.stage,
-        )
+        if finish_was_truncated(result.finish_reason):
+            # json-repair would close a cut-off argument string, and a write
+            # tool would then persist that half value. Refuse the whole batch.
+            self.dispatch = await self._refuse_truncated_tool_calls(result)
+        else:
+            self.dispatch = await self.pipeline._dispatch_tool_calls(
+                tool_calls=result.tool_calls,
+                context=self.context,
+                stream=self.stream,
+                iteration_index=self.state.tool_steps,
+                stage=self.loop.stage,
+            )
         self.state.sources.extend(self.dispatch.sources)
         self.messages.extend(self.dispatch.tool_messages)
         extend_transient_model_messages(
@@ -404,6 +505,7 @@ class AgentLoopHost:
             reason=reason,
             error=error,
             continued_answer_parts=self.continued,
+            max_tokens=self.next_round_max_tokens,
         )
         return {"extraRounds": self.state.rounds - before}
 
