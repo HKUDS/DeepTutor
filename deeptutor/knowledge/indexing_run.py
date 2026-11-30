@@ -379,17 +379,30 @@ class IndexingRun:
             self._save()
 
     def document(self, source: Path, status: str, **details):
+        self.documents([source], status, **details)
+
+    def documents(self, sources, status: str, **details):
+        """Record one status for many sources with a single journal rewrite.
+
+        Each rewrite serializes the whole journal, so per-source calls in a
+        loop cost O(n^2) and can hold the event loop for minutes (#3046).
+        """
         with self._mutex:
             if not self.active:
                 return
             stored = load_run(self.kb_dir)
             if stored and stored.get("task_id") != self.task_id:
                 return
-            key = self.source_key(source)
-            doc = self.data["documents"].setdefault(key, {})
-            doc.update({"status": status, "updated_at": time.time(), **details})
-            self.data["last_progress_at"] = time.time()
-            self._save()
+            now = time.time()
+            changed = False
+            for source in sources:
+                key = self.source_key(Path(source))
+                doc = self.data["documents"].setdefault(key, {})
+                doc.update({"status": status, "updated_at": now, **details})
+                changed = True
+            if changed:
+                self.data["last_progress_at"] = now
+                self._save()
 
     def verify_sources(self):
         self.check()

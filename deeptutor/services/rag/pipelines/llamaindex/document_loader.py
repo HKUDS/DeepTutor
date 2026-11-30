@@ -211,21 +211,25 @@ class LlamaIndexDocumentLoader:
                 if isinstance(getattr(doc, "metadata", None), dict)
                 and doc.metadata.get("file_path")
             }
+            embedding, unusable = [], []
             for name in (
                 classification.parser_files + classification.text_files + classification.image_files
             ):
                 source = Path(name)
                 if str(source.resolve()) in accepted:
-                    run.document(source, "embedding")
+                    embedding.append(source)
                 elif (
                     run.data["documents"].get(run.source_key(source), {}).get("status") != "failed"
                 ):
-                    run.document(
-                        source,
-                        "failed",
-                        reason="invalid_output",
-                        detail="No usable document content.",
-                    )
+                    unusable.append(source)
+            # One journal rewrite per status instead of one per source (#3046).
+            run.documents(embedding, "embedding")
+            run.documents(
+                unusable,
+                "failed",
+                reason="invalid_output",
+                detail="No usable document content.",
+            )
         return documents
 
     def _parse_document(
