@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
+from deeptutor.app.service import TurnApplicationService
 from deeptutor.runtime.coordination import MemoryCoordinator
 from deeptutor.runtime.coordination.journal import TurnEventJournal
 from deeptutor.runtime.coordination.recovery import TurnRecoveryService
+from deeptutor.services.session.protocol import ActiveTurnConflict
 from deeptutor.services.session.sqlite_store import SQLiteSessionStore
 
 
@@ -248,10 +251,22 @@ asyncio.run(run())
         ready = await asyncio.wait_for(asyncio.to_thread(process.stdout.readline), 15)
         assert ready == "ready\n", process.stderr.read() if not ready else ready
         store = SQLiteSessionStore(db)
-        recovery = TurnRecoveryService(MemoryCoordinator(), store)
+        coordinator = MemoryCoordinator()
+        recovery = TurnRecoveryService(coordinator, store)
+        runtime = AsyncMock()
+        runtime.start_turn.side_effect = ActiveTurnConflict("Session already has an active turn")
+        application = TurnApplicationService(
+            SimpleNamespace(get=lambda: store), SimpleNamespace(get=lambda _: runtime), coordinator
+        )
         original = await store.get_events("cli-turn")
         for _ in range(3):
             assert await recovery.recover_once() == 0
+        assert not await application.cancel_turn("cli-turn")
+        assert not await application.submit_user_reply("cli-turn", text="continue")
+        session_id = (await store.get_turn("cli-turn"))["session_id"]
+        with pytest.raises(ActiveTurnConflict):
+            await application.start_turn({"session_id": session_id, "content": "next"})
+        runtime.start_turn.assert_awaited_once()
         assert (await store.get_turn("cli-turn"))["status"] == status
         assert await store.get_events("cli-turn") == original
         process.terminate()
