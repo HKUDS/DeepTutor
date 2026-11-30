@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import json
 import logging
 import os
 from pathlib import Path
@@ -80,7 +81,7 @@ from deeptutor.runtime.agentic.tool_dispatch import (
 )
 from deeptutor.runtime.providers import ToolScope
 from deeptutor.runtime.providers.view import ProviderToolView, build_tool_view
-from deeptutor.runtime.registry.deferred_tools import DeferredToolLoader
+from deeptutor.runtime.registry.deferred_tools import DeferredToolLoader, proxy_call_refusal
 from deeptutor.runtime.registry.tool_registry import get_tool_registry
 from deeptutor.runtime.stream_bus import StreamBus
 from deeptutor.services.config import get_chat_params
@@ -498,6 +499,10 @@ class AgenticLoopPipeline:
         """
         tool_schemas = self._build_llm_tool_schemas(enabled_tools, context)
         if self._tool_view is not None:
+            if self._tool_view.loader is not None:
+                # With ``call_tool`` mounted, loading a tool leaves ``tools[]``
+                # as it is; see ``DeferredToolLoader.proxy``.
+                self._tool_view.loader.proxy = "call_tool" in enabled_tools
             self._tool_view.attach(tool_schemas)
         if tool_schemas:
             # Reuse the last admitted order, including deferred tools loaded
@@ -672,8 +677,13 @@ class AgenticLoopPipeline:
 
     def _tool_manifest(self, enabled_tools: list[str]) -> str:
         names = list(enabled_tools)
-        if self._deferred_loader is not None:
-            for name in sorted(self._deferred_loader.loaded_names):
+        loader = self._deferred_loader
+        if loader is not None:
+            # Tools reached through ``call_tool`` are not in ``tools[]``: listing
+            # them here would invite a direct call, and loading one would grow
+            # this manifest and append another copy of it to the history.
+            proxied = loader.proxied_names if loader.proxy else set()
+            for name in sorted(loader.loaded_names - proxied):
                 if name not in names:
                     names.append(name)
         try:
@@ -873,7 +883,11 @@ class AgenticLoopPipeline:
             DeferredToolLoader,
             render_deferred_tools_manifest,
         )
-        from deeptutor.services.mcp import load_loaded_tools, record_loaded_tools
+        from deeptutor.services.mcp import (
+            load_loaded_tools,
+            load_proxied_tools,
+            record_loaded_tools,
+        )
 
         local_names = {tool.name for tool in tools}
         self._local_deferred_names = local_names
@@ -881,18 +895,28 @@ class AgenticLoopPipeline:
         persisted = load_loaded_tools(context.session_id)
         loaded = persisted | (view.loader.loaded_names if view.loader else set())
         eager = local.eager & local_names
+        recorded_proxied = load_proxied_tools(context.session_id)
+        # An opened mode's tools are native: they join ``tools[]`` and are
+        # called directly, even if an earlier ``load_tools`` had made them
+        # reachable only through ``call_tool``. Otherwise the mode's turns
+        # would have them neither in ``tools[]`` nor in a note saying how to
+        # reach them.
+        promoted = eager & recorded_proxied
+        proxied = recorded_proxied - eager
         # Rules for tools that reach ``tools[]`` without a ``load_tools`` call
-        # (an opened mode): delivered once, in this turn's user message.
+        # (an opened mode): delivered in this turn's user message.
         self._eager_guides = list(
             dict.fromkeys(
-                local.guides[name] for name in sorted(eager - loaded) if name in local.guides
+                local.guides[name]
+                for name in sorted((eager - loaded) | promoted)
+                if name in local.guides
             )
         )
-        if not eager <= loaded:
+        if not eager <= loaded or promoted:
             loaded |= eager
             # Persist now: an eagerly-opened mode's tools stay in this
             # conversation's ``tools[]`` after the mode is left.
-            record_loaded_tools(context.session_id, persisted | eager)
+            record_loaded_tools(context.session_id, persisted | eager, proxied=proxied)
         loader = DeferredToolLoader(
             registry=view.registry,
             session_id=context.session_id,
@@ -900,6 +924,7 @@ class AgenticLoopPipeline:
             allowed={tool.name for tool in pool},
             capability_names=local_names,
             guides={name: text for name, text in local.guides.items() if name in local_names},
+            proxied=proxied,
         )
         self._tool_view = ProviderToolView(
             registry=view.registry,
@@ -1065,6 +1090,11 @@ class AgenticLoopPipeline:
                 has_skills="read_skill" in sticky
                 or bool(context.skills_manifest or context.active_skills_context),
                 has_deferred_tools=getattr(self, "_deferred_loader", None) is not None,
+                # Only built-in/capability tools are proxied; a loader serving
+                # provider tools alone has nothing for ``call_tool`` to reach.
+                has_proxyable_tools=bool(
+                    getattr(getattr(self, "_deferred_loader", None), "proxyable", False)
+                ),
                 has_exec=getattr(self, "_exec_enabled", False),
                 # Reaching a mastery topic is a chat-wide affordance, not part
                 # of any capability: the learner names what they are studying
@@ -1098,6 +1128,10 @@ class AgenticLoopPipeline:
             suppressed=_PARTNER_SUPPRESSED_TOOLS if is_partner else (),
         )
         composed = drop_unconfigured_generation_tools(composed)
+        if self._typescript_engine_requested():
+            # The TypeScript engine dispatches calls itself and does not
+            # forward ``call_tool``; it keeps loading schemas into ``tools[]``.
+            composed = [name for name in composed if name != "call_tool"]
         lookup_get = getattr(self.tool_lookup, "get", None)
         if callable(lookup_get) and lookup_get("workspace_export") is not None:
             composed.append("workspace_export")
@@ -1105,6 +1139,52 @@ class AgenticLoopPipeline:
         # through the composed list — even when this turn would have mounted
         # them — so their position and bytes never depend on the message.
         return [name for name in dict.fromkeys(composed) if name not in local_deferred]
+
+    @staticmethod
+    def _typescript_engine_requested() -> bool:
+        return os.getenv("DEEPTUTOR_CHAT_ENGINE") == "typescript-native"
+
+    def _resolve_proxied_tool_calls(
+        self, tool_calls: list[dict[str, Any]]
+    ) -> tuple[list[dict[str, Any]], set[str]]:
+        """Point each forwardable ``call_tool`` call at the tool it names.
+
+        Returns the calls to dispatch and the ids of the rewritten ones. The
+        assistant message keeps the model's own ``call_tool`` call — only
+        dispatch sees the real name, so the tool runs with its own argument
+        checks, injected kwargs, policies and trace. A call that cannot be
+        forwarded is left alone and reaches ``CallToolTool``, which reports
+        the reason :func:`proxy_call_refusal` gives here.
+        """
+        loader = getattr(self, "_deferred_loader", None)
+        if loader is None or not any(call.get("name") == "call_tool" for call in tool_calls):
+            return tool_calls, set()
+        resolved: list[dict[str, Any]] = []
+        renamed: set[str] = set()
+        for call in tool_calls:
+            if call.get("name") != "call_tool":
+                resolved.append(call)
+                continue
+            raw = call.get("arguments") or "{}"
+            try:
+                outer = json.loads(raw) if isinstance(raw, str) else raw
+            except (TypeError, ValueError):
+                outer = None
+            outer = outer if isinstance(outer, dict) else {}
+            refusal, inner = proxy_call_refusal(loader, outer.get("name"), outer.get("arguments"))
+            if refusal is not None or inner is None:
+                resolved.append(call)
+                continue
+            target = str(outer.get("name") or "").strip()
+            resolved.append(
+                {**call, "name": target, "arguments": json.dumps(inner, ensure_ascii=False)}
+            )
+            call_id = str(call.get("id") or "")
+            if call_id:
+                # An id-less result cannot be matched back to the call; an
+                # empty id here would rename every id-less tool message.
+                renamed.add(call_id)
+        return resolved, renamed
 
     @staticmethod
     def _previously_mounted_tools(context: UnifiedContext) -> set[str]:
@@ -1294,6 +1374,20 @@ class AgenticLoopPipeline:
             for guide in dict.fromkeys(guides[name] for name in cap_loaded):
                 if guide not in notes:
                     notes.append(guide)
+            # Repeated rules are no use if the tools cannot be reached: proxied
+            # ones are not in ``tools[]``, and the ``load_tools`` result with
+            # their definitions may be gone too.
+            proxied = sorted(
+                name
+                for name in getattr(cap, "deferred_tools", ()) or ()
+                if loader is not None and loader.proxy and name in loader.proxied_names
+            )
+            if proxied:
+                hint = self._t("notices.proxied_tools_hint").format(
+                    tools=", ".join(f"`{name}`" for name in proxied)
+                )
+                if hint and hint not in notes:
+                    notes.append(hint)
             notes.append(note.strip())
         return [note for note in notes if note]
 
@@ -1858,7 +1952,9 @@ class AgenticLoopPipeline:
             # written in the turn's language. Injected server-side; the tool
             # exposes no ``language`` parameter for the model to get wrong.
             kwargs["language"] = context.language or "en"
-        elif tool_name == "load_tools":
+        elif tool_name in {"load_tools", "call_tool"}:
+            # ``call_tool`` only runs when a call was not forwarded; it asks
+            # the loader why, the same way the forwarding step did.
             kwargs["_tool_loader"] = self._deferred_loader
         elif tool_name == "cron":
             # Owner routing is supplied server-side — the model never picks
