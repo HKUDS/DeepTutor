@@ -185,6 +185,54 @@ it('does not trigger calendar shortcuts while typing in the editor', async () =>
   expect(screen.getByRole('tab', { name: 'Week' })).toHaveAttribute('aria-selected', 'true')
 })
 
+it('jumps to a chosen month and year from the toolbar heading and toggles closed', async () => {
+  mount()
+  await waitFor(() => expect(screen.getByRole('button', { name: 'New event' })).toBeEnabled())
+  const heading = screen.getByRole('heading', { level: 2 })
+  const toggle = within(heading).getByRole('button')
+  fireEvent.click(toggle)
+  expect(screen.getByRole('dialog', { name: 'Calendar' })).toBeInTheDocument()
+  // Let AnchoredPopover attach its document pointerdown listener before toggling closed.
+  await act(async () => {
+    await new Promise(resolve => setTimeout(resolve, 0))
+  })
+  fireEvent.pointerDown(toggle)
+  fireEvent.click(toggle)
+  expect(screen.queryByRole('dialog', { name: 'Calendar' })).not.toBeInTheDocument()
+
+  fireEvent.click(toggle)
+  const dialog = within(screen.getByRole('dialog', { name: 'Calendar' }))
+  const targetYear = new Date().getFullYear() + 2
+  fireEvent.change(dialog.getByRole('combobox', { name: 'Years' }), {
+    target: { value: String(targetYear) },
+  })
+  fireEvent.click(dialog.getByRole('button', { name: 'Feb' }))
+  expect(screen.queryByRole('dialog', { name: 'Calendar' })).not.toBeInTheDocument()
+  expect(heading).toHaveTextContent(`February ${targetYear}`)
+  await waitFor(() =>
+    expect(
+      vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes(`${targetYear}-`))
+    ).toBe(true)
+  )
+})
+
+it('picks a month and year from the mini calendar and keeps year synced when stepping', async () => {
+  mount()
+  await waitFor(() => expect(screen.getByRole('button', { name: 'New event' })).toBeEnabled())
+  const rail = within(screen.getByRole('complementary', { name: 'Calendar sidebar' }))
+  const currentYear = new Date().getFullYear()
+  const prevYear = currentYear - 1
+
+  fireEvent.click(rail.getByRole('button', { name: new RegExp(String(currentYear)) }))
+  fireEvent.click(rail.getByRole('button', { name: 'Previous year' }))
+  fireEvent.click(rail.getByRole('button', { name: 'Jan' }))
+  expect(rail.getByRole('grid', { name: `January ${prevYear}` })).toBeInTheDocument()
+
+  fireEvent.click(rail.getByRole('button', { name: `January ${prevYear}` }))
+  fireEvent.click(rail.getByRole('button', { name: 'Previous month' }))
+  expect(rail.getByRole('combobox', { name: 'Years' })).toHaveValue(String(prevYear - 1))
+})
+
 describe('calendar models', () => {
   it('clamps month navigation and covers the leap day once', () => {
     expect(dateKey(addMonths(new Date(2024, 0, 31), 1))).toBe('2024-02-29')
