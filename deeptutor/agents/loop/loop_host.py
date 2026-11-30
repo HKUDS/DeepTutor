@@ -395,7 +395,11 @@ class AgentLoopHost:
         assistant = assistant_message_with_tool_calls(
             result.text,
             result.tool_calls,
-            reasoning_content=result.reasoning_content or None,
+            # A thinking model may call a tool without reasoning. It still
+            # sent the field, so send it back empty instead of dropping it:
+            # DeepSeek rejects the next request otherwise (#2976).
+            reasoning_content=result.reasoning_content
+            or ("" if result.reasoning_declared else None),
             thinking_blocks=result.thinking_blocks or None,
         )
         provider_state = values._provider_response_state(
