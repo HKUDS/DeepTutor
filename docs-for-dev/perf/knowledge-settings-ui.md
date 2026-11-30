@@ -51,12 +51,15 @@ Lighthouse performance scores are not used.
 
 ### Host-load caveat for LCP/heap
 
-The baseline was collected at load average ≈0.95. The after run overlapped
+The baseline was collected at load average ≈0.95. The first after run overlapped
 other worktrees compiling/typechecking on the shared host (load average 2–5,
-four vCPUs). Transfer, JS, request counts and Lighthouse audits are
-deterministic; **LCP, heap and CPU deltas are approximate and should not be read
-as a precise regression/improvement**. Every LCP remains well below 2.5 s.
-Re-run the same protocol on an idle host before comparing absolute LCP numbers.
+four vCPUs). The knowledge-detail row was then re-measured in isolation with the
+measurement pinned to cores 1–3 and no builds/typechecks running; its stable
+repeats (532–568 ms) overlap the baseline range. Transfer, JS, request counts
+and Lighthouse audits are deterministic; **the other pages' LCP, heap and CPU
+deltas are approximate and should not be read as precise
+regression/improvement**. Every LCP remains well below 2.5 s. Re-run the same
+protocol on an idle host before comparing the other absolute LCP numbers.
 
 ## Baseline vs after
 
@@ -65,13 +68,20 @@ Re-run the same protocol on an idle host before comparing absolute LCP numbers.
 | Page | LCP before | LCP after | CLS before | CLS after | Transfer before | Transfer after | JS before | JS after | Requests before | Requests after | DOM before | DOM after | Heap before | Heap after | Lighthouse a11y before | after |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `/knowledge-bases` | 440 ms | 384 ms | 0 | 0 | 693 KB | **551 KB** | 448 KB | 449 KB | 67 | **66** | 322 | 323 | 7.7 MB | 7.9 MB | 91 | **100** |
-| `/knowledge-bases/quantum-notes` | 528 ms | 668 ms* | 0 | 0 | 649 KB | **587 KB** | 487 KB | 488 KB | 69 | **68** | 532 | 531 | 8.7 MB | 9.1 MB* | 88 | **100** |
+| `/knowledge-bases/quantum-notes` | 528 ms | 568 ms† | 0 | 0 | 649 KB | **587 KB** | 487 KB | 488 KB | 69 | **68** | 532 | 531 | 8.7 MB | 9.1 MB* | 88 | **100** |
 | `/settings/general` | 724 ms | 720 ms | 0.002 | 0.002 | 655 KB | **460 KB** | 484 KB | **344 KB** | 78 | **41** | 433 | 432 | 7.3 MB | 8.1 MB* | 96 | **100** |
 | `/settings/llm` | 704 ms | 672 ms | 0.002 | 0.002 | 657 KB | **464 KB** | 503 KB | **367 KB** | 82 | **44** | 404 | 401 | 7.2 MB | 8.4 MB* | 96 | **100** |
 | `/settings/knowledge` | 688 ms | 360 ms | 0.002 | 0.002 | 640 KB | **442 KB** | 488 KB | **348 KB** | 78 | **38** | 466 | 467 | 8.5 MB | 8.8 MB* | 86 | **100** |
 
-\* Approximate: the after run overlapped unrelated host compilation (see the
-host-load caveat). The knowledge-detail LCP is inside the 2.5 s budget; the
+† KB detail was re-measured in isolation: production build, 1440 × 900,
+browser cache cleared, 3 runs pinned to cores 1–3 with no builds/typechecks
+running. Runs were 868 / 568 / 532 ms, median **568 ms**. The first run includes
+browser/server warm-up; the stable repeats (532–568 ms) overlap the baseline
+range (464–564 ms, median 528 ms). The earlier 668 ms was host contention, not a
+render-blocking code change; no code change was made for it.
+
+\* Approximate: the other four after rows overlapped unrelated host compilation
+(see the host-load caveat). Each page's LCP is inside the 2.5 s budget; the
 settings and KB-list wins are consistent with the payload reductions.
 
 Best practices and SEO are **100** before and after on all five pages.
