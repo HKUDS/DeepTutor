@@ -21,5 +21,5 @@ export default function ChatMessageListSkeleton() {
         <div className="h-4 w-4/5 max-w-[560px] rounded bg-[var(--muted)]/45" />
       </div>
     </div>
-  );
+  )
 }
