@@ -8,7 +8,9 @@ import re
 from typing import Any
 
 from deeptutor.agents.base_agent import BaseAgent
+from deeptutor.core.context import Attachment
 from deeptutor.core.trace import build_trace_metadata, new_call_id
+from deeptutor.services.llm.multimodal import prepare_multimodal_messages
 
 from .narration import NarrationLine
 from .runtime import ASSETS_DIR
@@ -70,9 +72,12 @@ class LessonWriterAgent(BaseAgent):
             api_version=api_version,
             language=language,
         )
-        self._messages: list[dict[str, str]] = []
+        self._messages: list[dict[str, Any]] = []
+        self._attachments: list[Attachment] = []
 
-    def start(self, *, user_input: str, history: str) -> None:
+    def start(
+        self, *, user_input: str, history: str, attachments: list[Attachment] | None = None
+    ) -> None:
         system = self.get_prompt("system")
         template = self.get_prompt("user_template")
         if not system or not template:
@@ -84,9 +89,12 @@ class LessonWriterAgent(BaseAgent):
         user = template.format(user_input=user_input.strip(), history=history.strip() or "-")
         self._messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
+        self._attachments = list(attachments) if attachments else []
+
     def share_conversation(self, other: "LessonWriterAgent") -> None:
         """Use ``other``'s conversation (same list), so either agent can write the next draft."""
         self._messages = other._messages
+        self._attachments = other._attachments
 
     def add_feedback(self, *, previous: str, stage: str, errors: list[str]) -> None:
         """Keep the failed reply in the conversation and ask for a fix."""
@@ -98,11 +106,20 @@ class LessonWriterAgent(BaseAgent):
         ]
 
     async def write(self, *, attempt: int) -> LessonDraft:
+        messages = self._messages
+        if self._attachments:
+            # Keep images on the original request when another provider handles a repair.
+            system, user, *feedback = messages
+            prepared = prepare_multimodal_messages(
+                [system, user.copy()], self._attachments, binding=self.binding, model=self.get_model()
+            )
+            messages = prepared.messages + feedback
+
         chunks: list[str] = []
         async for chunk in self.stream_llm(
             user_prompt="",
             system_prompt="",
-            messages=self._messages,
+            messages=messages,
             stage="code_generation",
             trace_meta=build_trace_metadata(
                 call_id=new_call_id("video-lesson"),

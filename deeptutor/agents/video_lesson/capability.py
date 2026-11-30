@@ -53,7 +53,9 @@ class VideoLessonCapability(TurnCapability):
             language=context.language,
         )
         writer.set_trace_callback(self._build_trace_bridge(stream, i18n))
-        writer.start(user_input=context.user_message, history=history)
+        writer.start(
+            user_input=context.user_message, history=history, attachments=context.attachments
+        )
         # Fixes edit a lesson that already exists; the fast task model does them in a
         # fraction of the main model's time. Without one, the main writer fixes too.
         fixer = (
