@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -87,7 +88,13 @@ def test_invalid_options_report_to_stderr(client: SimpleNamespace, arguments: li
 
 
 def test_list_help_documents_options() -> None:
-    result = runner.invoke(app, ["session", "list", "--help"], color=False)
+    result = runner.invoke(
+        app,
+        ["session", "list", "--help"],
+        color=False,
+        env={"NO_COLOR": "1", "FORCE_COLOR": None, "COLUMNS": "120"},
+    )
     assert result.exit_code == 0
+    plain_stdout = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", result.stdout)
     for option in ("--limit", "--offset", "--format", "rich", "json"):
-        assert option in result.stdout
+        assert option in plain_stdout
