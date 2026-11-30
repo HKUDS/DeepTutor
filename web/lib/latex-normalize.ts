@@ -21,9 +21,11 @@
  * `$` is left as text rather than guessed into a formula.
  */
 
-import { isKnownLatexCommand, isMathTriggerCommand } from "./latex-commands";
+import { fromMarkdown } from "mdast-util-from-markdown";
+import type { Nodes } from "mdast";
+import { KATEX_COMMANDS, isKnownLatexCommand, isMathTriggerCommand } from "./latex-commands";
 
-const FENCE_LINE_RE = /^ {0,3}(`{3,}|~{3,})/;
+const FENCE_LINE_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const INLINE_CODE_SPAN_RE = /(`+)([^`\n]+?)\1/g;
 // `$$...$$` first so a display span is never split into two inline ones.
 const MATH_SPAN_RE = /\$\$[\s\S]*?\$\$|\$(?!\s)(?:\\.|[^$\n])*?(?<!\s)\$/g;
@@ -39,6 +41,7 @@ const MATH_WORDS = new Set([
   "sec",
   "csc",
   "log",
+  "ln",
   "exp",
   "lim",
   "max",
@@ -51,7 +54,53 @@ const MATH_WORDS = new Set([
   "lcm",
   "mod",
   "arg",
+  "argmax",
+  "argmin",
 ]);
+// Statistics and linear-algebra names. `Var(X)` and `Cov(X, Y)` are ordinary
+// prose to the Latin-word heuristic unless these are known, which used to make
+// `escapeStrayDollars` turn `$Var(N)$` back into literal source. Most are also
+// English words or keywords ("$52k mean, $48k median", `var x = 1`), so they
+// only count when written as a call.
+const FUNCTION_NAMES = new Set([
+  "var",
+  "cov",
+  "corr",
+  "std",
+  "sd",
+  "mean",
+  "median",
+  "mode",
+  "prob",
+  "pdf",
+  "cdf",
+  "pmf",
+  "mgf",
+  "rank",
+  "tr",
+  "trace",
+  "span",
+  "ker",
+  "deg",
+]);
+
+/** Is every Latin word of at least `minLength` letters in `value` maths? */
+function wordsAreMath(
+  value: string,
+  minLength: number,
+  allow: (word: string) => boolean = () => false,
+): boolean {
+  for (const match of value.matchAll(/[A-Za-z]+/g)) {
+    const word = match[0];
+    if (word.length < minLength) continue;
+    const name = word.toLowerCase();
+    if (MATH_WORDS.has(name) || allow(word)) continue;
+    const called = /^\s*\(/.test(value.slice(match.index + word.length));
+    if (FUNCTION_NAMES.has(name) && called) continue;
+    return false;
+  }
+  return true;
+}
 
 // ---------------------------------------------------------------------------
 // masking
@@ -112,11 +161,19 @@ export function mapMarkdownProse(
   };
 
   for (const line of lines) {
-    const marker = FENCE_LINE_RE.exec(line)?.[1];
+    const match = FENCE_LINE_RE.exec(line);
+    const marker = match?.[1];
 
     if (fence) {
       out.push(line);
-      if (marker && marker[0] === fence[0] && marker.length >= fence.length) {
+      // A closing fence carries no info string; a same-char line with one
+      // (```tex inside a ```text block) is code content, not a close.
+      if (
+        marker &&
+        marker[0] === fence[0] &&
+        marker.length >= fence.length &&
+        (match?.[2] ?? "").trim() === ""
+      ) {
         fence = null;
       }
       continue;
@@ -198,8 +255,7 @@ function plausibleMathBody(body: string, tight: boolean): boolean {
 
   // Latin prose gives itself away with words. `x + y`, `f(x)` and `E = mc` are
   // all formulas; "5 and the value of " is not.
-  const words = value.match(/[A-Za-z]{3,}/g) ?? [];
-  return words.every((word) => MATH_WORDS.has(word.toLowerCase()));
+  return wordsAreMath(value, 3);
 }
 
 /**
@@ -224,11 +280,10 @@ function looksLikePlainMathExpression(value: string): boolean {
 
   // Multi-letter runs are variables juxtaposed for multiplication (`AB`, `BCD`)
   // or named functions — never lowercase words like `npm run dev`.
-  const words = value.match(/[A-Za-z]{2,}/g) ?? [];
-  return words.every(
-    (word) =>
-      MATH_WORDS.has(word.toLowerCase()) ||
-      (word.length <= 4 && word === word.toUpperCase()),
+  return wordsAreMath(
+    value,
+    2,
+    (word) => word.length <= 4 && word === word.toUpperCase(),
   );
 }
 
@@ -573,6 +628,91 @@ function escapeStrayDollars(text: string): string {
 // entry points
 // ---------------------------------------------------------------------------
 
+/**
+ * Recover only single-letter scripted symbols; never rewrite Markdown code,
+ * links, URLs or paths. Longer identifiers and unfinished scripts stay literal.
+ * Routing uses this same transform so a recovered symbol always reaches KaTeX.
+ */
+export function wrapBareScriptMath(content: string): string {
+  if (!/\b[A-Za-z]'?[_^]/.test(content)) return content;
+  const scriptedSymbol =
+    /(?<![\p{L}\p{N}_\\/.@'"{}^:\-])[A-Za-z]'?(?:[_^](?:\{(?:\d+(?:\.\d+)?|[A-Za-z])\}|\d+|[A-Za-z])){1,2}(?![\p{L}\p{N}_{}^'"@:(\-]|\.[\p{L}\p{N}])/gu;
+  const prose: [number, number][] = [];
+  const visit = (node: Nodes): void => {
+    // Text inside links is intentionally left alone too. Positions refer to
+    // the original source, so the output preserves the original Markdown.
+    if (["link", "linkReference", "image", "imageReference"].includes(node.type)) {
+      return;
+    }
+    if (node.type === "text") {
+      const start = node.position?.start.offset;
+      const end = node.position?.end.offset;
+      if (start !== undefined && end !== undefined) prose.push([start, end]);
+    } else if ("children" in node) {
+      node.children.forEach(visit);
+    }
+  };
+  // Markdown can pair the underscores in `R'_L … B_{0.707}` as emphasis.
+  // Mask candidate subscripts with a single code unit for parsing only, so
+  // the resulting positions still refer to the original text.
+  const parseSource = content.replace(scriptedSymbol, (symbol) => symbol.replaceAll("_", "\uE000"));
+  visit(fromMarkdown(parseSource));
+  const protectedRanges: [number, number][] = [];
+  for (const pattern of [
+    MATH_SPAN_RE,
+    /<code\b[^>]*>[\s\S]*?<\/code>|<pre\b[^>]*>[\s\S]*?<\/pre>|\b(?:[a-z][a-z0-9+.-]*:\/\/|www\.)\S+|\S*[\/\\]\S*/gi,
+  ]) {
+    for (const match of content.matchAll(pattern)) {
+      protectedRanges.push([match.index, match.index + match[0].length]);
+    }
+  }
+  protectedRanges.sort((a, b) => a[0] - b[0]);
+  // Only unpaired dollars in prose can start unfinished streaming math.
+  // Code/links and complete math must not suppress later bare symbols.
+  let proseIndex = 0;
+  let protectedIndex = 0;
+  const unfinished: [number, number][] = [];
+  for (const match of content.matchAll(/(?<!\\)\$/g)) {
+    const offset = match.index;
+    while (proseIndex < prose.length && prose[proseIndex][1] <= offset) proseIndex++;
+    while (
+      protectedIndex < protectedRanges.length && protectedRanges[protectedIndex][1] <= offset
+    ) protectedIndex++;
+    if (
+      !prose[proseIndex] || prose[proseIndex][0] > offset ||
+      (protectedRanges[protectedIndex] && protectedRanges[protectedIndex][0] <= offset)
+    ) continue;
+    const newline = content.indexOf("\n", offset);
+    unfinished.push([offset, newline === -1 ? content.length : newline]);
+  }
+  protectedRanges.push(...unfinished);
+  protectedRanges.sort((a, b) => a[0] - b[0]);
+  proseIndex = 0;
+  protectedIndex = 0;
+  return content.replace(
+    scriptedSymbol,
+    (symbol, offset: number) => {
+      const end = offset + symbol.length;
+      while (proseIndex < prose.length && prose[proseIndex][1] <= offset) proseIndex++;
+      while (
+        protectedIndex < protectedRanges.length && protectedRanges[protectedIndex][1] <= offset
+      ) protectedIndex++;
+      const range = prose[proseIndex];
+      const protectedRange = protectedRanges[protectedIndex];
+      if (
+        !range || offset < range[0] || end > range[1] ||
+        (protectedRange && protectedRange[0] < end)
+      ) return symbol;
+      // Duplicate subscripts/superscripts are not valid LaTeX.
+      if (
+        (symbol.match(/_/g)?.length ?? 0) > 1 ||
+        (symbol.match(/\^/g)?.length ?? 0) > 1
+      ) return symbol;
+      return `$${symbol}$`;
+    },
+  );
+}
+
 function normalizeProse(text: string, mathContext: boolean): string {
   // Unwrap first: this is the one step that reads code spans rather than
   // hiding them.
@@ -595,6 +735,10 @@ function normalizeProse(text: string, mathContext: boolean): string {
   result = convertBracketDelimiters(result);
   result = convertParenDelimiters(result);
 
+  // Pair the dollars first as well: a loose formula (`$\lim a_n = $ ____`) is
+  // no MATH_SPAN_RE match until it is tightened, and the bare-LaTeX pass would
+  // otherwise wrap its body a second time (`$$\lim a_n =$ $`).
+  result = escapeStrayDollars(result);
   const math = maskSpans(result, MATH_SPAN_RE, "MATH");
   result = math.restore(wrapBareLatex(math.masked));
   result = escapeStrayDollars(result);
@@ -603,12 +747,38 @@ function normalizeProse(text: string, mathContext: boolean): string {
 }
 
 /**
+ * A tool argument decoded as JSON turns `\begin` into U+0008 followed by
+ * `egin` (`\b` is a JSON escape), `\frac` into U+000C + `rac`, and `\right`
+ * into U+000D + `ight`. Those control characters are never prose, so spell
+ * the escape out again before the maths is parsed; otherwise a matrix stored
+ * while the writer side was broken stays unrenderable for good.
+ *
+ * Tab and newline are left alone: they are ordinary whitespace far more often
+ * than they are `\theta` or `\nabla`.
+ */
+const DECODED_LATEX_ESCAPE_RE = /([\u0008\u000C\u000D])([A-Za-z]+)/g;
+const DECODED_LATEX_ESCAPE: Record<string, string> = {
+  "\u0008": "b",
+  "\u000C": "f",
+  "\u000D": "r",
+};
+
+/**
+ * Only spell the escape out when it restores a command KaTeX knows: a form
+ * feed between extracted PDF pages ("\fChapter") is not a mangled `\frac`.
+ */
+function restoreDecodedEscape(match: string, character: string, letters: string): string {
+  const name = DECODED_LATEX_ESCAPE[character] + letters;
+  return KATEX_COMMANDS.has(name) ? `\\${name}` : match;
+}
+
+/**
  * Rewrite a model's maths into delimiters remark-math reads correctly.
  * Idempotent: running it on its own output is a no-op.
  */
 export function normalizeMathMarkup(content: string): string {
   if (!content) return content;
-  const value = String(content);
+  const value = String(content).replace(DECODED_LATEX_ESCAPE_RE, restoreDecodedEscape);
   // Decided once for the whole document, not per paragraph: the evidence that
   // a page is about maths is usually in a different paragraph from the
   // undecorated expression that needs the benefit of the doubt.
@@ -616,7 +786,9 @@ export function normalizeMathMarkup(content: string): string {
     /\$\$/.test(value) ||
     hasInlineMathCandidate(value) ||
     hasBareLatexTrigger(value);
-  return mapMarkdownProse(value, (text) => normalizeProse(text, mathContext));
+  return wrapBareScriptMath(
+    mapMarkdownProse(value, (text) => normalizeProse(text, mathContext)),
+  );
 }
 
 /**

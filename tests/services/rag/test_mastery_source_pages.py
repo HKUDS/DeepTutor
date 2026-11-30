@@ -24,6 +24,9 @@ from deeptutor.learning.models import (
 )
 from deeptutor.learning.service import LearningService, MasteryInteractionError
 from deeptutor.learning.storage import LearningStore
+from deeptutor.services.rag.index_versioning import (
+    resolve_storage_dir_for_read as real_resolve_storage_dir_for_read,
+)
 from deeptutor.services.rag.source_pages import (
     SourcePageError,
     SourceRef,
@@ -611,7 +614,7 @@ def test_broad_objective_can_use_more_pages_but_remains_bounded(material, monkey
         return {
             "sources": [
                 {**d.metadata, "chunk_id": f"n{i}", "evidence_text": d.text}
-                for i, d in enumerate(material.documents[:count])
+                for i, d in enumerate(material.documents[10 : 10 + count])
             ]
         }
 
@@ -627,8 +630,10 @@ def test_broad_objective_can_use_more_pages_but_remains_bounded(material, monkey
                 "selected": [
                     {
                         "id": f"c{i}",
-                        "quote": f"Unrelated section {i}.",
+                        "quote": f"Unrelated section {i + 10}.",
                         "reason": "Part of objective",
+                        # The top pick's context-only neighbour goes first over the cap.
+                        "neighbor": -1 if i == 0 else 0,
                     }
                     for i in range(count)
                 ],
@@ -640,16 +645,12 @@ def test_broad_objective_can_use_more_pages_but_remains_bounded(material, monkey
         "deeptutor.services.rag.pipelines.llamaindex.pipeline.LlamaIndexPipeline.search", search
     )
     monkeypatch.setattr(lessons, "_ask", ask)
-    if count > lessons.MAX_LESSON_PAGES:
-        with pytest.raises(lessons.LessonUnavailable, match="selection count"):
-            asyncio.run(lessons.prepare_lesson(material.store, "path", "kp", material.config))
-        assert not material.store.load("path").lesson_evidence
-    else:
-        evidence = asyncio.run(
-            lessons.prepare_lesson(material.store, "path", "kp", material.config)
-        )
-        assert len(evidence["sources"]) == count
-        assert batches == [2, 2]
+    evidence = asyncio.run(lessons.prepare_lesson(material.store, "path", "kp", material.config))
+    # An over-long selection keeps the model's top-ranked pages within the cap.
+    kept = min(count + 1, lessons.MAX_LESSON_PAGES)
+    assert len(evidence["sources"]) == kept
+    assert all(source["quote"] for source in evidence["sources"]) == (count >= kept)
+    assert batches == [2] * (kept // 2) + [1] * (kept % 2)
 
 
 @pytest.mark.parametrize("action", ["neighbor", "crop", "search"])
@@ -748,6 +749,22 @@ def test_useful_partial_lesson_is_cached_but_not_assessment_permission(material,
     cached = asyncio.run(lessons.prepare_lesson(material.store, "path", "kp", material.config))
     assert cached["id"] == evidence["id"] and len(calls) == 3
     assert not progress.mastery_levels and not progress.quiz_attempts
+
+
+def test_incomplete_objective_packet_does_not_suggest_focusless_repreparation(
+    material, monkeypatch
+):
+    _install_preparation(material, monkeypatch, rankings=[_partial_selection()])
+    evidence = asyncio.run(lessons.prepare_lesson(material.store, "path", "kp", material.config))
+    assert evidence["coverage"]["scope"] == "objective"
+    assert evidence["coverage"]["complete"] is False
+
+    with pytest.raises(lessons.LessonUnavailable, match="assessment") as exc:
+        lessons.question_snapshot(material.store, material.store.load("path"), "kp")
+
+    message = str(exc.value)
+    assert "without a focus" not in message
+    assert "later mechanism" in message
 
 
 def test_final_repair_gap_preserves_already_inspected_useful_sources(material, monkeypatch):
@@ -1018,6 +1035,40 @@ def test_mastery_assess_succeeds_after_focus_replaces_the_teaching_packet(materi
     assert graded.qualitative_mastery["kp"] is True
 
 
+def test_scope_rejection_names_the_recovery_action(material, monkeypatch):
+    """#2848: a focus-scoped packet must tell the tutor how to get gradable evidence.
+
+    Refusing the packet is intended; leaving the tutor to retry the same
+    focused preparation forever is not.
+    """
+    _install_preparation(material, monkeypatch)
+    asyncio.run(
+        lessons.prepare_lesson(
+            material.store, "path", "kp", material.config, focus="Explain bilayer structure"
+        )
+    )
+    with pytest.raises(lessons.LessonUnavailable, match="without a focus") as exc:
+        lessons.question_snapshot(material.store, material.store.load("path"), "kp")
+    assert "mastery_prepare_lesson" in str(exc.value)
+
+
+def test_objective_preparation_after_a_refused_assessment_clears_the_gate(material, monkeypatch):
+    """The recovery the rejection names is actually available to the tutor."""
+    _install_preparation(material, monkeypatch)
+    asyncio.run(
+        lessons.prepare_lesson(
+            material.store, "path", "kp", material.config, focus="Explain bilayer structure"
+        )
+    )
+    with pytest.raises(lessons.LessonUnavailable):
+        lessons.question_snapshot(material.store, material.store.load("path"), "kp")
+
+    objective = asyncio.run(lessons.prepare_lesson(material.store, "path", "kp", material.config))
+    assert objective["coverage"]["scope"] == "objective"
+    snapshot = lessons.question_snapshot(material.store, material.store.load("path"), "kp")
+    assert snapshot["id"] == objective["id"]
+
+
 @pytest.mark.parametrize(
     "repair",
     [
@@ -1146,6 +1197,37 @@ def test_page_limit_counts_physical_pages_not_multiple_quotes_from_one_page(mate
     )
     evidence = asyncio.run(lessons.prepare_lesson(material.store, "path", "kp", material.config))
     assert len(evidence["sources"]) == 1
+
+
+def test_missing_neighbor_page_is_skipped_not_fatal(material, monkeypatch):
+    last = next(d for d in material.documents if d.metadata.get("page_index") == 71)
+    _install_preparation(
+        material,
+        monkeypatch,
+        rankings=[
+            {
+                "sufficient": True,
+                "selected": [
+                    {
+                        "id": "c0",
+                        "quote": "Unrelated section 71.",
+                        "reason": "Last page",
+                        "neighbor": 1,
+                    }
+                ],
+            }
+        ],
+    )
+
+    async def search(self, query, kb_name, **kwargs):
+        return {"sources": [{**last.metadata, "chunk_id": "n71", "evidence_text": last.text}]}
+
+    monkeypatch.setattr(
+        "deeptutor.services.rag.pipelines.llamaindex.pipeline.LlamaIndexPipeline.search", search
+    )
+    evidence = asyncio.run(lessons.prepare_lesson(material.store, "path", "kp", material.config))
+    # The document has no page after 71; the chosen page still makes the lesson.
+    assert [s["ref"]["page_index"] for s in evidence["sources"]] == [71]
 
 
 def test_page_enrichment_never_discards_the_hit_near_end_of_a_long_page(material, monkeypatch):
@@ -1341,8 +1423,9 @@ def test_stale_source_blocks_grading_without_erasing_history(material, monkeypat
         pdf.saveIncr()
         pdf.close()
     elif change == "index":
+        # The re-index no longer publishes the page the question cites.
         catalog = json.loads((material.storage / "source_pages.json").read_text())
-        catalog["pages"][0]["parser_signature"] = "replacement"
+        catalog["pages"] = [p for p in catalog["pages"] if p.get("page_index") != 70]
         (material.storage / "source_pages.json").write_text(json.dumps(catalog))
     else:
         material.store.put_topic(TopicMetadata(path_id="path"), [])
@@ -1351,6 +1434,78 @@ def test_stale_source_blocks_grading_without_erasing_history(material, monkeypat
         service.grade_interaction("path", question_id="q", answer="lipids")
     after = material.store.load("path").model_dump()
     assert after == before
+
+
+def _reindex_with_added_document(material, monkeypatch):
+    """Publish a new index version whose catalog also covers another document."""
+    catalog = json.loads((material.storage / "source_pages.json").read_text())
+    added = {**catalog["pages"][0], "document_key": "week-2.pdf", "source_digest": "f" * 64}
+    catalog["pages"].append(added)
+    storage = material.storage.parent / "version-2"
+    storage.mkdir()
+    (storage / "source_pages.json").write_text(json.dumps(catalog))
+    monkeypatch.setattr(
+        "deeptutor.services.rag.index_versioning.resolve_storage_dir_for_read",
+        lambda *args: storage,
+    )
+    return storage
+
+
+def _whole_kb_topic(material):
+    material.store.put_topic(
+        TopicMetadata(path_id="path"),
+        [
+            TopicSource(
+                id="s",
+                kind=TopicSourceKind.KNOWLEDGE_BASE,
+                label="Course KB",
+                source_id="selected",
+            )
+        ],
+    )
+
+
+def test_issued_question_survives_reindex_that_keeps_its_cited_pages(material, monkeypatch):
+    # #2650: adding material to the KB re-indexes it; a pending card whose
+    # cited pages are unchanged must still be gradable, and the answer kept.
+    _whole_kb_topic(material)
+    _install_preparation(material, monkeypatch)
+    asyncio.run(lessons.prepare_lesson(material.store, "path", "kp", material.config))
+    service = LearningService(material.store)
+    service.register_question(
+        "path", PendingQuestion(question_id="q", knowledge_point_id="kp", expected_answer="lipids")
+    )
+    _reindex_with_added_document(material, monkeypatch)
+    progress = material.store.load("path")
+    # Teaching packets still re-prepare against the new index ...
+    with pytest.raises(lessons.LessonUnavailable, match="index changed"):
+        lessons.validate_evidence(material.store, progress, "kp", progress.lesson_evidence["kp"])
+    # ... but the issued question is bound to its own pages and is graded.
+    progress, interaction, replayed = service.grade_interaction(
+        "path", question_id="q", answer="lipids"
+    )
+    assert not replayed and interaction.result["is_correct"] is True
+    assert [a.user_answer for a in progress.quiz_attempts] == ["lipids"]
+
+
+def test_reindexed_changed_cited_page_names_the_recovery_tool(material, monkeypatch):
+    _whole_kb_topic(material)
+    _install_preparation(material, monkeypatch)
+    asyncio.run(lessons.prepare_lesson(material.store, "path", "kp", material.config))
+    service = LearningService(material.store)
+    service.register_question(
+        "path", PendingQuestion(question_id="q", knowledge_point_id="kp", expected_answer="lipids")
+    )
+    storage = _reindex_with_added_document(material, monkeypatch)
+    catalog = json.loads((storage / "source_pages.json").read_text())
+    for page in catalog["pages"]:
+        if page.get("page_index") == 70 and page["document_key"] == "lesson.pdf":
+            page["source_digest"] = "e" * 64
+    (storage / "source_pages.json").write_text(json.dumps(catalog))
+    before = material.store.load("path").model_dump()
+    with pytest.raises(MasteryInteractionError, match="mastery_skip_question"):
+        service.grade_interaction("path", question_id="q", answer="lipids")
+    assert material.store.load("path").model_dump() == before
 
 
 def test_outline_reorder_keeps_evidence_identity(material):
@@ -1397,3 +1552,328 @@ def test_preparation_instructions_travel_in_actual_messages(material, monkeypatc
     assert asyncio.run(
         lessons._ask(material.config, "Return only JSON", {"objective": "membrane"})
     ) == {"queries": ["membrane"]}
+
+
+def _make_concept(material):
+    progress = material.store.load("path")
+    progress.modules[0].knowledge_points[0].type = "concept"
+    material.store.save(progress)
+
+
+def test_incomplete_objective_packet_is_reused_after_a_focus_prep(material, monkeypatch):
+    """#2363: an objective request after a focus prep must not rebuild the objective."""
+    calls = _install_preparation(material, monkeypatch, rankings=[_partial_selection()])
+    objective = asyncio.run(lessons.prepare_lesson(material.store, "path", "kp", material.config))
+    assert lessons.covered_scope(objective) == ["Bilayer structure"]
+    asyncio.run(
+        lessons.prepare_lesson(
+            material.store, "path", "kp", material.config, focus="Explain bilayer structure"
+        )
+    )
+    assert material.store.load("path").lesson_evidence["kp"]["coverage"]["scope"] == "focus"
+    paid = len(calls)
+
+    for refresh in (False, True):
+        again = asyncio.run(
+            lessons.prepare_lesson(material.store, "path", "kp", material.config, refresh=refresh)
+        )
+        assert again["id"] == objective["id"]
+    assert len(calls) == paid  # no retrieval, selection or page inspection
+    assert "OBJECTIVE COVERAGE GAP" in lessons.lesson_context(again)
+
+
+def test_changed_objective_still_rebuilds_an_incomplete_packet(material, monkeypatch):
+    calls = _install_preparation(material, monkeypatch, rankings=[_partial_selection()])
+    first = asyncio.run(lessons.prepare_lesson(material.store, "path", "kp", material.config))
+    progress = material.store.load("path")
+    progress.modules[0].knowledge_points[0].name = "Membrane bilayer only"
+    material.store.save(progress)
+    paid = len(calls)
+    rebuilt = asyncio.run(lessons.prepare_lesson(material.store, "path", "kp", material.config))
+    assert rebuilt["id"] != first["id"] and len(calls) > paid
+
+
+def test_assess_grades_incomplete_objective_packet_against_covered_facets(material, monkeypatch):
+    from deeptutor.learning import semantic_assessment as semantic
+
+    _make_concept(material)
+    _install_preparation(material, monkeypatch, rankings=[_partial_selection()])
+    asyncio.run(lessons.prepare_lesson(material.store, "path", "kp", material.config))
+    seen = []
+
+    async def judge(_config, items):
+        seen.append(items[0]["expected_answer"])
+        return {
+            items[0]["question_id"]: semantic.Verdict(
+                result="correct", confidence=0.95, feedback="Covered part explained."
+            )
+        }
+
+    monkeypatch.setattr(semantic, "judge_answers", judge)
+    graded, receipt = asyncio.run(
+        LearningService(material.store).assess_qualitative_semantic(
+            "path", "kp", learner_answer="Lipids form a bilayer.", config=material.config
+        )
+    )
+    assert "Bilayer structure" in seen[0] and "later mechanism" in seen[0]
+    assert receipt["assessment_scope"] == lessons.COVERED_SOURCES
+    assert "later mechanism" in receipt["coverage_missing"]
+    assert graded.learning_evidence[-1].assessment_scope == lessons.COVERED_SOURCES
+    assert graded.qualitative_mastery["kp"] is True
+    # The quiz gate is unchanged: a partial packet still cannot key a quiz.
+    with pytest.raises(lessons.LessonUnavailable, match="assessment"):
+        lessons.question_snapshot(material.store, graded, "kp")
+
+
+def test_record_without_covered_verdict_keeps_the_complete_objective_gate(material, monkeypatch):
+    _make_concept(material)
+    _install_preparation(material, monkeypatch, rankings=[_partial_selection()])
+    asyncio.run(lessons.prepare_lesson(material.store, "path", "kp", material.config))
+    with pytest.raises(MasteryInteractionError, match="cannot authorize an arbitrary assessment"):
+        LearningService(material.store).record_qualitative_for_path("path", "kp", passed=True)
+
+
+@pytest.mark.asyncio
+async def test_focus_only_packet_returns_structured_coverage_gap(material, monkeypatch):
+    from deeptutor.capabilities.mastery import tools
+
+    _make_concept(material)
+    _install_preparation(material, monkeypatch)
+    await lessons.prepare_lesson(
+        material.store, "path", "kp", material.config, focus="Explain bilayer structure"
+    )
+    monkeypatch.setattr(tools, "_new_service", lambda: LearningService(material.store))
+    outcomes = []
+    result = await tools.MasteryAssessTool().execute(
+        _mastery_path_id="path",
+        knowledge_point_id="kp",
+        _learner_message="Lipids form a bilayer.",
+        _assessment_outcome=outcomes.append,
+    )
+    payload = json.loads(result.content)
+    assert not result.success
+    assert payload["status"] == "coverage_gap" and payload["recorded"] is False
+    assert payload["retry_prepare"] is True
+    assert "learner" in payload["instruction"]
+    assert outcomes == ["coverage_gap"]
+    assert not material.store.load("path").learning_evidence
+
+
+@pytest.mark.asyncio
+async def test_incomplete_objective_without_covered_facets_does_not_ask_to_reprepare(
+    material, monkeypatch
+):
+    from deeptutor.capabilities.mastery import tools
+
+    _make_concept(material)
+    ranking = _partial_selection()
+    ranking["selected"][0]["reason"] = ""
+    _install_preparation(material, monkeypatch, rankings=[ranking])
+    await lessons.prepare_lesson(material.store, "path", "kp", material.config)
+    monkeypatch.setattr(tools, "_new_service", lambda: LearningService(material.store))
+    result = await tools.MasteryAssessTool().execute(
+        _mastery_path_id="path", knowledge_point_id="kp", _learner_message="Lipids."
+    )
+    payload = json.loads(result.content)
+    assert payload["status"] == "coverage_gap" and payload["retry_prepare"] is False
+    assert "Do not call mastery_prepare_lesson again" in payload["instruction"]
+
+
+def test_verdict_missing_is_advisory_and_bounded():
+    from deeptutor.learning.semantic_assessment import Verdict
+
+    partial = Verdict(result="partial", confidence=0.9, feedback="f", missing=" the role ")
+    assert partial.receipt()["missing"] == "the role"
+    assert "missing" not in Verdict(result="correct", confidence=0.9, feedback="f").receipt()
+    assert (
+        Verdict.model_validate(
+            {"result": "partial", "confidence": 0.9, "feedback": "f", "missing": None}
+        ).missing
+        == ""
+    )
+    assert (
+        len(Verdict(result="partial", confidence=0.9, feedback="f", missing="x" * 5000).missing)
+        == 1000
+    )
+
+
+@pytest.mark.asyncio
+async def test_partial_assess_targets_missing_element_and_excludes_sibling_scope(
+    material, monkeypatch
+):
+    """#2364: the judge must not demand a sibling objective; the tutor gets the gap."""
+    from deeptutor.capabilities.mastery import tools
+    from deeptutor.learning import semantic_assessment as semantic
+
+    progress = material.store.load("path")
+    first = progress.modules[0].knowledge_points[0]
+    first.type = "concept"
+    progress.modules[0].knowledge_points.append(
+        first.model_copy(update={"id": "kp2", "name": "Steering behaviour via incentives"})
+    )
+    material.store.save(progress)
+    _install_preparation(material, monkeypatch)
+    await lessons.prepare_lesson(material.store, "path", "kp", material.config)
+    seen = []
+
+    async def judge(_config, items):
+        seen.append(items[0])
+        return {
+            items[0]["question_id"]: semantic.Verdict(
+                result="partial",
+                confidence=0.95,
+                feedback="The bilayer is right; its role is missing.",
+                missing="why the bilayer forms a barrier",
+            )
+        }
+
+    monkeypatch.setattr(semantic, "judge_answers", judge)
+    monkeypatch.setattr(tools, "_new_service", lambda: LearningService(material.store))
+    assessment = {
+        "_mastery_path_id": "path",
+        "_turn_id": "t1",
+        "knowledge_point_id": "kp",
+        "_learner_message": "Lipids form a bilayer.",
+    }
+    result = await tools.MasteryAssessTool().execute(**assessment)
+    payload = json.loads(result.content)
+    assert seen[0]["out_of_scope"] == ["Steering behaviour via incentives"]
+    assert payload["result"] == "partial"
+    assert payload["missing"] == "why the bilayer forms a barrier"
+    assert "exactly this missing element: why the bilayer forms a barrier" in payload["next_step"]
+    # The generic "explain it again" move would pull the tutor off the gap.
+    assert payload["instruction"] == payload["next_step"]
+    replay = json.loads((await tools.MasteryAssessTool().execute(**assessment)).content)
+    assert replay["missing"] == payload["missing"]
+    assert replay["instruction"] == payload["instruction"]
+    assert len(seen) == 1
+    assert len(material.store.load("path").learning_evidence) == 1
+
+
+@pytest.mark.asyncio
+async def test_focus_only_complete_packet_names_recovery_and_grades_after_it(material, monkeypatch):
+    """#2905: a complete focus packet and no assessment slot must not deadlock the gate.
+
+    Every repeated ``mastery_assess`` used to get the same bare refusal. Each
+    one now says how to get gradable evidence, records nothing and calls no
+    judge; one objective preparation then lets the retained answer be graded.
+    """
+    from deeptutor.capabilities.mastery import tools
+    from deeptutor.learning import semantic_assessment as semantic
+
+    _make_concept(material)
+    _install_preparation(material, monkeypatch)
+    focused = await lessons.prepare_lesson(
+        material.store, "path", "kp", material.config, focus="Explain bilayer structure"
+    )
+    assert focused["coverage"]["scope"] == "focus" and focused["coverage"]["complete"] is True
+    assert not material.store.load("path").assessment_evidence
+    judged = []
+
+    async def judge(_config, items):
+        judged.append(items[0]["answer"])
+        return {
+            items[0]["question_id"]: semantic.Verdict(
+                result="correct", confidence=0.95, feedback="Clear explanation."
+            )
+        }
+
+    monkeypatch.setattr(semantic, "judge_answers", judge)
+    monkeypatch.setattr(tools, "_new_service", lambda: LearningService(material.store))
+    turn = {"_mastery_path_id": "path", "_session_id": "s1", "_turn_id": "t1"}
+    for _ in range(2):
+        result = await tools.MasteryAssessTool().execute(
+            **turn, knowledge_point_id="kp", _learner_message="Lipids form a bilayer."
+        )
+        payload = json.loads(result.content)
+        assert not result.success and payload["status"] == "coverage_gap"
+        assert payload["retry_prepare"] is True
+        instruction = payload["instruction"]
+        assert "mastery_prepare_lesson once for this objective without a focus" in instruction
+    assert not judged and not material.store.load("path").learning_evidence
+
+    objective = await lessons.prepare_lesson(material.store, "path", "kp", material.config)
+    assert material.store.load("path").assessment_evidence["kp"]["id"] == objective["id"]
+    result = await tools.MasteryAssessTool().execute(
+        **{**turn, "_turn_id": "t2"},
+        knowledge_point_id="kp",
+        _learner_message="They shield the cell.",
+    )
+    payload = json.loads(result.content)
+    assert payload["result"] == "correct" and payload["mastered"] is True
+    # The explanation refused for lack of evidence is graded with the reply.
+    assert judged == ["Lipids form a bilayer.\n\nThey shield the cell."]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("session, outcome", [("s1", "needs_clarification"), ("", "not_recorded")])
+async def test_unclear_explanation_reports_whether_it_is_kept(
+    material, monkeypatch, session, outcome
+):
+    """A non-final verdict keeps the answer in a session; the notice must say so."""
+    from deeptutor.capabilities.mastery import tools
+    from deeptutor.learning import semantic_assessment as semantic
+
+    _make_concept(material)
+    _install_preparation(material, monkeypatch)
+    await lessons.prepare_lesson(material.store, "path", "kp", material.config)
+
+    async def judge(_config, items):
+        return {
+            items[0]["question_id"]: semantic.Verdict(
+                result="ungraded", confidence=0.5, feedback="Which layer do you mean?"
+            )
+        }
+
+    monkeypatch.setattr(semantic, "judge_answers", judge)
+    monkeypatch.setattr(tools, "_new_service", lambda: LearningService(material.store))
+    outcomes = []
+    result = await tools.MasteryAssessTool().execute(
+        _mastery_path_id="path",
+        _session_id=session,
+        _turn_id="t1" if session else "",
+        knowledge_point_id="kp",
+        _learner_message="The layer.",
+        _assessment_outcome=outcomes.append,
+    )
+    assert json.loads(result.content)["needs_clarification"] is True
+    assert outcomes == [outcome]
+
+
+@pytest.mark.parametrize("provider", ["pageindex", "lightrag"])
+def test_ready_index_of_a_provider_signed_version_is_not_rejected(material, monkeypatch, provider):
+    """#2895: PageIndex, GraphRAG and LightRAG versions carry a provider signature,
+    never the global embedding signature, so their ready index must be read."""
+    monkeypatch.setattr(
+        "deeptutor.services.rag.index_versioning.resolve_storage_dir_for_read",
+        real_resolve_storage_dir_for_read,
+    )
+    monkeypatch.setattr(
+        "deeptutor.services.rag.embedding_signature.signature_from_embedding_config",
+        lambda: SimpleNamespace(hash=lambda: "global-embedding"),
+    )
+    monkeypatch.setattr(
+        "deeptutor.multi_user.knowledge_access.resolve_kb_metadata",
+        lambda kb: {"rag_provider": provider} if kb == "selected" else None,
+    )
+    (material.storage / "meta.json").write_text(
+        json.dumps({"version": "version-1", "provider": provider, "signature": provider}),
+        encoding="utf-8",
+    )
+    if provider == "pageindex":
+        from deeptutor.services.rag.pipelines.pageindex import storage as pageindex_storage
+
+        manifest = pageindex_storage.read_manifest(material.storage)
+        pageindex_storage.upsert_doc(manifest, "lesson.pdf", "doc-1")
+        pageindex_storage.write_manifest(material.storage, manifest)
+    else:
+        (material.storage / "kv_store_doc_status.json").write_text(
+            json.dumps({"doc-1": {"status": "processed", "chunks_list": ["chunk-1"]}}),
+            encoding="utf-8",
+        )
+
+    topic = material.store.get_topic("path")
+    progress = material.store.load("path")
+    _, snapshots = lessons.scope_snapshot(topic, progress, "kp")
+
+    assert "selected" in snapshots
