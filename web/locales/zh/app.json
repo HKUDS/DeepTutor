@@ -6683,5 +6683,13 @@
   "An entry with this name already exists.": "已存在同名文件或文件夹。",
   "The name cannot contain path separators.": "名称不能包含路径分隔符。",
   "This file type cannot be uploaded to the workspace.": "此文件类型不能上传到工作区。",
-  "The file exceeds the 50 MB upload limit.": "文件超过 50 MB 上传限制。"
+  "The file exceeds the 50 MB upload limit.": "文件超过 50 MB 上传限制。",
+  "File management enabled for this workspace.": "已为此工作区启用文件管理。",
+  "File management disabled for this workspace.": "已关闭此工作区的文件管理。",
+  "Uploaded {{name}}.": "已上传 {{name}}。",
+  "Uploaded {{count}} files.": "已上传 {{count}} 个文件。",
+  "Created {{name}}.": "已创建 {{name}}。",
+  "Renamed to {{name}}.": "已重命名为 {{name}}。",
+  "{{name}} moved to trash.": "{{name}} 已移入回收站。",
+  "Restored {{name}}.": "已恢复 {{name}}。"
 }

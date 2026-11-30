@@ -6683,5 +6683,13 @@
   "An entry with this name already exists.": "An entry with this name already exists.",
   "The name cannot contain path separators.": "The name cannot contain path separators.",
   "This file type cannot be uploaded to the workspace.": "This file type cannot be uploaded to the workspace.",
-  "The file exceeds the 50 MB upload limit.": "The file exceeds the 50 MB upload limit."
+  "The file exceeds the 50 MB upload limit.": "The file exceeds the 50 MB upload limit.",
+  "File management enabled for this workspace.": "File management enabled for this workspace.",
+  "File management disabled for this workspace.": "File management disabled for this workspace.",
+  "Uploaded {{name}}.": "Uploaded {{name}}.",
+  "Uploaded {{count}} files.": "Uploaded {{count}} files.",
+  "Created {{name}}.": "Created {{name}}.",
+  "Renamed to {{name}}.": "Renamed to {{name}}.",
+  "{{name}} moved to trash.": "{{name}} moved to trash.",
+  "Restored {{name}}.": "Restored {{name}}."
 }
