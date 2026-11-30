@@ -28,15 +28,25 @@ stay byte-identical whether or not a message happens to mention configuration.
 ``explicit`` (the user opened setup mode) is a mode switch: the capability is
 active and the pipeline records the tools as loaded, so they join ``tools[]``
 on that turn and stay there after the user leaves the mode. The protocol is put
-in that turn's user message once, the way ``load_tools`` would have returned
-it; the system prompt is never touched.
+in that turn's user message, the way ``load_tools`` would have returned it; the
+system prompt is never touched.
+
+The protocol is not left to history alone. Once the tools are loaded, every
+later ``explicit`` or ``intent`` turn carries the protocol again in its note:
+the ``load_tools`` result that first delivered it can be snipped or summarised
+away while the tools themselves stay in ``tools[]``, and the confirm-before-apply
+rules must not go with it.
+
+A partner conversation can change nothing (:func:`~deeptutor.capabilities.setup.access.can_write`
+refuses every scope there), so the tools are not offered on such turns at all
+(:meth:`SetupCapability.defers_tools`).
 """
 
 from __future__ import annotations
 
 from importlib import resources
 import logging
-from typing import Any
+from typing import Any, Collection
 
 import yaml
 
@@ -62,6 +72,16 @@ class SetupCapability:
     owned_tools = SETUP_TOOL_NAMES
     #: Offered through ``load_tools`` on every turn that can defer tools.
     deferred_tools = SETUP_TOOL_NAMES
+
+    def defers_tools(self, context: UnifiedContext) -> bool:
+        """Whether this turn offers the setup tools through ``load_tools``.
+
+        Not on a partner turn: every write is refused there, so listing the
+        tools would only invite a call that cannot succeed. A non-admin keeps
+        them — personal preferences (language, theme) are still theirs to
+        change.
+        """
+        return _offered(context)
 
     def is_active(self, context: UnifiedContext) -> bool:
         reason = setup_activation(context)
@@ -109,15 +129,18 @@ class SetupCapability:
         *,
         language: str,
         prompts: dict[str, Any] | None = None,
+        loaded_tools: Collection[str] | None = None,
     ) -> str:
         """Per-turn setup facts for the end of the user message.
 
         Only emitted where deferral is available — otherwise the legacy system
         block carries the same facts. The wording lives in
-        ``prompts/<lang>/notes.yaml``.
+        ``prompts/<lang>/notes.yaml``. ``loaded_tools`` is the session's loaded
+        set: once a setup tool is in it, the pipeline repeats the protocol next
+        to this note and the wording says so.
         """
         reason = setup_activation(context)
-        if not reason or not deferral_available(context):
+        if not reason or not deferral_available(context) or not _offered(context):
             return ""
         prompts = prompts or {}
         tools = ", ".join(f"`{name}`" for name in SETUP_TOOL_NAMES)
@@ -132,6 +155,8 @@ class SetupCapability:
             )
             # Spent only here, as in the legacy system block.
             mark_intro_shown()
+        elif reason == "intent" and set(SETUP_TOOL_NAMES) & set(loaded_tools or ()):
+            lead = _note(language, prompts, "intent_loaded", tools=tools)
         else:  # explicit / intent
             lead = _note(language, prompts, reason, tools=tools)
         parts = [
@@ -156,6 +181,14 @@ class SetupCapability:
     def pre_loop_seed(self, context: UnifiedContext) -> str:
         _ = context
         return ""
+
+
+def _offered(context: UnifiedContext) -> bool:
+    if str((context.metadata or {}).get("source") or "") == "partner":
+        return False
+    from deeptutor.capabilities.setup.access import writable_scopes
+
+    return bool(writable_scopes())
 
 
 def _lang(language: str) -> str:

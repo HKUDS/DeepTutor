@@ -242,3 +242,55 @@ async def test_a_turn_without_the_research_module_never_imports_it(
     # The setup tools are still offered on demand, the research hint is not.
     assert "inspect_setup" in first["manifest"]
     assert "preprint" not in first["note"]
+
+
+_CONFIRM_RULE = "Use `ask_user` to confirm any change before `apply_setting`"
+
+
+@pytest.mark.asyncio
+async def test_loaded_setup_tools_get_their_rules_again_on_a_setup_turn(
+    _isolated_runtime: dict[str, bool],
+) -> None:
+    """The ``load_tools`` result can be trimmed from history; the rules must not go with it."""
+    chat = _Conversation(language="en")
+    first = await chat.turn("hello")
+    first["pipeline"]._deferred_loader.load(list(SETUP_TOOL_NAMES))
+    chat.previous["tools"] = json.loads(json.dumps(first["tools"]))
+    # Only the tools survive in ``tools[]``; the result that carried the rules
+    # is gone from what the model sees next.
+    chat.history = []
+
+    intent = await chat.turn("switch the chat model to gpt-4o")
+    assert _CONFIRM_RULE in intent["note"]
+    assert "already loaded" in intent["note"]
+
+    opened = await chat.turn("show me my settings", active_capability="setup")
+    assert _CONFIRM_RULE in opened["note"]
+    assert opened["note"].count(_CONFIRM_RULE) == 1
+    again = await chat.turn("and the theme?", active_capability="setup")
+    assert _CONFIRM_RULE in again["note"]
+
+    # An ordinary turn stays quiet even though the tools are loaded.
+    plain = await chat.turn("back to calculus")
+    assert not plain["note"]
+    assert plain["tools"] == first["tools"]
+
+
+@pytest.mark.asyncio
+async def test_a_partner_turn_does_not_offer_the_setup_tools(
+    _isolated_runtime: dict[str, bool],
+) -> None:
+    """Every setup write is refused on a partner turn; listing the tools only invites a failure."""
+    chat = _Conversation(language="en")
+    turn = await chat.turn("switch the chat model to gpt-4o", metadata={"source": "partner"})
+    for name in SETUP_TOOL_NAMES:
+        assert name not in turn["manifest"]
+        assert name not in turn["names"]
+    assert "load_tools" not in turn["note"]
+    assert "inspect_setup" not in turn["note"]
+
+    # A non-partner (even non-admin) turn keeps them: personal preferences are
+    # still the user's to change.
+    owner = _Conversation(language="en")
+    plain = await owner.turn("switch the chat model to gpt-4o")
+    assert "inspect_setup" in plain["manifest"]

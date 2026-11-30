@@ -23,10 +23,11 @@ intro_load: >-
   If they accept, load the setup tools ({tools}) with `load_tools` first; its
   result includes the rules for using them.
 
-# The user opened setup mode; the tools were recorded as loaded.
+# The user opened setup mode; the tools were recorded as loaded. The rules
+# for using them are placed in this same message, ahead of this note.
 explicit: >-
   The user opened setup mode; the setup tools are loaded. Follow the rules for
-  using them given when they were loaded.
+  using them given above in this message.
 
 # The message looks like a configuration request (message heuristic).
 intent: >-
@@ -35,3 +36,13 @@ intent: >-
   need with `load_tools` first — its result includes the rules for using them,
   follow them. If the message is not actually about DeepTutor's configuration,
   ignore this note.
+
+# Same, when setup tools are already loaded in this conversation. The rules are
+# repeated in this message, ahead of this note: the load_tools result that first
+# carried them may have been trimmed from the history.
+intent_loaded: >-
+  This message looks like a request to change DeepTutor's own configuration.
+  The setup tools ({tools}) are already loaded in this conversation (load any
+  that are missing with `load_tools`); the rules for using them are repeated
+  above in this message — follow them. If the message is not actually about
+  DeepTutor's configuration, ignore this note.

@@ -10,8 +10,11 @@ for the rest of the session.
 
 The loop pipeline decides once per turn whether deferral is available (the
 turn is not owned by an exclusive capability, and ``load_tools`` itself is
-allowed) and records it here *before* any capability's ``is_active`` is asked.
-A capability whose tools would otherwise be mounted by a message heuristic
+allowed) and records it here before anything that shapes the turn — the tool
+list, the system prompt, the turn notes — asks a capability whether it is
+active. (The exclusive-capability check that the decision itself depends on
+asks earlier and sees the flag unset; that only concerns exclusive
+capabilities, which never read it.) A capability whose tools would otherwise be mounted by a message heuristic
 reads it to stay inactive — and to keep its system block out — on such turns.
 Callers that never set it (other pipelines, direct tests) keep the eager
 behaviour.

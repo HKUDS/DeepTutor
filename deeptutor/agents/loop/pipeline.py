@@ -23,6 +23,7 @@ silently takes a tool away. A loop that wants a narrower surface overrides
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 import os
 from pathlib import Path
@@ -123,6 +124,21 @@ CONTEXT_WINDOW_GUARD_RATIO = 0.9
 # conservative amount for each image instead of treating source pixels as free.
 IMAGE_TOKEN_GUARD_RESERVE = 4096
 _DispatchOutcome = DispatchOutcome
+
+
+def _accepts_keyword(func: Any, name: str) -> bool:
+    """Whether ``func`` takes ``name`` as a keyword (directly or via ``**kwargs``).
+
+    Lets the pipeline hand a capability hook an argument added later without
+    breaking third-party hooks written against the older signature.
+    """
+    try:
+        params = inspect.signature(func).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(
+        param.name == name or param.kind is inspect.Parameter.VAR_KEYWORD for param in params
+    )
 
 
 def _read_int(cfg: Any, *, key: str, default: int) -> int:
@@ -811,6 +827,9 @@ class AgenticLoopPipeline:
             cap_names = [str(name) for name in getattr(cap, "deferred_tools", ()) or ()]
             if not cap_names:
                 continue
+            offers = getattr(cap, "defers_tools", None)
+            if callable(offers) and not offers(context):
+                continue  # e.g. setup on a partner turn, where every write is refused
             names.extend(cap_names)
             if cap.is_active(context):
                 eager.update(cap_names)
@@ -833,8 +852,14 @@ class AgenticLoopPipeline:
         self._local_deferred_names: set[str] = set()
         self._eager_guides: list[str] = []
         available = self._deferral_allowed(context)
-        # Recorded before any capability is asked whether it is active, so a
-        # heuristically-triggered capability stays inactive on this turn.
+        # ``is_active`` has already been asked by now — ``_tool_scope`` and
+        # ``_deferral_allowed`` both check for an exclusive capability — so an
+        # unset flag briefly reads as "no deferral" there. That is harmless: a
+        # capability that reads this flag is additive, never exclusive, and
+        # the flag is recorded before anything that shapes the turn asks again
+        # (``_local_deferred_tools`` below, the composed tool list, the system
+        # prompt, the turn notes). It cannot be set earlier because deciding it
+        # needs the exclusive check.
         set_deferral_available(context, available)
         if not available:
             return
@@ -1241,17 +1266,35 @@ class AgenticLoopPipeline:
                 )
         from deeptutor.capabilities import all_loop_capabilities
 
+        guides = loader.guides if loader is not None else {}
         for cap in all_loop_capabilities(context):
             hook = getattr(cap, "turn_note", None)
             if not callable(hook):
                 continue
+            kwargs: dict[str, Any] = {"language": self.language, "prompts": self._prompts}
+            if _accepts_keyword(hook, "loaded_tools"):
+                kwargs["loaded_tools"] = frozenset(loaded)
             try:
-                note = hook(context, language=self.language, prompts=self._prompts)
+                note = hook(context, **kwargs)
             except Exception:
                 logger.warning("turn note failed for capability %s", cap.name, exc_info=True)
                 continue
-            if note:
-                notes.append(note.strip())
+            if not note:
+                continue
+            # A capability that speaks up on this turn and whose tools are
+            # already loaded gets its rules repeated next to its note: the
+            # ``load_tools`` result (or opening turn) that delivered them may
+            # have been trimmed from the history while the tools stayed in
+            # ``tools[]``.
+            cap_loaded = [
+                name
+                for name in getattr(cap, "deferred_tools", ()) or ()
+                if name in loaded and name in local_deferred and name in guides
+            ]
+            for guide in dict.fromkeys(guides[name] for name in cap_loaded):
+                if guide not in notes:
+                    notes.append(guide)
+            notes.append(note.strip())
         return [note for note in notes if note]
 
     def _capability_skips_kb_seed(self, context: UnifiedContext) -> bool:
