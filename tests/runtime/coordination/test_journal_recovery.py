@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import sqlite3
 from unittest.mock import AsyncMock
 
 import pytest
@@ -59,6 +60,14 @@ async def test_recovery_preserves_unflushed_events_and_marks_retryable_failure(t
     await asyncio.sleep(0.02)
 
     recovery = TurnRecoveryService(coordinator, repository)
+    with sqlite3.connect(repository.db_path) as conn:
+        conn.execute("""CREATE TRIGGER reject_done BEFORE INSERT ON turn_events
+            WHEN NEW.type = 'done' BEGIN SELECT RAISE(ABORT, 'journal unavailable'); END""")
+    assert await recovery.recover_once() == 0
+    assert (await repository.get_turn(lease.turn_id))["status"] != "failed"
+    assert [event["type"] for event in await repository.get_events(lease.turn_id)] == ["content"]
+    with sqlite3.connect(repository.db_path) as conn:
+        conn.execute("DROP TRIGGER reject_done")
     assert await recovery.recover_once() == 1
 
     turn = await repository.get_turn(lease.turn_id)
@@ -254,7 +263,8 @@ asyncio.run(run())
             assert await recovery.recover_once() == 0
         assert (await store.get_turn("cli-turn"))["status"] == status
         assert await store.get_events("cli-turn") == original
-        process.terminate()
+        process.stdin.write("\n")
+        process.stdin.flush()
         await asyncio.to_thread(process.wait, 5)
         assert await recovery.recover_once() == 1
         assert (await store.get_turn("cli-turn"))["failure_code"] == "worker_lost"

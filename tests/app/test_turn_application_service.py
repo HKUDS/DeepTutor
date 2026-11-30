@@ -690,6 +690,7 @@ async def test_legacy_terminal_row_synthesizes_protocol_valid_done(tmp_path) -> 
     assert events[0]["seq"] == 1
     assert isinstance(events[0]["timestamp"], float)
     assert events[0]["metadata"]["synthesized"] is True
+    assert [event async for event in service.subscribe_turn(turn["id"], after_seq=1)] == []
 
 
 @pytest.mark.asyncio
@@ -781,7 +782,7 @@ async def test_replacement_availability_matches_configured_store_before_mutation
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("interruption", ["append", "cancel", "publish"])
-@pytest.mark.parametrize("after_seq", [0, 1, 10])
+@pytest.mark.parametrize("after_seq", [0, 1, 2, 3, 10])
 async def test_interrupted_worker_loss_recovery_replays_failure(
     tmp_path, monkeypatch, interruption, after_seq
 ):
@@ -802,7 +803,7 @@ async def test_interrupted_worker_loss_recovery_replays_failure(
         if interruption == "publish":
             patch.setattr(coordinator, "publish_event", interrupt)
         else:
-            patch.setattr(store, "append_events", interrupt)
+            patch.setattr(store, "transition_turn", interrupt)
         recovery = TurnRecoveryService(coordinator, store)
         if interruption == "cancel":
             with pytest.raises(asyncio.CancelledError):
@@ -810,16 +811,22 @@ async def test_interrupted_worker_loss_recovery_replays_failure(
         else:
             await recovery.recover_once()
 
-    assert (await store.get_turn(turn["id"]))["status"] == "failed"
-    # A restarted coordinator cannot rediscover an already terminal row.
     restarted = MemoryCoordinator()
-    assert await TurnRecoveryService(restarted, store).recover_once() == 0
+    assert await TurnRecoveryService(restarted, store).recover_once() == int(
+        interruption != "publish"
+    )
+    assert (await store.get_turn(turn["id"]))["status"] == "failed"
     service, _ = _service(store, restarted, "replacement")
 
     async def collect():
         return [event async for event in service.subscribe_turn(turn["id"], after_seq)]
 
     events = await asyncio.wait_for(collect(), timeout=2)
+    if after_seq >= 2:
+        assert [(event["seq"], event["type"]) for event in events] == (
+            [(3, "done")] if after_seq == 2 else []
+        )
+        return
     assert [event["type"] for event in events][-2:] == ["error", "done"]
     assert events[-2]["content"]
     assert events[-2]["metadata"]["turn_terminal"] is True

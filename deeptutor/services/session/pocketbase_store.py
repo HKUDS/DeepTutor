@@ -33,6 +33,7 @@ from deeptutor.services.workspace.context import current_workspace_id
 from .ask_user_trace import filter_ask_user_events
 from .event_preview import MAX_TRACE_PREVIEW_EVENTS, compact_trace_preview
 from .provider_response_state import redact_private_message_metadata
+from .recovery_events import worker_loss_events
 from .scope import StoreScope
 from .search import bounded_search_excerpt, normalize_search_query
 from .workspace_preferences import upgrade_workspace_preferences
@@ -1622,6 +1623,8 @@ class PocketBaseSessionStore:
         try:
             updated = await asyncio.to_thread(_update)
         except Exception as exc:
+            if status == "failed" and failure_code == "worker_lost":
+                raise
             logger.warning(f"update_turn_status failed: {exc}")
             return False
 
@@ -1857,13 +1860,15 @@ class PocketBaseSessionStore:
     @_captured_store_context
     async def get_turn_events(self, turn_id: str, after_seq: int = 0) -> list[dict[str, Any]]:
         """Retrieve persisted turn events from PocketBase (post-turn replay)."""
-        if await self.get_turn(turn_id) is None:
+        turn = await self.get_turn(turn_id)
+        if turn is None:
             return []
+        worker_lost = turn["status"] == "failed" and turn["failure_code"] == "worker_lost"
         tid = _validate_id(turn_id, "turn_id")
 
         def _get():
             filter_str = f'turn_id="{tid}"'
-            if after_seq > 0:
+            if after_seq > 0 and not worker_lost:
                 filter_str += f" && seq > {after_seq}"
             return (
                 _pb()
@@ -1873,7 +1878,7 @@ class PocketBaseSessionStore:
 
         try:
             records = await asyncio.to_thread(_get)
-            return [
+            events = [
                 {
                     "type": getattr(r, "type", ""),
                     "source": getattr(r, "source", ""),
@@ -1888,8 +1893,32 @@ class PocketBaseSessionStore:
                 for r in records
             ]
         except Exception as exc:
+            if worker_lost:
+                raise
             logger.warning(f"get_turn_events failed: {exc}")
             return []
+        if worker_lost and not any(
+            event["type"] == "done" and event["metadata"].get("error_code") == "worker_lost"
+            for event in events
+        ):
+            terminal = worker_loss_events(turn["session_id"], turn["error"], turn["retryable"])
+            if events and events[-1]["type"] == "error" and events[-1]["source"] == "turn_recovery":
+                terminal = terminal[1:]
+            last_seq = max((event["seq"] for event in events), default=0)
+            for seq, event in enumerate(terminal, start=last_seq + 1):
+                event.update(seq=seq, timestamp=turn["finished_at"])
+            try:
+                persisted = await self.append_events(
+                    turn_id, terminal, fencing_token=turn["fencing_token"]
+                )
+            except Exception as exc:
+                if getattr(exc, "status", None) != 400:
+                    raise
+                persisted = await self.append_events(
+                    turn_id, terminal, fencing_token=turn["fencing_token"]
+                )
+            events.extend(persisted)
+        return [event for event in events if event["seq"] > after_seq]
 
     @_captured_store_context
     async def get_events(self, turn_id: str, after_seq: int = 0) -> list[dict[str, Any]]:
