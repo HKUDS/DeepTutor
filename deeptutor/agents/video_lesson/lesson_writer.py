@@ -111,7 +111,10 @@ class LessonWriterAgent(BaseAgent):
             # Keep images on the original request when another provider handles a repair.
             system, user, *feedback = messages
             prepared = prepare_multimodal_messages(
-                [system, user.copy()], self._attachments, binding=self.binding, model=self.get_model()
+                [system, user.copy()],
+                self._attachments,
+                binding=self.binding,
+                model=self.get_model(),
             )
             messages = prepared.messages + feedback
 
