@@ -25,6 +25,14 @@ KNOWN_LARGE_CONTEXT_MARKERS = (
     # model entry falls back to 16_384 and the agentic loop snips every tool
     # result (see context_window_guard in agents/loop/pipeline.py).
     "grok",
+    # SenseNova / Agnes (this deployment's chat models) ship >=128k windows.
+    # Without these markers the resolver falls back to
+    # DEFAULT_CONTEXT_WINDOW_FALLBACK (16_384), and the agentic loop's
+    # context-window guard replaces every tool result with the snipped marker —
+    # the model loses all tool output, stops calling workspace_present, and
+    # generated files never reach the chat.
+    "sensenova",
+    "agnes",
 )
 
 
@@ -51,6 +59,11 @@ KNOWN_CONTEXT_WINDOWS: dict[str, int] = {
     "deepseek-v4-flash": 1000000,
     "deepseek-v4-flash-vision-exp": 1000000,
     "deepseek-v4-pro": 1000000,
+    # SenseNova / Agnes: measured 177_906 prompt tokens accepted, 300_000
+    # rejected ("inference request is invalid"). 128k is the safe ceiling.
+    "sensenova-6.8-flash-lite": 131072,
+    "agnes-3.0-flash": 131072,
+    "agnes-3.0-pro": 131072,
     "gemini-2.5-computer-use-preview-10-2025": 131072,
     "gemini-2.5-flash": 1048576,
     "gemini-2.5-flash-lite": 1048576,
