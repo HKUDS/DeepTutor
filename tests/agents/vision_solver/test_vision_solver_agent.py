@@ -149,6 +149,7 @@ class TestPromptCacheLayout:
 
         first_user = calls[0][1]["content"][0]["text"]
         assert "如图，求三角形 ABC 的面积" in first_user
+        assert "## 图片" in first_user
         assert "## 修复" in calls[1][1]["content"][0]["text"]
         assert "A(-3,0)" in calls[2][1]["content"][0]["text"]
         assert calls[0][1]["content"][1]["type"] == "image_url"

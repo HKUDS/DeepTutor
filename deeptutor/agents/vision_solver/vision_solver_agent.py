@@ -45,12 +45,9 @@ class VisionSolverAgent(BaseAgent):
         self._prompt = prompt_file.read_text(encoding="utf-8") if prompt_file.exists() else ""
         if not self._prompt:
             self.logger.warning("geogebra prompt missing: %s", prompt_file)
-        user_file = prompts_dir / "geogebra_user.md"
-        self._user_template = (
-            user_file.read_text(encoding="utf-8")
-            if user_file.exists()
-            else "## 题目题干\n```\n{{ question_text }}\n```\n"
-        )
+        # Shipped with the package (``**/*.md`` package data); no inline copy
+        # to drift from it.
+        self._user_template = (prompts_dir / "geogebra_user.md").read_text(encoding="utf-8")
 
     # ==================== Public API ====================
 
