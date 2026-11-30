@@ -25,7 +25,17 @@ def _fragments(lang: str) -> dict[str, str]:
     if not path.exists():
         return {}
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    return {str(k): str(v).strip() for k, v in data.items()}
+    fragments = {str(k): str(v).strip() for k, v in data.items()}
+    for name, text in fragments.items():
+        # Expanded text can later pass through str.format().
+        if "{" in text or "}" in text:
+            raise ValueError(f"Shared prompt fragment {lang}/{name} must not contain braces")
+    return fragments
+
+
+def clear_shared_cache() -> None:
+    """Forget loaded fragments so the next lookup rereads ``fragments/*.yaml``."""
+    _fragments.cache_clear()
 
 
 def _lang(language: str | None) -> str:

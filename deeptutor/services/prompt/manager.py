@@ -11,7 +11,7 @@ import yaml
 
 from deeptutor.runtime.home import PACKAGE_ROOT
 from deeptutor.services.config import parse_language
-from deeptutor.services.prompt.shared import expand_shared
+from deeptutor.services.prompt.shared import clear_shared_cache, expand_shared
 
 
 class PromptManager:
@@ -233,6 +233,9 @@ class PromptManager:
                 del self._cache[key]
         else:
             self._cache.clear()
+        # Packs are cached with their fragments already expanded; a cleared
+        # pack must also pick up edits to fragments/*.yaml.
+        clear_shared_cache()
 
     def reload_prompts(
         self,
@@ -247,6 +250,7 @@ class PromptManager:
 
         if cache_key in self._cache:
             del self._cache[cache_key]
+        clear_shared_cache()
 
         return self.load_prompts(module_name, agent_name, language, subdirectory)
 

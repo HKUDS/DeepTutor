@@ -170,3 +170,54 @@ def test_loaded_prompt_packs_carry_no_leftover_markers() -> None:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         texts = list(_strings(expand_shared(data, language)))
         assert not any("{{shared:" in text for text in texts), path.relative_to(PACKAGE)
+
+
+# --- Fragment file hygiene and cache --------------------------------------
+
+
+@pytest.mark.parametrize("language", ["en", "zh"])
+def test_no_fragment_contains_braces(language: str) -> None:
+    data = yaml.safe_load((FRAGMENTS / f"{language}.yaml").read_text(encoding="utf-8"))
+    for name in data:
+        text = shared_fragment(name, language)
+        assert "{" not in text and "}" not in text, name
+
+
+def test_fragment_with_braces_is_rejected_at_load(tmp_path, monkeypatch) -> None:
+    from deeptutor.services.prompt import shared
+
+    (tmp_path / "en.yaml").write_text("bad: use {name} here\n", encoding="utf-8")
+    monkeypatch.setattr(shared, "_DIR", tmp_path)
+    shared._fragments.cache_clear()
+    try:
+        with pytest.raises(ValueError, match="braces"):
+            shared_fragment("bad", "en")
+    finally:
+        monkeypatch.undo()
+        shared._fragments.cache_clear()
+
+
+@pytest.mark.parametrize("clear", ["clear_cache", "reload_prompts"])
+def test_prompt_manager_cache_reset_rereads_fragments(tmp_path, monkeypatch, clear: str) -> None:
+    from deeptutor.services.prompt import shared
+
+    manager = _manager_with_pack(
+        tmp_path, monkeypatch, {"en/agent.yaml": "system: '{{shared:rule}}'\n"}
+    )
+    fragments = tmp_path / "fragments"
+    fragments.mkdir()
+    monkeypatch.setattr(shared, "_DIR", fragments)
+    shared._fragments.cache_clear()
+    try:
+        (fragments / "en.yaml").write_text("rule: first\n", encoding="utf-8")
+        assert manager.load_prompts("demo", "agent", "en") == {"system": "first"}
+        (fragments / "en.yaml").write_text("rule: second\n", encoding="utf-8")
+        if clear == "clear_cache":
+            manager.clear_cache()
+            reloaded = manager.load_prompts("demo", "agent", "en")
+        else:
+            reloaded = manager.reload_prompts("demo", "agent", "en")
+        assert reloaded == {"system": "second"}
+    finally:
+        monkeypatch.undo()
+        shared._fragments.cache_clear()
