@@ -23,7 +23,7 @@
 
 import { fromMarkdown } from "mdast-util-from-markdown";
 import type { Nodes } from "mdast";
-import { isKnownLatexCommand, isMathTriggerCommand } from "./latex-commands";
+import { KATEX_COMMANDS, isKnownLatexCommand, isMathTriggerCommand } from "./latex-commands";
 
 const FENCE_LINE_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const INLINE_CODE_SPAN_RE = /(`+)([^`\n]+?)\1/g;
@@ -41,6 +41,7 @@ const MATH_WORDS = new Set([
   "sec",
   "csc",
   "log",
+  "ln",
   "exp",
   "lim",
   "max",
@@ -53,7 +54,53 @@ const MATH_WORDS = new Set([
   "lcm",
   "mod",
   "arg",
+  "argmax",
+  "argmin",
 ]);
+// Statistics and linear-algebra names. `Var(X)` and `Cov(X, Y)` are ordinary
+// prose to the Latin-word heuristic unless these are known, which used to make
+// `escapeStrayDollars` turn `$Var(N)$` back into literal source. Most are also
+// English words or keywords ("$52k mean, $48k median", `var x = 1`), so they
+// only count when written as a call.
+const FUNCTION_NAMES = new Set([
+  "var",
+  "cov",
+  "corr",
+  "std",
+  "sd",
+  "mean",
+  "median",
+  "mode",
+  "prob",
+  "pdf",
+  "cdf",
+  "pmf",
+  "mgf",
+  "rank",
+  "tr",
+  "trace",
+  "span",
+  "ker",
+  "deg",
+]);
+
+/** Is every Latin word of at least `minLength` letters in `value` maths? */
+function wordsAreMath(
+  value: string,
+  minLength: number,
+  allow: (word: string) => boolean = () => false,
+): boolean {
+  for (const match of value.matchAll(/[A-Za-z]+/g)) {
+    const word = match[0];
+    if (word.length < minLength) continue;
+    const name = word.toLowerCase();
+    if (MATH_WORDS.has(name) || allow(word)) continue;
+    const called = /^\s*\(/.test(value.slice(match.index + word.length));
+    if (FUNCTION_NAMES.has(name) && called) continue;
+    return false;
+  }
+  return true;
+}
 
 // ---------------------------------------------------------------------------
 // masking
@@ -208,8 +255,7 @@ function plausibleMathBody(body: string, tight: boolean): boolean {
 
   // Latin prose gives itself away with words. `x + y`, `f(x)` and `E = mc` are
   // all formulas; "5 and the value of " is not.
-  const words = value.match(/[A-Za-z]{3,}/g) ?? [];
-  return words.every((word) => MATH_WORDS.has(word.toLowerCase()));
+  return wordsAreMath(value, 3);
 }
 
 /**
@@ -234,11 +280,10 @@ function looksLikePlainMathExpression(value: string): boolean {
 
   // Multi-letter runs are variables juxtaposed for multiplication (`AB`, `BCD`)
   // or named functions — never lowercase words like `npm run dev`.
-  const words = value.match(/[A-Za-z]{2,}/g) ?? [];
-  return words.every(
-    (word) =>
-      MATH_WORDS.has(word.toLowerCase()) ||
-      (word.length <= 4 && word === word.toUpperCase()),
+  return wordsAreMath(
+    value,
+    2,
+    (word) => word.length <= 4 && word === word.toUpperCase(),
   );
 }
 
@@ -702,12 +747,38 @@ function normalizeProse(text: string, mathContext: boolean): string {
 }
 
 /**
+ * A tool argument decoded as JSON turns `\begin` into U+0008 followed by
+ * `egin` (`\b` is a JSON escape), `\frac` into U+000C + `rac`, and `\right`
+ * into U+000D + `ight`. Those control characters are never prose, so spell
+ * the escape out again before the maths is parsed; otherwise a matrix stored
+ * while the writer side was broken stays unrenderable for good.
+ *
+ * Tab and newline are left alone: they are ordinary whitespace far more often
+ * than they are `\theta` or `\nabla`.
+ */
+const DECODED_LATEX_ESCAPE_RE = /([\u0008\u000C\u000D])([A-Za-z]+)/g;
+const DECODED_LATEX_ESCAPE: Record<string, string> = {
+  "\u0008": "b",
+  "\u000C": "f",
+  "\u000D": "r",
+};
+
+/**
+ * Only spell the escape out when it restores a command KaTeX knows: a form
+ * feed between extracted PDF pages ("\fChapter") is not a mangled `\frac`.
+ */
+function restoreDecodedEscape(match: string, character: string, letters: string): string {
+  const name = DECODED_LATEX_ESCAPE[character] + letters;
+  return KATEX_COMMANDS.has(name) ? `\\${name}` : match;
+}
+
+/**
  * Rewrite a model's maths into delimiters remark-math reads correctly.
  * Idempotent: running it on its own output is a no-op.
  */
 export function normalizeMathMarkup(content: string): string {
   if (!content) return content;
-  const value = String(content);
+  const value = String(content).replace(DECODED_LATEX_ESCAPE_RE, restoreDecodedEscape);
   // Decided once for the whole document, not per paragraph: the evidence that
   // a page is about maths is usually in a different paragraph from the
   // undecorated expression that needs the benefit of the doubt.
