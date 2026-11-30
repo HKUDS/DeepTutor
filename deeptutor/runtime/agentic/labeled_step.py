@@ -45,6 +45,7 @@ from deeptutor.runtime.agentic.labels import (
     classify_label,
     strip_label_probe_prefix,
 )
+from deeptutor.runtime.agentic.prompt_caching import apply_gateway_prompt_caching
 from deeptutor.runtime.agentic.think_stream import InlineThinkFilter
 from deeptutor.runtime.agentic.tool_call_stream import ToolCallAccumulator
 from deeptutor.runtime.agentic.usage import (
@@ -196,6 +197,10 @@ async def run_labeled_step(
     if tool_schemas:
         kwargs["tools"] = tool_schemas
         kwargs["tool_choice"] = "auto"
+    # The research, question and page-index loops all run through here and
+    # call the SDK client directly, so add the gateway cache breakpoints the
+    # provider path would have added (#3087).
+    apply_gateway_prompt_caching(kwargs, binding)
 
     label: str | None = None
     label_buf = ""
