@@ -50,7 +50,7 @@ import {
   zoomedPageWidth,
   type PdfZoomPreference,
 } from "@/lib/reading-zoom";
-import type { NormalisedBox } from "@/lib/pdf-page-geometry";
+import { measurePageInkBox, type NormalisedBox } from "@/lib/pdf-page-geometry";
 import { isEditableTarget } from "@/lib/shortcuts";
 import { PdfImageZoomOverlay } from "./PdfImageZoomOverlay";
 import { PdfPage } from "./PdfPage";
@@ -163,6 +163,14 @@ export function PdfDocumentView({
     materialId: string;
     message: string;
   } | null>(null);
+  // The first page's measured ink box, resolved before the page list paints.
+  // Fit-text crops the page's side margins, which makes each page taller than
+  // its A4 placeholder (484px -> 706px on a 390px viewport). Measuring first
+  // and seeding the page with the result keeps that change out of the layout.
+  const [firstPageInk, setFirstPageInk] = useState<{
+    materialId: string;
+    box: NormalisedBox | null;
+  } | null>(null);
   // What the pane can give the page. The page's own width is derived from this
   // and the zoom preference, so a zoom change is never mistaken for a resize.
   const [measuredWidth, setMeasuredWidth] = useState(0);
@@ -260,6 +268,23 @@ export function PdfDocumentView({
   const error = loadError?.materialId === materialId ? loadError.message : null;
   const intrinsicWidth =
     loaded?.materialId === materialId ? loaded.intrinsicWidth : 0;
+  const cropsMargins = cropsPageMargins(zoom);
+  useEffect(() => {
+    if (!doc || !cropsMargins) return;
+    let cancelled = false;
+    void doc
+      .getPage(1)
+      .then((page) => measurePageInkBox(page, `${materialId}:1`))
+      .then((box) => {
+        if (!cancelled) setFirstPageInk({ materialId, box });
+      })
+      .catch(() => {
+        if (!cancelled) setFirstPageInk({ materialId, box: null });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [cropsMargins, doc, materialId]);
   // Both fit modes fill the pane at the pre-zoom width — the difference is
   // what fills it, the page or its text block. `fixed` is a share of the page's
   // real size, so it holds still when the pane changes width.
@@ -279,6 +304,15 @@ export function PdfDocumentView({
   );
   const pageWidth = widthFor(zoom);
   const zoomPercent = effectiveZoomPercent(pageWidth, intrinsicWidth);
+  const initialPageInk =
+    cropsMargins && firstPageInk?.materialId === materialId
+      ? firstPageInk.box
+      : undefined;
+  // Fit text has no honest page height until its ink box is known. Hold the
+  // loader for that one measurement instead of painting a shorter A4 page and
+  // growing it under the reader.
+  const awaitingPageBox =
+    cropsMargins && firstPageInk?.materialId !== materialId;
   // The ratio the page is drawn at, derived from committed state rather than the
   // gesture ref: render must not read a ref, and this is the value the toolbar's
   // enablement describes. Memoised because the compiler cannot hoist a plain
@@ -1014,10 +1048,12 @@ export function PdfDocumentView({
     <div className="relative h-full">
       <div
         ref={scrollRef}
-        // `tabIndex={-1}` makes the scrollable region focusable, which is what
-        // lets a keyboard user scroll it and reach the zoom shortcuts without a
-        // pointer. `TextUnitView` does the same for its own root.
-        tabIndex={-1}
+        // A keyboard user must be able to reach and scroll the document. `0`
+        // (not `-1`) puts the scrollport in the tab order; the region name tells
+        // a screen reader what the scrollable area contains.
+        tabIndex={0}
+        role="region"
+        aria-label={t("Document")}
         onPointerDown={() => scrollRef.current?.focus({ preventScroll: true })}
         onMouseUp={handlePointerUp}
         onPointerMove={handlePointerMove}
@@ -1033,7 +1069,7 @@ export function PdfDocumentView({
         // would clip it with no way to reach the right-hand columns.
         className="dt-reader-scroll h-full overflow-auto overscroll-contain bg-[var(--secondary)] px-6 py-4"
       >
-        {!doc ? (
+        {!doc || awaitingPageBox ? (
           <div className="flex h-full items-center justify-center gap-2 text-[12px] text-[var(--muted-foreground)]">
             <Loader2 size={14} className="animate-spin" />
             {t("Opening document…")}
@@ -1056,6 +1092,7 @@ export function PdfDocumentView({
                   active={isActive(locator)}
                   retain={Math.abs(locator - visibleLocator) <= RETAIN_MARGIN || isActive(locator)}
                   annotations={annotations}
+                  initialInkBox={locator === 1 ? initialPageInk : undefined}
                   highlightedAnnotationId={highlightedAnnotationId}
                   flashRects={
                     activeFlash?.locator === locator
@@ -1063,7 +1100,7 @@ export function PdfDocumentView({
                       : undefined
                   }
                   onAnnotationClick={onAnnotationClick}
-                  cropMargins={cropsPageMargins(zoom)}
+                  cropMargins={cropsMargins}
                   onCropRatio={reportCropRatio}
                   inkKey={`${materialId}:${locator}`}
                   onImageClick={(targetLocator, box) =>
