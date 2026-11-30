@@ -136,7 +136,7 @@ class VisualizerRegistry:
         if any(plugin.origin != "user" for plugin in plugins):
             # Stated once rather than repeated inside every built-in type's
             # Rules, so the catalog does not carry N copies of the same text.
-            blocks.append(f"General rules for every type:\n{GENERAL_VISUALIZER_RULES}")
+            blocks.append(f"General rules for every built-in type:\n{GENERAL_VISUALIZER_RULES}")
         for plugin in plugins:
             manifest = plugin.manifest
             schema = ""

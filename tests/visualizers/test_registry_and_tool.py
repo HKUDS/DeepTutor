@@ -238,6 +238,9 @@ def test_prompt_catalog_states_the_general_rules_once(tmp_path: Path) -> None:
     assert auto.count("Rules:\n") >= 6
     assert auto.count(GENERAL_VISUALIZER_RULES) == 1
     assert auto.index(GENERAL_VISUALIZER_RULES) < auto.index("### ")
+    # The catalog also lists the user plugin, so the heading must not bind it.
+    assert "### number_line" in auto
+    assert "General rules for every built-in type:\n" in auto
     for plugin in registry.agentic():
         assert GENERAL_VISUALIZER_RULES not in plugin.manifest.prompt
 
