@@ -110,6 +110,8 @@ def parse_json_response(
     # Explicit JSON fences take precedence over unlabeled examples. Consume
     # every fence so a closing delimiter cannot masquerade as another opener.
     extracted_response = response
+    # Offset in *response* where the chosen fenced block begins, if any.
+    block_start = -1
     if "```" in response:
         fence = re.compile(r"```([A-Za-z0-9_-]*)[ \t]*\n?(.*?)```", re.DOTALL)
         matches = list(fence.finditer(response))
@@ -124,13 +126,13 @@ def parse_json_response(
         candidates = [
             m for m in matches if not any(start <= m.start() < end for start, end in think_spans)
         ]
-        blocks = [m[2].strip() for m in candidates if m[1].lower() == "json"]
+        blocks = [m for m in candidates if m[1].lower() == "json"]
         if not blocks:
-            blocks = [m[2].strip() for m in candidates if not m[1]]
+            blocks = [m for m in candidates if not m[1]]
         if blocks:
-            extracted_response = next(
-                (block for block in blocks if block.startswith(("{", "["))), blocks[0]
-            )
+            chosen = next((m for m in blocks if m[2].lstrip().startswith(("{", "["))), blocks[0])
+            extracted_response = chosen[2].strip()
+            block_start = chosen.start(2) + len(chosen[2]) - len(chosen[2].lstrip())
             log.debug("Extracted JSON from markdown code block")
         elif matches:
             # Other languages are examples, not candidate response payloads.
@@ -181,11 +183,13 @@ def parse_json_response(
         if decoded is not _UNSET:
             return decoded
         # A fence inside a JSON string value ends the fenced block early, so
-        # decode the value from where the block starts in the full response.
-        block_start = response.find(extracted_response)
-        if block_start > 0 and extracted_response.startswith(("{", "[")):
+        # decode the value from where the chosen block starts in the full
+        # response. Use the match offset rather than searching for the block
+        # text, which can also occur earlier, e.g. in a <think> draft. Code
+        # in such a value often carries raw newlines, so decode non-strictly.
+        if block_start > 0 and response.startswith(("{", "["), block_start):
             try:
-                return json.JSONDecoder().raw_decode(response, block_start)[0]
+                return json.JSONDecoder(strict=False).raw_decode(response, block_start)[0]
             except (json.JSONDecodeError, RecursionError):
                 pass
 

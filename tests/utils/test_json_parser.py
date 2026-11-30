@@ -229,6 +229,22 @@ class TestParseJsonResponseThinkTags:
         response = '<think>shape:\n```\n{"draft": 1}\n```</think>\n{"answer": 42}'
         assert parse_json_response(response) == {"answer": 42}
 
+    def test_fence_in_string_after_think_draft_with_same_prefix(self) -> None:
+        """The truncated fenced block also occurs in the draft; decode the real block."""
+        response = (
+            '<think>```json\n{"code":"wrong"}\n```</think>\n'
+            '```json\n{"code":"```python\nright"}\n```'
+        )
+        assert parse_json_response(response) == {"code": "```python\nright"}
+
+    def test_escaped_fence_in_string_after_think_draft_with_same_prefix(self) -> None:
+        payload = {"code": "```python\nprint(1)\n```"}
+        response = (
+            '<think>```json\n{"code": "draft"}\n```</think>\n'
+            "```json\n" + json.dumps(payload) + "\n```"
+        )
+        assert parse_json_response(response) == payload
+
     def test_think_tag_case_insensitive(self) -> None:
         response = '<THINK>step by step</THINK>{"ok": true}'
         assert parse_json_response(response) == {"ok": True}
