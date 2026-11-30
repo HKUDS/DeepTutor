@@ -21,7 +21,6 @@ import logging
 import random
 import re
 from typing import TYPE_CHECKING, Any
-import unicodedata
 import uuid
 
 from deeptutor.capabilities.mastery.choices import (
@@ -180,20 +179,16 @@ def _normalize_with_spans(text: str) -> tuple[str, list[tuple[int, int]]]:
         if text[i] in ("`", "$"):
             i += 1
             continue
-        orig_start = i
-        ch = text[i]
+        start = i
+        ch = text[i].translate(_FULL_WIDTH_ASCII)
         i += 1
-        norm_ch = unicodedata.normalize("NFC", ch).translate(_FULL_WIDTH_ASCII)
-        for c in norm_ch:
-            if c.isspace():
-                if chars and chars[-1] == " ":
-                    spans[-1] = (spans[-1][0], i)
-                else:
-                    chars.append(" ")
-                    spans.append((orig_start, i))
-            else:
-                chars.append(c)
-                spans.append((orig_start, i))
+        if ch.isspace():
+            if chars and chars[-1] == " ":
+                spans[-1] = (spans[-1][0], i)
+                continue
+            ch = " "
+        chars.append(ch)
+        spans.append((start, i))
     filtered_chars: list[str] = []
     filtered_spans: list[tuple[int, int]] = []
     for idx, c in enumerate(chars):
@@ -207,23 +202,20 @@ def _normalize_with_spans(text: str) -> tuple[str, list[tuple[int, int]]]:
             continue
         filtered_chars.append(c)
         filtered_spans.append(spans[idx])
-    while filtered_chars and filtered_chars[0] == " ":
-        filtered_chars.pop(0)
-        filtered_spans.pop(0)
-    while filtered_chars and filtered_chars[-1] == " ":
-        filtered_chars.pop()
-        filtered_spans.pop()
-    return "".join(filtered_chars), filtered_spans
+    normalized = "".join(filtered_chars)
+    start = len(normalized) - len(normalized.lstrip())
+    end = len(normalized.rstrip())
+    return normalized[start:end], filtered_spans[start:end]
 
 
 def _find_excerpt_span(published: str, quote: str) -> tuple[int, int] | None:
     """Locate *quote* in *published*, allowing benign Markdown/LaTeX/spacing differences."""
-    start = published.rfind(quote)
-    if start >= 0:
-        return start, start + len(quote)
     norm_quote, _ = _normalize_with_spans(quote)
     if not norm_quote:
         return None
+    start = published.rfind(quote)
+    if start >= 0:
+        return start, start + len(quote)
     norm_pub, spans = _normalize_with_spans(published)
     idx = norm_pub.rfind(norm_quote)
     if idx < 0:

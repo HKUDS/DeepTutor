@@ -347,14 +347,15 @@ async def test_empty_published_explanation_gives_same_message_guidance(lesson):
 @pytest.mark.asyncio
 async def test_wrapper_only_quote_cannot_be_recorded(lesson):
     bus = StreamBus(assign_seq=True)
-    await bus.content(EXPLANATION, source="mastery_path", stage="responding")
+    wrapper = "$" * 30
+    await bus.content(wrapper + "\n" + EXPLANATION, source="mastery_path", stage="responding")
     result = await tools.MasteryNoteExplainedTool().execute(
         _mastery_path_id="p",
         _session_id="s",
         _turn_id="t",
         knowledge_point_id="kp",
         summary="A proposed teaching record.",
-        explanation_quote="$" * 30,
+        explanation_quote=wrapper,
         _teaching_delivery=delivery(bus),
     )
     assert not result.success
