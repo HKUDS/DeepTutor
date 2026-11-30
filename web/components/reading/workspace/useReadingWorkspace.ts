@@ -6,6 +6,11 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import {
+  consumeFreshConversation,
+  pickResumeConversation,
+  requestFreshConversation,
+} from "@/components/coco/reading/resume";
 import { useReading } from "@/context/ReadingContext";
 import { useChatStateAdapter } from "@/features/chat/ChatStateAdapter";
 import {
@@ -201,9 +206,23 @@ export function useReadingWorkspace(
         // the backend attaches the session to this workspace when the first
         // turn runs (see `turn_runtime`), so opening a collection and walking
         // away no longer litters it with empty conversations.
+        // CoCo: entering an episode continues its latest conversation, unless
+        // the "new conversation" button asked for a blank one.
+        const resumeId =
+          sessionIdParam || consumeFreshConversation(workspaceId)
+            ? null
+            : pickResumeConversation(conversations, workspace.active_material_id);
         if (sessionIdParam) {
           await loadSession(sessionIdParam);
           configureSession(sessionConfiguration, sessionIdParam);
+        } else if (resumeId) {
+          await loadSession(resumeId);
+          configureSession(sessionConfiguration, resumeId);
+          window.history.replaceState(
+            null,
+            "",
+            readingSessionRoute(workspaceId, resumeId),
+          );
         } else {
           inheritedSessionRef.current = state.sessionId;
           newSession({ ...sessionConfiguration, capability: null });
@@ -218,6 +237,7 @@ export function useReadingWorkspace(
     })();
   }, [
     configureSession,
+    conversations,
     loadSession,
     loading,
     newSession,
@@ -416,12 +436,16 @@ export function useReadingWorkspace(
   // the previous answer mid-flight.
   const newConversation = useCallback(() => {
     if (!workspace) return;
+    // CoCo: leaving a conversation's URL re-runs the boot, which would resume
+    // it again; on the bare URL already there is no boot to consume the flag.
+    if (sessionIdParam) requestFreshConversation(workspace.workspace_id);
     newSession({ ...sessionConfiguration, capability: null });
     router.push(readingCollectionRoute(workspace.workspace_id));
   }, [
     newSession,
     router,
     sessionConfiguration,
+    sessionIdParam,
     workspace,
   ]);
 
