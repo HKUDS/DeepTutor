@@ -115,24 +115,16 @@ def test_query_reranks_chunks_by_index_and_partitions_cached_answers(monkeypatch
     disabled = engine.build_rag(tmp_path).kwargs
     assert "rerank_model_func" not in disabled
 
-    encoder = Mock()
-    encoder.rank.return_value = [{"corpus_id": 1, "score": 0.9}]
-    load_model = Mock(return_value=encoder)
-    monkeypatch.setattr(rerank, "_load_model", load_model)
-
-    async def run_inline(func, *args, **kwargs):
-        return func(*args)
-
-    monkeypatch.setattr(rerank.to_process, "run_sync", run_inline)
+    # The shared ``python -m`` reranker worker returns raw cross-encoder logits.
+    score = Mock(return_value=[-2.0, 2.2])
+    monkeypatch.setattr(rerank, "_score_in_worker", score)
     settings["reranker_model"] = "first-model"
     first = engine.build_rag(tmp_path).kwargs
     chunks = [{"chunk_id": "a", "content": "same"}, {"chunk_id": "b", "content": "same"}]
     ranked = asyncio.run(apply_rerank_if_enabled("query", chunks, first, top_n=1))
-    assert [(row["chunk_id"], row["rerank_score"]) for row in ranked] == [("b", 0.9)]
-    load_model.assert_called_once_with("first-model")
-    encoder.rank.assert_called_once_with(
-        "query", ["same", "same"], top_k=1, show_progress_bar=False
-    )
+    assert [row["chunk_id"] for row in ranked] == ["b"]
+    assert ranked[0]["rerank_score"] == pytest.approx(rerank._sigmoid(2.2))
+    score.assert_called_once_with("first-model", [("query", "same"), ("query", "same")])
 
     settings["reranker_model"] = "second-model"
     second = engine.build_rag(tmp_path).kwargs
@@ -143,9 +135,10 @@ def test_query_reranks_chunks_by_index_and_partitions_cached_answers(monkeypatch
         first["role_llm_configs"]["keyword"].metadata
         == second["role_llm_configs"]["keyword"].metadata
     )
-    load_model.side_effect = OSError("model unavailable")
+    # An unavailable model keeps LightRAG's original chunk order.
+    score.return_value = None
     assert asyncio.run(apply_rerank_if_enabled("query", chunks, second, top_n=1)) == chunks
-    load_model.assert_called_with("second-model")
+    score.assert_called_with("second-model", [("query", "same"), ("query", "same")])
 
 
 def test_constructor_forwards_captured_embedding_config(monkeypatch, tmp_path: Path) -> None:
