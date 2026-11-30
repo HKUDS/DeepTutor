@@ -4,8 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
+import httpcore
+import httpx
 import pytest
 
+from deeptutor.services.llm.exceptions import LLMOperationPaused, LLMProviderTransportError
 from deeptutor.services.llm.provider_core.base import LLMProvider, LLMResponse
 
 
@@ -61,6 +64,9 @@ async def test_permanent_error_with_status_digits_is_not_retried(error: str) -> 
         "stream stalled",
         TimeoutError(),
         ConnectionResetError("peer reset"),
+        LLMProviderTransportError("Codex transport request failed."),
+        httpx.ConnectError("transient network failure"),
+        httpcore.ConnectError("transient socket failure"),
     ],
 )
 async def test_transient_errors_still_retry(error: str | Exception) -> None:
@@ -95,3 +101,43 @@ async def test_structured_status_overrides_message_status(
     )
     assert response.finish_reason == "error"
     assert provider.calls == expected_calls
+
+
+@pytest.mark.asyncio
+async def test_provider_transport_error_recovers_on_retry() -> None:
+    class _RecoveringProvider(LLMProvider):
+        def __init__(self) -> None:
+            super().__init__()
+            self.calls = 0
+
+        async def chat(self, messages: list[dict[str, Any]], **kwargs: Any) -> LLMResponse:
+            self.calls += 1
+            if self.calls == 1:
+                raise LLMProviderTransportError("Codex transport request failed.") from (
+                    httpx.ConnectError("transient reset")
+                )
+            return LLMResponse(content="recovered", finish_reason="stop")
+
+        def get_default_model(self) -> str:
+            return "test-model"
+
+    provider = _RecoveringProvider()
+    response = await provider.chat_with_retry(
+        messages=[{"role": "user", "content": "hello"}], retry_delays=(0.001,)
+    )
+    assert response.finish_reason == "stop"
+    assert response.content == "recovered"
+    assert provider.calls == 2
+
+
+@pytest.mark.asyncio
+async def test_non_retryable_transport_error_is_never_retried() -> None:
+    paused = LLMOperationPaused("stream timed out")
+    assert LLMProvider._is_transient_error(str(paused), exception=paused) is False
+
+    provider = _FailingProvider(paused)
+    with pytest.raises(LLMOperationPaused):
+        await provider.chat_with_retry(
+            messages=[{"role": "user", "content": "hello"}], retry_delays=(0.001,)
+        )
+    assert provider.calls == 1
