@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import dataclass, field
 import json
 import logging
@@ -167,6 +168,260 @@ def _count_projected_model_tokens(replay: list[dict[str, Any]]) -> int:
     return projected_tokens
 
 
+_ELIDED_TOOL_ARGUMENTS = '{"_elided": true}'
+_TEXT_BLOCK_TYPES = frozenset({"text", "input_text", "output_text"})
+_ELISION_MARKER_PROBE = "\n[... 999999 tokens elided from history to fit the context window ...]\n"
+
+
+def _replayed_tokens(replayed: list[dict[str, Any]], summary: str = "") -> int:
+    """Count tokens for a replayed model history plus any pending summary snapshot."""
+    tokens = _count_projected_model_tokens(replayed)
+    pending = summary_snapshot(summary)
+    previous_summary = next(
+        (
+            item.get("content")
+            for item in reversed(replayed)
+            if item.get("_context_snapshot") == SUMMARY_SNAPSHOT_NAME
+        ),
+        None,
+    )
+    if pending is not None and previous_summary != pending["content"]:
+        tokens += _count_model_context_tokens(pending)
+    return tokens
+
+
+def _elide_middle_text(text: str, target_tokens: int) -> str:
+    """Trim the middle of *text* to fit near *target_tokens*, preserving head and tail."""
+    if not text:
+        return text
+    encoding = get_local_encoding()
+    if encoding is not None:
+        try:
+            token_ids = encoding.encode(text)
+            total = len(token_ids)
+            if target_tokens >= total:
+                return text
+            marker_tokens = len(encoding.encode(_ELISION_MARKER_PROBE))
+            keep_tokens = target_tokens - marker_tokens
+            if keep_tokens < 4:
+                compact = f"[... {total} tokens elided from history to fit the context window ...]"
+                return compact if len(encoding.encode(compact)) < total else text
+            head_tokens = keep_tokens // 2
+            tail_tokens = keep_tokens - head_tokens
+            elided = max(1, total - head_tokens - tail_tokens)
+            marker = f"\n[... {elided} tokens elided from history to fit the context window ...]\n"
+            head = encoding.decode_bytes(token_ids[:head_tokens]).decode("utf-8", errors="ignore")
+            tail = (
+                encoding.decode_bytes(token_ids[-tail_tokens:]).decode("utf-8", errors="ignore")
+                if tail_tokens > 0
+                else ""
+            )
+            candidate = f"{head}{marker}{tail}"
+            return candidate if len(encoding.encode(candidate)) < total else text
+        except Exception:
+            pass
+
+    total = count_tokens(text)
+    if target_tokens >= total:
+        return text
+    marker_tokens = count_tokens(_ELISION_MARKER_PROBE)
+    keep_tokens = target_tokens - marker_tokens
+    if keep_tokens < 4:
+        compact = f"[... {total} tokens elided from history to fit the context window ...]"
+        return compact if count_tokens(compact) < total else text
+    head_chars = (keep_tokens // 2) * 4
+    tail_chars = (keep_tokens - keep_tokens // 2) * 4
+    elided = max(1, total - keep_tokens)
+    marker = f"\n[... {elided} tokens elided from history to fit the context window ...]\n"
+    candidate = f"{text[:head_chars]}{marker}{text[-tail_chars:] if tail_chars > 0 else ''}"
+    return candidate if count_tokens(candidate) < total else text
+
+
+def _iter_elidable_text_slots(
+    messages: list[dict[str, Any]], *, skip_system: bool = False
+) -> list[tuple[int, dict[str, Any], str]]:
+    """Collect mutable text slots without touching images, signatures, or summaries."""
+    slots: list[tuple[int, dict[str, Any], str]] = []
+    for message in messages:
+        role = str(message.get("role") or "")
+        if skip_system and role == "system":
+            continue
+        if message.get("_context_snapshot") == SUMMARY_SNAPSHOT_NAME:
+            continue
+        role_priority = 1 if role == "tool" else 0
+        content = message.get("content")
+        if isinstance(content, str) and content:
+            slots.append((role_priority, message, "content"))
+        elif isinstance(content, list):
+            for block in content:
+                if (
+                    isinstance(block, dict)
+                    and block.get("type") in _TEXT_BLOCK_TYPES
+                    and isinstance(block.get("text"), str)
+                    and block["text"]
+                ):
+                    slots.append((role_priority, block, "text"))
+    return slots
+
+
+def _elide_largest_text_slots(
+    messages: list[dict[str, Any]],
+    measure: Callable[[list[dict[str, Any]]], int],
+    budget: int,
+    *,
+    skip_system: bool = False,
+) -> tuple[int, bool]:
+    """Iteratively middle-elide the largest text slots until within *budget*."""
+    tokens = measure(messages)
+    if tokens <= budget:
+        return tokens, False
+    slots = _iter_elidable_text_slots(messages, skip_system=skip_system)
+    marker_tokens = count_tokens(_ELISION_MARKER_PROBE)
+    exhausted: set[int] = set()
+    changed = False
+
+    while tokens > budget:
+        best_idx = -1
+        best_key = (-1, -1)
+        best_tokens = 0
+        for idx, (role_priority, container, key) in enumerate(slots):
+            if idx in exhausted:
+                continue
+            slot_tokens = count_tokens(container[key])
+            if slot_tokens <= marker_tokens + 4:
+                exhausted.add(idx)
+                continue
+            rank = (slot_tokens, role_priority)
+            if rank > best_key:
+                best_key = rank
+                best_idx = idx
+                best_tokens = slot_tokens
+        if best_idx < 0:
+            break
+        _, container, key = slots[best_idx]
+        original = container[key]
+        excess = tokens - budget
+        target = max(marker_tokens, best_tokens - excess)
+        replacement = _elide_middle_text(original, target)
+        if replacement == original:
+            exhausted.add(best_idx)
+            continue
+        container[key] = replacement
+        new_tokens = measure(messages)
+        if new_tokens >= tokens:
+            container[key] = original
+            exhausted.add(best_idx)
+            continue
+        tokens = new_tokens
+        changed = True
+        if count_tokens(replacement) <= marker_tokens + 4:
+            exhausted.add(best_idx)
+    return tokens, changed
+
+
+def _compact_replayed_exchange(
+    replayed: list[dict[str, Any]],
+    summary: str,
+    budget: int,
+) -> tuple[list[dict[str, Any]], int, list[str]]:
+    """Degrade one oversized replayed exchange in-memory while keeping protocol valid.
+
+    Order of degradation (least destructive first):
+    1. Drop ``reasoning_content`` from replayed messages.
+    2. Replace finished tool-call ``arguments`` with a compact valid-JSON placeholder.
+    3. Middle-elide the largest text payloads with an explicit elision marker.
+
+    Image blocks and ``_provider_response_state`` are never modified.
+    """
+    tokens = _replayed_tokens(replayed, summary)
+    if tokens <= budget:
+        return replayed, tokens, []
+
+    compacted = deepcopy(replayed)
+    stages: list[str] = []
+
+    # Stage 1: drop replayed reasoning_content (leaving _provider_response_state intact).
+    dropped_reasoning = False
+    for message in compacted:
+        if message.get("reasoning_content"):
+            message.pop("reasoning_content", None)
+            dropped_reasoning = True
+    if dropped_reasoning:
+        stages.append("drop_reasoning")
+        tokens = _replayed_tokens(compacted, summary)
+        if tokens <= budget:
+            return compacted, tokens, stages
+
+    # Stage 2: replace oversized finished tool-call arguments with valid JSON.
+    placeholder_tokens = count_tokens(_ELIDED_TOOL_ARGUMENTS)
+    tool_arg_candidates: list[tuple[int, dict[str, Any], bool]] = []
+    for message in compacted:
+        if message.get("role") != "assistant":
+            continue
+        for call in message.get("tool_calls") or []:
+            if not isinstance(call, dict):
+                continue
+            func = call.get("function")
+            if not isinstance(func, dict):
+                continue
+            args = func.get("arguments")
+            if isinstance(args, str):
+                arg_tokens = count_tokens(args)
+                if arg_tokens > placeholder_tokens:
+                    tool_arg_candidates.append((arg_tokens, func, True))
+            elif isinstance(args, dict):
+                arg_tokens = count_tokens(json.dumps(args, ensure_ascii=False))
+                if arg_tokens > placeholder_tokens:
+                    tool_arg_candidates.append((arg_tokens, func, False))
+
+    tool_arg_candidates.sort(key=lambda item: item[0], reverse=True)
+    elided_args = False
+    for _, func, is_str in tool_arg_candidates:
+        if tokens <= budget:
+            break
+        func["arguments"] = _ELIDED_TOOL_ARGUMENTS if is_str else {"_elided": True}
+        elided_args = True
+        tokens = _replayed_tokens(compacted, summary)
+    if elided_args:
+        stages.append("elide_tool_arguments")
+        if tokens <= budget:
+            return compacted, tokens, stages
+
+    # Stage 3: middle-elide largest text payloads, never touching images or signatures.
+    tokens, elided_text = _elide_largest_text_slots(
+        compacted,
+        lambda msgs: _replayed_tokens(msgs, summary),
+        budget,
+        skip_system=False,
+    )
+    if elided_text:
+        stages.append("elide_text")
+    return compacted, tokens, stages
+
+
+def _compact_display_exchange(
+    history: list[dict[str, Any]],
+    provider_state_tokens: int,
+    budget: int,
+) -> tuple[list[dict[str, Any]], int, list[str]]:
+    """Degrade one oversized display-only exchange in-memory by middle-eliding text."""
+
+    def measure(msgs: list[dict[str, Any]]) -> int:
+        return count_tokens(build_history_text(msgs)) + provider_state_tokens
+
+    tokens = measure(history)
+    if tokens <= budget:
+        return history, tokens, []
+    compacted = deepcopy(history)
+    tokens, elided_text = _elide_largest_text_slots(
+        compacted,
+        measure,
+        budget,
+        skip_system=True,
+    )
+    return compacted, tokens, (["elide_text"] if elided_text else [])
+
+
 def trim_incomplete_tail(text: str) -> str:
     """Drop the trailing partial line from output that hit a hard token cap.
 
@@ -293,8 +548,10 @@ class HistoryBudgetExceeded(ValueError):
 class ContextBuilder:
     """Construct history against a bounded plan plus optional summary trace.
 
-    Older whole exchanges can be omitted from the request. If the remaining
-    exchange still exceeds the plan, fail explicitly and preserve stored data.
+    Older whole exchanges can be omitted from the request. If a single remaining
+    exchange still exceeds the plan, degrade its replayed copy in memory while
+    preserving durable storage, tool protocol, images, and provider state; fail
+    explicitly if it still cannot fit.
     """
 
     def __init__(
@@ -425,26 +682,14 @@ class ContextBuilder:
         route: dict[str, str] | None = None,
     ) -> int:
         if any(has_model_turn(row) for row in messages):
-            replayed = replay_history(messages, route=route)
-            tokens = _count_projected_model_tokens(replayed)
-            # The answer loop appends the summary as a trailing snapshot, but
-            # only when it differs from the revision already replayed with the
-            # history. Count what the request will actually carry.
-            pending = summary_snapshot(summary)
-            previous_summary = next(
-                (
-                    item.get("content")
-                    for item in reversed(replayed)
-                    if item.get("_context_snapshot") == SUMMARY_SNAPSHOT_NAME
-                ),
-                None,
-            )
-            if pending is not None and previous_summary != pending["content"]:
-                tokens += _count_model_context_tokens(pending)
-            return tokens
+            return _replayed_tokens(replay_history(messages, route=route), summary)
         return count_tokens(build_history_text(self._build_history(summary, messages))) + sum(
             _provider_response_state_tokens(row) for row in messages
         )
+
+    def _allow_single_exchange_compaction(self) -> bool:
+        """Whether an oversized single exchange may be degraded in-memory to fit."""
+        return True
 
     def _check_history_budget(self, token_count: int, budget: int) -> None:
         """Validate the final plan; exact-recall builders can defer until projection."""
@@ -818,9 +1063,53 @@ class ContextBuilder:
         ):
             retained_groups.pop(0)
             retained_rows = [row for group in retained_groups for row in group]
-        final_tokens = self._model_tokens(retained_rows, stored_summary, route)
-        self._check_history_budget(final_tokens, budget)
+        has_model_turns = any(has_model_turn(row) for row in retained_rows)
         final_history = self._build_history(stored_summary, retained_rows)
+        final_model_history = replay_history(retained_rows, stored_summary, route)
+        final_tokens = self._model_tokens(retained_rows, stored_summary, route)
+        original_tokens = final_tokens
+        compacted_stages: list[str] = []
+        if final_tokens > budget and self._allow_single_exchange_compaction():
+            if has_model_turns:
+                final_model_history, final_tokens, compacted_stages = _compact_replayed_exchange(
+                    final_model_history, stored_summary, budget
+                )
+            else:
+                provider_state_tokens = sum(
+                    _provider_response_state_tokens(row) for row in retained_rows
+                )
+                final_history, final_tokens, compacted_stages = _compact_display_exchange(
+                    final_history, provider_state_tokens, budget
+                )
+                if compacted_stages:
+                    non_system = [item for item in final_history if item.get("role") != "system"]
+                    if len(non_system) == len(final_model_history):
+                        for dst, src in zip(final_model_history, non_system):
+                            dst["content"] = src.get("content", "")
+                    else:
+                        final_model_history = deepcopy(non_system)
+        self._check_history_budget(final_tokens, budget)
+        if compacted_stages:
+            await self._append_event(
+                events,
+                StreamEvent(
+                    type=StreamEventType.PROGRESS,
+                    source="context_builder",
+                    stage="compact_history",
+                    content=(
+                        f"Compacted oversized exchange in history "
+                        f"({original_tokens} -> {final_tokens} estimated tokens "
+                        f"to fit {budget}-token plan)."
+                    ),
+                    metadata={
+                        "original_tokens": original_tokens,
+                        "compacted_tokens": final_tokens,
+                        "budget": budget,
+                        "stages": compacted_stages,
+                    },
+                ),
+                on_event,
+            )
 
         final_text = build_history_text(final_history)
         return ContextBuildResult(
@@ -830,7 +1119,7 @@ class ContextBuilder:
             events=events,
             token_count=final_tokens,
             budget=budget,
-            model_history=replay_history(retained_rows, stored_summary, route),
+            model_history=final_model_history,
             previous_model_turn=previous_model_turn,
         )
 

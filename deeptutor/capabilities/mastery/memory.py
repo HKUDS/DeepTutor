@@ -316,6 +316,10 @@ class MasteryContextBuilder(ContextBuilder):
         super()._check_history_budget(result.token_count, result.budget)
         return result
 
+    def _allow_single_exchange_compaction(self) -> bool:
+        """Mastery replaces oversized exchanges with exact-recall pointers instead."""
+        return False
+
     def _check_history_budget(self, token_count: int, budget: int) -> None:
         """Defer validation until build replaces oversized exchanges with recall pointers."""
 
