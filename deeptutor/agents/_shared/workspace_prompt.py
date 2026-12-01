@@ -3,14 +3,15 @@
 Two artifacts live here and they have different cache contracts:
 
 * :func:`workspace_system_note` — the standing workspace rules. In the chat
-  loop this text is replayed as a runtime snapshot that is part of the cached
+  loop this text is replayed as a runtime snapshot, and deep_question /
+  deep_research put it in their system prompts; both are part of the cached
   prompt prefix, so it must be **byte-identical across the turns of a
   session**. It therefore never names the per-turn output folder; it points at
   the current user message for the exact path instead.
 * :func:`workspace_turn_note` — the per-turn writable path. Turn-level state
-  may only enter the request *after* the cached prefix, so the chat loop
-  appends this line to the trailing user message, which is fresh bytes on
-  every turn.
+  may only enter the request *after* the cached prefix, so the chat loop and
+  those pipelines append this line to the user message, which is fresh bytes
+  on every turn.
 """
 
 from __future__ import annotations
@@ -27,10 +28,12 @@ def workspace_system_note(
 ) -> str:
     """Describe only logical workspace paths; never expose host paths.
 
-    ``state_turn_path=True`` (pipelines that build a fresh prompt per phase)
-    embeds the exact turn output folder. ``state_turn_path=False`` (the
-    replayed chat-loop snapshot) keeps the note byte-stable across turns and
-    defers the exact path to :func:`workspace_turn_note`.
+    Every caller passes ``state_turn_path=False``: the chat-loop snapshot and
+    the deep_question / deep_research system prompts are all reused as a
+    cached prefix, so the note stays byte-stable across turns and the exact
+    path goes to the user message via :func:`workspace_turn_note`.
+    ``state_turn_path=True`` embeds the exact turn output folder; it is only
+    for a prompt that is never reused across turns.
     """
     workspace = context.runtime.workspace
     if workspace is None:

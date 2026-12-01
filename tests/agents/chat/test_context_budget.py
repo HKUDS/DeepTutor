@@ -473,7 +473,10 @@ async def test_turn_result_carries_the_context_budget(monkeypatch: pytest.Monkey
     assert budget["free_tokens"] == 128000 - budget["used_tokens"]
     keys = {segment["key"] for segment in budget["segments"]}
     # The measured request is the one the client actually received.
-    assert {"system_prompt", "tool_manifest", "system_tools", "messages"} <= keys
+    assert {"system_prompt", "system_tools", "messages"} <= keys
+    # Native tool calling carries the tool descriptions in the schemas, so no
+    # text manifest duplicates them.
+    assert "tool_manifest" not in keys
     sent_system = client.calls[0]["messages"][0]["content"]
     assert "Explain gradient descent" not in sent_system
 

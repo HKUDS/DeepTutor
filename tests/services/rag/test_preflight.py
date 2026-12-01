@@ -8,6 +8,21 @@ from deeptutor.services.rag.factory import KNOWN_PROVIDERS
 from deeptutor.services.rag.preflight import engine_preflight
 
 
+def test_llamaindex_preflight_allows_an_inferred_embedding_dimension(monkeypatch) -> None:
+    from deeptutor.services.rag import preflight
+
+    monkeypatch.setattr(preflight, "_active_embedding", lambda: ("embedding", 0))
+    report = engine_preflight("llamaindex")
+    embedding = next(check for check in report["checks"] if check["key"] == "embedding")
+
+    assert report["ok"] is True
+    assert embedding["ok"] is True
+    assert "inferred" in embedding["detail"]
+
+    monkeypatch.setattr(preflight, "_active_embedding", lambda: (None, 0))
+    assert engine_preflight("llamaindex")["ok"] is False
+
+
 @pytest.fixture
 def ima_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> RuntimeSettingsService:
     """Point the account-level IMA credentials at a throwaway settings dir."""
