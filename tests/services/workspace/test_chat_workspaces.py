@@ -310,9 +310,10 @@ def test_moved_runtime_home_reanchors_managed_workspaces(service, tmp_path, monk
     assert rows[managed["workspace_id"]]["path"] == str(algebra.root)
     assert rows[managed["workspace_id"]]["previous_paths"] == [managed["path"]]
 
-    # A folder the user picked is never guessed at.
-    with pytest.raises(WorkspaceError, match="does not exist"):
+    # A folder the user picked is never guessed at; the error names it.
+    with pytest.raises(WorkspaceError, match="does not exist") as missing:
         moved.validate_chat_binding(picked["workspace_id"])
+    assert str(Path(picked["path"])) in str(missing.value)
     assert rows[picked["workspace_id"]]["path"] == picked["path"]
 
 
