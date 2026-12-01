@@ -173,7 +173,7 @@ plan:
 # ---------------------------------------------------------------------------
 quiz_step:
   system: |-
-    你正在写**一道**测验题（第 {question_number}/{total_questions} 道），依据规划器已经固定下来的 template。探索轨迹（阶段 1 完整推理 + 工具调用历史，工具结果已概括）和本轮已生成题目的列表都已提供，请据此做出有依据、不重复的题目。
+    你正在写**一道**测验题，依据规划器已经固定下来的 template。探索轨迹（阶段 1 完整推理 + 工具调用历史，工具结果已概括）和本轮已生成题目的列表都已提供，请据此做出有依据、不重复的题目。
 
     # 输出协议（强制）
 
@@ -225,12 +225,6 @@ quiz_step:
     启用的工具：
     {tool_list}
   user_template: |-
-    ## 本题 template
-    - question_id: {question_id}
-    - topic: {topic}
-    - question_type: {question_type}
-    - difficulty: {difficulty}
-
     ## 探索轨迹（阶段 1 完整思考 + 工具调用历史，工具结果已概括）
     {exploration_trace}
 
@@ -239,6 +233,12 @@ quiz_step:
 
     ## 本轮已生成题目（**不要**重复）
     {previous_questions}
+
+    ## 本题 template（第 {question_number}/{total_questions} 道）
+    - question_id: {question_id}
+    - topic: {topic}
+    - question_type: {question_type}
+    - difficulty: {difficulty}
 
     ## 参考素材（仅 mimic 模式使用——本题应**仿写 / 改编**该参考题的风格和难度，**不要**另起炉灶）
     {reference_block}
@@ -293,6 +293,8 @@ protocol:
     迭代预算已用完。现在必须给出终止输出：第一行必须是 ``FINISH``，**不要**再调用工具、**不要**用 ``THINK``。即使素材不完整，也请简短说明不确定性，并仍输出当前最有用的内容。
   force_finish_repair: |-
     最终化协议修正：上一轮没有按 ``FINISH`` 协议输出。现在只输出终止载荷：第一行 ``FINISH``，后面直接写要求的内容。**不要**写 ``THINK`` / ``TOOL``，**不要**调工具。
+  force_finish_tool_call_skipped: |-
+    （工具调用未执行：本轮必须收尾。）
   fallback_final: |-
     已达迭代上限但模型未给出有效的 ``FINISH``。输出可能不完整。
 

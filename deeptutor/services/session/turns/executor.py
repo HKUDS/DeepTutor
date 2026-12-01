@@ -636,9 +636,9 @@ class TurnExecutor:
             )
             active_persona = requested_persona if persona_context else ""
 
-            from deeptutor.services.skill.runtime import skill_manifest
+            from deeptutor.services.skill.runtime import skill_context
 
-            skills_manifest = skill_manifest()
+            active_skills, skills_manifest = skill_context()
 
             # Chat capability uses the lightweight manifest + read_source
             # affordance (no upstream LLM call, no wholesale-dump into the
@@ -1016,6 +1016,7 @@ class TurnExecutor:
                 persona_context=persona_context,
                 sidebar_context=sidebar_system_context,
                 skills_manifest=skills_manifest,
+                active_skills_context=active_skills,
                 source_manifest=source_manifest_text,
                 runtime=TurnRuntimeContext(
                     model_history=getattr(history_result, "model_history", None),
