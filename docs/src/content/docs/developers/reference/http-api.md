@@ -1356,6 +1356,7 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 
 | Method | Path |
 | --- | --- |
+| `HEAD` | `/files/attachments/{session_id}/{attachment_id}/{filename:path}` |
 | `GET` | `/files/attachments/{session_id}/{attachment_id}/{filename:path}` |
 
 #### `file_library:router` — `/files/library` · learning

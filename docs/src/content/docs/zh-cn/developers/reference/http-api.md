@@ -1356,6 +1356,7 @@ openapi-python-client generate --path deeptutor.openapi.json
 
 | 方法 | 路径 |
 | --- | --- |
+| `HEAD` | `/files/attachments/{session_id}/{attachment_id}/{filename:path}` |
 | `GET` | `/files/attachments/{session_id}/{attachment_id}/{filename:path}` |
 
 #### `file_library:router` — `/files/library` · learning
