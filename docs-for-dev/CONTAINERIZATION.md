@@ -507,6 +507,11 @@ The two settings most relevant to a fresh install:
   `DEEPTUTOR_MCP_FAKE_IP_RANGES` from PR #2857 is still honoured. All of it is
   read at request time, so an edit applies to the next fetch without a restart.
 
+  Both opt-ins are for a **single-user** deployment. Settings → Network shows a
+  red warning while the private layer is off, naming whether the instance is
+  shared (authentication on) or reachable by anyone, because every caller
+  inherits the relaxed layer. The same relaxation is logged at startup.
+
 Project-root `.env` files are intentionally ignored as application
 config. The Web **Settings** page is the recommended editor for the
 JSON/YAML files; deep links to each section live in the page sidebar.

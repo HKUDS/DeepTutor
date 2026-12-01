@@ -19,6 +19,7 @@ import {
   normalizeNetworkDraft,
   splitNetworkList,
   ssrfProtectionFromToggle,
+  ssrfRelaxationWarning,
   type NetworkSettings,
   type NetworkSettingsPayload,
 } from "@/features/settings/sections/network-draft";
@@ -384,6 +385,23 @@ export default function NetworkSettingsPage() {
                 />
               }
             />
+            {ssrfRelaxationWarning(payload, draft) !== "none" && (
+              <div
+                role="alert"
+                className="mx-4 mb-4 rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-[12.5px] leading-relaxed text-red-700 dark:text-red-300"
+              >
+                <p className="font-semibold">{t("SSRF protection is disabled")}</p>
+                <p className="mt-1">
+                  {payload.auth.enabled
+                    ? t(
+                        "Every signed-in account can now make the server reach intranet pages, LAN MCP servers and internal channel media, because outbound checks no longer refuse RFC1918, CGNAT or ULA addresses. This is only appropriate for a single-user install. Keep private network targets blocked on a multi-user or internet-exposed deployment. Loopback, link-local and cloud-metadata addresses stay blocked.",
+                      )
+                    : t(
+                        "Anyone who can reach this server can now make it fetch intranet pages, LAN MCP servers and internal channel media, because outbound checks no longer refuse RFC1918, CGNAT or ULA addresses. This is only appropriate for a single-user desktop install. Keep private network targets blocked on any networked deployment. Loopback, link-local and cloud-metadata addresses stay blocked.",
+                      )}
+                </p>
+              </div>
+            )}
             <div className="py-4">
               <label
                 className="mb-1.5 block text-[13px] font-medium"

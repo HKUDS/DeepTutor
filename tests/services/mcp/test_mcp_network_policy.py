@@ -7,7 +7,7 @@ import socket
 import pytest
 
 from deeptutor.services import net_policy
-from deeptutor.services.mcp.network import validate_mcp_url
+from deeptutor.services.mcp.network import validate_mcp_url, warn_fake_ip_config_if_set
 
 FAKE_IP = "fd27:712::c600:116b"
 
@@ -130,3 +130,32 @@ def test_permissive_posture_keeps_loopback_servers(monkeypatch) -> None:
     _stub_resolver(monkeypatch, {"localhost": "127.0.0.1"})
 
     assert validate_mcp_url("http://localhost:8080/mcp", strict=False) == (True, "")
+
+
+def test_startup_warning_covers_the_private_layer_switch(monkeypatch, caplog) -> None:
+    """The switch is as loud as the ranges: both hand out intranet reach."""
+    monkeypatch.setattr("deeptutor.services.mcp.network._fake_ip_warned", False)
+    monkeypatch.setenv(net_policy.PROTECTION_ENABLED_ENV, "0")
+
+    with caplog.at_level("WARNING"):
+        logged = warn_fake_ip_config_if_set()
+
+    assert logged is True
+    assert "ssrf_protection_enabled is false" in caplog.text
+    assert "multi-user or internet-exposed deployments" in caplog.text
+
+
+def test_startup_warning_names_the_system_json_source(monkeypatch, caplog) -> None:
+    """A range set in the settings file is reported, not only an env variable."""
+    monkeypatch.setattr(
+        net_policy,
+        "_settings",
+        lambda: {net_policy.SETTING_KEY: ["198.18.0.0/15"]},
+    )
+    monkeypatch.setattr("deeptutor.services.mcp.network._fake_ip_warned", False)
+
+    with caplog.at_level("WARNING"):
+        logged = warn_fake_ip_config_if_set()
+
+    assert logged is True
+    assert f'"{net_policy.SETTING_KEY}" is configured in system.json' in caplog.text

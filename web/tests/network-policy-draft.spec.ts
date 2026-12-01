@@ -7,6 +7,8 @@ import {
   normalizeNetworkDraft,
   splitNetworkList,
   ssrfProtectionFromToggle,
+  ssrfRelaxationWarning,
+  type NetworkSettings,
   type NetworkSettingsPayload,
 } from "../features/settings/sections/network-draft";
 
@@ -162,5 +164,50 @@ describe("toggle mapping", () => {
       }),
     ).toBe(true);
     expect(allowPrivateTargets(normalizeNetworkDraft(payload()))).toBe(false);
+  });
+});
+
+describe("ssrfRelaxationWarning", () => {
+  function relaxing(
+    base: NetworkSettingsPayload,
+    overrides: Partial<NetworkSettings> = {},
+  ): NetworkSettings {
+    return {
+      ...normalizeNetworkDraft(base),
+      ssrf_protection_enabled: false,
+      ...overrides,
+    };
+  }
+
+  it("stays silent while the guard is on", () => {
+    const base = payload();
+
+    expect(ssrfRelaxationWarning(base, normalizeNetworkDraft(base))).toBe("none");
+  });
+
+  it("names a shared, authenticated instance once the draft flips", () => {
+    const base = payload();
+
+    expect(ssrfRelaxationWarning(base, relaxing(base))).toBe("shared-instance");
+  });
+
+  it("calls out an instance anyone can reach when auth is off", () => {
+    const base = payload();
+    base.auth.enabled = false;
+
+    expect(ssrfRelaxationWarning(base, relaxing(base))).toBe(
+      "unauthenticated",
+    );
+  });
+
+  it("warns when a deployment variable already disabled the running guard", () => {
+    // The saved value still says "on", so the toggle alone would stay quiet
+    // while the process that is actually serving requests reaches the LAN.
+    const base = payload();
+    base.effective.ssrf_protection_enabled = false;
+
+    expect(ssrfRelaxationWarning(base, normalizeNetworkDraft(base))).toBe(
+      "shared-instance",
+    );
   });
 });

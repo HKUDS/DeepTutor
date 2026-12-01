@@ -50,22 +50,13 @@ import os
 import socket
 from urllib.parse import urlparse
 
-from deeptutor.services.net_policy import (
-    COMPATIBLE_ENV_NAMES,
-    MCP_FAKE_IP_RANGES_ENV,
-    PROTECTION_ENABLED_SETTING_KEY,
-    SETTING_KEY as SYNTHETIC_RANGES_SETTING_KEY,
-    SYNTHETIC_RANGES_ENV,
-    current_policy,
-    is_always_refused,
-    is_synthetic_answer,
-)
+from deeptutor.services import net_policy
 
 logger = logging.getLogger(__name__)
 
 #: This module's historical name for the Fake-IP range variable (#2857). The
 #: policy module owns the value and still honours it as a source.
-FAKE_IP_RANGES_ENV = MCP_FAKE_IP_RANGES_ENV
+FAKE_IP_RANGES_ENV = net_policy.MCP_FAKE_IP_RANGES_ENV
 
 _BLOCKED_NETWORKS = [
     ipaddress.ip_network("0.0.0.0/8"),
@@ -127,14 +118,14 @@ def warn_fake_ip_config_if_set() -> bool:
     if _fake_ip_warned:
         return False
 
-    policy = current_policy()
+    policy = net_policy.current_policy()
     if not policy.synthetic and policy.protection_enabled:
         return False
 
     if policy.synthetic:
         sources = [
             f"{name} is set ({os.environ[name]!r})"
-            for name in (SYNTHETIC_RANGES_ENV, *COMPATIBLE_ENV_NAMES)
+            for name in (net_policy.SYNTHETIC_RANGES_ENV, *net_policy.COMPATIBLE_ENV_NAMES)
             if os.environ.get(name, "").strip()
         ]
         logger.warning(
@@ -142,8 +133,7 @@ def warn_fake_ip_config_if_set() -> bool:
             "target hostnames resolving into these ranges. This opt-in is intended for "
             "single-user/desktop installs only; on a multi-user or internet-exposed "
             "deployment every signed-in user inherits it.",
-            "; ".join(sources)
-            or f'"{SYNTHETIC_RANGES_SETTING_KEY}" is configured in system.json',
+            "; ".join(sources) or f'"{net_policy.SETTING_KEY}" is configured in system.json',
         )
     if not policy.protection_enabled:
         logger.warning(
@@ -151,7 +141,7 @@ def warn_fake_ip_config_if_set() -> bool:
             "Loopback, link-local and cloud-metadata answers stay blocked. This is intended "
             "for a single-user/desktop install on a trusted LAN; keep it enabled on "
             "multi-user or internet-exposed deployments.",
-            PROTECTION_ENABLED_SETTING_KEY,
+            net_policy.PROTECTION_ENABLED_SETTING_KEY,
         )
     _fake_ip_warned = True
     return True
@@ -192,7 +182,7 @@ def validate_mcp_url(
 
     # One snapshot for the whole validation: both the Fake-IP exemption and the
     # private-layer switch are read from system.json / env here (#2789, #2889).
-    policy = current_policy()
+    policy = net_policy.current_policy()
     resolved = False
     for info in infos:
         try:
@@ -207,13 +197,15 @@ def validate_mcp_url(
         # declares those ranges; an answer inside one is a proxy artefact, not
         # a destination, so it does not count as private. IP literals and the
         # always-refused answers stay blocked (see services/net_policy.py).
-        synthetic = strict and is_synthetic_answer(addr, host=hostname, policy=policy)
+        synthetic = strict and net_policy.is_synthetic_answer(addr, host=hostname, policy=policy)
         # Loopback, link-local, metadata and unassigned answers are refused
         # whatever the policy says; the switch below only ever relaxes the
         # private-network layer of the strict posture. The permissive posture
         # keeps its original rules — a deployment's own MCP server on
         # localhost or the LAN stays reachable.
-        hard_blocked = _is_blocked(addr, strict=False) or (strict and is_always_refused(addr))
+        hard_blocked = _is_blocked(addr, strict=False) or (
+            strict and net_policy.is_always_refused(addr)
+        )
         private_blocked = (
             strict
             and policy.protection_enabled

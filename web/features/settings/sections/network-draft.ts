@@ -106,3 +106,31 @@ export function ssrfProtectionFromToggle(allowPrivate: boolean): boolean {
 export function allowPrivateTargets(draft: NetworkSettings): boolean {
   return draft.ssrf_protection_enabled === false;
 }
+
+/**
+ * Which warning the page owes the operator for the current policy.
+ *
+ * `unauthenticated` — the process is reachable by anyone who can route to it,
+ * so a relaxed private-network layer is reachable by anyone too.
+ * `shared-instance` — authentication is on, which means more than one account
+ * can drive the same outbound guard.
+ */
+export type SsrfRelaxationWarning = "none" | "shared-instance" | "unauthenticated";
+
+/**
+ * The warning to render under the outbound card, if any.
+ *
+ * Reads the *effective* policy as well as the draft: a deployment variable can
+ * turn the guard off while the saved `system.json` value still says on, and the
+ * page must not stay silent about a running server that reaches the intranet.
+ */
+export function ssrfRelaxationWarning(
+  payload: NetworkSettingsPayload,
+  draft: NetworkSettings,
+): SsrfRelaxationWarning {
+  const relaxed =
+    allowPrivateTargets(draft) ||
+    payload.effective.ssrf_protection_enabled === false;
+  if (!relaxed) return "none";
+  return payload.auth.enabled ? "shared-instance" : "unauthenticated";
+}
