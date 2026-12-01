@@ -3754,6 +3754,7 @@
   "or click to choose files": "或点击选择文件",
   "or paste a link — web page, YouTube, Bilibili": "也可以粘贴链接：网页 / YouTube / Bilibili",
   "Checking your library for duplicates…": "正在检查资料库里是否已有…",
+  "Larger than the {{limit}} limit for a single file. Remove it to continue.": "超过单个文件 {{limit}} 的上限，请移除后继续。",
   "Choose from material you already uploaded": "从已上传的资料中选择",
   "Create and start reading": "创建并开始阅读",
   "Add a separate copy instead": "改为单独存一份",

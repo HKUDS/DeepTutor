@@ -22,7 +22,7 @@ import {
 import { useTranslation } from "react-i18next";
 
 import { WatchingBrowser } from "@/components/watching/WatchingBrowser";
-import { uploadMaterial } from "@/lib/reading-api";
+import { getSupportedFormats, uploadMaterial } from "@/lib/reading-api";
 import {
   addReadingWorkspaceMaterial,
   checkReadingDuplicates,
@@ -89,8 +89,32 @@ export function AddMaterialsDialog({
   const [error, setError] = useState("");
   const [showPicker, setShowPicker] = useState(false);
   const [showInvidious, setShowInvidious] = useState(false);
+  // The reader's single-file ceiling, as the server reports it. Unknown until
+  // it loads (or if it fails), in which case the server's own 413 still applies.
+  const [maxBytes, setMaxBytes] = useState<number | null>(null);
   const browserDialog = useRef<HTMLDialogElement>(null);
   const browseButton = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    let alive = true;
+    getSupportedFormats()
+      .then((formats) => {
+        if (alive && formats.max_bytes > 0) setMaxBytes(formats.max_bytes);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // A file over the limit is refused here rather than sent: past the proxy's
+  // body cap the request is truncated and never settles cleanly (#3151).
+  const isOversized = useCallback(
+    (item: PendingItem) =>
+      maxBytes !== null && !!item.file && item.file.size > maxBytes,
+    [maxBytes],
+  );
+  const hasOversized = items.some(isOversized);
 
   useLayoutEffect(() => {
     if (showInvidious) browserDialog.current?.showModal();
@@ -281,7 +305,7 @@ export function AddMaterialsDialog({
   };
 
   const submit = async () => {
-    if (working || !items.length) return;
+    if (working || !items.length || hasOversized) return;
     setWorking(true);
     setError("");
     try {
@@ -488,6 +512,7 @@ export function AddMaterialsDialog({
                 <PendingRow
                   key={item.key}
                   item={item}
+                  limitBytes={isOversized(item) ? maxBytes : null}
                   onRemove={() => removeItem(item.key)}
                   onDecide={(decision) => setDecision(item.key, decision)}
                 />
@@ -534,7 +559,7 @@ export function AddMaterialsDialog({
           <button
             type="button"
             onClick={() => void submit()}
-            disabled={working || !items.length}
+            disabled={working || !items.length || hasOversized}
             className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[var(--primary)] px-3.5 text-[11.5px] font-semibold text-[var(--primary-foreground)] disabled:opacity-50"
           >
             {working && <Loader2 size={12} className="animate-spin" />}
@@ -574,10 +599,13 @@ export function AddMaterialsDialog({
 
 function PendingRow({
   item,
+  limitBytes,
   onRemove,
   onDecide,
 }: {
   item: PendingItem;
+  /** Set only when this file is over the limit. */
+  limitBytes: number | null;
   onRemove: () => void;
   onDecide: (decision: "reuse" | "separate") => void;
 }) {
@@ -610,7 +638,13 @@ function PendingRow({
           {item.label}
         </span>
         {!!item.sizeBytes && (
-          <span className="shrink-0 text-[10.5px] text-[var(--muted-foreground)]">
+          <span
+            className={`shrink-0 text-[10.5px] ${
+              limitBytes !== null
+                ? "text-[var(--destructive)]"
+                : "text-[var(--muted-foreground)]"
+            }`}
+          >
             {formatBytes(item.sizeBytes)}
           </span>
         )}
@@ -623,6 +657,15 @@ function PendingRow({
           <X size={12} />
         </button>
       </div>
+
+      {limitBytes !== null && (
+        <p className="mt-1.5 pl-5 text-[10.5px] leading-relaxed text-[var(--destructive)]">
+          {t(
+            "Larger than the {{limit}} limit for a single file. Remove it to continue.",
+            { limit: formatBytes(limitBytes) },
+          )}
+        </p>
+      )}
 
       {matched && item.match?.kind === "same_content" && (
         <p className="mt-1.5 flex flex-wrap items-center gap-1.5 pl-5 text-[10.5px] leading-relaxed text-[var(--muted-foreground)]">
