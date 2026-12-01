@@ -4,12 +4,19 @@ from collections.abc import Callable
 from contextlib import contextmanager
 import math
 from pathlib import Path
+import time
 from types import SimpleNamespace
 
 import pytest
 
 from deeptutor.services.parsing import progress
 from deeptutor.services.parsing.engines.mineru import local
+
+# Real wall-clock ceiling for one probe run. Healthy runs finish in ~3s, so
+# this only fires when production stopped calling the harness clock; without
+# it such a loop would spin until the CI job's own limit. The probe module's
+# ``time`` is the real one: only ``local.time`` is monkeypatched.
+_REAL_BACKSTOP_SECONDS = 120.0
 
 
 class FakeClock:
@@ -51,12 +58,27 @@ def run_deadline_probe(
     def fake_cli_process(cmd, log_path, env):
         log_path.touch()
         polls = 0
+        _real_backstop = time.monotonic() + _REAL_BACKSTOP_SECONDS
 
         def poll() -> int | None:
             nonlocal polls
             polls += 1
-            if polls > 500:
-                raise AssertionError("MinerU did not finish within 500 polls")
+            # Bound on virtual time so the cap does not couple to the
+            # production poll interval. A real-time ceiling stays alongside it
+            # because the virtual clock only advances inside a monkeypatched
+            # ``sleep``: if production stops calling it the virtual deadline
+            # never arrives and this loop would spin forever.
+            if clock.elapsed > 4 * configured_timeout:
+                raise AssertionError(
+                    f"harness bound exceeded after {polls} polls "
+                    f"({clock.elapsed:.1f}s virtual, deadline {configured_timeout:g}s)"
+                )
+            if time.monotonic() > _real_backstop:
+                raise AssertionError(
+                    f"probe exceeded its {_REAL_BACKSTOP_SECONDS:g}s wall-clock ceiling "
+                    f"after {polls} polls ({clock.elapsed:.1f}s virtual); the loop is no "
+                    "longer calling the harness clock"
+                )
             if on_output is not None:
                 # The loop reads this line on its next pass.
                 with log_path.open("a", encoding="utf-8") as output:
