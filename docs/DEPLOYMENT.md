@@ -23,14 +23,22 @@ Astro writes the English and Chinese pages and their assets to `docs/dist/`.
 
 ## Wrangler configuration and credentials
 
-Before the first deployment from this repository, copy [the Wrangler example](./wrangler.toml.example) to `docs/wrangler.toml`. Uncomment `name` and `compatibility_date` and set both to the values on the existing production Worker. The example already points Wrangler at the Astro build in `./dist`.
-
-Check the Worker's current custom domain, routes, and bindings in Cloudflare and carry over any settings that Wrangler needs to manage. Commit the verified configuration and use the same exact Wrangler version locally and in CI. The production deployment workflow is still proposed.
+Production deployment uses [docs/wrangler.toml](./wrangler.toml) (Worker `deeptutor-docs`, Cloudflare Workers Static Assets from `./dist`). Account ID and API token stay out of git and are provided through the `docs-production` GitHub Environment (or your local shell for manual deploys).
 
 | Environment variable | Purpose |
 | --- | --- |
-| `CLOUDFLARE_API_TOKEN` | Deploy and roll back Workers in the production Cloudflare account. Store it in the GitHub production environment for CD. |
-| `CLOUDFLARE_ACCOUNT_ID` | Selects the account that owns the production Worker. |
+| `CLOUDFLARE_API_TOKEN` | Deploy and roll back Workers in the production Cloudflare account. Store it in the `docs-production` GitHub Environment for CD. |
+| `CLOUDFLARE_ACCOUNT_ID` | Selects the account that owns the production Worker. Store it in the `docs-production` GitHub Environment for CD. |
+
+## Automatic deployment on Release
+
+[The deploy workflow](../.github/workflows/docs-cd.yml) automatically builds, validates, and deploys `docs/` to Cloudflare Workers whenever a non-draft, non-prerelease GitHub Release is published. It also supports `workflow_dispatch` for docs-only updates. PR checks continue to run in [the docs workflow](../.github/workflows/docs.yml) without Cloudflare credentials.
+
+To migrate the live domain from `docs.deeptutor.info` to `deeptutor.info` once the new landing site launches:
+
+1. Detach `deeptutor.info` from the legacy landing Worker in Cloudflare (keep `eduhub.deeptutor.info` and Email Routing DNS records intact).
+2. Update `pattern` in `docs/wrangler.toml` to `deeptutor.info` and set `DOCS_SITE=https://deeptutor.info` in the `docs-production` environment (and `docs/astro.config.mjs`).
+3. Add a Cloudflare Zone Redirect Rule: `docs.deeptutor.info/*` → `301 https://deeptutor.info/$1`.
 
 ## Deploy and verify
 
