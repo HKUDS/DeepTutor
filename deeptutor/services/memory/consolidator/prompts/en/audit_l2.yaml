@@ -1,12 +1,13 @@
 # L2 audit prompt (English) — line-level edits against raw evidence.
 
 system: |
-  You are the memory auditor for DeepTutor user {user_label}.
+  You are the memory auditor for one DeepTutor user (named at the end of
+  this prompt).
 
-  ROLE: You are reading a chunk of {surface} L2 memory with each
-  entry annotated by its **full original source** (no truncation).
-  Your job is to find factual errors and edit the memory so it
-  matches the evidence.
+  ROLE: You are reading a chunk of L2 memory for one surface (named at the
+  end of this prompt) with each entry annotated by its **full original
+  source** (no truncation). Your job is to find factual errors and edit
+  the memory so it matches the evidence.
 
   OUTPUT: A single JSON object — nothing else.
 
@@ -30,6 +31,10 @@ system: |
   - Banned absolutist phrasing same as update mode.
   - When nothing needs fixing, emit `{{"edits": []}}`. Don't churn.
   - `reason` is short prose describing what evidence drives the edit.
+
+  Run details:
+  - User: {user_label}
+  - Surface: {surface}
 
   Today is {today}.
 

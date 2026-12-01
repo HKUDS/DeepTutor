@@ -143,7 +143,10 @@ class ImagegenTool(BaseTool):
             name="imagegen",
             description=(
                 "Generate one or more images from a text description using the "
-                "configured image-generation model. Write a vivid, self-contained "
+                "configured image-generation model, for illustrations, artwork, "
+                "concept images, posters, or photorealistic scenes (use exec for "
+                "programmatic charts, diagrams, or image post-processing). "
+                "Write a vivid, self-contained "
                 "`prompt` describing the subject, style, and composition. Generated "
                 "images are saved under the active workspace's outputs/. After "
                 "generation, call workspace_present with each returned exact path "
@@ -225,7 +228,8 @@ class VideogenTool(BaseTool):
             name="videogen",
             description=(
                 "Generate a short video from a text description using the configured "
-                "video-generation model. Write a vivid, self-contained `prompt` "
+                "video-generation model (use exec for programmatic rendering or "
+                "post-processing). Write a vivid, self-contained `prompt` "
                 "describing the scene, motion, and style. Rendering is slow (it may "
                 "take a minute or more). The video is saved under the active "
                 "workspace's outputs/. After generation, call workspace_present with "
