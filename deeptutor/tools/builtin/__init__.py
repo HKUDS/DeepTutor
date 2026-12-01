@@ -37,11 +37,22 @@ class _PromptHintsMixin:
         return load_prompt_hints(self.name, language=language)
 
 
+def _model_tool_result(result: dict[str, Any]) -> ToolResult:
+    content = result.get("answer", "")
+    if result.get("truncated"):
+        content = f"{content}\n\n[Partial answer: the model reached its output limit.]".strip()
+    return ToolResult(content=content, metadata=result)
+
+
 class BrainstormTool(_PromptHintsMixin, BaseTool):
     def get_definition(self) -> ToolDefinition:
         return ToolDefinition(
             name="brainstorm",
-            description="Broadly explore multiple possibilities for a topic and give a short rationale for each.",
+            description=(
+                "Broadly explore multiple possibilities for a topic and give a short "
+                "rationale for each. Use for alternative angles or early-stage options "
+                "before committing to a solution."
+            ),
             parameters=[
                 ToolParameter(
                     name="topic",
@@ -65,7 +76,7 @@ class BrainstormTool(_PromptHintsMixin, BaseTool):
             topic=kwargs.get("topic", ""),
             context=kwargs.get("context", ""),
         )
-        return ToolResult(content=result.get("answer", ""), metadata=result)
+        return _model_tool_result(result)
 
 
 def _rag_sources(result: dict[str, Any], *, query: str, kb_name: str) -> list[dict[str, Any]]:
@@ -249,11 +260,15 @@ class RAGTool(_PromptHintsMixin, BaseTool):
             name="rag",
             description=(
                 "Retrieve relevant passages from one of the knowledge bases the "
-                "user attached to this turn. Call once per knowledge base you "
-                "want to consult; the system runs them in parallel."
+                "user attached to this turn. Use when the answer is likely covered "
+                "by them (definitions, formulas, textbook explanations). Call once "
+                "per knowledge base you want to consult; the system runs them in "
+                "parallel."
             ),
             parameters=[
-                ToolParameter(name="query", type="string", description="Search query."),
+                ToolParameter(
+                    name="query", type="string", description="Non-empty natural-language query."
+                ),
                 ToolParameter(
                     name="kb_name",
                     type="string",
@@ -820,9 +835,15 @@ class WebSearchTool(_PromptHintsMixin, BaseTool):
     def get_definition(self) -> ToolDefinition:
         return ToolDefinition(
             name="web_search",
-            description="Search the web and return summarised results with citations.",
+            description=(
+                "Search the web and return summarised results with citations. Use "
+                "when the knowledge base is insufficient or the task needs recent "
+                "events, real-world examples, or external references."
+            ),
             parameters=[
-                ToolParameter(name="query", type="string", description="Search query."),
+                ToolParameter(
+                    name="query", type="string", description="Natural-language search query."
+                ),
             ],
         )
 
@@ -855,18 +876,20 @@ class ReasonTool(_PromptHintsMixin, BaseTool):
             name="reason",
             description=(
                 "Perform deep reasoning on a complex sub-problem using a dedicated LLM call. "
-                "Use when the current context is insufficient for a confident answer."
+                "Use when the context is ambiguous, several steps must be synthesized, or a "
+                "hard sub-problem needs deeper analysis; not when retrieval or a calculation "
+                "is enough."
             ),
             parameters=[
                 ToolParameter(
                     name="query",
                     type="string",
-                    description="The sub-problem to reason about.",
+                    description="One focused sub-problem to reason about.",
                 ),
                 ToolParameter(
                     name="context",
                     type="string",
-                    description="Supporting context for reasoning.",
+                    description="Only the supporting context this sub-problem needs.",
                     required=False,
                 ),
             ],
@@ -880,16 +903,27 @@ class ReasonTool(_PromptHintsMixin, BaseTool):
             query=kwargs.get("query", ""),
             context=kwargs.get("context", ""),
         )
-        return ToolResult(content=result.get("answer", ""), metadata=result)
+        return _model_tool_result(result)
 
 
 class PaperSearchToolWrapper(_PromptHintsMixin, BaseTool):
     def get_definition(self) -> ToolDefinition:
         return ToolDefinition(
             name="paper_search",
-            description="Search arXiv preprints by keyword and return concise metadata.",
+            description=(
+                "Search arXiv preprints by keyword and return concise metadata. Use "
+                "for research papers, state-of-the-art methods, or scholarly "
+                "references; skip for standard textbook questions."
+            ),
             parameters=[
-                ToolParameter(name="query", type="string", description="Search query."),
+                ToolParameter(
+                    name="query",
+                    type="string",
+                    description=(
+                        "At most 3 English words, e.g. 'agent harness'. No full "
+                        "sentences or stacked noun phrases."
+                    ),
+                ),
                 ToolParameter(
                     name="max_results",
                     type="integer",
@@ -978,20 +1012,28 @@ class ZoteroSearchToolWrapper(_PromptHintsMixin, BaseTool):
         return ToolDefinition(
             name="zotero_search",
             description=(
-                "Search a Zotero user library by title, creator, or year. Requires the "
-                "numeric Zotero user ID; an API key is needed only for private libraries."
+                "Search a Zotero user library by title, creator, or year. Use when "
+                "the user asks for an item from their Zotero library; skip for public "
+                "web or arXiv searches. Requires the numeric Zotero user ID; an API "
+                "key is needed only for private libraries."
             ),
             parameters=[
                 ToolParameter(name="query", type="string", description="Search query."),
                 ToolParameter(
                     name="user_id",
                     type="string",
-                    description="Numeric Zotero user ID from the Zotero account settings page.",
+                    description=(
+                        "Numeric Zotero user ID from the Zotero account settings page. "
+                        "Never invent one; ask the user when it is missing."
+                    ),
                 ),
                 ToolParameter(
                     name="api_key",
                     type="string",
-                    description="Zotero API key, required only for a private library.",
+                    description=(
+                        "Zotero API key for a private library. Pass it only when the user "
+                        "supplies one."
+                    ),
                     required=False,
                     default="",
                     sensitive=True,
@@ -1369,7 +1411,8 @@ class WriteMemoryTool(_PromptHintsMixin, BaseTool):
             description=(
                 "Save an explicit user preference (writing style, language "
                 "choice, depth, format) to long-term memory. Call ONLY when "
-                "the user clearly states a preference — never speculate."
+                "the user clearly states a preference — never speculate or "
+                "infer one from a single, possibly situational comment."
             ),
             parameters=[
                 ToolParameter(
@@ -1937,7 +1980,9 @@ class GithubTool(_PromptHintsMixin, BaseTool):
             name="github",
             description=(
                 "Read-only queries against GitHub PRs / issues / repos / "
-                "CI runs via the gh CLI. This tool cannot write — no "
+                "CI runs via the gh CLI, for a specific GitHub resource. Do "
+                "not use it for general code-concept questions — answer those "
+                "directly or with web_search. This tool cannot write — no "
                 "comments, no closes, no merges."
             ),
             parameters=[
@@ -2277,10 +2322,112 @@ class LoadToolsTool(_PromptHintsMixin, BaseTool):
                 + ", ".join(outcome["unknown"])
                 + " (use exact names from the Extended Tools section)"
             )
+        content = "\n".join(parts)
+        schemas = outcome.get("schemas") or []
+        if schemas:
+            # Proxy mode: the schemas stay out of ``tools[]`` (the start of the
+            # cached prompt) and travel here, at the end of the messages.
+            content = "\n\n".join(
+                [
+                    content,
+                    "The tools defined below are not in your tool list. Call them with `call_tool`: "
+                    '{"name": "<tool name>", "arguments": {<the tool\'s parameters>}}. '
+                    "Their definitions (name, description, JSON-Schema parameters):",
+                    "\n".join(
+                        json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
+                        for schema in schemas
+                    ),
+                    "If these definitions are no longer in the conversation, call "
+                    "`load_tools` again to read them.",
+                ]
+            )
+        # Usage rules for the loaded tools (e.g. setup's confirm-before-apply
+        # protocol) arrive with their schemas, not in the system prompt.
+        content = "\n\n".join([content, *(outcome.get("guides") or [])]).strip()
         return ToolResult(
-            content="\n".join(parts) or "(nothing to load)",
+            content=content or "(nothing to load)",
             success=not outcome["unknown"] or bool(outcome["loaded"]),
-            metadata=outcome,
+            metadata={key: value for key, value in outcome.items() if key != "schemas"},
+        )
+
+
+class CallToolTool(_PromptHintsMixin, BaseTool):
+    """Call an Extended Tool that ``load_tools`` returned the definition of.
+
+    The chat loop forwards a ``call_tool`` call to the named tool before
+    dispatch (``AgenticLoopPipeline._resolve_proxied_tool_calls``), so the
+    real tool runs with its own argument checks, injected kwargs and trace.
+    ``tools[]`` therefore never changes when a tool is loaded. This
+    ``execute`` only runs when the call could not be forwarded.
+    """
+
+    def get_definition(self) -> ToolDefinition:
+        return ToolDefinition(
+            name="call_tool",
+            description=(
+                "Call an Extended Tool after `load_tools` returned its definition. "
+                "Tools in your tool list are called directly, not through this."
+            ),
+            parameters=[
+                ToolParameter(
+                    name="name",
+                    type="string",
+                    description="Exact name of the loaded Extended Tool.",
+                ),
+                ToolParameter(
+                    name="arguments",
+                    type="object",
+                    description="Arguments for that tool, following its parameters.",
+                ),
+            ],
+        )
+
+    #: What to tell the model for each reason ``call_tool`` was not forwarded
+    #: (:data:`deeptutor.runtime.registry.deferred_tools.PROXY_REFUSALS`).
+    _REFUSALS: dict[str, str] = {
+        "missing_name": (
+            "call_tool needs `name`: the exact name of a tool whose definition "
+            "`load_tools` returned."
+        ),
+        "self": (
+            "call_tool cannot call itself. Put the loaded tool's name in `name` and "
+            "its parameters in `arguments`."
+        ),
+        "in_tool_list": ("`{name}` is in your tool list. Call it directly, not through call_tool."),
+        "proxy_off": (
+            "call_tool is not in use in this conversation: loaded tools appear in your "
+            "tool list. Call `{name}` directly (load it with `load_tools` first if it "
+            "is not there)."
+        ),
+        "unknown": (
+            "`{name}` is not a tool available in this conversation. Use an exact name "
+            "from the Extended Tools section."
+        ),
+        "not_loaded": (
+            "`{name}` is not loaded yet. Call `load_tools` with it first; its result "
+            "gives the definition and says how to call it."
+        ),
+        "bad_arguments": (
+            "`arguments` must be a JSON object of `{name}`'s parameters, e.g. "
+            '{{"name": "{name}", "arguments": {{"key": "value"}}}}. Nothing was run.'
+        ),
+    }
+
+    async def execute(self, **kwargs: Any) -> ToolResult:
+        from deeptutor.runtime.registry.deferred_tools import proxy_call_refusal
+
+        name = str(kwargs.get("name") or "").strip()
+        reason, _ = proxy_call_refusal(kwargs.get("_tool_loader"), name, kwargs.get("arguments"))
+        # ``None`` means the call was forwardable but reached this tool anyway
+        # (a caller outside the chat loop); say so rather than guess.
+        template = self._REFUSALS.get(reason or "", "") or (
+            "`{name}` could not be called through call_tool here. Call it from a chat "
+            "turn after `load_tools` returned its definition."
+        )
+        return ToolResult(
+            content=template.format(name=name or "(missing)"),
+            success=False,
+            metadata={"refusal": reason or "not_forwarded"},
         )
 
 
@@ -2451,6 +2598,7 @@ CONFIGURABLE_BUILTIN_TOOL_NAMES: tuple[str, ...] = (
     "github",
     "exec",
     "load_tools",
+    "call_tool",
     "cron",
     "ask_user",
     "mastery_topics",
@@ -2509,6 +2657,7 @@ __all__ = [
     "PartnerSearchTool",
     "RAGTool",
     "LoadToolsTool",
+    "CallToolTool",
     "ReadMemoryTool",
     "ReadSkillTool",
     "ReadSourceTool",
