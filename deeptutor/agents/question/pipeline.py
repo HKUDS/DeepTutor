@@ -649,9 +649,17 @@ class QuestionPipeline:
             tool_list=self._tool_list_text(context),
             num_questions=num_questions,
         )
-        from deeptutor.agents._shared.workspace_prompt import workspace_system_note
+        from deeptutor.agents._shared.workspace_prompt import (
+            workspace_system_note,
+            workspace_turn_note,
+        )
 
-        workspace_note = workspace_system_note(context, language=self.language)
+        # Same split as the chat loop: the standing workspace rules stay in
+        # the system prompt (byte-stable across turns), the per-turn output
+        # folder travels at the end of the user message.
+        workspace_note = workspace_system_note(
+            context, language=self.language, state_turn_path=False
+        )
         if workspace_note:
             system_prompt = f"{system_prompt}\n\n{workspace_note}"
         system_prompt = append_language_directive(system_prompt, self.language)
@@ -666,6 +674,9 @@ class QuestionPipeline:
             conversation_context=conversation_context or self._t("empty.no_conversation"),
             quiz_history=self._render_quiz_history(quiz_history),
         )
+        turn_note = workspace_turn_note(context, language=self.language)
+        if turn_note:
+            user_prompt = f"{user_prompt}\n\n{turn_note}"
         messages = self._build_system_user_messages(
             system_prompt, user_prompt, image_attachments=image_attachments
         )
@@ -678,7 +689,13 @@ class QuestionPipeline:
             self._build_llm_tool_schemas(context) if self._use_native_tools(context) else None
         )
 
-        host = _ExploreLoopHost(pipeline=self, stream=stream, context=context, client=client)
+        host = _ExploreLoopHost(
+            pipeline=self,
+            stream=stream,
+            context=context,
+            client=client,
+            tool_schemas=tool_schemas,
+        )
         outcome = await run_agentic_loop(
             initial_messages=messages,
             protocol=_PROTOCOL_EXPLORE,
@@ -888,16 +905,20 @@ class QuestionPipeline:
         stream: StreamBus,
         client: Any,
     ) -> QuizPair:
+        # The system prompt is identical for every question of a turn so the
+        # questions share one cached prefix; everything that differs per
+        # question (its number and template) lives in the user message, after
+        # the shared exploration trace and plan.
         system_prompt = self._t(
             "quiz_step.system",
-            question_number=question_number,
-            total_questions=total_questions,
             kb_note=self._kb_system_note(),
             tool_list=self._tool_list_text(context),
         )
         system_prompt = append_language_directive(system_prompt, self.language)
         user_prompt = self._t(
             "quiz_step.user_template",
+            question_number=question_number,
+            total_questions=total_questions,
             question_id=template.question_id,
             topic=template.topic,
             question_type=template.question_type,
@@ -920,6 +941,7 @@ class QuestionPipeline:
             stream=stream,
             context=context,
             client=client,
+            tool_schemas=tool_schemas,
         )
         outcome = await run_agentic_loop(
             initial_messages=messages,
@@ -1545,7 +1567,12 @@ class QuestionPipeline:
         trace_root: str,
         trace_extras: dict[str, Any],
         stream_body_live: bool,
+        tool_schemas: list[dict[str, Any]] | None = None,
     ) -> tuple[str, bool, int]:
+        # The loop's tools stay in the request so the forced round shares the
+        # cached prefix of the rounds before it; the prompt tells the model to
+        # stop calling tools. A tool call here is not dispatched: it fails the
+        # attempt and gets the repair note.
         messages.append({"role": "user", "content": self._t("protocol.force_finish")})
         await stream.progress(
             self._t("notices.max_iterations_reached"),
@@ -1576,7 +1603,7 @@ class QuestionPipeline:
             step = await self._run_labeled_step(
                 client=client,
                 messages=messages,
-                tool_schemas=None,
+                tool_schemas=tool_schemas,
                 protocol=_PROTOCOL_REPAIR,
                 stream=stream,
                 stage=stage,
@@ -1589,9 +1616,14 @@ class QuestionPipeline:
                 step.text, allowed_labels=_PROTOCOL_EXPLORE.allowed
             ):
                 return step.text, True, calls
+            content = step.text[:500]
+            if step.tool_calls and not content.strip():
+                # Anthropic rejects an empty text block next to the thinking
+                # blocks, so the skipped call leaves a short note.
+                content = self._t("protocol.force_finish_tool_call_skipped")
             messages.append(
                 assistant_message(
-                    step.text[:500],
+                    content,
                     reasoning_content=step.reasoning_content,
                     thinking_blocks=list(step.thinking_blocks) or None,
                 )
@@ -2072,11 +2104,13 @@ class _BaseLoopHost:
         stream: StreamBus,
         context: UnifiedContext,
         client: Any,
+        tool_schemas: list[dict[str, Any]] | None = None,
     ) -> None:
         self._pipeline = pipeline
         self._stream = stream
         self._context = context
         self._client = client
+        self._tool_schemas = tool_schemas
 
     async def guard_context_window(self, messages: list[dict[str, Any]]) -> None:
         # v1 doesn't run an in-loop trimmer for the quiz pipeline. Per-phase
@@ -2264,6 +2298,7 @@ class _ExploreLoopHost(_BaseLoopHost):
                 "trace_group": "stage",
             },
             stream_body_live=True,
+            tool_schemas=self._tool_schemas,
         )
 
 
@@ -2286,8 +2321,15 @@ class _QuizLoopHost(_BaseLoopHost):
         stream: StreamBus,
         context: UnifiedContext,
         client: Any,
+        tool_schemas: list[dict[str, Any]] | None = None,
     ) -> None:
-        super().__init__(pipeline=pipeline, stream=stream, context=context, client=client)
+        super().__init__(
+            pipeline=pipeline,
+            stream=stream,
+            context=context,
+            client=client,
+            tool_schemas=tool_schemas,
+        )
         self._template = template
         self._trace_id_prefix = f"quiz-{template.question_id}-iter"
 
@@ -2332,6 +2374,7 @@ class _QuizLoopHost(_BaseLoopHost):
                 "question_id": self._template.question_id,
             },
             stream_body_live=False,
+            tool_schemas=self._tool_schemas,
         )
 
 

@@ -55,7 +55,12 @@ def test_system_block_contains_library_name(monkeypatch, tmp_path: Path) -> None
     ctx = UnifiedContext(user_message="hi", knowledge_bases=["mylibrary"])
     block = cap.system_block(ctx, language="en", prompts={})
     assert block is not None
-    assert "mylibrary" in block.content
+    # The protocol is static; the library name rides in a runtime snapshot.
+    assert "mylibrary" not in block.content
+    assert "{library_name}" not in block.content
+    snapshot = cap.runtime_snapshot(ctx, language="en", prompts={})
+    assert snapshot is not None and snapshot.name == "marginnote4_library"
+    assert "mylibrary" in snapshot.content
 
 
 def test_system_block_zh(monkeypatch, tmp_path: Path) -> None:
