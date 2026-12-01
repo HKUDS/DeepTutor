@@ -27,7 +27,7 @@ from pathlib import Path
 import zipfile
 
 from deeptutor.utils.document_validator import DocumentValidator
-from deeptutor.utils.zip_names import zip_member_name
+from deeptutor.utils.zip_names import zip_member_names
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +56,10 @@ class ZipExtractionResult:
 
     extracted: list[Path] = field(default_factory=list)
     skipped: list[tuple[str, str]] = field(default_factory=list)
+
+
+def _basename(member: str) -> str:
+    return member.replace("\\", "/").rsplit("/", 1)[-1]
 
 
 def _is_within(path: Path, root: Path) -> bool:
@@ -135,9 +139,19 @@ def safe_extract_zip(
                 f"Archive has too many entries: {len(members)} > {limits.max_entries}"
             )
 
-        for info in members:
-            member = zip_member_name(info)
-            basename = member.replace("\\", "/").rsplit("/", 1)[-1]
+        def flattened(member: str) -> str:
+            # The name validation below writes the member under.
+            basename = _basename(member)
+            try:
+                return DocumentValidator.validate_upload_safety(
+                    basename, None, allowed_extensions=extract_extensions
+                )
+            except ValueError:
+                return basename
+
+        names = zip_member_names(members, target=flattened)
+        for info, member in zip(members, names, strict=True):
+            basename = _basename(member)
 
             if member.startswith("__MACOSX/") or basename.startswith("."):
                 result.skipped.append((member, "system file or dotfile"))
