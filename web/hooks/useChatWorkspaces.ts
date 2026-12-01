@@ -8,6 +8,14 @@ import {
   type ChatWorkspaceRegistration,
 } from "@/lib/workspaces-api";
 
+// The sidebar mounts a fresh workspace menu when it collapses or expands.
+// Starting that menu with an empty list makes the workspace glyph fall back
+// to "Workspace unavailable" for one render, which flashes a different letter
+// and tint. Keep the last successful rows at module scope so a remount paints
+// the known workspace immediately and refreshes behind it.
+let cachedWorkspaces: ChatWorkspaceRegistration[] | null = null;
+let cachedError = "";
+
 /**
  * The workspaces a conversation can be filed under.
  *
@@ -19,20 +27,27 @@ import {
  * each keeping its own idea of what exists.
  */
 export function useChatWorkspaces() {
-  const [workspaces, setWorkspaces] = useState<ChatWorkspaceRegistration[]>([]);
-  const [error, setError] = useState("");
+  const [workspaces, setWorkspaces] = useState<ChatWorkspaceRegistration[]>(
+    () => cachedWorkspaces ?? [],
+  );
+  const [error, setError] = useState(cachedError);
 
   useEffect(() => {
     let alive = true;
     const refresh = () =>
       void listWorkspaces(true)
         .then((rows) => {
+          const next = rows.filter((row) => row.kind === "workspace");
+          cachedWorkspaces = next;
+          cachedError = "";
           if (!alive) return;
-          setWorkspaces(rows.filter((row) => row.kind === "workspace"));
+          setWorkspaces(next);
           setError("");
         })
         .catch((err) => {
-          if (alive) setError(err instanceof Error ? err.message : String(err));
+          const message = err instanceof Error ? err.message : String(err);
+          cachedError = message;
+          if (alive) setError(message);
         });
     refresh();
     const unsubscribe = subscribeSessionChanges(refresh);
