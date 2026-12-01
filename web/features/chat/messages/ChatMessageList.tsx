@@ -1719,18 +1719,20 @@ export const UserMessage = memo(function UserMessage({
                         ),
                       )
                     }
-                    className="inline-flex max-w-full items-center gap-1 rounded-lg border border-[var(--border)]/60 bg-[var(--card)]/70 px-2 py-1 text-[11.5px] text-[var(--foreground)] shadow-sm transition-colors hover:border-[var(--foreground)]/25"
+                    className="inline-flex max-w-full items-start gap-1 rounded-lg border border-[var(--border)]/60 bg-[var(--card)]/70 px-2 py-1 text-left text-[11.5px] text-[var(--foreground)] shadow-sm transition-colors hover:border-[var(--foreground)]/25"
                   >
                     <Link2
                       size={12}
                       strokeWidth={1.8}
-                      className="shrink-0 text-[var(--muted-foreground)]"
+                      className="mt-0.5 shrink-0 text-[var(--muted-foreground)]"
                     />
-                    <span className="min-w-0 truncate">
-                      <span className="text-[var(--muted-foreground)]">
-                        {payload.question_id} ·{" "}
+                    <span className="min-w-0 flex-1">
+                      <span className="block max-w-[280px] truncate text-[10.5px] leading-tight text-[var(--muted-foreground)]">
+                        {payload.question || payload.question_id}
                       </span>
-                      {answerSnippet(payload.answer)}
+                      <span className="block max-w-[280px] truncate">
+                        {answerSnippet(payload.answer)}
+                      </span>
                     </span>
                   </button>
                 ))}

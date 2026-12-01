@@ -1395,7 +1395,7 @@ export default memo(function ChatComposer({
                 <span
                   key={`answer-${index}`}
                   id={answerAnchorId(undefined, payload.question_id)}
-                  className="inline-flex max-w-full items-center gap-1 rounded-lg border border-[var(--border)]/70 bg-[var(--secondary)] px-2 py-1 text-[12px] text-[var(--foreground)]"
+                  className="inline-flex max-w-full items-start gap-1 rounded-lg border border-[var(--border)]/70 bg-[var(--secondary)] px-2 py-1 text-[12px] text-[var(--foreground)]"
                 >
                   <button
                     type="button"
@@ -1407,12 +1407,14 @@ export default memo(function ChatComposer({
                         ),
                       )
                     }
-                    className="min-w-0 truncate text-left hover:underline"
+                    className="min-w-0 text-left hover:underline"
                   >
-                    <span className="text-[var(--muted-foreground)]">
-                      {payload.question_id} ·{" "}
+                    <span className="block max-w-[280px] truncate text-[10.5px] leading-tight text-[var(--muted-foreground)]">
+                      {payload.question || payload.question_id}
                     </span>
-                    {answerSnippet(payload.answer)}
+                    <span className="block max-w-[280px] truncate">
+                      {answerSnippet(payload.answer)}
+                    </span>
                   </button>
                   <button
                     type="button"

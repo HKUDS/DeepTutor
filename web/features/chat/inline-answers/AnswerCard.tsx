@@ -21,10 +21,12 @@ import {
 export function AnswerCard({
   messageId,
   questionId,
+  question = '',
   disabled = false,
 }: {
   messageId?: number
   questionId: string
+  question?: string
   disabled?: boolean
 }) {
   const { t } = useTranslation()
@@ -36,21 +38,33 @@ export function AnswerCard({
   const anchor = questionAnchorId(messageId, questionId)
 
   if (attached) {
+    const attachedQuestion = attached.question || question
     return (
       <div
         id={anchor}
         data-answer-question={questionId}
-        className="my-2 max-w-[460px] scroll-mt-24"
+        className="my-2 w-full scroll-mt-24"
       >
         <button
           type="button"
           onClick={() => scrollToAnchor(answerAnchorId(attached.messageId, questionId))}
-          className="group flex max-w-full items-center gap-2 rounded-lg border border-[var(--border)]/70 bg-[var(--card)] px-2.5 py-1.5 text-left text-[12.5px] text-[var(--foreground)] shadow-sm transition-colors hover:border-[var(--foreground)]/25 hover:bg-[var(--secondary)]"
+          className="group flex w-full items-start gap-2 rounded-lg border border-[var(--border)]/70 bg-[var(--card)] px-2.5 py-1.5 text-left text-[12.5px] text-[var(--foreground)] shadow-sm transition-colors hover:border-[var(--foreground)]/25 hover:bg-[var(--secondary)]"
         >
-          <Link2 size={13} strokeWidth={1.8} className="shrink-0 text-[var(--muted-foreground)]" />
-          <span className="min-w-0 truncate">
-            <span className="text-[var(--muted-foreground)]">{t('Answer')} · </span>
-            {answerSnippet(attached.answer)}
+          <Link2
+            size={13}
+            strokeWidth={1.8}
+            className="mt-0.5 shrink-0 text-[var(--muted-foreground)]"
+          />
+          <span className="min-w-0 flex-1">
+            {attachedQuestion ? (
+              <span className="block truncate text-[11px] leading-tight text-[var(--muted-foreground)]">
+                {attachedQuestion}
+              </span>
+            ) : null}
+            <span className="block truncate">
+              <span className="text-[var(--muted-foreground)]">{t('Answer')} · </span>
+              {answerSnippet(attached.answer)}
+            </span>
           </span>
         </button>
       </div>
@@ -61,7 +75,7 @@ export function AnswerCard({
     <div
       id={anchor}
       data-answer-question={questionId}
-      className="my-3 w-full max-w-[460px] scroll-mt-24 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-[0_10px_30px_-18px_rgba(0,0,0,0.35)]"
+      className="my-3 w-full scroll-mt-24 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-[0_10px_30px_-18px_rgba(0,0,0,0.35)]"
     >
       <div className="flex items-center gap-1.5 px-3 pt-2.5 text-[11px] font-medium tracking-wide text-[var(--muted-foreground)]">
         <MessageSquare size={12} strokeWidth={1.8} />
@@ -84,7 +98,7 @@ export function AnswerCard({
             if (!answer || disabled) return
             inline.attach({
               question_id: questionId,
-              question: '',
+              question: question.trim(),
               answer,
               source_message_id: messageId,
             })

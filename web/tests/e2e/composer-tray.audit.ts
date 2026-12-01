@@ -143,14 +143,14 @@ test('an inline answer card attaches to the next message', async ({ page }) => {
   const card = page.locator('[data-answer-question="q1"]')
   await expect(card).toBeVisible()
   await page.screenshot({ path: test.info().outputPath('inline-answer-before.png') })
-  await card.getByRole('textbox', { name: 'Your answer' }).fill('12.26')
+  await card.getByRole('textbox', { name: 'Your answer' }).fill('pH 12.26')
   await card.getByRole('button', { name: 'Attach', exact: true }).click()
 
   // The card folds to a link to the answer, and the answer joins the draft.
   await expect(
-    page.locator('[data-answer-question="q1"]').getByRole('button', { name: /12\.26/ }),
+    page.locator('[data-answer-question="q1"]').getByRole('button', { name: /pH 12\.26/ }),
   ).toBeVisible()
-  await expect(page.locator('.dt-composer-surface').getByText('12.26')).toBeVisible()
+  await expect(page.locator('.dt-composer-surface').getByText('pH 12.26')).toBeVisible()
   await page.screenshot({ path: test.info().outputPath('inline-answer-after.png') })
 })
 
