@@ -17,8 +17,8 @@ import { useCallback, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import Tooltip from "@/shared/ui/Tooltip";
-import { FeatureCrumb, InstanceCrumb, type CrumbItem } from "@/components/layout/LocationCrumbs";
-import { useShelfFeature } from "@/components/sidebar/PageBar";
+import { InstanceCrumb, type CrumbItem } from "@/components/layout/LocationCrumbs";
+import { FeatureCrumb, useShelfFeature } from "@/components/sidebar/PageBar";
 import { fetchReadingCollectionIndex, type ReadingWorkspaceTab } from "@/lib/reading-workspace-api";
 import { READING_HOME, readingCollectionRoute } from "@/lib/learning-routes";
 import type { WorkspaceMenuItem } from "@/components/reading/workspace-menu-context";
