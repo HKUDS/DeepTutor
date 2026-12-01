@@ -82,10 +82,12 @@ from deeptutor.services.llm.multimodal import (
 from deeptutor.services.llm.request_compat import (
     is_forced_tool_choice_unsupported,
     is_image_input_unsupported,
+    is_reasoning_effort_tools_incompatible,
     is_stream_options_unsupported,
     is_tool_schema_unsupported,
     is_transient_transport_error,
     logged_error_text,
+    without_reasoning_effort,
 )
 from deeptutor.services.llm.usage_frame import usage_breakdown
 from deeptutor.services.llm.utils import unreachable_endpoint_hint
@@ -200,6 +202,7 @@ class AgentLoop:
         # Set when the provider refused native schemas this turn. Recorded on
         # the model turn so the next turn keeps the text manifest snapshot.
         self._tool_schemas_rejected = False
+        self._drop_reasoning_effort_with_tools = False
         # #1611: retrieved pixels belong to this turn's requests, never to
         # durable history. Both loop engines share the same ordering/budget.
         self._transient_model_messages: list[dict[str, Any]] = []
@@ -775,6 +778,10 @@ class AgentLoop:
         if self.pipeline.usage is not None:
             kwargs["stream_options"] = {"include_usage": True}
         if tool_schemas:
+            if self._drop_reasoning_effort_with_tools:
+                trimmed = without_reasoning_effort(kwargs)
+                if trimmed is not None:
+                    kwargs = trimmed
             kwargs["tools"] = tool_schemas
             available_tools = {
                 str((schema.get("function") or {}).get("name") or "")
@@ -1446,6 +1453,22 @@ class AgentLoop:
                 return await self._create_response_stream(
                     retry_kwargs, trace_meta, stage, request_source=request_source
                 )
+            if kwargs.get("tools") and is_reasoning_effort_tools_incompatible(exc):
+                # Some endpoints reject ``reasoning_effort`` together with
+                # ``tools`` even though native tool calling works without it
+                # (#2439). Drop ``reasoning_effort`` first so tools stay intact.
+                retry_kwargs = without_reasoning_effort(kwargs)
+                if retry_kwargs is not None:
+                    self._drop_reasoning_effort_with_tools = True
+                    logger.warning(
+                        "provider rejected tools with reasoning_effort for model=%s; "
+                        "retrying without reasoning_effort while keeping tools. error=%s",
+                        kwargs.get("model"),
+                        logged_error_text(exc),
+                    )
+                    return await self._create_response_stream(
+                        retry_kwargs, trace_meta, stage, request_source=request_source
+                    )
             if kwargs.get("tools") and is_tool_schema_unsupported(exc):
                 # Capture the provider's raw rejection body. Without it there is
                 # no way to tell *which* parameter/shape a new model family
