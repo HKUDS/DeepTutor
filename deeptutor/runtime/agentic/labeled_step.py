@@ -57,8 +57,10 @@ from deeptutor.services.llm import LLMProviderTransportError, clean_thinking_tag
 from deeptutor.services.llm.multimodal import should_degrade_to_text, strip_image_parts_inplace
 from deeptutor.services.llm.request_compat import (
     is_image_input_unsupported,
+    is_reasoning_effort_tools_incompatible,
     is_stream_options_unsupported,
     is_tool_schema_unsupported,
+    without_reasoning_effort,
 )
 
 # Reasoning models (Qwen, Deepseek-R1 via certain proxies, etc.) sometimes
@@ -465,6 +467,10 @@ async def run_labeled_step(
                 retry_kwargs = dict(kwargs)
                 retry_kwargs.pop("stream_options", None)
                 return await client.chat.completions.create(**retry_kwargs)
+            if tool_schemas and is_reasoning_effort_tools_incompatible(exc):
+                retry_kwargs = without_reasoning_effort(kwargs)
+                if retry_kwargs is not None:
+                    return await client.chat.completions.create(**retry_kwargs)
             if tool_schemas and is_tool_schema_unsupported(exc):
                 await stream.progress(
                     "Provider rejected native tool schemas; retrying without tools.",

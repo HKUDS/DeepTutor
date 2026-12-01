@@ -3816,6 +3816,76 @@ async def test_ask_questions_uses_a_card_when_provider_rejects_tool_schemas(
 
 
 @pytest.mark.asyncio
+async def test_reasoning_effort_tools_rejection_drops_reasoning_effort_and_keeps_tools(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When a provider rejects combining ``reasoning_effort`` with ``tools``,
+    the loop must drop ``reasoning_effort`` and keep native tools enabled rather
+    than degrading to tool-less prose (#2439).
+    """
+
+    class _ReasoningToolsRejectingClient:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, Any]] = []
+
+            class _Completions:
+                def __init__(self, parent: _ReasoningToolsRejectingClient) -> None:
+                    self.parent = parent
+
+                async def create(self, **kwargs):
+                    self.parent.calls.append(
+                        {**kwargs, "messages": list(kwargs.get("messages") or [])}
+                    )
+                    if kwargs.get("tools") and "reasoning_effort" in kwargs:
+                        raise ValueError(
+                            "400 Function tools with reasoning_effort are not supported for "
+                            "gpt-6-luna in /v1/chat/completions."
+                        )
+                    if len(self.parent.calls) == 2:
+                        return _async_llm_stream(
+                            [
+                                _llm_chunk(
+                                    tool_calls=[
+                                        {
+                                            "id": "call-search-1",
+                                            "name": "web_search",
+                                            "arguments": json.dumps({"query": "deep tutor"}),
+                                        }
+                                    ]
+                                )
+                            ]
+                        )
+                    return _async_llm_stream([_llm_chunk(content="Found it.")])
+
+            self.chat = SimpleNamespace(completions=_Completions(self))
+
+    registry = _Registry()
+    client = _ReasoningToolsRejectingClient()
+    pipeline = AgenticChatPipeline(language="en")
+    pipeline.registry = registry
+    monkeypatch.setattr(pipeline, "_compose_enabled_tools", lambda _context: ["web_search"])
+    monkeypatch.setattr(pipeline, "_build_openai_client", lambda: client)
+    monkeypatch.setattr(
+        pipeline,
+        "_completion_kwargs",
+        lambda max_tokens=4096: {"max_completion_tokens": max_tokens, "reasoning_effort": "high"},
+    )
+
+    events = await _run(
+        pipeline,
+        UnifiedContext(session_id="s-reasoning-tools", user_message="Search for deep tutor"),
+    )
+
+    assert len(client.calls) == 3
+    assert "tools" in client.calls[0] and client.calls[0].get("reasoning_effort") == "high"
+    assert "tools" in client.calls[1] and "reasoning_effort" not in client.calls[1]
+    assert "tools" in client.calls[2] and "reasoning_effort" not in client.calls[2]
+    assert [item["name"] for item in registry.executed] == ["web_search"]
+    assert not any(event.metadata.get("tool_schema_fallback") for event in events)
+    assert "Found it." in _contents(events)
+
+
+@pytest.mark.asyncio
 async def test_ask_user_pause_resumes_and_streams_interleaved(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
