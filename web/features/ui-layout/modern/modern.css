@@ -408,12 +408,12 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
    The layout box stays put either way, so nothing around the composer
    shifts while the sheet does. */
 .dt-composer-tray {
-  --dt-tray-tuck: 20px;
-  /* What shows when open is 3px gap + 26px row + 4px edge; folding takes
+  --dt-tray-tuck: 14px;
+  /* What shows when open is 2px gap + 24px row + 3px edge; folding takes
      all of it but a 10px lip. A plain length: the script reads it. */
-  --dt-tray-travel: 23px;
+  --dt-tray-travel: 19px;
   position: relative; top: calc((var(--dt-tray-reveal, 1) - 1) * var(--dt-tray-travel));
-  margin-top: calc(-1 * var(--dt-tray-tuck)); padding: calc(var(--dt-tray-tuck) + 3px) 8px 4px; border-radius: 20px;
+  margin-top: calc(-1 * var(--dt-tray-tuck)); padding: calc(var(--dt-tray-tuck) + 2px) 8px 3px; border-radius: 20px;
   background: color-mix(in srgb, var(--secondary) 55%, var(--background));
   box-shadow: inset 0 0 0 1px rgb(var(--dt-ink, 55 53 47) / 0.06);
   container: dt-tray / inline-size;
@@ -455,8 +455,8 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
 .dt-tray-menu.is-end { margin-left: auto; }
 .dt-tray-menu.is-end ~ .dt-tray-menu.is-end { margin-left: 0; }
 .dt-tray-button {
-  display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 26px; padding: 0 8px;
-  border-radius: 8px; font-size: 12.5px; white-space: nowrap; color: rgb(var(--dt-ink, 55 53 47) / 0.72);
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 24px; padding: 0 7px;
+  border-radius: 8px; font-size: 12px; white-space: nowrap; color: rgb(var(--dt-ink, 55 53 47) / 0.72);
   transition: background-color 140ms, color 140ms, transform 120ms;
 }
 .dt-tray-button:hover, .dt-tray-button[aria-expanded="true"] { background: rgb(var(--dt-ink, 55 53 47) / 0.06); color: var(--foreground); }
