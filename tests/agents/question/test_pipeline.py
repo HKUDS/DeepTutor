@@ -276,6 +276,56 @@ def test_parse_plan_truncates_to_requested() -> None:
     assert len(plan.templates) == 2
 
 
+def test_parse_plan_enforces_per_type_counts() -> None:
+    """A planner that ignores the per-type targets must not decide the quiz mix."""
+    pipeline = _make_pipeline()
+    raw = json.dumps(
+        {
+            "templates": [
+                {"topic": f"T{i}", "question_type": "choice", "difficulty": "easy"}
+                for i in range(5)
+            ]
+        }
+    )
+    plan = pipeline._parse_plan(
+        raw,
+        requested=5,
+        allowed_types=["choice", "fill_in_blank"],
+        target_difficulty="",
+        per_type_counts={"choice": 3, "fill_in_blank": 2},
+    )
+    assert [t.question_type for t in plan.templates] == [
+        "choice",
+        "choice",
+        "choice",
+        "fill_in_blank",
+        "fill_in_blank",
+    ]
+    assert [t.topic for t in plan.templates] == [f"T{i}" for i in range(5)]
+    assert all(t.difficulty == "easy" for t in plan.templates)
+
+
+def test_parse_plan_keeps_types_that_already_match_counts() -> None:
+    pipeline = _make_pipeline()
+    raw = json.dumps(
+        {
+            "templates": [
+                {"topic": "A", "question_type": "coding"},
+                {"topic": "B", "question_type": "choice"},
+                {"topic": "C", "question_type": "choice"},
+            ]
+        }
+    )
+    plan = pipeline._parse_plan(
+        raw,
+        requested=3,
+        allowed_types=["choice", "coding"],
+        target_difficulty="",
+        per_type_counts={"choice": 2, "coding": 1},
+    )
+    assert [t.question_type for t in plan.templates] == ["coding", "choice", "choice"]
+
+
 # ---------------------------------------------------------------------------
 # Payload normalization + issue collection
 # ---------------------------------------------------------------------------
@@ -1360,6 +1410,35 @@ def test_plan_that_answers_first_time_is_not_asked_twice() -> None:
 
     assert len(plan.templates) == 2
     assert len(calls) == 1
+
+
+def test_plan_holds_the_planner_to_the_requested_per_type_counts() -> None:
+    """The quiz panel's per-type counts reach ``_plan``; the plan must honour them."""
+    pipeline = _make_pipeline()
+    raw = json.dumps(
+        {"templates": [{"topic": f"Topic {i}", "question_type": "choice"} for i in range(1, 6)]}
+    )
+
+    async def _fake_step(**_kwargs: Any) -> LabeledStepResult:
+        return LabeledStepResult(label="PLAN", text=raw)
+
+    with patch.object(QuestionPipeline, "_run_labeled_step", side_effect=_fake_step):
+        plan = asyncio.run(
+            pipeline._plan(
+                user_message="quiz me",
+                exploration_trace="",
+                num_questions=5,
+                difficulty="",
+                allowed_types=["choice", "fill_in_blank"],
+                per_type_counts={"choice": 3, "fill_in_blank": 2},
+                stream=_StubStreamBus(),
+                client=object(),
+            )
+        )
+
+    types = [t.question_type for t in plan.templates]
+    assert types.count("choice") == 3
+    assert types.count("fill_in_blank") == 2
 
 
 def test_plan_still_empty_after_the_retry_fails_instead_of_returning_nothing() -> None:

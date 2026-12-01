@@ -69,6 +69,35 @@ def llm_calls(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("tool_name", ["reason", "brainstorm"])
+@pytest.mark.parametrize("finish_reason", ["stop", "length", "max_tokens", "max_output_tokens"])
+async def test_model_tool_reports_output_limit(
+    tool_name: str, finish_reason: str, llm_calls, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from deeptutor.tools.builtin import BrainstormTool, ReasonTool
+
+    async def stream(**kwargs: Any) -> AsyncIterator[str]:
+        yield "First point"
+        if outcome := kwargs.get("outcome"):
+            outcome.finish_reason = finish_reason
+
+    monkeypatch.setattr("deeptutor.services.llm.stream", stream)
+    result = (
+        await ReasonTool().execute(query="Topic")
+        if tool_name == "reason"
+        else await BrainstormTool().execute(topic="Topic")
+    )
+    assert result.metadata["answer"] == "First point"
+    if finish_reason == "stop":
+        assert result.content == "First point"
+        assert not result.metadata.get("truncated")
+    else:
+        assert result.metadata.get("truncated") is True
+        assert "First point" in result.content
+        assert "output limit" in result.content
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("tool_name", ["brainstorm", "reason", "knowledge_frontier"])
 @pytest.mark.parametrize(
     "overrides",

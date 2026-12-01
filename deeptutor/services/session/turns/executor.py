@@ -169,6 +169,7 @@ class TurnExecutor:
         generated_attachments: list[dict[str, Any]] = []
         seen_artifact_urls: set[str] = set()
         stream_done_sent = False
+        assistant_write: asyncio.Task[int | str] | None = None
         llm_scope_token: Token[LLMConfig | None] | None = None
         reset_active_llm_selection: Callable[[Token[LLMConfig | None] | None], None] | None = None
         # One queue per turn for ``ask_user`` style pause-resume.
@@ -372,17 +373,16 @@ class TurnExecutor:
                         exc,
                     )
 
-            from deeptutor.utils.document_extractor import extract_documents_from_records
+            from deeptutor.utils.document_extractor import extract_chat_documents
 
             # Keep the built-in extractor as a graceful fallback, then replace
-            # every PDF's result with the configured parser output. Running the
-            # configured parser regardless of a native text layer is what lets
-            # OCR/layout engines see scanned pages and figures.
+            # each PDF's result with the configured parser output. OCR/layout
+            # engines still see scanned pages and figures even with native text.
             # A quote is text the learner pointed at, not a document: read it
             # back as-is and keep it out of extraction.
             quotes = read_quotes(attachment_records)
             quote_records = [r for r in attachment_records if is_quote(r)]
-            document_texts, attachment_records = extract_documents_from_records(
+            document_texts, attachment_records = await extract_chat_documents(
                 [r for r in attachment_records if not is_quote(r)]
             )
             attachment_records = quote_records + attachment_records
@@ -637,9 +637,9 @@ class TurnExecutor:
             )
             active_persona = requested_persona if persona_context else ""
 
-            from deeptutor.services.skill.runtime import skill_manifest
+            from deeptutor.services.skill.runtime import skill_context
 
-            skills_manifest = skill_manifest()
+            active_skills, skills_manifest = skill_context()
 
             # Chat capability uses the lightweight manifest + read_source
             # affordance (no upstream LLM call, no wholesale-dump into the
@@ -1017,6 +1017,7 @@ class TurnExecutor:
                 persona_context=persona_context,
                 sidebar_context=sidebar_system_context,
                 skills_manifest=skills_manifest,
+                active_skills_context=active_skills,
                 source_manifest=source_manifest_text,
                 runtime=TurnRuntimeContext(
                     model_history=getattr(history_result, "model_history", None),
@@ -1217,45 +1218,20 @@ class TurnExecutor:
             # that; if we did not (regenerate path) and the caller pinned a
             # parent, we use it; otherwise we let the store auto-append
             # (legacy behavior).
+            parent: dict[str, Any] = {}
             if new_user_message_id is not None:
-                assistant_message_id = await self.store.add_message(
-                    session_id=session_id,
-                    role="assistant",
-                    content=assistant_content,
-                    capability=capability_name,
-                    events=[],
-                    attachments=generated_attachments or None,
-                    parent_message_id=new_user_message_id,
-                    metadata=assistant_provider_metadata,
-                )
+                parent["parent_message_id"] = new_user_message_id
             elif branch_parent_explicit:
-                assistant_message_id = await self.store.add_message(
-                    session_id=session_id,
-                    role="assistant",
-                    content=assistant_content,
-                    capability=capability_name,
-                    events=[],
-                    attachments=generated_attachments or None,
-                    parent_message_id=branch_parent_id,
-                    metadata=assistant_provider_metadata,
-                )
+                parent["parent_message_id"] = branch_parent_id
             elif is_regenerate and payload.get("regenerated_from_message_id") is not None:
                 # Regenerate reuses the saved user row. PocketBase ids are
                 # strings, so they cannot travel through the SQLite-only
                 # parent_message_id request field, but the assistant still
                 # needs an explicit link to hide an older failed attempt.
-                assistant_message_id = await self.store.add_message(
-                    session_id=session_id,
-                    role="assistant",
-                    content=assistant_content,
-                    capability=capability_name,
-                    events=[],
-                    attachments=generated_attachments or None,
-                    parent_message_id=payload["regenerated_from_message_id"],
-                    metadata=assistant_provider_metadata,
-                )
-            else:
-                assistant_message_id = await self.store.add_message(
+                parent["parent_message_id"] = payload["regenerated_from_message_id"]
+
+            async def _save_assistant_reply() -> int | str:
+                message_id = await self.store.add_message(
                     session_id=session_id,
                     role="assistant",
                     content=assistant_content,
@@ -1263,8 +1239,15 @@ class TurnExecutor:
                     events=[],
                     attachments=generated_attachments or None,
                     metadata=assistant_provider_metadata,
+                    **parent,
                 )
-            await self.store.link_turn_message(turn_id, assistant_message_id)
+                await self.store.link_turn_message(turn_id, message_id)
+                return message_id
+
+            # The database can commit the insert before returning its id.
+            # Let the same write finish linking the row if Stop arrives.
+            assistant_write = asyncio.create_task(_save_assistant_reply())
+            assistant_message_id = await asyncio.shield(assistant_write)
             turn_status, turn_error = _resolve_turn_outcome(
                 assistant_events,
                 pending_done_event,
@@ -1391,6 +1374,9 @@ class TurnExecutor:
                 # The owner can no longer prove it holds the fencing token.
                 # Do not publish or persist anything else; leader recovery
                 # preserves the shared stream and writes worker_lost.
+                if assistant_write is not None and not assistant_write.done():
+                    assistant_write.cancel()
+                    await asyncio.gather(assistant_write, return_exceptions=True)
                 raise
             terminal_status = "failed" if execution.shutdown_requested else "cancelled"
             terminal_error = (
@@ -1425,7 +1411,10 @@ class TurnExecutor:
             # suppressed separately so the status update below always runs —
             # a turn left "running" gets mislabelled as a restart orphan.
             partial_content = _persisted_answer()
-            if partial_content or generated_attachments or assistant_events:
+            if assistant_write is not None:
+                with contextlib.suppress(Exception):
+                    await asyncio.shield(assistant_write)
+            elif partial_content or generated_attachments or assistant_events:
                 with contextlib.suppress(Exception):
                     assistant_message_id = await asyncio.shield(
                         self.store.add_message(

@@ -23,6 +23,9 @@ const fontSerif = Lora({
   subsets: ["latin"],
   display: "swap",
   variable: "--font-serif",
+  // Only the few editorial surfaces use it; preloading it on every route
+  // charged ~37 KB to the knowledge and settings pages that never render it.
+  preload: false,
 });
 
 export const viewport: Viewport = { interactiveWidget: "resizes-content" };
