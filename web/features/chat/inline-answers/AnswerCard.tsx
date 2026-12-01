@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link2, MessageSquare } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { answerSnippet } from './answer-attachment'
@@ -32,6 +32,15 @@ export function AnswerCard({
   const { t } = useTranslation()
   const inline = useInlineAnswers()
   const [text, setText] = useState('')
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+
+  useEffect(() => {
+    const textarea = textareaRef.current
+    if (!textarea) return
+    textarea.style.height = 'auto'
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 240)}px`
+  }, [text])
+
   if (!inline) return null
 
   const attached = inline.attached.get(inlineAnswerKey(questionId, messageId))
@@ -82,13 +91,14 @@ export function AnswerCard({
         {t('Answer')}
       </div>
       <textarea
+        ref={textareaRef}
         value={text}
         onChange={event => setText(event.target.value)}
         placeholder={t('Type your reply…')}
         aria-label={t('Your answer')}
-        rows={2}
+        rows={4}
         disabled={disabled}
-        className="min-h-[58px] w-full resize-y bg-transparent px-3 py-2 text-[13.5px] leading-snug text-[var(--foreground)] outline-none placeholder:text-[var(--muted-foreground)]/80 disabled:opacity-60"
+        className="max-h-[240px] min-h-[96px] w-full resize-none overflow-y-auto bg-transparent px-3 py-2 text-[13.5px] leading-relaxed text-[var(--foreground)] outline-none placeholder:text-[var(--muted-foreground)]/80 disabled:opacity-60"
       />
       <div className="flex justify-end border-t border-[var(--border)]/60 px-2.5 py-1.5">
         <button
