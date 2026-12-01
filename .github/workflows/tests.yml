@@ -304,7 +304,10 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           python -m pip install pytest pytest-asyncio pywin32
-          python -m pytest -q tests/services/parsing/test_mineru_process_lifecycle.py tests/runtime/test_launcher.py::test_detached_venv_launcher_has_no_console
+          # -rA and --durations make a failure triageable without the job log:
+          # without them this step reported only "exit code 1", and the 2026-11-30
+          # failures could not be attributed to a test or a timing margin.
+          python -m pytest -q -rA --durations=15 tests/services/parsing/test_mineru_process_lifecycle.py tests/runtime/test_launcher.py::test_detached_venv_launcher_has_no_console
         env:
           PYTHONPATH: ${{ github.workspace }}
           DEEPTUTOR_HOME: ${{ runner.temp }}/mineru-process-tests
