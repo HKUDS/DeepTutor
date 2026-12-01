@@ -181,7 +181,6 @@ export const CODE_BLOCK_THEME_OPTIONS: readonly CodeBlockThemeOption[] = [
 
 /** The default theme ID when no user preference is set. */
 export const DEFAULT_CODE_BLOCK_THEME_ID: CodeBlockThemeId = "oneDark";
-export const DEFAULT_CODE_BLOCK_BACKGROUND = "#1f2937";
 
 /** Get a Prism theme style by ID, falling back to oneDark for invalid IDs. */
 export function getCodeBlockTheme(id: string): PrismTheme {
@@ -209,15 +208,4 @@ export function getCodeBlockThemeBackground(
     }
   }
   return undefined;
-}
-
-/** Resolve the surface and text colors used by code blocks. */
-export function getCodeBlockThemeColors(style: PrismTheme) {
-  const codeColor = style['code[class*="language-"]']?.color;
-  const preColor = style['pre[class*="language-"]']?.color;
-
-  return {
-    backgroundColor: getCodeBlockThemeBackground(style) ?? DEFAULT_CODE_BLOCK_BACKGROUND,
-    textColor: codeColor ?? preColor ?? "#e5e7eb",
-  };
 }

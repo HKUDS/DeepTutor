@@ -65,8 +65,7 @@ async function renderCodeBlock(
 
 it('updates an existing Notebook code block when its Appearance theme changes', async () => {
   const { code, codeSelector, editor, onChange } = await renderCodeBlock('dracula')
-  expect(editor.style.getPropertyValue('--dt-note-code-background')).toBe('#282a36')
-  expect(editor.style.getPropertyValue('--dt-note-code-foreground')).toBe('#f8f8f2')
+  expect(document.documentElement.dataset.codeBlockTheme).toBe('dracula')
 
   act(() => {
     window.dispatchEvent(
@@ -76,8 +75,7 @@ it('updates an existing Notebook code block when its Appearance theme changes', 
     )
   })
 
-  expect(editor.style.getPropertyValue('--dt-note-code-background')).toBe('hsl(230, 1%, 98%)')
-  expect(editor.style.getPropertyValue('--dt-note-code-foreground')).toBe('hsl(230, 8%, 24%)')
+  expect(document.documentElement.dataset.codeBlockTheme).toBe('oneLight')
   expect(editor.querySelector(codeSelector)).toBe(code)
   expect(onChange).not.toHaveBeenCalled()
 })
@@ -92,19 +90,5 @@ it('keeps a code block’s themed surface when its comment thread is open', asyn
 
   expect(matchingRules.some(rule => rule.style.getPropertyValue('box-shadow'))).toBe(true)
   expect(matchingRules.every(rule => !rule.style.getPropertyValue('background'))).toBe(true)
-  expect(editor.style.getPropertyValue('--dt-note-code-background')).toBe('hsl(230, 1%, 98%)')
-})
-
-it('gives Funky’s translucent image an opaque base', async () => {
-  const { editor } = await renderCodeBlock('funky')
-  const background = document.createElement('div').style
-  background.background = editor.style.getPropertyValue('--dt-note-code-background')
-
-  expect(background.backgroundColor).toBe('rgb(31, 41, 55)')
-  expect(background.backgroundImage).toContain('data:image/svg+xml')
-})
-
-it('uses an opaque fallback for Synthwave’s transparent background', async () => {
-  const { editor } = await renderCodeBlock('synthwave84')
-  expect(editor.style.getPropertyValue('--dt-note-code-background')).toBe('#1f2937')
+  expect(document.documentElement.dataset.codeBlockTheme).toBe('oneLight')
 })

@@ -2,13 +2,34 @@
 
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
 
-import { getCodeBlockTheme, getCodeBlockThemeColors } from "./code-block-themes";
+import {
+  getCodeBlockTheme,
+  getCodeBlockThemeBackground,
+} from "./code-block-themes";
 import { useAppShell } from "../../context/AppShellContext";
 
 const MONOSPACE =
   'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace';
 
 const PLAIN_LANGS = new Set(["", "text", "txt", "plain", "plaintext", "none"]);
+const DEFAULT_CODE_BLOCK_BACKGROUND = "#1f2937";
+const DEFAULT_CODE_BLOCK_FOREGROUND = "#e5e7eb";
+
+function getCodeBlockThemeForeground(
+  style: Record<string, React.CSSProperties>,
+): string | undefined {
+  const codeStyle = style['code[class*="language-"]'];
+  if (codeStyle && typeof codeStyle.color === "string") {
+    return codeStyle.color;
+  }
+
+  const preStyle = style['pre[class*="language-"]'];
+  if (preStyle && typeof preStyle.color === "string") {
+    return preStyle.color;
+  }
+
+  return undefined;
+}
 
 export default function RichCodeBlock({
   raw,
@@ -24,7 +45,10 @@ export default function RichCodeBlock({
   const normalizedLang = (lang || "").toLowerCase();
   const isPlain = PLAIN_LANGS.has(normalizedLang);
   const syntaxTheme = getCodeBlockTheme(codeBlockTheme);
-  const { backgroundColor, textColor } = getCodeBlockThemeColors(syntaxTheme);
+  const backgroundColor =
+    getCodeBlockThemeBackground(syntaxTheme) ?? DEFAULT_CODE_BLOCK_BACKGROUND;
+  const textColor =
+    getCodeBlockThemeForeground(syntaxTheme) ?? DEFAULT_CODE_BLOCK_FOREGROUND;
   const syntaxLanguage = isPlain ? "text" : normalizedLang;
 
   return (
