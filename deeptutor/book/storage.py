@@ -41,6 +41,7 @@ from .models import (
     Page,
     Progress,
     Spine,
+    pages_in_reading_order,
 )
 
 logger = logging.getLogger(__name__)
@@ -347,8 +348,7 @@ class BookStorage:
                 result.append(Page.model_validate(data))
             except Exception as exc:
                 logger.warning(f"Skipping invalid page file {child}: {exc}")
-        result.sort(key=lambda p: (p.order, p.created_at))
-        return result
+        return pages_in_reading_order(result, self.load_spine(book_id))
 
     def delete_page(self, book_id: str, page_id: str) -> bool:
         try:

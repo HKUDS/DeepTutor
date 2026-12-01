@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, List, Optional
 from deeptutor.knowledge.staging import content_hash, stage_source
 from deeptutor.services.config import resolve_llm_runtime_config
 from deeptutor.services.file_io import atomic_write_json
+from deeptutor.services.parsing.cache import cache_root_for, reclaim_sources
 from deeptutor.services.rag.factory import (
     DEFAULT_PROVIDER,
     LIGHTRAG_PROVIDER,
@@ -25,6 +26,7 @@ from deeptutor.services.rag.index_probe import provider_failure_summary
 from deeptutor.services.rag.index_versioning import list_kb_versions
 from deeptutor.services.rag.provider_binding import resolve_bound_provider
 from deeptutor.services.rag.service import RAGService
+from deeptutor.services.rag.visual_assets import VisualAssetStore
 from deeptutor.services.setup.data_volume import (
     DataVolumePermissionError,
     ensure_data_volume_writable,
@@ -131,6 +133,12 @@ def hashes_for_indexed_files(file_paths: list[str], raw_dir: Path) -> dict[str, 
 def remove_raw_document(kb_dir: Path, file_path: Path) -> RawDocumentRemoval:
     """Delete one staged raw file and drop its indexed-hash record.
 
+    Also reclaims the document's derived parse-cache entries, hashing the bytes
+    while they still exist. That is best-effort and never fails the delete; the
+    cache is shared across KBs, so a byte-identical copy in another KB loses its
+    entry too and re-parses on next use (see
+    :func:`deeptutor.services.parsing.cache.reclaim_sources`).
+
     Deliberately decoupled from :class:`DocumentAdder` (whose constructor
     requires a ready provider index): a KB stuck in an *error* state often has
     no index at all, yet its raw/ files must still be removable so the user can
@@ -139,6 +147,13 @@ def remove_raw_document(kb_dir: Path, file_path: Path) -> RawDocumentRemoval:
     vectors from an already-indexed file are cleared by a subsequent re-index,
     which the returned ``was_indexed`` flag lets the caller surface.
 
+    Source figures are dropped here too, because the vector index does not own
+    them: this is the single deletion layer shared by the HTTP route and the
+    GitHub/web source syncs, so cleaning up anywhere else leaves a path that
+    leaks. The manifest is keyed by ``_raw_hash_key`` — the same rule indexing
+    used to record ``source_path`` — so removal cannot miss assets that were
+    published under a nested raw/ path.
+
     ``file_path`` must already be sandbox-resolved under the KB's raw/ dir.
     """
     raw_dir = kb_dir / "raw"
@@ -146,7 +161,25 @@ def remove_raw_document(kb_dir: Path, file_path: Path) -> RawDocumentRemoval:
 
     target = file_path.resolve()
     if target.exists():
+        # Reclaim the derived parse cache while the bytes are still readable:
+        # the cache key is the source content hash. The cache root is derived
+        # from this KB's directory (a sibling of knowledge_bases/), not from the
+        # request scope, which is the account scope in library view. Reclaiming
+        # is best-effort (see ``reclaim_sources``); a cache failure must not
+        # block the delete.
+        try:
+            reclaim_sources([target], cache_root=cache_root_for(Path(kb_dir).parent))
+        except Exception as exc:  # noqa: BLE001 - cache cleanup is never fatal
+            logger.warning("Could not reclaim the parse cache for %s: %s", target, exc)
         target.unlink()
+
+    # Best-effort: the manifest may be corrupt or read-only, and reclaiming its
+    # bytes must never turn a user's delete into an error. ``remove_source`` is
+    # idempotent and does not create visual_assets/ for KBs that have none.
+    try:
+        VisualAssetStore(kb_dir).remove_source(hash_key)
+    except Exception as exc:  # noqa: BLE001 - asset cleanup is never fatal
+        logger.warning("Could not remove visual assets for %s: %s", hash_key, exc)
 
     metadata_file = kb_dir / "metadata.json"
     metadata = _read_metadata(metadata_file)
@@ -357,6 +390,20 @@ class DocumentAdder:
 
         rag_service = RAGService(kb_base_dir=str(self.base_dir), provider=self.rag_provider)
         total_files = len(new_files)
+
+        def on_progress(current: int, total: int) -> None:
+            if self.progress_tracker is None:
+                return
+            from deeptutor.knowledge.progress_tracker import ProgressStage
+
+            self.progress_tracker.update(
+                ProgressStage.PROCESSING_DOCUMENTS,
+                message_key="Embedding batches: {{current}}/{{total}}",
+                message_params={"current": current, "total": total},
+                current=current,
+                total=total,
+            )
+
         if self.progress_tracker is not None:
             from deeptutor.knowledge.progress_tracker import ProgressStage
 
@@ -372,6 +419,8 @@ class DocumentAdder:
                 self.kb_name,
                 [str(path) for path in new_files],
                 indexed_file_callback=on_indexed,
+                progress_callback=on_progress,
+                task_id=self.progress_tracker.task_id if self.progress_tracker is not None else "",
             )
         except PermissionError as exc:
             logger.exception("Permission denied while indexing a LlamaIndex batch: %s", exc)

@@ -33,7 +33,7 @@
   --popover-foreground: #37352f;
   --secondary-foreground: #37352f;
   --accent-foreground: #37352f;
-  --muted-foreground: #787774;
+  --muted-foreground: #6b6965;
   --secondary: #f8f8f7;
   --muted: #f1f1ef;
   --accent: rgb(55 53 47 / 0.06);
@@ -198,6 +198,19 @@
 .dt-category-content > .dt-overview-row:first-child, .dt-category-content > div > .dt-overview-row:first-child { margin-top: 10px; }
 .dt-learning-record-list { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 8px; }
 .dt-learning-record-list:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; border-radius: 7px; }
+.dt-record-type-filter {
+  position: relative; display: flex; align-items: center; flex-shrink: 0;
+  gap: 8px; margin: 0 8px 8px; padding: 0 10px; min-width: 0; height: 34px;
+  border-radius: 7px; color: var(--muted-foreground); background: var(--background);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.dt-record-type-filter:focus-within { outline: 2px solid var(--ring); outline-offset: 2px; }
+.dt-record-type-filter > svg { flex-shrink: 0; pointer-events: none; }
+.dt-record-type-filter select {
+  flex: 1; min-width: 0; height: 100%; appearance: none; cursor: pointer;
+  background: transparent; color: var(--foreground); font-size: 12.5px; outline: none;
+}
+.dt-record-type-filter option { background: var(--background); color: var(--foreground); }
 /* Record lists (conversations, learning, partner conversations): one heading
    with sort and search on its right, then the rows by day. */
 .dt-record-header { flex-shrink: 0; padding-top: 12px; }
@@ -246,6 +259,11 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
 .dt-record-loose { padding: 0 0 0 4px; }
 /* Their times line up with the records' own. */
 .dt-record-children [role="button"], .dt-record-loose [role="button"] { padding-right: var(--dt-nav-pad-x); }
+/* The questions of a collapsed practice set, under its single row. */
+.dt-record-question { display: flex; align-items: center; gap: 6px; min-height: var(--dt-nav-row); padding: 0 var(--dt-nav-pad-x) 0 calc(var(--dt-nav-gap) - 3px); border-radius: var(--dt-nav-radius); color: var(--dt-nav-ink); font-size: var(--dt-nav-list-text); transition: background-color 130ms, color 130ms; }
+.dt-record-question:hover, .dt-record-question.is-active { background: var(--accent); color: var(--foreground); }
+.dt-record-question.is-active { font-weight: 500; }
+.dt-record-question:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 
 /* ---- Sidebar header: the workspace menu ------------------------------ */
 .dt-sidebar-header { display: flex; align-items: center; gap: 4px; height: 52px; padding: 0 8px; flex-shrink: 0; }
@@ -347,6 +365,11 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
 :root[data-ui-layout="modern"] .dt-composer-surface textarea,
 :root[data-ui-layout="modern"] .dt-composer-surface .dt-composer-lead { font-size: 15.5px; line-height: 1.6; letter-spacing: -0.003em; }
 :root[data-ui-layout="modern"] .dt-composer-surface textarea::placeholder { color: rgb(var(--dt-ink) / 0.4); }
+/* Glass --card is translucent; keep the surface opaque so the tucked tray
+   does not show through the composer (#2329). */
+:root[data-ui-layout="modern"].theme-glass .dt-composer-surface {
+  background: var(--surface-raised);
+}
 
 /* What this message uses, written at its start: blue words the text runs
    on after, the way a command reads. Each turns into a remove mark on hover;

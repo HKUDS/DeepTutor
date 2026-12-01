@@ -2,6 +2,7 @@
 
 import { COMMAND_CONFIRMATION_FAILED } from "@/features/chat/transport/command-delivery";
 
+import { useChatPartnerChoice } from "@/features/chat/controllers/useChatPartnerChoice";
 import { ResourceReuseContext, useResourceReusePolicy } from "@/components/chat/home/ResourceReuse";
 import { retainedKnowledgeBases } from "@/lib/resource-reuse";
 import { knowledgeBaseRef } from "@/lib/knowledge-helpers";
@@ -44,10 +45,6 @@ import {
 } from "@/lib/session-load";
 import { PageCustomizeButton } from "@/components/customization/PageCustomizeButton";
 import StarterSuggestions from "@/components/chat/home/StarterSuggestions";
-// Imported eagerly so the drawer shell is always mounted off-screen —
-// clicking a chip becomes a single CSS class flip, no chunk fetch + double
-// render. The heavy renderers inside still load lazily.
-import FilePreviewDrawer from "@/components/chat/preview/FilePreviewDrawer";
 import { buildSessionActivity } from "@/lib/session-activity";
 import Tooltip from "@/shared/ui/Tooltip";
 import SessionViewerPanel, {
@@ -101,6 +98,7 @@ import {
 } from "@/lib/ask-user-state";
 import { notify } from "@/lib/notifications";
 import { copyText } from "@/lib/clipboard";
+import { CAPABILITY_LABEL } from "@/lib/capability-routes";
 import { useChatAutoScroll } from "@/hooks/useChatAutoScroll";
 import { useContextBudget } from "@/hooks/useContextBudget";
 import { useMeasuredHeight } from "@/hooks/useMeasuredHeight";
@@ -171,6 +169,11 @@ import SelectionActions, {
   type SelectionAnchor,
 } from "@/features/chat/components/SelectionActions";
 import { shouldReturnToChatAfterResearch } from "@/lib/deep-research-report";
+
+const FilePreviewDrawer = dynamic(
+  () => import("@/components/chat/preview/FilePreviewDrawer"),
+  { ssr: false },
+);
 
 const NotebookRecordPicker = dynamic(
   () => import("@/components/notebook/NotebookRecordPicker"),
@@ -248,8 +251,11 @@ const ResearchConfigPanel = dynamic(
 /* ------------------------------------------------------------------ */
 
 interface KnowledgeBase {
+  id?: string;
   name: string;
   is_default?: boolean;
+  available?: boolean;
+  status?: string;
   metadata?: {
     /** Connected-source kind, e.g. "obsidian" | "subagent". */
     type?: string;
@@ -266,6 +272,16 @@ interface KnowledgeBase {
 /*  Helpers                                                           */
 /* ------------------------------------------------------------------ */
 
+/** Capabilities whose config card must be confirmed before sending. */
+const CONFIG_REQUIRED_CAPABILITIES = new Set([
+  "deep_question",
+  "visualize",
+  "deep_research",
+]);
+
+function capabilityRequiresConfig(value: string | null | undefined): boolean {
+  return CONFIG_REQUIRED_CAPABILITIES.has(value || "");
+}
 
 /* ------------------------------------------------------------------ */
 /*  Chat page                                                         */
@@ -275,6 +291,18 @@ export default function ChatWorkspace() {
   const { router, sessionId: sessionIdParam } = useChatRouteSession();
   const requestedWorkspaceId = useActiveWorkspaceId() || null;
   const { t } = useTranslation();
+  useEffect(() => {
+    function showDesktopFileNotice(event: Event) {
+      if (!(event instanceof CustomEvent)) return;
+      const message: unknown = event.detail?.message;
+      const tone: unknown = event.detail?.tone;
+      if (typeof message === "string" && (tone === "success" || tone === "error")) {
+        notify(message, { tone });
+      }
+    }
+    window.addEventListener("deeptutor:desktop-file-notice", showDesktopFileNotice);
+    return () => window.removeEventListener("deeptutor:desktop-file-notice", showDesktopFileNotice);
+  }, []);
   const {
     capabilities,
     visibleCapabilities,
@@ -288,6 +316,7 @@ export default function ChatWorkspace() {
     setTools,
     setCapability,
     setKBs,
+    initializeKBs,
     setLLMSelection,
     setPersonaSelection,
     setAnswerBy,
@@ -339,6 +368,9 @@ export default function ChatWorkspace() {
   const resourceReuse = useResourceReusePolicy(state.sessionKey || "draft", state.messages[0]?.id);
   const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBase[]>([]);
   const [knowledgeBasesLoaded, setKnowledgeBasesLoaded] = useState(false);
+  const [knowledgeBasesFailed, setKnowledgeBasesFailed] = useState(false);
+  const [knowledgeBasesWorkspace, setKnowledgeBasesWorkspace] = useState<string | null>(null);
+  const knowledgeBasesRequest = useRef(0);
   const availableKbNames = useMemo(
     () => new Set(knowledgeBases.map(knowledgeBaseRef)),
     [knowledgeBases],
@@ -395,6 +427,7 @@ export default function ChatWorkspace() {
   const [previewSource, setPreviewSource] = useState<FilePreviewSource | null>(
     null,
   );
+  const [previewDrawerOpened, setPreviewDrawerOpened] = useState(false);
   // Right-side panels — Activity (floating cards) and Viewer (full sidebar
   // with tabs for file previews + web pages). Each independently togglable
   // and persisted across reloads.
@@ -446,8 +479,8 @@ export default function ChatWorkspace() {
    * Force the panel open on its Activity home. Used by the send-gate when the
    * user tries to send while the active capability still needs its config
    * confirmed — the config card lives on the Activity home, so we open the
-   * panel and switch to it. Also used by the capability-switch auto-open
-   * effect below.
+   * panel and switch to it. Also used when the user picks a capability that
+   * needs configuration (see `handleSelectCapability`).
    */
   const viewerPanelRef = useRef<SessionViewerPanelHandle | null>(null);
   const ensureActivityPanelOpen = useCallback(() => {
@@ -677,7 +710,7 @@ export default function ChatWorkspace() {
       router.replace(watchingRoute(sessionIdParam, state.workspaceId || ""), { scroll: false });
     }
   }, [state.activeCapability, state.sessionId, state.workspaceId, sessionIdParam, router]);
-  const capabilityNeedsConfig = isQuizMode || isVisualizeMode || isResearchMode;
+  const capabilityNeedsConfig = capabilityRequiresConfig(activeCap.value);
   const returnedResearchTurnRef = useRef<string | null>(null);
 
   // Deep Research is a one-shot workflow: once its confirmed-outline turn
@@ -742,25 +775,6 @@ export default function ChatWorkspace() {
     setCapabilityConfigConfirmed(true);
   }, []);
 
-  /**
-   * Auto-open the right-side Activity panel when the user switches into a
-   * capability that requires manual configuration (Quiz / Animator /
-   * Visualize / Research). We only fire on the transition from "doesn't
-   * need config" → "needs config" so we don't fight the user if they
-   * close the panel themselves while still in a config-needing mode.
-   *
-   * Tracking via a ref (instead of deps) avoids re-firing whenever the
-   * panel toggles — the open-state flip should be one-shot per cap
-   * transition.
-   */
-  const lastCapabilityNeedsConfigRef = useRef(capabilityNeedsConfig);
-  useEffect(() => {
-    const prev = lastCapabilityNeedsConfigRef.current;
-    lastCapabilityNeedsConfigRef.current = capabilityNeedsConfig;
-    if (!prev && capabilityNeedsConfig) {
-      ensureActivityPanelOpen();
-    }
-  }, [capabilityNeedsConfig, ensureActivityPanelOpen]);
   // Adopt UI preferences the assistant changed mid-conversation: the browser
   // otherwise keeps serving its own cached language/theme and the user is told
   // "done" while nothing visibly changes.
@@ -1392,16 +1406,23 @@ export default function ChatWorkspace() {
 
   const refreshKnowledgeBases = useCallback(
     async (options?: { force?: boolean }) => {
+      const request = ++knowledgeBasesRequest.current;
+      setKnowledgeBasesLoaded(false);
+      setKnowledgeBasesFailed(false);
       try {
         const list = await listKnowledgeBases({ force: options?.force });
+        if (request !== knowledgeBasesRequest.current) return;
         setKnowledgeBases(list);
+        setKnowledgeBasesWorkspace(requestedWorkspaceId);
         setKnowledgeBasesLoaded(true);
       } catch {
+        if (request !== knowledgeBasesRequest.current) return;
         setKnowledgeBasesLoaded(false);
+        setKnowledgeBasesFailed(true);
         setKnowledgeBases([]);
       }
     },
-    [],
+    [requestedWorkspaceId],
   );
 
   /* Load KBs.
@@ -1418,15 +1439,30 @@ export default function ChatWorkspace() {
     void refreshKnowledgeBases();
   }, [refreshKnowledgeBases]);
 
+  useEffect(() => {
+    if (!knowledgeBasesLoaded || sessionIdParam || state.sessionId ||
+        state.knowledgeBasesInitialized || state.workspaceId !== requestedWorkspaceId ||
+        knowledgeBasesWorkspace !== requestedWorkspaceId) return;
+    const candidates = knowledgeBases.filter((kb) => kb.available !== false &&
+      kb.metadata?.type !== "subagent");
+    const selected = candidates.length === 1 && candidates[0].is_default &&
+      candidates[0].status === "ready" ? [knowledgeBaseRef(candidates[0])] : [];
+    initializeKBs(state.sessionKey, state.workspaceId, selected);
+  }, [knowledgeBases, knowledgeBasesLoaded, knowledgeBasesWorkspace, requestedWorkspaceId,
+    sessionIdParam, state.sessionId, state.sessionKey, state.workspaceId,
+    state.knowledgeBasesInitialized, initializeKBs]);
+
   // A physical KB delete does not cascade into persisted session preferences.
   // Reconcile only after a successful fetch: an empty result then means every
   // KB was deleted, while a failed request must keep the existing selection.
   useEffect(() => {
-    if (!knowledgeBasesLoaded) return;
+    if (!knowledgeBasesLoaded || knowledgeBasesWorkspace !== requestedWorkspaceId ||
+        state.workspaceId !== requestedWorkspaceId) return;
     const selected = state.knowledgeBases;
     const pruned = selected.filter((name) => availableKbNames.has(name));
     if (pruned.length !== selected.length) setKBs(pruned);
-  }, [availableKbNames, knowledgeBasesLoaded, state.knowledgeBases, setKBs]);
+  }, [availableKbNames, knowledgeBasesLoaded, knowledgeBasesWorkspace, requestedWorkspaceId,
+    state.workspaceId, state.knowledgeBases, setKBs]);
 
   const refreshUserEnabledTools = useCallback(
     async (options?: { force?: boolean }) => {
@@ -1539,6 +1575,13 @@ export default function ChatWorkspace() {
         capabilities[0] ??
         getChatCapability("");
       setCapability(cap.value || null);
+      // Picking a capability that needs configuration (Quiz / Visualize /
+      // Research) brings up its config card. Only this explicit switch does
+      // it: a session that loads or reloads already in such a mode keeps the
+      // panel as the user left it instead of covering the conversation.
+      if (capabilityRequiresConfig(cap.value) && !capabilityNeedsConfig) {
+        ensureActivityPanelOpen();
+      }
       // Per-capability tool selection now derives from the user's saved
       // settings (/settings#tools) intersected with the capability's
       // allow-list.
@@ -1558,7 +1601,15 @@ export default function ChatWorkspace() {
       // with `""` — a no-op for this guard.
       if (cap.value) setCreateTarget(null);
     },
-    [capabilities, setCapability, setTools, setCreateTarget, userEnabledTools],
+    [
+      capabilities,
+      capabilityNeedsConfig,
+      ensureActivityPanelOpen,
+      setCapability,
+      setTools,
+      setCreateTarget,
+      userEnabledTools,
+    ],
   );
 
   const fileToAttachment = fileToPendingAttachment;
@@ -1622,6 +1673,7 @@ export default function ChatWorkspace() {
     (index: number) => {
       const a = attachments[index];
       if (!a) return;
+      setPreviewDrawerOpened(true);
       setPreviewSource({
         filename: a.filename,
         mimeType: a.mimeType,
@@ -1953,12 +2005,12 @@ export default function ChatWorkspace() {
   // How many times DeepTutor may consult the selected agent this turn. Seeded
   // from the configured default; the composer's stepper overrides it per turn.
   const [subagentBudget, setSubagentBudget] = useState<number | null>(null);
-  const [selectedPartner, setSelectedPartner] = useState<string | null>(null);
-  const [selectedPartnerGroup, setSelectedPartnerGroup] = useState<string | null>(null);
+  const { selectedPartner, selectedPartnerGroup, setChoice: setPartnerChoice } =
+    useChatPartnerChoice(state, resourceReuse.policy);
   // Who answers instead of DeepTutor. The conversation holds it, so a
   // hand-over lasts until the learner takes it back, survives the draft
   // becoming a session, and never follows them to another chat.
-  const answerBy = state.answerBy;
+  const answerBy = selectedPartner || selectedPartnerGroup ? null : state.answerBy;
 
   useEffect(() => {
     void getSubagentSettings()
@@ -2012,6 +2064,12 @@ export default function ChatWorkspace() {
         content,
         (draft) => prefillInputRef.current?.(draft),
       ))) return;
+      if (!state.sessionId && !state.knowledgeBasesInitialized) {
+        prefillInputRef.current?.(content);
+        if (knowledgeBasesFailed) void refreshKnowledgeBases();
+        notify(t(knowledgeBasesFailed ? "guidedLearning.loadKbFailed" : "Loading..."), { tone: "error" });
+        return;
+      }
       // A turn paused on a question: what the user typed is their answer, not
       // a new message. Routing it here means the card is one way to answer,
       // not the only one — and a card that never rendered no longer strands
@@ -2104,8 +2162,8 @@ export default function ChatWorkspace() {
       if (selectedAgent && subagentBudget) {
         config = { ...(config ?? {}), subagent_consult_budget: subagentBudget };
       }
-      if (selectedPartner) config = { ...(config ?? {}), consult_partner_id: selectedPartner };
-      if (selectedPartnerGroup) config = { ...(config ?? {}), partner_discussion_group_id: selectedPartnerGroup };
+      if (selectedPartner) config = { ...(config ?? {}), consult_partner_id: selectedPartner, answer_by: "" };
+      if (selectedPartnerGroup) config = { ...(config ?? {}), partner_discussion_group_id: selectedPartnerGroup, answer_by: "" };
       config = { ...(config ?? {}),
         _resource_reuse: resourceReuse.policy,
         _persistent_knowledge_bases: retainedKnowledgeBases(state.knowledgeBases, agentNameSet, resourceReuse.policy),
@@ -2177,8 +2235,8 @@ export default function ChatWorkspace() {
       if (!resourceReuse.policy.persona) setPersonaSelection("");
       setResourceSelection({skills: resourceReuse.policy.skills ? state.resourceSelection.skills : [], mcp: resourceReuse.policy.mcp ? state.resourceSelection.mcp : []});
       shouldAutoScrollRef.current = true;
-      if (!resourceReuse.policy.partner) setSelectedPartner(null);
-      if (!resourceReuse.policy.partner_group) setSelectedPartnerGroup(null);
+      if ((selectedPartner && !resourceReuse.policy.partner) ||
+          (selectedPartnerGroup && !resourceReuse.policy.partner_group)) setPartnerChoice(null);
       // A quote belongs to the message it was sent with, whatever the policy.
       setAttachments((prev) =>
         resourceReuse.policy.attachments ? prev.filter((a) => !isQuoteAttachment(a)) : [],
@@ -2222,9 +2280,13 @@ export default function ChatWorkspace() {
       shouldAutoScrollRef,
       state.isStreaming,
       state.sessionKey,
+      state.knowledgeBasesInitialized,
+      knowledgeBasesFailed,
+      refreshKnowledgeBases,
       subagentBudget,
       selectedPartnerGroup,
       selectedPartner,
+      setPartnerChoice,
       submitUserReply,
       t,
       visualizeConfig,
@@ -2388,17 +2450,17 @@ export default function ChatWorkspace() {
   // Asking someone and handing the turn to someone exclude each other, and
   // so do the three ways of asking: one helper per turn.
   const handleSelectPartnerGroup = useCallback((id: string | null) => {
-    setSelectedPartnerGroup(id);
-    if (id) { setSelectedPartner(null); handleSelectAgent(null); setAnswerBy(null); }
-  }, [handleSelectAgent, setAnswerBy]);
+    setPartnerChoice(id ? `group:${id}` : null);
+    if (id) { handleSelectAgent(null); setAnswerBy(null); }
+  }, [handleSelectAgent, setAnswerBy, setPartnerChoice]);
   const handleSelectPartner = useCallback((id: string | null) => {
-    setSelectedPartner(id);
-    if (id) { setSelectedPartnerGroup(null); handleSelectAgent(null); setAnswerBy(null); }
-  }, [handleSelectAgent, setAnswerBy]);
+    setPartnerChoice(id ? `partner:${id}` : null);
+    if (id) { handleSelectAgent(null); setAnswerBy(null); }
+  }, [handleSelectAgent, setAnswerBy, setPartnerChoice]);
   const handleAnswerBy = useCallback((value: string | null) => {
     setAnswerBy(value);
-    if (value) { setSelectedPartner(null); setSelectedPartnerGroup(null); handleSelectAgent(null); }
-  }, [handleSelectAgent, setAnswerBy]);
+    if (value) { setPartnerChoice(null); handleSelectAgent(null); }
+  }, [handleSelectAgent, setAnswerBy, setPartnerChoice]);
 
   // Honor `?agent=<name>` once its connection KB has loaded: preselect it so a
   // partner opened from the partner list starts the chat already targeting it.
@@ -2835,6 +2897,7 @@ export default function ChatWorkspace() {
                   </div>
                   {selectedPassage ? (
                     <SelectionActions
+                      text={selectedPassage.text}
                       anchor={selectedPassage.anchor}
                       agents={agentOptions}
                       onAddToChat={addSelectedPassageToChat}
@@ -2867,11 +2930,25 @@ export default function ChatWorkspace() {
                       aria-hidden="true"
                     />
                     <span className="min-w-0 flex-1 text-[12px] leading-[1.5] text-[var(--foreground)]">
+                      {state.submissionNoLlmAccess
+                        ? t(
+                            "Your account doesn't have {{model}} assigned yet. Please contact your administrator to get access.",
+                            { model: t(CAPABILITY_LABEL.llm) },
+                          )
+                        : null}
+                      {state.submissionNoLlmAccess &&
+                        (state.submissionNotSaved || state.submissionNeedsReview) ? " " : null}
                       {state.submissionNotSaved
                         ? t("This unsent message could not be saved in your browser. Copy it before leaving this page.")
                         : state.submissionNeedsReview
                         ? t("Message text was saved, but its attachments or settings could not be restored. Copy it and send again.")
-                        : t("Couldn't reach the server. Please check your connection and retry.")}
+                        : state.submissionNoLlmAccess
+                        ? null
+                        // An admission rejection carries the server's own
+                        // reason (#2637): show it rather than claiming a
+                        // network failure the server never reported.
+                        : state.submissionErrorMessage ||
+                          t("Couldn't reach the server. Please check your connection and retry.")}
                     </span>
                     {!state.submissionNeedsReview ? (
                       <button
@@ -2905,7 +2982,7 @@ export default function ChatWorkspace() {
                 knowledgeBases={kbOptions}
                 connectedAgents={agentOptions}
                 selectedAgent={selectedPartnerGroup || selectedPartner ? null : selectedAgent}
-                onSelectAgent={(name) => { if (name) { setSelectedPartnerGroup(null); setSelectedPartner(null); setAnswerBy(null); } handleSelectAgent(name); }}
+                onSelectAgent={(name) => { if (name) { setPartnerChoice(null); setAnswerBy(null); } handleSelectAgent(name); }}
         selectedPartnerGroup={selectedPartnerGroup}
         onSelectPartnerGroup={handleSelectPartnerGroup}
         answerBy={answerBy}
@@ -3095,11 +3172,15 @@ export default function ChatWorkspace() {
               messages={chatSaveMessages}
               onClose={handleCloseSaveModal}
             />
-            <FilePreviewDrawer
-              open={previewSource !== null}
-              source={previewSource}
-              onClose={handleClosePreview}
-            />
+            {/* Mount off-screen once a pending file can be previewed. Keep the
+                shell mounted after first use so it can slide out on close. */}
+            {attachments.length > 0 || previewDrawerOpened ? (
+              <FilePreviewDrawer
+                open={previewSource !== null}
+                source={previewSource}
+                onClose={handleClosePreview}
+              />
+            ) : null}
             <SessionViewerPanel
               taskDraftIds={draftTaskIds}
               onTaskDraftChange={ids => setDraftTaskSelections(value => ({ ...value, [state.sessionKey]: ids }))}

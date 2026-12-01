@@ -258,7 +258,7 @@ def get_agent_params(module_name: str) -> dict:
 
     # Per-module defaults come from the shipped DEFAULT_AGENTS_SETTINGS so that
     # adding a new capability seeded with non-default tokens (e.g. visualize at
-    # 16k) doesn't require existing users to hand-edit their stale agents.yaml.
+    # 32k) doesn't require existing users to hand-edit their stale agents.yaml.
     # Imported lazily to avoid a circular dependency with services.setup.
     from deeptutor.services.setup.init import DEFAULT_AGENTS_SETTINGS
 
@@ -292,6 +292,7 @@ DEFAULT_CHAT_PARAMS: dict[str, Any] = {
     "max_rounds": 8,
     "exploring": {"max_tokens": 1600},
     "responding": {"max_tokens": 8000},
+    "reasoning_budget_recovery": {"strategy": "prompt", "max_tokens": 0},
 }
 
 # A capability that makes several different LLM calls cannot be described by
