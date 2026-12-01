@@ -1,5 +1,4 @@
 {
-  "File unavailable": "File unavailable",
   "Speech synthesis and transcription models with saved providers.": "Speech synthesis and transcription models with saved providers.",
   "Image and video generation models with saved providers.": "Image and video generation models with saved providers.",
   "Manage provider names, addresses, credentials, and connectivity.": "Manage provider names, addresses, credentials, and connectivity.",
@@ -1965,6 +1964,8 @@
   "Close tab": "Close tab",
   "Close viewer": "Close viewer",
   "Back to conversation": "Back to conversation",
+  "This file is unavailable.": "This file is unavailable.",
+  "Conversation snapshot": "Conversation snapshot",
   "Loading {{host}}…": "Loading {{host}}…",
   "Many sites refuse to embed for security reasons. If the page below stays blank, use “Open in browser”.": "Many sites refuse to embed for security reasons. If the page below stays blank, use “Open in browser”.",
   "Open URL": "Open URL",

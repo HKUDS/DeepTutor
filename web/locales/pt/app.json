@@ -1,5 +1,4 @@
 {
-  "File unavailable": "Arquivo indisponível",
   "Partially correct": "Parcialmente correta",
   "These answers could not be submitted. Please review or retry.": "Não foi possível enviar estas respostas. Revise-as ou tente novamente.",
   "The edit could not be sent. Your draft is still here; please retry.": "Não foi possível enviar a edição. Seu rascunho continua aqui; tente novamente.",
@@ -1841,6 +1840,8 @@
   "Close tab": "Fechar aba",
   "Close viewer": "Fechar visualizador",
   "Back to conversation": "Voltar à conversa",
+  "This file is unavailable.": "Este arquivo está indisponível.",
+  "Conversation snapshot": "Instantâneo da conversa",
   "Loading {{host}}…": "Carregando {{host}}…",
   "Many sites refuse to embed for security reasons. If the page below stays blank, use “Open in browser”.": "Muitos sites recusam a incorporação por motivos de segurança. Se a página abaixo ficar em branco, use “Abrir no navegador”.",
   "Open URL": "Abrir URL",

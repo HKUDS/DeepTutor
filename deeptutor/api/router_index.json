@@ -1,5 +1,5 @@
 {
-  "fingerprint": "aeeedadfac304b036917ae14ddf51bd33e5b5ebaa5e881c5bd5c2e5a09e49c68",
+  "fingerprint": "89681f8fbd1d9e028ab79b00d9ad78144dd8b4beaf89ec29a878ee0ca80f82ea",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -1115,14 +1115,6 @@
       }
     ],
     "deeptutor.api.routers.file_preview:router": [
-      {
-        "path": "/desktop-file",
-        "name": "desktop_file",
-        "kind": "http",
-        "methods": [
-          "GET"
-        ]
-      },
       {
         "path": "/pdf",
         "name": "preview_office_source",

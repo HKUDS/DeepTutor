@@ -21,13 +21,13 @@ import {
 } from "@/lib/markdown-display";
 import {
   InlineFileCard,
+  ChatFileReference,
   InlineWorkspaceImage,
   makeFileLinkRemarkPlugin,
   parseAttachmentHref,
   useInlineFileCardContext,
 } from "@/components/common/InlineFileCard";
 import type { MarkdownRendererProps } from "./markdown-renderer-types";
-import { sessionFileUrl } from "@/components/chat/SessionFileLink";
 import { rehypeDirAuto } from "@/lib/rehype-dir-auto";
 import {
   extractMarkdownText as extractText,
@@ -583,9 +583,9 @@ export default function RichMarkdownRenderer({
         );
       }
 
-      return (
+      const link = (
         <a
-          href={sessionFileUrl(href) ?? href}
+          href={href}
           {...(external
             ? { target: "_blank", rel: "noopener noreferrer" }
             : {})}
@@ -603,6 +603,7 @@ export default function RichMarkdownRenderer({
           {children}
         </a>
       );
+      return <ChatFileReference href={href} label={children} fallback={link} />;
     },
     img: ({ node, src, alt, ...props }: any) => {
       if (!enableImages) return null;

@@ -13,12 +13,12 @@ import {
 } from "@/lib/markdown-display";
 import {
   InlineFileCard,
+  ChatFileReference,
   InlineWorkspaceImage,
   makeFileLinkRemarkPlugin,
   parseAttachmentHref,
   useInlineFileCardContext,
 } from "@/components/common/InlineFileCard";
-import { sessionFileUrl } from "@/components/chat/SessionFileLink";
 import type { MarkdownRendererProps } from "./markdown-renderer-types";
 import {
   extractMarkdownText as extractText,
@@ -360,9 +360,9 @@ export default function SimpleMarkdownRenderer({
         );
       }
 
-      return (
+      const link = (
         <a
-          href={sessionFileUrl(href) ?? href}
+          href={href}
           {...(external
             ? { target: "_blank", rel: "noopener noreferrer" }
             : {})}
@@ -380,6 +380,7 @@ export default function SimpleMarkdownRenderer({
           {children}
         </a>
       );
+      return <ChatFileReference href={href} label={children} fallback={link} />;
     },
     img: ({ node, src, alt, ...props }: any) => {
       const attachmentName = parseAttachmentHref(src);

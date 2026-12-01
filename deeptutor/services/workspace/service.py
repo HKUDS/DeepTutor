@@ -788,7 +788,7 @@ class ContentWorkspaceService(WorkspaceCatalogMixin):
         return request
 
     def resolve_published_item(
-        self, workspace_id: str, workspace_item_id: str, *, original: bool = False
+        self, workspace_id: str, workspace_item_id: str
     ) -> tuple[Path, WorkspaceItem]:
         if not re.fullmatch(r"wsi_[0-9a-f]{32}", workspace_item_id):
             raise WorkspaceError("Invalid workspace item id.")
@@ -818,12 +818,20 @@ class ContentWorkspaceService(WorkspaceCatalogMixin):
             raise WorkspaceError("The workspace item path is invalid.") from exc
         if not blob.is_file():
             raise WorkspaceError("The presented workspace item is unavailable.")
-        if original:
-            source = self.resolve(binding, item.relative_path)
-            if not source.is_file():
-                raise WorkspaceError("The original workspace file is unavailable.")
-            return source, item
         return blob, item
+
+    def resolve_published_original(self, item: WorkspaceItem) -> Path | None:
+        """Look up the current copy behind an already authorized snapshot."""
+        try:
+            binding = self.binding_by_id(item.workspace_id)
+            relative = _normalise_relative(item.relative_path)
+            self._assert_no_symlink_components(binding, relative, operation="presented file")
+            candidate = self.resolve(binding, relative)
+            if _INTERNAL_DIR not in candidate.relative_to(binding.root).parts:
+                return candidate
+        except (OSError, WorkspaceError):
+            pass
+        return None
 
 
 _service = ContentWorkspaceService()

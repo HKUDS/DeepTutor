@@ -1,5 +1,4 @@
 {
-  "File unavailable": "文件不可用",
   "Speech synthesis and transcription models with saved providers.": "使用已配置的提供方管理语音合成与语音识别模型。",
   "Image and video generation models with saved providers.": "使用已配置的提供方管理图片与视频生成模型。",
   "Manage provider names, addresses, credentials, and connectivity.": "管理提供方的名称、地址、密钥并测试连接。",
@@ -1965,6 +1964,8 @@
   "Close tab": "关闭标签页",
   "Close viewer": "关闭查看器",
   "Back to conversation": "返回对话",
+  "This file is unavailable.": "资料不可用。",
+  "Conversation snapshot": "会话快照",
   "Loading {{host}}…": "正在加载 {{host}}…",
   "Many sites refuse to embed for security reasons. If the page below stays blank, use “Open in browser”.": "出于安全原因，许多网站拒绝嵌入。如果下方页面保持空白，请使用「在浏览器中打开」。",
   "Open URL": "打开 URL",
