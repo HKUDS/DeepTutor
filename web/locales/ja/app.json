@@ -3623,6 +3623,7 @@
   "or click to choose files": "またはクリックしてファイルを選択",
   "or paste a link — web page, YouTube, Bilibili": "またはリンクを貼り付け — Webページ、YouTube、Bilibili",
   "Checking your library for duplicates…": "ライブラリで重複を確認中…",
+  "Larger than the {{limit}} limit for a single file. Remove it to continue.": "1 ファイルあたりの上限 {{limit}} を超えています。続行するには削除してください。",
   "Choose from material you already uploaded": "アップロード済みの資料から選択",
   "Create and start reading": "作成して読み始める",
   "Add a separate copy instead": "別のコピーとして追加",
