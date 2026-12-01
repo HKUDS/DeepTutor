@@ -9,6 +9,7 @@ import pytest
 from deeptutor.capabilities.mastery.loop import MasteryLoopCapability
 from deeptutor.core.context import UnifiedContext
 from deeptutor.learning.models import (
+    InteractionStatus,
     KnowledgePoint,
     KnowledgeType,
     LearningModule,
@@ -465,6 +466,50 @@ def test_question_registration_respects_session_boundary(service, session_id, cr
     assert old.status.value == ("abandoned" if created else "awaiting_input")
     assert old.question == previous.question
     assert service.store.load("path").quiz_attempts == []
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_choice_clarification_allows_fresh_practice(service, legacy):
+    _fresh_path(service)
+    question = PendingQuestion(
+        question_id="choice",
+        knowledge_point_id="one",
+        question_type="choice",
+        options=["A: One", "B: Two"],
+        expected_answer="B",
+    )
+    service.register_question("new-path", question, session_id="old")
+    service.mark_question_awaiting("new-path", interaction_id="choice")
+    reply = "Can you explain why B is an option?"
+    if legacy:
+        # Existing installations may have persisted this clarification as a pick.
+        def seed_old_row(tx):
+            interaction = tx.get_interaction("choice")
+            interaction.status = InteractionStatus.ANSWERED
+            interaction.user_answer = reply
+            tx.put_interaction(interaction)
+
+        service.store.mutate("new-path", seed_old_row)
+    else:
+        pending = service.record_question_answer("new-path", reply, interaction_id="choice")
+        assert pending.status == InteractionStatus.AWAITING_INPUT
+        assert not pending.user_answer
+
+    fresh = question.model_copy(update={"question_id": "fresh"})
+    _, active, created = service.register_question("new-path", fresh, session_id="new")
+    assert created and active.interaction_id == "fresh"
+    previous = service.store.get_interaction("new-path", "choice")
+    assert previous.status == InteractionStatus.ABANDONED
+    if legacy:
+        assert previous.user_answer == reply
+    assert service.store.load("new-path").quiz_attempts == []
+
+    # A later, recognizable selection still has to be graded before moving on.
+    answered = service.record_question_answer("new-path", "Two", interaction_id="fresh")
+    assert answered.status == InteractionStatus.ANSWERED
+    with pytest.raises(MasteryInteractionError, match="committed answers"):
+        service.register_question("new-path", question, session_id="third")
+    assert service.store.get_active_interaction("new-path").user_answer == "Two"
 
 
 def test_new_session_preserves_committed_ungraded_answers(service):

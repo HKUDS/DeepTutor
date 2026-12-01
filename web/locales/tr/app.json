@@ -3624,6 +3624,7 @@
   "or click to choose files": "veya dosya seçmek için tıklayın",
   "or paste a link — web page, YouTube, Bilibili": "veya bir bağlantı yapıştırın: web sayfası, YouTube, Bilibili",
   "Checking your library for duplicates…": "Kitaplığınız yinelenenler için denetleniyor…",
+  "Larger than the {{limit}} limit for a single file. Remove it to continue.": "Tek dosya için {{limit}} sınırını aşıyor. Devam etmek için kaldırın.",
   "Choose from material you already uploaded": "Önceden yüklediğiniz materyallerden seçin",
   "Create and start reading": "Oluştur ve okumaya başla",
   "Add a separate copy instead": "Bunun yerine ayrı bir kopya ekle",

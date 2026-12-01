@@ -4157,6 +4157,7 @@
   "or click to choose files": "ou cliquez pour choisir des fichiers",
   "or paste a link — web page, YouTube, Bilibili": "ou collez un lien — page web, YouTube, Bilibili",
   "Checking your library for duplicates…": "Vérification des doublons dans votre bibliothèque…",
+  "Larger than the {{limit}} limit for a single file. Remove it to continue.": "Dépasse la limite de {{limit}} par fichier. Retirez-le pour continuer.",
   "Choose from material you already uploaded": "Choisir parmi les documents déjà importés",
   "Create and start reading": "Créer et commencer à lire",
   "Already in your library. It will be reused, with its annotations.": "Déjà dans votre bibliothèque. Il sera réutilisé, avec ses annotations.",

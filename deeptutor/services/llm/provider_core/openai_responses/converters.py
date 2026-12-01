@@ -24,6 +24,15 @@ def _replay_output_item(item: dict[str, Any]) -> dict[str, Any]:
     so an unset status is left out. A status the provider did send is kept.
     """
     replayed = dict(item)
+    if replayed.get("type") == "function_call":
+        # Older SDK dumps persisted Python's reserved-word spelling. Repair
+        # the replay copy, leaving stored history and argument JSON untouched.
+        legacy_async = replayed.pop("async_", None)
+        if "async" not in replayed and isinstance(legacy_async, bool):
+            replayed["async"] = legacy_async
+        for key in ("async", "caller", "namespace", "id"):
+            if replayed.get(key) is None:
+                replayed.pop(key, None)
     if replayed.get("status") is None:
         replayed.pop("status", None)
     return replayed
@@ -31,7 +40,7 @@ def _replay_output_item(item: dict[str, Any]) -> dict[str, Any]:
 
 def convert_messages(messages: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]]]:
     """Convert Chat Completions messages to Responses API input items."""
-    system_prompt = ""
+    system_parts: list[str] = []
     input_items: list[dict[str, Any]] = []
 
     for idx, msg in enumerate(messages):
@@ -39,7 +48,17 @@ def convert_messages(messages: list[dict[str, Any]]) -> tuple[str, list[dict[str
         content = msg.get("content")
 
         if role == "system":
-            system_prompt = content if isinstance(content, str) else ""
+            if isinstance(content, list):
+                content = "\n".join(
+                    part["text"]
+                    for part in content
+                    if isinstance(part, dict)
+                    and part.get("type") == "text"
+                    and isinstance(part.get("text"), str)
+                    and part["text"]
+                )
+            if isinstance(content, str) and content:
+                system_parts.append(content)
             continue
 
         if role == "user":
@@ -94,7 +113,7 @@ def convert_messages(messages: list[dict[str, Any]]) -> tuple[str, list[dict[str
                 {"type": "function_call_output", "call_id": call_id, "output": output_text}
             )
 
-    return system_prompt, input_items
+    return "\n\n".join(system_parts), input_items
 
 
 # GPT-5.6 introduced explicit cache breakpoints in the Responses API.

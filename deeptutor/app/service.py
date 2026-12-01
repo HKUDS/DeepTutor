@@ -10,6 +10,7 @@ import json
 import time
 from typing import Any
 
+from deeptutor.core.turn_status import ACTIVE_TURN_STATUSES, TERMINAL_TURN_STATUSES
 from deeptutor.runtime.coordination import RuntimeCoordinator
 from deeptutor.services.session.protocol import ActiveTurnConflict, SessionStoreProtocol
 from deeptutor.services.session.turn_runtime import TurnRuntimeManager
@@ -59,10 +60,7 @@ class TurnApplicationService:
             self._submission_digest(wire),
             request.session_id,
         )
-        if (
-            receipt["status"] == "admitted"
-            and receipt["turn"]["status"] in self._ACTIVE_TURN_STATUSES
-        ):
+        if receipt["status"] == "admitted" and receipt["turn"]["status"] in ACTIVE_TURN_STATUSES:
             if not await self.cancel_turn_and_wait(receipt["turn"]["id"]):
                 raise RuntimeError("The original turn has not stopped yet. Please retry the edit.")
             # Re-read only after the owner finishes: user persistence and
@@ -274,7 +272,6 @@ class TurnApplicationService:
     # The cap below exists only for a leaked lease; it is not the normal path.
     _POST_DONE_MAX_SECONDS = 30.0
     _CANCEL_WAIT_INTERVAL_SECONDS = 0.05
-    _ACTIVE_TURN_STATUSES = frozenset({"queued", "running", "waiting_input"})
 
     @staticmethod
     def _done_has_tail(event: dict[str, Any]) -> bool:
@@ -349,7 +346,7 @@ class TurnApplicationService:
             if turn is None:
                 return
             status = str(turn.get("status") or "")
-            if status in {"completed", "failed", "cancelled"}:
+            if status in TERMINAL_TURN_STATUSES:
                 # Completion can commit before the owner publishes DONE. Do
                 # not synthesize an id-less envelope in that window (#1971).
                 if await self.coordinator.get_lease(turn_id) is not None:
@@ -435,11 +432,7 @@ class TurnApplicationService:
     async def cancel_turn(self, turn_id: str, *, command_id: str | None = None) -> bool:
         store, _runtime = self._resolve()
         turn = await store.get_turn(turn_id)
-        if turn is None or turn.get("status") not in {
-            "queued",
-            "running",
-            "waiting_input",
-        }:
+        if turn is None or turn.get("status") not in ACTIVE_TURN_STATUSES:
             return False
         if await self.coordinator.get_lease(turn_id) is None:
             # Nobody owns it, so a queued cancel would never be read. Stopping
@@ -467,7 +460,7 @@ class TurnApplicationService:
         store, _runtime = self._resolve()
         if not accepted:
             turn = await store.get_turn(turn_id)
-            if turn is None or turn.get("status") in self._ACTIVE_TURN_STATUSES:
+            if turn is None or turn.get("status") in ACTIVE_TURN_STATUSES:
                 return False
             # A terminal row can precede the owner's finally/lease release.
             # Duplicate Stop commands wait through that same boundary.
@@ -477,7 +470,7 @@ class TurnApplicationService:
             turn = await store.get_turn(turn_id)
             status = str((turn or {}).get("status") or "")
             lease = await self.coordinator.get_lease(turn_id)
-            if turn is not None and status not in self._ACTIVE_TURN_STATUSES and lease is None:
+            if turn is not None and status not in ACTIVE_TURN_STATUSES and lease is None:
                 released = True
                 break
             if turn is None and lease is None:
@@ -582,11 +575,7 @@ class TurnApplicationService:
             turn = await store.get_turn(turn_id)
         except Exception:
             return False
-        if turn is None or str(turn.get("status") or "") not in {
-            "queued",
-            "running",
-            "waiting_input",
-        }:
+        if turn is None or str(turn.get("status") or "") not in ACTIVE_TURN_STATUSES:
             return False
         error = "The worker executing this turn was lost; resend your answer as a new message"
         metadata = {
