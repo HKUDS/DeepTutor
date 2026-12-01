@@ -52,6 +52,7 @@ from deeptutor.agents.loop.loop_state import (
     _provider_response_state,
     _reasoning_budget_exhausted,
 )
+from deeptutor.agents.loop.prompt_blocks import TOOL_MANIFEST_SNAPSHOT
 from deeptutor.core.context import UnifiedContext
 from deeptutor.core.trace import build_trace_metadata, merge_trace_metadata, new_call_id
 from deeptutor.runtime.agentic.messages import (
@@ -64,6 +65,7 @@ from deeptutor.runtime.agentic.tool_dispatch import DispatchOutcome
 from deeptutor.runtime.agentic.usage import message_content_chars, record_streamed_usage
 from deeptutor.runtime.stream_bus import StreamBus
 from deeptutor.services.llm import (
+    LLMError,
     LLMProviderTransportError,
     LLMReasoningBudgetExhausted,
     clean_thinking_tags,
@@ -195,6 +197,9 @@ class AgentLoop:
         self._tool_schema_catalog = tool_schemas
         self._last_request: LLMRequestSnapshot | None = None
         self._request_tools: list[dict[str, Any]] | None = tool_schemas
+        # Set when the provider refused native schemas this turn. Recorded on
+        # the model turn so the next turn keeps the text manifest snapshot.
+        self._tool_schemas_rejected = False
         # #1611: retrieved pixels belong to this turn's requests, never to
         # durable history. Both loop engines share the same ordering/budget.
         self._transient_model_messages: list[dict[str, Any]] = []
@@ -267,6 +272,7 @@ class AgentLoop:
                         "tools": self._request_tools,
                         "route": {"provider": self.pipeline.binding, "model": self.pipeline.model},
                         "request_fingerprint": self._request_fingerprint,
+                        **({"tool_schemas_rejected": True} if self._tool_schemas_rejected else {}),
                     }
                 )
         if outcome.provider_response_state is not None:
@@ -289,10 +295,8 @@ class AgentLoop:
             "tool_steps": state.tool_steps,
         }
         if os.getenv("DEEPTUTOR_CHAT_ENGINE") == "typescript-native":
-            from deeptutor.runtime.ts_engine.config import compatibility_reason
-
             payload["execution_runtime"] = "python-effects"
-            payload["compatibility_reason"] = compatibility_reason(self.pipeline.llm_config)
+            payload["compatibility_reason"] = self.pipeline._native_compatibility_reason()
         if self._last_request is not None:
             budget = self.pipeline.measure_context_budget(self._last_request)
             if budget is not None:
@@ -415,7 +419,9 @@ class AgentLoop:
         reason: str = "budget",
         error: str = "",
         continued_answer_parts: list[str] | None = None,
+        max_tokens: int | None = None,
     ) -> LoopOutcome:
+        output_budget = max_tokens or self.pipeline.loop_max_tokens
         # A tool-free salvage reply cannot satisfy an outstanding interaction.
         # Empty text asks capabilities about state, without inventing prose to
         # validate or giving the model another chance to claim completion.
@@ -452,18 +458,21 @@ class AgentLoop:
                 label=self.pipeline._t("labels.final_response", default="Final response"),
                 call_kind="llm_final_response",
                 trace_role="response",
-                max_tokens=self.pipeline.loop_max_tokens,
+                max_tokens=output_budget,
                 tool_schemas=None,  # tools disabled so the model must finish
             )
-        except LLMProviderTransportError:
-            # Preserve the structured retryable error. Treating an unavailable
-            # provider as a successful empty answer hides the real failure and
-            # prevents callers from offering an accurate retry action.
+        except LLMError:
+            # Preserve structured provider/config errors (400/401/429, transport,
+            # budget, etc.). Turning a rejected salvage request into a completed
+            # empty-answer notice hides the provider's error detail, suppresses
+            # retry UI, and persists the fallback string into conversation history.
             raise
         except Exception as exc:
+            from openai import APIError
+
             from deeptutor.core.capability_protocol import CapabilityPrerequisiteError
 
-            if isinstance(exc, CapabilityPrerequisiteError):
+            if isinstance(exc, (CapabilityPrerequisiteError, APIError)):
                 raise
             # The salvage call itself failed (e.g. the provider is still
             # returning unusable data). Don't bubble up and lose the turn —
@@ -481,7 +490,7 @@ class AgentLoop:
         # it. Everything else that reasoned without answering is a softer
         # miss: the turn still ends, but it says which kind of empty it was
         # rather than reporting an opaque model failure.
-        if _reasoning_budget_exhausted(result, self.pipeline.loop_max_tokens):
+        if _reasoning_budget_exhausted(result, output_budget):
             message = self.pipeline._t(
                 "notices.reasoning_budget_exhausted",
                 default=(
@@ -497,6 +506,7 @@ class AgentLoop:
                     "reasoning_chars": result.reasoning_chars,
                     "completion_tokens": result.usage.get("completion_tokens"),
                     "reasoning_tokens": result.usage.get("reasoning_tokens"),
+                    "requested_max_tokens": output_budget,
                 },
             )
         reasoning_without_answer = bool(result.reasoning_content) or bool(
@@ -636,20 +646,12 @@ class AgentLoop:
             return False
         return spec.backend == "openai_compat"
 
-    async def _call_llm(
+    def _project_request(
         self,
-        *,
         messages: list[dict[str, Any]],
-        label: str,
-        call_kind: str,
-        trace_role: str,
-        max_tokens: int,
-        tool_schemas: list[dict[str, Any]] | None = None,
-        defer_visible_output: bool = False,
-        tool_choice: str | None = None,
-    ) -> LLMCallResult:
-        prepare = getattr(self.pipeline, "prepare_model_request", None)
-        lesson_messages = await prepare(self.context, self.stream, messages) if prepare else []
+        lesson_messages: list[dict[str, Any]],
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """``(request_messages, wire_messages)`` for one model call."""
         request_messages = with_transient_model_messages(messages, self._transient_model_messages)
         # Current tool pixels take precedence over cached lesson pages. Neither
         # belongs in the durable dialogue; the hook runs again on forced finish.
@@ -668,6 +670,66 @@ class AgentLoop:
                 for message in request_messages
             ]
         )
+        return request_messages, projected_messages
+
+    def _restore_tool_manifest(self, messages: list[dict[str, Any]]) -> bool:
+        """Put the text tool manifest back after a provider rejected schemas.
+
+        A native request adds no ``[Runtime context: tools]`` snapshot of its
+        own (one may still be in replayed history, possibly retracted), so the
+        schema-less retry could show the model no current tool list, and DSML
+        tool calls could never be written. Nothing is added when the latest
+        ``tools`` snapshot already matches. Added to the canonical ``messages``
+        it is persisted with the turn like any snapshot. The next turn replays
+        it; it stays current only while the previous turn on the same route
+        recorded a rejection (``_tool_schemas_rejected_last_turn``), otherwise
+        ``_build_loop_messages`` retracts it.
+
+        Placement: on the first round the learner's message is still the last
+        message and the provider has not accepted it yet, so the snapshot goes
+        just before it — where ``_build_loop_messages`` puts every snapshot —
+        and the learner's words stay the last thing the model reads. The
+        rejected request created no cache entry, so the cached prefix (system +
+        history) is the same either way. On a later round the earlier rounds
+        were already sent and may be cached; the snapshot is appended after
+        them rather than rewriting that prefix (and never inside a tool batch).
+        """
+        snapshot = self.pipeline._tool_manifest_snapshot(self.enabled_tools)
+        if not snapshot:
+            return False
+        latest = None
+        for message in messages:
+            if message.get("_context_snapshot") == TOOL_MANIFEST_SNAPSHOT:
+                latest = message.get("content")
+        if latest == snapshot:
+            return False
+        row = {"role": "user", "content": snapshot, "_context_snapshot": TOOL_MANIFEST_SNAPSHOT}
+        last = messages[-1] if messages else {}
+        if (
+            last.get("role") == "user"
+            and "_context_snapshot" not in last
+            and len(messages) - 1 >= self.pipeline._model_turn_start
+        ):
+            messages.insert(len(messages) - 1, row)
+        else:
+            messages.append(row)
+        return True
+
+    async def _call_llm(
+        self,
+        *,
+        messages: list[dict[str, Any]],
+        label: str,
+        call_kind: str,
+        trace_role: str,
+        max_tokens: int,
+        tool_schemas: list[dict[str, Any]] | None = None,
+        defer_visible_output: bool = False,
+        tool_choice: str | None = None,
+    ) -> LLMCallResult:
+        prepare = getattr(self.pipeline, "prepare_model_request", None)
+        lesson_messages = await prepare(self.context, self.stream, messages) if prepare else []
+        request_messages, projected_messages = self._project_request(messages, lesson_messages)
         await self.pipeline._guard_context_window(
             projected_messages, self.stream, tool_schemas=tool_schemas
         )
@@ -765,6 +827,11 @@ class AgentLoop:
             usage_seen: Any = None
             text_parts: list[str] = []
             reasoning_parts: list[str] = []
+            # Whether the provider sent ``reasoning_content`` at all, even as
+            # an empty string. A thinking model that skips reasoning on a tool
+            # round still declares the field; that round must go back with
+            # ``""`` or the next request of the turn is rejected (#2976).
+            reasoning_declared = False
             response_output_items: list[dict[str, Any]] = []
             thinking_blocks: list[dict[str, Any]] = []
             tool_acc = ToolCallAccumulator()
@@ -883,7 +950,9 @@ class AgentLoop:
                 # The loop owns retries. Bound both connection setup and idle
                 # reads so cold-start failures cannot park a durable turn.
                 response_stream = await asyncio.wait_for(
-                    self._create_response_stream(kwargs, trace_meta, stage),
+                    self._create_response_stream(
+                        kwargs, trace_meta, stage, request_source=(messages, lesson_messages)
+                    ),
                     _STREAM_IDLE_TIMEOUT_SECONDS,
                 )
                 # A declared vision capability is not evidence of delivered
@@ -984,7 +1053,10 @@ class AgentLoop:
                     if delta is None:
                         continue
 
-                    reasoning_text = getattr(delta, "reasoning_content", None) or getattr(
+                    declared_reasoning = getattr(delta, "reasoning_content", None)
+                    if isinstance(declared_reasoning, str):
+                        reasoning_declared = True
+                    reasoning_text = declared_reasoning or getattr(
                         delta,
                         "reasoning",
                         None,
@@ -1019,10 +1091,14 @@ class AgentLoop:
                             action_started = True
                         if ask_user_drafts is not None:
                             index = int(getattr(tc_delta, "index", 0) or 0)
-                            part = tool_acc.part_at(index)
+                            part = tool_acc.last_part()
                             if part is not None:
                                 await ask_user_drafts.observe(
-                                    call_id=str(part.get("id") or f"call_{index}"),
+                                    call_id=str(
+                                        part.get("id")
+                                        or tool_acc.last_preview_id()
+                                        or f"call_{index}"
+                                    ),
                                     tool_name=str(part.get("name") or ""),
                                     arguments=str(part.get("arguments") or ""),
                                 )
@@ -1303,6 +1379,7 @@ class AgentLoop:
             visible_text=visible_text,
             response_output_items=response_output_items,
             reasoning_content="".join(reasoning_parts),
+            reasoning_declared=reasoning_declared,
             tool_calls=tool_calls,
             thinking_blocks=thinking_blocks,
             usage=usage_details,
@@ -1337,6 +1414,8 @@ class AgentLoop:
         kwargs: dict[str, Any],
         trace_meta: dict[str, Any],
         stage: str,
+        *,
+        request_source: tuple[list[dict[str, Any]], list[dict[str, Any]]] | None = None,
     ) -> Any:
         if kwargs.get("stream") and not supports_streaming(
             self.pipeline.binding, self.pipeline.model
@@ -1357,7 +1436,9 @@ class AgentLoop:
                 # Some thinking models reject a forced choice while supporting
                 # the schemas themselves. Keep the tool surface and its cache.
                 retry_kwargs = {**kwargs, "tool_choice": "auto"}
-                return await self._create_response_stream(retry_kwargs, trace_meta, stage)
+                return await self._create_response_stream(
+                    retry_kwargs, trace_meta, stage, request_source=request_source
+                )
             if kwargs.get("tools") and is_tool_schema_unsupported(exc):
                 # Capture the provider's raw rejection body. Without it there is
                 # no way to tell *which* parameter/shape a new model family
@@ -1387,6 +1468,18 @@ class AgentLoop:
                 retry_kwargs.pop("tool_choice", None)
                 self.tool_schemas = None
                 self._request_tools = None
+                self._tool_schemas_rejected = True
+                if request_source is not None:
+                    # Re-project even when an earlier attempt already restored
+                    # the manifest: ``kwargs`` still holds the native messages.
+                    self._restore_tool_manifest(request_source[0])
+                    _, retry_kwargs["messages"] = self._project_request(*request_source)
+                    if self._last_request is not None:
+                        self._last_request = LLMRequestSnapshot(
+                            messages=list(retry_kwargs["messages"]),
+                            tool_schemas=self._last_request.tool_schemas,
+                        )
+                    self._apply_prompt_caching(retry_kwargs)
                 return await self.client.chat.completions.create(**retry_kwargs)
             if "stream_options" in kwargs and is_stream_options_unsupported(exc):
                 retry_kwargs = dict(kwargs)

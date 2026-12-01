@@ -656,42 +656,28 @@ def test_set_rag_provider_mode_persists_validates_and_reflects() -> None:
         )
 
 
-def test_supported_file_types_returns_upload_policy() -> None:
+def test_supported_file_types_returns_upload_policy(monkeypatch) -> None:
+    monkeypatch.setattr(
+        knowledge_router_module.FileTypeRouter,
+        "accepted_upload_extensions",
+        classmethod(lambda cls: {".pdf", ".md", ".docx"}),
+    )
     with TestClient(_build_app()) as client:
         response = client.get("/api/knowledge-bases/supported-file-types")
-
     assert response.status_code == 200
     payload = response.json()
-    assert ".pdf" in payload["extensions"]
-    assert ".docx" in payload["extensions"]
-    assert ".xlsx" in payload["extensions"]
-    assert ".pptx" in payload["extensions"]
-    assert ".md" in payload["extensions"]
-    assert ".png" in payload["extensions"]
-    assert ".pages" in payload["extensions"]
-    assert ".mp4" in payload["extensions"]
-    assert ".dclg.xml" in payload["extensions"]
-    assert ".tar.gz" in payload["extensions"]
-    assert ".ipynb" in payload["extensions"]
-    assert ".cbz" in payload["extensions"]
-    assert ".key" in payload["extensions"]
-    assert ".vsdx" in payload["extensions"]
-    assert ".sqlite3" in payload["extensions"]
+    assert payload["extensions"] == [".docx", ".md", ".pdf"]
     assert payload["max_file_size_bytes"] > 0
-    assert "max_pdf_size_bytes" not in payload
     assert ".pdf" in payload["accept"]
-    assert ".docx" in payload["accept"]
-    assert ".png" in payload["accept"]
-    assert ".tar.gz" in payload["accept"]
-    assert "image/png" in payload["accept"]
+    assert ".doc" not in payload["extensions"]
     assert payload["allow_any_extension"] is False
 
 
 def test_supported_file_types_can_delegate_all_extensions(monkeypatch) -> None:
     monkeypatch.setattr(
         knowledge_router_module.FileTypeRouter,
-        "active_parser_accepts_any_format",
-        classmethod(lambda cls: True),
+        "accepted_upload_extensions",
+        classmethod(lambda cls: set()),
     )
 
     with TestClient(_build_app()) as client:
@@ -2887,6 +2873,7 @@ def test_lightrag_config_endpoint_round_trips_the_indexing_knobs(
 
     initial = client.get("/api/knowledge-bases/rag-pipelines/lightrag/config")
     assert initial.status_code == 200
+    assert initial.json()["reranker_model"] == ""
     for key in ("top_k", "response_type", "max_concurrent_files", "llm_model_max_async"):
         assert key in initial.json(), f"{key} missing from the payload the UI reads"
 
@@ -2895,6 +2882,7 @@ def test_lightrag_config_endpoint_round_trips_the_indexing_knobs(
         json={
             "top_k": 42,
             "response_type": "Single Paragraph",
+            "reranker_model": " BAAI/bge-reranker-base ",
             "max_concurrent_files": 4,
             "llm_model_max_async": 8,
             "entity_extract_max_gleaning": 2,
@@ -2910,6 +2898,14 @@ def test_lightrag_config_endpoint_round_trips_the_indexing_knobs(
     assert again["max_concurrent_files"] == 4
     assert again["entity_extract_max_gleaning"] == 2
     assert again["top_k"] == 42
+    assert again["reranker_model"] == "BAAI/bge-reranker-base"
+
+    cleared = client.put(
+        "/api/knowledge-bases/rag-pipelines/lightrag/config", json={"reranker_model": ""}
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["reranker_model"] == ""
+    assert cleared.json()["top_k"] == 42
 
 
 def test_lightrag_server_defaults_are_redacted_and_reused_for_probe(

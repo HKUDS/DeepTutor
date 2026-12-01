@@ -1,0 +1,10 @@
+# Rules shared by several prompt packs. Each rule is written once here and
+# referenced from a prompt YAML with a {{shared:<name>}} marker, which
+# PromptManager expands when the pack is loaded. Code-built prompts use
+# deeptutor.services.prompt.shared_fragment(name, language).
+# Fragments must not contain "{" or "}": the expanded text may later pass
+# through str.format().
+
+math_latex: >-
+  Always write maths as LaTeX between dollar delimiters — $...$ inline, $$...$$ displayed.
+  Never put a formula in backticks or leave commands like \frac bare: the reader sees the source.

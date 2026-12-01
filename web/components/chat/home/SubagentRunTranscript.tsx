@@ -17,7 +17,7 @@ import { getTraceMeta } from "@/features/chat/trace";
  * tokens, so it matches the side viewer and follows light/dark theme.
  */
 const MONO_FONT =
-  'Monaco, Menlo, Consolas, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", monospace';
+  'Monaco, Menlo, Consolas, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", monospace';
 const RESULT_PREVIEW_LINES = 3;
 
 export default function SubagentRunTranscript({
@@ -150,7 +150,7 @@ function SubagentLine({ channel, text }: { channel: string; text: string }) {
 }
 
 function ToolResultBlock({ text }: { text: string }) {
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
   const zh = i18n.language?.toLowerCase().startsWith("zh");
   const [open, setOpen] = useState(false);
   const lines = text.split("\n");
@@ -177,10 +177,10 @@ function ToolResultBlock({ text }: { text: string }) {
           {open
             ? zh
               ? "收起"
-              : "collapse"
+              : t("collapse")
             : zh
               ? `… 展开 +${hidden} 行`
-              : `… +${hidden} lines`}
+              : t("… +{{count}} lines", { count: hidden })}
         </button>
       )}
     </div>

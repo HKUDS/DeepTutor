@@ -30,6 +30,7 @@ class MarginNoteCapability(KnowledgeCapability):
 
     name = "marginnote4"
     owned_tools = MARGINNOTE_TOOL_NAMES
+    coexisting_tools = ("web_search", "web_fetch")
 
     def is_active(self, context: UnifiedContext) -> bool:
         return marginnote_binding(context) is not None
@@ -49,7 +50,28 @@ class MarginNoteCapability(KnowledgeCapability):
             return None
         override = _prompt_text(prompts, ("marginnote4", "system"))
         content = override or _load_system_prompt(language)
+        # The name is per-turn data and lives in the ``marginnote4_library`` snapshot; a
+        # custom override that still carries the legacy placeholder keeps working.
         return PromptBlock("marginnote4", content.replace("{library_name}", binding["name"]))
+
+    def runtime_snapshot(
+        self,
+        context: UnifiedContext,
+        *,
+        language: str,
+        prompts: dict[str, Any],
+    ) -> PromptBlock | None:
+        _ = prompts
+        binding = marginnote_binding(context)
+        if binding is None:
+            return None
+        if str(language or "").lower().startswith("zh"):
+            return PromptBlock(
+                "marginnote4_library", f"已连接的 MarginNote 4 学习库：**{binding['name']}**"
+            )
+        return PromptBlock(
+            "marginnote4_library", f"Connected MarginNote 4 library: **{binding['name']}**"
+        )
 
     def augment_kwargs(
         self,

@@ -286,6 +286,7 @@ class _BookRuntime:
     # ``compile_page`` path and the background worker so they can never race
     # into compiling the same page twice.
     in_flight: dict[str, asyncio.Task[Page]] = field(default_factory=dict)
+    in_flight_started_at: dict[str, float] = field(default_factory=dict)
     worker: asyncio.Task[None] | None = None
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     consecutive_page_failures: int = 0
@@ -308,7 +309,9 @@ def _with_book_sources(function):
         book_id = bound.get("book_id")
         book = self.storage.load_book(book_id) if book_id else None
         refs = book.knowledge_bases if book else bound.get("knowledge_bases") or []
-        with learning_source_access(refs):
+        from deeptutor.book.generation_context import book_instruction_scope
+
+        with learning_source_access(refs), book_instruction_scope():
             return await function(self, *args, **kwargs)
 
     return guarded
@@ -928,11 +931,13 @@ class BookEngine:
         # ── Inject Overview chapter (idempotent) ─────────────────────
         spine = await self._ensure_overview_chapter(spine, book, stream=stream)
 
-        existing = {p.chapter_id: p for p in self.storage.list_pages(book_id)}
+        existing: dict[str, list[Page]] = {}
+        for saved in self.storage.list_pages(book_id):
+            existing.setdefault(saved.chapter_id, []).append(saved)
         pages: list[Page] = []
         for chapter in spine.chapters:
-            page = existing.get(chapter.id)
-            if page is None:
+            chapter_pages = existing.get(chapter.id, [])
+            if not chapter_pages:
                 page = Page(
                     book_id=book_id,
                     chapter_id=chapter.id,
@@ -943,24 +948,25 @@ class BookEngine:
                     status=PageStatus.PENDING,
                 )
                 self.storage.save_page(page)
-                chapter.page_ids = [page.id]
-            elif (
-                page.order != chapter.order
-                or page.title != chapter.title
-                or page.content_type != chapter.content_type
-            ):
-                # A re-confirm after editing the spine has to carry the edits
-                # onto pages that already exist, or reordering and renaming
-                # chapters changes nothing the reader can see: pages are sorted
-                # by ``order`` (storage.list_pages) and titled from the page.
+                chapter_pages = [page]
+            for page in chapter_pages:
+                # User-authored sections have their own titles and goals. A
+                # re-confirm must not collapse a chapter back to one page.
+                independent = bool(getattr(page, "section", False))
+                changed = page.order != chapter.order
                 page.order = chapter.order
-                page.title = chapter.title
-                page.content_type = chapter.content_type
-                page.learning_objectives = list(chapter.learning_objectives)
-                page.updated_at = time.time()
-                self.storage.save_page(page)
-            pages.append(page)
-        pages.sort(key=lambda p: (p.order, p.created_at))
+                if not independent and (
+                    page.title != chapter.title or page.content_type != chapter.content_type
+                ):
+                    page.title = chapter.title
+                    page.content_type = chapter.content_type
+                    page.learning_objectives = list(chapter.learning_objectives)
+                    changed = True
+                if changed:
+                    page.updated_at = time.time()
+                    self.storage.save_page(page)
+            chapter.page_ids = [page.id for page in chapter_pages]
+            pages.extend(chapter_pages)
         # Persist assigned page ids once. Previously the growing spine was
         # rewritten after every new chapter shell.
         self.storage.save_spine(spine)
@@ -1014,6 +1020,7 @@ class BookEngine:
                     task.cancel()
                     cancelled.append(task)
             runtime.in_flight.clear()
+            runtime.in_flight_started_at.clear()
             runtime.queued.clear()
             runtime.consecutive_page_failures = 0
             while not runtime.queue.empty():
@@ -1121,6 +1128,9 @@ class BookEngine:
         # not the wall time since the book was first confirmed.
         book.metadata["compile_started_at"] = time.time()
         book.updated_at = time.time()
+        # Resume queues every unfinished page, including in an on-demand book.
+        # Persist that choice so a new process can recover this background run.
+        book.metadata["lazy_compile"] = False
         self.storage.save_book(book)
         self.storage.append_log(
             book_id, f"resume requested ({len(pending)} unfinished pages)", op="resume"
@@ -1245,6 +1255,7 @@ class BookEngine:
                         )
                     )
                     runtime.in_flight[page_id] = task
+                    runtime.in_flight_started_at[page_id] = time.time()
                     task.add_done_callback(partial(self._release_in_flight, runtime, page_id))
                     break
                 if not force:
@@ -1274,6 +1285,7 @@ class BookEngine:
         """
         if runtime.in_flight.get(page_id) is task:
             runtime.in_flight.pop(page_id, None)
+            runtime.in_flight_started_at.pop(page_id, None)
 
     @workspace_writer
     @_with_book_sources
@@ -1317,6 +1329,14 @@ class BookEngine:
         if chapter is None:
             raise ValueError(f"Page {page_id} references unknown chapter {page.chapter_id}")
 
+        if getattr(page, "section", False) or len(chapter.page_ids) > 1:
+            chapter = chapter.model_copy(
+                update={
+                    "title": page.title,
+                    "learning_objectives": list(page.learning_objectives),
+                    "summary": f"Section of {chapter.title}. {chapter.summary}",
+                }
+            )
         bus = stream or get_book_bus(book_id)
         bstream = BookStream(bus)
 
@@ -1677,6 +1697,20 @@ class BookEngine:
             return {"book_id": book_id, "has_drift": False, "missing": True}
         return report.to_dict()
 
+    def check_refresh_kb_fingerprints(self, book_id: str, *, force: bool = False) -> bool:
+        """Raise ``ValueError`` when ``refresh_kb_fingerprints`` would refuse.
+
+        Read-only preflight: the API layer must reject a "mark as seen"
+        *before* claiming the book's canonical revision, or the refused call
+        bumps the revision and the client's ``expected_revision`` loses a
+        race its own failed attempt created. Returns ``False`` when the book
+        does not exist.
+        """
+        from .kb_health import ensure_can_refresh_fingerprints
+
+        book = ensure_can_refresh_fingerprints(book_id, storage=self.storage, force=force)
+        return book is not None
+
     def refresh_kb_fingerprints(
         self, book_id: str, *, force: bool = False
     ) -> dict[str, Any] | None:
@@ -1723,6 +1757,25 @@ class BookEngine:
         source_quality = (book.metadata or {}).get("source_quality")
         compiling = book.status == BookStatus.COMPILING
         working = compiling and self.is_worker_live(book.id)
+        started_at = float((book.metadata or {}).get("compile_started_at") or 0.0)
+        runtime = (getattr(self, "_runtimes", None) or {}).get(book.id)
+        if (
+            runtime is not None
+            and book.status != BookStatus.PAUSED
+            and (not compiling or runtime.worker is None or runtime.worker.done())
+        ):
+            # Without a whole-book worker, the clock belongs to the active chapters.
+            chapter_start = min(
+                (
+                    runtime.in_flight_started_at[page_id]
+                    for page_id, task in runtime.in_flight.items()
+                    if not task.done() and page_id in runtime.in_flight_started_at
+                ),
+                default=0.0,
+            )
+            if chapter_start:
+                working = True
+                started_at = chapter_start
         return {
             "status": book.status.value,
             "can_resume": book.status
@@ -1732,9 +1785,7 @@ class BookEngine:
             # Live now, versus "says compiling but nobody is compiling it".
             "working": working,
             "interrupted": compiling and not working,
-            # Epoch seconds this compile run began, so every viewer's clock
-            # agrees and survives a reload. 0 when no run has started.
-            "started_at": float((book.metadata or {}).get("compile_started_at") or 0.0),
+            "started_at": started_at,
         }
 
     def generation_summary(
@@ -1980,6 +2031,217 @@ class BookEngine:
         return await self.regenerate_block(
             book_id=book_id, page_id=page_id, block_id=block_id, stream=stream
         )
+
+    # ── Chapter CRUD operations (post-generation structure editing) ────
+    #
+    # Structural edits mirror the block-CRUD pattern: load → mutate → save,
+    # no compilation. A new chapter is an empty shell whose page compiles on
+    # demand; every page outside the edit keeps its compiled content. Because
+    # ``storage.list_pages`` sorts by ``order`` and titles come from the page,
+    # each edit carries the chapter's order/title onto its pages — otherwise
+    # the reader would see no change (the rule ``confirm_spine`` already uses).
+
+    def check_chapter_mutation(
+        self, book_id: str, chapter_id: str | None = None, *, deleting: bool = False
+    ) -> bool:
+        """Validate a structural edit before its caller claims a book revision."""
+        spine = self.storage.load_spine(book_id)
+        if spine is None or self.storage.load_book(book_id) is None:
+            return False
+        if chapter_id is None:
+            return True
+        chapter = spine.chapter_by_id(chapter_id)
+        if chapter is None:
+            return False
+        if deleting and _is_auto_overview(chapter):
+            raise ValueError("The generated overview chapter cannot be deleted")
+        return True
+
+    def _renumber_chapters(self, book_id: str, spine: Spine) -> None:
+        """Keep ``chapter.order`` sequential and carry it onto each page."""
+        for index, chapter in enumerate(spine.chapters):
+            chapter.order = index
+            for page_id in chapter.page_ids:
+                page = self.storage.load_page(book_id, page_id)
+                if page is not None and page.order != index:
+                    page.order = index
+                    page.updated_at = time.time()
+                    self.storage.save_page(page)
+
+    async def add_chapter(
+        self,
+        *,
+        book_id: str,
+        title: str,
+        position: int | None = None,
+        content_type: ContentType = ContentType.THEORY,
+        learning_objectives: list[str] | None = None,
+        summary: str = "",
+    ) -> Chapter | None:
+        """Append (or insert) a chapter as an empty shell with a pending page."""
+        spine = self.storage.load_spine(book_id)
+        book = self.storage.load_book(book_id)
+        if spine is None or book is None:
+            return None
+
+        chapter = Chapter(
+            title=title,
+            content_type=content_type,
+            learning_objectives=list(learning_objectives or []),
+            summary=summary,
+        )
+        count = len(spine.chapters)
+        index = count if position is None else max(0, min(position, count))
+        spine.chapters.insert(index, chapter)
+        self._renumber_chapters(book_id, spine)
+
+        page = Page(
+            book_id=book_id,
+            chapter_id=chapter.id,
+            title=chapter.title,
+            learning_objectives=list(chapter.learning_objectives),
+            content_type=chapter.content_type,
+            order=chapter.order,
+            status=PageStatus.PENDING,
+        )
+        self.storage.save_page(page)
+        chapter.page_ids = [page.id]
+
+        book.chapter_count = len(spine.chapters)
+        book.page_count = len(self.storage.list_pages(book_id))
+        book.updated_at = time.time()
+        self.storage.save_book(book)
+        self.storage.save_spine(spine)
+        self.storage.append_log(
+            book_id,
+            f"added chapter {chapter.id} at position {index}: {title}",
+            op="add_chapter",
+        )
+        return chapter
+
+    async def rename_chapter(
+        self,
+        *,
+        book_id: str,
+        chapter_id: str,
+        title: str | None = None,
+        summary: str | None = None,
+        learning_objectives: list[str] | None = None,
+    ) -> Chapter | None:
+        """Edit a chapter's descriptive fields and carry them onto its pages."""
+        spine = self.storage.load_spine(book_id)
+        if spine is None:
+            return None
+        chapter = spine.chapter_by_id(chapter_id)
+        if chapter is None:
+            return None
+
+        if title is not None:
+            chapter.title = title
+        if summary is not None:
+            chapter.summary = summary
+        if learning_objectives is not None:
+            chapter.learning_objectives = list(learning_objectives)
+
+        for page_id in chapter.page_ids:
+            page = self.storage.load_page(book_id, page_id)
+            if page is None:
+                continue
+            changed = False
+            if title is not None and not getattr(page, "section", False):
+                page.title = chapter.title
+                changed = True
+            if learning_objectives is not None and not getattr(page, "section", False):
+                page.learning_objectives = list(chapter.learning_objectives)
+                changed = True
+            if changed:
+                page.updated_at = time.time()
+                self.storage.save_page(page)
+
+        self.storage.save_spine(spine)
+        self.storage.append_log(book_id, f"renamed chapter {chapter_id}", op="rename_chapter")
+        return chapter
+
+    async def move_chapter(self, *, book_id: str, chapter_id: str, new_position: int) -> bool:
+        """Reorder a chapter; its pages follow so the reader sees the change."""
+        spine = self.storage.load_spine(book_id)
+        if spine is None:
+            return False
+        index = next((i for i, c in enumerate(spine.chapters) if c.id == chapter_id), -1)
+        if index < 0:
+            return False
+        new_position = max(0, min(len(spine.chapters) - 1, new_position))
+        chapter = spine.chapters.pop(index)
+        spine.chapters.insert(new_position, chapter)
+        self._renumber_chapters(book_id, spine)
+        self.storage.save_spine(spine)
+        self.storage.append_log(
+            book_id,
+            f"moved chapter {chapter_id} → position {new_position}",
+            op="move_chapter",
+        )
+        return True
+
+    async def delete_chapter(self, *, book_id: str, chapter_id: str) -> bool:
+        """Remove a chapter and its pages, leaving every other page compiled.
+
+        The engine-injected Overview is not the reader's to delete: it is the
+        book's front page and concept map, rebuilt by ``confirm_spine``.
+        """
+        spine = self.storage.load_spine(book_id)
+        book = self.storage.load_book(book_id)
+        if spine is None or book is None:
+            return False
+        chapter = spine.chapter_by_id(chapter_id)
+        if chapter is None:
+            return False
+        if _is_auto_overview(chapter):
+            self.storage.append_log(
+                book_id,
+                f"refused to delete overview chapter {chapter_id}",
+                op="delete_chapter",
+            )
+            return False
+
+        removed_page_ids = {
+            p.id for p in self.storage.list_pages(book_id) if p.chapter_id == chapter_id
+        }
+        removed_page_ids.update(chapter.page_ids)
+        for page_id in removed_page_ids:
+            self.storage.delete_page(book_id, page_id)
+
+        spine.chapters = [c for c in spine.chapters if c.id != chapter_id]
+        for other in spine.chapters:
+            if chapter_id in other.prerequisites:
+                other.prerequisites = [p for p in other.prerequisites if p != chapter_id]
+        dropped = _prune_concept_graph(spine)
+        self._renumber_chapters(book_id, spine)
+
+        progress = self.storage.load_progress(book_id)
+        if progress is not None:
+            if progress.current_page_id in removed_page_ids:
+                progress.current_page_id = ""
+            progress.visited_page_ids = [
+                p for p in progress.visited_page_ids if p not in removed_page_ids
+            ]
+            progress.bookmarked_page_ids = [
+                p for p in progress.bookmarked_page_ids if p not in removed_page_ids
+            ]
+            progress.weak_chapters = [c for c in progress.weak_chapters if c != chapter_id]
+            self.storage.save_progress(progress)
+
+        book.chapter_count = len(spine.chapters)
+        book.page_count = len(self.storage.list_pages(book_id))
+        book.updated_at = time.time()
+        self.storage.save_book(book)
+        self.storage.save_spine(spine)
+        self.storage.append_log(
+            book_id,
+            f"deleted chapter {chapter_id} "
+            f"({len(removed_page_ids)} page(s), {dropped} concept node(s))",
+            op="delete_chapter",
+        )
+        return True
 
     # ── Deep-dive sub-page (Phase 3) ──────────────────────────────────
 

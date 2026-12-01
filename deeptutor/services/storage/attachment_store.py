@@ -33,6 +33,7 @@ import logging
 import os
 from pathlib import Path
 import shutil
+import tempfile
 from typing import Protocol, runtime_checkable
 from urllib.parse import quote
 
@@ -60,6 +61,21 @@ def _coerce_filename(filename: str) -> str:
     base = os.path.basename(filename or "")
     cleaned = safe_filename(base)
     return cleaned or "file"
+
+
+# Most filesystems reject a single path component longer than 255 bytes.
+_NAME_MAX_BYTES = 255
+
+
+def _fit_filename(name: str, max_bytes: int) -> str:
+    """Shorten *name* to at most *max_bytes* UTF-8 bytes, keeping a short extension."""
+    if len(name.encode()) <= max_bytes:
+        return name
+    stem, dot, ext = name.rpartition(".")
+    ext = dot + ext if stem and len(ext.encode()) <= 16 else ""
+    stem = name[: -len(ext)] if ext else name
+    room = max(max_bytes - len(ext.encode()), 1)
+    return stem.encode()[:room].decode(errors="ignore") + ext
 
 
 @runtime_checkable
@@ -121,7 +137,9 @@ class LocalDiskAttachmentStore:
         return self._root
 
     def _stored_filename(self, attachment_id: str, filename: str) -> str:
-        return f"{attachment_id}_{_coerce_filename(filename)}"
+        prefix = f"{attachment_id}_"
+        room = _NAME_MAX_BYTES - len(prefix.encode())
+        return prefix + _fit_filename(_coerce_filename(filename), room)
 
     def _session_dir(self, session_id: str) -> Path:
         sid = _coerce_filename(session_id)
@@ -176,17 +194,17 @@ class LocalDiskAttachmentStore:
     @staticmethod
     def _write_sync(target: Path, data: bytes) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
-        # Atomic-ish write: write to .tmp then rename. Avoids exposing a
-        # half-written file via the static handler.
-        tmp = target.with_suffix(target.suffix + ".tmp")
+        # Concurrent uploads must not replace or clean up each other's staging file.
+        tmp: Path | None = None
         try:
-            with tmp.open("wb") as fh:
+            with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as fh:
+                tmp = Path(fh.name)
                 fh.write(data)
             os.replace(tmp, target)
         finally:
-            if tmp.exists():
+            if tmp is not None:
                 try:
-                    tmp.unlink()
+                    tmp.unlink(missing_ok=True)
                 except OSError:
                     pass
 
