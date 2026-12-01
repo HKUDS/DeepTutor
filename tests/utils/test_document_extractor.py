@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import base64
 import io
+from random import Random
 import zipfile
 
 from docx import Document as DocxDocument
 from openpyxl import Workbook
+from openpyxl.chart import BarChart, Reference
 from pptx import Presentation
 from pptx.util import Inches
 import pytest
@@ -154,6 +156,7 @@ class TestIsDocumentExtension:
         # Any extension in FileTypeRouter.TEXT_EXTENSIONS should be supported.
         assert is_document_extension("notes.txt")
         assert is_document_extension("readme.md")
+        assert is_document_extension("guide.mdx")
         assert is_document_extension("module.py")
         assert is_document_extension("config.yaml")
         assert is_document_extension("data.json")
@@ -240,6 +243,22 @@ class TestExtractDocx:
 
 
 class TestExtractXlsx:
+    def test_chartsheet_between_worksheets(self) -> None:
+        workbook = Workbook()
+        scores = workbook.active
+        scores.title = "Scores"
+        scores.append([92])
+        chart = BarChart()
+        chart.add_data(Reference(scores, min_col=1, min_row=1, max_row=1))
+        workbook.create_chartsheet("Chart").add_chart(chart)
+        workbook.create_sheet("Notes").append(["Exam result"])
+        buffer = io.BytesIO()
+        workbook.save(buffer)
+
+        assert extract_text_from_bytes("exam.xlsx", buffer.getvalue()) == (
+            "--- Sheet: Scores ---\n92\n\n--- Sheet: Notes ---\nExam result"
+        )
+
     def test_multiple_sheets(self) -> None:
         data = _make_xlsx(
             {
@@ -599,6 +618,45 @@ class TestTruncation:
 
 
 class TestExtractDocumentsFromRecords:
+    def test_pdf_uses_one_image_pass_for_page_markers_and_attachments(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from PIL import Image
+        import pymupdf
+
+        image = io.BytesIO()
+        Image.frombytes("RGB", (100, 100), Random(0).randbytes(30_000)).save(image, format="PNG")
+        with pymupdf.open() as pdf:
+            page = pdf.new_page()
+            page.insert_text((40, 60), "Figure on page one")
+            page.insert_image(pymupdf.Rect(40, 90, 140, 190), stream=image.getvalue())
+            pdf_bytes = pdf.tobytes()
+
+        harvest = document_extractor_module.extract_pdf_images
+        calls = []
+
+        def count_harvest(data: bytes):
+            calls.append(len(data))
+            return harvest(data)
+
+        monkeypatch.setattr(document_extractor_module, "extract_pdf_images", count_harvest)
+        texts, records = extract_documents_from_records(
+            [
+                {
+                    "id": "pdf",
+                    "filename": "figure.pdf",
+                    "base64": base64.b64encode(pdf_bytes).decode(),
+                }
+            ]
+        )
+
+        assert calls == [len(pdf_bytes)]
+        assert "Figure on page one" in texts[0]
+        assert "[图片 1:" in texts[0]
+        assert records[0]["id"] == "pdf-e01"
+        assert records[0]["embedded"] is True
+        assert records[1]["id"] == "pdf"
+
     def test_native_word_equations_reach_chat_attachment_text(self) -> None:
         records = [
             {

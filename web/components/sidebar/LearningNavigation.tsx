@@ -5,9 +5,9 @@ import { RecordGroups, RecordHeader, RecordTime, useRecordView } from './RecordL
 import { useLayoutEffect, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname, useSearchParams } from 'next/navigation'
-import { ChevronRight, LayoutGrid, MessageCircle, Plus } from 'lucide-react'
+import { ChevronDown, ChevronRight, ClipboardList, LayoutGrid, ListFilter, MessageCircle, Plus } from 'lucide-react'
 import { learningSurface } from '@/components/learning/surfaces'
-import { allLearningActivity, fileLearningSessions, type LearningActivity } from '@/lib/learning-dashboard'
+import { allLearningActivity, fileLearningSessions, learningSessionKind, type LearningActivity, type LearningKind } from '@/lib/learning-dashboard'
 import { isNavigationTargetActive } from '@/lib/navigation'
 import { useLearningIndex } from '@/hooks/useLearningIndex'
 import { useSidebarDrawer } from '@/components/layout/AppShell'
@@ -16,6 +16,12 @@ import { displaySessionTitle } from '@/lib/session-title'
 import type { SessionSummary } from '@/lib/session-api'
 
 const OPEN_KEY = 'deeptutor.navigation.learning.open'
+const FILTER_KINDS = ['mastery', 'practice', 'books', 'reading'] as const
+type KindFilter = 'all' | (typeof FILTER_KINDS)[number]
+
+function matchesKind(kind: LearningKind | null, filter: KindFilter) {
+  return filter === 'all' || (kind === 'watching' ? 'reading' : kind) === filter
+}
 
 /** The learning conversations of this workspace, and how to draw a few of them. */
 export interface LearningSessions {
@@ -52,6 +58,14 @@ export function LearningNavigation({
   const { t } = useTranslation()
   const { sources, loading, failed, retry } = useLearningIndex(active)
   const view = useRecordView('deeptutor.navigation.learning.sort')
+  const [kindFilter, setKindFilter] = useState<KindFilter>('all')
+  const pathname = usePathname()
+  const query = new URLSearchParams(useSearchParams().toString())
+  // A collapsed practice set opens on the question being practised, the same
+  // fallback that opens a record on the conversation being read — unless the
+  // learner stored a collapse preference for it.
+  const practicing = (record: LearningActivity) =>
+    (record.children ?? []).some(child => isNavigationTargetActive(child.href, pathname, query))
   const [open, setOpen] = useState<Record<string, boolean>>({})
   useLayoutEffect(() => {
     // Restore which records were left open before paint, without a mismatch.
@@ -73,11 +87,14 @@ export function LearningNavigation({
     }),
     ...filed.loose.map(session => ({ kind: 'session' as const, key: session.session_id, session, time: at(session) })),
   ]
+    // File conversations before filtering, so hidden parents do not leave loose chats behind.
+    .filter(row => matchesKind(row.kind === 'record' ? row.record.kind : learningSessionKind(row.session), kindFilter))
     .filter(row =>
       row.kind === 'session'
         ? matches(titleOf(row.session), view.query)
         : matches(`${row.record.title} ${t(learningSurface(row.record.kind).title)}`, view.query) ||
-          row.sessions.some(session => matches(titleOf(session), view.query))
+          row.sessions.some(session => matches(titleOf(session), view.query)) ||
+          (row.record.children ?? []).some(child => matches(child.title, view.query))
     )
     .sort((a, b) => b.time - a.time || a.key.localeCompare(b.key))
   const toggle = (key: string, next: boolean) =>
@@ -100,6 +117,23 @@ export function LearningNavigation({
         view={view}
         searchLabel={t('navigation.searchLearning')}
       />
+      <label className="dt-record-type-filter">
+        <ListFilter size={14} strokeWidth={1.7} aria-hidden />
+        <span className="sr-only">{t('Filter by type')}</span>
+        <select
+          value={kindFilter}
+          onChange={event => {
+            setKindFilter(event.target.value as KindFilter)
+            view.resetLimit()
+          }}
+        >
+          <option value="all">{t('All')}</option>
+          {FILTER_KINDS.map(kind => (
+            <option key={kind} value={kind}>{t(learningSurface(kind).title)}</option>
+          ))}
+        </select>
+        <ChevronDown size={13} strokeWidth={1.7} aria-hidden />
+      </label>
       <div
         className="dt-learning-record-list"
         role="region"
@@ -122,8 +156,12 @@ export function LearningNavigation({
                 sessions={row.sessions}
                 render={sessions?.render}
                 open={
-                  (view.query.trim() !== '' && row.sessions.some(session => matches(titleOf(session), view.query))) ||
-                  (open[row.key] ?? row.sessions.some(session => session.session_id === sessions?.activeSessionId))
+                  (view.query.trim() !== '' &&
+                    ((row.record.children ?? []).some(child => matches(child.title, view.query)) ||
+                      row.sessions.some(session => matches(titleOf(session), view.query)))) ||
+                  (open[row.key] ??
+                    (row.sessions.some(session => session.session_id === sessions?.activeSessionId) ||
+                      practicing(row.record)))
                 }
                 onToggle={next => toggle(row.key, next)}
               />
@@ -133,7 +171,7 @@ export function LearningNavigation({
             !loading &&
             !failed.length && (
               <p className="dt-navigation-empty">
-                {t(view.query ? 'navigation.noResults' : 'navigation.noLearning')}
+                {t(view.query || kindFilter !== 'all' ? 'navigation.noResults' : 'navigation.noLearning')}
               </p>
             )
           }
@@ -165,8 +203,16 @@ function RecordNode({
   const search = useSearchParams()
   const selected = isNavigationTargetActive(record.href, pathname, new URLSearchParams(search.toString()))
   const Icon = learningSurface(record.kind).icon
-  const expandable = sessions.length > 0 && Boolean(render)
+  const questions = record.children ?? []
+  const expandable = questions.length > 0 || (sessions.length > 0 && Boolean(render))
   const expanded = expandable && open
+  const toggleLabel = questions.length
+    ? t(expanded ? 'navigation.hidePracticeQuestions' : 'navigation.showPracticeQuestions', {
+        count: questions.length,
+      })
+    : t(expanded ? 'navigation.hideRecordChats' : 'navigation.showRecordChats', {
+        count: sessions.length,
+      })
   return (
     <div className="dt-record-node">
       <div className={`dt-record-node-row ${selected ? 'is-active' : ''} ${expanded ? 'is-open' : ''}`}>
@@ -175,9 +221,7 @@ function RecordNode({
             type="button"
             className="dt-record-toggle"
             aria-expanded={expanded}
-            aria-label={t(expanded ? 'navigation.hideRecordChats' : 'navigation.showRecordChats', {
-              count: sessions.length,
-            })}
+            aria-label={toggleLabel}
             onClick={() => onToggle(!expanded)}
           >
             <Icon size={16} strokeWidth={1.6} className="dt-record-glyph" />
@@ -198,7 +242,13 @@ function RecordNode({
           className="dt-record-node-link"
         >
           <span className="min-w-0 flex-1 truncate">{record.title}</span>
-          {expandable && !expanded && (
+          {questions.length > 0 && !expanded && (
+            <span className="dt-record-chat-count" title={t('navigation.practiceQuestions', { count: questions.length })}>
+              <ClipboardList size={11} strokeWidth={1.8} aria-hidden />
+              {questions.length}
+            </span>
+          )}
+          {expandable && !expanded && questions.length === 0 && (
             <span className="dt-record-chat-count" title={t('navigation.recordChats', { count: sessions.length })}>
               <MessageCircle size={11} strokeWidth={1.8} aria-hidden />
               {sessions.length}
@@ -207,7 +257,40 @@ function RecordNode({
           <RecordTime seconds={time} />
         </Link>
       </div>
-      {expanded && <div className="dt-record-children">{render!(sessions)}</div>}
+      {expanded && (
+        <div className="dt-record-children">
+          {questions.map(question => (
+            <PracticeQuestionNode key={question.key} question={question} />
+          ))}
+          {render && sessions.length > 0 && render(sessions)}
+        </div>
+      )}
     </div>
+  )
+}
+
+/** One question of a collapsed practice set, linking to its own practice turn. */
+function PracticeQuestionNode({ question }: { question: LearningActivity }) {
+  const drawer = useSidebarDrawer()
+  const pathname = usePathname()
+  const search = useSearchParams()
+  const selected = isNavigationTargetActive(
+    question.href,
+    pathname,
+    new URLSearchParams(search.toString())
+  )
+  return (
+    <Link
+      href={question.href}
+      prefetch={false}
+      aria-current={selected ? 'page' : undefined}
+      onClick={event => {
+        if (!event.metaKey && !event.ctrlKey && !event.shiftKey) drawer?.close()
+      }}
+      className={`dt-record-question ${selected ? 'is-active' : ''}`}
+    >
+      <span className="min-w-0 flex-1 truncate">{question.title}</span>
+      <RecordTime seconds={question.updatedAt} />
+    </Link>
   )
 }

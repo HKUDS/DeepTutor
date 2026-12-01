@@ -513,3 +513,195 @@ async def test_other_failures_are_still_retried_every_turn(monkeypatch):
         )
     assert len(calls) == 2
     store.update_summary.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_failed_memory_retries_stay_within_the_history_plan_as_the_session_grows(
+    monkeypatch,
+):
+    """#2496: the watermark stays put, so every retry used to resend the whole backlog."""
+    prompts = []
+
+    async def stream(_self, **kwargs):
+        prompts.append(kwargs["user_prompt"])
+        kwargs["outcome"].finish_reason = "stop"
+        yield memory([])
+
+    monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
+    rows = records(n=24)
+    config = SimpleNamespace(model="deepseek-flash", context_window=1048576, max_tokens=8192)
+    for turns in (8, 16, 24):
+        store = store_for(rows[: 2 * turns])
+        result = await MasteryContextBuilder(store).build(session_id="s", llm_config=config)
+        store.update_summary.assert_not_awaited()
+        assert result.token_count <= result.budget
+
+    exchanges = [prompt.split("New archived exchanges (data):\n", 1)[1] for prompt in prompts]
+    assert len(exchanges) == 3
+    assert all(count_tokens(sent) <= result.budget for sent in exchanges)
+    # Each retry is the same oldest exchanges, not a call that grows every turn.
+    assert len(set(prompts)) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_long_backlog_is_folded_in_bounded_steps(monkeypatch):
+    from deeptutor.capabilities.mastery.memory import archive_id
+    from deeptutor.services.session.model_history import history_groups
+
+    covered = []
+
+    async def stream(_self, **kwargs):
+        ids = [archive_id(g) for g in history_groups(builders[-1]._summary_rows)]
+        covered.append(ids)
+        kwargs["outcome"].finish_reason = "stop"
+        yield memory(ids)
+
+    monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
+    builders = []
+    rows = records(n=12)
+    config = SimpleNamespace(model="deepseek-flash", context_window=1048576, max_tokens=8192)
+    summary, watermark = "", 0
+    # About 6k tokens per exchange: three of them fit the 20k history plan.
+    for expected in (
+        ["hs-tutor-2", "hs-tutor-4", "hs-tutor-6"],
+        ["hs-tutor-8", "hs-tutor-10", "hs-tutor-12"],
+    ):
+        store = store_for(rows, summary=summary, watermark=watermark)
+        builders.append(MasteryContextBuilder(store))
+        result = await builders[-1].build(session_id="s", llm_config=config)
+        assert covered[-1] == expected
+        # The watermark moves only past the exchanges the memory covered; the
+        # rest of the backlog is folded in on the next turn.
+        store.update_summary.assert_awaited_once()
+        _, summary, watermark = store.update_summary.await_args.args
+        assert watermark == int(expected[-1].removeprefix("hs-tutor-"))
+        assert result.token_count <= result.budget
+        assert "example 11 failed" in json.dumps(result.history_sources)
+
+
+@pytest.mark.asyncio
+async def test_an_oldest_exchange_over_the_plan_sends_no_memory_call(monkeypatch):
+    """#2510 review: "at least one" exchange sent a single 45k one to a 20k plan."""
+    calls = []
+
+    async def stream(_self, **kwargs):
+        calls.append(kwargs)
+        kwargs["outcome"].finish_reason = "stop"
+        yield "not json"
+
+    monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
+    store = store_for(records(n=2, padding=15000))
+    config = SimpleNamespace(model="deepseek-flash", context_window=1048576, max_tokens=8192)
+    for _ in range(2):
+        result = await MasteryContextBuilder(store).build(session_id="s", llm_config=config)
+        assert result.token_count <= result.budget
+        assert "distinct-0 " * 15000 in result.history_sources["hs-tutor-2"]
+    assert calls == []
+    store.update_summary.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_the_memory_request_counts_prior_memory_and_instructions(monkeypatch):
+    """#2510 review: two exchanges fit the plan, but not with the memory around them."""
+    from deeptutor.capabilities.mastery.memory import archive_id
+    from deeptutor.services.session.model_history import history_groups
+
+    calls = []
+
+    async def stream(_self, **kwargs):
+        calls.append(kwargs)
+        kwargs["outcome"].finish_reason = "stop"
+        yield "not json"
+
+    monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
+    prior = json.loads(memory(["hs-tutor-2"]))
+    prior["learner_state"][0]["note"] = "remembered " * 1500
+    store = store_for(records(n=4, padding=3100), summary=json.dumps(prior), watermark=2)
+    builder = MasteryContextBuilder(store)
+    config = SimpleNamespace(model="deepseek-flash", context_window=1048576, max_tokens=8192)
+    result = await builder.build(session_id="s", llm_config=config)
+    assert len(calls) == 1
+    sent = count_tokens(calls[0]["user_prompt"]) + count_tokens(calls[0]["system_prompt"])
+    assert sent <= result.budget
+    assert [archive_id(g) for g in history_groups(builder._summary_rows)] == ["hs-tutor-4"]
+    store.update_summary.assert_not_awaited()
+
+
+def _fold_with(monkeypatch, covered, *, prior=None):
+    """One fold of exchange hs-tutor-4 after hs-tutor-2 was folded and retained."""
+    data = json.loads(memory(["hs-tutor-4"]))
+    data["covered_archive_ids"] = covered
+    data["learner_state"][0]["archive_ids"] = ["hs-tutor-2", "hs-tutor-4"]
+
+    async def stream(_self, **kwargs):
+        kwargs["outcome"].finish_reason = "stop"
+        yield json.dumps(data)
+
+    monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
+    rows = records(3, 1)
+    builder = MasteryContextBuilder(store_for(rows))
+    builder._archive_ids = {"hs-tutor-2", "hs-tutor-4", "hs-tutor-6"}
+    builder._summary_prior = memory(["hs-tutor-2"]) if prior is None else prior
+    return builder._summarize(
+        session_id="s",
+        language="en",
+        source_text="original",
+        summary_budget=4096,
+        replay_request={"rows": rows[2:4]},
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "covered", [["hs-tutor-2", "hs-tutor-4"], ["hs-tutor-4", "hs-tutor-2", "hs-tutor-4"]]
+)
+async def test_memory_may_list_previously_retained_exchanges_as_covered(monkeypatch, covered):
+    """The prompt lets entries cite retained IDs; echoing them as covered is not invention."""
+    text, _ = await _fold_with(monkeypatch, covered)
+    # Only the newly folded exchange is recorded as covered by this fold.
+    assert json.loads(text)["covered_archive_ids"] == ["hs-tutor-4"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("covered", "prior"),
+    [
+        # Still omits the newly supplied exchange.
+        (["hs-tutor-2"], None),
+        # Invented ID next to the real ones.
+        (["hs-tutor-2", "hs-tutor-4", "hs-tutor-999"], None),
+        # A real exchange on the branch that this fold never saw.
+        (["hs-tutor-4", "hs-tutor-6"], None),
+        # Not retained: the prior memory never covered or cited it.
+        (["hs-tutor-2", "hs-tutor-4"], "plain legacy summary"),
+    ],
+)
+async def test_memory_coverage_still_rejects_omitted_or_unseen_exchanges(
+    monkeypatch, covered, prior
+):
+    with pytest.raises(ValueError, match="omitted or invented"):
+        await _fold_with(monkeypatch, covered, prior=prior)
+
+
+@pytest.mark.asyncio
+async def test_a_fold_that_echoes_retained_coverage_advances_the_watermark(monkeypatch):
+    from deeptutor.capabilities.mastery.memory import archive_id
+    from deeptutor.services.session.model_history import history_groups
+
+    async def stream(_self, **kwargs):
+        new = [archive_id(g) for g in history_groups(builder._summary_rows)]
+        kwargs["outcome"].finish_reason = "stop"
+        yield memory(["hs-tutor-2", *new])
+
+    monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
+    store = store_for(records(), summary=memory(["hs-tutor-2"]), watermark=2)
+    builder = MasteryContextBuilder(store)
+    config = SimpleNamespace(model="deepseek-flash", context_window=1048576, max_tokens=8192)
+    result = await builder.build(session_id="s", llm_config=config)
+    store.update_summary.assert_awaited_once()
+    _, summary, watermark = store.update_summary.await_args.args
+    new = [archive_id(g) for g in history_groups(builder._summary_rows)]
+    assert new and "hs-tutor-2" not in new
+    assert json.loads(summary)["covered_archive_ids"] == new
+    assert watermark == int(new[-1].removeprefix("hs-tutor-"))
+    assert result.token_count <= result.budget

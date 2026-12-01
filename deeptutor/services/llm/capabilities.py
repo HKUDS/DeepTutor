@@ -293,6 +293,22 @@ MODEL_OVERRIDES: dict[str, dict[str, object]] = {
         "has_thinking_tags": True,
         "supports_vision": False,
     },
+    # DeepSeek-V4.1-Flash is natively multimodal: the vision add-on of the
+    # experimental V4 Flash became part of the main model. ``deepseek-flash``
+    # is its name on DeepSeek's own API; gateways publish dated ids such as
+    # ``deepseek-v4.1-flash-1017``. Keep these overrides narrow so every other
+    # DeepSeek text model stays fail-closed, and keep them vision-only so the
+    # broader ``deepseek`` entry still supplies response-format and
+    # thinking-tag handling. Gateways that namespace model ids (OpenRouter,
+    # resellers on Model Studio) need their own entries, as the Qwen-VL rules
+    # below already do.
+    # https://api-docs.deepseek.com/news/news260910/
+    "deepseek-v4.1-flash": {"supports_vision": True},
+    "deepseek-flash": {"supports_vision": True},
+    "deepseek-v4-flash-vision-exp": {"supports_vision": True},
+    "deepseek/deepseek-v4.1-flash": {"supports_vision": True},
+    "deepseek/deepseek-flash": {"supports_vision": True},
+    "vanchin/deepseek-v4.1-flash": {"supports_vision": True},
     # Qwen text models often share the same provider/gateway as Qwen-VL.
     # Keep thinking-tag handling broad, but only mark explicit VL/vision model
     # names as image-capable so RAG image indexing can fail closed.
@@ -724,8 +740,10 @@ def get_effective_temperature(
 SESSION_SCOPED_BINDINGS: frozenset[str] = frozenset({"codebuddy", "openai_codex", "claude_code"})
 
 
-def threads_session_id(binding: str | None) -> bool:
-    """Whether *binding* expects ``deeptutor_session_id`` on each request."""
+def threads_session_id(binding: str | None, *, wire_api: str | None = None) -> bool:
+    """Whether *binding* or *wire_api* expects ``deeptutor_session_id`` on each request."""
+    if (wire_api or "").strip().lower() == "responses":
+        return True
     return (binding or "").strip().lower() in SESSION_SCOPED_BINDINGS
 
 

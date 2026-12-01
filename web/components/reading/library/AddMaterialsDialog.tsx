@@ -13,6 +13,7 @@ import {
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -88,6 +89,22 @@ export function AddMaterialsDialog({
   const [error, setError] = useState("");
   const [showPicker, setShowPicker] = useState(false);
   const [showInvidious, setShowInvidious] = useState(false);
+  const browserDialog = useRef<HTMLDialogElement>(null);
+  const browseButton = useRef<HTMLButtonElement>(null);
+
+  useLayoutEffect(() => {
+    if (showInvidious) browserDialog.current?.showModal();
+  }, [showInvidious]);
+
+  const selectedLibraryIds = useMemo(
+    () =>
+      new Set(
+        items.flatMap((item) =>
+          item.material ? [item.material.material_id] : [],
+        ),
+      ),
+    [items],
+  );
 
   const heading =
     mode === "create"
@@ -245,7 +262,6 @@ export function AddMaterialsDialog({
     );
 
   const pickLibrary = (material: ReadingLibraryMaterial) => {
-    setShowPicker(false);
     setItems((current) =>
       current.some(
         (item) => item.material?.material_id === material.material_id,
@@ -457,6 +473,7 @@ export function AddMaterialsDialog({
           </div>
 
           <button
+            ref={browseButton}
             type="button"
             onClick={() => setShowInvidious(true)}
             className="mt-3 flex w-full items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-[11.5px] text-[var(--muted-foreground)] transition hover:border-[var(--primary)] hover:text-[var(--primary)]"
@@ -487,6 +504,7 @@ export function AddMaterialsDialog({
 
           <button
             type="button"
+            aria-expanded={showPicker}
             onClick={() => setShowPicker((current) => !current)}
             className="mt-4 flex w-full items-center gap-2 border-t border-[var(--border)] pt-3.5 text-[11.5px] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
           >
@@ -494,7 +512,9 @@ export function AddMaterialsDialog({
             {t("Choose from material you already uploaded")}
             <span className="ml-auto">{showPicker ? "−" : "›"}</span>
           </button>
-          {showPicker && <LibraryPicker onPick={pickLibrary} />}
+          {showPicker && (
+            <LibraryPicker onPick={pickLibrary} selectedIds={selectedLibraryIds} />
+          )}
 
           {error && (
             <p className="mt-3 text-[11px] text-[var(--destructive)]">
@@ -528,11 +548,25 @@ export function AddMaterialsDialog({
       </div>
 
       {showInvidious && (
-        <WatchingBrowser
-          canDismiss
-          onSelectUrl={(url) => void importInvidiousUrl(url)}
-          onDismiss={() => setShowInvidious(false)}
-        />
+        <dialog
+          ref={browserDialog}
+          aria-label={t("Browse Invidious")}
+          className="fixed inset-0 m-0 h-full max-h-none w-full max-w-none border-0 bg-[var(--background)] p-0"
+          onKeyDown={(event) => {
+            // Let the native dialog handle Escape before workspace shortcuts see it.
+            if (event.key === "Escape") event.stopPropagation();
+          }}
+          onClose={() => {
+            setShowInvidious(false);
+            browseButton.current?.focus();
+          }}
+        >
+          <WatchingBrowser
+            canDismiss
+            onSelectUrl={(url) => void importInvidiousUrl(url)}
+            onDismiss={() => browserDialog.current?.close()}
+          />
+        </dialog>
       )}
     </div>
   );
@@ -696,8 +730,10 @@ function DecisionChip({
 
 function LibraryPicker({
   onPick,
+  selectedIds,
 }: {
   onPick: (material: ReadingLibraryMaterial) => void;
+  selectedIds: ReadonlySet<string>;
 }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
@@ -755,6 +791,7 @@ function LibraryPicker({
               key={material.material_id}
               type="button"
               onClick={() => onPick(material)}
+              disabled={selectedIds.has(material.material_id)}
               className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-[var(--muted)]"
             >
               <MaterialGlyph
@@ -771,6 +808,9 @@ function LibraryPicker({
                     t(sourceKindKey[material.source_kind])}
                 </span>
               </span>
+              {selectedIds.has(material.material_id) && (
+                <Check size={13} className="shrink-0 text-[var(--primary)]" />
+              )}
             </button>
           ))
         )}

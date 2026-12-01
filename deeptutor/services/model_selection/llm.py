@@ -6,25 +6,11 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
+from deeptutor.core.reasoning_efforts import VALID_REASONING_EFFORTS, normalize_reasoning_effort
 from deeptutor.services.provider_registry import find_by_name
 
-# What a conversation-level override (#641) is allowed to ask for. This is a
-# request-validation vocabulary, deliberately the union of every level any
-# provider understands — `services/llm/reasoning_params.py` is what maps a
-# level onto a given provider's actual knob, and the per-backend `efforts`
-# lists in `services/subagent/models.py` describe what each subagent CLI
-# accepts. Neither of those is interchangeable with this one. Not every
-# provider/model supports every value, so callers that can offer a narrower,
-# model-specific list should filter before submitting a selection.
-VALID_REASONING_EFFORTS: tuple[str, ...] = (
-    "none",
-    "minimal",
-    "low",
-    "medium",
-    "high",
-    "xhigh",
-    "max",
-)
+# Re-exported for existing service-layer importers: the canonical
+# reasoning-effort vocabulary lives in ``deeptutor.core.reasoning_efforts``.
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,7 +47,9 @@ class LLMSelection:
         if not profile_id or not model_id:
             raise ValueError("Invalid LLM selection: profile_id and model_id are required.")
 
-        reasoning_effort = str(value.get("reasoning_effort") or "").strip().lower() or None
+        # ``or ""`` keeps the historical behavior of treating a falsy
+        # non-string value as "no override".
+        reasoning_effort = normalize_reasoning_effort(value.get("reasoning_effort") or "")
         if reasoning_effort is not None and reasoning_effort not in VALID_REASONING_EFFORTS:
             raise ValueError(
                 "Invalid LLM selection: unsupported reasoning_effort "
@@ -90,6 +78,19 @@ def _llm_service(catalog: dict[str, Any]) -> dict[str, Any]:
         return {}
     services = catalog.get("services")
     return services.get("llm", {}) if isinstance(services, dict) else {}
+
+
+def declared_reasoning_levels(value: object) -> list[str] | None:
+    """Normalize a model's declared ``codex_supported_reasoning_levels``.
+
+    ``None`` when the catalog declares nothing. Serializers must then omit the
+    field instead of emitting ``null``: a ``null`` here crashed every consumer
+    that guarded with ``!== undefined`` rather than an array check, and only
+    non-admin payloads carried it (#2732, #2833).
+    """
+    if not isinstance(value, list):
+        return None
+    return [str(level).strip().lower() for level in value if str(level).strip()]
 
 
 def list_llm_options(catalog: dict[str, Any]) -> dict[str, Any]:
@@ -150,11 +151,9 @@ def list_llm_options(catalog: dict[str, Any]) -> dict[str, Any]:
             reasoning_effort = str(model.get("reasoning_effort") or "").strip().lower()
             if reasoning_effort:
                 option["reasoning_effort"] = reasoning_effort
-            supported_levels = model.get("codex_supported_reasoning_levels")
-            if isinstance(supported_levels, list):
-                option["supported_reasoning_efforts"] = [
-                    str(level).strip().lower() for level in supported_levels if str(level).strip()
-                ]
+            levels = declared_reasoning_levels(model.get("codex_supported_reasoning_levels"))
+            if levels is not None:
+                option["supported_reasoning_efforts"] = levels
             declared = model.get("capabilities") or {}
             for capability in ("reasoning", "vision"):
                 if type(declared.get(capability)) is bool:

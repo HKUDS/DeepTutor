@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from functools import lru_cache
+import hashlib
+import json
 import logging
 from pathlib import Path
 import shutil
@@ -11,6 +13,7 @@ from typing import Any
 from llama_index.core.llms.mock import MockLLM
 from llama_index.core.retrievers import BaseRetriever, QueryFusionRetriever
 from llama_index.core.retrievers.fusion_retriever import FUSION_MODES
+from llama_index.core.vector_stores.utils import node_to_metadata_dict
 
 from .config import (
     HYBRID_PROFILE,
@@ -25,6 +28,7 @@ logger = logging.getLogger(__name__)
 
 BM25_PERSIST_DIRNAME = "bm25_retriever"
 _BM25_TOKEN_PATTERN_FILENAME = "token_pattern.txt"
+_BM25_SNAPSHOT_FILENAME = "snapshot.json"
 # Split word runs before adjacent dotted numbers, retaining single-character terms.
 # Check for an identifier only at the start of a digit run to avoid quadratic scans.
 BM25_TOKEN_PATTERN = r"(?u)\b[vV]\d+(?:\.\d+)+|\d+(?:\.\d+)+|(?:(?!(?<!\d)\d+\.\d)\w)+"
@@ -57,6 +61,58 @@ def _import_bm25_retriever():
 
 def _bm25_persist_dir(storage_dir: Path) -> Path:
     return storage_dir / BM25_PERSIST_DIRNAME
+
+
+def _uses_current_bm25_tokens(persist_dir: Path) -> bool:
+    pattern = persist_dir / _BM25_TOKEN_PATTERN_FILENAME
+    return pattern.is_file() and pattern.read_text(encoding="utf-8") == BM25_TOKEN_PATTERN
+
+
+def _bm25_snapshot(storage_dir: Path, persist_dir: Path) -> dict[str, Any]:
+    with (storage_dir / "docstore.json").open("rb") as docstore:
+        docstore_digest = hashlib.file_digest(docstore, "sha256").hexdigest()
+    return {
+        "docstore_sha256": docstore_digest,
+        "files": {
+            path.name: path.stat().st_size
+            for path in persist_dir.iterdir()
+            if path.name != _BM25_SNAPSHOT_FILENAME and path.is_file()
+        },
+    }
+
+
+def record_bm25_snapshot(storage_dir: Path, staged_dir: Path) -> None:
+    """Bind the staged sidecar to its persisted docstore before publishing it."""
+    snapshot = _bm25_snapshot(storage_dir, staged_dir)
+    (staged_dir / _BM25_SNAPSHOT_FILENAME).write_text(json.dumps(snapshot), encoding="utf-8")
+
+
+def has_complete_bm25_sidecar(index: Any, storage_dir: Path) -> bool:
+    """Reuse a sidecar only when it belongs to the resumed docstore."""
+    persist_dir = _bm25_persist_dir(storage_dir)
+    try:
+        if not _uses_current_bm25_tokens(persist_dir):
+            return False
+        snapshot_path = persist_dir / _BM25_SNAPSHOT_FILENAME
+        if snapshot_path.exists():
+            return json.loads(snapshot_path.read_text(encoding="utf-8")) == _bm25_snapshot(
+                storage_dir, persist_dir
+            )
+        # Older sidecars have no snapshot record. Load them without copying the
+        # corpus into memory and verify the saved nodes against the docstore.
+        bm25_cls = _import_bm25_retriever()
+        if bm25_cls is None:
+            return False
+        corpus = bm25_cls.from_persist_dir(str(persist_dir), mmap=True).corpus
+        nodes = dict(index.docstore.docs)
+        for row in corpus:
+            node = nodes.pop(row["node_id"], None)
+            if node is None or row != (node_to_metadata_dict(node) | {"node_id": node.node_id}):
+                return False
+        return not nodes
+    except Exception as exc:  # noqa: BLE001 - unreadable accelerators can be rebuilt
+        logger.debug("Cannot reuse BM25 sidecar from %s: %s", persist_dir, exc)
+        return False
 
 
 def _set_similarity_top_k(retriever: Any, top_k: int) -> Any:
@@ -131,11 +187,7 @@ def build_bm25_retriever(index: Any, storage_dir: Path, *, top_k: int) -> Any | 
     persist_dir = _bm25_persist_dir(storage_dir)
     if persist_dir.exists():
         try:
-            pattern_path = persist_dir / _BM25_TOKEN_PATTERN_FILENAME
-            if (
-                pattern_path.is_file()
-                and pattern_path.read_text(encoding="utf-8") == BM25_TOKEN_PATTERN
-            ):
+            if _uses_current_bm25_tokens(persist_dir):
                 retriever = bm25_cls.from_persist_dir(str(persist_dir))
                 # The upstream adapter does not persist its token_pattern.
                 retriever.token_pattern = BM25_TOKEN_PATTERN
@@ -260,8 +312,48 @@ def retrieve_nodes(
     )
 
 
+def _scope_key(value: str) -> str:
+    """Normalise a path-ish document identity for exact, case-sensitive comparison."""
+    return value.replace("\\", "/").strip("/")
+
+
+def _scope_matcher(document_keys: tuple[str, ...], raw_root: Path | None) -> Any:
+    """Membership test for one KB's document keys against its loaded nodes.
+
+    Source-schema nodes carry ``document_key`` (the path relative to the KB's
+    ``raw`` directory). Plain-text documents are ingested with only a
+    ``file_path`` (#2374) — the absolute location under that same ``raw``
+    directory — so those match by raw-relative position instead. A same-named
+    file in another folder is a different document and never matches, and
+    neither does one whose path differs only by case.
+    """
+    keys = {_scope_key(key) for key in document_keys if str(key).strip()}
+    raw_resolved = raw_root.resolve() if raw_root is not None else None
+
+    def node_in_scope(node: Any) -> bool:
+        metadata = getattr(node, "metadata", None)
+        metadata = metadata if isinstance(metadata, dict) else {}
+        key = metadata.get("document_key")
+        if isinstance(key, str) and _scope_key(key) in keys:
+            return True
+        file_path = str(metadata.get("file_path") or "")
+        if not file_path:
+            return False
+        if _scope_key(file_path) in keys:
+            return True
+        if raw_resolved is None:
+            return False
+        try:
+            relative = Path(file_path).resolve().relative_to(raw_resolved)
+        except (OSError, ValueError):
+            return False
+        return _scope_key(relative.as_posix()) in keys
+
+    return node_in_scope
+
+
 @lru_cache(maxsize=4)
-def _scoped_index(index: Any, document_keys: tuple[str, ...]) -> Any:
+def _scoped_index(index: Any, document_keys: tuple[str, ...], raw_root: str = "") -> Any:
     """Reuse stored vectors in an isolated corpus; FAISS ignores node_ids filters.
 
     This never embeds the documents again. The small LRU dies with the loaded
@@ -271,7 +363,7 @@ def _scoped_index(index: Any, document_keys: tuple[str, ...]) -> Any:
 
     from .vector_store import storage_context_for_nodes
 
-    allowed = set(document_keys)
+    in_scope = _scope_matcher(document_keys, Path(raw_root) if raw_root else None)
     # .docs reconstructs all nodes on every access; never call it per vector.
     documents = index.docstore.docs
     store = index.vector_store
@@ -283,15 +375,15 @@ def _scoped_index(index: Any, document_keys: tuple[str, ...]) -> Any:
         by_node = {
             node_id: faiss_index.reconstruct(int(vector_id)).tolist()
             for vector_id, node_id in index.index_struct.nodes_dict.items()
-            if documents[node_id].metadata.get("document_key") in allowed
+            if in_scope(documents[node_id])
         }
     else:
         raise ValueError("This vector backend cannot enforce selected-document retrieval scope.")
     nodes = []
     for node in documents.values():
         if (
-            node.metadata.get("document_key") not in allowed
-            or node.metadata.get("page_status") != "searchable"
+            not in_scope(node)
+            or node.metadata.get("page_status") not in (None, "searchable")
             or node.node_id not in by_node
         ):
             continue
@@ -308,10 +400,17 @@ def _scoped_index(index: Any, document_keys: tuple[str, ...]) -> Any:
 
 
 def retrieve_scoped_nodes(
-    index: Any, query: str, document_keys: list[str], *, top_k: int = 8
+    index: Any,
+    query: str,
+    document_keys: list[str],
+    *,
+    top_k: int = 8,
+    raw_root: Path | None = None,
 ) -> list[Any]:
     """Restrict the corpus before retrieval, including the BM25 component."""
-    index = _scoped_index(index, tuple(sorted(set(document_keys))))
+    index = _scoped_index(
+        index, tuple(sorted(set(document_keys))), str(raw_root) if raw_root else ""
+    )
     if index is None:
         return []
     nodes = list(index.docstore.docs.values())
@@ -404,6 +503,7 @@ __all__ = [
     "BM25_PERSIST_DIRNAME",
     "bm25_available",
     "build_bm25_retriever",
+    "has_complete_bm25_sidecar",
     "build_retriever",
     "effective_retrieval_profile",
     "persist_bm25_retriever",
