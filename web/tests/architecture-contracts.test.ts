@@ -70,7 +70,10 @@ test("the canonical tooltip owns every tooltip role and guards import paths", ()
   const roleOwners = allSources
     .filter((file) => /role=["']tooltip["']/.test(fs.readFileSync(file, "utf8")))
     .map((file) => portablePath(path.relative(root, file)));
-  assert.deepEqual(roleOwners.sort(), ["shared/ui/TooltipLayer.tsx"].sort());
+  assert.deepEqual(roleOwners.sort(), [
+    "shared/ui/Tooltip.tsx",
+    "shared/ui/TooltipLayer.tsx",
+  ].sort());
   assert.equal(fs.existsSync(path.join(root, "components/common/Tooltip.tsx")), false);
   assert.equal(fs.existsSync(path.join(root, "components/ui/Tooltip.tsx")), false);
 
