@@ -218,6 +218,54 @@ class WorkspaceCatalogMixin:
                     "INSERT INTO workspaces VALUES (?, ?)",
                     (workspace_id, json.dumps(row, ensure_ascii=False)),
                 )
+        self._reconcile_follows_root_locations(rows)
+
+    def _reconcile_follows_root_locations(self, rows: dict[str, dict[str, Any]]) -> None:
+        """Repoint workspaces whose folder moved together with the runtime home.
+
+        A workspace created without an explicit path records ``follows_root`` and
+        lives under ``_managed_root()``, but its row is written once and never
+        revisited. Relocating the runtime home -- moving ``data/`` to another
+        drive, or restoring a backup under a new prefix -- therefore leaves the
+        catalog naming the old absolute path, and every turn fails with "The
+        selected workspace folder does not exist." even though the directory
+        travelled along (#3106).
+
+        Only the recorded path moves, and only when the new location already
+        holds the directory: the data moved with the runtime home, so copying it
+        again would either fail or overwrite the copy already in place. When
+        neither path exists the row is left alone, which keeps the failure
+        visible instead of quietly pointing at an empty replacement. The old path
+        is appended to ``previous_paths``, matching what ``migrate_root`` records.
+        """
+        managed_root = self._managed_root()
+        for workspace_id, row in rows.items():
+            if not row.get("follows_root") or row.get("archived"):
+                continue
+            try:
+                recorded = Path(row["path"]).expanduser().resolve()
+            except (KeyError, OSError, RuntimeError):
+                continue
+            expected = managed_root / workspace_id
+            if recorded == expected or recorded.is_dir() or not expected.is_dir():
+                continue
+            updated = {
+                **row,
+                "path": str(expected),
+                "previous_paths": [*row.get("previous_paths", []), row["path"]],
+            }
+            with self._catalog_connection() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                conn.execute(
+                    "UPDATE workspaces SET payload = ? WHERE id = ?",
+                    (json.dumps(updated, ensure_ascii=False), workspace_id),
+                )
+            logger.warning(
+                "Repointed workspace %s from %s to %s; the recorded path no longer exists.",
+                workspace_id,
+                row["path"],
+                expected,
+            )
 
     def _write_system_snapshot(self, root: Path) -> dict[str, Any]:
         from deeptutor.multi_user.paths import SYSTEM_ROOT
@@ -324,7 +372,7 @@ class WorkspaceCatalogMixin:
         self._assert_allowed_root(root)
         if path:
             if not root.is_dir():
-                raise WorkspaceError("The selected workspace folder does not exist.")
+                raise WorkspaceError(f"The selected workspace folder does not exist: {root}")
         else:
             ensure_private_directory(root)
         # Reusing a folder must reuse its identity, including legacy artifacts.

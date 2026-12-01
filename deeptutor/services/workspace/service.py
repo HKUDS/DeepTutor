@@ -209,7 +209,9 @@ class ContentWorkspaceService(WorkspaceCatalogMixin):
     def _ensure_ready(self, binding: WorkspaceBinding) -> None:
         root = binding.root
         if not root.exists() or not root.is_dir():
-            raise WorkspaceError("The selected workspace folder does not exist.")
+            # Naming the path distinguishes a stale registered location from a
+            # folder that is genuinely gone (#3106).
+            raise WorkspaceError(f"The selected workspace folder does not exist: {root}")
         self._assert_allowed_root(root)
         if not os.access(root, os.R_OK):
             raise WorkspaceError("The selected workspace folder is not readable.")

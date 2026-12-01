@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
+import json
 from pathlib import Path
+import shutil
 
 import pytest
 
@@ -376,3 +378,92 @@ def test_skill_service_follows_system_workspace_migration(service, tmp_path):
     assert current is not old_service
     assert current.get_detail("workspace-test").name == "workspace-test"
     assert (skill / "SKILL.md").is_file()
+
+
+def test_builtin_workspaces_follow_a_relocated_runtime_root(service, tmp_path, monkeypatch):
+    """Moving the runtime home repoints the built-ins instead of failing every turn.
+
+    A built-in is created with ``follows_root`` set, but its row is written once.
+    Relocating ``data/`` by hand therefore used to leave the catalog pointing at
+    the old absolute path, and every turn failed with "The selected workspace
+    folder does not exist." even though the directory had travelled along.
+    """
+    from deeptutor.services.path_service import PathService
+    from deeptutor.services.workspace import service as module
+
+    general = service.general_binding()
+    recorded = Path(
+        {row["workspace_id"]: row for row in service._catalog()}[general.workspace_id]["path"]
+    )
+    assert recorded == general.root
+    assert recorded.is_dir()
+
+    # The whole runtime home moves; the workspace directory travels with it, so
+    # the new location already holds what the catalog still names by old path.
+    relocated = tmp_path / "relocated"
+    shutil.move(str(tmp_path / "runtime"), str(relocated))
+    assert not recorded.is_dir()
+
+    moved_paths = PathService(workspace_root=relocated)
+    moved_paths.ensure_all_directories()
+    monkeypatch.setattr(module, "get_path_service", lambda: moved_paths)
+
+    # A fresh instance stands in for the next process start.
+    restarted = ContentWorkspaceService()
+    rebound = restarted.general_binding()
+
+    assert rebound.root.is_relative_to(relocated)
+    assert rebound.root.is_dir()
+    assert rebound.root != recorded
+    stored = {row["workspace_id"]: row for row in restarted._catalog()}
+    assert stored[general.workspace_id]["path"] == str(rebound.root)
+    # The old location stays on record, the same way ``migrate_root`` keeps it.
+    assert stored[general.workspace_id]["previous_paths"] == [str(recorded)]
+
+
+def test_missing_workspace_names_the_path_it_looked_for(service):
+    """The error names the path so a stale row is distinguishable from a lost folder.
+
+    Without the path the UI only said the folder did not exist, which reads like
+    the user's files are gone rather than the registered location being stale
+    (#3106).
+    """
+    general = service.general_binding()
+    shutil.rmtree(general.root)
+
+    with pytest.raises(WorkspaceError) as raised:
+        service.validate_chat_binding(general.workspace_id)
+
+    assert str(general.root) in str(raised.value)
+
+
+@pytest.mark.parametrize("recorded_survives", [False, True])
+def test_builtin_location_is_left_alone_when_the_new_root_lacks_it(
+    service, tmp_path, recorded_survives
+):
+    """Only a directory that already exists at the new root is adopted.
+
+    When the new root holds nothing, the row keeps its old path so the failure
+    stays visible, rather than silently pointing at an empty replacement -- and
+    a recorded path that still exists means the root moved for another reason,
+    which is what ``migrate_root`` is for.
+    """
+    general = service.general_binding()
+    recorded = Path(
+        {row["workspace_id"]: row for row in service._catalog()}[general.workspace_id]["path"]
+    )
+    if not recorded_survives:
+        shutil.rmtree(recorded)
+
+    unused_root = tmp_path / "unused-root"
+    unused_root.mkdir()
+    with service._catalog_connection() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO metadata VALUES ('root', ?)",
+            (json.dumps(str(unused_root)),),
+        )
+
+    service._ensure_builtin_workspaces()
+
+    stored = {row["workspace_id"]: row for row in service._catalog()}
+    assert stored[general.workspace_id]["path"] == str(recorded)
