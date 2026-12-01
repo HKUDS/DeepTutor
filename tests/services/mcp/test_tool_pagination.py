@@ -85,7 +85,9 @@ class _PagedServer:
                     state.cursors.append(cursor)
                     if cursor is None:
                         result = {"tools": [_tool("first")]}
-                        if state.mode != "single":
+                        if state.mode == "empty_cursor":
+                            result["nextCursor"] = ""
+                        elif state.mode != "single":
                             result["nextCursor"] = "opaque:+/="
                         response["result"] = result
                     elif state.mode == "error":
@@ -194,9 +196,12 @@ async def test_tool_filters_also_apply_to_later_pages(paged_server: _PagedServer
 
 
 @pytest.mark.asyncio
-async def test_single_page_servers_need_no_extra_request(paged_server: _PagedServer) -> None:
+@pytest.mark.parametrize("mode", ["single", "empty_cursor"])
+async def test_single_page_servers_need_no_extra_request(
+    paged_server: _PagedServer, mode: str
+) -> None:
     """Keep the common one-page case unchanged for connection and probe."""
-    paged_server.mode = "single"
+    paged_server.mode = mode
     manager = MCPConnectionManager()
     try:
         await asyncio.wait_for(manager._connect("paged", paged_server.config), timeout=5)
@@ -268,7 +273,30 @@ async def test_slow_later_page_stays_within_the_discovery_timeout(
             # Shield so a regression does not get cleaned up by this assertion;
             # shutdown remains responsible for the real connection's lifetime.
             await asyncio.wait_for(asyncio.shield(conn.task), timeout=2)
+            assert conn.error == "connect timed out after 1s"
+            assert conn.retry_delay == 2 * manager_module._RETRY_BACKOFF_START_S
         finally:
             await manager.shutdown()
     assert paged_server.slow_page_started.is_set()
     assert paged_server.cursors == [None, "opaque:+/="]
+
+
+@pytest.mark.asyncio
+async def test_cancelling_connect_closes_discovery_without_publishing_tools(
+    paged_server: _PagedServer,
+) -> None:
+    paged_server.mode = "slow"
+    manager = MCPConnectionManager()
+    connect = asyncio.create_task(manager._connect("paged", paged_server.config))
+    try:
+        assert await asyncio.to_thread(paged_server.slow_page_started.wait, 3)
+        conn = manager._connections[(SHARED_OWNER, "paged")]
+        connect.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await connect
+        assert conn.task is not None
+        await asyncio.wait_for(asyncio.shield(conn.task), timeout=2)
+        assert manager.status() == []
+        assert manager._registry().get("mcp_paged_first") is None
+    finally:
+        await manager.shutdown()
