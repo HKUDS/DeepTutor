@@ -421,6 +421,16 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         default_api_base="https://api.stdcmpt.com/v1",
     ),
     ProviderSpec(
+        name="morse",
+        keywords=("morse",),
+        env_key="MORSE_API_KEY",
+        display_name="Morse",
+        backend="openai_compat",
+        is_gateway=True,
+        detect_by_base_keyword="trymorse",
+        default_api_base="https://inference.trymorse.ai/v1",
+    ),
+    ProviderSpec(
         name="volcengine",
         keywords=("volcengine", "volces", "ark"),
         env_key="OPENAI_API_KEY",

@@ -123,6 +123,11 @@
       "sha256": "b8ba9a992247f59bd2af8206354e76e8cebcb5a39a885150366f3cf1aeaad1c9",
       "source": "Official website asset"
     },
+    "morse.svg": {
+      "url": "https://trymorse.ai/brand/favicon.svg",
+      "sha256": "24c3329bd7712850b6059dccc0804d274ff9580ca23c74be1f479d7942d20b0d",
+      "source": "Official website asset"
+    },
     "api-route.png": {
       "url": "https://www.api-route.com/apple-touch-icon.png?v=2",
       "sha256": "28866bf8b7c0913c634a34d2839a3201b0eab2019b926e556411a72f4c969e42",
