@@ -1313,6 +1313,65 @@ async def test_tool_round_then_finish(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("thinking", [True, False])
+async def test_reasoning_less_tool_rounds_send_back_declared_empty_reasoning(
+    monkeypatch: pytest.MonkeyPatch, thinking: bool
+) -> None:
+    """A thinking model can call tools without reasoning from the very first
+    round. It still sends ``reasoning_content: ""``; the rounds must go back
+    with that empty field, or DeepSeek rejects the next request of the turn
+    (#2976). A model that never sends the field gets nothing added."""
+    from deeptutor.runtime.agentic.client import _sanitize_chat_client
+
+    reasoning = "" if thinking else None
+
+    def tool_round(call_id: str, query: str) -> list[SimpleNamespace]:
+        return [
+            _llm_chunk(reasoning_content=reasoning),
+            _llm_chunk(
+                tool_calls=[
+                    {
+                        "id": call_id,
+                        "name": "web_search",
+                        "arguments": json.dumps({"query": query}),
+                    }
+                ]
+            ),
+        ]
+
+    registry = _Registry()
+    client = _ScriptedChatClient(
+        [
+            tool_round("call-1", "first"),
+            tool_round("call-2", "second"),
+            [_llm_chunk(content="Done.", reasoning_content=reasoning)],
+        ]
+    )
+    pipeline = AgenticChatPipeline(language="en")
+    pipeline.registry = registry
+    monkeypatch.setattr(pipeline, "_compose_enabled_tools", lambda _context: ["web_search"])
+    # The production wrapper around raw SDK clients, so the assertion is on
+    # what would actually cross the wire.
+    monkeypatch.setattr(pipeline, "_build_openai_client", lambda: _sanitize_chat_client(client))
+
+    await _run(
+        pipeline,
+        UnifiedContext(session_id="s1", user_message="Look it up", enabled_tools=["web_search"]),
+    )
+
+    assert client.call_count == 3
+    wire = client.calls[2]["messages"]
+    tool_rounds = [m for m in wire if m.get("role") == "assistant" and m.get("tool_calls")]
+    assert len(tool_rounds) == 2
+    for message in tool_rounds:
+        if thinking:
+            assert message["reasoning_content"] == ""
+        else:
+            assert "reasoning_content" not in message
+        assert "_provider_response_state" not in message
+
+
+@pytest.mark.asyncio
 async def test_gemini_tool_round_replays_thought_signature(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
