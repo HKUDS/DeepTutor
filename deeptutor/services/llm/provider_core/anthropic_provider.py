@@ -622,39 +622,29 @@ class AnthropicProvider(LLMProvider):
         idle_timeout_s = 90
         try:
             async with self._client.messages.stream(**kwargs) as stream:
-                if on_content_delta or on_reasoning_delta:
-                    # Iterate the raw event stream rather than ``text_stream``.
-                    # ``text_stream`` yields text blocks only, so an extended
-                    # thinking model streamed its answer here while its
-                    # reasoning — the part a reader most wants to watch arrive —
-                    # was silently dropped, and ``on_reasoning_delta`` went
-                    # unused despite being accepted.
-                    stream_iter = stream.__aiter__()
-                    while True:
-                        try:
-                            event = await asyncio.wait_for(
-                                stream_iter.__anext__(),
-                                timeout=idle_timeout_s,
-                            )
-                        except StopAsyncIteration:
-                            break
-                        if getattr(event, "type", "") != "content_block_delta":
-                            continue
-                        delta = getattr(event, "delta", None)
-                        delta_type = str(getattr(delta, "type", "") or "")
-                        if delta_type == "text_delta" and on_content_delta:
-                            text = str(getattr(delta, "text", "") or "")
-                            if text:
-                                await on_content_delta(text)
-                        elif delta_type == "thinking_delta" and on_reasoning_delta:
-                            thinking = str(getattr(delta, "thinking", "") or "")
-                            if thinking:
-                                await on_reasoning_delta(thinking)
-                response = await asyncio.wait_for(
-                    stream.get_final_message(),
-                    timeout=idle_timeout_s,
-                )
-            return self._parse_response(response)
+                # The SDK's accumulated message can be returned after EOF
+                # even if the server never finished sending it.
+                stream_iter = stream.__aiter__()
+                while True:
+                    try:
+                        event = await asyncio.wait_for(
+                            stream_iter.__anext__(),
+                            timeout=idle_timeout_s,
+                        )
+                    except StopAsyncIteration:
+                        return LLMResponse(
+                            content="Error calling LLM: Anthropic stream ended before message_stop",
+                            finish_reason="error",
+                        )
+                    if event.type == "message_stop":
+                        return self._parse_response(event.message)
+                    if event.type != "content_block_delta":
+                        continue
+                    delta = event.delta
+                    if delta.type == "text_delta" and on_content_delta and delta.text:
+                        await on_content_delta(delta.text)
+                    elif delta.type == "thinking_delta" and on_reasoning_delta and delta.thinking:
+                        await on_reasoning_delta(delta.thinking)
         except asyncio.TimeoutError:
             return LLMResponse(
                 content=f"Error calling LLM: stream stalled for more than {idle_timeout_s} seconds",
