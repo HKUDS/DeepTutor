@@ -228,6 +228,11 @@ checked static site for two days. A trusted upstream workflow downloads the
 artifact from that run and updates a named Cloudflare Worker Preview and one
 PR comment. Contributors can keep Pages disabled on their forks.
 
+[`DEPLOYMENT.md`](DEPLOYMENT.md#pr-preview-worker-setup) lists the environment,
+variables, secret, and repository variable an administrator has to fill in,
+and how to turn the integration off again. Nothing is configured today; the
+names below are reserved by the workflow files and are not created yet.
+
 To enable the integration:
 
 1. Put `.github/workflows/docs-worker-preview.yml` and its script on the
