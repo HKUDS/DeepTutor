@@ -1,3 +1,6 @@
+const languageModuleRoot = "^app/\\(workspace\\)/learning/language/";
+const languageModules = ["listening", "speaking", "reading", "writing"];
+
 module.exports = {
   forbidden: [
     {
@@ -39,6 +42,12 @@ module.exports = {
       from: {},
       to: { path: "/page\\.(?:ts|tsx)$" },
     },
+    ...languageModules.map(mode => ({
+      name: `language-${mode}-is-private`,
+      severity: "error",
+      from: { pathNot: `${languageModuleRoot}${mode}/` },
+      to: { path: `${languageModuleRoot}${mode}/` },
+    })),
   ],
   options: {
     doNotFollow: { path: "node_modules" },

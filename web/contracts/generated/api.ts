@@ -14867,7 +14867,7 @@ export interface components {
     readonly LearningPageCustomization: {
       /** Hidden Features */
       readonly hidden_features?: readonly (
-        "books" | "mastery" | "practice" | "reading"
+        "books" | "mastery" | "practice" | "reading" | "language"
       )[];
     };
     /**

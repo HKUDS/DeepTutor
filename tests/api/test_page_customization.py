@@ -17,8 +17,9 @@ async def test_customization_sections_preserve_other_settings_and_are_private(
     path = tmp_path / "interface.json"
     path.write_text(json.dumps({"theme": "dark", "language": "zh"}))
     monkeypatch.setattr(settings, "_settings_file", lambda: path)
+    hidden_features = ["books", "mastery", "practice", "reading", "language"]
     await settings.update_learning_page_customization(
-        LearningPageCustomization(hidden_features=["mastery"])
+        LearningPageCustomization(hidden_features=hidden_features)
     )
     response = await settings.update_chat_page_customization(
         ChatPageCustomization(
@@ -30,7 +31,7 @@ async def test_customization_sections_preserve_other_settings_and_are_private(
             },
         )
     )
-    assert response["learning"]["hidden_features"] == ["mastery"]
+    assert response["learning"]["hidden_features"] == hidden_features
     assert response["chat"]["controls"]["voice"] is False
     assert response["chat"]["controls"]["skills"] is True
     assert response["chat"]["starters"]["solve"] == []

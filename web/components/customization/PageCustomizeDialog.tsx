@@ -16,7 +16,7 @@ import {
 } from '@/lib/page-customization'
 import type { CapabilityDef } from '@/features/capabilities/presentation'
 import { useCapabilityLabel } from '@/features/ui-layout/tokens'
-import { LEARNING_SURFACES } from '@/components/learning/surfaces'
+import { NEW_LEARNING_OPTIONS } from '@/components/learning/surfaces'
 
 const inputClass =
   'w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none transition-shadow focus:border-ring focus:ring-2 focus:ring-ring/15'
@@ -362,7 +362,7 @@ export default function PageCustomizeDialog({
               <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
                 {t('customize.learningHint')}
               </p>
-              {LEARNING_SURFACES.filter(
+              {NEW_LEARNING_OPTIONS.filter(
                 surface => !learningKinds || learningKinds.includes(surface.kind)
               ).map(surface => (
                 <ChoiceRow

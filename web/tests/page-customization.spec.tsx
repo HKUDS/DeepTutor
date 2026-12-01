@@ -145,11 +145,17 @@ it('shows only selected learning methods that modules and account policy allow',
   render(<NewLearningPage />)
   expect(screen.queryByRole('button', { name: /Mastery Path/ })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /^Books/ })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /^Language Learning/ })).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: /^Practice/ }))
   expect(harness.navigate).toHaveBeenCalledWith('/learning/practice?create=1', expect.any(Function))
 })
+it('opens the language learning page from the new learning card', () => {
+  render(<NewLearningPage />)
+  fireEvent.click(screen.getByRole('button', { name: /^Language Learning/ }))
+  expect(harness.navigate).toHaveBeenCalledWith('/learning/language', expect.any(Function))
+})
 it('leaves a way to restore choices when every learning method is hidden', () => {
-  harness.value!.learning.hidden_features = ['books', 'mastery', 'practice', 'reading']
+  harness.value!.learning.hidden_features = ['books', 'mastery', 'practice', 'reading', 'language']
   render(<NewLearningPage />)
   expect(screen.getByText('Make room for your next learning goal')).toBeInTheDocument()
   expect(screen.getAllByRole('button', { name: 'Customize page' })).toHaveLength(2)
