@@ -287,6 +287,61 @@ def test_build_unique_task_id_never_collides_for_distinct_uploads(
     assert set(fresh._task_metadata) == {first, second}
 
 
+def test_long_unicode_upload_name_is_fitted_before_writing(monkeypatch, tmp_path: Path) -> None:
+    """A 604-byte CJK upload name is stored byte-fitted, not aborted.
+
+    ``validate_upload_safety`` used to pass the name through unchanged, so
+    ``open()`` hit the 255-byte ext4 component limit (``[Errno 36] File name
+    too long``) and the whole batch was rejected.
+    """
+    manager = _real_manager(monkeypatch, tmp_path)
+    _seed_kb(manager, files={})
+    _install_dispatch_recorder(monkeypatch)
+    long_name = "课" * 200 + ".pdf"
+
+    with TestClient(_build_app()) as client:
+        response = client.post("/api/knowledge-bases/kb/upload", files=_upload(long_name, b"data"))
+
+    assert 200 <= response.status_code < 300
+    stored = _staged_files(manager.base_dir / "kb" / "raw")
+    assert len(stored) == 1
+    stored_name = stored[0].name
+    assert len(stored_name.encode("utf-8")) <= 255
+    assert stored_name.endswith(".pdf")
+    assert stored_name.startswith("课")
+
+
+def test_long_unicode_folder_segment_is_fitted_before_writing(monkeypatch, tmp_path: Path) -> None:
+    """A >255-byte CJK folder segment is byte-fitted, not aborted.
+
+    Folder uploads keep their nested layout under ``raw/``; a directory
+    component over the 255-byte ext4 limit made ``mkdir`` fail with
+    ``[Errno 36] File name too long`` and the whole batch was rejected.
+    """
+    manager = _real_manager(monkeypatch, tmp_path)
+    _seed_kb(manager, files={})
+    _install_dispatch_recorder(monkeypatch)
+    long_folder = "课" * 100  # 300 UTF-8 bytes, over the component limit
+    rel_path = f"{long_folder}/note.txt"
+
+    with TestClient(_build_app()) as client:
+        response = client.post(
+            "/api/knowledge-bases/kb/upload",
+            data={"rel_paths": [rel_path]},
+            files=_upload("note.txt", b"data"),
+        )
+
+    assert 200 <= response.status_code < 300
+    raw_dir = manager.base_dir / "kb" / "raw"
+    created_dirs = [path for path in raw_dir.rglob("*") if path.is_dir()]
+    assert created_dirs
+    for directory in created_dirs:
+        assert len(directory.name.encode("utf-8")) <= 255
+    staged = _staged_files(raw_dir)
+    assert len(staged) == 1
+    assert staged[0].name == "note.txt"
+
+
 def test_two_uploads_dispatch_two_distinct_tasks(monkeypatch, tmp_path: Path) -> None:
     manager = _real_manager(monkeypatch, tmp_path)
     _seed_kb(manager, files={})

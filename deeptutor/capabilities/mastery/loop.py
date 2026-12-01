@@ -39,6 +39,11 @@ _PATH_BINDING_TOOLS = frozenset({"mastery_switch", "mastery_leave"})
 #: module having to import the loop engine back.
 NATIVE_LOOP_FLAG = "mastery_native_loop"
 
+#: Key in ``context.extension("mastery")`` under which the pipeline leaves a
+#: callable that loads every deferred outline tool into the live request.
+#: Called when the turn switches into outline mode (see ``_mode_binder``).
+OUTLINE_TOOL_LOADER = "load_outline_tools"
+
 
 class MasteryLoopCapability:
     """Turn-scoped integration for mastery-path tutoring.
@@ -198,6 +203,25 @@ class MasteryLoopCapability:
 
                 updated["_profile_recorded"] = profile_recorded
 
+            if tool_name == "mastery_assess":
+                selection = int(state.get("assessment_selection", 0)) + 1
+                state["assessment_selection"] = selection
+
+                def assessment_outcome(outcome):
+                    # Only the latest assessment of this turn and path decides
+                    # whether the learner sees an "answer not recorded" notice.
+                    if (
+                        state.get("assessment_selection") != selection
+                        or context.metadata.get("mastery_path_id") != path_id
+                    ):
+                        return
+                    if outcome == "recorded":
+                        state.pop("assessment_notice", None)
+                    else:
+                        state["assessment_notice"] = outcome
+
+                updated["_assessment_outcome"] = assessment_outcome
+
             if tool_name == "mastery_note_explained":
                 session_id = str(context.session_id or "").strip()
                 turn_id = str(context.metadata.get("turn_id") or "").strip()
@@ -259,6 +283,9 @@ class MasteryLoopCapability:
                         state["quiz_recovery_receipt"] = {
                             **context.metadata["mastery_lesson_objective"],
                             "revision": progress.version,
+                            "lesson_evidence_id": str(
+                                (progress.lesson_evidence.get(kp_id) or {}).get("id") or ""
+                            ),
                         }
 
                 updated["_bind_lesson_objective"] = bind_lesson
@@ -309,11 +336,16 @@ class MasteryLoopCapability:
         ):
             return None
         progress = LearningStore().load(path_id)
-        if (
-            progress is None
-            or progress.version != receipt["revision"]
-            or next_objective(progress).knowledge_point_id != receipt["policy_id"]
-        ):
+        if progress is None or next_objective(progress).knowledge_point_id != receipt["policy_id"]:
+            return None
+        evidence_id = str(receipt.get("lesson_evidence_id") or "")
+        if evidence_id:
+            current_evidence_id = str(
+                (progress.lesson_evidence.get(receipt["kp_id"]) or {}).get("id") or ""
+            )
+            if current_evidence_id != evidence_id:
+                return None
+        elif progress.version != receipt["revision"]:
             return None
         state["quiz_recovery_used"] = True
         return (
@@ -379,23 +411,30 @@ class MasteryLoopCapability:
         if not self.is_active(context):
             return None
         state = context.extension("mastery")
-        notice = ""
-        if state.get("profile_write_pending"):
+        notices = []
+        if state.get("profile_write_pending") or state.get("assessment_notice"):
             if not final_text.strip() and not state.get("card_posted"):
                 # This hook also runs after every tool batch. An optional
                 # storage notice cannot end work still in progress; append it
                 # only to a real final answer or an accepted question card.
                 return None
-            # Optional memory failure must not deadlock otherwise valid tutoring.
-            # The native status corrects any unsupported persistence promise;
-            # it does not classify or discard the learner-facing explanation.
-            state["profile_write_pending"] = False
-            state["profile_receipt"] = {"status": "not_saved"}
             from deeptutor.services.prompt import get_prompt_manager
             from deeptutor.services.prompt.lookup import prompt_text
 
             pack = get_prompt_manager().load_prompts("mastery", "mastery_loop", context.language)
-            notice = prompt_text(pack, ("notices", "profile_not_saved"))
+            if state.get("profile_write_pending"):
+                # Optional memory failure must not deadlock otherwise valid tutoring.
+                # The native status corrects any unsupported persistence promise;
+                # it does not classify or discard the learner-facing explanation.
+                state["profile_write_pending"] = False
+                state["profile_receipt"] = {"status": "not_saved"}
+                notices.append(prompt_text(pack, ("notices", "profile_not_saved")))
+            assessment = state.pop("assessment_notice", None)
+            if assessment:
+                # An answer that was not graded must not look graded (#2363);
+                # the tutor's prose alone is not a reliable carrier for that.
+                notices.append(prompt_text(pack, ("notices", "assessment_" + assessment)))
+        notice = "\n\n".join(n for n in notices if n)
 
         def with_notice(override):
             if not notice:
@@ -448,14 +487,14 @@ class MasteryLoopCapability:
             or json.loads(result.content).get("path_id") != str(binding[0]).strip()
         ):
             return None
+        from deeptutor.capabilities.mastery.snapshot import SNAPSHOT_HEADER, compact_status
+
+        # How to read the snapshot is stated once in the system prompt; the
+        # message itself carries only this turn's state.
+        state = compact_status(json.loads(result.content))
         block = PromptBlock(
             "mastery_status_snapshot",
-            "[Current-turn mastery_status snapshot]\n"
-            "The runtime has already read mastery_status for this turn and active path. "
-            "Use this result directly; do not call mastery_status again just to begin. "
-            "Refresh with mastery_status after changing the path, mode, outline, or progress "
-            "when updated state is needed. Earlier turns' snapshots are historical only.\n"
-            + result.content,
+            SNAPSHOT_HEADER + json.dumps(state, ensure_ascii=False),
         )
         context.extension("mastery")["status_snapshot"] = block.content
         return block
@@ -655,10 +694,16 @@ def _mode_binder(context: UnifiedContext) -> Callable[[str], None]:
     """
 
     def bind(mode: str) -> None:
+        from deeptutor.capabilities.mastery.mode import OUTLINE, normalize_mode
+
         context.metadata["mastery_session_mode"] = mode
         # Read back by the turn runtime after the turn, so the conversation
         # resumes in the mode it ended in rather than the one it began in.
         context.metadata["mastery_session_mode_changed"] = True
+        if normalize_mode(mode) == OUTLINE:
+            load_outline_tools = context.extension("mastery").get(OUTLINE_TOOL_LOADER)
+            if callable(load_outline_tools):
+                load_outline_tools()
 
     return bind
 

@@ -18,6 +18,8 @@ data/
 /.github/tdd/
 /site/
 .claude
+.omc/
+.trellis/
 .agents/
 .workbuddy/
 
