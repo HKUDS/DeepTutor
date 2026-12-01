@@ -100,6 +100,14 @@ export function AnswerCard({
         disabled={disabled}
         className="max-h-[240px] min-h-[96px] w-full resize-none overflow-y-auto bg-transparent px-3 pb-3 pt-2 text-[13.5px] leading-relaxed text-[var(--foreground)] outline-none placeholder:text-[var(--muted-foreground)]/80 disabled:opacity-60"
       />
+      <div
+        aria-hidden="true"
+        className="h-1 w-full opacity-60"
+        style={{
+          background:
+            "linear-gradient(90deg, transparent, var(--primary), transparent)",
+        }}
+      />
       <button
         type="button"
         onClick={() => {
