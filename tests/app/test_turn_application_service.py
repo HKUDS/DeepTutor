@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -9,6 +11,7 @@ from deeptutor.app.container import RuntimeRegistry
 from deeptutor.app.service import TurnApplicationService
 from deeptutor.core.stream import StreamEvent, StreamEventType
 from deeptutor.runtime.coordination import MemoryCoordinator
+from deeptutor.services.session.context_builder import ContextBuilder
 from deeptutor.services.session.sqlite_store import SQLiteSessionStore
 from deeptutor.services.session.turn_runtime import _TurnExecution
 
@@ -43,6 +46,41 @@ async def test_history_budget_failure_is_terminal_before_answer_execution(
     assert done["metadata"]["status"] == "failed"
     assert done["metadata"]["retryable"] is False
     assert calls["count"] == 0
+
+
+@pytest.mark.asyncio
+async def test_followup_to_oversized_tool_call_streams_notice_and_finishes(
+    submission_service, monkeypatch
+):
+    from tests.services.session.test_model_history import turn_record
+
+    service, store, _, _, calls = submission_service
+    monkeypatch.setenv("DEEPTUTOR_CHAT_ENGINE", "python")
+    monkeypatch.setattr("deeptutor.services.session.context_builder.ContextBuilder", ContextBuilder)
+    monkeypatch.setattr(
+        ContextBuilder, "_summarize", AsyncMock(side_effect=ValueError("unavailable"))
+    )
+    config = SimpleNamespace(model="gpt-test", binding="openai", context_window=2048)
+    monkeypatch.setattr("deeptutor.services.llm.config.get_llm_config", lambda: config)
+    sid = (await store.create_session())["id"]
+    record = turn_record()
+    arguments = json.dumps({"query": "lookup material " * 3000})
+    record["messages"][1]["tool_calls"][0]["function"]["arguments"] = arguments
+    await store.add_message(sid, "user", "Earlier question")
+    await store.add_message(sid, "assistant", "Earlier answer", metadata={"model_turn": record})
+
+    _, turn = await service.start_turn({"session_id": sid, "content": "Explain the answer"})
+    events = [event async for event in service.subscribe_turn(turn["id"])]
+
+    done = next(event for event in events if event["type"] == "done")
+    assert done["metadata"]["status"] == "completed"
+    notices = [e for e in events if e["type"] == "progress" and e["source"] == "history_replay"]
+    assert len(notices) == 1
+    assert notices[0]["content"].strip()
+    assert notices[0]["metadata"]["call_id"]
+    assert notices[0]["metadata"]["call_state"] == "complete"
+    assert "lookup material" not in notices[0]["content"]
+    assert calls["count"] == 1
 
 
 def _service(
