@@ -455,9 +455,10 @@ def test_keep_subdirs_rejected_archive_removes_created_folders(tmp_path: Path) -
 
 
 @pytest.mark.parametrize("keep_subdirs", [False, True])
-def test_name_too_long_for_the_filesystem_skips_only_that_member(
+def test_overlong_names_are_fitted_instead_of_failing_the_archive(
     tmp_path: Path, keep_subdirs: bool
 ) -> None:
+    """Names over the filesystem limit are shortened, and the other members survive."""
     too_long = "Ü" * 200  # 400 UTF-8 bytes: over every common filesystem limit
     src = _make_zip(
         tmp_path / "a.zip",
@@ -467,12 +468,11 @@ def test_name_too_long_for_the_filesystem_skips_only_that_member(
 
     result = safe_extract_zip(src, out, allowed_extensions=DOC_EXTS, keep_subdirs=keep_subdirs)
 
-    names = sorted(p.name for p in result.extracted)
-    assert "ok.md" in names
-    assert any(reason == "path too long" for _, reason in result.skipped)
-    if keep_subdirs:
-        # The folder made for the refused ``Week1/<too long>.md`` is not left behind.
-        assert not (out / "Week1").exists()
+    assert "ok.md" in {p.name for p in result.extracted}
+    assert len(result.extracted) == 3
+    assert result.skipped == []
+    for path in result.extracted:
+        assert all(len(part.encode("utf-8")) <= 255 for part in path.relative_to(out).parts)
 
 
 def test_keep_subdirs_keeps_an_ordinary_dot_folder(tmp_path: Path) -> None:
