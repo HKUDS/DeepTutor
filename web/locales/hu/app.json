@@ -3752,6 +3752,7 @@
   "or click to choose files": "vagy kattintson a fájlok kiválasztásához",
   "or paste a link — web page, YouTube, Bilibili": "vagy illesszen be hivatkozást – weboldal, YouTube, Bilibili",
   "Checking your library for duplicates…": "Duplikátumok keresése a könyvtárban…",
+  "Larger than the {{limit}} limit for a single file. Remove it to continue.": "Nagyobb a fájlonkénti {{limit}} korlátnál. A folytatáshoz távolítsa el.",
   "Choose from material you already uploaded": "Válasszon a már feltöltött anyagokból",
   "Create and start reading": "Létrehozás és olvasás indítása",
   "Add a separate copy instead": "Inkább külön másolat hozzáadása",

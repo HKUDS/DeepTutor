@@ -3638,6 +3638,7 @@
   "or click to choose files": "oder klick, um Dateien auszuwählen",
   "or paste a link — web page, YouTube, Bilibili": "oder Link einfügen: Webseite, YouTube, Bilibili",
   "Checking your library for duplicates…": "Bibliothek wird nach Duplikaten durchsucht…",
+  "Larger than the {{limit}} limit for a single file. Remove it to continue.": "Größer als das Limit von {{limit}} pro Datei. Entferne die Datei, um fortzufahren.",
   "Choose from material you already uploaded": "Aus bereits hochgeladenem Material auswählen",
   "Create and start reading": "Erstellen und mit dem Lesen beginnen",
   "Add a separate copy instead": "Stattdessen eine separate Kopie hinzufügen",
