@@ -37,6 +37,9 @@ def _gen_tool_id() -> str:
     return "toolu_" + "".join(secrets.choice(_ALNUM) for _ in range(22))
 
 
+DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5-5"
+
+
 class AnthropicProvider(LLMProvider):
     """LLM provider using the native Anthropic SDK for Claude models."""
 
@@ -44,7 +47,7 @@ class AnthropicProvider(LLMProvider):
         self,
         api_key: str | None = None,
         api_base: str | None = None,
-        default_model: str = "claude-sonnet-4-20250514",
+        default_model: str = DEFAULT_ANTHROPIC_MODEL,
         extra_headers: dict[str, str] | None = None,
         supports_prompt_caching: bool = True,
         binding: str = "anthropic",
@@ -568,7 +571,14 @@ class AnthropicProvider(LLMProvider):
             reasoning_effort,
             tool_choice,
         )
-        for key in ("response_format", "seed", "logit_bias", "stream", "stream_options"):
+        for key in (
+            "deeptutor_session_id",
+            "response_format",
+            "seed",
+            "logit_bias",
+            "stream",
+            "stream_options",
+        ):
             extra_kwargs.pop(key, None)
         kwargs.update({k: v for k, v in extra_kwargs.items() if v is not None})
         try:
@@ -599,7 +609,14 @@ class AnthropicProvider(LLMProvider):
             reasoning_effort,
             tool_choice,
         )
-        for key in ("response_format", "seed", "logit_bias", "stream", "stream_options"):
+        for key in (
+            "deeptutor_session_id",
+            "response_format",
+            "seed",
+            "logit_bias",
+            "stream",
+            "stream_options",
+        ):
             extra_kwargs.pop(key, None)
         kwargs.update({k: v for k, v in extra_kwargs.items() if v is not None})
         idle_timeout_s = 90
