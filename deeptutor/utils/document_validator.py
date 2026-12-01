@@ -9,6 +9,8 @@ import re
 from typing import ClassVar
 import unicodedata
 
+from deeptutor.utils.filenames import fit_filename_bytes
+
 # Characters never kept in a folder segment of a user-supplied relative path.
 _BAD_PATH_CHARS = re.compile(r'[\\:*?"<>|\x00-\x1f]')
 
@@ -148,7 +150,9 @@ class DocumentValidator:
                 f"MIME type validation failed: {guessed_mime}. File may be malicious or corrupted."
             )
 
-        return safe_name
+        # Keep the name writable: a single path component is limited to 255
+        # UTF-8 bytes on ext4, so trim the stem instead of failing at open().
+        return fit_filename_bytes(safe_name, suffix=ext)
 
     @staticmethod
     def sanitize_relative_dir(rel_path: str | None) -> str:
@@ -175,7 +179,7 @@ class DocumentValidator:
                 continue
             if seg == "..":
                 raise ValueError("Invalid folder path")
-            safe = _BAD_PATH_CHARS.sub("", seg).strip().strip(".")[:128]
+            safe = fit_filename_bytes(_BAD_PATH_CHARS.sub("", seg).strip().strip(".")[:128])
             if safe:
                 parts.append(safe)
         return "/".join(parts)

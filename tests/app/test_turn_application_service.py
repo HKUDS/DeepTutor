@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -9,6 +11,7 @@ from deeptutor.app.container import RuntimeRegistry
 from deeptutor.app.service import TurnApplicationService
 from deeptutor.core.stream import StreamEvent, StreamEventType
 from deeptutor.runtime.coordination import MemoryCoordinator
+from deeptutor.services.session.context_builder import ContextBuilder
 from deeptutor.services.session.sqlite_store import SQLiteSessionStore
 from deeptutor.services.session.turn_runtime import _TurnExecution
 
@@ -43,6 +46,41 @@ async def test_history_budget_failure_is_terminal_before_answer_execution(
     assert done["metadata"]["status"] == "failed"
     assert done["metadata"]["retryable"] is False
     assert calls["count"] == 0
+
+
+@pytest.mark.asyncio
+async def test_followup_to_oversized_tool_call_streams_notice_and_finishes(
+    submission_service, monkeypatch
+):
+    from tests.services.session.test_model_history import turn_record
+
+    service, store, _, _, calls = submission_service
+    monkeypatch.setenv("DEEPTUTOR_CHAT_ENGINE", "python")
+    monkeypatch.setattr("deeptutor.services.session.context_builder.ContextBuilder", ContextBuilder)
+    monkeypatch.setattr(
+        ContextBuilder, "_summarize", AsyncMock(side_effect=ValueError("unavailable"))
+    )
+    config = SimpleNamespace(model="gpt-test", binding="openai", context_window=2048)
+    monkeypatch.setattr("deeptutor.services.llm.config.get_llm_config", lambda: config)
+    sid = (await store.create_session())["id"]
+    record = turn_record()
+    arguments = json.dumps({"query": "lookup material " * 3000})
+    record["messages"][1]["tool_calls"][0]["function"]["arguments"] = arguments
+    await store.add_message(sid, "user", "Earlier question")
+    await store.add_message(sid, "assistant", "Earlier answer", metadata={"model_turn": record})
+
+    _, turn = await service.start_turn({"session_id": sid, "content": "Explain the answer"})
+    events = [event async for event in service.subscribe_turn(turn["id"])]
+
+    done = next(event for event in events if event["type"] == "done")
+    assert done["metadata"]["status"] == "completed"
+    notices = [e for e in events if e["type"] == "progress" and e["source"] == "history_replay"]
+    assert len(notices) == 1
+    assert notices[0]["content"].strip()
+    assert notices[0]["metadata"]["call_id"]
+    assert notices[0]["metadata"]["call_state"] == "complete"
+    assert "lookup material" not in notices[0]["content"]
+    assert calls["count"] == 1
 
 
 def _service(
@@ -109,6 +147,65 @@ def submission_service(monkeypatch, tmp_path):
     coordinator = MemoryCoordinator(lease_ttl_seconds=30)
     service, registry = _service(store, coordinator, "worker-a")
     return service, store, coordinator, registry, calls
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pause_at", ["insert_receipt", "link"])
+async def test_stop_during_reply_persistence_keeps_one_linked_reply(
+    submission_service, monkeypatch, pause_at
+):
+    service, store, coordinator, registry, _ = submission_service
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    saved_ids = []
+    add_message = store.add_message
+    link_turn_message = store.link_turn_message
+
+    async def delayed_add_message(*args, **kwargs):
+        message_id = await add_message(*args, **kwargs)
+        if kwargs.get("role") == "assistant":
+            saved_ids.append(message_id)
+            if pause_at == "insert_receipt" and len(saved_ids) == 1:
+                entered.set()
+                await release.wait()
+        return message_id
+
+    async def delayed_link(*args, **kwargs):
+        if pause_at == "link" and not entered.is_set():
+            entered.set()
+            await release.wait()
+        return await link_turn_message(*args, **kwargs)
+
+    monkeypatch.setattr(store, "add_message", delayed_add_message)
+    monkeypatch.setattr(store, "link_turn_message", delayed_link)
+    session, turn = await service.start_turn({"content": "Explain Fourier transforms"})
+    turn_id = turn["id"]
+    stopping = None
+    try:
+        await asyncio.wait_for(entered.wait(), 3)
+        task = registry.get(store)._executions[turn_id].task
+        stopping = asyncio.create_task(service.cancel_turn_and_wait(turn_id, timeout_seconds=3))
+        async with asyncio.timeout(3):
+            while not task.cancelling() and not task.done():
+                await asyncio.sleep(0.01)
+        release.set()
+        assert await stopping
+        restarted = SQLiteSessionStore(store.db_path)
+        persisted = await restarted.get_turn(turn_id)
+        assert persisted["status"] == "cancelled"
+        assert await coordinator.get_lease(turn_id) is None
+        assert saved_ids == [persisted["assistant_message_id"]]
+        messages = await restarted.get_messages(session["id"])
+        assert [message["role"] for message in messages] == ["user", "assistant"]
+        assert messages[-1]["content"] == "Recovered answer"
+        events = await restarted.get_events(turn_id)
+        assert [event["type"] for event in events][-2:] == ["error", "done"]
+        assert events[-1]["metadata"]["status"] == "cancelled"
+    finally:
+        release.set()
+        if stopping is not None:
+            await asyncio.gather(stopping, return_exceptions=True)
+        await registry.get(store).close()
 
 
 @pytest.mark.asyncio

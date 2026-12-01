@@ -269,7 +269,7 @@ it("projects old accounts and models without rewriting stored data or combining 
 });
 it("keeps a flat model list, shows the selected identity, and never exposes credentials in model pages", () => {
   render(<Harness page="llm" />);
-  fireEvent.click(screen.getByRole("button", { name: /My account.*Two/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Two.*My account/ }));
   const editor = screen.getByRole("region", { name: "Model settings" });
   expect(within(editor).getByRole("heading", { name: "Two" })).toBeTruthy();
   expect(within(editor).getByLabelText("Model ID")).toHaveValue("model-two");

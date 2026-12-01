@@ -1,6 +1,7 @@
 "use client";
 
 import { PageHeader } from '@/components/layout/FeaturePage'
+import { createContext, useContext, useId } from 'react'
 import type {
   CatalogProfile,
   ServiceName,
@@ -136,6 +137,14 @@ export function labelClass(
   return "text-[10px] font-semibold uppercase tracking-[0.16em]";
 }
 
+// Lets a control inside a row take its accessible name from the row title.
+// `Toggle` consumes this so switches stop announcing only "switch".
+const SettingRowLabelContext = createContext<string | undefined>(undefined);
+
+export function useSettingRowLabelId() {
+  return useContext(SettingRowLabelContext);
+}
+
 // One-row settings group used on simple pages (Appearance, Status etc.).
 // Title + optional description on the left, control flushed right. Matches
 // the visual rhythm used on Codex-style preferences pages.
@@ -148,10 +157,11 @@ export function SettingRow({
   description?: string;
   control: React.ReactNode;
 }) {
+  const titleId = useId();
   return (
     <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:gap-6 border-t border-[color-mix(in_srgb,var(--border)_50%,transparent)] py-5 first:border-t-0">
       <div className="min-w-0 flex-1">
-        <div className="text-[14px] font-medium text-[var(--foreground)]">
+        <div id={titleId} className="text-[14px] font-medium text-[var(--foreground)]">
           {title}
         </div>
         {description && (
@@ -160,7 +170,11 @@ export function SettingRow({
           </p>
         )}
       </div>
-      <div className="max-w-full shrink-0">{control}</div>
+      <div className="max-w-full shrink-0">
+        <SettingRowLabelContext.Provider value={titleId}>
+          {control}
+        </SettingRowLabelContext.Provider>
+      </div>
     </div>
   );
 }

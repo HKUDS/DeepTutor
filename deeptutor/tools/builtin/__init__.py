@@ -2077,8 +2077,8 @@ class AskUserTool(_PromptHintsMixin, BaseTool):
                         "exclusive options (set multi_select: true when "
                         "choices can combine, and phrase the question "
                         "accordingly). Option labels are short (1-5 "
-                        "words); put what picking it implies in the "
-                        "description. If you recommend an option, place "
+                        "words); put what picking it implies, trade-offs "
+                        "included, in its description. If you recommend an option, place "
                         "it FIRST and append ' (Recommended)' to its "
                         "label. Never add your own 'Other' option — the "
                         "card offers free-form input automatically."
@@ -2094,8 +2094,7 @@ class AskUserTool(_PromptHintsMixin, BaseTool):
                             "header": {
                                 "type": "string",
                                 "description": (
-                                    "Very short tab label (max 12 chars), "
-                                    "e.g. 'Scope', 'Depth', '受众'."
+                                    "Very short tab label (max 12 chars), e.g. 'Scope', '受众'."
                                 ),
                             },
                             "options": {
@@ -2103,26 +2102,13 @@ class AskUserTool(_PromptHintsMixin, BaseTool):
                                 "items": {
                                     "type": "object",
                                     "properties": {
-                                        "label": {
-                                            "type": "string",
-                                            "description": ("Concise display text (1-5 words)."),
-                                        },
-                                        "description": {
-                                            "type": "string",
-                                            "description": (
-                                                "What this choice means or "
-                                                "implies, trade-offs "
-                                                "included."
-                                            ),
-                                        },
+                                        "label": {"type": "string"},
+                                        "description": {"type": "string"},
                                     },
                                     "required": ["label"],
                                 },
                             },
-                            "multi_select": {
-                                "type": "boolean",
-                                "description": ("true = the user may pick several options."),
-                            },
+                            "multi_select": {"type": "boolean"},
                             "id": {"type": "string"},
                             "allow_free_text": {"type": "boolean"},
                             "placeholder": {
@@ -2136,11 +2122,7 @@ class AskUserTool(_PromptHintsMixin, BaseTool):
                 ToolParameter(
                     name="intro",
                     type="string",
-                    description=(
-                        "Optional one-line lead-in shown above the "
-                        "questions (e.g. 'To tailor the research, please "
-                        "answer:')."
-                    ),
+                    description=("Optional one-line lead-in shown above the questions."),
                     required=False,
                 ),
                 # NOTE: the legacy top-level ``{question, options}`` shape
@@ -2448,13 +2430,11 @@ class CronTool(_PromptHintsMixin, BaseTool):
                 "Schedule a task to run later, list scheduled tasks, or "
                 "cancel one. When a task is due, its message is executed "
                 "as a new instruction in this same conversation and the "
-                "result is delivered here. Use action='schedule' with "
-                "`message` plus EXACTLY ONE of: `at` (ISO 8601 time, one-"
-                "shot), `every_seconds` (repeating interval, min 30), or "
-                "`cron_expr` (cron expression like '0 9 * * *', optional "
-                "`tz` IANA timezone). Use action='list' to see this "
-                "conversation's tasks and action='cancel' with `job_id` "
-                "to remove one. Times without a timezone are server-local."
+                "result is delivered here. action='schedule' needs "
+                "`message` plus EXACTLY ONE of `at`, `every_seconds` or "
+                "`cron_expr`; 'list' shows this conversation's tasks; "
+                "'cancel' needs `job_id`. Times without a timezone are "
+                "server-local."
             ),
             parameters=[
                 ToolParameter(
@@ -2497,7 +2477,7 @@ class CronTool(_PromptHintsMixin, BaseTool):
                 ToolParameter(
                     name="cron_expr",
                     type="string",
-                    description="schedule (cron): 5-field cron expression, e.g. '0 9 * * 1-5'.",
+                    description="schedule (cron): 5-field cron expression, e.g. '0 9 * * 1-5'; optional tz.",
                     required=False,
                 ),
                 ToolParameter(
