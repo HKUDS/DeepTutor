@@ -3538,6 +3538,7 @@
   "or click to choose files": "або натисніть, щоб вибрати файли",
   "or paste a link — web page, YouTube, Bilibili": "або вставте посилання — вебсторінка, YouTube, Bilibili",
   "Checking your library for duplicates…": "Перевірка бібліотеки на дублікати…",
+  "Larger than the {{limit}} limit for a single file. Remove it to continue.": "Перевищує ліміт {{limit}} для одного файлу. Вилучіть його, щоб продовжити.",
   "Choose from material you already uploaded": "Оберіть із матеріалу, який ви вже завантажили",
   "Create and start reading": "Створити й почати читання",
   "Add a separate copy instead": "Натомість додати окрему копію",
