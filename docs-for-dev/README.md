@@ -54,6 +54,8 @@ installation before deciding to reinstall it.
   baseline/after, accessibility checks and payload limits for those surfaces.
 - [Reading and mastery UI audit](perf/reading-mastery-ui.md): measured
   baseline/after, layout stability, bundle budget and accessibility checks.
+- [Chat UI audit](perf/chat-ui.md): measured baseline/after, layout stability,
+  bundle budget and accessibility checks for the chat surface.
 
 ### Storage, deployment and feature contracts
 
