@@ -110,6 +110,7 @@ from deeptutor.utils.document_extractor import (
 from deeptutor.utils.document_validator import DocumentValidator
 from deeptutor.utils.error_utils import format_exception_message
 from deeptutor.utils.file_types import FileTypeRouter
+from deeptutor.utils.filenames import NAME_MAX_BYTES, fit_filename_bytes
 
 # Initialize logger with config
 config = load_config_with_main("main.yaml", PROJECT_ROOT)
@@ -428,7 +429,9 @@ _BAD_PATH_CHARS = re.compile(r'[\\:*?"<>|\x00-\x1f]')
 def _sanitize_path_segment(segment: str) -> str:
     """Sanitize a single folder/file path segment for safe FS use."""
     cleaned = _BAD_PATH_CHARS.sub("", segment).strip().strip(".")
-    return cleaned[:128]
+    # 128 characters of CJK is up to 384 bytes — still over the 255-byte
+    # ext4 component limit, so byte-fit after the character cap.
+    return fit_filename_bytes(cleaned[:128], max_bytes=NAME_MAX_BYTES)
 
 
 def _sanitize_rel_subdir(rel_path: str | None) -> str:

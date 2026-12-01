@@ -118,6 +118,10 @@ async def lifespan(app: FastAPI):
     # Validate configuration consistency
     validate_tool_consistency()
 
+    from deeptutor.services.mcp.network import warn_fake_ip_config_if_set
+
+    warn_fake_ip_config_if_set()
+
     # Build one process-level dependency graph.  Every adapter resolves turns
     # through this container, so a WebSocket cannot accidentally construct a
     # second store/runtime for the same authenticated scope.
