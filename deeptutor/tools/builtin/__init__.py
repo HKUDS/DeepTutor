@@ -37,11 +37,22 @@ class _PromptHintsMixin:
         return load_prompt_hints(self.name, language=language)
 
 
+def _model_tool_result(result: dict[str, Any]) -> ToolResult:
+    content = result.get("answer", "")
+    if result.get("truncated"):
+        content = f"{content}\n\n[Partial answer: the model reached its output limit.]".strip()
+    return ToolResult(content=content, metadata=result)
+
+
 class BrainstormTool(_PromptHintsMixin, BaseTool):
     def get_definition(self) -> ToolDefinition:
         return ToolDefinition(
             name="brainstorm",
-            description="Broadly explore multiple possibilities for a topic and give a short rationale for each.",
+            description=(
+                "Broadly explore multiple possibilities for a topic and give a short "
+                "rationale for each. Use for alternative angles or early-stage options "
+                "before committing to a solution."
+            ),
             parameters=[
                 ToolParameter(
                     name="topic",
@@ -60,16 +71,12 @@ class BrainstormTool(_PromptHintsMixin, BaseTool):
     async def execute(self, **kwargs: Any) -> ToolResult:
         from deeptutor.tools.brainstorm import brainstorm
 
+        # Let the service resolve trusted LLM settings.
         result = await brainstorm(
             topic=kwargs.get("topic", ""),
             context=kwargs.get("context", ""),
-            api_key=kwargs.get("api_key"),
-            base_url=kwargs.get("base_url"),
-            model=kwargs.get("model"),
-            max_tokens=kwargs.get("max_tokens"),
-            temperature=kwargs.get("temperature"),
         )
-        return ToolResult(content=result.get("answer", ""), metadata=result)
+        return _model_tool_result(result)
 
 
 def _rag_sources(result: dict[str, Any], *, query: str, kb_name: str) -> list[dict[str, Any]]:
@@ -115,6 +122,89 @@ def _rag_selector_error(message: str) -> ToolResult:
         success=False,
         metadata={"evidence_kind": "exact_source_visual", "error_type": "invalid_selector"},
     )
+
+
+def _semantic_tool_result(
+    result: dict[str, Any], *, query: str, kb_name: str, vision_supported: bool
+) -> ToolResult:
+    """Shape one semantic ``rag_search`` result into the tool's envelope."""
+    content = result.get("answer") or result.get("content", "")
+    failed = bool(result.get("error_type") or result.get("needs_reindex"))
+    if not content and result.get("error_type"):
+        content = f"Knowledge base '{kb_name}' search failed ({result['error_type']})."
+    elif not content and result.get("needs_reindex"):
+        content = f"Knowledge base '{kb_name}' needs reindexing before it can be searched."
+    elif not content and not result.get("sources"):
+        content = (
+            f"No matching content was found in knowledge base '{kb_name}'. "
+            "The search completed successfully."
+        )
+    visual_sources = [
+        source
+        for source in (result.get("sources") or [])
+        if isinstance(source, dict) and source.get("visual_asset_id")
+    ]
+    model_message = None
+    if visual_sources and vision_supported:
+        model_message = _rag_visual_model_message(kb_name, visual_sources)
+        if model_message is None:
+            content += "\nRetrieved source visuals were unavailable for pixel inspection."
+    elif visual_sources:
+        content += (
+            "\nThe selected model cannot inspect source image pixels. "
+            "Use the retrieved caption and text context; do not claim to have seen the image."
+        )
+    return ToolResult(
+        content=content,
+        sources=_rag_sources(result, query=query, kb_name=kb_name),
+        metadata=result,
+        success=not failed,
+        model_message=model_message,
+    )
+
+
+def _document_keys_of(value: Any) -> set[str]:
+    """Normalised relative path (under raw/) a document is recognised by, case-exact."""
+    normalized = str(value or "").replace("\\", "/").strip("/")
+    return {normalized} if normalized else set()
+
+
+def _scoped_source_identity(entry: dict[str, Any]) -> set[str] | None:
+    """Document keys one retrieved source entry claims, or ``None`` if it names none.
+
+    Pipelines disagree on how a provenance row names its document —
+    ``document_key`` (LlamaIndex source pages), ``file_name``/``source``
+    (chunk provenance). Full-path namings (``document_key`` and
+    ``source``, the row's location under the KB's ``raw`` directory) are
+    authoritative: when either is present it alone defines the row's
+    identity, and basename-only metadata (``file_name``) cannot widen
+    it (#2374). A row whose full path is under another folder therefore
+    never matches a bare basename request — or a different folder path.
+    Rows that name no document at all (query metadata) stay neutral.
+    """
+    keys: set[str] = set()
+    for field in ("document_key", "source"):
+        keys |= _document_keys_of(entry.get(field))
+    if not keys:
+        keys = _document_keys_of(entry.get("file_name"))
+    return keys or None
+
+
+def _split_scoped_sources(
+    entries: list[Any] | None, source_path: str
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Partition retrieved rows into (matching, foreign) for one source scope."""
+    wanted = _document_keys_of(source_path)
+    matching: list[dict[str, Any]] = []
+    foreign: list[dict[str, Any]] = []
+    for entry in entries or []:
+        if not isinstance(entry, dict):
+            continue
+        identity = _scoped_source_identity(entry)
+        if identity is None:
+            continue
+        (matching if identity & wanted else foreign).append(entry)
+    return matching, foreign
 
 
 def _normalize_rag_selectors(kwargs: dict[str, Any]) -> dict[str, Any] | str:
@@ -170,11 +260,15 @@ class RAGTool(_PromptHintsMixin, BaseTool):
             name="rag",
             description=(
                 "Retrieve relevant passages from one of the knowledge bases the "
-                "user attached to this turn. Call once per knowledge base you "
-                "want to consult; the system runs them in parallel."
+                "user attached to this turn. Use when the answer is likely covered "
+                "by them (definitions, formulas, textbook explanations). Call once "
+                "per knowledge base you want to consult; the system runs them in "
+                "parallel."
             ),
             parameters=[
-                ToolParameter(name="query", type="string", description="Search query."),
+                ToolParameter(
+                    name="query", type="string", description="Non-empty natural-language query."
+                ),
                 ToolParameter(
                     name="kb_name",
                     type="string",
@@ -185,7 +279,12 @@ class RAGTool(_PromptHintsMixin, BaseTool):
                     type="string",
                     required=False,
                     nullable=True,
-                    description="Exact document path from kb_files for visual/page inspection; prevents substitution across sources.",
+                    description=(
+                        "Exact document path from kb_files. Alone, it scopes an ordinary "
+                        "text query to that one document — never the whole knowledge base. "
+                        "Together with a page, figure, region or asset_id it instead selects "
+                        "exact visual/page inspection."
+                    ),
                 ),
                 ToolParameter(
                     name="asset_id",
@@ -301,15 +400,24 @@ class RAGTool(_PromptHintsMixin, BaseTool):
             raise ValueError("RAG requires an explicit kb_name.")
         event_sink = None if kwargs.get("_mastery_source_context") else kwargs.get("event_sink")
         vision_supported = bool(kwargs.get("_vision_supported", False))
-        from deeptutor.services.rag.source_visuals import figure_labels, retrieve_visual
+        from deeptutor.services.rag.source_visuals import (
+            figure_labels,
+            page_reference,
+            retrieve_visual,
+        )
 
         exact_keys = ("source_path", "asset_id", "figure", "page", "region", "source_hash")
         selectors = _normalize_rag_selectors(kwargs)
         if isinstance(selectors, str):
             return _rag_selector_error(selectors)
-        if any(
-            selectors.get(key) is not None and selectors.get(key) != "" for key in exact_keys
-        ) or figure_labels(query):
+        visual_requested = any(
+            selectors.get(key) is not None and selectors.get(key) != ""
+            for key in ("asset_id", "figure", "page", "region")
+        ) or bool(figure_labels(query))
+        if (
+            any(selectors.get(key) is not None and selectors.get(key) != "" for key in exact_keys)
+            or visual_requested
+        ):
             from deeptutor.multi_user.knowledge_access import resolve_for_rag
             from deeptutor.services.rag.kb_paths import resolve_kb_dir
 
@@ -317,6 +425,19 @@ class RAGTool(_PromptHintsMixin, BaseTool):
             if resource is None:
                 return ToolResult(
                     content=f"Knowledge base '{kb_name}' is not accessible.", success=False
+                )
+            if (
+                selectors.get("source_path")
+                and not visual_requested
+                and page_reference(query) is None
+            ):
+                return await self._scoped_text_search(
+                    query=query,
+                    kb_name=kb_name,
+                    kb_dir=resolve_kb_dir(resource.base_dir, resource.name),
+                    selectors=selectors,
+                    event_sink=event_sink,
+                    vision_supported=vision_supported,
                 )
             try:
                 evidence = await asyncio.to_thread(
@@ -392,38 +513,96 @@ class RAGTool(_PromptHintsMixin, BaseTool):
             event_sink=event_sink,
             **extra_kwargs,
         )
-        content = result.get("answer") or result.get("content", "")
-        failed = bool(result.get("error_type") or result.get("needs_reindex"))
-        if not content and result.get("error_type"):
-            content = f"Knowledge base '{kb_name}' search failed ({result['error_type']})."
-        elif not content and result.get("needs_reindex"):
-            content = f"Knowledge base '{kb_name}' needs reindexing before it can be searched."
-        elif not content and not result.get("sources"):
-            content = (
-                f"No matching content was found in knowledge base '{kb_name}'. "
-                "The search completed successfully."
+        return _semantic_tool_result(
+            result, query=query, kb_name=kb_name, vision_supported=vision_supported
+        )
+
+    async def _scoped_text_search(
+        self,
+        *,
+        query: str,
+        kb_name: str,
+        kb_dir: Any,
+        selectors: dict[str, Any],
+        event_sink: Any,
+        vision_supported: bool,
+    ) -> ToolResult:
+        """Semantic retrieval restricted to one source document (#2374).
+
+        Source scope and evidence modality are separate axes: an ordinary text
+        query with only ``source_path`` runs on the text path, restricted to
+        that document. It never falls back to a whole-KB search — a backend
+        that cannot enforce the scope, or a document with no matching passage,
+        fails explicitly instead of mixing in other files.
+        """
+        from deeptutor.services.rag.source_visuals import source_file
+        from deeptutor.services.rag.visual_assets import _sha256_file
+        from deeptutor.tools.rag_tool import rag_search
+
+        source_path = str(selectors["source_path"])
+        try:
+            source = await asyncio.to_thread(source_file, kb_dir, source_path)
+        except (OSError, ValueError) as exc:
+            return ToolResult(
+                content=str(exc) or "Source is unavailable; select an existing document.",
+                success=False,
+                metadata={"error_type": "source_unavailable", "source_scope": source_path},
             )
-        visual_sources = [
-            source
-            for source in (result.get("sources") or [])
-            if isinstance(source, dict) and source.get("visual_asset_id")
-        ]
-        model_message = None
-        if visual_sources and vision_supported:
-            model_message = _rag_visual_model_message(kb_name, visual_sources)
-            if model_message is None:
-                content += "\nRetrieved source visuals were unavailable for pixel inspection."
-        elif visual_sources:
-            content += (
-                "\nThe selected model cannot inspect source image pixels. "
-                "Use the retrieved caption and text context; do not claim to have seen the image."
+        expected_hash = str(selectors.get("source_hash") or "")
+        if expected_hash:
+            digest = await asyncio.to_thread(_sha256_file, source)
+            if digest != expected_hash:
+                return ToolResult(
+                    content=(
+                        "The source changed since this reference was created. "
+                        "Select its current source_path explicitly."
+                    ),
+                    success=False,
+                    metadata={"error_type": "source_changed", "source_scope": source_path},
+                )
+        result = await rag_search(
+            query=query,
+            kb_name=kb_name,
+            event_sink=event_sink,
+            document_keys=[source_path],
+        )
+        if result.get("error_type") or result.get("needs_reindex"):
+            return _semantic_tool_result(
+                result, query=query, kb_name=kb_name, vision_supported=vision_supported
             )
-        return ToolResult(
-            content=content,
-            sources=_rag_sources(result, query=query, kb_name=kb_name),
-            metadata=result,
-            success=not failed,
-            model_message=model_message,
+        matching, foreign = _split_scoped_sources(result.get("sources"), source_path)
+        if foreign:
+            provider = str(result.get("provider") or "").strip() or "rag"
+            return ToolResult(
+                content=(
+                    f"The {provider} backend did not restrict retrieval to "
+                    f"'{source_path}', so no scoped answer was returned; passages "
+                    "from other documents were withheld. Scope the query by "
+                    "rephrasing it around content you know is in that document, "
+                    "or run an unscoped semantic search without source_path."
+                ),
+                success=False,
+                metadata={
+                    "error_type": "source_scope_unsupported",
+                    "source_scope": source_path,
+                    "provider": result.get("provider"),
+                },
+            )
+        if not matching:
+            return ToolResult(
+                content=(
+                    f"No content from '{source_path}' matched this query; the scope "
+                    "was enforced and no other document was searched. Rephrase the "
+                    "query around that document's content, or check with kb_files "
+                    "that the document is indexed in this knowledge base."
+                ),
+                success=False,
+                metadata={"error_type": "source_scope_no_match", "source_scope": source_path},
+            )
+        result["sources"] = matching
+        result["source_scope"] = source_path
+        return _semantic_tool_result(
+            result, query=query, kb_name=kb_name, vision_supported=vision_supported
         )
 
 
@@ -627,15 +806,13 @@ class KnowledgeFrontierTool(_PromptHintsMixin, BaseTool):
         if manifest is None:
             raise ValueError(f"Knowledge base '{kb_name}' is not accessible.")
 
+        # Let the service resolve trusted LLM settings.
         result = await discover_frontier(
             kb_name=kb_name,
             manifest=manifest,
             focus=kwargs.get("focus", ""),
             max_papers=kwargs.get("max_papers", 5),
             years_limit=kwargs.get("years_limit", 3),
-            api_key=kwargs.get("api_key"),
-            base_url=kwargs.get("base_url"),
-            model=kwargs.get("model"),
         )
         paper_sources = [
             {
@@ -658,24 +835,23 @@ class WebSearchTool(_PromptHintsMixin, BaseTool):
     def get_definition(self) -> ToolDefinition:
         return ToolDefinition(
             name="web_search",
-            description="Search the web and return summarised results with citations.",
+            description=(
+                "Search the web and return summarised results with citations. Use "
+                "when the knowledge base is insufficient or the task needs recent "
+                "events, real-world examples, or external references."
+            ),
             parameters=[
-                ToolParameter(name="query", type="string", description="Search query."),
+                ToolParameter(
+                    name="query", type="string", description="Natural-language search query."
+                ),
             ],
         )
 
     async def execute(self, **kwargs: Any) -> ToolResult:
         from deeptutor.tools.web_search import web_search
 
-        query = kwargs.get("query", "")
-        output_dir = kwargs.get("output_dir")
-        verbose = kwargs.get("verbose", False)
-        result = await asyncio.to_thread(
-            web_search,
-            query=query,
-            output_dir=output_dir,
-            verbose=verbose,
-        )
+        # Model calls search in memory; programmatic callers own result-file paths.
+        result = await asyncio.to_thread(web_search, query=kwargs.get("query", ""))
 
         if isinstance(result, dict):
             answer = result.get("answer", "")
@@ -700,18 +876,20 @@ class ReasonTool(_PromptHintsMixin, BaseTool):
             name="reason",
             description=(
                 "Perform deep reasoning on a complex sub-problem using a dedicated LLM call. "
-                "Use when the current context is insufficient for a confident answer."
+                "Use when the context is ambiguous, several steps must be synthesized, or a "
+                "hard sub-problem needs deeper analysis; not when retrieval or a calculation "
+                "is enough."
             ),
             parameters=[
                 ToolParameter(
                     name="query",
                     type="string",
-                    description="The sub-problem to reason about.",
+                    description="One focused sub-problem to reason about.",
                 ),
                 ToolParameter(
                     name="context",
                     type="string",
-                    description="Supporting context for reasoning.",
+                    description="Only the supporting context this sub-problem needs.",
                     required=False,
                 ),
             ],
@@ -720,25 +898,32 @@ class ReasonTool(_PromptHintsMixin, BaseTool):
     async def execute(self, **kwargs: Any) -> ToolResult:
         from deeptutor.tools.reason import reason
 
+        # Let the service resolve trusted LLM settings.
         result = await reason(
             query=kwargs.get("query", ""),
             context=kwargs.get("context", ""),
-            api_key=kwargs.get("api_key"),
-            base_url=kwargs.get("base_url"),
-            model=kwargs.get("model"),
-            max_tokens=kwargs.get("max_tokens"),
-            temperature=kwargs.get("temperature"),
         )
-        return ToolResult(content=result.get("answer", ""), metadata=result)
+        return _model_tool_result(result)
 
 
 class PaperSearchToolWrapper(_PromptHintsMixin, BaseTool):
     def get_definition(self) -> ToolDefinition:
         return ToolDefinition(
             name="paper_search",
-            description="Search arXiv preprints by keyword and return concise metadata.",
+            description=(
+                "Search arXiv preprints by keyword and return concise metadata. Use "
+                "for research papers, state-of-the-art methods, or scholarly "
+                "references; skip for standard textbook questions."
+            ),
             parameters=[
-                ToolParameter(name="query", type="string", description="Search query."),
+                ToolParameter(
+                    name="query",
+                    type="string",
+                    description=(
+                        "At most 3 English words, e.g. 'agent harness'. No full "
+                        "sentences or stacked noun phrases."
+                    ),
+                ),
                 ToolParameter(
                     name="max_results",
                     type="integer",
@@ -827,20 +1012,28 @@ class ZoteroSearchToolWrapper(_PromptHintsMixin, BaseTool):
         return ToolDefinition(
             name="zotero_search",
             description=(
-                "Search a Zotero user library by title, creator, or year. Requires the "
-                "numeric Zotero user ID; an API key is needed only for private libraries."
+                "Search a Zotero user library by title, creator, or year. Use when "
+                "the user asks for an item from their Zotero library; skip for public "
+                "web or arXiv searches. Requires the numeric Zotero user ID; an API "
+                "key is needed only for private libraries."
             ),
             parameters=[
                 ToolParameter(name="query", type="string", description="Search query."),
                 ToolParameter(
                     name="user_id",
                     type="string",
-                    description="Numeric Zotero user ID from the Zotero account settings page.",
+                    description=(
+                        "Numeric Zotero user ID from the Zotero account settings page. "
+                        "Never invent one; ask the user when it is missing."
+                    ),
                 ),
                 ToolParameter(
                     name="api_key",
                     type="string",
-                    description="Zotero API key, required only for a private library.",
+                    description=(
+                        "Zotero API key for a private library. Pass it only when the user "
+                        "supplies one."
+                    ),
                     required=False,
                     default="",
                     sensitive=True,
@@ -1218,7 +1411,8 @@ class WriteMemoryTool(_PromptHintsMixin, BaseTool):
             description=(
                 "Save an explicit user preference (writing style, language "
                 "choice, depth, format) to long-term memory. Call ONLY when "
-                "the user clearly states a preference — never speculate."
+                "the user clearly states a preference — never speculate or "
+                "infer one from a single, possibly situational comment."
             ),
             parameters=[
                 ToolParameter(
@@ -1426,8 +1620,53 @@ class ListFavoritesTool(ListNotebookTool):
     def get_definition(self) -> ToolDefinition:
         definition = super().get_definition()
         definition.name = "list_favorites"
-        definition.description = "List favorites collections and archived original records. Use notebook_id to open a collection. These are saved sources; authored pages are found with search_notes."
+        definition.description = (
+            "List favorites collections and archived original records. Use notebook_id "
+            "to open a collection; specify record_id with notebook_id to read one "
+            "saved source body in 8,000-character pages, continuing with offset. "
+            "Calls without record_id list metadata only. Authored pages are found "
+            "with search_notes."
+        )
+        definition.parameters.extend(
+            [
+                ToolParameter(
+                    name="record_id",
+                    type="string",
+                    description=(
+                        "Optional saved record ID from the collection listing. "
+                        "Requires notebook_id; when omitted, no body is read."
+                    ),
+                    required=False,
+                ),
+                ToolParameter(
+                    name="offset",
+                    type="integer",
+                    description=(
+                        "Optional zero-based character offset for record_id reads. "
+                        "Defaults to 0; use next_offset from the prior result to continue."
+                    ),
+                    required=False,
+                    default=0,
+                    minimum=0,
+                ),
+            ]
+        )
         return definition
+
+    async def execute(self, **kwargs: Any) -> ToolResult:
+        if not kwargs.get("record_id"):
+            return await super().execute(**kwargs)
+
+        from deeptutor.tools.list_notebook import read_favorite_record
+
+        outcome = read_favorite_record(
+            notebook_id=str(kwargs.get("notebook_id") or ""),
+            record_id=str(kwargs["record_id"]),
+            offset=kwargs.get("offset", 0),
+        )
+        if not outcome.ok:
+            return ToolResult(content=outcome.error, success=False)
+        return ToolResult(content=outcome.text, metadata=outcome.summary or {})
 
 
 class QuestionBankTool(_PromptHintsMixin, BaseTool):
@@ -1741,7 +1980,9 @@ class GithubTool(_PromptHintsMixin, BaseTool):
             name="github",
             description=(
                 "Read-only queries against GitHub PRs / issues / repos / "
-                "CI runs via the gh CLI. This tool cannot write — no "
+                "CI runs via the gh CLI, for a specific GitHub resource. Do "
+                "not use it for general code-concept questions — answer those "
+                "directly or with web_search. This tool cannot write — no "
                 "comments, no closes, no merges."
             ),
             parameters=[
@@ -1836,8 +2077,8 @@ class AskUserTool(_PromptHintsMixin, BaseTool):
                         "exclusive options (set multi_select: true when "
                         "choices can combine, and phrase the question "
                         "accordingly). Option labels are short (1-5 "
-                        "words); put what picking it implies in the "
-                        "description. If you recommend an option, place "
+                        "words); put what picking it implies, trade-offs "
+                        "included, in its description. If you recommend an option, place "
                         "it FIRST and append ' (Recommended)' to its "
                         "label. Never add your own 'Other' option — the "
                         "card offers free-form input automatically."
@@ -1853,8 +2094,7 @@ class AskUserTool(_PromptHintsMixin, BaseTool):
                             "header": {
                                 "type": "string",
                                 "description": (
-                                    "Very short tab label (max 12 chars), "
-                                    "e.g. 'Scope', 'Depth', '受众'."
+                                    "Very short tab label (max 12 chars), e.g. 'Scope', '受众'."
                                 ),
                             },
                             "options": {
@@ -1862,26 +2102,13 @@ class AskUserTool(_PromptHintsMixin, BaseTool):
                                 "items": {
                                     "type": "object",
                                     "properties": {
-                                        "label": {
-                                            "type": "string",
-                                            "description": ("Concise display text (1-5 words)."),
-                                        },
-                                        "description": {
-                                            "type": "string",
-                                            "description": (
-                                                "What this choice means or "
-                                                "implies, trade-offs "
-                                                "included."
-                                            ),
-                                        },
+                                        "label": {"type": "string"},
+                                        "description": {"type": "string"},
                                     },
                                     "required": ["label"],
                                 },
                             },
-                            "multi_select": {
-                                "type": "boolean",
-                                "description": ("true = the user may pick several options."),
-                            },
+                            "multi_select": {"type": "boolean"},
                             "id": {"type": "string"},
                             "allow_free_text": {"type": "boolean"},
                             "placeholder": {
@@ -1895,11 +2122,7 @@ class AskUserTool(_PromptHintsMixin, BaseTool):
                 ToolParameter(
                     name="intro",
                     type="string",
-                    description=(
-                        "Optional one-line lead-in shown above the "
-                        "questions (e.g. 'To tailor the research, please "
-                        "answer:')."
-                    ),
+                    description=("Optional one-line lead-in shown above the questions."),
                     required=False,
                 ),
                 # NOTE: the legacy top-level ``{question, options}`` shape
@@ -2081,10 +2304,112 @@ class LoadToolsTool(_PromptHintsMixin, BaseTool):
                 + ", ".join(outcome["unknown"])
                 + " (use exact names from the Extended Tools section)"
             )
+        content = "\n".join(parts)
+        schemas = outcome.get("schemas") or []
+        if schemas:
+            # Proxy mode: the schemas stay out of ``tools[]`` (the start of the
+            # cached prompt) and travel here, at the end of the messages.
+            content = "\n\n".join(
+                [
+                    content,
+                    "The tools defined below are not in your tool list. Call them with `call_tool`: "
+                    '{"name": "<tool name>", "arguments": {<the tool\'s parameters>}}. '
+                    "Their definitions (name, description, JSON-Schema parameters):",
+                    "\n".join(
+                        json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
+                        for schema in schemas
+                    ),
+                    "If these definitions are no longer in the conversation, call "
+                    "`load_tools` again to read them.",
+                ]
+            )
+        # Usage rules for the loaded tools (e.g. setup's confirm-before-apply
+        # protocol) arrive with their schemas, not in the system prompt.
+        content = "\n\n".join([content, *(outcome.get("guides") or [])]).strip()
         return ToolResult(
-            content="\n".join(parts) or "(nothing to load)",
+            content=content or "(nothing to load)",
             success=not outcome["unknown"] or bool(outcome["loaded"]),
-            metadata=outcome,
+            metadata={key: value for key, value in outcome.items() if key != "schemas"},
+        )
+
+
+class CallToolTool(_PromptHintsMixin, BaseTool):
+    """Call an Extended Tool that ``load_tools`` returned the definition of.
+
+    The chat loop forwards a ``call_tool`` call to the named tool before
+    dispatch (``AgenticLoopPipeline._resolve_proxied_tool_calls``), so the
+    real tool runs with its own argument checks, injected kwargs and trace.
+    ``tools[]`` therefore never changes when a tool is loaded. This
+    ``execute`` only runs when the call could not be forwarded.
+    """
+
+    def get_definition(self) -> ToolDefinition:
+        return ToolDefinition(
+            name="call_tool",
+            description=(
+                "Call an Extended Tool after `load_tools` returned its definition. "
+                "Tools in your tool list are called directly, not through this."
+            ),
+            parameters=[
+                ToolParameter(
+                    name="name",
+                    type="string",
+                    description="Exact name of the loaded Extended Tool.",
+                ),
+                ToolParameter(
+                    name="arguments",
+                    type="object",
+                    description="Arguments for that tool, following its parameters.",
+                ),
+            ],
+        )
+
+    #: What to tell the model for each reason ``call_tool`` was not forwarded
+    #: (:data:`deeptutor.runtime.registry.deferred_tools.PROXY_REFUSALS`).
+    _REFUSALS: dict[str, str] = {
+        "missing_name": (
+            "call_tool needs `name`: the exact name of a tool whose definition "
+            "`load_tools` returned."
+        ),
+        "self": (
+            "call_tool cannot call itself. Put the loaded tool's name in `name` and "
+            "its parameters in `arguments`."
+        ),
+        "in_tool_list": ("`{name}` is in your tool list. Call it directly, not through call_tool."),
+        "proxy_off": (
+            "call_tool is not in use in this conversation: loaded tools appear in your "
+            "tool list. Call `{name}` directly (load it with `load_tools` first if it "
+            "is not there)."
+        ),
+        "unknown": (
+            "`{name}` is not a tool available in this conversation. Use an exact name "
+            "from the Extended Tools section."
+        ),
+        "not_loaded": (
+            "`{name}` is not loaded yet. Call `load_tools` with it first; its result "
+            "gives the definition and says how to call it."
+        ),
+        "bad_arguments": (
+            "`arguments` must be a JSON object of `{name}`'s parameters, e.g. "
+            '{{"name": "{name}", "arguments": {{"key": "value"}}}}. Nothing was run.'
+        ),
+    }
+
+    async def execute(self, **kwargs: Any) -> ToolResult:
+        from deeptutor.runtime.registry.deferred_tools import proxy_call_refusal
+
+        name = str(kwargs.get("name") or "").strip()
+        reason, _ = proxy_call_refusal(kwargs.get("_tool_loader"), name, kwargs.get("arguments"))
+        # ``None`` means the call was forwardable but reached this tool anyway
+        # (a caller outside the chat loop); say so rather than guess.
+        template = self._REFUSALS.get(reason or "", "") or (
+            "`{name}` could not be called through call_tool here. Call it from a chat "
+            "turn after `load_tools` returned its definition."
+        )
+        return ToolResult(
+            content=template.format(name=name or "(missing)"),
+            success=False,
+            metadata={"refusal": reason or "not_forwarded"},
         )
 
 
@@ -2105,13 +2430,11 @@ class CronTool(_PromptHintsMixin, BaseTool):
                 "Schedule a task to run later, list scheduled tasks, or "
                 "cancel one. When a task is due, its message is executed "
                 "as a new instruction in this same conversation and the "
-                "result is delivered here. Use action='schedule' with "
-                "`message` plus EXACTLY ONE of: `at` (ISO 8601 time, one-"
-                "shot), `every_seconds` (repeating interval, min 30), or "
-                "`cron_expr` (cron expression like '0 9 * * *', optional "
-                "`tz` IANA timezone). Use action='list' to see this "
-                "conversation's tasks and action='cancel' with `job_id` "
-                "to remove one. Times without a timezone are server-local."
+                "result is delivered here. action='schedule' needs "
+                "`message` plus EXACTLY ONE of `at`, `every_seconds` or "
+                "`cron_expr`; 'list' shows this conversation's tasks; "
+                "'cancel' needs `job_id`. Times without a timezone are "
+                "server-local."
             ),
             parameters=[
                 ToolParameter(
@@ -2154,7 +2477,7 @@ class CronTool(_PromptHintsMixin, BaseTool):
                 ToolParameter(
                     name="cron_expr",
                     type="string",
-                    description="schedule (cron): 5-field cron expression, e.g. '0 9 * * 1-5'.",
+                    description="schedule (cron): 5-field cron expression, e.g. '0 9 * * 1-5'; optional tz.",
                     required=False,
                 ),
                 ToolParameter(
@@ -2239,6 +2562,7 @@ CONFIGURABLE_BUILTIN_TOOL_NAMES: tuple[str, ...] = (
     "kb_files",
     "knowledge_frontier",
     "read_source",
+    "propose_book_edit",
     "read_memory",
     "write_memory",
     "learning_status",
@@ -2254,6 +2578,7 @@ CONFIGURABLE_BUILTIN_TOOL_NAMES: tuple[str, ...] = (
     "github",
     "exec",
     "load_tools",
+    "call_tool",
     "cron",
     "ask_user",
     "mastery_topics",
@@ -2312,6 +2637,7 @@ __all__ = [
     "PartnerSearchTool",
     "RAGTool",
     "LoadToolsTool",
+    "CallToolTool",
     "ReadMemoryTool",
     "ReadSkillTool",
     "ReadSourceTool",

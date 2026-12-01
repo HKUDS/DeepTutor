@@ -482,11 +482,13 @@ class SkillService:
         if resolved is None:
             raise SkillNotFoundError(name)
         skill_dir, _source = resolved
+        # POSIX form, sorted as text: the model asks for files the way SKILL.md
+        # links them ("references/outline.md"), whatever the server's OS.
         files: list[str] = []
-        for path in sorted(skill_dir.rglob("*")):
+        for path in skill_dir.rglob("*"):
             if path.is_file() and not path.name.startswith("."):
-                files.append(str(path.relative_to(skill_dir)))
-        return files
+                files.append(path.relative_to(skill_dir).as_posix())
+        return sorted(files)
 
     # ── runtime loading (manifest + always) ─────────────────────────────
 
@@ -1005,31 +1007,42 @@ class SkillService:
 
 
 def render_skills_manifest(entries: list[SkillSummaryEntry]) -> str:
-    """Render manifest rows into the system-prompt Skills block.
+    """Render manifest rows into the Skills runtime snapshot.
 
-    ``always`` entries are excluded — their full bodies are already injected
-    eagerly, so listing them again would only waste tokens. Duplicate names
-    keep their first occurrence (caller orders user > admin > builtin).
+    Only skills the model can actually use are listed. ``always`` entries are
+    excluded — their full bodies are already injected eagerly, so listing them
+    again would only waste tokens. Unavailable skills collapse into one count
+    line (with their unmet requirements) so the model can still explain why a
+    workflow is missing without paying a row per skill. With no usable skill
+    the result is empty: no header, and no ``read_skill`` mounted for a list
+    the model cannot use. Duplicate names keep their first occurrence (caller
+    orders user > admin > builtin).
     """
     seen: set[str] = set()
     lines: list[str] = []
+    unavailable = 0
+    missing: list[str] = []
     for entry in entries:
         if entry.always or entry.name in seen:
             continue
         seen.add(entry.name)
-        suffix = ""
         if not entry.available:
-            suffix = f" (unavailable: {', '.join(entry.missing)})"
+            unavailable += 1
+            missing.extend(item for item in entry.missing if item not in missing)
+            continue
         description = entry.description or entry.name
-        lines.append(f"- **{entry.name}** — {description}{suffix}")
+        lines.append(f"- **{entry.name}** — {description}")
     if not lines:
         return ""
+    if unavailable:
+        reason = f" (missing: {', '.join(missing)})" if missing else ""
+        noun = "skill is" if unavailable == 1 else "skills are"
+        lines.append(f"- {unavailable} more {noun} installed but unavailable here{reason}.")
     return (
         "## Skills\n"
         "Specialised playbooks available on demand. When a task matches a "
         "skill's description, call `read_skill` with its name BEFORE "
-        "attempting the task, then follow the returned instructions. Skills "
-        "marked unavailable cannot be used until their requirements are met.\n\n" + "\n".join(lines)
+        "attempting the task, then follow the returned instructions.\n\n" + "\n".join(lines)
     )
 
 

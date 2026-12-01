@@ -2,11 +2,13 @@ import type {
   ClientCommand,
   ServerEvent,
 } from "@/contracts/generated/turn-protocol";
+import { scopedUrl } from "@/lib/workspace-scope";
 
-import type {
-  ChatMessage,
-  StreamEvent,
-  StreamEventType,
+import {
+  NO_LLM_ACCESS,
+  type ChatMessage,
+  type StreamEvent,
+  type StreamEventType,
 } from "../model/protocol";
 import {
   TurnRuntimeClient,
@@ -45,7 +47,7 @@ function toStreamEvent(event: ServerEvent): StreamEvent | null {
     // Translate them for the chat reducer instead of leaving STREAM_START
     // pending forever. A failed subscription can still recover its live turn.
     const terminal = new Set([
-      "start_turn_rejected", "regenerate_rejected", "invalid_command",
+      "start_turn_rejected", NO_LLM_ACCESS, "regenerate_rejected", "invalid_command",
       "invalid_json", "unsupported_protocol_version", "unknown_message_type",
     ]).has(event.error_code);
     return {
@@ -97,6 +99,7 @@ export class UnifiedTurnClient {
 
   constructor(onEvent: (event: StreamEvent) => void, onClose?: () => void) {
     this.runtime = new TurnRuntimeClient({
+      url: scopedUrl("/ws"),
       onEvent(event) {
         const streamEvent = toStreamEvent(event);
         if (streamEvent) onEvent(streamEvent);
@@ -131,6 +134,10 @@ export class UnifiedTurnClient {
   /** Send, and resolve with whether the server accepted the command. */
   sendAwaitingAck(message: OutboundTurnCommand): Promise<boolean> {
     return this.runtime.sendAwaitingAck(command(message));
+  }
+
+  cancelCurrentTurn(): Promise<boolean> {
+    return this.runtime.cancelCurrentTurn();
   }
 
   disconnect(): void {

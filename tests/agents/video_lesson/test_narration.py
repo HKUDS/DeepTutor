@@ -19,7 +19,13 @@ def test_narrate_falls_back_to_captions_when_speech_fails(monkeypatch) -> None:
     async def broken(text: str, voice: str) -> Clip:
         raise RuntimeError("offline")
 
+    async def broken_settings(text: str) -> Clip:
+        raise RuntimeError("offline")
+
+    monkeypatch.setattr(narration, "_settings_provider", lambda: "offline-fixture")
+    monkeypatch.setattr(narration, "speak_with_settings", broken_settings)
     monkeypatch.setattr(narration, "speak", broken)
+    monkeypatch.setattr(narration.importlib.util, "find_spec", lambda name: object())
     cache: dict = {}
     clips = asyncio.run(narration.narrate([NarrationLine("s1", "一句话。")], "zh", cache))
     assert clips["s1"].audio is None and clips["s1"].captions
@@ -49,6 +55,16 @@ def test_settings_edge_voice_is_used_for_its_language(monkeypatch) -> None:
     _tts(monkeypatch, provider_name="edge", voice="en-US-AndrewMultilingualNeural")
     assert narration._configured_voice("en") == "en-US-AndrewMultilingualNeural"
     assert narration._configured_voice("zh") is None
+
+
+def test_settings_edge_voice_matches_languages_beyond_zh_and_en(monkeypatch) -> None:
+    _tts(monkeypatch, provider_name="edge", voice="fr-FR-DeniseNeural")
+    assert narration._configured_voice("fr") == "fr-FR-DeniseNeural"
+    assert narration._configured_voice("en") is None
+
+    _tts(monkeypatch, provider_name="edge", voice="en-US-AndrewMultilingualNeural")
+    assert narration._configured_voice("fr") is None
+    assert narration._configured_voice("pt") is None
 
 
 def test_non_edge_tts_settings_keep_the_default_voice(monkeypatch) -> None:

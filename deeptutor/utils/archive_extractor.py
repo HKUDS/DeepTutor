@@ -27,7 +27,7 @@ from pathlib import Path
 import zipfile
 
 from deeptutor.utils.document_validator import DocumentValidator
-from deeptutor.utils.zip_names import zip_member_name
+from deeptutor.utils.zip_names import zip_member_names
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +56,10 @@ class ZipExtractionResult:
 
     extracted: list[Path] = field(default_factory=list)
     skipped: list[tuple[str, str]] = field(default_factory=list)
+
+
+def _basename(member: str) -> str:
+    return member.replace("\\", "/").rsplit("/", 1)[-1]
 
 
 def _is_within(path: Path, root: Path) -> bool:
@@ -98,7 +102,8 @@ def safe_extract_zip(
         target_dir: Directory that extracted files are written into (created
             if missing). Files are written flat — subdirectories in the
             archive are dropped, so two members with the same basename collide
-            and the later one is skipped as a duplicate.
+            and the later one is skipped as a duplicate. On a case-insensitive
+            filesystem, basenames that differ only in case collide the same way.
         allowed_extensions: Extensions a member may have to be extracted.
             ``.zip`` is always excluded to prevent nested-archive recursion.
         limits: Optional size/count bounds; sensible defaults are used.
@@ -134,9 +139,19 @@ def safe_extract_zip(
                 f"Archive has too many entries: {len(members)} > {limits.max_entries}"
             )
 
-        for info in members:
-            member = zip_member_name(info)
-            basename = member.replace("\\", "/").rsplit("/", 1)[-1]
+        def flattened(member: str) -> str:
+            # The name validation below writes the member under.
+            basename = _basename(member)
+            try:
+                return DocumentValidator.validate_upload_safety(
+                    basename, None, allowed_extensions=extract_extensions
+                )
+            except ValueError:
+                return basename
+
+        names = zip_member_names(members, target=flattened)
+        for info, member in zip(members, names, strict=True):
+            basename = _basename(member)
 
             if member.startswith("__MACOSX/") or basename.startswith("."):
                 result.skipped.append((member, "system file or dotfile"))
@@ -180,6 +195,13 @@ def safe_extract_zip(
             destination = (target_root / safe_name).resolve()
             if not _is_within(destination, target_root):  # defense in depth
                 result.skipped.append((member, "path escapes target directory"))
+                continue
+
+            # On a case-insensitive filesystem (the Windows and macOS default)
+            # ``readme.md`` is the ``README.md`` this call already wrote: the
+            # same flattening collision, not a pre-existing file to refuse.
+            if destination.exists() and any(destination.samefile(p) for p in result.extracted):
+                result.skipped.append((member, "duplicate name after flattening"))
                 continue
 
             written = _extract_member(archive, info, destination, limits.max_entry_bytes)
