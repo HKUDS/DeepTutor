@@ -1,0 +1,1482 @@
+<!DOCTYPE html><html lang="zh-CN" dir="ltr" data-theme="dark" data-has-toc data-has-sidebar data-astro-cid-g5ptsecz><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>渠道矩阵 | DeepTutor</title><link rel="canonical" href="https://hkuds.github.io/DeepTutor/pr-3157/zh-cn/channels/schema/"/><link rel="alternate" hreflang="en" href="https://hkuds.github.io/DeepTutor/pr-3157/channels/schema/"/><link rel="alternate" hreflang="zh-CN" href="https://hkuds.github.io/DeepTutor/pr-3157/zh-cn/channels/schema/"/><link rel="alternate" hreflang="x-default" href="https://hkuds.github.io/DeepTutor/pr-3157/channels/schema/"/><link rel="sitemap" href="/DeepTutor/pr-3157/sitemap-index.xml"/><link rel="shortcut icon" href="/DeepTutor/pr-3157/brand/favicon-32x32.png" type="image/png"/><meta name="generator" content="Astro v7.4.13"/><meta name="generator" content="Starlight v0.43.1"/><meta property="og:title" content="渠道矩阵"/><meta property="og:type" content="article"/><meta property="og:url" content="https://hkuds.github.io/DeepTutor/pr-3157/zh-cn/channels/schema/"/><meta property="og:locale" content="zh-CN"/><meta property="og:description" content="所有内置 Partner channels 的连接模型、关键字段和适用场景。"/><meta property="og:site_name" content="DeepTutor"/><meta name="twitter:card" content="summary_large_image"/><meta name="description" content="所有内置 Partner channels 的连接模型、关键字段和适用场景。"/><meta name="robots" content="noindex, nofollow"/><script>
+	(() => {
+		const storedTheme =
+			typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme');
+		const theme =
+			storedTheme ||
+			(window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+		document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+	})();
+</script><link rel="stylesheet" href="/DeepTutor/pr-3157/_astro/print.C9eyqPGL.css" media="print"><link rel="stylesheet" href="/DeepTutor/pr-3157/_astro/common.nz22t9bG.css"><style>@layer starlight.components.icon{svg[data-astro-cid-hkc32dio]{color:var(--sl-icon-color);font-size:var(--sl-icon-size,1em);width:1em;height:1em;overflow:visible}}
+</style><script type="module" src="/DeepTutor/pr-3157/_astro/page.cNngjUgL.js"></script></head><body data-astro-cid-g5ptsecz><a class="sl-skip-link" href="#_top" data-astro-cid-qb7clj6f>跳转到内容</a><div class="page sl-flex" data-astro-cid-yntsjkba><header class="header" data-astro-cid-yntsjkba><div class="header" data-astro-cid-by6fddyj><div class="title-wrapper sl-flex" data-astro-cid-by6fddyj><div class="dt-brand sl-flex" data-astro-cid-hen6hmfb><a href="https://deeptutor.info" class="site-title sl-flex" aria-label="DeepTutor" data-astro-cid-hen6hmfb><svg class="site-title-home" viewBox="0 0 24 24" fill="none" aria-hidden="true" data-astro-cid-hen6hmfb><defs data-astro-cid-hen6hmfb><linearGradient id="dt-home-grad" gradientUnits="userSpaceOnUse" x1="3" y1="4" x2="21" y2="20" data-astro-cid-hen6hmfb><stop offset="0" stop-color="#8CBBE0" data-astro-cid-hen6hmfb></stop><stop offset="1" stop-color="#EBBE98" data-astro-cid-hen6hmfb></stop></linearGradient></defs><path d="M3 11 L11.2 4.4 Q12 3.7 12.8 4.4 L21 11 M5.6 9.6 L5.6 19 Q5.6 20 6.6 20 L17.4 20 Q18.4 20 18.4 19 L18.4 9.6 M9.8 20 L9.8 15.6 Q9.8 13.6 12 13.6 Q14.2 13.6 14.2 15.6 L14.2 20" stroke="url(#dt-home-grad)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" data-astro-cid-hen6hmfb></path></svg><img class="site-title-mark" alt="" aria-hidden="true" src="/DeepTutor/pr-3157/_astro/logo.zvT5ce1i.png" width="512" height="512" data-astro-cid-hen6hmfb><img class="site-title-wordmark" src="/DeepTutor/pr-3157/brand/color-word.png" alt="DeepTutor" data-astro-cid-hen6hmfb></a><a class="dt-eduhub" href="https://eduhub.deeptutor.info" target="_blank" rel="noopener" data-astro-cid-hen6hmfb>EduHub</a></div></div><div class="sl-flex print:hidden" data-astro-cid-by6fddyj><site-search data-translations="{&quot;placeholder&quot;:&quot;搜索&quot;}" data-astro-cid-b5kgnn7o="true"><button data-open-modal disabled aria-label="搜索" aria-keyshortcuts="Control+K" data-astro-cid-b5kgnn7o><svg data-astro-cid-b5kgnn7o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.71 20.29 18 16.61A9 9 0 1 0 16.61 18l3.68 3.68a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.39ZM11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14Z"/></svg><span class="sl-hidden md:sl-block" aria-hidden="true" data-astro-cid-b5kgnn7o>搜索</span><kbd class="sl-hidden md:sl-flex" style="display: none" data-astro-cid-b5kgnn7o><kbd data-astro-cid-b5kgnn7o>Ctrl</kbd><kbd data-astro-cid-b5kgnn7o>K</kbd></kbd></button><dialog style="padding: 0" aria-label="搜索" data-astro-cid-b5kgnn7o><div class="dialog-frame sl-flex" data-astro-cid-b5kgnn7o><button data-close-modal class="sl-flex md:sl-hidden" data-astro-cid-b5kgnn7o>取消</button><div class="search-container" data-astro-cid-b5kgnn7o><div id="starlight__search" data-astro-cid-b5kgnn7o></div></div></div></dialog></site-search><script>
+	(() => {
+		const openBtn = document.querySelector('button[data-open-modal]');
+		const shortcut = openBtn?.querySelector('kbd');
+		if (!openBtn || !(shortcut instanceof HTMLElement)) return;
+		const platformKey = shortcut.querySelector('kbd');
+		if (platformKey && /(Mac|iPhone|iPod|iPad)/i.test(navigator.platform)) {
+			platformKey.textContent = '⌘';
+			openBtn.setAttribute('aria-keyshortcuts', 'Meta+K');
+		}
+		shortcut.style.display = '';
+	})();
+</script><script type="module" src="/DeepTutor/pr-3157/_astro/Search.astro_astro_type_script_index_0_lang.CaCKmQhb.js"></script></div><div class="sl-hidden md:sl-flex print:hidden right-group" data-astro-cid-by6fddyj><div class="sl-flex social-icons" data-astro-cid-by6fddyj><div class="dt-actions" data-astro-cid-o2gh7vpa><a class="dt-report" href="https://github.com/HKUDS/DeepTutor/issues/new?template=docs.yml&amp;page=https%3A%2F%2Fhkuds.github.io%2FDeepTutor%2Fpr-3157%2Fzh-cn%2Fchannels%2Fschema%2F" target="_blank" rel="noopener" title="Report a docs issue on this page" data-astro-cid-o2gh7vpa><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" data-astro-cid-o2gh7vpa><circle cx="12" cy="12" r="10" data-astro-cid-o2gh7vpa></circle><line x1="12" y1="8" x2="12" y2="12" data-astro-cid-o2gh7vpa></line><line x1="12" y1="16" x2="12.01" y2="16" data-astro-cid-o2gh7vpa></line></svg><span data-astro-cid-o2gh7vpa>Report issue</span></a><div class="dt-socials sl-flex" data-astro-cid-o2gh7vpa><a href="https://github.com/HKUDS/DeepTutor" target="_blank" rel="noopener" aria-label="GitHub" title="GitHub" data-astro-cid-o2gh7vpa><svg class="dt-ico-gh" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" data-astro-cid-o2gh7vpa><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 2-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z" data-astro-cid-o2gh7vpa></path></svg></a><a href="https://discord.gg/eRsjPgMU4t" target="_blank" rel="noopener" aria-label="Discord" title="Discord" data-astro-cid-o2gh7vpa><svg class="dt-ico-dc" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" data-astro-cid-o2gh7vpa><path d="M19.27 5.33C17.94 4.71 16.5 4.26 15 4a.09.09 0 0 0-.07.03c-.18.33-.39.76-.53 1.09a16.09 16.09 0 0 0-4.8 0c-.14-.34-.35-.76-.54-1.09-.01-.02-.04-.03-.07-.03-1.5.26-2.93.71-4.27 1.33-.01 0-.02.01-.03.02-2.72 4.07-3.47 8.03-3.1 11.95 0 .02.01.04.03.05 1.8 1.32 3.53 2.12 5.24 2.65.03.01.06 0 .07-.02.4-.55.76-1.13 1.07-1.74.02-.04 0-.08-.04-.09-.57-.22-1.11-.48-1.64-.78-.04-.02-.04-.08-.01-.11.11-.08.22-.17.33-.25.02-.02.05-.02.07-.01 3.44 1.57 7.15 1.57 10.55 0 .02-.01.05-.01.07.01.11.09.22.17.33.26.04.03.04.09-.01.11-.52.31-1.07.56-1.64.78-.04.01-.05.06-.04.09.32.61.68 1.19 1.07 1.74.03.01.06.02.09.01 1.72-.53 3.45-1.33 5.25-2.65.02-.01.03-.03.03-.05.44-4.53-.73-8.46-3.1-11.95-.01-.01-.02-.02-.04-.02zM8.52 14.91c-1.03 0-1.89-.95-1.89-2.12s.84-2.12 1.89-2.12c1.06 0 1.9.96 1.89 2.12 0 1.17-.84 2.12-1.89 2.12zm6.97 0c-1.03 0-1.89-.95-1.89-2.12s.84-2.12 1.89-2.12c1.06 0 1.9.96 1.89 2.12 0 1.17-.83 2.12-1.89 2.12z" data-astro-cid-o2gh7vpa></path></svg></a><a href="https://github.com/HKUDS/DeepTutor/issues/78" target="_blank" rel="noopener" aria-label="WeChat community" title="WeChat community" data-astro-cid-o2gh7vpa><svg class="dt-ico-wc" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" data-astro-cid-o2gh7vpa><path d="M8.69 4C4.55 4 1.2 6.68 1.2 10c0 1.86 1.04 3.51 2.69 4.61l-.7 2.4 2.79-1.5c.83.3 1.74.49 2.7.49.34 0 .67-.02 1-.06-.13-.46-.21-.94-.21-1.43 0-3.07 2.97-5.5 6.7-5.5.33 0 .67.02 1 .07C16.39 6.32 12.86 4 8.69 4ZM6.18 8.5a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm5 0a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm5 1c-3.3 0-6 2.24-6 5s2.7 5 6 5c.74 0 1.45-.12 2.1-.34L20.2 20l-.7-2.05c1.07-.95 1.7-2.15 1.7-3.45 0-2.76-2.7-5-6-5Zm-2 4a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5Zm4 0a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5Z" data-astro-cid-o2gh7vpa></path></svg></a></div></div><script>(function(){const base = "/DeepTutor/pr-3157";
+
+  (() => {
+    if (window.__dtLocaleSwitcherPatched) return;
+    window.__dtLocaleSwitcherPatched = true;
+
+    const basePrefix = (base || "").replace(/\/$/, "");
+    const zhPrefix = "/zh-cn";
+    const stripBase = (path) => {
+      if (basePrefix && (path === basePrefix || path.startsWith(`${basePrefix}/`))) {
+        return path.slice(basePrefix.length) || "/";
+      }
+      return path;
+    };
+    const addBase = (path) => (basePrefix ? `${basePrefix}${path}` : path);
+    const isZhPath = (path) => {
+      const rel = stripBase(path);
+      return rel === zhPrefix || rel.startsWith(`${zhPrefix}/`);
+    };
+    const toEnglishPath = (path) => {
+      const rel = stripBase(path);
+      if (rel === zhPrefix || rel === `${zhPrefix}/`) return addBase("/");
+      return addBase(isZhPath(path) ? rel.slice(zhPrefix.length) || "/" : rel);
+    };
+    const toChinesePath = (path) => {
+      const rel = stripBase(path);
+      if (rel === zhPrefix || rel.startsWith(`${zhPrefix}/`)) return addBase(rel);
+      return addBase(rel === "/" ? `${zhPrefix}/` : `${zhPrefix}${rel}`);
+    };
+    const withCurrentSuffix = (path) =>
+      `${path}${window.location.search}${window.location.hash}`;
+
+    const langKey = "dt-lang";
+    const readLangPreference = () => {
+      try {
+        const v = localStorage.getItem(langKey);
+        return v === "zh" || v === "en" ? v : null;
+      } catch {
+        return null;
+      }
+    };
+
+    // Auto-detect — on first visit with no stored choice, redirect English
+    // routes to /zh-cn/ for zh browsers without overriding an explicit /zh-cn/
+    // URL. Once the user picks a language, that preference always wins.
+    (() => {
+      const current = window.location.pathname;
+      const stored = readLangPreference();
+      if (stored === "zh" && !isZhPath(current)) {
+        window.location.replace(withCurrentSuffix(toChinesePath(current)));
+      } else if (stored === "en" && isZhPath(current)) {
+        window.location.replace(withCurrentSuffix(toEnglishPath(current)));
+      } else if (
+        !stored &&
+        !isZhPath(current) &&
+        (navigator.language || "").toLowerCase().startsWith("zh")
+      ) {
+        window.location.replace(withCurrentSuffix(toChinesePath(current)));
+      }
+    })();
+
+    const syncLanguageSelects = () => {
+      const current = window.location.pathname;
+      const englishPath = toEnglishPath(current);
+      const chinesePath = toChinesePath(current);
+      document.querySelectorAll("starlight-lang-select select").forEach((select) => {
+        Array.from(select.options).forEach((option) => {
+          const label = option.textContent?.trim();
+          if (label === "English") option.value = englishPath;
+          if (label === "简体中文") option.value = chinesePath;
+        });
+        select.value = isZhPath(current) ? chinesePath : englishPath;
+      });
+    };
+
+    document.addEventListener(
+      "change",
+      (event) => {
+        const target = event.target;
+        if (!(target instanceof HTMLSelectElement)) return;
+        if (!target.closest("starlight-lang-select")) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        const nextPath = target.value;
+        try {
+          localStorage.setItem(langKey, isZhPath(nextPath) ? "zh" : "en");
+        } catch {}
+        if (nextPath && nextPath !== window.location.pathname) {
+          window.location.assign(withCurrentSuffix(nextPath));
+        }
+      },
+      true,
+    );
+
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", syncLanguageSelects);
+    } else {
+      syncLanguageSelects();
+    }
+    window.addEventListener("pageshow", syncLanguageSelects);
+  })();
+})();</script></div><starlight-theme-select data-astro-cid-smhvfpqh="true"><label style="--sl-select-width: 6.25em" data-astro-cid-2z5xp7gb><span class="sr-only" data-astro-cid-2z5xp7gb>选择主题</span><span class="icon label-icon" data-astro-cid-2z5xp7gb><svg class="sl-theme-icon-dark" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-2z5xp7gb><option value="dark" data-astro-cid-2z5xp7gb>深色</option><option value="light" data-astro-cid-2z5xp7gb>浅色</option><option value="auto" selected data-astro-cid-2z5xp7gb>自动</option></select><svg class="icon caret" data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script><script type="module">var e=`starlight-theme`,t=e=>e===`auto`||e===`dark`||e===`light`?e:`auto`,n=()=>t(typeof localStorage<`u`&&localStorage.getItem(e));function r(t){typeof localStorage<`u`&&localStorage.setItem(e,t===`light`||t===`dark`?t:``)}var i=()=>matchMedia(`(prefers-color-scheme: light)`).matches?`light`:`dark`;function a(e){document.querySelectorAll(`starlight-theme-select select`).forEach(t=>{t.value=e}),document.documentElement.dataset.theme=e===`auto`?i():e,r(e)}matchMedia(`(prefers-color-scheme: light)`).addEventListener(`change`,()=>{n()===`auto`&&a(`auto`)});var o=class extends HTMLElement{constructor(){super(),a(n()),this.querySelector(`select`)?.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&a(t(e.currentTarget.value))})}};customElements.define(`starlight-theme-select`,o);</script><starlight-lang-select><label style="--sl-select-width: 7em" data-astro-cid-2z5xp7gb><span class="sr-only" data-astro-cid-2z5xp7gb>选择语言</span><span class="icon label-icon" data-astro-cid-2z5xp7gb><svg data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path fill-rule="evenodd" d="M8.516 3a.94.94 0 0 0-.941.94v1.15H2.94a.94.94 0 1 0 0 1.882h7.362a7.422 7.422 0 0 1-1.787 3.958 7.42 7.42 0 0 1-1.422-2.425.94.94 0 1 0-1.774.627 9.303 9.303 0 0 0 1.785 3.043 7.422 7.422 0 0 1-4.164 1.278.94.94 0 1 0 0 1.881 9.303 9.303 0 0 0 5.575-1.855 9.303 9.303 0 0 0 4.11 1.74l-.763 1.525a.968.968 0 0 0-.016.034l-1.385 2.77a.94.94 0 1 0 1.683.841l1.133-2.267h5.806l1.134 2.267a.94.94 0 0 0 1.683-.841l-1.385-2.769a.95.95 0 0 0-.018-.036l-3.476-6.951a.94.94 0 0 0-1.682 0l-1.82 3.639a7.423 7.423 0 0 1-3.593-1.256 9.303 9.303 0 0 0 2.27-5.203h1.894a.94.94 0 0 0 0-1.881H9.456V3.94A.94.94 0 0 0 8.516 3Zm6.426 11.794a1.068 1.068 0 0 1-.02.039l-.703 1.407h3.924l-1.962-3.924-1.24 2.478Z" clip-rule="evenodd"/></svg></span><select autocomplete="off" data-astro-cid-2z5xp7gb><option value="/DeepTutor/pr-3157/channels/schema/" data-astro-cid-2z5xp7gb>English</option><option value="/DeepTutor/pr-3157/zh-cn/channels/schema/" selected data-astro-cid-2z5xp7gb>简体中文</option></select><svg class="icon caret" data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-lang-select><script type="module">var e=class extends HTMLElement{constructor(){super();let e=this.querySelector(`select`);e&&(e.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&(window.location.pathname=e.currentTarget.value)}),window.addEventListener(`pageshow`,t=>{if(!t.persisted)return;let n=e.querySelector(`option[selected]`)?.index;n!==e.selectedIndex&&(e.selectedIndex=n??0)}))}};customElements.define(`starlight-lang-select`,e);</script></div></div></header><nav class="sidebar print:hidden" aria-label="主要" data-astro-cid-yntsjkba><button popovertarget="starlight__sidebar" class="sl-menu-button sl-flex md:sl-hidden print:hidden" data-astro-cid-r2osgdlg><svg class="open-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M3 8h18a1 1 0 1 0 0-2H3a1 1 0 0 0 0 2Zm18 8H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Zm0-5H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Z"/></svg><svg class="close-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="m13.41 12 6.3-6.29a1.004 1.004 0 1 0-1.42-1.42L12 10.59l-6.29-6.3a1.004 1.004 0 0 0-1.42 1.42l6.3 6.29-6.3 6.29a1 1 0 0 0 0 1.42.998.998 0 0 0 1.42 0l6.29-6.3 6.29 6.3a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.42L13.41 12Z"/></svg><span class="sr-only" data-astro-cid-r2osgdlg>菜单</span></button><script type="module">var e=class extends HTMLElement{constructor(){super();let e=matchMedia(`(min-width: 50em)`),t=()=>{this.popover=e.matches?null:`auto`};t(),e.addEventListener(`change`,()=>t()),this.addEventListener(`toggle`,({newState:e})=>this.trapFocus(e===`open`))}trapFocus(e){document.querySelectorAll(`.main-frame, .sl-skip-link`).forEach(t=>{t.toggleAttribute(`inert`,e)})}};customElements.define(`sl-sidebar-pane`,e);</script><sl-sidebar-pane popover id="starlight__sidebar" class="sidebar-pane" data-astro-cid-yntsjkba="true"><div class="sidebar-content sl-flex" data-astro-cid-yntsjkba><sl-sidebar-state-persist data-hash="0hsmn77" data-astro-cid-ipdry5cl="true"><script aria-hidden="true">
+		(() => {
+			try {
+				if (!matchMedia('(min-width: 50em)').matches) return;
+				/** @type {HTMLElement | null} */
+				const target = document.querySelector('sl-sidebar-state-persist');
+				const state = JSON.parse(sessionStorage.getItem('sl-sidebar-state') || '0');
+				if (!target || !state || target.dataset.hash !== state.hash) return;
+				window._starlightScrollRestore = state.scroll;
+				customElements.define(
+					'sl-sidebar-restore',
+					class SidebarRestore extends HTMLElement {
+						connectedCallback() {
+							try {
+								const idx = parseInt(this.dataset.index || '');
+								const details = this.closest('details');
+								if (details && typeof state.open[idx] === 'boolean') details.open = state.open[idx];
+							} catch {}
+						}
+					}
+				);
+			} catch {}
+		})();
+	</script><ul class="top-level" data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>从这里开始</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="0"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/welcome/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>欢迎</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/get-started/desktop/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>快速入门</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/get-started/models/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>模型配置指南</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/get-started/providers/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>提供方与参数参考</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/get-started/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>其他安装方式</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/get-started/docker/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Docker</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/get-started/changelog/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>更新日志</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>跟着做</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="1"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/learn/ask-with-a-source/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>带着材料学习</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/learn/solve-a-photo/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>从照片解题</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/learn/practice-a-topic/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>练一个主题</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/learn/research-a-question/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>研究一个问题</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/learn/make-a-figure/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>把想法呈现出来</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/learn/follow-a-path/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>沿着路径学完</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/learning-workspace/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>串起一次完整学习</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>学习工作区</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="2"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/learning-workspace/workspaces/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>工作区</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/learning-workspace/chat/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>对话</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/learning-workspace/vision-solver/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>视觉解题</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/learning-workspace/questions/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>出题与练习</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/learning-workspace/mastery/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>精通之路</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/learning-workspace/knowledge/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>知识库</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/learning-workspace/books/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>书籍</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/learning-workspace/reading/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>沉浸式阅读</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/learning-workspace/research/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>深度研究</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/learning-workspace/notebook/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>笔记本</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/learning-workspace/favorites/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>收藏夹</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/learning-workspace/resources/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>资料</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/learning-workspace/task-board/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>任务看板</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/learning-workspace/calendar/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>日历</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/learning-workspace/agent-loop/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>智能体循环</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/learning-workspace/memory/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>记忆</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>多模态工作室</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="3"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/multimodal-studio/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>该用哪种生成</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/multimodal-studio/visualize/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>可视化</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/multimodal-studio/math-animator/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>数学动画</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/multimodal-studio/video-lesson/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>视频课</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>定制</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="4"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/customize/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>概览</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/customize/personas/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>人格</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/customize/skills/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>技能</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/customize/mcp/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>MCP 服务</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/customize/cli-apps/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>CLI 应用</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/customize/eduhub/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>EduHub</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/customize/agents/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>我的智能体</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/customize/rag/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>RAG 集成</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>渠道</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="5"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/channels/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>创建一个伙伴</span></a></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>国内 IM</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="6"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/channels/domestic/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>怎么选</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/channels/domestic/weixin/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>个人微信</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/channels/domestic/wecom/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>企业微信</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/channels/domestic/qq/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>QQ / NapCat</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/channels/domestic/feishu/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>飞书 / Lark</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/channels/domestic/dingtalk/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>钉钉</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/channels/domestic/mochat/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Mochat</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>海外 IM</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="7"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/channels/international/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>怎么选</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/channels/international/telegram/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Telegram</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/channels/international/discord/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Discord</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/channels/international/slack/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Slack</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/channels/international/whatsapp/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>WhatsApp</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/channels/international/matrix/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Matrix</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/channels/international/zulip/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Zulip</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/channels/international/mattermost/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Mattermost</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/channels/international/msteams/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Microsoft Teams</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/channels/international/email/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>邮件</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/channels/schema/" aria-current="page" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>渠道 schema</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>自部署</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="8"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/self-hosting/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>运行目录</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/self-hosting/pypi/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>PyPI 安装</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/self-hosting/source/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>从源码运行</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/self-hosting/docker/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Docker 运维</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/self-hosting/cli-only/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>纯 CLI</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/self-hosting/multi-user/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>多用户部署</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/self-hosting/oauth/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Codex 登录</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/self-hosting/settings/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>设置</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/self-hosting/troubleshooting/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>故障排查</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/self-hosting/desktop/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>桌面版本</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/self-hosting/configuration/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>配置文件</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>开发者</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="9"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/developers/architecture/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>架构</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/developers/guides/cli/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>CLI 概览</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/developers/guides/repl/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>交互式 REPL</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/developers/guides/sdk/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Python SDK</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/developers/guides/agent-handoff/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Agent 交接</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/developers/guides/contributing/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>参与贡献</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/developers/reference/capabilities/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>能力</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/developers/reference/cli/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>命令参考</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/developers/reference/turn-protocol/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Turn 协议</span></a></li><li data-astro-cid-rmhv4bp6><a href="/DeepTutor/pr-3157/zh-cn/developers/reference/http-api/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>HTTP API</span></a></li></ul></details></li></ul><script aria-hidden="true">
+		(() => {
+			const scroller = document.getElementById('starlight__sidebar');
+			if (!window._starlightScrollRestore || !scroller) return;
+			scroller.scrollTop = window._starlightScrollRestore;
+			delete window._starlightScrollRestore;
+		})();
+	</script></sl-sidebar-state-persist><div class="md:sl-hidden"><div class="mobile-preferences sl-flex" data-astro-cid-p4azlveh><div class="social-icons" data-astro-cid-p4azlveh><div class="dt-actions" data-astro-cid-o2gh7vpa><a class="dt-report" href="https://github.com/HKUDS/DeepTutor/issues/new?template=docs.yml&amp;page=https%3A%2F%2Fhkuds.github.io%2FDeepTutor%2Fpr-3157%2Fzh-cn%2Fchannels%2Fschema%2F" target="_blank" rel="noopener" title="Report a docs issue on this page" data-astro-cid-o2gh7vpa><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" data-astro-cid-o2gh7vpa><circle cx="12" cy="12" r="10" data-astro-cid-o2gh7vpa></circle><line x1="12" y1="8" x2="12" y2="12" data-astro-cid-o2gh7vpa></line><line x1="12" y1="16" x2="12.01" y2="16" data-astro-cid-o2gh7vpa></line></svg><span data-astro-cid-o2gh7vpa>Report issue</span></a><div class="dt-socials sl-flex" data-astro-cid-o2gh7vpa><a href="https://github.com/HKUDS/DeepTutor" target="_blank" rel="noopener" aria-label="GitHub" title="GitHub" data-astro-cid-o2gh7vpa><svg class="dt-ico-gh" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" data-astro-cid-o2gh7vpa><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 2-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z" data-astro-cid-o2gh7vpa></path></svg></a><a href="https://discord.gg/eRsjPgMU4t" target="_blank" rel="noopener" aria-label="Discord" title="Discord" data-astro-cid-o2gh7vpa><svg class="dt-ico-dc" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" data-astro-cid-o2gh7vpa><path d="M19.27 5.33C17.94 4.71 16.5 4.26 15 4a.09.09 0 0 0-.07.03c-.18.33-.39.76-.53 1.09a16.09 16.09 0 0 0-4.8 0c-.14-.34-.35-.76-.54-1.09-.01-.02-.04-.03-.07-.03-1.5.26-2.93.71-4.27 1.33-.01 0-.02.01-.03.02-2.72 4.07-3.47 8.03-3.1 11.95 0 .02.01.04.03.05 1.8 1.32 3.53 2.12 5.24 2.65.03.01.06 0 .07-.02.4-.55.76-1.13 1.07-1.74.02-.04 0-.08-.04-.09-.57-.22-1.11-.48-1.64-.78-.04-.02-.04-.08-.01-.11.11-.08.22-.17.33-.25.02-.02.05-.02.07-.01 3.44 1.57 7.15 1.57 10.55 0 .02-.01.05-.01.07.01.11.09.22.17.33.26.04.03.04.09-.01.11-.52.31-1.07.56-1.64.78-.04.01-.05.06-.04.09.32.61.68 1.19 1.07 1.74.03.01.06.02.09.01 1.72-.53 3.45-1.33 5.25-2.65.02-.01.03-.03.03-.05.44-4.53-.73-8.46-3.1-11.95-.01-.01-.02-.02-.04-.02zM8.52 14.91c-1.03 0-1.89-.95-1.89-2.12s.84-2.12 1.89-2.12c1.06 0 1.9.96 1.89 2.12 0 1.17-.84 2.12-1.89 2.12zm6.97 0c-1.03 0-1.89-.95-1.89-2.12s.84-2.12 1.89-2.12c1.06 0 1.9.96 1.89 2.12 0 1.17-.83 2.12-1.89 2.12z" data-astro-cid-o2gh7vpa></path></svg></a><a href="https://github.com/HKUDS/DeepTutor/issues/78" target="_blank" rel="noopener" aria-label="WeChat community" title="WeChat community" data-astro-cid-o2gh7vpa><svg class="dt-ico-wc" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" data-astro-cid-o2gh7vpa><path d="M8.69 4C4.55 4 1.2 6.68 1.2 10c0 1.86 1.04 3.51 2.69 4.61l-.7 2.4 2.79-1.5c.83.3 1.74.49 2.7.49.34 0 .67-.02 1-.06-.13-.46-.21-.94-.21-1.43 0-3.07 2.97-5.5 6.7-5.5.33 0 .67.02 1 .07C16.39 6.32 12.86 4 8.69 4ZM6.18 8.5a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm5 0a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm5 1c-3.3 0-6 2.24-6 5s2.7 5 6 5c.74 0 1.45-.12 2.1-.34L20.2 20l-.7-2.05c1.07-.95 1.7-2.15 1.7-3.45 0-2.76-2.7-5-6-5Zm-2 4a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5Zm4 0a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5Z" data-astro-cid-o2gh7vpa></path></svg></a></div></div><script>(function(){const base = "/DeepTutor/pr-3157";
+
+  (() => {
+    if (window.__dtLocaleSwitcherPatched) return;
+    window.__dtLocaleSwitcherPatched = true;
+
+    const basePrefix = (base || "").replace(/\/$/, "");
+    const zhPrefix = "/zh-cn";
+    const stripBase = (path) => {
+      if (basePrefix && (path === basePrefix || path.startsWith(`${basePrefix}/`))) {
+        return path.slice(basePrefix.length) || "/";
+      }
+      return path;
+    };
+    const addBase = (path) => (basePrefix ? `${basePrefix}${path}` : path);
+    const isZhPath = (path) => {
+      const rel = stripBase(path);
+      return rel === zhPrefix || rel.startsWith(`${zhPrefix}/`);
+    };
+    const toEnglishPath = (path) => {
+      const rel = stripBase(path);
+      if (rel === zhPrefix || rel === `${zhPrefix}/`) return addBase("/");
+      return addBase(isZhPath(path) ? rel.slice(zhPrefix.length) || "/" : rel);
+    };
+    const toChinesePath = (path) => {
+      const rel = stripBase(path);
+      if (rel === zhPrefix || rel.startsWith(`${zhPrefix}/`)) return addBase(rel);
+      return addBase(rel === "/" ? `${zhPrefix}/` : `${zhPrefix}${rel}`);
+    };
+    const withCurrentSuffix = (path) =>
+      `${path}${window.location.search}${window.location.hash}`;
+
+    const langKey = "dt-lang";
+    const readLangPreference = () => {
+      try {
+        const v = localStorage.getItem(langKey);
+        return v === "zh" || v === "en" ? v : null;
+      } catch {
+        return null;
+      }
+    };
+
+    // Auto-detect — on first visit with no stored choice, redirect English
+    // routes to /zh-cn/ for zh browsers without overriding an explicit /zh-cn/
+    // URL. Once the user picks a language, that preference always wins.
+    (() => {
+      const current = window.location.pathname;
+      const stored = readLangPreference();
+      if (stored === "zh" && !isZhPath(current)) {
+        window.location.replace(withCurrentSuffix(toChinesePath(current)));
+      } else if (stored === "en" && isZhPath(current)) {
+        window.location.replace(withCurrentSuffix(toEnglishPath(current)));
+      } else if (
+        !stored &&
+        !isZhPath(current) &&
+        (navigator.language || "").toLowerCase().startsWith("zh")
+      ) {
+        window.location.replace(withCurrentSuffix(toChinesePath(current)));
+      }
+    })();
+
+    const syncLanguageSelects = () => {
+      const current = window.location.pathname;
+      const englishPath = toEnglishPath(current);
+      const chinesePath = toChinesePath(current);
+      document.querySelectorAll("starlight-lang-select select").forEach((select) => {
+        Array.from(select.options).forEach((option) => {
+          const label = option.textContent?.trim();
+          if (label === "English") option.value = englishPath;
+          if (label === "简体中文") option.value = chinesePath;
+        });
+        select.value = isZhPath(current) ? chinesePath : englishPath;
+      });
+    };
+
+    document.addEventListener(
+      "change",
+      (event) => {
+        const target = event.target;
+        if (!(target instanceof HTMLSelectElement)) return;
+        if (!target.closest("starlight-lang-select")) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        const nextPath = target.value;
+        try {
+          localStorage.setItem(langKey, isZhPath(nextPath) ? "zh" : "en");
+        } catch {}
+        if (nextPath && nextPath !== window.location.pathname) {
+          window.location.assign(withCurrentSuffix(nextPath));
+        }
+      },
+      true,
+    );
+
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", syncLanguageSelects);
+    } else {
+      syncLanguageSelects();
+    }
+    window.addEventListener("pageshow", syncLanguageSelects);
+  })();
+})();</script></div><starlight-theme-select data-astro-cid-smhvfpqh="true"><label style="--sl-select-width: 6.25em" data-astro-cid-2z5xp7gb><span class="sr-only" data-astro-cid-2z5xp7gb>选择主题</span><span class="icon label-icon" data-astro-cid-2z5xp7gb><svg class="sl-theme-icon-dark" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-2z5xp7gb><option value="dark" data-astro-cid-2z5xp7gb>深色</option><option value="light" data-astro-cid-2z5xp7gb>浅色</option><option value="auto" selected data-astro-cid-2z5xp7gb>自动</option></select><svg class="icon caret" data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script><starlight-lang-select><label style="--sl-select-width: 7em" data-astro-cid-2z5xp7gb><span class="sr-only" data-astro-cid-2z5xp7gb>选择语言</span><span class="icon label-icon" data-astro-cid-2z5xp7gb><svg data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path fill-rule="evenodd" d="M8.516 3a.94.94 0 0 0-.941.94v1.15H2.94a.94.94 0 1 0 0 1.882h7.362a7.422 7.422 0 0 1-1.787 3.958 7.42 7.42 0 0 1-1.422-2.425.94.94 0 1 0-1.774.627 9.303 9.303 0 0 0 1.785 3.043 7.422 7.422 0 0 1-4.164 1.278.94.94 0 1 0 0 1.881 9.303 9.303 0 0 0 5.575-1.855 9.303 9.303 0 0 0 4.11 1.74l-.763 1.525a.968.968 0 0 0-.016.034l-1.385 2.77a.94.94 0 1 0 1.683.841l1.133-2.267h5.806l1.134 2.267a.94.94 0 0 0 1.683-.841l-1.385-2.769a.95.95 0 0 0-.018-.036l-3.476-6.951a.94.94 0 0 0-1.682 0l-1.82 3.639a7.423 7.423 0 0 1-3.593-1.256 9.303 9.303 0 0 0 2.27-5.203h1.894a.94.94 0 0 0 0-1.881H9.456V3.94A.94.94 0 0 0 8.516 3Zm6.426 11.794a1.068 1.068 0 0 1-.02.039l-.703 1.407h3.924l-1.962-3.924-1.24 2.478Z" clip-rule="evenodd"/></svg></span><select autocomplete="off" data-astro-cid-2z5xp7gb><option value="/DeepTutor/pr-3157/channels/schema/" data-astro-cid-2z5xp7gb>English</option><option value="/DeepTutor/pr-3157/zh-cn/channels/schema/" selected data-astro-cid-2z5xp7gb>简体中文</option></select><svg class="icon caret" data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-lang-select></div></div></div></sl-sidebar-pane></nav><div class="main-frame" data-astro-cid-yntsjkba><script type="module">var e=document.getElementById(`starlight__sidebar`),t=e?.querySelector(`sl-sidebar-state-persist`),n=`sl-sidebar-state`,r=()=>{let r=[],i=t?.dataset.hash||``;try{let e=sessionStorage.getItem(n),t=JSON.parse(e||`{}`);Array.isArray(t.open)&&t.hash===i&&(r=t.open)}catch{}return{hash:i,open:r,scroll:e?.scrollTop||0}},i=e=>{try{sessionStorage.setItem(n,JSON.stringify(e))}catch{}},a=()=>i(r()),o=(e,t)=>{let n=r();n.open[t]=e,i(n)};t?.addEventListener(`click`,e=>{if(!(e.target instanceof Element))return;let t=e.target.closest(`summary`)?.closest(`details`);if(!t)return;let n=t.querySelector(`sl-sidebar-restore`),r=parseInt(n?.dataset.index||``);isNaN(r)||o(!t.open,r)}),addEventListener(`visibilitychange`,()=>{document.visibilityState===`hidden`&&a()});</script><div class="lg:sl-flex" data-astro-cid-lrzkfocr><aside class="right-sidebar-container print:hidden" data-astro-cid-lrzkfocr><div class="right-sidebar" data-astro-cid-lrzkfocr><div class="lg:sl-hidden" data-astro-cid-qok35upx><mobile-starlight-toc data-min-h="2" data-max-h="3" data-astro-cid-66cqc7ze="true"><nav aria-labelledby="starlight__on-this-page--mobile" data-astro-cid-66cqc7ze><details id="starlight__mobile-toc" data-astro-cid-66cqc7ze><summary id="starlight__on-this-page--mobile" class="sl-flex" data-astro-cid-66cqc7ze><span class="toggle sl-flex" data-astro-cid-66cqc7ze>本页内容<svg class="caret" data-astro-cid-66cqc7ze="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></span><span class="display-current" data-astro-cid-66cqc7ze></span></summary><div class="dropdown" data-astro-cid-66cqc7ze><ul class="isMobile" style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>概述</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#内置渠道" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>内置渠道</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#安装依赖" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>安装依赖</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#共享投递开关" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>共享投递开关</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#配置流程" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>配置流程</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#怎么选" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>怎么选</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#状态存在哪里" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>状态存在哪里</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#详细页面" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>详细页面</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#各渠道字段" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>各渠道字段</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#dingtalk钉钉" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>DingTalk（钉钉）</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#feishu飞书" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Feishu（飞书）</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#mochat" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Mochat</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#qq--napcat" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>QQ / NapCat</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#wecom企业微信" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>WeCom（企业微信）</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#wechat个人微信" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>WeChat（个人微信）</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#discord" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Discord</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#email" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Email</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#matrix" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Matrix</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#mattermost" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Mattermost</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#microsoft-teams" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Microsoft Teams</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#slack" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Slack</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#telegram" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Telegram</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#whatsapp" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>WhatsApp</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#zulip" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Zulip</span></a></li></ul></li></ul></div></details></nav></mobile-starlight-toc><script type="module" src="/DeepTutor/pr-3157/_astro/MobileTableOfContents.astro_astro_type_script_index_0_lang.C3fM4Kra.js"></script></div><div class="right-sidebar-panel sl-hidden lg:sl-block" data-astro-cid-qok35upx><div class="sl-container" data-astro-cid-qok35upx><starlight-toc data-min-h="2" data-max-h="3"><nav aria-labelledby="starlight__on-this-page"><h2 id="starlight__on-this-page">本页内容</h2><ul style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>概述</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#内置渠道" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>内置渠道</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#安装依赖" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>安装依赖</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#共享投递开关" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>共享投递开关</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#配置流程" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>配置流程</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#怎么选" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>怎么选</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#状态存在哪里" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>状态存在哪里</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#详细页面" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>详细页面</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#各渠道字段" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>各渠道字段</span></a><ul style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#dingtalk钉钉" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>DingTalk（钉钉）</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#feishu飞书" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Feishu（飞书）</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#mochat" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Mochat</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#qq--napcat" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>QQ / NapCat</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#wecom企业微信" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>WeCom（企业微信）</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#wechat个人微信" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>WeChat（个人微信）</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#discord" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Discord</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#email" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Email</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#matrix" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Matrix</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#mattermost" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Mattermost</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#microsoft-teams" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Microsoft Teams</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#slack" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Slack</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#telegram" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Telegram</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#whatsapp" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>WhatsApp</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#zulip" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Zulip</span></a></li></ul></li></ul></nav></starlight-toc><script type="module" src="/DeepTutor/pr-3157/_astro/TableOfContents.astro_astro_type_script_index_0_lang.BpJaGz7G.js"></script></div></div></div></aside><div class="main-pane" data-astro-cid-lrzkfocr><main data-pagefind-body lang="zh-CN" dir="ltr" data-astro-cid-g5ptsecz><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><h1 id="_top" data-astro-cid-bebwqqxs>渠道矩阵</h1></div></div><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><div class="sl-markdown-content"><p>Partner channels 是同一个 Partner brain 外面的投递适配器。它不会创建第二套 agent runtime：一条 IM 入站事件会变成作用域内的 chat turn，最终回复再通过 channel 发回去。</p>
+<p>大多数配置建议在 Web UI 完成：<strong>Partners -&gt; 你的 partner -&gt; Channels</strong> 会从 <code dir="auto">/api/partners/channels/schema</code> 渲染实时 schema，自动 mask secret 字段，轮询 <code dir="auto">/channels/status</code>，并允许你 reload channels，而不需要手写 YAML。</p>
+<p><img src="/DeepTutor/pr-3157/screenshots/dev/partners-channels.png" alt="伙伴渠道配置"></p>
+<div class="sl-heading-wrapper level-h2"><h2 id="内置渠道">内置渠道</h2><a class="sl-anchor-link" href="#内置渠道"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “内置渠道”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>渠道</th>
+<th>Key</th>
+<th>连接模型</th>
+<th>适合场景</th>
+<th>核心字段</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><img src="/DeepTutor/pr-3157/channel-icons/weixin.svg" alt="" width="16" height="16" /> WeChat</td>
+<td><code dir="auto">weixin</code></td>
+<td>HTTP long-poll + 扫码登录</td>
+<td>个人微信助手</td>
+<td><code dir="auto">allow_from</code>；可选 <code dir="auto">token</code>、<code dir="auto">state_dir</code>、<code dir="auto">route_tag</code>、<code dir="auto">poll_timeout</code></td>
+</tr>
+<tr>
+<td><img src="/DeepTutor/pr-3157/channel-icons/wecom.svg" alt="" width="16" height="16" /> WeCom</td>
+<td><code dir="auto">wecom</code></td>
+<td>企业微信 AI Bot WebSocket</td>
+<td>企业微信 / WeChat Work</td>
+<td><code dir="auto">bot_id</code>、<code dir="auto">secret</code>、<code dir="auto">allow_from</code></td>
+</tr>
+<tr>
+<td><img src="/DeepTutor/pr-3157/channel-icons/qq.svg" alt="" width="16" height="16" /> QQ</td>
+<td><code dir="auto">qq</code></td>
+<td>腾讯 botpy WebSocket</td>
+<td>官方 QQ Bot 部署</td>
+<td><code dir="auto">app_id</code>、<code dir="auto">secret</code>、<code dir="auto">allow_from</code>、<code dir="auto">msg_format</code></td>
+</tr>
+<tr>
+<td><img src="/DeepTutor/pr-3157/channel-icons/napcat.svg" alt="" width="16" height="16" /> QQ (NapCat)</td>
+<td><code dir="auto">napcat</code></td>
+<td>OneBot v11 WebSocket</td>
+<td>通过 NapCat 接个人 QQ</td>
+<td><code dir="auto">ws_url</code>、可选 <code dir="auto">access_token</code>、<code dir="auto">allow_from</code>、<code dir="auto">group_policy</code></td>
+</tr>
+<tr>
+<td><img src="/DeepTutor/pr-3157/channel-icons/telegram.svg" alt="" width="16" height="16" /> Telegram</td>
+<td><code dir="auto">telegram</code></td>
+<td>Bot API polling</td>
+<td>简单个人/群 bot</td>
+<td><code dir="auto">token</code>、<code dir="auto">allow_from</code></td>
+</tr>
+<tr>
+<td><img src="/DeepTutor/pr-3157/channel-icons/discord.svg" alt="" width="16" height="16" /> Discord</td>
+<td><code dir="auto">discord</code></td>
+<td>Gateway WebSocket</td>
+<td>Discord server 和 DM</td>
+<td><code dir="auto">token</code>、<code dir="auto">allow_from</code>、群策略字段</td>
+</tr>
+<tr>
+<td><img src="/DeepTutor/pr-3157/channel-icons/slack.svg" alt="" width="16" height="16" /> Slack</td>
+<td><code dir="auto">slack</code></td>
+<td>Socket Mode</td>
+<td>Slack team、DM、threaded channel help</td>
+<td><code dir="auto">bot_token</code>、<code dir="auto">app_token</code>、<code dir="auto">allow_from</code>、<code dir="auto">group_policy</code></td>
+</tr>
+<tr>
+<td><img src="/DeepTutor/pr-3157/channel-icons/feishu.svg" alt="" width="16" height="16" /> Feishu / Lark</td>
+<td><code dir="auto">feishu</code></td>
+<td>Lark SDK WebSocket</td>
+<td>飞书 / Lark 企业聊天</td>
+<td><code dir="auto">app_id</code>、<code dir="auto">app_secret</code>，以及 verification/encryption 字段</td>
+</tr>
+<tr>
+<td><img src="/DeepTutor/pr-3157/channel-icons/dingtalk.svg" alt="" width="16" height="16" /> DingTalk</td>
+<td><code dir="auto">dingtalk</code></td>
+<td>Stream Mode</td>
+<td>钉钉企业聊天</td>
+<td><code dir="auto">client_id</code>、<code dir="auto">client_secret</code>、<code dir="auto">allow_from</code></td>
+</tr>
+<tr>
+<td><img src="/DeepTutor/pr-3157/channel-icons/matrix.svg" alt="" width="16" height="16" /> Matrix</td>
+<td><code dir="auto">matrix</code></td>
+<td>Matrix sync loop</td>
+<td>去中心化房间，可选 E2EE</td>
+<td><code dir="auto">homeserver</code>、用户凭证或 <code dir="auto">access_token</code>、<code dir="auto">allow_from</code>、<code dir="auto">group_policy</code></td>
+</tr>
+<tr>
+<td><img src="/DeepTutor/pr-3157/channel-icons/zulip.svg" alt="" width="16" height="16" /> Zulip</td>
+<td><code dir="auto">zulip</code></td>
+<td>Event queue</td>
+<td>stream + topic 工作流</td>
+<td><code dir="auto">email</code>、<code dir="auto">api_key</code>、<code dir="auto">site</code>、<code dir="auto">allow_from</code>、<code dir="auto">group_policy</code></td>
+</tr>
+<tr>
+<td><img src="/DeepTutor/pr-3157/channel-icons/mattermost.svg" alt="" width="16" height="16" /> Mattermost</td>
+<td><code dir="auto">mattermost</code></td>
+<td>原生 v4 WebSocket + REST</td>
+<td>自托管开源团队聊天</td>
+<td><code dir="auto">server_url</code>、<code dir="auto">bot_token</code>、<code dir="auto">allow_from</code>、可选 <code dir="auto">group_policy</code>、<code dir="auto">reply_in_thread</code>、<code dir="auto">verify_ssl</code></td>
+</tr>
+<tr>
+<td><img src="/DeepTutor/pr-3157/channel-icons/whatsapp.svg" alt="" width="16" height="16" /> WhatsApp</td>
+<td><code dir="auto">whatsapp</code></td>
+<td>Bridge WebSocket</td>
+<td>通过桥接运行时接 WhatsApp</td>
+<td>bridge URL/token、<code dir="auto">allow_from</code></td>
+</tr>
+<tr>
+<td><img src="/DeepTutor/pr-3157/channel-icons/email.svg" alt="" width="16" height="16" /> Email</td>
+<td><code dir="auto">email</code></td>
+<td>IMAP poll + SMTP send</td>
+<td>异步邮件答疑 / helpdesk</td>
+<td>IMAP host/user/password、SMTP host/user/password、<code dir="auto">allow_from</code></td>
+</tr>
+<tr>
+<td><img src="/DeepTutor/pr-3157/channel-icons/mochat.svg" alt="" width="16" height="16" /> Mochat</td>
+<td><code dir="auto">mochat</code></td>
+<td>Socket.IO 或 HTTP polling</td>
+<td>客服式聊天面板</td>
+<td><code dir="auto">base_url</code> / socket URL、<code dir="auto">claw_token</code>、<code dir="auto">allow_from</code></td>
+</tr>
+<tr>
+<td><img src="/DeepTutor/pr-3157/channel-icons/msteams.svg" alt="" width="16" height="16" /> Microsoft Teams</td>
+<td><code dir="auto">msteams</code></td>
+<td>内置 HTTP webhook listener</td>
+<td>Teams DM-first Bot Framework 集成</td>
+<td><code dir="auto">app_id</code>、<code dir="auto">app_password</code>、<code dir="auto">tenant_id</code>、host/port/path</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="安装依赖">安装依赖</h2><a class="sl-anchor-link" href="#安装依赖"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “安装依赖”</span></a></div>
+<p>除 Matrix 外，所有内置 channel 都包含在 Partners extra 里：</p>
+<div class="expressive-code"><link rel="stylesheet" href="/DeepTutor/pr-3157/_astro/ec.w36nc.css"><script type="module" src="/DeepTutor/pr-3157/_astro/ec.0vx5m.js"></script><figure class="frame is-terminal not-content"><figcaption class="header"><span class="title"></span><span class="sr-only">终端窗口</span></figcaption><pre data-language="bash"><code><div class="ec-line"><div class="code"><span style="--0:#82AAFF;--1:#3B61B0">python</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">scripts/install_extras.py</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">partners</span></div></div><div class="ec-line"><div class="code"><span style="--0:#919F9F;--1:#5F636F"># 或发布包支持 extras 时：</span></div></div><div class="ec-line"><div class="code"><span style="--0:#82AAFF;--1:#3B61B0">pip</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">install</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">deeptutor[partners]</span><span style="--0:#D9F5DD;--1:#111111">"</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="复制到剪贴板" data-copied="复制成功！" data-code="python scripts/install_extras.py partnerspip install &quot;deeptutor[partners]&quot;"><div></div></button></div></figure></div>
+<p>这一条命令会装齐全部 channel SDK——<code dir="auto">python-telegram-bot</code>、<code dir="auto">slack-sdk</code>、<code dir="auto">lark-oapi</code>、<code dir="auto">dingtalk-stream</code>、<code dir="auto">qq-botpy</code>、<code dir="auto">wecom-aibot-sdk</code>、<code dir="auto">python-socketio</code> 等（完整清单见 <code dir="auto">requirements/partners.txt</code>）。Email 只用 Python 标准库，不需要额外的包。Matrix 单独成 extra，因为加密房间依赖原生 <code dir="auto">libolm</code> 库：源码中普通房间运行 <code dir="auto">python scripts/install_extras.py matrix</code>，加密房间运行 <code dir="auto">python scripts/install_extras.py matrix-e2e</code>。</p>
+<p>如果服务器上缺某个 channel 的依赖，Channels 面板会把它置灰并显示 import 错误（如 <code dir="auto">No module named 'lark_oapi'</code>）。已安装卡片会区分 <strong>Connected</strong>、<strong>Connecting</strong>、<strong>Listener running</strong>、<strong>Waiting for scan</strong>、<strong>Configuration required</strong>、<strong>Connection failed</strong> 与 <strong>Not connected</strong>。按提示补依赖或配置，再重启/reload Partner。</p>
+<p>修改模块或依赖前先停止 DeepTutor。从源码仓库根目录运行安装助手，用同一个数据目录重启，再检查 <code dir="auto">deeptutor module list</code> 与 Channels 状态。wheel 环境使用对应版本支持的 extras，不要在源码安装上叠加功能 wheel。</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="共享投递开关">共享投递开关</h2><a class="sl-anchor-link" href="#共享投递开关"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “共享投递开关”</span></a></div>
+<p>大多数 channels 都继承同一组 delivery controls：</p>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">enabled</code></td>
+<td>Partner 是否启动这个 channel。</td>
+</tr>
+<tr>
+<td><code dir="auto">send_progress</code></td>
+<td>长 turn 期间是否投递 narration/progress。</td>
+</tr>
+<tr>
+<td><code dir="auto">send_tool_hints</code></td>
+<td>是否投递一行工具调用提示。调试时有用，生产环境可能太吵。</td>
+</tr>
+<tr>
+<td><code dir="auto">streaming</code></td>
+<td>仅 Telegram、Discord、Feishu：回复实时流式输出，靠原地编辑消息逐步长出（Feishu 走 CardKit 流式卡片）。需要 <code dir="auto">send_progress</code> 开启。默认关闭。</td>
+</tr>
+<tr>
+<td><code dir="auto">allow_from</code></td>
+<td>用户/会话 allowlist。<code dir="auto">*</code> 适合测试；部署时更建议明确 id。</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="配置流程">配置流程</h2><a class="sl-anchor-link" href="#配置流程"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “配置流程”</span></a></div>
+<ol>
+<li>先在 Web UI 创建并测试 Partner，不要一开始就开 IM channel。</li>
+<li>第一次只启用一个 channel。</li>
+<li>调试阶段保持 <code dir="auto">send_progress</code> 和 <code dir="auto">send_tool_hints</code> 开启。</li>
+<li><code dir="auto">allow_from: ["*"]</code> 只用于本地/私有测试。</li>
+<li>先确认实时卡片进入 connected/listening 状态，再发一条短消息并把 <code dir="auto">*</code> 换成真实 sender ids；只有状态详情不够时才查日志。</li>
+<li>第一个 channel 稳定后，再添加其它 channels。</li>
+</ol>
+<div class="sl-heading-wrapper level-h2"><h2 id="怎么选">怎么选</h2><a class="sl-anchor-link" href="#怎么选"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “怎么选”</span></a></div>
+<ul>
+<li>个人微信用 <strong>WeChat</strong>，需要人工扫码和持久化 state。</li>
+<li>企业/团队部署用 <strong>WeCom</strong>、<strong>Feishu</strong>、<strong>DingTalk</strong>、<strong>Slack</strong> 或 <strong>Teams</strong>。</li>
+<li>官方 QQ Bot 用 <strong>QQ</strong>；只有在明确操作个人 QQ bridge 时才用 <strong>NapCat</strong>。</li>
+<li>异步 inbox 工作流用 <strong>Email</strong>。</li>
+<li>需要 room/topic 结构时，用 <strong>Matrix</strong> 或 <strong>Zulip</strong>。</li>
+<li>想要自己运维的自托管开源团队聊天，用 <strong>Mattermost</strong>。</li>
+</ul>
+<div class="sl-heading-wrapper level-h2"><h2 id="状态存在哪里">状态存在哪里</h2><a class="sl-anchor-link" href="#状态存在哪里"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “状态存在哪里”</span></a></div>
+<p>Channel state 存在 Partner 的 <code dir="auto">channels/</code> 目录下，例如：</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="text"><code><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">data/partners/&lt;partner_id&gt;/channels/weixin/account.json</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">data/partners/&lt;partner_id&gt;/channels/msteams/msteams_conversations.json</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="复制到剪贴板" data-copied="复制成功！" data-code="data/partners/<partner_id>/channels/weixin/account.jsondata/partners/<partner_id>/channels/msteams/msteams_conversations.json"><div></div></button></div></figure></div>
+<p>Docker 或生产部署要持久化整个 <code dir="auto">data/partners/</code>。丢失 channel state 可能导致重新扫码，或重新收集 conversation reference。</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="详细页面">详细页面</h2><a class="sl-anchor-link" href="#详细页面"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “详细页面”</span></a></div>
+<p>每个内置 channel 都有专属配置页：平台侧申请步骤、对着截图逐字段讲解 channel card、配完后的验证流程和故障排查：</p>
+<ul>
+<li><img src="/DeepTutor/pr-3157/channel-icons/weixin.svg" alt="" width="16" height="16" /> <a href="/DeepTutor/pr-3157/zh-cn/channels/domestic/weixin/">WeChat</a> —— 个人微信扫码登录和 long-poll 配置</li>
+<li><img src="/DeepTutor/pr-3157/channel-icons/wecom.svg" alt="" width="16" height="16" /> <a href="/DeepTutor/pr-3157/zh-cn/channels/domestic/wecom/">WeCom</a> —— 企业微信 AI Bot 配置</li>
+<li><img src="/DeepTutor/pr-3157/channel-icons/qq.svg" alt="" width="16" height="16" /> <a href="/DeepTutor/pr-3157/zh-cn/channels/domestic/qq/">QQ / NapCat</a> —— 官方 QQ bot 和个人 QQ bridge 两条路径</li>
+<li><img src="/DeepTutor/pr-3157/channel-icons/telegram.svg" alt="" width="16" height="16" /> <a href="/DeepTutor/pr-3157/zh-cn/channels/international/telegram/">Telegram</a> —— BotFather 注册、Bot API 轮询、流式回复</li>
+<li><img src="/DeepTutor/pr-3157/channel-icons/discord.svg" alt="" width="16" height="16" /> <a href="/DeepTutor/pr-3157/zh-cn/channels/international/discord/">Discord</a> —— Developer Portal 应用、intents、Gateway WebSocket</li>
+<li><img src="/DeepTutor/pr-3157/channel-icons/slack.svg" alt="" width="16" height="16" /> <a href="/DeepTutor/pr-3157/zh-cn/channels/international/slack/">Slack</a> —— Socket Mode 应用（bot + app 双 token）</li>
+<li><img src="/DeepTutor/pr-3157/channel-icons/feishu.svg" alt="" width="16" height="16" /> <a href="/DeepTutor/pr-3157/zh-cn/channels/domestic/feishu/">Feishu / Lark</a> —— 开放平台应用和 CardKit 流式卡片</li>
+<li><img src="/DeepTutor/pr-3157/channel-icons/dingtalk.svg" alt="" width="16" height="16" /> <a href="/DeepTutor/pr-3157/zh-cn/channels/domestic/dingtalk/">DingTalk</a> —— Stream Mode 企业机器人</li>
+<li><img src="/DeepTutor/pr-3157/channel-icons/matrix.svg" alt="" width="16" height="16" /> <a href="/DeepTutor/pr-3157/zh-cn/channels/international/matrix/">Matrix</a> —— homeserver 凭证和可选 E2EE</li>
+<li><img src="/DeepTutor/pr-3157/channel-icons/zulip.svg" alt="" width="16" height="16" /> <a href="/DeepTutor/pr-3157/zh-cn/channels/international/zulip/">Zulip</a> —— bot 账号和 stream 订阅</li>
+<li><img src="/DeepTutor/pr-3157/channel-icons/mattermost.svg" alt="" width="16" height="16" /> <a href="/DeepTutor/pr-3157/zh-cn/channels/international/mattermost/">Mattermost</a> —— 自托管服务器，bot token 走原生 v4 API</li>
+<li><img src="/DeepTutor/pr-3157/channel-icons/whatsapp.svg" alt="" width="16" height="16" /> <a href="/DeepTutor/pr-3157/zh-cn/channels/international/whatsapp/">WhatsApp</a> —— bridge 运行时配置</li>
+<li><img src="/DeepTutor/pr-3157/channel-icons/email.svg" alt="" width="16" height="16" /> <a href="/DeepTutor/pr-3157/zh-cn/channels/international/email/">Email</a> —— IMAP 收件轮询和 SMTP 回信</li>
+<li><img src="/DeepTutor/pr-3157/channel-icons/mochat.svg" alt="" width="16" height="16" /> <a href="/DeepTutor/pr-3157/zh-cn/channels/domestic/mochat/">Mochat</a> —— Socket.IO 客服面板</li>
+<li><img src="/DeepTutor/pr-3157/channel-icons/msteams.svg" alt="" width="16" height="16" /> <a href="/DeepTutor/pr-3157/zh-cn/channels/international/msteams/">Microsoft Teams</a> —— Bot Framework webhook 监听</li>
+</ul>
+<div class="sl-heading-wrapper level-h2"><h2 id="各渠道字段">各渠道字段</h2><a class="sl-anchor-link" href="#各渠道字段"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “各渠道字段”</span></a></div>
+<p>下面是每张渠道卡片上的字段。卡片由 <code dir="auto">GET /api/partners/channels/schema</code> 渲染。共用开关仍在上面的矩阵里。</p>
+<p><a id="dingtalk"></a></p>
+<div class="sl-heading-wrapper level-h3"><h3 id="dingtalk钉钉">DingTalk（钉钉）</h3><a class="sl-anchor-link" href="#dingtalk钉钉"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “DingTalk（钉钉）”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>怎么填</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Send Progress</strong></td>
+<td>测试时建议开启。长任务会把过程 narration 实时发过来。</td>
+</tr>
+<tr>
+<td><strong>Send Tool Hints</strong></td>
+<td>调试时建议开启；不想让用户看到一行工具调用就关掉。</td>
+</tr>
+<tr>
+<td><strong>Enabled</strong></td>
+<td>准备启动 channel 时再打开。</td>
+</tr>
+<tr>
+<td><strong>Client Id</strong></td>
+<td>凭证与基础信息页的 AppKey（一般 <code dir="auto">ding...</code> 开头）。</td>
+</tr>
+<tr>
+<td><strong>Client Secret</strong></td>
+<td>同页的 AppSecret。按 secret 存储，保存后会打码。</td>
+</tr>
+<tr>
+<td><strong>Allow From</strong></td>
+<td>一行一个值。测试可填 <code dir="auto">*</code> 表示开放；正式用换成钉钉 staff id（每条入站消息的 sender id 都会打在 partner 日志里）。空列表会拒绝所有人。</td>
+</tr>
+<tr>
+<td><a id="feishu"></a></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h3"><h3 id="feishu飞书">Feishu（飞书）</h3><a class="sl-anchor-link" href="#feishu飞书"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Feishu（飞书）”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>怎么填</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Streaming</strong></td>
+<td>默认关闭。打开后回复用 CardKit 流式卡片实时打字渲染。依赖 <strong>Send Progress</strong>：过程 narration 也会逐轮流式输出。</td>
+</tr>
+<tr>
+<td><strong>Send Progress</strong></td>
+<td>测试时建议开启。长任务会把过程 narration 实时发过来。</td>
+</tr>
+<tr>
+<td><strong>Send Tool Hints</strong></td>
+<td>调试时建议开启；不想让用户看到一行工具调用就关掉。</td>
+</tr>
+<tr>
+<td><strong>Enabled</strong></td>
+<td>准备启动 channel 时再打开。</td>
+</tr>
+<tr>
+<td><strong>App Id</strong></td>
+<td>凭证与基础信息页的 App ID，<code dir="auto">cli_...</code> 开头。</td>
+</tr>
+<tr>
+<td><strong>App Secret</strong></td>
+<td>同页的 App Secret。按 secret 存储，保存后会打码。</td>
+</tr>
+<tr>
+<td><strong>Domain</strong></td>
+<td>国内飞书应用用默认的 <code dir="auto">feishu</code>；国际版 Lark tenant 要选 <code dir="auto">lark</code>，这样 SDK 才会使用 <code dir="auto">open.larksuite.com</code>。扫码流程会自动填写。</td>
+</tr>
+<tr>
+<td><strong>Encrypt Key</strong></td>
+<td>只有在平台开启了事件加密时才需要填，否则留空。</td>
+</tr>
+<tr>
+<td><strong>Verification Token</strong></td>
+<td>平台的事件 Verification Token，用于事件签名校验。没配置就留空。</td>
+</tr>
+<tr>
+<td><strong>Allow From</strong></td>
+<td>一行一个值。测试可填 <code dir="auto">*</code> 表示开放；正式用换成 <code dir="auto">ou_...</code> open id（发一条消息后从 partner 日志里抄）。空列表会拒绝所有人。</td>
+</tr>
+<tr>
+<td><strong>React Emoji</strong></td>
+<td>机器人收到消息后立刻回应的表情，相当于“已读”确认。默认 <code dir="auto">THUMBSUP</code>；常用的还有 <code dir="auto">OK</code>、<code dir="auto">EYES</code>、<code dir="auto">DONE</code>、<code dir="auto">OnIt</code>、<code dir="auto">HEART</code>。</td>
+</tr>
+<tr>
+<td><strong>Group Policy</strong></td>
+<td><code dir="auto">mention</code>（默认）：群里只有被 @ 才回答。<code dir="auto">open</code>：群里每条消息都回答。私聊永远会回复。</td>
+</tr>
+<tr>
+<td><strong>Reply In Thread</strong></td>
+<td>默认开启。群回复留在触发消息的话题里。单聊始终是普通回复。</td>
+</tr>
+<tr>
+<td><strong>Thinking Notice</strong></td>
+<td>默认开启。模型思考时发一条短暂提示，回答开始后删掉。</td>
+</tr>
+<tr>
+<td><strong>Stream Print Frequency Ms</strong></td>
+<td>CardKit 打字机间隔，单位毫秒。默认 <code dir="auto">30</code>。<code dir="auto">0</code> 使用平台默认值。</td>
+</tr>
+<tr>
+<td><strong>Stream Print Step</strong></td>
+<td>每一步打出的字符数。默认 <code dir="auto">6</code>。<code dir="auto">0</code> 使用平台默认值。</td>
+</tr>
+<tr>
+<td><strong>Stream Print Strategy</strong></td>
+<td><code dir="auto">fast</code>（默认）或 <code dir="auto">delay</code>。</td>
+</tr>
+<tr>
+<td><a id="mochat"></a></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h3"><h3 id="mochat">Mochat</h3><a class="sl-anchor-link" href="#mochat"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Mochat”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>怎么填</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Send Progress</strong></td>
+<td>测试时建议开启。长任务会把过程 narration 发出去。</td>
+</tr>
+<tr>
+<td><strong>Send Tool Hints</strong></td>
+<td>调试时建议开启；不想让用户看到一行工具调用就关掉。</td>
+</tr>
+<tr>
+<td><strong>Enabled</strong></td>
+<td>准备启动 channel 时再打开。</td>
+</tr>
+<tr>
+<td><strong>Base Url</strong></td>
+<td>你的 Mochat 实例。默认 <code dir="auto">https://mochat.io</code>。</td>
+</tr>
+<tr>
+<td><strong>Socket Url</strong></td>
+<td>可选的独立 Socket.IO endpoint。留空表示用 <strong>Base Url</strong>。</td>
+</tr>
+<tr>
+<td><strong>Socket Path</strong></td>
+<td>Socket.IO 挂载路径。默认 <code dir="auto">/socket.io</code>。</td>
+</tr>
+<tr>
+<td><strong>Socket Disable Msgpack</strong></td>
+<td>默认关闭（可用时优先 msgpack）。服务端没有 msgpack parser 时打开，强制走 JSON。</td>
+</tr>
+<tr>
+<td><strong>Socket Reconnect Delay Ms</strong></td>
+<td>初始重连延迟。默认 <code dir="auto">1000</code>。</td>
+</tr>
+<tr>
+<td><strong>Socket Max Reconnect Delay Ms</strong></td>
+<td>重连退避上限。默认 <code dir="auto">10000</code>。</td>
+</tr>
+<tr>
+<td><strong>Socket Connect Timeout Ms</strong></td>
+<td>连接超时。默认 <code dir="auto">10000</code>。</td>
+</tr>
+<tr>
+<td><strong>Refresh Interval Ms</strong></td>
+<td>channel 刷新 session/panel 目录的频率。默认 <code dir="auto">30000</code>。</td>
+</tr>
+<tr>
+<td><strong>Watch Timeout Ms</strong></td>
+<td>HTTP 回退模式下的 long-poll 超时。默认 <code dir="auto">25000</code>。</td>
+</tr>
+<tr>
+<td><strong>Claw Token</strong></td>
+<td>必填。Mochat 管理后台拿到的 bot token。</td>
+</tr>
+<tr>
+<td><strong>Sessions</strong></td>
+<td>要监听的 session id，一行一个。<code dir="auto">*</code> 表示自动发现并订阅新 session。</td>
+</tr>
+<tr>
+<td><strong>Panels</strong></td>
+<td>要监听的 panel id，一行一个。<code dir="auto">*</code> 表示自动发现 panel。两个列表都留空时 channel 什么都不监听。</td>
+</tr>
+<tr>
+<td><strong>Allow From</strong></td>
+<td>一行一个值。测试可填 <code dir="auto">*</code> 表示开放，或填具体的 Mochat user id。空列表拒绝访问。</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>怎么填</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Watch Limit</strong></td>
+<td>单次 poll 最多拉取的事件数。默认 <code dir="auto">100</code>。</td>
+</tr>
+<tr>
+<td><strong>Retry Delay Ms</strong></td>
+<td>HTTP 重试失败之间的延迟。默认 <code dir="auto">500</code>。</td>
+</tr>
+<tr>
+<td><strong>Max Retry Attempts</strong></td>
+<td>Socket.IO 重连次数上限。<code dir="auto">0</code> 表示一直重连；这个字段不会限制 HTTP fallback loop。</td>
+</tr>
+<tr>
+<td><strong>Agent User Id</strong></td>
+<td>bot 自己的 Mochat user id。用于忽略 bot 自己的消息和识别 @ 提及。</td>
+</tr>
+<tr>
+<td><strong>Mention</strong></td>
+<td><code dir="auto">require_in_groups</code> —— 群 session 里必须被 @ 才回复。</td>
+</tr>
+<tr>
+<td><strong>Groups</strong></td>
+<td>按 group id 的逐群覆盖：<code dir="auto">{"&lt;group-id&gt;": {"require_mention": true}}</code>。</td>
+</tr>
+<tr>
+<td><strong>Reply Delay Mode</strong></td>
+<td><code dir="auto">non-mention</code>（默认）会缓冲没有提及 bot 的 panel 消息；填其他值则关闭缓冲。</td>
+</tr>
+<tr>
+<td><strong>Reply Delay Ms</strong></td>
+<td>缓冲窗口。默认 <code dir="auto">120000</code>（2 分钟）。</td>
+</tr>
+<tr>
+<td><a id="qq"></a></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h3"><h3 id="qq--napcat">QQ / NapCat</h3><a class="sl-anchor-link" href="#qq--napcat"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “QQ / NapCat”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">enabled</code></td>
+<td>是否随 partner 启动该渠道。</td>
+</tr>
+<tr>
+<td><code dir="auto">app_id</code></td>
+<td>腾讯 bot 平台里的 App ID。</td>
+</tr>
+<tr>
+<td><code dir="auto">secret</code></td>
+<td>Bot secret。</td>
+</tr>
+<tr>
+<td><code dir="auto">allow_from</code></td>
+<td>允许访问的 QQ user ids / openids。空列表拒绝访问；生产环境建议明确 id。</td>
+</tr>
+<tr>
+<td><code dir="auto">msg_format</code></td>
+<td><code dir="auto">plain</code> 或 <code dir="auto">markdown</code>。不同 QQ 客户端 Markdown 表现不一，不确定时先用 <code dir="auto">plain</code>。</td>
+</tr>
+</tbody>
+</table>
+<p><a id="napcat"></a></p>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">enabled</code></td>
+<td>是否随 partner 启动该渠道。</td>
+</tr>
+<tr>
+<td><code dir="auto">ws_url</code></td>
+<td>NapCat WebSocket endpoint，默认 <code dir="auto">ws://127.0.0.1:3001</code>。</td>
+</tr>
+<tr>
+<td><code dir="auto">access_token</code></td>
+<td>可选 OneBot access token。</td>
+</tr>
+<tr>
+<td><code dir="auto">allow_from</code></td>
+<td>允许访问的用户 id。<code dir="auto">*</code> 只建议本地测试使用。</td>
+</tr>
+<tr>
+<td><code dir="auto">group_policy</code></td>
+<td><code dir="auto">mention</code>、<code dir="auto">open</code>，或 <code dir="auto">0</code> 到 <code dir="auto">1</code> 的概率。被 @ 或回复时总会响应。</td>
+</tr>
+<tr>
+<td><code dir="auto">group_policy_overrides</code></td>
+<td>按群 id 覆盖 group policy 的 map。</td>
+</tr>
+<tr>
+<td><code dir="auto">welcome_new_members</code></td>
+<td>是否欢迎新群成员。</td>
+</tr>
+<tr>
+<td><code dir="auto">max_image_bytes</code></td>
+<td>入站图片下载大小上限。</td>
+</tr>
+<tr>
+<td><a id="wecom"></a></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h3"><h3 id="wecom企业微信">WeCom（企业微信）</h3><a class="sl-anchor-link" href="#wecom企业微信"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “WeCom（企业微信）”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">enabled</code></td>
+<td>partner 启动时是否启动该渠道。</td>
+</tr>
+<tr>
+<td><code dir="auto">bot_id</code></td>
+<td>企业微信 AI Bot 平台里的 Bot ID。</td>
+</tr>
+<tr>
+<td><code dir="auto">secret</code></td>
+<td>企业微信 Secret，按凭证处理。</td>
+</tr>
+<tr>
+<td><code dir="auto">allow_from</code></td>
+<td>允许访问的用户 id。空列表拒绝访问；基础 channel policy 支持时，<code dir="auto">*</code> 表示开放。</td>
+</tr>
+<tr>
+<td><code dir="auto">welcome_message</code></td>
+<td>用户打开会话时发送的可选欢迎语。</td>
+</tr>
+<tr>
+<td><code dir="auto">send_progress</code> / <code dir="auto">send_tool_hints</code></td>
+<td>是否投递过程 narration 和一行工具调用提示。</td>
+</tr>
+<tr>
+<td><a id="weixin"></a></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h3"><h3 id="wechat个人微信">WeChat（个人微信）</h3><a class="sl-anchor-link" href="#wechat个人微信"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “WeChat（个人微信）”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>怎么填</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Send Progress</strong></td>
+<td>测试时建议开启。长任务会把过程 narration 发到微信。</td>
+</tr>
+<tr>
+<td><strong>Send Tool Hints</strong></td>
+<td>调试时建议开启；如果不想让用户看到一行工具调用，生产环境可关闭。</td>
+</tr>
+<tr>
+<td><strong>Enabled</strong></td>
+<td>准备登录/启动时再打开。</td>
+</tr>
+<tr>
+<td><strong>Allow From</strong></td>
+<td>一行一个值。测试可填 <code dir="auto">*</code> 表示开放；上线后换成具体微信用户 id。空列表通常表示拒绝所有人。</td>
+</tr>
+<tr>
+<td><strong>Base Url</strong></td>
+<td>默认 <code dir="auto">https://ilinkai.weixin.qq.com</code>，一般不用改。</td>
+</tr>
+<tr>
+<td><strong>Cdn Base Url</strong></td>
+<td>默认 <code dir="auto">https://novac2c.cdn.weixin.qq.com/c2c</code>，用于媒体上传/下载。</td>
+</tr>
+<tr>
+<td><strong>Route Tag</strong></td>
+<td>可选腾讯路由标签。没有特殊部署要求就留空。</td>
+</tr>
+<tr>
+<td><strong>Token</strong></td>
+<td>可选 bot token。扫码登录时留空；扫码成功后 channel 会保存 token。</td>
+</tr>
+<tr>
+<td><strong>State Dir</strong></td>
+<td>可选状态目录。留空时使用 <code dir="auto">data/partners/&lt;id&gt;/channels/weixin/</code> 存 <code dir="auto">account.json</code>。</td>
+</tr>
+<tr>
+<td><strong>Poll Timeout</strong></td>
+<td>long-poll 超时时间，单位秒。默认 <code dir="auto">35</code>，多数网络可用。</td>
+</tr>
+<tr>
+<td><a id="discord"></a></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h3"><h3 id="discord">Discord</h3><a class="sl-anchor-link" href="#discord"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Discord”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>怎么填</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Streaming</strong></td>
+<td>默认关闭。打开后回复实时流式输出：文本一边生成，一边原地编辑消息。依赖 <strong>Send Progress</strong>：narration 轮次也会随生成实时流出。</td>
+</tr>
+<tr>
+<td><strong>Send Progress</strong></td>
+<td>测试时建议开启。长任务会实时投递过程 narration。</td>
+</tr>
+<tr>
+<td><strong>Send Tool Hints</strong></td>
+<td>调试时建议开启；不想让用户看到一行工具调用就关掉。</td>
+</tr>
+<tr>
+<td><strong>Enabled</strong></td>
+<td>准备启动 channel 时再打开。</td>
+</tr>
+<tr>
+<td><strong>Token</strong></td>
+<td>Developer Portal 里的 bot token（<strong>Bot</strong> -&gt; <strong>Reset Token</strong>）。按密钥存储，保存后会打码显示。</td>
+</tr>
+<tr>
+<td><strong>Allow From</strong></td>
+<td>一行一个值。开放测试 bot 可填 <code dir="auto">*</code>，正式用填 Discord 用户 id（开 Developer Mode 后右键 -&gt; Copy User ID）。空列表拒绝所有人。</td>
+</tr>
+<tr>
+<td><strong>Gateway Url</strong></td>
+<td>默认 <code dir="auto">wss://gateway.discord.gg/?v=10&amp;encoding=json</code>。除非你要代理 gateway，否则别改。</td>
+</tr>
+<tr>
+<td><strong>Intents</strong></td>
+<td>Gateway intent 位字段。默认 <code dir="auto">37377</code> 覆盖 Guilds、Guild Messages、Direct Messages 和 Message Content。这个数字里包含的特权 intent，必须同时在 Developer Portal 里启用。</td>
+</tr>
+<tr>
+<td><strong>Group Policy</strong></td>
+<td><code dir="auto">mention</code>（默认）：服务器频道里只有被 @ 时才答。<code dir="auto">open</code>：能读到的频道里每条消息都答。私聊永远会回复。</td>
+</tr>
+<tr>
+<td><a id="email"></a></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h3"><h3 id="email">Email</h3><a class="sl-anchor-link" href="#email"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Email”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>怎么填</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Send Progress</strong></td>
+<td>每条过程更新都是一封单独的邮件。第一次测试可以开；多数部署会关掉，免得邮箱被刷屏。</td>
+</tr>
+<tr>
+<td><strong>Send Tool Hints</strong></td>
+<td>同样的问题——一条 hint 一封邮件。调试之外建议关闭。</td>
+</tr>
+<tr>
+<td><strong>Enabled</strong></td>
+<td>准备开始轮询时再打开。</td>
+</tr>
+<tr>
+<td><strong>Consent Granted</strong></td>
+<td>硬性隐私闸门。没打开之前 channel 拒绝读写任何邮件。务必在邮箱所有者明确同意让 DeepTutor 处理收件箱之后再开。</td>
+</tr>
+<tr>
+<td><strong>Imap Host</strong></td>
+<td>如 <code dir="auto">imap.gmail.com</code>。</td>
+</tr>
+<tr>
+<td><strong>Imap Port</strong></td>
+<td>默认 <code dir="auto">993</code>（IMAP over SSL）。</td>
+</tr>
+<tr>
+<td><strong>Imap Username</strong></td>
+<td>通常是完整邮箱地址，如 <code dir="auto">tutor@example.com</code>。</td>
+</tr>
+<tr>
+<td><strong>Imap Password</strong></td>
+<td>App Password（Gmail/Outlook 开 2FA 时）或账号密码（自建服务）。以 secret 方式存储。</td>
+</tr>
+<tr>
+<td><strong>Imap Mailbox</strong></td>
+<td>默认 <code dir="auto">INBOX</code>。有些服务商的文件夹名拼法不一样——轮询收不到邮件时去 webmail 里确认一下。</td>
+</tr>
+<tr>
+<td><strong>Imap Use Ssl</strong></td>
+<td>端口 993 时保持开启。</td>
+</tr>
+<tr>
+<td><strong>Smtp Host</strong></td>
+<td>如 <code dir="auto">smtp.gmail.com</code>。</td>
+</tr>
+<tr>
+<td><strong>Smtp Port</strong></td>
+<td>默认 <code dir="auto">587</code>（STARTTLS）。配合 <strong>Smtp Use Ssl</strong> 时用 <code dir="auto">465</code>。</td>
+</tr>
+<tr>
+<td><strong>Smtp Username</strong></td>
+<td>通常和 Imap Username 一样。</td>
+</tr>
+<tr>
+<td><strong>Smtp Password</strong></td>
+<td>通常是同一个 App Password。以 secret 方式存储。</td>
+</tr>
+<tr>
+<td><strong>Smtp Use Tls</strong></td>
+<td>端口 587 上的 STARTTLS。除非换用下面的隐式 SSL，否则保持开启。</td>
+</tr>
+<tr>
+<td><strong>Smtp Use Ssl</strong></td>
+<td>隐式 SSL，一般配端口 465。两个 TLS 选项二选一，不要同时开。</td>
+</tr>
+<tr>
+<td><strong>From Address</strong></td>
+<td>可选。留空时回退到 Smtp Username，再回退到 Imap Username。</td>
+</tr>
+<tr>
+<td><strong>Auto Reply Enabled</strong></td>
+<td>关闭后 Partner 不再自动回复入站邮件（主动发送不受影响）。测试时可以当刹车用。</td>
+</tr>
+<tr>
+<td><strong>Poll Interval Seconds</strong></td>
+<td>默认 <code dir="auto">30</code>。检查收件箱的频率；小于 5 的值会被钳到 5。</td>
+</tr>
+<tr>
+<td><strong>Mark Seen</strong></td>
+<td>把处理过的邮件标为已读——这是最主要的去重保护。保持开启。</td>
+</tr>
+<tr>
+<td><strong>Max Body Chars</strong></td>
+<td>默认 <code dir="auto">12000</code>。超长正文会在进入 Partner 之前被截断。</td>
+</tr>
+<tr>
+<td><strong>Subject Prefix</strong></td>
+<td>默认 <code dir="auto">Re: </code>。回信主题会加上这个前缀，除非原主题已经以 <code dir="auto">Re:</code> 开头。</td>
+</tr>
+<tr>
+<td><strong>Allow From</strong></td>
+<td>一行一个邮箱地址，全小写。测试可填 <code dir="auto">*</code> 表示开放。空列表拒绝所有人。</td>
+</tr>
+<tr>
+<td><a id="matrix"></a></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h3"><h3 id="matrix">Matrix</h3><a class="sl-anchor-link" href="#matrix"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Matrix”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>怎么填</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Send Progress</strong></td>
+<td>测试时建议开启。长任务会把过程 narration 发到房间里。</td>
+</tr>
+<tr>
+<td><strong>Send Tool Hints</strong></td>
+<td>调试时建议开启；不想让用户看到一行工具调用就关掉。</td>
+</tr>
+<tr>
+<td><strong>Enabled</strong></td>
+<td>准备启动 channel 时再打开。</td>
+</tr>
+<tr>
+<td><strong>Homeserver</strong></td>
+<td>默认 <code dir="auto">https://matrix.org</code>。自建就填自己服务器的 URL。</td>
+</tr>
+<tr>
+<td><strong>Access Token</strong></td>
+<td>从 Element 或 login API 拿到的 token。以 secret 方式存储。</td>
+</tr>
+<tr>
+<td><strong>User Id</strong></td>
+<td>bot 的完整 Matrix id，如 <code dir="auto">@my-bot:matrix.org</code>。也用于识别 @ 提及。</td>
+</tr>
+<tr>
+<td><strong>Device Id</strong></td>
+<td>可选但建议填：随便选一个稳定的字符串并保持不变。留空的话，重启可能会重放最近的消息。</td>
+</tr>
+<tr>
+<td><strong>E2Ee Enabled</strong></td>
+<td>装好 <code dir="auto">[matrix-e2e]</code> extra 和 libolm 之后再打开。没装的话 bot 解不开加密房间。</td>
+</tr>
+<tr>
+<td><strong>Sync Stop Grace Seconds</strong></td>
+<td>默认 <code dir="auto">2</code>。关停时给进行中的 sync 多少秒收尾。基本不用改。</td>
+</tr>
+<tr>
+<td><strong>Max Media Bytes</strong></td>
+<td>默认 <code dir="auto">20971520</code>（20 MB）。附件上传/下载的大小上限。</td>
+</tr>
+<tr>
+<td><strong>Allow From</strong></td>
+<td>一行一个 Matrix user id，如 <code dir="auto">@frank:matrix.org</code>。测试可填 <code dir="auto">*</code> 表示开放。空列表拒绝所有人——包括房间邀请。</td>
+</tr>
+<tr>
+<td><strong>Group Policy</strong></td>
+<td>多人房间的策略：<code dir="auto">open</code>（默认）回复所有消息，<code dir="auto">mention</code> 只在 bot 被 @ 时回复，<code dir="auto">allowlist</code> 只回复下面列出的房间。1:1 直聊总是会回复。</td>
+</tr>
+<tr>
+<td><strong>Group Allow From</strong></td>
+<td>房间 id（<code dir="auto">!abc123:matrix.org</code>），一行一个。只在 <code dir="auto">allowlist</code> 策略下生效。</td>
+</tr>
+<tr>
+<td><strong>Allow Room Mentions</strong></td>
+<td>在 <code dir="auto">mention</code> 策略下，<code dir="auto">@room</code> 群发提醒算不算提及 bot。默认关闭。</td>
+</tr>
+<tr>
+<td><a id="mattermost"></a></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h3"><h3 id="mattermost">Mattermost</h3><a class="sl-anchor-link" href="#mattermost"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Mattermost”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>怎么填</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Send Progress</strong></td>
+<td>测试时建议开启。长任务会实时投递过程 narration。</td>
+</tr>
+<tr>
+<td><strong>Send Tool Hints</strong></td>
+<td>调试时建议开启；不想让用户看到一行工具调用就关掉。</td>
+</tr>
+<tr>
+<td><strong>Enabled</strong></td>
+<td>准备启动 channel 时再打开。</td>
+</tr>
+<tr>
+<td><strong>Server Url</strong></td>
+<td>你的 Mattermost 基础 URL，例如 <code dir="auto">https://mattermost.example.com</code>。scheme 可省略（默认 <code dir="auto">https</code>），WebSocket URL 会自动推导出来 —— 不要在后面加 <code dir="auto">/api/v4</code>。</td>
+</tr>
+<tr>
+<td><strong>Bot Token</strong></td>
+<td><strong>Integrations -&gt; Bot Accounts</strong> 里 bot 账号的 access token。按密钥存储，保存后会打码显示。</td>
+</tr>
+<tr>
+<td><strong>Allow From</strong></td>
+<td>一行一个值。开放测试 bot 可填 <code dir="auto">*</code>，正式用填 Mattermost user id。空列表拒绝所有人。</td>
+</tr>
+<tr>
+<td><strong>Group Policy</strong></td>
+<td><code dir="auto">mention</code>（默认）：频道里只有被 @ 时才答。<code dir="auto">open</code>：已加入的频道里每条消息都答。私聊永远会回复。</td>
+</tr>
+<tr>
+<td><strong>Reply In Thread</strong></td>
+<td>开（默认）：bot 在以触发 post 为根的线程里回复。线程后续消息仍会先经过 <strong>Group Policy</strong>；默认 <code dir="auto">mention</code> 策略下，每条后续消息都要 @ bot。关：回复直接发到频道。</td>
+</tr>
+<tr>
+<td><strong>Verify Ssl</strong></td>
+<td>开（默认）。仅当自托管服务器用的是自签名证书或内部 CA 签发的证书时才关掉。</td>
+</tr>
+<tr>
+<td><a id="msteams"></a></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h3"><h3 id="microsoft-teams">Microsoft Teams</h3><a class="sl-anchor-link" href="#microsoft-teams"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Microsoft Teams”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>怎么填</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Send Progress</strong></td>
+<td>测试时建议开启。长任务会把过程 narration 实时发过来。</td>
+</tr>
+<tr>
+<td><strong>Send Tool Hints</strong></td>
+<td>调试时建议开启；不想让用户看到一行工具调用就关掉。</td>
+</tr>
+<tr>
+<td><strong>Enabled</strong></td>
+<td>准备启动 channel 时再打开。</td>
+</tr>
+<tr>
+<td><strong>App Id</strong></td>
+<td>App registration 的 Application (client) ID。同时也是校验入站 JWT 时要求的 audience。</td>
+</tr>
+<tr>
+<td><strong>App Password</strong></td>
+<td>client secret 的 Value。按 secret 存储，保存后会打码。</td>
+</tr>
+<tr>
+<td><strong>Tenant Id</strong></td>
+<td>Directory (tenant) ID。单租户注册必填；只有多租户 bot 才能留空。</td>
+</tr>
+<tr>
+<td><strong>Host</strong></td>
+<td>内置 HTTP 服务器的监听地址。默认 <code dir="auto">0.0.0.0</code> 监听所有网卡；如果只有本机的反向代理来访问，可以收紧到 <code dir="auto">127.0.0.1</code>。</td>
+</tr>
+<tr>
+<td><strong>Port</strong></td>
+<td>监听端口。默认 <code dir="auto">3978</code>，Bot Framework 的惯例端口。同一主机上所有已启用的 Teams Partners 必须各用一个不同端口。</td>
+</tr>
+<tr>
+<td><strong>Path</strong></td>
+<td>接收消息的 URL 路径。默认 <code dir="auto">/api/messages</code>，必须和 messaging endpoint 的结尾一致。</td>
+</tr>
+<tr>
+<td><strong>Allow From</strong></td>
+<td>一行一个值。测试可填 <code dir="auto">*</code>；正式用换成 Microsoft Entra object id——被拒的 sender id 会打在 partner 日志里。空列表会拒绝所有人。</td>
+</tr>
+<tr>
+<td><strong>Reply In Thread</strong></td>
+<td>开启（默认）时，回复会挂在触发它的那条消息下面，而不是另起一条。</td>
+</tr>
+<tr>
+<td><strong>Mention Only Response</strong></td>
+<td>消息里除了 @ 机器人什么都没有时，机器人回的那句话。</td>
+</tr>
+<tr>
+<td><strong>Validate Inbound Auth</strong></td>
+<td>保持开启。每个入站请求都校验 Bot Framework JWT（用微软公开的密钥做 RS256 验签，audience 必须等于 App Id）。关掉它意味着任何拿到 URL 的人都能冒充任意用户跟 partner 说话——只限本地测试。</td>
+</tr>
+<tr>
+<td><strong>Ref Ttl Days</strong></td>
+<td>闲置的 conversation reference 保留多少天后清理。默认 <code dir="auto">30</code>。</td>
+</tr>
+<tr>
+<td><strong>Prune Web Chat Refs</strong></td>
+<td>把 Bot Framework Web Chat 的会话从存储里剔除（Web Chat 不支持）。</td>
+</tr>
+<tr>
+<td><strong>Prune Non Personal Refs</strong></td>
+<td>把群聊/频道的会话 reference 剔除；channel 目前只做私聊。</td>
+</tr>
+<tr>
+<td><strong>Ref Touch Interval S</strong></td>
+<td>活跃会话 reference 的时间戳刷新最小间隔（秒）。默认 <code dir="auto">300</code>。</td>
+</tr>
+<tr>
+<td><strong>Trusted Service Url Hosts</strong></td>
+<td>接受并回复的 Bot Framework 服务域名白名单。默认覆盖公有云和 GCC/DoD 政务云——除非微软把你路由去了别处，否则不用动。</td>
+</tr>
+<tr>
+<td><a id="slack"></a></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h3"><h3 id="slack">Slack</h3><a class="sl-anchor-link" href="#slack"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Slack”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>怎么填</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Send Progress</strong></td>
+<td>测试时建议开启。长任务会实时投递过程 narration。</td>
+</tr>
+<tr>
+<td><strong>Send Tool Hints</strong></td>
+<td>调试时建议开启；不想让用户看到一行工具调用就关掉。</td>
+</tr>
+<tr>
+<td><strong>Enabled</strong></td>
+<td>准备启动 channel 时再打开。</td>
+</tr>
+<tr>
+<td><strong>Mode</strong></td>
+<td>目前只支持 <code dir="auto">socket</code>，保持不动。</td>
+</tr>
+<tr>
+<td><strong>Webhook Path</strong></td>
+<td>为将来的 webhook 模式预留；<strong>Mode</strong> 是 <code dir="auto">socket</code> 时用不上。留默认 <code dir="auto">/slack/events</code> 即可。</td>
+</tr>
+<tr>
+<td><strong>Bot Token</strong></td>
+<td><strong>OAuth &amp; Permissions</strong> 里的 <code dir="auto">xoxb-…</code> token。按密钥存储，保存后会打码显示。</td>
+</tr>
+<tr>
+<td><strong>App Token</strong></td>
+<td><strong>Socket Mode</strong> 里的 <code dir="auto">xapp-…</code> App-Level Token（需要 <code dir="auto">connections:write</code>）。同样是密钥。别和 Bot Token 填反了。</td>
+</tr>
+<tr>
+<td><strong>User Token Read Only</strong></td>
+<td>保持默认（开）。</td>
+</tr>
+<tr>
+<td><strong>Reply In Thread</strong></td>
+<td>开（默认）：bot 在触发消息下面的线程里回答。线程内的后续消息仍会先经过 <strong>Group Policy</strong>；默认 <code dir="auto">mention</code> 策略下，每条后续消息都要 @ bot。关：回复直接发进频道。</td>
+</tr>
+<tr>
+<td><strong>React Emoji</strong></td>
+<td>bot 加在你消息上、表示“收到”的 emoji 名（不带冒号）。默认 <code dir="auto">eyes</code>。</td>
+</tr>
+<tr>
+<td><strong>Allow From</strong></td>
+<td>一行一个值。开放测试 bot 可填 <code dir="auto">*</code>，正式用填 Slack 用户 id（<code dir="auto">U…</code>）。空列表拒绝所有人。</td>
+</tr>
+<tr>
+<td><strong>Group Policy</strong></td>
+<td><code dir="auto">mention</code>（默认）：频道里只回答 @ 提及。<code dir="auto">open</code>：所在频道每条消息都答。<code dir="auto">allowlist</code>：只响应 <strong>Group Allow From</strong> 里列出的频道。</td>
+</tr>
+<tr>
+<td><strong>Group Allow From</strong></td>
+<td>频道 id（<code dir="auto">C…</code>），一行一个。<strong>Group Policy</strong> 是 <code dir="auto">allowlist</code> 时生效。</td>
+</tr>
+<tr>
+<td><strong>Dm</strong></td>
+<td>DM 子策略：<strong>Enabled</strong> 整体开关 DM；<strong>Policy</strong> 取 <code dir="auto">open</code> 时任何 DM 都答，取 <code dir="auto">allowlist</code> 时只放行它自己那份 <strong>Allow From</strong> 列表里的 id。</td>
+</tr>
+<tr>
+<td><a id="telegram"></a></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h3"><h3 id="telegram">Telegram</h3><a class="sl-anchor-link" href="#telegram"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Telegram”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>怎么填</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Streaming</strong></td>
+<td>默认关闭。打开后回复实时流式输出：文本一边生成，一边原地编辑那条 Telegram 消息。依赖 <strong>Send Progress</strong>：narration 轮次也会随生成实时流出。</td>
+</tr>
+<tr>
+<td><strong>Send Progress</strong></td>
+<td>测试时建议开启。长任务会实时投递过程 narration。</td>
+</tr>
+<tr>
+<td><strong>Send Tool Hints</strong></td>
+<td>调试时建议开启；不想让用户看到一行工具调用就关掉。</td>
+</tr>
+<tr>
+<td><strong>Enabled</strong></td>
+<td>准备启动 channel 时再打开。</td>
+</tr>
+<tr>
+<td><strong>Token</strong></td>
+<td>BotFather 给的 HTTP API token。按密钥存储，保存后会打码显示。</td>
+</tr>
+<tr>
+<td><strong>Allow From</strong></td>
+<td>一行一个值。开放测试 bot 可填 <code dir="auto">*</code>，正式用填 <code dir="auto">@userinfobot</code> 查到的数字用户 id（username 也能匹配）。空列表拒绝所有人。</td>
+</tr>
+<tr>
+<td><strong>Proxy</strong></td>
+<td>可选代理 URL，Telegram 不可达的网络环境用，比如 <code dir="auto">socks5://127.0.0.1:1080</code> 或 <code dir="auto">http://proxy:8080</code>。直连就留空。</td>
+</tr>
+<tr>
+<td><strong>Reply To Message</strong></td>
+<td>打开后，bot 的回答会引用触发它的那条消息。热闹的群里很有用，私聊里就显得多余。</td>
+</tr>
+<tr>
+<td><strong>Group Policy</strong></td>
+<td>群组的回退策略：<code dir="auto">mention</code>（默认）需 @ 或回复 bot；<code dir="auto">open</code> 每条都答。私聊跳过群策略，但仍受 <strong>Allow From</strong> 限制。</td>
+</tr>
+<tr>
+<td><strong>Chat Policies</strong></td>
+<td>按 <code dir="auto">chat_id</code> 覆盖：<code dir="auto">open</code>、<code dir="auto">mention</code> 或 <code dir="auto">topics_only</code>。后者在 <code dir="auto">allowed_topics</code> 中自动答，其他话题需 @ 或回复 bot；首个匹配规则生效。</td>
+</tr>
+<tr>
+<td><strong>Connection Pool Size</strong></td>
+<td>Bot API 客户端的 HTTP 连接池大小。单个 bot 用默认 <code dir="auto">16</code> 就够。</td>
+</tr>
+<tr>
+<td><strong>Pool Timeout</strong></td>
+<td>等待空闲连接的秒数。默认 <code dir="auto">15</code>。</td>
+</tr>
+<tr>
+<td><strong>Stream Edit Interval</strong></td>
+<td>流式输出时两次原地编辑之间的最小间隔秒数。默认 <code dir="auto">0.6</code>；如果 Telegram 报 flood-control 错误就调大。</td>
+</tr>
+<tr>
+<td><a id="whatsapp"></a></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h3"><h3 id="whatsapp">WhatsApp</h3><a class="sl-anchor-link" href="#whatsapp"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “WhatsApp”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>怎么填</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Send Progress</strong></td>
+<td>测试时建议开启。长任务会把过程 narration 发到 WhatsApp。</td>
+</tr>
+<tr>
+<td><strong>Send Tool Hints</strong></td>
+<td>调试时建议开启；不想让用户看到一行工具调用就关掉。</td>
+</tr>
+<tr>
+<td><strong>Enabled</strong></td>
+<td>bridge 跑起来、准备启动 channel 时再打开。</td>
+</tr>
+<tr>
+<td><strong>Bridge Url</strong></td>
+<td>bridge 的 WebSocket 地址，默认 <code dir="auto">ws://localhost:3001</code>。</td>
+</tr>
+<tr>
+<td><strong>Bridge Token</strong></td>
+<td>可选共享密钥。只有你的 bridge 校验 <code dir="auto">auth</code> 消息时才需要填。</td>
+</tr>
+<tr>
+<td><strong>Allow From</strong></td>
+<td>一行一个值。测试可填 <code dir="auto">*</code> 表示开放；上线后换成具体 sender id（WhatsApp id 里 <code dir="auto">@</code> 前面那段，通常是手机号）。空列表拒绝所有人。</td>
+</tr>
+<tr>
+<td><a id="zulip"></a></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h3"><h3 id="zulip">Zulip</h3><a class="sl-anchor-link" href="#zulip"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Zulip”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>怎么填</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Send Progress</strong></td>
+<td>测试时建议开启。长任务会投递过程 narration。</td>
+</tr>
+<tr>
+<td><strong>Send Tool Hints</strong></td>
+<td>调试时建议开启；不想让用户看到一行工具调用就关掉。</td>
+</tr>
+<tr>
+<td><strong>Enabled</strong></td>
+<td>准备启动 channel 时再打开。</td>
+</tr>
+<tr>
+<td><strong>Site</strong></td>
+<td>你的 Zulip 服务器 URL，比如 <code dir="auto">https://yourorg.zulipchat.com</code>。要带 scheme，realm 子域名要写对。</td>
+</tr>
+<tr>
+<td><strong>Email</strong></td>
+<td>创建页生成的 bot 邮箱 —— 不是你自己的。</td>
+</tr>
+<tr>
+<td><strong>Api Key</strong></td>
+<td>bot 的 API key。按密钥存储。</td>
+</tr>
+<tr>
+<td><strong>Allow From</strong></td>
+<td>一行一个 Zulip 用户 id 或邮箱，两种写法都能匹配。开放测试可填 <code dir="auto">*</code>。空列表拒绝所有人。</td>
+</tr>
+<tr>
+<td><strong>Group Policy</strong></td>
+<td>针对 stream 消息：<code dir="auto">mention</code>（默认）只在 bot 被 @ 时回答，<code dir="auto">open</code> 对已订阅 stream 的每条消息都答。私聊永远会回复。</td>
+</tr>
+<tr>
+<td><strong>Subscribe Streams</strong></td>
+<td>stream 名，一行一个。channel 启动时会替 bot 订阅它们。</td>
+</tr>
+<tr>
+<td><strong>Timeout</strong></td>
+<td>event-queue long-poll 超时秒数。默认 <code dir="auto">60</code> 适用于大多数服务器。</td>
+</tr>
+</tbody>
+</table>
+</div><footer class="sl-flex" data-astro-cid-ddtxxk7k><div class="meta sl-flex" data-astro-cid-ddtxxk7k></div><div class="pagination-links print:hidden" dir="ltr" data-astro-cid-b5raizh3><a href="/DeepTutor/pr-3157/zh-cn/channels/international/email/" rel="prev" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17 11H9.41l3.3-3.29a1.004 1.004 0 1 0-1.42-1.42l-5 5a1 1 0 0 0-.21.33 1 1 0 0 0 0 .76 1 1 0 0 0 .21.33l5 5a1.002 1.002 0 0 0 1.639-.325 1 1 0 0 0-.219-1.095L9.41 13H17a1 1 0 0 0 0-2Z"/></svg><span data-astro-cid-b5raizh3>上一页<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>邮件</span></span></a><a href="/DeepTutor/pr-3157/zh-cn/self-hosting/" rel="next" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17.92 11.62a1.001 1.001 0 0 0-.21-.33l-5-5a1.003 1.003 0 1 0-1.42 1.42l3.3 3.29H7a1 1 0 0 0 0 2h7.59l-3.3 3.29a1.002 1.002 0 0 0 .325 1.639 1 1 0 0 0 1.095-.219l5-5a1 1 0 0 0 .21-.33 1 1 0 0 0 0-.76Z"/></svg><span data-astro-cid-b5raizh3>下一页<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>运行目录</span></span></a></div></footer></div></div></main></div></div></div></div></body></html>
