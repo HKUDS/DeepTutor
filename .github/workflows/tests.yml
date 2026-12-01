@@ -385,6 +385,67 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}
           DEEPTUTOR_TEST_REDIS_URL: redis://127.0.0.1:6379/0
 
+  # Baseline, not a gate: #2354 tracks the Windows-specific failures that keep
+  # this leg red. Running it on the nightly schedule and on demand gives a
+  # comparable count run to run, and it never blocks a pull request.
+  python-tests-windows-baseline:
+    name: Python Tests baseline (windows-latest)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    continue-on-error: true
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache pip packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-baseline-3.12-${{ hashFiles('requirements/full.txt', 'requirements/cli.txt', 'requirements/partners.txt', 'pyproject.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-baseline-3.12-
+
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements/full.txt
+          pip install -r requirements/partners.txt
+          pip install pytest pytest-asyncio
+
+      - name: Create minimal runtime config
+        shell: bash
+        run: |
+          mkdir -p data/user/settings
+          cat > data/user/settings/main.yaml <<'YAML'
+          system:
+            language: en
+          logging:
+            level: WARNING
+          YAML
+          cp tests/fixtures/ci_model_catalog.json data/user/settings/model_catalog.json
+
+      - name: Run Python tests (baseline)
+        run: pytest -q -rA --durations=25 --junitxml=windows-pytest.xml tests deeptutor/learning/tests
+        env:
+          # cp1252 is the default code page on the Windows runners; without these
+          # the encoding failures in #2354 mask the rest of the run.
+          PYTHONIOENCODING: utf-8
+          PYTHONUTF8: "1"
+          PYTHONPATH: ${{ github.workspace }}
+
+      - name: Upload junit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-pytest-report
+          path: windows-pytest.xml
+          if-no-files-found: ignore
+
   video-lesson-sandbox:
     name: Video lesson isolation (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
