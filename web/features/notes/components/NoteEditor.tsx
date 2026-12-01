@@ -7,8 +7,15 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type CSSProperties,
 } from 'react'
 import dynamic from 'next/dynamic'
+import {
+  DEFAULT_CODE_BLOCK_BACKGROUND,
+  getCodeBlockTheme,
+  getCodeBlockThemeColors,
+} from '@/components/common/code-block-themes'
+import { useAppShell } from '@/context/AppShellContext'
 import type { FavoriteSnapshot } from '@/lib/favorite-content'
 import NoteFavoriteBlock from './NoteFavoriteBlock'
 import {
@@ -731,6 +738,15 @@ export default function NoteEditor({
   onFocusBlock?: (blockId: string) => void
 }) {
   const { t, i18n } = useTranslation()
+  const { codeBlockTheme } = useAppShell()
+  const { backgroundColor, textColor } = getCodeBlockThemeColors(getCodeBlockTheme(codeBlockTheme))
+  // Prism can supply a translucent image or a transparent surface for code.
+  let codeBackground = backgroundColor
+  if (backgroundColor.startsWith('url(')) {
+    codeBackground = `${DEFAULT_CODE_BLOCK_BACKGROUND} ${backgroundColor}`
+  } else if (/^transparent(?:\s*!important)?$/.test(backgroundColor)) {
+    codeBackground = DEFAULT_CODE_BLOCK_BACKGROUND
+  }
   const theme = useSyncExternalStore<'light' | 'dark'>(
     subscribeToThemeChanges,
     () => (document.documentElement.classList.contains('dark') ? 'dark' : 'light'),
@@ -1426,10 +1442,19 @@ export default function NoteEditor({
       </div>
     )
   }
+  const activeThreadContent = activeThread
+    ? `.dt-note-editor .bn-block-outer[data-id="${CSS.escape(activeThread.blockId)}"] > .bn-block > .bn-block-content`
+    : null
   return (
     <div
       ref={attachContainer}
       className="dt-note-editor"
+      style={
+        {
+          '--dt-note-code-background': codeBackground,
+          '--dt-note-code-foreground': textColor,
+        } as CSSProperties
+      }
       onPointerDownCapture={e => {
         // Cards (learning blocks, embeds) take no text cursor, so a click on
         // one is the only sign the learner is looking at it.
@@ -1555,9 +1580,17 @@ export default function NoteEditor({
           onDelete={onDeleteThread}
           onAsk={blockId => latest.current.onAI({ blockId })}
         />
-        {activeThread && (
+        {activeThreadContent && (
           // The line the open conversation is about stays marked while it is open.
-          <style>{`.dt-note-editor .bn-block-outer[data-id="${CSS.escape(activeThread.blockId)}"] > .bn-block > .bn-block-content { background: var(--dt-note-anchor-bg); box-shadow: -6px 0 0 var(--dt-note-anchor-bg), 6px 0 0 var(--dt-note-anchor-bg); border-radius: 4px; }`}</style>
+          <style>{`
+            ${activeThreadContent} {
+              box-shadow: -6px 0 0 var(--dt-note-anchor-bg), 6px 0 0 var(--dt-note-anchor-bg);
+              border-radius: 4px;
+            }
+            ${activeThreadContent}:not([data-content-type='codeBlock']) {
+              background: var(--dt-note-anchor-bg);
+            }
+          `}</style>
         )}
         <NoteInlineReviews
           editor={editor}

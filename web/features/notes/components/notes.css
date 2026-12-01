@@ -228,6 +228,17 @@
 .dt-note-editor .bn-block-content[data-content-type='codeBlock'] {
   border-radius: 6px;
 }
+
+.dt-note-editor .bn-root .bn-block-content[data-content-type='codeBlock']:has(> pre) {
+  background: var(--dt-note-code-background);
+  color: var(--dt-note-code-foreground);
+}
+
+.dt-note-editor .bn-root .bn-block-content[data-content-type='codeBlock'] > pre,
+.dt-note-editor .bn-root .bn-block-content[data-content-type='codeBlock'] > pre > code {
+  color: inherit;
+}
+
 .dt-note-editor .bn-side-menu {
   z-index: 20;
 }
