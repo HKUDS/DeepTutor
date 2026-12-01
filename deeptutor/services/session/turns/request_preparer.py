@@ -814,6 +814,7 @@ class TurnRequestPreparer:
             )
             if lease is None:
                 raise ActiveTurnConflict("Session already has an active or recovering turn")
+        row_write: asyncio.Task[dict[str, Any]] | None = None
         try:
             if not payload.get("preserve_session_preferences"):
                 await self.store.update_session_preferences(session["id"], preference_update)
@@ -835,11 +836,11 @@ class TurnRequestPreparer:
             ):
                 submission_kwargs["submission_id"] = payload["client_submission_id"]
             if lease is None:
-                turn = await self.store.create_turn(
+                creation = self.store.create_turn(
                     session["id"], capability=capability, **submission_kwargs
                 )
             else:
-                turn = await self.store.begin_turn(
+                creation = self.store.begin_turn(
                     session["id"],
                     capability=capability,
                     turn_id=lease.turn_id,
@@ -847,10 +848,27 @@ class TurnRequestPreparer:
                     fencing_token=lease.fencing_token,
                     **submission_kwargs,
                 )
-        except Exception:
-            if lease is not None and self.coordinator is not None:
-                with contextlib.suppress(Exception):
-                    await self.coordinator.release_turn(lease)
+            # A cancelled await can lose a committed SQLite write's receipt.
+            # Keep the operation until we know which row, if any, we own.
+            row_write = asyncio.create_task(creation)
+            turn = await asyncio.shield(row_write)
+        except (Exception, asyncio.CancelledError) as exc:
+            try:
+                if isinstance(exc, asyncio.CancelledError) and row_write is not None:
+                    with contextlib.suppress(Exception):
+                        abandoned = await asyncio.shield(row_write)
+                        if not abandoned.get(SUBMISSION_REPLAY_FIELD):
+                            await self.store.transition_turn(
+                                abandoned["id"],
+                                "cancelled",
+                                expected_status="running",
+                                fencing_token=lease.fencing_token if lease is not None else None,
+                                error="Turn cancelled during admission",
+                            )
+            finally:
+                if lease is not None and self.coordinator is not None:
+                    with contextlib.suppress(Exception):
+                        await self.coordinator.release_turn(lease)
             raise
         if turn.pop(SUBMISSION_REPLAY_FIELD, False):
             if lease is not None and self.coordinator is not None:

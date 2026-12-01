@@ -25,6 +25,65 @@ class _FixedStoreProvider:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("after_commit", [False, True])
+async def test_cancelled_admission_releases_session_for_immediate_resend(
+    submission_service, monkeypatch, after_commit
+):
+    service, store, coordinator, registry, calls = submission_service
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    begin_turn = store.begin_turn
+    owned_turn_ids = []
+    session = await store.ensure_session(None)
+    payload = {
+        "session_id": session["id"],
+        "content": "Explain Fourier transforms",
+        "client_submission_id": "cancelled-admission",
+    }
+
+    async def delayed_begin(*args, **kwargs):
+        owned_turn_ids.append(kwargs["turn_id"])
+        if after_commit:
+            row = await begin_turn(*args, **kwargs)
+        entered.set()
+        await release.wait()
+        return row if after_commit else await begin_turn(*args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "begin_turn", delayed_begin)
+        first = asyncio.create_task(service.start_turn(payload))
+        try:
+            await asyncio.wait_for(entered.wait(), 3)
+            first.cancel()
+            await asyncio.sleep(0)
+            release.set()
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(first, 3)
+        finally:
+            release.set()
+            await asyncio.gather(first, return_exceptions=True)
+
+    try:
+        assert await coordinator.get_lease(owned_turn_ids[0]) is None
+        restarted = SQLiteSessionStore(store.db_path)
+        assert await restarted.get_active_turn(session["id"]) is None
+        cancelled = await restarted.get_turn(owned_turn_ids[0])
+        if after_commit:
+            assert cancelled["status"] == "cancelled"
+        assert calls["count"] == 0
+
+        _, retry = await asyncio.wait_for(service.start_turn(payload), 3)
+        events = [event async for event in service.subscribe_turn(retry["id"])]
+        assert events[-1]["type"] == "done"
+        assert retry["id"] != owned_turn_ids[0]
+        assert calls["count"] == 1
+        rows = await restarted.get_messages(session["id"])
+        assert [row["role"] for row in rows] == ["user", "assistant"]
+    finally:
+        await registry.get(store).close()
+
+
+@pytest.mark.asyncio
 async def test_history_budget_failure_is_terminal_before_answer_execution(
     submission_service, monkeypatch
 ):
