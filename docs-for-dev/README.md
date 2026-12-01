@@ -52,6 +52,8 @@ installation before deciding to reinstall it.
   Connected Agents integration.
 - [Knowledge and settings UI audit](perf/knowledge-settings-ui.md): measured
   baseline/after, accessibility checks and payload limits for those surfaces.
+- [Chat UI audit](perf/chat-ui.md): measured baseline/after, layout stability,
+  bundle budget and accessibility checks for the chat surface.
 
 ### Storage, deployment and feature contracts
 
