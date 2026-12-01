@@ -396,6 +396,20 @@ async def test_link_label_cannot_break_out_of_the_markdown_link(storage, monkeyp
 
 
 @pytest.mark.asyncio
+async def test_link_label_cannot_inject_html(storage, monkeypatch):
+    import deeptutor.capabilities.notes.tools as tools
+
+    monkeypatch.setattr(tools, "get_co_writer_storage", lambda: storage)
+    result = await WriteNoteTool().execute(
+        title='</a><a href="https://evil.test">x', content="Body"
+    )
+    link = json.loads(result.content)["link"]
+    # The page renders raw HTML once it sees a tag, so no bare angle bracket may survive.
+    assert link.startswith(r'[\</a\>\<a href="https://evil.test"\>x](/co-writer/')
+    assert "<" not in link.replace(r"\<", "") and ">" not in link.replace(r"\>", "")
+
+
+@pytest.mark.asyncio
 async def test_search_results_carry_the_same_link(storage, monkeypatch):
     import deeptutor.capabilities.notes.tools as tools
 

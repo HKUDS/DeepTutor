@@ -13,7 +13,9 @@ def _page_link(page_id: str, title: str) -> str:
     Handed to the model whole: given only a bare path, some models rewrite it
     into a made-up host (``https://co-writer/<id>``) that opens nothing.
     """
-    label = re.sub(r"([\\\[\]])", r"\\\1", " ".join(title.split()))
+    # Angle brackets too: the page renders raw HTML once it sees a tag, so a
+    # title like ``</a><a href=...>`` would otherwise escape the link.
+    label = re.sub(r"([\\\[\]<>])", r"\\\1", " ".join(title.split()))
     return f"[{label or 'Untitled'}](/co-writer/{page_id})"
 
 
