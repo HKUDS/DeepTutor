@@ -144,6 +144,7 @@ test('an inline answer card attaches to the next message', async ({ page }) => {
   await expect(card).toBeVisible()
   await page.screenshot({ path: test.info().outputPath('inline-answer-before.png') })
   await card.getByRole('textbox', { name: 'Your answer' }).fill('pH 12.26')
+  await page.screenshot({ path: test.info().outputPath('inline-answer-armed.png') })
   await card.getByRole('button', { name: 'Attach', exact: true }).click()
 
   // The card folds to a link to the answer, and the answer joins the draft.

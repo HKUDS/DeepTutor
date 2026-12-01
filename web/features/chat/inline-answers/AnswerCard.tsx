@@ -43,6 +43,7 @@ export function AnswerCard({
 
   if (!inline) return null
 
+  const armed = !disabled && text.trim().length > 0
   const attached = inline.attached.get(inlineAnswerKey(questionId, messageId))
   const anchor = questionAnchorId(messageId, questionId)
 
@@ -86,8 +87,10 @@ export function AnswerCard({
       data-answer-question={questionId}
       className="relative my-3 w-full scroll-mt-24 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-[0_10px_30px_-18px_rgba(0,0,0,0.35)]"
     >
-      <div className="flex items-center gap-1.5 px-3 pt-2.5 pr-24 text-[11px] font-medium tracking-wide text-[var(--muted-foreground)]">
-        <MessageSquare size={12} strokeWidth={1.8} />
+      <div className="flex items-center gap-2 px-3 pt-2.5 pr-24 text-[12px] font-semibold text-[var(--foreground)]">
+        <span className="grid h-5 w-5 shrink-0 place-items-center rounded-md bg-[var(--secondary)] text-[var(--primary)]">
+          <MessageSquare size={12} strokeWidth={2} />
+        </span>
         {t('Answer')}
       </div>
       <textarea
@@ -102,10 +105,12 @@ export function AnswerCard({
       />
       <div
         aria-hidden="true"
-        className="h-1 w-full opacity-60"
+        className={`h-1 w-full transition-opacity duration-200 ${
+          armed ? "opacity-40" : "opacity-20"
+        }`}
         style={{
           background:
-            "linear-gradient(90deg, transparent, var(--primary), transparent)",
+            "linear-gradient(90deg, var(--primary), transparent 30%, transparent 70%, var(--primary))",
         }}
       />
       <button
