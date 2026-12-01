@@ -134,6 +134,7 @@
   "Image size must be less than 10MB": "L'image ne doit pas dépasser 10 Mo",
   "Enter image URL": "Saisissez l'URL de l'image",
   "Load": "Charger",
+  "Load external image": "Charger une image externe",
   "Failed to load image from URL": "Impossible de charger l'image depuis l'URL",
   "Upload image (drag, paste, or click)": "Importez une image (glisser, coller ou cliquer)",
   "IdeaGen": "IdeaGen",
