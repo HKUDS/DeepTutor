@@ -274,8 +274,8 @@ def embedding_endpoint_validation_error(provider: str | None, base_url: str | No
         if not path.endswith("/embeddings"):
             return f"{label} embedding endpoint must end with /embeddings."
     elif provider_name == "ollama":
-        if path != "/api/embed":
-            return "Ollama embedding endpoint must be the full /api/embed URL."
+        if not path.endswith("/api/embed"):
+            return "Ollama embedding endpoint must end with /api/embed."
     elif provider_name == "cohere":
         if not path.endswith("/embed"):
             return "Cohere embedding endpoint must end with /embed."
