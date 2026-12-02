@@ -45,6 +45,7 @@ from deeptutor.core.errors import AccessError
 from deeptutor.knowledge.add_documents import (
     DocumentAdder,
     hashes_for_indexed_files,
+    relocate_raw_document_metadata,
     remove_raw_document,
 )
 from deeptutor.knowledge.initializer import KnowledgeBaseInitializer
@@ -3212,10 +3213,11 @@ async def create_kb_folder(kb_name: str, payload: CreateFolderPayload):
 
 @router.post("/knowledge-bases/{kb_name}/files/move")
 async def move_kb_file(kb_name: str, payload: MoveFilePayload):
-    """Move a file/folder between organizational folders (display only).
+    """Move a file/folder between organizational folders under ``raw/``.
 
-    Moving never re-indexes: folders don't affect retrieval, so this is a pure
-    filesystem relocation under ``raw/``.
+    Moving never re-indexes: after relocating the filesystem entry, stored
+    document paths (``file_hashes``, visual assets, ``source_pages.json``,
+    ``docstore.json``, and any persisted BM25 corpus) are updated in place.
     """
     manager, kb_name, _ = _writable_kb(kb_name)
     _assert_kb_writable_or_409(kb_name, _load_kb_entry_or_404(manager, kb_name))
@@ -3244,10 +3246,9 @@ async def move_kb_file(kb_name: str, payload: MoveFilePayload):
 
     dest_dir.mkdir(parents=True, exist_ok=True)
     shutil.move(str(src), str(dest))
-    VisualAssetStore(manager.get_knowledge_base_path(kb_name)).move_source(
-        source_rel, dest.relative_to(raw_dir.resolve()).as_posix()
-    )
-    return {"status": "ok", "path": dest.relative_to(raw_dir.resolve()).as_posix()}
+    new_rel = dest.relative_to(raw_dir.resolve()).as_posix()
+    relocate_raw_document_metadata(manager.get_knowledge_base_path(kb_name), source_rel, new_rel)
+    return {"status": "ok", "path": new_rel}
 
 
 @router.get("/knowledge-bases/{kb_name}/file-preview-text/{filename:path}")
