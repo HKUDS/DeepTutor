@@ -425,3 +425,21 @@ test('a file picked before the destination exists is not inherited later', async
   expect(send).not.toHaveBeenCalled();
   await waitFor(() => expect(result.current.items[0].status).toBe('failed'));
 });
+
+test('a picker returning after an account switch releases the file without queuing it', async () => {
+  const { result, rerender } = setup();
+  let finishPick!: (files: ReturnType<typeof picked>[]) => void;
+  const selection = new Promise<ReturnType<typeof picked>[]>(resolve => {
+    finishPick = resolve;
+  });
+  const upload = result.current.upload(selection);
+  rerender({ destination: destination({ accountId: 'account-2' }) });
+  await act(async () => {
+    finishPick([picked('a.pdf')]);
+    await upload;
+  });
+
+  expect(send).not.toHaveBeenCalled();
+  expect(discard).toHaveBeenCalledWith('file:///cache/a.pdf');
+  expect(result.current.items).toHaveLength(0);
+});

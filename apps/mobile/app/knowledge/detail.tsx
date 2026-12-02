@@ -72,10 +72,7 @@ export default function KnowledgeDetailRoute() {
   const pick = useCallback(async () => {
     setActionError(null);
     try {
-      const files = await pickDocuments();
-      // If the screen left while the OS picker was open, `upload` sees an
-      // unmounted hook and releases the copies instead of queueing them.
-      if (files.length) uploads.upload(files);
+      await uploads.upload(pickDocuments());
     } catch {
       setActionError('Could not open the file picker on this device.');
     }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 import { ApiError } from '../../services/apiClient';
 import type { PickedFile, UploadPolicy } from '../../services/knowledgeApi';
@@ -276,13 +276,13 @@ export function useUploads({ destination, policy, onUploaded }: UploadOptions) {
   }, [patch]);
 
   // Keep the live values for callbacks that outlive a render.
-  useEffect(() => {
+  useLayoutEffect(() => {
     destinationRef.current = destination;
     policyRef.current = policy;
     onUploadedRef.current = onUploaded;
   }, [destination, policy, onUploaded]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
@@ -308,7 +308,7 @@ export function useUploads({ destination, policy, onUploaded }: UploadOptions) {
   // Signing out, switching account, server or base retires the queue before
   // another request can start. The generation check inside `drain` covers the
   // task that is already in flight.
-  useEffect(() => {
+  useLayoutEffect(() => {
     generation.current += 1;
     const target =
       origin && ref ? { origin, ref, accountId } : null;
@@ -334,11 +334,12 @@ export function useUploads({ destination, policy, onUploaded }: UploadOptions) {
   }, [origin, ref, accountId, drain, retire]);
 
   const upload = useCallback(
-    (files: readonly PickedFile[]) => {
+    async (selection: Promise<readonly PickedFile[]> | readonly PickedFile[]) => {
+      const pickedAt = generation.current;
+      const files = await selection;
       if (!files.length) return;
-      if (!mounted.current) {
-        // The picker resolved after the screen closed. Nothing can upload
-        // these, so the copies go with it.
+      if (!mounted.current || generation.current !== pickedAt) {
+        // The native picker can outlive both the route and the selected account.
         files.forEach(file => discardPickedCopy(file.uri).catch(() => {}));
         return;
       }
