@@ -6718,5 +6718,6 @@
   "{{count}} videos_many": "{{count}} vidéos",
   "{{count}} subpages_many": "{{count}} sous-pages",
   "{{count}} left_many": "{{count}} restants",
-  "{{count}} items_many": "{{count}} éléments"
+  "{{count}} items_many": "{{count}} éléments",
+  "Load external image": "Charger une image externe"
 }
