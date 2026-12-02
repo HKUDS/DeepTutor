@@ -819,6 +819,20 @@ def _note_generation(value: Any) -> dict[str, str] | None:
     return {"block_id": str(value["block_id"]), "kind": str(value.get("kind") or "")}
 
 
+def _reading_selection_snapshot(viewport: Any) -> dict[str, Any]:
+    normalized = _reading_viewport(viewport)
+    if not normalized.get("selection"):
+        return {}
+    return {"quote": normalized["selection"], "locator": normalized.get("locator", 0)}
+
+
+def _reading_selection_viewport(snapshot: dict[str, Any]) -> dict[str, Any]:
+    selection = snapshot.get("readingSelection")
+    if not isinstance(selection, dict) or not isinstance(selection.get("quote"), str):
+        return {}
+    return _reading_viewport({"selection": selection["quote"], "locator": selection.get("locator")})
+
+
 def _request_snapshot_metadata(
     *,
     payload: dict[str, Any],
@@ -907,12 +921,9 @@ def _request_snapshot_metadata(
     # The passage the question was asked about. Without it the bubble shows a
     # bare "Explain this" with nothing to say what "this" was, and a
     # regenerate re-asks it about no passage at all.
-    viewport = _reading_viewport(payload.get("reading_viewport"))
-    if reading_material_id and viewport.get("selection"):
-        snapshot["readingSelection"] = {
-            "quote": viewport["selection"],
-            "locator": viewport.get("locator", 0),
-        }
+    selection = _reading_selection_snapshot(payload.get("reading_viewport"))
+    if reading_material_id and selection:
+        snapshot["readingSelection"] = selection
     timed_media_id = _timed_media_id(payload.get("timed_media_id"))
     if timed_media_id:
         snapshot["timedMediaId"] = timed_media_id
