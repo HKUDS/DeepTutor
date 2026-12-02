@@ -111,6 +111,7 @@ async def _execute_partner_job(job: CronJob) -> tuple[str, str | None]:
         from deeptutor.partners.bus.events import OutboundMessage
 
         delivery_meta["_cron_job_id"] = job.id
+        delivery_meta["_cron_session_key"] = msg.session_key
         await instance.runner.bus.publish_outbound(
             OutboundMessage(
                 channel=msg.channel,

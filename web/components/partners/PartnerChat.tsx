@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import dynamic from "next/dynamic";
-import { Paperclip } from "lucide-react";
+import { Clock3, Paperclip } from "lucide-react";
 import { wsUrl } from "@/lib/api";
 import {
   archivePartnerSession,
@@ -63,6 +63,7 @@ interface ChatMsg {
   events?: StreamEvent[];
   error?: boolean;
   optimisticId?: number;
+  scheduledTrigger?: boolean;
 }
 
 interface ExternalDraft {
@@ -210,7 +211,8 @@ function normalizeHistoryMessages(history: PartnerHistoryMessage[]): ChatMsg[] {
     .filter((message) => message.role === "user" || message.role === "assistant")
     .map((message) => ({
       role: message.role as "user" | "assistant",
-      content: message.content,
+      content: message.sender_id === "cron" && message.role === "user" ? "" : message.content,
+      scheduledTrigger: message.role === "user" && message.sender_id === "cron",
       activityId:
         typeof message.metadata?.activity_id === "string"
           ? message.metadata.activity_id
@@ -608,6 +610,7 @@ export default function PartnerChat({
         activity_id?: string;
         channel?: string;
         external?: boolean;
+        scheduled_trigger?: boolean;
       };
       try {
         data = JSON.parse(String(message.data));
@@ -830,8 +833,10 @@ export default function PartnerChat({
         setStreaming(false);
         publishNow();
       } else if (data.type === "proactive") {
+        if (data.session_key && data.session_key !== sessionKeyRef.current) return;
         setMessages((msgs) => [
           ...msgs,
+          ...(data.scheduled_trigger ? [{ role: "user" as const, content: "", scheduledTrigger: true }] : []),
           { role: "assistant", content: data.content ?? "" },
         ]);
       } else if (data.type === "error") {
@@ -910,7 +915,7 @@ export default function PartnerChat({
   // Report the settled transcript to the parent for header export controls.
   useEffect(() => {
     onMessagesChange?.(
-      messages.map((msg) => ({
+      messages.filter((msg) => !msg.scheduledTrigger).map((msg) => ({
         role: msg.role,
         content: msg.content,
         attachments: msg.attachments?.map((a) => ({
@@ -1220,7 +1225,12 @@ export default function PartnerChat({
               </button>
             ) : null}
             {messages.map((msg, i) =>
-              msg.role === "user" ? (
+              msg.scheduledTrigger ? (
+                <div key={i} className="flex items-center justify-center gap-1.5 text-xs text-[var(--muted-foreground)]">
+                  <Clock3 size={13} aria-hidden="true" />
+                  {t("Scheduled task triggered")}
+                </div>
+              ) : msg.role === "user" ? (
                 <div key={i} className="flex justify-end">
                   <div className="max-w-[75%] rounded-2xl bg-[var(--secondary)] px-4 py-2.5 text-[14px] leading-relaxed text-[var(--foreground)] shadow-sm">
                     {msg.content ? (

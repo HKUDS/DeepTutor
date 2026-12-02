@@ -250,3 +250,30 @@ it("does not recreate the socket for an ordinary parent rerender", async () => {
   );
   expect(sockets.instances).toHaveLength(1);
 });
+
+it("renders scheduled triggers as events in history and live chat", async () => {
+  api.historyPage.mockResolvedValue({
+    ...initialPage,
+    total: 2,
+    messages: [
+      { role: "user", sender_id: "cron", content: "Internal scheduler prompt" },
+      { role: "assistant", content: "First reminder" },
+    ],
+  });
+  render(<PartnerChat partnerId="ada" partnerName="Ada" sessionKey="web-current" />);
+  const socket = await ready();
+  expect(await screen.findByText("First reminder")).toBeInTheDocument();
+  expect(screen.queryByText("Internal scheduler prompt")).not.toBeInTheDocument();
+  expect(screen.getByText("Scheduled task triggered")).toBeInTheDocument();
+
+  act(() => socket.emit({
+    type: "proactive", scheduled_trigger: true, session_key: "web-current", content: "New reminder",
+  }));
+  expect(screen.getAllByText("Scheduled task triggered")).toHaveLength(2);
+  expect(screen.getByText("New reminder")).toBeInTheDocument();
+
+  act(() => socket.emit({
+    type: "proactive", scheduled_trigger: true, session_key: "elsewhere", content: "Unrelated reminder",
+  }));
+  expect(screen.queryByText("Unrelated reminder")).not.toBeInTheDocument();
+});
