@@ -188,3 +188,18 @@ window bounds and a same-origin companion view must stay unscaled. This native
 check is skipped on other platforms; the controller unit tests still run there.
 To run only the native check, use `node --test test/content-zoom-native.test.mjs`
 from `apps/desktop` on an interactive Windows desktop.
+
+On Windows, `npm test` also runs `test/window-native.test.mjs` against real
+Electron windows and the shipped `src/main.mjs`. Each case uses a fresh
+throwaway home, closes through the app's quit handler, checks the saved state,
+and launches a second Electron process to verify cold-start restoration. The
+fixture replaces bundle installation only; it does not launch Python or Next.js
+or modify the installed app's data. It covers rapid minimize/quit, maximized
+and fullscreen state, display-change recovery, and invalid saved configuration.
+Non-Windows hosts skip these native cases.
+
+Display removal and work-area events in this suite are synthetic, not physical
+monitor disconnection. Physical multi-monitor dragging, mixed-DPI transitions,
+and unplug/replug still need hardware verification. For each, check ordinary,
+minimized, maximized and fullscreen windows, return to normal, and confirm the
+title bar is reachable and the normal bounds survive closing and reopening.
