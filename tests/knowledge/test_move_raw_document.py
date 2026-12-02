@@ -511,3 +511,30 @@ def test_move_updates_multiple_versions_and_legacy_storage(tmp_path: Path) -> No
         reloaded = SimpleDocumentStore.from_persist_path(str(sdir / "docstore.json"))
         node = next(iter(reloaded.docs.values()))
         assert node.metadata["document_key"] == "sub/example.pdf"
+
+
+def test_retry_repairs_bm25_offsets_after_corpus_was_written(tmp_path, monkeypatch):
+    from deeptutor.knowledge import add_documents as docs
+
+    persist = tmp_path / "bm25"
+    persist.mkdir()
+    corpus = persist / "corpus.jsonl"
+    corpus.write_text('{"document_key":"a.pdf"}\n{"document_key":"b.pdf"}\n')
+    offsets = persist / "corpus.mmindex.json"
+    offsets.write_text("[0,25]")
+    write = docs.atomic_write_text
+
+    def interrupt(path, text):
+        if path == offsets:
+            raise OSError("temporary write failure")
+        write(path, text)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(docs, "atomic_write_text", interrupt)
+        with pytest.raises(OSError):
+            docs._relocate_bm25_sidecar(tmp_path, persist, tmp_path, "a.pdf", "long/folder/a.pdf")
+    docs._relocate_bm25_sidecar(tmp_path, persist, tmp_path, "a.pdf", "long/folder/a.pdf")
+    assert json.loads(offsets.read_text()) == [
+        0,
+        len(corpus.read_bytes().splitlines(keepends=True)[0]),
+    ]

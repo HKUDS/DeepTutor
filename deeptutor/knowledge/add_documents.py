@@ -185,9 +185,7 @@ def remove_raw_document(kb_dir: Path, file_path: Path) -> RawDocumentRemoval:
         logger.warning("Could not remove visual assets for %s: %s", hash_key, exc)
 
     metadata_file = kb_dir / "metadata.json"
-    if not metadata_file.exists():
-        return
-    metadata = json.loads(metadata_file.read_text(encoding="utf-8"))
+    metadata = _read_metadata(metadata_file)
     hashes = metadata.get("file_hashes")
     was_indexed = isinstance(hashes, dict) and hash_key in hashes
     if was_indexed:
@@ -277,7 +275,9 @@ def _remap_node_dict(node_data: dict[str, Any], raw_dir: Path, old_rel: str, new
 
 def _relocate_file_hashes(kb_dir: Path, old_rel: str, new_rel: str) -> None:
     metadata_file = kb_dir / "metadata.json"
-    metadata = _read_metadata(metadata_file)
+    if not metadata_file.exists():
+        return
+    metadata = json.loads(metadata_file.read_text(encoding="utf-8"))
     hashes = metadata.get("file_hashes")
     if not isinstance(hashes, dict):
         return
@@ -394,38 +394,27 @@ def _relocate_bm25_corpus(persist_dir: Path, raw_dir: Path, old_rel: str, new_re
             changed = True
         updated_lines.append(json.dumps(row, ensure_ascii=False))
 
-    if not changed:
-        return False
-    new_corpus = ("\n".join(updated_lines) + "\n") if updated_lines else ""
-    atomic_write_text(corpus_path, new_corpus)
+    if changed:
+        new_corpus = ("\n".join(updated_lines) + "\n") if updated_lines else ""
+        atomic_write_text(corpus_path, new_corpus)
     mmindex_path = persist_dir / "corpus.mmindex.json"
     if mmindex_path.is_file():
-        offsets = _corpus_line_offsets(new_corpus.encode("utf-8"))
+        # Recompute from the persisted bytes even when resuming after the corpus write.
+        offsets = _corpus_line_offsets(corpus_path.read_bytes())
         atomic_write_text(mmindex_path, json.dumps(offsets))
-    return True
+    return changed
 
 
 def _relocate_bm25_sidecar(
-    storage_dir: Path,
-    persist_dir: Path,
-    raw_dir: Path,
-    old_rel: str,
-    new_rel: str,
-    *,
-    docstore_changed: bool,
+    storage_dir: Path, persist_dir: Path, raw_dir: Path, old_rel: str, new_rel: str
 ) -> None:
     try:
-        bm25_changed = _relocate_bm25_corpus(persist_dir, raw_dir, old_rel, new_rel)
-        if docstore_changed or bm25_changed:
-            _write_bm25_snapshot(storage_dir, persist_dir)
-    except Exception as exc:  # noqa: BLE001 - unreadable sidecar can be rebuilt on demand
-        if docstore_changed:
-            logger.warning(
-                "Could not update BM25 sidecar %s after move; dropping stale sidecar: %s",
-                persist_dir,
-                exc,
-            )
-            shutil.rmtree(persist_dir, ignore_errors=True)
+        _relocate_bm25_corpus(persist_dir, raw_dir, old_rel, new_rel)
+    except (ValueError, UnicodeError) as exc:
+        logger.warning("Dropping unreadable BM25 sidecar %s: %s", persist_dir, exc)
+        shutil.rmtree(persist_dir)
+        return
+    _write_bm25_snapshot(storage_dir, persist_dir)
 
 
 def _kb_storage_dirs(kb_dir: Path) -> list[Path]:
@@ -455,35 +444,19 @@ def relocate_raw_document_metadata(kb_dir: Path, old_rel_path: str, new_rel_path
 
     raw_dir = kb_dir / "raw"
 
-    try:
-        VisualAssetStore(kb_dir).move_source(old_rel, new_rel)
-    except Exception as exc:  # noqa: BLE001 - asset metadata is best-effort
-        logger.warning("Could not relocate visual assets %s -> %s: %s", old_rel, new_rel, exc)
-
+    VisualAssetStore(kb_dir).move_source(old_rel, new_rel)
     _relocate_file_hashes(kb_dir, old_rel, new_rel)
-
-    docstore_updated = False
     for storage_dir in _kb_storage_dirs(kb_dir):
         _relocate_source_pages(storage_dir, old_rel, new_rel)
-        storage_docstore_changed = _relocate_docstore(storage_dir, raw_dir, old_rel, new_rel)
-        if storage_docstore_changed:
-            docstore_updated = True
+        _relocate_docstore(storage_dir, raw_dir, old_rel, new_rel)
         persist_dir = storage_dir / "bm25_retriever"
         if persist_dir.is_dir():
-            _relocate_bm25_sidecar(
-                storage_dir,
-                persist_dir,
-                raw_dir,
-                old_rel,
-                new_rel,
-                docstore_changed=storage_docstore_changed,
-            )
+            _relocate_bm25_sidecar(storage_dir, persist_dir, raw_dir, old_rel, new_rel)
 
-    if docstore_updated:
-        storage_module = sys.modules.get("deeptutor.services.rag.pipelines.llamaindex.storage")
-        clear_cache = getattr(storage_module, "clear_index_cache", None)
-        if callable(clear_cache):
-            clear_cache()
+    storage_module = sys.modules.get("deeptutor.services.rag.pipelines.llamaindex.storage")
+    clear_cache = getattr(storage_module, "clear_index_cache", None)
+    if callable(clear_cache):
+        clear_cache()
 
 
 class DocumentAdder:
