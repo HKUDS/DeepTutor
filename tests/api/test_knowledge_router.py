@@ -3372,6 +3372,69 @@ async def test_duplicate_delete_cannot_release_name_during_authorization(monkeyp
     assert "demo" not in manager.list_knowledge_bases()
 
 
+@pytest.mark.parametrize("route", ["connect-marginnote4", "connect-obsidian"])
+def test_connect_during_delete_answers_409_on_every_route(monkeypatch, tmp_path: Path, route: str):
+    """One condition, one status: a busy name is not a bad payload.
+
+    ``KnowledgeBaseDeletionInProgress`` used to subclass ``ValueError``, so each
+    connect route translated it with its own handler and answered 400. A client
+    could not tell "fix your request" from "retry in a moment".
+    """
+    from deeptutor.knowledge.catalog import kb_catalog
+
+    manager = _real_manager(monkeypatch, tmp_path)
+    payload = (
+        {"name": "busy-kb", "vault_path": str(tmp_path)}
+        if route == "connect-obsidian"
+        else {"name": "busy-kb"}
+    )
+
+    with kb_catalog(manager.base_dir).reserve_deletion("busy-kb"):
+        with TestClient(_build_app()) as client:
+            response = client.post(f"/api/knowledge-bases/{route}", json=payload)
+
+    assert response.status_code == 409
+    assert "already being deleted" in response.json()["detail"]
+    assert "busy-kb" not in manager._load_config().get("knowledge_bases", {})
+
+
+def test_upload_during_delete_answers_409_not_500(monkeypatch, tmp_path: Path):
+    """The upload route has already read the name; a busy name is a conflict.
+
+    Without an explicit mapping its ``except Exception`` reported 500, which
+    tells the client to stop retrying.
+    """
+    from deeptutor.knowledge.catalog import kb_catalog
+
+    manager = _real_manager(monkeypatch, tmp_path)
+    kb_dir = manager.base_dir / "busy-kb"
+    (kb_dir / "raw").mkdir(parents=True)
+    manager.config["knowledge_bases"]["busy-kb"] = {
+        "rag_provider": "llamaindex",
+        "path": "busy-kb",
+        "status": "ready",
+    }
+    manager._save_config()
+    # Upload reads the accepted extension set before it touches the catalog.
+    # Pin it so this test fails only on the status mapping, not on whichever
+    # parser backend the environment happens to have installed.
+    monkeypatch.setattr(
+        knowledge_router_module.FileTypeRouter,
+        "accepted_upload_extensions",
+        classmethod(lambda cls: {".txt"}),
+    )
+
+    with kb_catalog(manager.base_dir).reserve_deletion("busy-kb"):
+        with TestClient(_build_app()) as client:
+            response = client.post(
+                "/api/knowledge-bases/busy-kb/upload",
+                files={"files": ("note.txt", b"hello", "text/plain")},
+            )
+
+    assert response.status_code == 409
+    assert "already being deleted" in response.json()["detail"]
+
+
 def test_delete_kb_file_success_and_traversal(monkeypatch, tmp_path: Path) -> None:
     manager = _real_manager(monkeypatch, tmp_path)
     kb_dir = tmp_path / "kbs" / "chem"

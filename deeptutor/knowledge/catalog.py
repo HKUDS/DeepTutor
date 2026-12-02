@@ -5,13 +5,22 @@ from functools import wraps
 from os.path import normcase
 from pathlib import Path
 from threading import Lock, RLock
-from weakref import WeakValueDictionary
 
 # Resolve and reserve the name before another deletion can release it.
 KB_DELETION_LOCK = RLock()
 
 
-class KnowledgeBaseDeletionInProgress(ValueError):
+class KnowledgeBaseDeletionInProgress(Exception):
+    """The name is reserved by a delete that has not finished cleaning up.
+
+    Deliberately not a ``ValueError``. Several write routes translate
+    ``ValueError`` into a *client* fault — 400 for a bad connect payload, 404
+    for an unknown KB name. Inheriting it made this one condition surface as
+    400, 404, 409 or 500 depending on which route the caller happened to hit,
+    so a client could not retry on a single status. The HTTP layer maps this
+    type to 409 in one place instead.
+    """
+
     def __init__(self, name: str):
         super().__init__(f"Knowledge base '{name}' is already being deleted")
 
@@ -26,6 +35,13 @@ class KnowledgeBaseCatalog:
             return normcase(name) in self._deleting
 
     def deleting_names(self) -> set[str]:
+        """Names under deletion, as registered (the spelling callers passed in).
+
+        Callers use this for display, in particular to keep a KB listed while
+        its folder is being removed. Do not compare it against a name you were
+        handed: ``is_deleting`` is the folded comparison, this is the literal
+        one.
+        """
         with self.lock:
             return set(self._deleting.values())
 
@@ -43,11 +59,20 @@ class KnowledgeBaseCatalog:
                 del self._deleting[key]
 
 
-_catalogs = WeakValueDictionary()
+_catalogs: dict[Path, "KnowledgeBaseCatalog"] = {}
 _catalogs_lock = Lock()
 
 
 def kb_catalog(base_dir: Path) -> KnowledgeBaseCatalog:
+    """The catalog coordinating one knowledge-base root.
+
+    Kept in a plain dict, not a ``WeakValueDictionary``. Callers write
+    ``with kb_catalog(path).lock:`` — the with-statement binds only the lock,
+    so a weakly held catalog can be collected mid-block and the next caller
+    then gets a fresh lock that excludes nobody. One entry per knowledge-base
+    root, and those roots are bounded by the workspaces that exist, so
+    holding them is not a leak.
+    """
     key = base_dir.resolve()
     with _catalogs_lock:
         catalog = _catalogs.get(key)

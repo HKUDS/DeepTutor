@@ -125,6 +125,50 @@ def test_deletion_reservation_uses_platform_name_equivalence(tmp_path, monkeypat
                 pytest.fail("Case aliases must share the deletion reservation")
 
 
+def test_catalog_lock_stays_exclusive_when_only_the_lock_is_bound(tmp_path):
+    """``with kb_catalog(root).lock:`` must really exclude the next caller.
+
+    The with-statement binds only ``lock``, so the catalog itself is otherwise
+    unreachable. While the registry was a ``WeakValueDictionary`` a collection
+    in that window dropped it, and the next caller built a fresh lock that
+    excluded nobody — silently, which is the worst way for a guard to fail.
+    """
+    import gc
+    from threading import Thread
+
+    from deeptutor.knowledge.catalog import kb_catalog
+
+    inside, release = Event(), Event()
+    intruded: list[bool] = []
+
+    def holder() -> None:
+        with kb_catalog(tmp_path).lock:
+            inside.set()
+            gc.collect()
+            assert release.wait(5)
+
+    def intruder() -> None:
+        assert inside.wait(5)
+        with kb_catalog(tmp_path).lock:
+            intruded.append(not release.is_set())
+
+    first, second = Thread(target=holder), Thread(target=intruder)
+    first.start()
+    second.start()
+    try:
+        assert inside.wait(5)
+        # No fixed sleep: the intruder only records once it is inside, and
+        # waits on the same lock the holder keeps when exclusion works.
+        second.join(timeout=0.5)
+        assert second.is_alive(), "second caller entered while the first held the lock"
+    finally:
+        release.set()
+        first.join(timeout=5)
+        second.join(timeout=5)
+
+    assert intruded == [False]
+
+
 def test_catalog_service_update_survives_delete_commit(tmp_path, monkeypatch):
     from deeptutor.services.config.knowledge_base_config import KnowledgeBaseConfigService
 

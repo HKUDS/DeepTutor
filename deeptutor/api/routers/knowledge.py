@@ -197,6 +197,11 @@ def _connected_kb_registration(name: str):
                     library_request.reset(token)
     except WorkspaceError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except KnowledgeBaseDeletionInProgress as exc:
+        # Every connect route registers through here, so map once rather than
+        # letting each route's ``except ValueError`` answer 400 for a name that
+        # is merely busy.
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 def _overridden_kb_manager() -> KnowledgeBaseManager | None:
@@ -355,6 +360,12 @@ def _mark_kb_queued_for_processing(
                 },
             )
     except IndexingPolicyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except KnowledgeBaseDeletionInProgress as exc:
+        # The upload/reindex/sync routes answer 200 by the time this runs, so
+        # without an explicit mapping the caller's own ``except Exception``
+        # turns a retryable conflict into a 500. The status write raises this
+        # because the deletion reservation rejects catalog writers.
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
