@@ -35,6 +35,7 @@ from deeptutor.agents._shared.tool_composition import (
     compose_enabled_tools,
     default_optional_tools,
     partner_can_record_questions,
+    tools_gated_by,
     user_has_mastery_topics,
     user_has_notebooks,
     user_has_question_bank,
@@ -1032,26 +1033,53 @@ class AgenticLoopPipeline:
         from deeptutor.modules.catalog import module_enabled
 
         local_deferred = getattr(self, "_local_deferred_names", set())
+        # Tools gated on the user's *data* (a first favorite, a first saved
+        # question, a first mastery topic) stay mounted for the rest of the
+        # conversation once they appeared: the data showing up mid-session must
+        # not rewrite the cached tool list, and it never disappears again in a
+        # way the model must be shielded from. The same holds for gates read
+        # off a single turn (the message text, the attached KBs, the referenced
+        # book page): ``tools[]`` heads the provider's cache key, so a tool
+        # dropped because one message lacked the signal re-bills the whole
+        # history on that turn and on the one that brings it back.
+        sticky = self._previously_mounted_tools(context)
         scientific = False
         if module_enabled("research"):
             from deeptutor.tools.research_tools import SCIENTIFIC_TOOL_NAMES, scientific_context
 
             # Deferred research tools reach ``tools[]`` through the session's
-            # loaded set only; the message regex no longer mounts them.
-            scientific = not set(SCIENTIFIC_TOOL_NAMES) <= local_deferred and scientific_context(
-                context.user_message, context.active_capability, context.enabled_tools or []
+            # loaded set only; the message regex no longer mounts them. Where
+            # nothing can be deferred (a whitelist without ``load_tools``), the
+            # regex still opens the gate, and it stays open for the session.
+            scientific = not set(SCIENTIFIC_TOOL_NAMES) <= local_deferred and (
+                bool(sticky & tools_gated_by("has_scientific_research"))
+                or scientific_context(
+                    context.user_message, context.active_capability, context.enabled_tools or []
+                )
             )
-        # Tools gated on the user's *data* (a first favorite, a first saved
-        # question, a first mastery topic) stay mounted for the rest of the
-        # conversation once they appeared: the data showing up mid-session must
-        # not rewrite the cached tool list, and it never disappears again in a
-        # way the model must be shielded from.
-        sticky = self._previously_mounted_tools(context)
+        # A KB detached mid-conversation keeps rag & co. mounted; dispatch then
+        # refuses any knowledge base the turn no longer carries (see
+        # ``_augment_tool_kwargs``), so this is never a way back into it. An
+        # exclusive capability replaces the surface anyway and keeps its own
+        # KB rule (#650).
+        rag_kbs = self._coexisting_rag_kbs(context)
+        self._kb_tools_sticky_only = (
+            not rag_kbs
+            and bool(sticky & tools_gated_by("has_kb"))
+            and not self._exclusive_capability_active(context)
+        )
 
         def has_book_authoring():
             from deeptutor.modules.catalog import module_enabled
 
-            if not module_enabled("books") or not context.metadata.get("book_references"):
+            if not module_enabled("books"):
+                return False
+            # The tool refuses by itself when no single page is attached
+            # (``ProposeBookEditTool.execute``), so it may outlive the turn
+            # that referenced the page.
+            if "propose_book_edit" in sticky:
+                return True
+            if not context.metadata.get("book_references"):
                 return False
             from deeptutor.book.authoring_tool import authoring_scope
 
@@ -1068,7 +1096,7 @@ class AgenticLoopPipeline:
                 # Excludes KBs owned by an exclusive capability (an Obsidian vault
                 # is read via its own tools, never rag) so a pure-vault turn still
                 # doesn't mount rag, while co-selected LlamaIndex KBs do (#650).
-                has_kb=bool(self._coexisting_rag_kbs(context)),
+                has_kb=bool(rag_kbs) or self._kb_tools_sticky_only,
                 # read_source is owned by the explore_context pre-pass (it runs
                 # the investigation over attached sources), not the answer loop.
                 # Keep it off the answer surface even when sources are present.
@@ -1937,6 +1965,10 @@ class AgenticLoopPipeline:
             sandbox_user_id=self._current_user_id(),
         )
         task_dir = Path(runtime_workspace.output_dir) if runtime_workspace is not None else task_dir
+        if getattr(self, "_kb_tools_sticky_only", False) and tool_name in tools_gated_by("has_kb"):
+            # Mounted only to keep ``tools[]`` stable after the user detached
+            # every knowledge base: the tools refuse a KB outside this list.
+            kwargs["_attached_kb_names"] = []
         if tool_name in {"rag", "preprint"}:
             if tool_name == "rag":
                 kwargs.setdefault("mode", "hybrid")
