@@ -80,7 +80,7 @@ explore:
     3. 如果你针对历史出题记录做了诊断，用一句话说明本次将如何避开旧题目（如适用，覆盖薄弱点）。
     4. 一句过渡到出题，例如「现在为你出 {num_questions} 道题。」
 
-    使用 Markdown，数学用 LaTeX：行内 $...$，行间 $$...$$。整段 FINISH 控制在约 400 字以内。
+    使用 Markdown。{{shared:math_latex}}整段 FINISH 控制在约 400 字以内。
   user_template: |-
     ## 用户请求
     {user_message}

@@ -10,6 +10,7 @@ import { externalURL } from './config.mjs';
 import { mountFileMenu } from './file-menu.mjs';
 import { resolveLanguage, translate } from './i18n.mjs';
 import { WINDOWS, agentMarker, edition, targetId } from './platform.mjs';
+import { createContentZoom } from './content-zoom.mjs';
 import { minWindowSize, restoreWindowBounds } from './window-bounds.mjs';
 import { killTree, withinTime } from './processes.mjs';
 
@@ -27,6 +28,7 @@ const runtimeHome = path.join(userRoot, 'workspace');
 const logPath = path.join(userRoot, 'logs/runtime.log');
 const activeFile = path.join(userRoot, 'active.json');
 const windowStateFile = path.join(userRoot, 'window-state.json');
+const zoomFile = path.join(userRoot, 'content-zoom.json');
 const transactionFile = path.join(userRoot, 'upgrade.json');
 // DeepTutor's own Settings page writes the interface language and theme here.
 const interfaceFile = path.join(runtimeHome, 'data/user/settings/interface.json');
@@ -41,6 +43,8 @@ const PALETTE_BACKGROUND = WINDOWS
   : { snow: '#ffffff', light: '#faf8f5', dark: '#161618', glass: '#0e0d1a' };
 const OVERLAY_SYMBOL = { light: '#27272a', dark: '#e4e4e7', glass: '#e9e7f5' };
 const CONTENT_LOAD_TIMEOUT_MS = 60000;
+let contentZoom;
+let zoomWrite = Promise.resolve();
 
 let window;
 let view;
@@ -556,6 +560,7 @@ async function openContent(ready, installed) {
   nextView.setVisible(false);
   const content = nextView.webContents;
   if (WINDOWS) {
+    contentZoom.attach(content);
     content.on('did-finish-load', () => scheduleChromeColorSync(120));
     content.on('did-navigate-in-page', () => scheduleChromeColorSync(120));
     const { pythonPath } = bundleConfig(installed.destination, runtimeHome, installed.manifest.runtimeId);
@@ -587,6 +592,7 @@ async function openContent(ready, installed) {
   // The splash waits for this load, so a load that never settles must still end in Retry.
   await withinTime(content.loadURL(new URL('/chat', ready.url).href), CONTENT_LOAD_TIMEOUT_MS,
     `The learning space did not finish loading within ${CONTENT_LOAD_TIMEOUT_MS / 1000} seconds.`);
+  if (WINDOWS && !content.isDestroyed()) void content.setVisualZoomLevelLimits(1, 1).catch(() => {});
   if (view === nextView && !quitting) {
     layout();
     nextView.setVisible(true);
@@ -859,9 +865,14 @@ function buildMenu() {
     },
   ];
 
-  const adjustZoom = delta => {
+  const adjustZoom = direction => {
     if (!view || view.webContents.isDestroyed()) return;
-    view.webContents.setZoomLevel(delta === 0 ? 0 : view.webContents.getZoomLevel() + delta);
+    if (WINDOWS) {
+      if (direction === 0) contentZoom.reset();
+      else contentZoom.step(direction);
+      return;
+    }
+    view.webContents.setZoomLevel(direction === 0 ? 0 : view.webContents.getZoomLevel() + direction * 0.5);
   };
 
   const viewSubmenu = [
@@ -880,8 +891,8 @@ function buildMenu() {
     ] : []),
     { type: 'separator' },
     { label: t('actualSize'), accelerator: 'CmdOrCtrl+0', enabled: !WINDOWS || ready, click: () => adjustZoom(0) },
-    { label: t('zoomIn'), accelerator: 'CmdOrCtrl+Plus', enabled: !WINDOWS || ready, click: () => adjustZoom(0.5) },
-    { label: t('zoomOut'), accelerator: 'CmdOrCtrl+-', enabled: !WINDOWS || ready, click: () => adjustZoom(-0.5) },
+    { label: t('zoomIn'), accelerator: WINDOWS ? 'Ctrl+=' : 'CmdOrCtrl+Plus', enabled: !WINDOWS || ready, click: () => adjustZoom(1) },
+    { label: t('zoomOut'), accelerator: 'CmdOrCtrl+-', enabled: !WINDOWS || ready, click: () => adjustZoom(-1) },
     { type: 'separator' },
     { role: 'togglefullscreen', label: t('fullscreen') },
   ];
@@ -945,12 +956,21 @@ else {
     if (quitting) return;
     quitting = true;
     status({ phase: 'stopping', step: 'stopping' });
-    void Promise.all([persistWindowState(true), stopWorker()]).finally(() => { exitAllowed = true; app.quit(); });
+    void Promise.all([persistWindowState(true), zoomWrite, stopWorker()]).finally(() => {
+      exitAllowed = true;
+      app.quit();
+    });
   });
   app.on('window-all-closed', () => app.quit());
   // Electron waits for ESM evaluation before emitting ready; do not await ready
   // at module scope or the packaged application deadlocks before its first window.
   app.whenReady().then(async () => {
+  if (WINDOWS) {
+    const saved = await readJSON(zoomFile).catch(() => null);
+    contentZoom = createContentZoom(saved?.factor, factor => {
+      zoomWrite = zoomWrite.then(() => writeJSON(zoomFile, { factor })).catch(console.error);
+    });
+  }
   ui = await readInterface();
   nativeTheme.on('updated', () => void refreshInterface());
   const coreSession = session.fromPartition('persist:deeptutor');
@@ -976,6 +996,10 @@ else {
       : { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 16 } }),
     webPreferences: { preload: path.join(sourceDirectory, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
+  if (WINDOWS) {
+    window.webContents.setZoomMode('disabled');
+    window.webContents.setZoomFactor(1);
+  }
   window.webContents.on('will-navigate', event => event.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   if (WINDOWS) {

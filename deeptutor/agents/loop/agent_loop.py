@@ -59,6 +59,7 @@ from deeptutor.runtime.agentic.messages import (
     image_content_hashes,
     with_transient_model_messages,
 )
+from deeptutor.runtime.agentic.prompt_caching import apply_gateway_prompt_caching
 from deeptutor.runtime.agentic.think_stream import InlineThinkFilter
 from deeptutor.runtime.agentic.tool_call_stream import ToolCallAccumulator
 from deeptutor.runtime.agentic.tool_dispatch import DispatchOutcome
@@ -82,10 +83,12 @@ from deeptutor.services.llm.multimodal import (
 from deeptutor.services.llm.request_compat import (
     is_forced_tool_choice_unsupported,
     is_image_input_unsupported,
+    is_reasoning_effort_tools_incompatible,
     is_stream_options_unsupported,
     is_tool_schema_unsupported,
     is_transient_transport_error,
     logged_error_text,
+    without_reasoning_effort,
 )
 from deeptutor.services.llm.usage_frame import usage_breakdown
 from deeptutor.services.llm.utils import unreachable_endpoint_hint
@@ -200,6 +203,7 @@ class AgentLoop:
         # Set when the provider refused native schemas this turn. Recorded on
         # the model turn so the next turn keeps the text manifest snapshot.
         self._tool_schemas_rejected = False
+        self._drop_reasoning_effort_with_tools = False
         # #1611: retrieved pixels belong to this turn's requests, never to
         # durable history. Both loop engines share the same ordering/budget.
         self._transient_model_messages: list[dict[str, Any]] = []
@@ -602,49 +606,12 @@ class AgentLoop:
     def _apply_prompt_caching(self, kwargs: dict[str, Any]) -> None:
         """Attach Anthropic-style ``cache_control`` breakpoints to the request.
 
-        The loop builds its own ``chat.completions.create`` kwargs and calls the
-        SDK client directly, so it never passes through
-        ``OpenAICompatProvider._build_kwargs`` — the only other place cache
-        breakpoints are added. Without this, an ``anthropic/`` model on a
-        prompt-caching gateway (OpenRouter) sends no breakpoint and Anthropic
-        caches nothing. Reuse the provider's helper so both paths mark requests
-        identically, and add the end-of-stable-history breakpoint the loop
-        needs: its transient per-turn context message sits just before the
-        learner's message and is never persisted, so the next turn's prefix
-        only matches up to the last durable message.
+        See :mod:`deeptutor.runtime.agentic.prompt_caching`. The chat loop also
+        marks the end of the stable history: its transient per-turn context
+        message sits just before the learner's message and is never persisted,
+        so the next turn's prefix only matches up to the last durable message.
         """
-        from deeptutor.services.llm.provider_core.openai_compat_provider import (
-            OpenAICompatProvider,
-        )
-
-        model = str(kwargs.get("model") or "")
-        if not OpenAICompatProvider.supports_prompt_caching_for(model):
-            return
-        if not self._binding_supports_prompt_caching():
-            return
-        messages, tools = OpenAICompatProvider._apply_cache_control(
-            kwargs["messages"],
-            kwargs.get("tools"),
-            stable_history_end=True,
-        )
-        kwargs["messages"] = messages
-        if tools is not None:
-            kwargs["tools"] = tools
-
-    def _binding_supports_prompt_caching(self) -> bool:
-        """Whether this binding reaches the model through OpenAICompatProvider.
-
-        Native Anthropic-backed bindings apply their own ``cache_control``
-        inside their provider, so the loop must only add markers for the
-        OpenAI-compatible path (gateways such as OpenRouter) that otherwise
-        never sees them.
-        """
-        from deeptutor.services.provider_registry import find_by_name
-
-        spec = find_by_name(self.pipeline.binding)
-        if spec is None or not spec.supports_prompt_caching:
-            return False
-        return spec.backend == "openai_compat"
+        apply_gateway_prompt_caching(kwargs, self.pipeline.binding, stable_history_end=True)
 
     def _project_request(
         self,
@@ -763,11 +730,22 @@ class AgentLoop:
             "stream": True,
             **self.pipeline._completion_kwargs(max_tokens=max_tokens),
         }
-        if threads_session_id(self.pipeline.binding):
+        wire_api = getattr(
+            getattr(self.pipeline, "_client_config", None),
+            "wire_api",
+            None,
+        ) or getattr(getattr(self.pipeline, "llm_config", None), "wire_api", None)
+        if threads_session_id(self.pipeline.binding, wire_api=wire_api) or getattr(
+            self.client, "_threads_session_id", False
+        ):
             kwargs["deeptutor_session_id"] = self.context.session_id
         if self.pipeline.usage is not None:
             kwargs["stream_options"] = {"include_usage": True}
         if tool_schemas:
+            if self._drop_reasoning_effort_with_tools:
+                trimmed = without_reasoning_effort(kwargs)
+                if trimmed is not None:
+                    kwargs = trimmed
             kwargs["tools"] = tool_schemas
             available_tools = {
                 str((schema.get("function") or {}).get("name") or "")
@@ -1439,6 +1417,22 @@ class AgentLoop:
                 return await self._create_response_stream(
                     retry_kwargs, trace_meta, stage, request_source=request_source
                 )
+            if kwargs.get("tools") and is_reasoning_effort_tools_incompatible(exc):
+                # Some endpoints reject ``reasoning_effort`` together with
+                # ``tools`` even though native tool calling works without it
+                # (#2439). Drop ``reasoning_effort`` first so tools stay intact.
+                retry_kwargs = without_reasoning_effort(kwargs)
+                if retry_kwargs is not None:
+                    self._drop_reasoning_effort_with_tools = True
+                    logger.warning(
+                        "provider rejected tools with reasoning_effort for model=%s; "
+                        "retrying without reasoning_effort while keeping tools. error=%s",
+                        kwargs.get("model"),
+                        logged_error_text(exc),
+                    )
+                    return await self._create_response_stream(
+                        retry_kwargs, trace_meta, stage, request_source=request_source
+                    )
             if kwargs.get("tools") and is_tool_schema_unsupported(exc):
                 # Capture the provider's raw rejection body. Without it there is
                 # no way to tell *which* parameter/shape a new model family
