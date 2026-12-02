@@ -1,5 +1,5 @@
 {
-  "fingerprint": "4dc565c7d0102c853bc2b88c24e6e328e4ae981e85176f6034ddf1b7c8d48a81",
+  "fingerprint": "98d166a5837b6d52308cc4c9c3ae0c48f2a9e24cff9f30205d938db0177b06b3",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -3620,6 +3620,38 @@
       {
         "path": "/providers/codebuddy/auth/logout",
         "name": "logout_codebuddy_auth",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/providers/github-copilot/auth/status",
+        "name": "get_github_copilot_auth_status",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/providers/github-copilot/auth/start",
+        "name": "start_github_copilot_auth",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/providers/github-copilot/auth/cancel",
+        "name": "cancel_github_copilot_auth",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/providers/github-copilot/auth/logout",
+        "name": "logout_github_copilot_auth",
         "kind": "http",
         "methods": [
           "POST"

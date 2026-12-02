@@ -260,12 +260,7 @@ def _parse_antigravity_models(text: str) -> list[ModelOption]:
         parts = re.split(r"\t+|\s{2,}", line, maxsplit=1)
         slug = parts[0].strip()
         display = parts[1].strip() if len(parts) > 1 else ""
-        if (
-            not slug
-            or slug.endswith(".")
-            or ".." in slug
-            or not _AGY_SLUG_RE.match(slug)
-        ):
+        if not slug or slug.endswith(".") or ".." in slug or not _AGY_SLUG_RE.match(slug):
             continue
         if slug.lower() in _AGY_HEADER_SLUGS and display.lower() in _AGY_HEADER_NAMES:
             continue
@@ -336,9 +331,7 @@ async def _list_antigravity_models(cli_command: str) -> list[ModelOption]:
         return []
     finally:
         if process is not None and (process.returncode is None or timed_out_or_cancelled):
-            await asyncio.shield(
-                _terminate_subprocess(process, force_group=timed_out_or_cancelled)
-            )
+            await asyncio.shield(_terminate_subprocess(process, force_group=timed_out_or_cancelled))
     if process.returncode != 0:
         return []
     return _parse_antigravity_models((out or b"").decode("utf-8", "replace"))
