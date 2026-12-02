@@ -13,7 +13,11 @@ from typing import Any
 
 from loguru import logger
 
-from deeptutor.services.llm.request_compat import is_transient_transport_error
+from deeptutor.services.llm.request_compat import (
+    has_non_retryable_error,
+    is_permanent_transport_error,
+    is_transient_transport_error,
+)
 
 
 @dataclass
@@ -323,7 +327,7 @@ class LLMProvider(ABC):
         status_code: int | None = None,
         exception: Exception | None = None,
     ) -> bool:
-        if exception is not None and getattr(exception, "retryable", None) is False:
+        if exception is not None and has_non_retryable_error(exception):
             return False
         if status_code is not None:
             return status_code in cls._RETRYABLE_HTTP_STATUS_CODES
@@ -331,8 +335,11 @@ class LLMProvider(ABC):
         message_status = cls._status_code_from_message(err)
         if message_status is not None:
             return message_status in cls._RETRYABLE_HTTP_STATUS_CODES
-        if exception is not None and is_transient_transport_error(exception):
-            return True
+        if exception is not None:
+            if is_permanent_transport_error(exception):
+                return False
+            if is_transient_transport_error(exception):
+                return True
         return any(marker in err for marker in cls._TRANSIENT_ERROR_MARKERS)
 
     async def _call_with_retry(
@@ -388,7 +395,7 @@ class LLMProvider(ABC):
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                if getattr(exc, "retryable", None) is False:
+                if has_non_retryable_error(exc):
                     raise
                 status_code = self._status_code_from_exception(exc)
                 caught_exception = exc

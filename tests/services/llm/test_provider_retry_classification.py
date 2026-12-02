@@ -66,7 +66,12 @@ async def test_permanent_error_with_status_digits_is_not_retried(error: str) -> 
         ConnectionResetError("peer reset"),
         LLMProviderTransportError("Codex transport request failed."),
         httpx.ConnectError("transient network failure"),
+        httpx.PoolTimeout("pool timed out"),
+        httpx.RemoteProtocolError("server disconnected"),
         httpcore.ConnectError("transient socket failure"),
+        httpcore.PoolTimeout("pool exhausted"),
+        httpcore.ConnectionNotAvailable("no pooled connection"),
+        httpcore.TimeoutException("httpcore timeout"),
     ],
 )
 async def test_transient_errors_still_retry(error: str | Exception) -> None:
@@ -131,6 +136,25 @@ async def test_provider_transport_error_recovers_on_retry() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error",
+    [
+        httpx.UnsupportedProtocol("unsupported connection protocol"),
+        httpx.LocalProtocolError("invalid connection header"),
+        httpcore.UnsupportedProtocol("unsupported connection scheme"),
+        httpcore.LocalProtocolError("connection header timeout mismatch"),
+    ],
+)
+async def test_deterministic_transport_errors_are_not_retried(error: Exception) -> None:
+    provider = _FailingProvider(error)
+    response = await provider.chat_with_retry(
+        messages=[{"role": "user", "content": "hello"}], retry_delays=(0.001,)
+    )
+    assert response.finish_reason == "error"
+    assert provider.calls == 1
+
+
+@pytest.mark.asyncio
 async def test_non_retryable_transport_error_is_never_retried() -> None:
     paused = LLMOperationPaused("stream timed out")
     assert LLMProvider._is_transient_error(str(paused), exception=paused) is False
@@ -141,3 +165,14 @@ async def test_non_retryable_transport_error_is_never_retried() -> None:
             messages=[{"role": "user", "content": "hello"}], retry_delays=(0.001,)
         )
     assert provider.calls == 1
+
+    wrapped = LLMProviderTransportError("request timed out")
+    wrapped.__cause__ = paused
+    assert LLMProvider._is_transient_error("request timed out", exception=wrapped) is False
+
+    wrapped_provider = _FailingProvider(wrapped)
+    with pytest.raises(LLMProviderTransportError):
+        await wrapped_provider.chat_with_retry(
+            messages=[{"role": "user", "content": "hello"}], retry_delays=(0.001,)
+        )
+    assert wrapped_provider.calls == 1
