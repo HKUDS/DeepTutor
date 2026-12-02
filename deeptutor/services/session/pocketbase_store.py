@@ -473,7 +473,7 @@ class PocketBaseSessionStore:
         return await asyncio.to_thread(_import)
 
     @_captured_store_context
-    async def delete_session(self, session_id: str) -> bool:
+    async def delete_session(self, session_id: str, *, raise_on_error: bool = False) -> bool:
         """Permanently remove a conversation and its stored messages."""
         sid = _validate_id(session_id, "session_id")
         uid = _current_user_id()
@@ -495,6 +495,8 @@ class PocketBaseSessionStore:
         try:
             return await asyncio.to_thread(_do)
         except Exception as exc:
+            if raise_on_error:
+                raise
             logger.warning(f"delete_session failed: {exc}")
             return False
 
