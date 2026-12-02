@@ -44,7 +44,7 @@ class TurnRecoveryService:
         recovered = 0
         for turn_id in turn_ids:
             try:
-                outcome = await self._recover_turn(turn_id)
+                outcome = await self.recover_turn(turn_id)
                 # An expired id can belong to a different user repository.
                 # Do not globally acknowledge it until the leader finds the
                 # repository that owns the turn.
@@ -58,7 +58,13 @@ class TurnRecoveryService:
         self.backlog = max(0, self.backlog - recovered)
         return recovered
 
-    async def _recover_turn(self, turn_id: str) -> bool | None:
+    async def recover_turn(
+        self,
+        turn_id: str,
+        *,
+        error: str = "The worker executing this turn was lost; regenerate to retry",
+    ) -> bool | None:
+        """Return True for recovery, False for a terminal row, None for a live or missing turn."""
         turn = await self.repository.get_turn(turn_id)
         if turn is None:
             return None
@@ -92,14 +98,17 @@ class TurnRecoveryService:
             TurnStatus.FAILED.value,
             expected_status=str(turn["status"]),
             fencing_token=token,
-            error="The worker executing this turn was lost; regenerate to retry",
+            error=error,
             failure_code=TurnFailureCode.WORKER_LOST.value,
             retryable=True,
         )
         if not transitioned:
             return False
         for event in (await self.repository.get_events(turn_id))[-2:]:
-            await self.coordinator.publish_event(turn_id, event)
+            try:
+                await self.coordinator.publish_event(turn_id, event)
+            except Exception:
+                logger.exception("Failed to notify subscribers of recovery for turn %s", turn_id)
         return True
 
 
