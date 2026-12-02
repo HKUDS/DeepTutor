@@ -5,8 +5,11 @@ import { RECOVERY_PRINCIPAL_CHANGED, recoveryPrincipal } from "@/lib/recovery-pr
 import { subscribeSessionChanges } from "@/lib/session-events";
 import { listWorkspaces, type ChatWorkspaceRegistration } from "@/lib/workspaces-api";
 
+import {
+  readCachedChatWorkspaces, writeCachedChatWorkspaces, workspaceCacheGeneration,
+} from "@/lib/chat-workspaces-cache";
+
 type WorkspaceList = { owner: string | null; rows: ChatWorkspaceRegistration[]; error: string };
-let cached: WorkspaceList | null = null;
 let latestRequest = 0;
 
 function subscribePrincipal(notify: () => void) {
@@ -15,7 +18,7 @@ function subscribePrincipal(notify: () => void) {
 }
 
 function initialList(owner: string | null): WorkspaceList {
-  return owner && cached?.owner === owner ? cached : { owner, rows: [], error: "" };
+  return { owner, rows: readCachedChatWorkspaces(owner), error: "" };
 }
 
 export function useChatWorkspaces() {
@@ -27,13 +30,14 @@ export function useChatWorkspaces() {
     let requested = 0;
     async function refresh() {
       const request = ++latestRequest;
+      const generation = workspaceCacheGeneration();
       requested = request;
-      const current = () => alive && request === requested && recoveryPrincipal() === owner;
+      const current = () => alive && request === requested && recoveryPrincipal() === owner && generation === workspaceCacheGeneration();
       try {
         const rows = await listWorkspaces(true);
         if (!current()) return;
         const next = { owner, rows: rows.filter((row) => row.kind === "workspace"), error: "" };
-        if (owner && request === latestRequest) cached = next;
+        if (owner && request === latestRequest) writeCachedChatWorkspaces(owner, next.rows);
         setList(next);
       } catch (err) {
         if (current()) setList((last) => ({
