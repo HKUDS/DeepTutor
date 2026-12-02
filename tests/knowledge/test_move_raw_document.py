@@ -11,7 +11,6 @@ from fastapi.testclient import TestClient
 from llama_index.core import Document
 from llama_index.core.node_parser import SentenceSplitter
 from llama_index.core.storage.docstore import SimpleDocumentStore
-from llama_index.retrievers.bm25 import BM25Retriever
 import pymupdf
 import pytest
 
@@ -371,6 +370,10 @@ def test_move_updates_scoped_retrieval_matcher_and_clears_index_cache(tmp_path: 
 
 
 def test_move_updates_bm25_sidecar_snapshot_and_mmap_corpus(tmp_path: Path) -> None:
+    pytest.importorskip("bm25s")
+    pytest.importorskip("llama_index.retrievers.bm25")
+    from llama_index.retrievers.bm25 import BM25Retriever
+
     kb_dir = tmp_path / "kb"
     raw_dir = kb_dir / "raw"
     pdf_path = raw_dir / "讲义.pdf"
