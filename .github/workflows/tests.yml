@@ -438,6 +438,46 @@ jobs:
           PYTHONUTF8: "1"
           PYTHONPATH: ${{ github.workspace }}
 
+      - name: Summarize the baseline
+        if: always()
+        shell: bash
+        run: |
+          python - <<'PY'
+          import collections, glob, os, sys, xml.etree.ElementTree as ET
+
+          reports = glob.glob("windows-pytest.xml")
+          if not reports:
+              print("no junit report: the run did not reach the test step")
+              sys.exit(0)
+
+          passed = failed = skipped = 0
+          per_file = collections.Counter()
+          for case in ET.parse(reports[0]).iter("testcase"):
+              outcomes = [child.tag for child in case]
+              if "failure" in outcomes or "error" in outcomes:
+                  failed += 1
+                  parts = case.get("classname", "").split(".")
+                  for index, part in enumerate(parts):
+                      if part[:1].isupper():
+                          parts = parts[:index]
+                          break
+                  per_file[".".join(parts) or "?"] += 1
+              elif "skipped" in outcomes:
+                  skipped += 1
+              else:
+                  passed += 1
+
+          summary = f"{passed} passed, {failed} failed, {skipped} skipped"
+          print(summary)
+          for name, count in per_file.most_common(10):
+              print(f"  {count:>3}  {name}")
+          if os.environ.get("GITHUB_STEP_SUMMARY"):
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+                  fh.write(f"### Windows baseline\n\n{summary}\n\n")
+                  for name, count in per_file.most_common(10):
+                      fh.write(f"- {count} x `{name}`\n")
+          PY
+
       - name: Upload junit report
         if: always()
         uses: actions/upload-artifact@v4
