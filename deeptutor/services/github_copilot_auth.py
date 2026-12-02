@@ -515,6 +515,21 @@ class GitHubCopilotAuthService:
             self._active_task = None
             return loop, task
 
+    def _finish_local_task(self, generation: int) -> None:
+        """Record a finished generation before the task-done callback runs.
+
+        The coroutine's ``finally`` runs before ``add_done_callback``. Clearing
+        the active generation there used to make the callback record ``None``,
+        so a task orphaned by a closed loop was not recognised on Python 3.12.
+        """
+        with self._state_lock:
+            if self._active_generation != generation:
+                return
+            self._finished_generation = generation
+            self._active_generation = None
+            self._active_loop = None
+            self._active_task = None
+
     def _build_status_from_durable(
         self,
         token: GitHubToken | None,
@@ -912,7 +927,7 @@ class GitHubCopilotAuthService:
             )
             return
         finally:
-            self._clear_local_task_if(generation)
+            self._finish_local_task(generation)
 
         with suppress(Exception):
             await self.status()
