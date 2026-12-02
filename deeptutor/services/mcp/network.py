@@ -26,16 +26,20 @@ changes afterwards.
 
 **Fake-IP proxies.** A local proxy in Fake-IP mode (Loon, Clash, Surge, ...)
 answers DNS for public hostnames with synthetic addresses from a private range
-(for example ``fd27:712::/32``) and routes the connection by hostname. The
-operator can list those ranges in ``DEEPTUTOR_MCP_FAKE_IP_RANGES`` (comma
-separated CIDRs). Within them, an address a *hostname* resolves to is not
-rejected as private in strict mode. IP-literal URLs, loopback and the
-link-local / metadata ranges above stay blocked whatever the setting says.
+(for example ``fd27:712::/32``) and routes the connection by hostname. Because
+the proxy routes by hostname, such an answer is not a destination and must not
+be read as a private one. The operator declares those ranges once, in
+:mod:`deeptutor.services.net_policy` — ``DEEPTUTOR_SSRF_SYNTHETIC_RANGES``, the
+``DEEPTUTOR_MCP_FAKE_IP_RANGES`` name this module used to read on its own, or
+``network_synthetic_ranges`` in Settings → Network. A *hostname* answer inside a
+declared range passes the strict policy here too; IP-literal URLs, loopback and
+the link-local / metadata ranges above stay blocked whatever the setting says.
 
 **Security Trade-off & Single-User Notice:** Declaring Fake-IP ranges disables
 hostname-based SSRF protection for hostnames that resolve to addresses within
 those ranges, because the proxy resolves the real target hostname and connects.
-This setting is intended strictly for single-user / desktop installations.
+This setting is intended strictly for single-user / desktop installations; on a
+multi-user or internet-exposed deployment every signed-in user inherits it.
 """
 
 from __future__ import annotations
@@ -46,9 +50,22 @@ import os
 import socket
 from urllib.parse import urlparse
 
+from deeptutor.services.net_policy import (
+    COMPATIBLE_ENV_NAMES,
+    MCP_FAKE_IP_RANGES_ENV,
+    PROTECTION_ENABLED_SETTING_KEY,
+    SETTING_KEY as SYNTHETIC_RANGES_SETTING_KEY,
+    SYNTHETIC_RANGES_ENV,
+    current_policy,
+    is_always_refused,
+    is_synthetic_answer,
+)
+
 logger = logging.getLogger(__name__)
 
-FAKE_IP_RANGES_ENV = "DEEPTUTOR_MCP_FAKE_IP_RANGES"
+#: This module's historical name for the Fake-IP range variable (#2857). The
+#: policy module owns the value and still honours it as a source.
+FAKE_IP_RANGES_ENV = MCP_FAKE_IP_RANGES_ENV
 
 _BLOCKED_NETWORKS = [
     ipaddress.ip_network("0.0.0.0/8"),
@@ -91,57 +108,53 @@ def _is_blocked(
     return any(normalized in net for net in networks)
 
 
-_LOOPBACK = (ipaddress.ip_network("127.0.0.0/8"), ipaddress.ip_network("::1/128"))
-
 _fake_ip_warned = False
 
 
 def warn_fake_ip_config_if_set() -> bool:
-    """Log a startup security warning if DEEPTUTOR_MCP_FAKE_IP_RANGES is set.
+    """Log a startup security warning when an operator relaxed the SSRF layer.
 
-    Declaring Fake-IP ranges disables hostname-based SSRF protection for hostnames
-    that resolve to synthetic addresses within those ranges, as the proxy resolves the
-    target hostname and connects. This opt-in is intended strictly for single-user /
-    desktop installations.
+    Two opt-ins are worth saying out loud at boot: declared Fake-IP ranges (a
+    hostname answer inside one is no longer read as private) and a disabled
+    private-network layer. Both live in :mod:`deeptutor.services.net_policy`, so
+    this covers whichever source configured them — ``system.json``, the
+    ``DEEPTUTOR_SSRF_*`` variables, or the ``DEEPTUTOR_MCP_FAKE_IP_RANGES`` name
+    #2857 introduced here. The opt-ins are intended for single-user / desktop
+    installations: on a multi-user or internet-exposed deployment every signed-in
+    user inherits the relaxed check, so the log line says so.
     """
     global _fake_ip_warned
     if _fake_ip_warned:
         return False
-    raw = os.environ.get(FAKE_IP_RANGES_ENV, "").strip()
-    if not raw:
+
+    policy = current_policy()
+    if not policy.synthetic and policy.protection_enabled:
         return False
-    logger.warning(
-        "%s is set (%r). Declaring Fake-IP ranges disables hostname-based SSRF protection "
-        "for target hostnames resolving into these ranges. This opt-in is intended for "
-        "single-user/desktop installs only.",
-        FAKE_IP_RANGES_ENV,
-        raw,
-    )
+
+    if policy.synthetic:
+        sources = [
+            f"{name} is set ({os.environ[name]!r})"
+            for name in (SYNTHETIC_RANGES_ENV, *COMPATIBLE_ENV_NAMES)
+            if os.environ.get(name, "").strip()
+        ]
+        logger.warning(
+            "%s. Declaring Fake-IP ranges disables hostname-based SSRF protection for "
+            "target hostnames resolving into these ranges. This opt-in is intended for "
+            "single-user/desktop installs only; on a multi-user or internet-exposed "
+            "deployment every signed-in user inherits it.",
+            "; ".join(sources)
+            or f'"{SYNTHETIC_RANGES_SETTING_KEY}" is configured in system.json',
+        )
+    if not policy.protection_enabled:
+        logger.warning(
+            "%s is false: the app process may now reach RFC1918, CGNAT and ULA addresses. "
+            "Loopback, link-local and cloud-metadata answers stay blocked. This is intended "
+            "for a single-user/desktop install on a trusted LAN; keep it enabled on "
+            "multi-user or internet-exposed deployments.",
+            PROTECTION_ENABLED_SETTING_KEY,
+        )
     _fake_ip_warned = True
     return True
-
-
-def _fake_ip_networks() -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
-    """Ranges the operator declared as Fake-IP proxy answers (read per call)."""
-    warn_fake_ip_config_if_set()
-    networks = []
-    for item in os.environ.get(FAKE_IP_RANGES_ENV, "").split(","):
-        item = item.strip()
-        if not item:
-            continue
-        try:
-            networks.append(ipaddress.ip_network(item, strict=False))
-        except ValueError:
-            logger.warning("Ignoring invalid %s entry %r", FAKE_IP_RANGES_ENV, item)
-    return tuple(networks)
-
-
-def _is_hostname(host: str) -> bool:
-    try:
-        ipaddress.ip_address(host)
-    except ValueError:
-        return True
-    return False
 
 
 def validate_mcp_url(
@@ -177,7 +190,9 @@ def validate_mcp_url(
     except socket.gaierror:
         return False, f"Cannot resolve hostname: {hostname}"
 
-    fake_ip_networks = _fake_ip_networks() if strict and _is_hostname(hostname) else ()
+    # One snapshot for the whole validation: both the Fake-IP exemption and the
+    # private-layer switch are read from system.json / env here (#2789, #2889).
+    policy = current_policy()
     resolved = False
     for info in infos:
         try:
@@ -187,12 +202,25 @@ def validate_mcp_url(
         resolved = True
         normalized = _normalize_addr(addr)
         approved_rfc1918 = private_allowed and any(normalized in network for network in _RFC1918)
-        fake_ip = any(normalized in network for network in fake_ip_networks) and not any(
-            normalized in network for network in _LOOPBACK
+        # A Fake-IP proxy answers public hostnames with synthetic private
+        # addresses and routes by hostname (#2789, #2889). The operator
+        # declares those ranges; an answer inside one is a proxy artefact, not
+        # a destination, so it does not count as private. IP literals and the
+        # always-refused answers stay blocked (see services/net_policy.py).
+        synthetic = strict and is_synthetic_answer(addr, host=hostname, policy=policy)
+        # Loopback, link-local, metadata and unassigned answers are refused
+        # whatever the policy says; the switch below only ever relaxes the
+        # private-network layer of the strict posture. The permissive posture
+        # keeps its original rules — a deployment's own MCP server on
+        # localhost or the LAN stays reachable.
+        hard_blocked = _is_blocked(addr, strict=False) or (strict and is_always_refused(addr))
+        private_blocked = (
+            strict
+            and policy.protection_enabled
+            and _is_blocked(addr, strict=True)
+            and not (approved_rfc1918 or synthetic)
         )
-        if _is_blocked(addr, strict=False) or (
-            _is_blocked(addr, strict=strict) and not (approved_rfc1918 or fake_ip)
-        ):
+        if hard_blocked or private_blocked:
             return False, (
                 f"Blocked: {hostname} resolves to a disallowed address ({addr}). "
                 "A server you configure yourself must be reachable on the public internet."
