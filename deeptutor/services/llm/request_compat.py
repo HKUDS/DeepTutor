@@ -228,18 +228,22 @@ def classify_reasoning_param_error(exc: Exception) -> Literal["param", "value"] 
     if not any(field in text for field in _REASONING_FIELD_MARKERS):
         return None
 
-    is_unsupported_param_value = (
-        "unsupported parameter value" in text or "unsupported_parameter_value" in text
-    )
-    if not is_unsupported_param_value and any(
-        marker in text for marker in _REASONING_PARAM_UNKNOWN_MARKERS
-    ):
-        return "param"
-
+    # Value constraints must win over parameter-unknown markers: providers
+    # often phrase a bad *value* as "Unsupported parameter: 'reasoning_effort'.
+    # Supported values are 'low' and 'medium'." Treating that as a
+    # parameter-level rejection would cache a disablement and silently drop
+    # every other valid level for the endpoint. A value classification only
+    # triggers a one-off retry, so it is the conservative choice whenever a
+    # value constraint is present.
     if any(
         marker in text for marker in _REASONING_VALUE_MARKERS
     ) or _REASONING_VALUE_CONSTRAINT_RE.search(text):
         return "value"
+
+    if any(marker in text for marker in _REASONING_PARAM_UNKNOWN_MARKERS):
+        if _REASONING_VALUE_IN_UNSUPPORTED_RE.search(text):
+            return "value"
+        return "param"
 
     if any(marker in text for marker in ("not supported", "unsupported", "does not support")):
         if _REASONING_VALUE_IN_UNSUPPORTED_RE.search(text):

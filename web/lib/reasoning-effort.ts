@@ -326,6 +326,21 @@ function canonicalProvider(provider: string | null | undefined): string {
   return PROVIDER_ALIASES[canonical] ?? canonical;
 }
 
+/**
+ * MiniMax-M3's settings table is `none`/`adaptive`, but `adaptive` is not a
+ * turn wire value. The composer therefore drives it as a toggle whose on
+ * value is `high` (mapped to `thinking: adaptive` server-side). Mirrors the
+ * minimax-m3 branch of `resolve_reasoning_control` in reasoning_params.py.
+ */
+const MINIMAX_M3_TOGGLE = { offValue: "none", onValue: "high" } as const;
+
+function isMinimaxM3(provider: string, modelName: string): boolean {
+  return (
+    (provider === "minimax" || provider === "minimax_anthropic") &&
+    modelName === "minimax-m3"
+  );
+}
+
 function deriveToggleDefaultOn(
   option: ReasoningEffortModelOption,
   provider: string,
@@ -391,8 +406,12 @@ export function supportedReasoningEffortValues(
     if (option.declared_reasoning !== true && isQwenInstruct(modelName)) {
       return [];
     }
-    const fromTables = tableSupportedReasoningEffortValues(option);
-    if (fromTables.length > 0) return fromTables;
+    // MiniMax-M3's table filters down to just "none" (adaptive is not a wire
+    // value); fall through to the toggle so "high" (= adaptive) validates.
+    if (!isMinimaxM3(canonicalProvider(option.provider), modelName)) {
+      const fromTables = tableSupportedReasoningEffortValues(option);
+      if (fromTables.length > 0) return fromTables;
+    }
   }
 
   const control = resolveReasoningControl(option);
@@ -516,6 +535,14 @@ export function resolveReasoningControl(
 
   if (option.declared_reasoning !== true && isQwenInstruct(modelName)) {
     return { kind: "none" };
+  }
+
+  if (isMinimaxM3(provider, modelName)) {
+    return {
+      kind: "toggle",
+      ...MINIMAX_M3_TOGGLE,
+      defaultOn: deriveToggleDefaultOn(option, provider, modelName),
+    };
   }
 
   const valid = tableSupportedReasoningEffortValues(option);

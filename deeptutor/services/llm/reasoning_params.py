@@ -356,7 +356,7 @@ def _default_toggle_on(
     """Infer whether a binary-toggle model thinks by default when no turn override is set."""
     configured = (configured_effort or "").strip().lower()
     if configured:
-        return configured not in _THINKING_OFF_EFFORTS
+        return configured not in THINKING_OFF_EFFORTS
     if _is_qwen_instruct(model_name):
         return False
     patterns = _PROVIDER_REASONING_PATTERNS.get(resolved_provider, ())
@@ -417,9 +417,13 @@ def resolve_reasoning_control(
         if model_name == "minimax-m3.1-flash":
             return {"mode": "levels", "levels": ["low", "medium", "high", "xhigh", "max"]}
         if model_name == "minimax-m3":
+            # The vendor table is none/adaptive, but "adaptive" is not a legal
+            # turn wire value. Off is "none" (matching the table) and on is
+            # "high", which minimax_reasoning_kwargs maps to thinking=adaptive.
+            # Keep aligned with resolveReasoningControl in web/lib/reasoning-effort.ts.
             return {
                 "mode": "toggle",
-                "off_value": "minimal",
+                "off_value": "none",
                 "on_value": "high",
                 "default_on": _default_toggle_on(resolved_provider, model_name, configured_effort),
             }

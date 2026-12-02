@@ -5,8 +5,10 @@ import {
   findQuickPreset,
   formatFriendlySetupError,
   getQuickProviderGroups,
+  isLikelyChatModelId,
   pickRecommendedModel,
   resolveQuickPresetRegion,
+  selectChatModelIds,
 } from "../lib/quick-setup-presets";
 
 test("getQuickProviderGroups prioritizes domestic vendors for zh and global vendors for non-zh", () => {
@@ -86,5 +88,43 @@ test("formatFriendlySetupError maps auth, quota, network, access, and fallback f
   assert.equal(
     formatFriendlySetupError(null, "unexpected server error").titleKey,
     "quickSetup.error.genericTitle",
+  );
+});
+
+test("selectChatModelIds and pickRecommendedModel exclude non-chat models lacking services metadata", () => {
+  assert.equal(isLikelyChatModelId("text-embedding-3-small"), false);
+  assert.equal(isLikelyChatModelId("text-embedding-3-large"), false);
+  assert.equal(isLikelyChatModelId("BAAI/bge-m3"), false);
+  assert.equal(isLikelyChatModelId("Qwen/Qwen3-Embedding-8B"), false);
+  assert.equal(isLikelyChatModelId("whisper-1"), false);
+  assert.equal(isLikelyChatModelId("tts-1"), false);
+  assert.equal(isLikelyChatModelId("dall-e-3"), false);
+  assert.equal(isLikelyChatModelId("omni-moderation-latest"), false);
+  assert.equal(isLikelyChatModelId("gpt-5.4"), true);
+  assert.equal(isLikelyChatModelId("MiniMax-M3"), true);
+  assert.equal(isLikelyChatModelId("deepseek-chat"), true);
+
+  // Explicit services metadata takes precedence; missing metadata falls back to heuristic.
+  assert.deepEqual(
+    selectChatModelIds([
+      { id: "text-embedding-3-small" },
+      { id: "gpt-5.4" },
+      { id: "whisper-1" },
+      { id: "custom-embed-tagged-llm", services: ["llm"] },
+      { id: "gpt-labeled-embedding", services: ["embedding"] },
+    ]),
+    ["gpt-5.4", "custom-embed-tagged-llm"],
+  );
+
+  // Even if callers pass unfiltered IDs, pickRecommendedModel never chooses an embedding model.
+  const openai = findQuickPreset("openai")!;
+  assert.equal(
+    pickRecommendedModel(openai, ["text-embedding-3-small", "gpt-5.4"]),
+    "gpt-5.4",
+  );
+  // When only non-chat models are returned, fall back to the preset's recommended chat model.
+  assert.equal(
+    pickRecommendedModel(openai, ["text-embedding-3-small", "text-embedding-3-large"]),
+    openai.recommendedModels[0],
   );
 });

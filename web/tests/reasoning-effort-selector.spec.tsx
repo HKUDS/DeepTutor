@@ -3,6 +3,10 @@ import { expect, it, vi } from "vitest";
 
 import ReasoningEffortSelector from "@/components/chat/home/ReasoningEffortSelector";
 import type { LLMOption } from "@/lib/llm-options";
+import {
+  dropUnvalidatedReasoningEffort,
+  effectiveReasoningEffort,
+} from "@/lib/reasoning-effort";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
@@ -220,4 +224,47 @@ it("aligns default-on toggle state so models enabled by default turn off on a si
   expect(configuredToggle.getAttribute("aria-pressed")).toBe("true");
   fireEvent.click(configuredToggle);
   expect(onChange).toHaveBeenLastCalledWith("minimal");
+});
+
+it("emits wire-valid values from the MiniMax-M3 Thinking toggle that survive pre-send validation", () => {
+  for (const m3Option of [
+    option({
+      provider: "minimax",
+      model: "MiniMax-M3",
+      reasoning_control: {
+        mode: "toggle",
+        off_value: "none",
+        on_value: "high",
+        default_on: false,
+      },
+    }),
+    option({ provider: "minimax", model: "MiniMax-M3" }),
+  ]) {
+    const onChange = vi.fn();
+    const { rerender, unmount } = render(
+      <ReasoningEffortSelector option={m3Option} value={null} onChange={onChange} />,
+    );
+    const toggle = screen.getByRole("button", { name: "Reasoning effort" });
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+
+    // Click ON -> emits "high" and survives effectiveReasoningEffort / dropUnvalidatedReasoningEffort.
+    fireEvent.click(toggle);
+    expect(onChange).toHaveBeenLastCalledWith("high");
+    expect(effectiveReasoningEffort(m3Option, "high")).toBe("high");
+    expect(
+      dropUnvalidatedReasoningEffort({ reasoning_effort: "high" }, m3Option),
+    ).toEqual({ reasoning_effort: "high" });
+
+    // Re-render with "high" -> shows active, clicking OFF emits "none" and survives validation.
+    rerender(
+      <ReasoningEffortSelector option={m3Option} value="high" onChange={onChange} />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Reasoning effort" }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Reasoning effort" }));
+    expect(onChange).toHaveBeenLastCalledWith("none");
+    expect(effectiveReasoningEffort(m3Option, "none")).toBe("none");
+    unmount();
+  }
 });

@@ -39,6 +39,7 @@ import {
   getQuickProviderGroups,
   pickRecommendedModel,
   resolveQuickPresetRegion,
+  selectChatModelIds,
   type FriendlyErrorResult,
   type QuickProviderPreset,
 } from "@/lib/quick-setup-presets";
@@ -160,6 +161,28 @@ export function QuickModelSetupWorkspace() {
   const [errorState, setErrorState] = useState<FriendlyErrorResult | null>(null);
   const [showRawError, setShowRawError] = useState(false);
 
+  // Generation counter + AbortController for in-flight Quick Setup connects so
+  // switching vendor/region, hiding the form, or unmounting discards stale
+  // probe/apply responses instead of saving the old vendor or clearing the
+  // newly entered API key.
+  const connectSeqRef = useRef(0);
+  const connectAbortRef = useRef<AbortController | null>(null);
+
+  const cancelInFlightConnect = useCallback(() => {
+    connectSeqRef.current += 1;
+    connectAbortRef.current?.abort();
+    connectAbortRef.current = null;
+    setSubmitting(false);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      connectSeqRef.current += 1;
+      connectAbortRef.current?.abort();
+      connectAbortRef.current = null;
+    };
+  }, []);
+
   const [setupResult, setSetupResult] = useState<SetupResultState | null>(null);
   const [selectedSyncServices, setSelectedSyncServices] = useState<ServiceName[]>(
     [],
@@ -210,6 +233,7 @@ export function QuickModelSetupWorkspace() {
 
   const handleSelectVendor = (vendorId: string) => {
     if (vendorId === selectedVendorId) return;
+    cancelInFlightConnect();
     setSelectedVendorId(vendorId);
     setSelectedRegionId(null);
     setApiKey("");
@@ -224,6 +248,7 @@ export function QuickModelSetupWorkspace() {
 
   const handleSelectRegion = (regionId: string) => {
     if (regionId === activeRegion?.id) return;
+    cancelInFlightConnect();
     setSelectedRegionId(regionId);
     setApiKey("");
     setShowApiKey(false);
@@ -255,6 +280,15 @@ export function QuickModelSetupWorkspace() {
       return;
     }
 
+    const seq = ++connectSeqRef.current;
+    const isStale = () => connectSeqRef.current !== seq;
+    connectAbortRef.current?.abort();
+    const controller = new AbortController();
+    connectAbortRef.current = controller;
+
+    const presetSnapshot = selectedPreset;
+    const manualModelSnapshot = manualModel.trim();
+
     setSubmitting(true);
     setErrorState(null);
     setShowRawError(false);
@@ -263,17 +297,21 @@ export function QuickModelSetupWorkspace() {
       const probeRes = await apiFetch(apiUrl("/api/settings/test-provider"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
           service: "llm",
-          binding: selectedPreset.id,
+          binding: presetSnapshot.id,
           base_url: baseUrl,
           api_key: trimmedKey,
           api_format: "auto",
         }),
       });
+      if (isStale()) return;
+
       const probePayload = (await probeRes.json().catch(() => ({}))) as Discovery & {
         detail?: string;
       };
+      if (isStale()) return;
 
       const probeAccepted =
         probeRes.ok &&
@@ -295,13 +333,10 @@ export function QuickModelSetupWorkspace() {
       const probeSkipped = probePayload.status === "unavailable";
       const discoveredIds = probeSkipped
         ? []
-        : (probePayload.models ?? [])
-            .filter((m) => !m.services?.length || m.services.includes("llm"))
-            .map((m) => m.id.trim())
-            .filter(Boolean);
+        : selectChatModelIds(probePayload.models ?? []);
 
       const chosenModel =
-        manualModel.trim() || pickRecommendedModel(selectedPreset, discoveredIds);
+        manualModelSnapshot || pickRecommendedModel(presetSnapshot, discoveredIds);
 
       if (!chosenModel) {
         setErrorState({
@@ -315,12 +350,12 @@ export function QuickModelSetupWorkspace() {
       const connectionId = `conn-${randomUuid().slice(0, 8)}`;
       const profileId = `llm-${randomUuid().slice(0, 8)}`;
       const modelEntryId = `model-${randomUuid().slice(0, 8)}`;
-      const displayName = t(selectedPreset.nameKey);
+      const displayName = t(presetSnapshot.nameKey);
 
       const connection: CatalogConnection = {
         id: connectionId,
         name: displayName,
-        provider: selectedPreset.id,
+        provider: presetSnapshot.id,
         api_key: trimmedKey,
         base_url: baseUrl,
         api_version: "",
@@ -334,7 +369,7 @@ export function QuickModelSetupWorkspace() {
       const llmProfile: CatalogProfile = {
         id: profileId,
         name: displayName,
-        binding: selectedPreset.id,
+        binding: presetSnapshot.id,
         connection_id: connectionId,
         base_url: baseUrl,
         api_key: trimmedKey,
@@ -352,6 +387,7 @@ export function QuickModelSetupWorkspace() {
       const applyRes = await apiFetch(apiUrl("/api/settings/apply/provider"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
           service: "llm",
           profile: llmProfile,
@@ -360,7 +396,11 @@ export function QuickModelSetupWorkspace() {
           active_model_id: modelEntryId,
         }),
       });
+      if (isStale()) return;
+
       const applyPayload = await applyRes.json().catch(() => ({}));
+      if (isStale()) return;
+
       if (!applyRes.ok) {
         throw new Error(
           typeof applyPayload.detail === "string"
@@ -378,18 +418,20 @@ export function QuickModelSetupWorkspace() {
             kind: "task_choice",
             task: { mode: "inherit" },
           });
+          if (isStale()) return;
         }
       }
 
       await reloadSettings();
+      if (isStale()) return;
 
-      const extraCandidates = getSyncableCapabilities(selectedPreset.id).filter(
+      const extraCandidates = getSyncableCapabilities(presetSnapshot.id).filter(
         (svc) => !hasActiveService(catalog.services, svc),
       );
       setSelectedSyncServices(extraCandidates);
       setSyncedServices([]);
       setSetupResult({
-        providerId: selectedPreset.id,
+        providerId: presetSnapshot.id,
         providerLabel: displayName,
         connectionId,
         connection,
@@ -402,6 +444,7 @@ export function QuickModelSetupWorkspace() {
       setApiKey("");
       setShowApiKey(false);
     } catch (error) {
+      if (isStale()) return;
       setErrorState(
         formatFriendlySetupError(
           null,
@@ -409,7 +452,12 @@ export function QuickModelSetupWorkspace() {
         ),
       );
     } finally {
-      setSubmitting(false);
+      if (!isStale()) {
+        if (connectAbortRef.current === controller) {
+          connectAbortRef.current = null;
+        }
+        setSubmitting(false);
+      }
     }
   };
 
@@ -893,6 +941,7 @@ export function QuickModelSetupWorkspace() {
               <button
                 type="button"
                 onClick={() => {
+                  cancelInFlightConnect();
                   setShowAddForm((prev) => !prev);
                   setSetupResult(null);
                 }}

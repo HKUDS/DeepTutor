@@ -293,3 +293,32 @@ def test_resolve_reasoning_control_respects_declared_reasoning_for_unlisted_anth
     assert resolve_reasoning_control("anthropic", "claude-sonnet-4", declared_reasoning=False) == {
         "mode": "none"
     }
+
+
+@pytest.mark.parametrize("provider", ["minimax", "minimax_anthropic"])
+def test_minimax_m3_toggle_uses_turn_legal_values_that_map_to_vendor_modes(provider):
+    """MiniMax-M3 toggles none/high: both pass the turn contract (adaptive does
+    not) and map to thinking disabled/adaptive on the wire (PR #2938 review)."""
+    from deeptutor.services.llm.reasoning_params import (
+        minimax_reasoning_kwargs,
+        resolve_reasoning_control,
+    )
+    from deeptutor.services.model_selection.llm import VALID_REASONING_EFFORTS
+
+    control = resolve_reasoning_control(provider, "MiniMax-M3")
+    assert control["mode"] == "toggle"
+    assert control["off_value"] == "none"
+    assert control["on_value"] == "high"
+    assert {control["off_value"], control["on_value"]} <= set(VALID_REASONING_EFFORTS)
+
+    anthropic = provider == "minimax_anthropic"
+    on = minimax_reasoning_kwargs("MiniMax-M3", control["on_value"], anthropic=anthropic)
+    off = minimax_reasoning_kwargs("MiniMax-M3", control["off_value"], anthropic=anthropic)
+    thinking = (
+        (lambda kw: kw["thinking"]) if anthropic else (lambda kw: kw["extra_body"]["thinking"])
+    )
+    assert thinking(on) == {"type": "adaptive"}
+    assert thinking(off) == {"type": "disabled"}
+
+    saved_on = resolve_reasoning_control(provider, "MiniMax-M3", configured_effort="adaptive")
+    assert saved_on["default_on"] is True

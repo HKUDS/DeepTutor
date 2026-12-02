@@ -206,11 +206,43 @@ export function resolveQuickPresetRegion(
   return regions.find((region) => region.id === preferredId) ?? regions[0];
 }
 
+/**
+ * Model ids that are clearly not chat/completion models (embeddings, rerankers,
+ * speech, image/video generation, moderation). Used only when the provider's
+ * /models listing carries no `services` metadata — e.g. OpenAI returns
+ * `text-embedding-3-small` alongside chat models with nothing to tell them
+ * apart, and it must never become the default chat model.
+ */
+const NON_CHAT_MODEL_ID_RE =
+  /(?:^|[-_/.:])(?:text-)?embed(?:ding)?s?(?:$|[-_/.:\d])|embedding|rerank|(?:^|[-_/])bge-|(?:^|[-_/])m3e|(?:^|[-_/])tts(?:$|[-_/.\d])|(?:^|[-_/])speech|whisper|transcri|(?:^|[-_/])asr(?:$|[-_/.\d])|dall-e|imagen|(?:^|[-_/])image-|-image(?:$|[-_/.:])|stable-diffusion|sdxl|(?:^|[-_/])flux|cogview|cogvideo|wanx|(?:^|[-_/])veo|-video(?:$|[-_/.:])|(?:^|[-_/])video-|moderation/;
+
+export function isLikelyChatModelId(id: string): boolean {
+  return !NON_CHAT_MODEL_ID_RE.test(id.trim().toLowerCase());
+}
+
+/**
+ * Chat-capable model ids from a probe listing. Explicit `services` metadata
+ * always wins; entries without it fall back to the id heuristic above.
+ */
+export function selectChatModelIds(
+  models: ReadonlyArray<{ id: string; services?: string[] | null }>,
+): string[] {
+  return models
+    .filter((m) =>
+      m.services?.length ? m.services.includes("llm") : isLikelyChatModelId(m.id),
+    )
+    .map((m) => m.id.trim())
+    .filter(Boolean);
+}
+
 /** Pick the best default model given discovered models and vendor recommendations. */
 export function pickRecommendedModel(
   preset: QuickProviderPreset,
   discovered: string[],
 ): string {
+  // Defence in depth: callers should already pass chat-only ids, but a
+  // non-chat id must never be returned as the default chat model.
+  discovered = discovered.filter(isLikelyChatModelId);
   if (discovered.length > 0) {
     const lowerMap = new Map(discovered.map((id) => [id.toLowerCase(), id]));
     for (const candidate of preset.recommendedModels) {

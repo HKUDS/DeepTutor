@@ -26,6 +26,45 @@ test("MiniMax Flash exposes adaptive effort levels and preserves saved values", 
   }
 });
 
+test("MiniMax-M3 Thinking toggle sends a value the composer validation keeps", () => {
+  for (const provider of ["minimax", "minimax_anthropic"]) {
+    // Backend-resolved control (mirrors resolve_reasoning_control).
+    const withBackend = {
+      provider,
+      model: "MiniMax-M3",
+      reasoning_control: {
+        mode: "toggle" as const,
+        off_value: "none",
+        on_value: "high",
+        default_on: false,
+      },
+    };
+    // Client-only fallback (no reasoning_control from the server).
+    const tableOnly = { provider, model: "MiniMax-M3" };
+    for (const option of [withBackend, tableOnly]) {
+      const control = resolveReasoningControl(option);
+      assert.equal(control.kind, "toggle");
+      if (control.kind !== "toggle") continue;
+      assert.equal(control.offValue, "none");
+      assert.equal(control.onValue, "high");
+      // Turning Thinking on must survive the pre-send filter.
+      assert.equal(effectiveReasoningEffort(option, control.onValue), "high");
+      assert.equal(effectiveReasoningEffort(option, control.offValue), "none");
+      assert.deepEqual(
+        dropUnvalidatedReasoningEffort({ reasoning_effort: "high" }, option),
+        { reasoning_effort: "high" },
+      );
+    }
+    // A saved "adaptive" config means thinking is on by default.
+    const saved = resolveReasoningControl({
+      provider,
+      model: "MiniMax-M3",
+      reasoning_effort: "adaptive",
+    });
+    assert.equal(saved.kind === "toggle" && saved.defaultOn, true);
+  }
+});
+
 test("Gemini 3 and 2.5 Pro do not list the invalid none effort", () => {
   assert.deepEqual(values("gemini", "gemini-3.6-flash"), [
     "",

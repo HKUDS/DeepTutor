@@ -78,6 +78,11 @@ function makeSettings(overrides: Record<string, unknown> = {}) {
         default_base_url: "https://api.minimax.io/v1",
         services: {},
       },
+      {
+        provider: "openai",
+        default_base_url: "https://api.openai.com/v1",
+        services: {},
+      },
     ],
     providers: {
       llm: [],
@@ -316,5 +321,129 @@ describe("QuickModelSetupWorkspace", () => {
     fireEvent.click(screen.getByRole("button", { name: /quickSetup\.action\.verifyAndEnable/ }));
     expect(screen.getByText("quickSetup.error.missingKeyTitle")).toBeTruthy();
     expect(mockApiFetch).not.toHaveBeenCalled();
+  });
+
+  it("never picks an embedding model without services metadata as the default chat model", async () => {
+    const settings = makeSettings();
+    mockUseSettings.mockReturnValue(settings);
+    mockApiFetch.mockImplementation((url: string) => {
+      if (url === "/api/settings/test-provider") {
+        return jsonResponse({
+          status: "connected",
+          // Neither entry carries `services` metadata and neither matches OpenAI's recommended list.
+          models: [{ id: "text-embedding-3-small" }, { id: "gpt-5.4" }],
+        });
+      }
+      if (url === "/api/settings/apply/provider") {
+        return jsonResponse({ catalog: emptyCatalog() });
+      }
+      return jsonResponse({});
+    });
+
+    render(<QuickModelSetupWorkspace />);
+    fireEvent.click(screen.getByText("quickSetup.step1.moreProviders"));
+    fireEvent.click(screen.getByText("quickSetup.vendor.openai.name"));
+    fireEvent.change(screen.getByPlaceholderText("sk-..."), {
+      target: { value: "sk-openai-test" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /quickSetup\.action\.verifyAndEnable/ }));
+
+    await waitFor(() => {
+      expect(mockInvalidateLLMOptionsCache).toHaveBeenCalledTimes(1);
+    });
+
+    const applyCall = mockApiFetch.mock.calls.find(
+      ([url]) => url === "/api/settings/apply/provider",
+    );
+    expect(applyCall).toBeTruthy();
+    const applyBody = JSON.parse(applyCall![1].body as string);
+    expect(applyBody.profile.models[0].model).toBe("gpt-5.4");
+    expect(applyBody.profile.models[0].model).not.toBe("text-embedding-3-small");
+  });
+
+  it("discards an in-flight probe response when switching vendors so it cannot save or clear the new key", async () => {
+    const settings = makeSettings();
+    mockUseSettings.mockReturnValue(settings);
+
+    let resolveDeepSeekProbe!: (value: unknown) => void;
+    const deepSeekProbePromise = new Promise((resolve) => {
+      resolveDeepSeekProbe = resolve;
+    });
+
+    mockApiFetch.mockImplementation((url: string, init?: { body?: string }) => {
+      if (url === "/api/settings/test-provider") {
+        const body = JSON.parse(init?.body ?? "{}");
+        if (body.binding === "deepseek") {
+          return deepSeekProbePromise;
+        }
+        return jsonResponse({
+          status: "connected",
+          models: [{ id: "Qwen/Qwen3-32B" }],
+        });
+      }
+      if (url === "/api/settings/apply/provider") {
+        return jsonResponse({ catalog: emptyCatalog() });
+      }
+      return jsonResponse({});
+    });
+
+    render(<QuickModelSetupWorkspace />);
+
+    // 1. Submit DeepSeek with its probe held open.
+    const keyInput = screen.getByPlaceholderText("sk-...") as HTMLInputElement;
+    fireEvent.change(keyInput, { target: { value: "sk-deepseek" } });
+    fireEvent.click(screen.getByRole("button", { name: /quickSetup\.action\.verifyAndEnable/ }));
+
+    await waitFor(() => {
+      expect(mockApiFetch).toHaveBeenCalledWith(
+        "/api/settings/test-provider",
+        expect.anything(),
+      );
+    });
+
+    // 2. Switch to SiliconFlow while DeepSeek's probe is still pending, then type a new key.
+    fireEvent.click(screen.getByText("quickSetup.vendor.siliconflow.name"));
+    expect(keyInput.value).toBe("");
+    fireEvent.change(keyInput, { target: { value: "sk-siliconflow-new" } });
+    expect(keyInput.value).toBe("sk-siliconflow-new");
+
+    // 3. Release the stale DeepSeek probe response.
+    resolveDeepSeekProbe({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        status: "connected",
+        models: [{ id: "deepseek-chat" }],
+      }),
+    });
+
+    // Give microtasks time to flush.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    // Stale DeepSeek response must NOT call apply/provider, show success, or clear the new key.
+    const applyCalls = mockApiFetch.mock.calls.filter(
+      ([url]) => url === "/api/settings/apply/provider",
+    );
+    expect(applyCalls).toHaveLength(0);
+    expect(screen.queryByText("quickSetup.success.title")).toBeNull();
+    expect(keyInput.value).toBe("sk-siliconflow-new");
+
+    // 4. Submitting SiliconFlow works immediately (not stuck in submitting state).
+    const submitButton = screen.getByRole("button", {
+      name: /quickSetup\.action\.verifyAndEnable/,
+    }) as HTMLButtonElement;
+    expect(submitButton.disabled).toBe(false);
+    fireEvent.click(submitButton);
+
+    await waitFor(() => {
+      expect(mockInvalidateLLMOptionsCache).toHaveBeenCalledTimes(1);
+    });
+    const finalApplyCall = mockApiFetch.mock.calls.find(
+      ([url]) => url === "/api/settings/apply/provider",
+    );
+    expect(finalApplyCall).toBeTruthy();
+    const finalApplyBody = JSON.parse(finalApplyCall![1].body as string);
+    expect(finalApplyBody.profile.binding).toBe("siliconflow");
+    expect(finalApplyBody.profile.api_key).toBe("sk-siliconflow-new");
   });
 });
