@@ -35,6 +35,12 @@ class WebRouterProvider(BaseSearchProvider):
         **kwargs: Any,
     ) -> WebSearchResponse:
         """Search through WebRouter and return its rows as citations."""
+        if self.proxy:
+            raise ValueError("WebRouter does not support the configured search proxy.")
+        count = max(1, min(int(max_results), 20))
+        backend = self.config.get("backend", "auto")
+        if self.api_key and backend == "auto":
+            raise ValueError("An explicit WebRouter api_key also requires a backend name.")
         try:
             from web_router import WebRouter
         except ImportError as e:
@@ -43,12 +49,6 @@ class WebRouterProvider(BaseSearchProvider):
                 "pip install webrouter"
             ) from e
 
-        if self.proxy:
-            raise ValueError("WebRouter does not support the configured search proxy.")
-        count = max(1, min(int(max_results), 20))
-        backend = self.config.get("backend", "auto")
-        if self.api_key and backend == "auto":
-            raise ValueError("An explicit WebRouter api_key also requires a backend name.")
         provider_config = {backend: {"api_key": self.api_key}} if self.api_key else {}
         with WebRouter(
             provider=backend, provider_config=provider_config, use_environment=False
