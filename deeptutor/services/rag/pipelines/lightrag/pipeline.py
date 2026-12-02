@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
+import inspect
 import logging
 from pathlib import Path
 import shutil
@@ -33,6 +34,21 @@ from .worker import OwnerLoopBridge, run_in_worker_loop
 
 logger = logging.getLogger(__name__)
 DEFAULT_KB_BASE_DIR = str(get_runtime_data_root() / "knowledge_bases")
+
+
+async def _run_before_publish(hook, root_dir) -> None:
+    """Run a publish hook, supporting both sync and async callbacks.
+
+    The hook persists the KB's terminal state, which touches the shared
+    catalog lock. Awaiting an async hook keeps that work off the event loop —
+    a synchronous hook would run its lock section inline, and this pipeline
+    publishes from inside ``async def`` methods.
+    """
+    if hook is None:
+        return
+    result = hook(root_dir)
+    if inspect.isawaitable(result):
+        await result
 
 
 @dataclass(frozen=True)
@@ -451,9 +467,7 @@ class LightRagPipeline:
                 raise RuntimeError(f"LightRAG did not produce a ready index for {kb_name!r}")
             policy = dict(outcome.indexing_policy)
             policy["vlm_used"] = outcome.vlm_used
-            before_publish = kwargs.get("before_publish")
-            if before_publish is not None:
-                before_publish(root_dir)
+            await _run_before_publish(kwargs.get("before_publish"), root_dir)
             self._publish_new_version(
                 root_dir,
                 policy,
@@ -553,9 +567,7 @@ class LightRagPipeline:
             previous_policy = storage.read_published_policy(existing) or {}
             policy["vlm_used"] = outcome.vlm_used or previous_policy.get("vlm_used") is True
             if not is_update:
-                before_publish = kwargs.get("before_publish")
-                if before_publish is not None:
-                    before_publish(root_dir)
+                await _run_before_publish(kwargs.get("before_publish"), root_dir)
                 self._publish_new_version(
                     root_dir,
                     policy,

@@ -3787,20 +3787,6 @@ async def create_knowledge_base(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
-def run_on_catalog_thread(work):
-    """Run ``work`` on a worker thread and return its result.
-
-    For synchronous callbacks that the framework invokes on the event loop
-    (Starlette awaits an async background task function). Taking the catalog
-    lock inline there would block every request behind whichever thread owns
-    it, which is the stall this module exists to remove.
-    """
-    from concurrent.futures import ThreadPoolExecutor
-
-    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="kb-catalog") as pool:
-        return pool.submit(work).result()
-
-
 def _clear_reindex_flags(
     manager: KnowledgeBaseManager,
     kb_name: str,
@@ -4225,7 +4211,7 @@ async def run_reindex_task(
             # rather than being swallowed into a generic wrapper. A False
             # return is reserved for "no documents to index" — surface that
             # specifically too.
-            def persist_terminal_state(candidate_root=None):
+            async def persist_terminal_state(candidate_root=None):
                 completed_count = (
                     len(indexed_files) if indexed_files is not None else len(file_paths)
                 )
@@ -4249,7 +4235,8 @@ async def run_reindex_task(
                     except Exception:
                         raise
 
-                progress_tracker.update(
+                await asyncio.to_thread(
+                    progress_tracker.update,
                     ProgressStage.COMPLETED,
                     "Re-index complete",
                     current=len(file_paths),
@@ -4283,7 +4270,7 @@ async def run_reindex_task(
                     raise RuntimeError(
                         f"Re-index terminal state was not persisted for '{kb_name}'."
                     )
-                manager = KnowledgeBaseManager(base_dir=str(base_path))
+                manager = await asyncio.to_thread(KnowledgeBaseManager, str(base_path))
                 # ProgressTracker persists through its own manager instance. Refresh
                 # this cached instance before clearing flags so stale processing
                 # state cannot overwrite the completed status it just wrote.
@@ -4292,13 +4279,12 @@ async def run_reindex_task(
                 # awaits an async task function rather than handing it to a thread
                 # pool. Take the catalog lock on a worker thread so a slow read does
                 # not stall the server.
-                cleared = run_on_catalog_thread(
-                    lambda: _clear_reindex_flags(
-                        manager,
-                        kb_name,
-                        candidate_root=candidate_root,
-                        signature_hash=signature_hash,
-                    )
+                cleared = await asyncio.to_thread(
+                    _clear_reindex_flags,
+                    manager,
+                    kb_name,
+                    candidate_root=candidate_root,
+                    signature_hash=signature_hash,
                 )
                 if cleared is None:
                     return
@@ -4331,7 +4317,7 @@ async def run_reindex_task(
                     hashes_for_indexed_files, sorted(indexed_files), raw_dir
                 )
 
-            persist_terminal_state()
+            await persist_terminal_state()
 
             if indexed_files is not None and len(indexed_files) < len(file_paths):
                 _task_log(
