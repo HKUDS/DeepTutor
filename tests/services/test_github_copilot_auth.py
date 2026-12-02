@@ -403,10 +403,21 @@ def test_sequential_event_loops_never_leave_orphaned_waiting_state(tmp_path, mon
         started = await service.start_login()
         assert started["operation_state"] == "waiting"
 
-    asyncio.run(start_in_loop_one())
+    def run_in_fresh_loop(coro):
+        # ``nest_asyncio2.apply()`` is process-wide once GraphRAG is imported:
+        # it patches ``asyncio.run`` and can leave the abandoned loop running.
+        # Own the loop so the test really closes it before the second status.
+        loop = asyncio.new_event_loop()
+        try:
+            return loop.run_until_complete(coro)
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
+
+    run_in_fresh_loop(start_in_loop_one())
 
     # Loop 1 is now closed; loop 2 must detect the orphaned task and never return waiting.
-    status_in_loop_two = asyncio.run(service.status())
+    status_in_loop_two = run_in_fresh_loop(service.status())
     assert status_in_loop_two["operation_state"] != "waiting"
     assert status_in_loop_two["connection"] == "error"
 
