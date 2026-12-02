@@ -1089,7 +1089,12 @@ class TurnRequestPreparer:
             if overrides.get("mcp") is not None
             else preferences.get("mcp") or []
         )
-        language = str(overrides.get("language") or preferences.get("language") or "en")
+        from deeptutor.services.settings.interface_settings import get_response_language
+
+        # ``preferences.language`` is the last turn's effective language, not
+        # a durable choice. Resolve Auto from today's account setting; the
+        # explicit conversation selector is applied by start_turn as usual.
+        language = str(overrides.get("language") or get_response_language(default="en"))
 
         config: dict[str, Any] = dict(overrides.get("config") or {})
         consultation_fields = {}
@@ -1243,6 +1248,8 @@ class TurnRequestPreparer:
             payload["superseded_turn_id"] = previous_turn_id
         if llm_selection:
             payload["llm_selection"] = llm_selection
+        if "reply_language_override" in overrides:
+            payload["reply_language_override"] = overrides["reply_language_override"]
 
         if replay_snapshot:
             payload["preserve_session_preferences"] = True

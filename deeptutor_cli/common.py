@@ -157,9 +157,12 @@ async def regenerate_and_render(
     session_id: str,
     capability: str = "chat",
     fmt: str = "rich",
+    language: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]] | None:
     try:
-        session, turn = await app.regenerate_last_turn(session_id)
+        session, turn = await app.regenerate_last_turn(
+            session_id, overrides={"language": language} if language else None
+        )
     except RuntimeError as exc:
         reason = str(exc)
         if reason == "regenerate_busy":
