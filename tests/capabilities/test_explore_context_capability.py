@@ -639,6 +639,100 @@ async def test_reasoning_only_exhaustion_falls_back_to_single_pass(
     assert "fallback briefing text" in block.content
 
 
+def _read_call(call_id: str) -> list[_FakeChunk]:
+    return [
+        _FakeChunk(
+            _FakeDelta(
+                tool_calls=[_FakeToolCall(0, call_id, "read_source", '{"source_id": "hs-x"}')]
+            )
+        )
+    ]
+
+
+def _tool_results(messages: list[dict[str, Any]]) -> list[str]:
+    return [m["tool_call_id"] for m in messages if m.get("role") == "tool"]
+
+
+@pytest.mark.asyncio
+async def test_forced_finish_keeps_the_loop_tools(
+    monkeypatch: pytest.MonkeyPatch, _force_loop: None
+) -> None:
+    """The last round sends the same tools as the rounds before it, so its
+    request keeps their cached prefix (caches key on tools first)."""
+    monkeypatch.setattr(explorer_mod, "MAX_LOOP_ROUNDS", 2)
+    monkeypatch.setattr(explorer_mod, "llm_stream", _fake_stream(["fallback briefing"]))
+    fake_client = _FakeClient(
+        [_read_call("call_1"), [_FakeChunk(_FakeDelta(content="The nav was rewritten."))]]
+    )
+    monkeypatch.setattr(explorer_mod, "build_openai_client", lambda _cfg: fake_client)
+
+    cap = ExploreContextCapability()
+    ctx = _ctx(source_index={"hs-x": "I rewrote the nav."}, history_references=["x"])
+    block = await cap.pre_loop(ctx, StreamBus(), usage=None)
+
+    calls = fake_client.chat.completions.calls
+    assert len(calls) == 2
+    assert calls[0]["tools"]
+    assert calls[1]["tools"] == calls[0]["tools"]
+    assert calls[1].get("tool_choice") in (None, "auto")
+    assert "Investigation budget reached" in str(calls[1]["messages"][-1]["content"])
+    assert isinstance(block, PromptBlock)
+    assert "nav was rewritten" in block.content
+
+
+@pytest.mark.asyncio
+async def test_forced_finish_tool_call_is_not_run_and_gets_one_repair(
+    monkeypatch: pytest.MonkeyPatch, _force_loop: None
+) -> None:
+    monkeypatch.setattr(explorer_mod, "MAX_LOOP_ROUNDS", 2)
+    monkeypatch.setattr(explorer_mod, "llm_stream", _fake_stream(["fallback briefing"]))
+    fake_client = _FakeClient(
+        [
+            _read_call("call_1"),
+            _read_call("call_2"),
+            [_FakeChunk(_FakeDelta(content="The nav was rewritten."))],
+        ]
+    )
+    monkeypatch.setattr(explorer_mod, "build_openai_client", lambda _cfg: fake_client)
+
+    cap = ExploreContextCapability()
+    ctx = _ctx(source_index={"hs-x": "I rewrote the nav."}, history_references=["x"])
+    block = await cap.pre_loop(ctx, StreamBus(), usage=None)
+
+    calls = fake_client.chat.completions.calls
+    assert len(calls) == 3
+    assert calls[2]["tools"] == calls[0]["tools"]
+    repair_messages = calls[2]["messages"]
+    # Only the exploration round's call ran; the forced round's call did not.
+    assert _tool_results(repair_messages) == ["call_1"]
+    skipped, repair = repair_messages[-2:]
+    assert skipped["role"] == "assistant"
+    assert not skipped.get("tool_calls")
+    assert skipped["content"] == "(Tool call not run: the investigation must finish now.)"
+    assert repair["role"] == "user"
+    assert "not run" in repair["content"]
+    assert isinstance(block, PromptBlock)
+    assert "nav was rewritten" in block.content
+
+
+@pytest.mark.asyncio
+async def test_forced_finish_that_keeps_calling_tools_falls_back_to_single_pass(
+    monkeypatch: pytest.MonkeyPatch, _force_loop: None
+) -> None:
+    monkeypatch.setattr(explorer_mod, "MAX_LOOP_ROUNDS", 2)
+    monkeypatch.setattr(explorer_mod, "llm_stream", _fake_stream(["fallback briefing text"]))
+    fake_client = _FakeClient([_read_call("call_1"), _read_call("call_2"), _read_call("call_3")])
+    monkeypatch.setattr(explorer_mod, "build_openai_client", lambda _cfg: fake_client)
+
+    cap = ExploreContextCapability()
+    ctx = _ctx(source_index={"hs-x": "I rewrote the nav."}, history_references=["x"])
+    block = await cap.pre_loop(ctx, StreamBus(), usage=None)
+
+    assert len(fake_client.chat.completions.calls) == 3
+    assert isinstance(block, PromptBlock)
+    assert "fallback briefing text" in block.content
+
+
 # ---------------------------------------------------------------------------
 # ContextExplorer source assembly (single-pass helpers)
 # ---------------------------------------------------------------------------

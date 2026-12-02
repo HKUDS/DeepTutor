@@ -12,6 +12,7 @@ import time
 from types import SimpleNamespace
 
 from deeptutor.services.llm.exceptions import LLMOperationPaused
+from deeptutor.services.llm.request_compat import is_transient_transport_error
 
 PROGRESS_DEADLINE_S = 300.0
 RECOVERY_ALLOWANCE_S = 30.0
@@ -79,7 +80,12 @@ async def guarded_responses(stream, *, progress, retrieve=None, owner=lambda: No
             if remaining <= 0:
                 raise TimeoutError
             event = await bounded(iterator.__anext__(), min(idle_s, remaining))
-        except (TimeoutError, StopAsyncIteration):
+        except Exception as exc:
+            if not isinstance(exc, StopAsyncIteration) and not is_transient_transport_error(exc):
+                raise
+            # Creation already succeeded. A body-read failure has the same
+            # uncertain outcome as idle timeout or EOF; a fresh POST could
+            # repeat the operation and stream its prefix a second time.
             yield await recover()
             return
         if owner() != binding:

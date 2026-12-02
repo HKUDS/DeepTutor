@@ -39,7 +39,7 @@ from urllib.parse import quote
 
 from deeptutor.services.config import load_system_settings
 from deeptutor.services.path_service import get_path_service
-from deeptutor.utils.filenames import safe_filename
+from deeptutor.utils.filenames import fit_filename_bytes, safe_filename
 
 logger = logging.getLogger(__name__)
 
@@ -79,13 +79,9 @@ _NAME_MAX_BYTES = 255
 
 def _fit_filename(name: str, max_bytes: int) -> str:
     """Shorten *name* to at most *max_bytes* UTF-8 bytes, keeping a short extension."""
-    if len(name.encode()) <= max_bytes:
-        return name
     stem, dot, ext = name.rpartition(".")
     ext = dot + ext if stem and len(ext.encode()) <= 16 else ""
-    stem = name[: -len(ext)] if ext else name
-    room = max(max_bytes - len(ext.encode()), 1)
-    return stem.encode()[:room].decode(errors="ignore") + ext
+    return fit_filename_bytes(name, max_bytes=max_bytes, suffix=ext)
 
 
 @runtime_checkable

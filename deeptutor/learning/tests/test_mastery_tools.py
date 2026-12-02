@@ -1257,14 +1257,15 @@ async def test_grade_recovers_unreadable_choice_answer(path_id):
             )
         )
     )
-    from deeptutor.learning.service import LearningService
 
-    # Simulate the pre-fix deadlock: clarifying prose already persisted.
-    LearningService().record_question_answer(
-        path_id,
-        "先告诉我三角恒等式是什么？",
-        interaction_id=quiz["question_id"],
-    )
+    # Restore the state persisted by versions that committed clarifying prose.
+    def seed_old_row(tx):
+        interaction = tx.get_interaction(quiz["question_id"])
+        interaction.status = InteractionStatus.ANSWERED
+        interaction.user_answer = "先告诉我三角恒等式是什么？"
+        tx.put_interaction(interaction)
+
+    LearningStore().mutate(path_id, seed_old_row)
     stuck = LearningStore().get_interaction(path_id, quiz["question_id"])
     assert stuck is not None
     assert stuck.status == InteractionStatus.ANSWERED
