@@ -56,6 +56,7 @@ test("wire API settings remain usable on narrow viewports", () => {
   // The settings shell keeps compact horizontal padding on phones; the live
   // provider cards and model editor own their responsive grids.
   assert.match(main, /<PageContainer/);
-  assert.match(pageLayout, /min-w-0[^\"]*px-6 md:px-9/);
+  assert.match(pageLayout, /min-w-0/);
+  assert.match(pageLayout, /gutter = 'px-6 md:px-9'/);
   assert.match(toolbar, /flex flex-wrap/);
 });
