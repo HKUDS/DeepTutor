@@ -62,8 +62,12 @@ jobs:
         with:
           packages: "platforms;android-36 build-tools;36.0.0 ndk;27.1.12297006"
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev' }}
       - run: npm ci
-      - run: bash ./gradlew --no-daemon :app:assembleDebug -PreactNativeArchitectures=x86_64
+      - run: >-
+          bash ./gradlew --no-daemon --stacktrace --info
+          :app:assembleDebug -PreactNativeArchitectures=x86_64
         working-directory: apps/mobile/android
       - uses: actions/upload-artifact@v4
         with:
