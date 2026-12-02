@@ -37,6 +37,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 import logging
+import re
 import time
 from typing import Any
 
@@ -286,11 +287,20 @@ def _sanitize(raw: str, language: str) -> str:
     signal that the model wrote a question rather than the answer it was told
     not to write.
     """
-    text = " ".join(str(raw or "").split())
-    # Models reach for a fence or a leading bullet even when told not to.
-    for fence in ("```", "「", "」", '"', "'", "“", "”", "‘", "’"):
-        text = text.replace(fence, "")
-    text = text.lstrip("-•*# ").strip()
+    text = " ".join(str(raw or "").replace("```", " ").split())
+    # Models reach for a fence, a leading bullet or wrapping quotes even when
+    # told not to. A marker needs trailing space: "-3", "*args" and "#include"
+    # are text. Strip it before unwrapping, so '- "Why?"' still ends in "?".
+    text = re.sub(r"^(?:•\s*|[-*#]+\s+)+", "", text).strip()
+    # Only unwrap the outer quote pair: inner quotes and apostrophes are text.
+    if len(text) >= 2 and (text[0], text[-1]) in {
+        ('"', '"'),
+        ("'", "'"),
+        ("“", "”"),
+        ("‘", "’"),
+        ("「", "」"),
+    }:
+        text = text[1:-1].strip()
     if not text:
         return ""
     # A model that ignored "the question alone" usually answers first and asks

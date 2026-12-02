@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { effectiveResponseLanguage } from "@/context/app-shell-storage";
 import { fetchAuthStatus } from "@/lib/auth";
 import { getOwnLearnerProfile } from "@/lib/profile-api";
 import {
@@ -175,6 +176,7 @@ export function ReadingActionsProvider({
         );
       };
       try {
+        const responseLocale = effectiveResponseLanguage(i18n.language);
         const next = await runReadingExtension(
           materialId,
           entry.extension.id,
@@ -182,7 +184,7 @@ export function ReadingActionsProvider({
           {
             locator: requestedLocator,
             selection,
-            locale: i18n.language,
+            locale: responseLocale,
           },
         );
         if (next.type === "browser_speech") {
@@ -190,7 +192,7 @@ export function ReadingActionsProvider({
           const played = await speak({
             materialId,
             locator: requestedLocator,
-            locale: String(next.payload.locale || i18n.language),
+            locale: String(next.payload.locale || responseLocale),
             fallbackText: text,
           });
           if (!played) {

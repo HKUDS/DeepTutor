@@ -826,10 +826,29 @@ async def test_choice_grade_refuses_an_unreadable_answer_instead_of_failing_it(p
     grade = await MasteryGradeTool().execute(_mastery_path_id=path_id, answer="A or B")
     assert grade.success is False
     assert "NOT graded" in grade.content
+    assert "Do NOT call mastery_grade again in this turn" in grade.content
+    assert "learner's own message" in grade.content
+    assert "mastery_skip_question" in grade.content
+    assert "Do not treat this as a wrong answer." in grade.content
+    assert "then call mastery_grade" not in grade.content
     # Nothing was recorded, so the question is still open for a real answer.
     progress = LearningStore().load(path_id)
     assert progress.pending_question is not None
     assert progress.quiz_attempts == []
+
+
+def test_choice_grade_blank_answer_forbids_same_turn_retry():
+    """Blank unreadable choice results must also forbid retrying mastery_grade."""
+    from deeptutor.capabilities.mastery.tools import _unreadable_choice_result
+
+    result = _unreadable_choice_result("", {"A": "alpha", "B": "beta"})
+    assert result.success is False
+    assert "nothing to grade" in result.content
+    assert "Do NOT call mastery_grade again in this turn" in result.content
+    assert "learner's own message" in result.content
+    assert "mastery_skip_question" in result.content
+    assert "Do not treat this as a wrong answer." in result.content
+    assert "then call mastery_grade" not in result.content
 
 
 @pytest.mark.asyncio
@@ -1238,14 +1257,15 @@ async def test_grade_recovers_unreadable_choice_answer(path_id):
             )
         )
     )
-    from deeptutor.learning.service import LearningService
 
-    # Simulate the pre-fix deadlock: clarifying prose already persisted.
-    LearningService().record_question_answer(
-        path_id,
-        "先告诉我三角恒等式是什么？",
-        interaction_id=quiz["question_id"],
-    )
+    # Restore the state persisted by versions that committed clarifying prose.
+    def seed_old_row(tx):
+        interaction = tx.get_interaction(quiz["question_id"])
+        interaction.status = InteractionStatus.ANSWERED
+        interaction.user_answer = "先告诉我三角恒等式是什么？"
+        tx.put_interaction(interaction)
+
+    LearningStore().mutate(path_id, seed_old_row)
     stuck = LearningStore().get_interaction(path_id, quiz["question_id"])
     assert stuck is not None
     assert stuck.status == InteractionStatus.ANSWERED

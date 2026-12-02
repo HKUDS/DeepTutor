@@ -80,6 +80,29 @@ def test_delete_entry_removes_from_persisted_doc(tmp_memory: Path) -> None:
     assert doc.all_entries()[0].id == "m_01HZK5ABCDEFGHJKMNPQRSTVWX"
 
 
+def test_hand_written_bullets_survive_the_next_write(tmp_memory: Path) -> None:
+    s = MemoryStore()
+    md = (
+        "# Preferences\n\n"
+        "## Preferences\n"
+        "- Explain with worked examples\n"
+        "- Kept entry <!--m_01HZK4ABCDEFGHJKMNPQRSTVWX-->\n"
+    )
+    _run(s.overwrite_doc("L3", "preferences", md))
+    saved = s.read_raw("L3", "preferences")
+    assert "- Kept entry <!--m_01HZK4ABCDEFGHJKMNPQRSTVWX-->\n" in saved
+
+    report = _run(
+        s.write_preference(
+            op="add", text="Prefers short answers", trace_id="chat:01HZK4AAAAAAAAAAAAAAAAAAAA"
+        )
+    )
+
+    assert report.accepted
+    texts = [entry.text for entry in s.read_doc("L3", "preferences").all_entries()]
+    assert texts == ["Explain with worked examples", "Kept entry", "Prefers short answers"]
+
+
 def test_write_preference_add(tmp_memory: Path) -> None:
     s = MemoryStore()
     report = _run(

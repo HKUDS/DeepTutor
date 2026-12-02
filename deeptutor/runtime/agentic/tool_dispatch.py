@@ -632,6 +632,10 @@ def _prepare_tool_args(
             if kwarg_augmenter is not None
             else resolved_args
         )
+        if canonical_name in {"brainstorm", "reason", "geogebra_analysis"}:
+            # Shared by chat, research and direct dispatch. The language is
+            # turn state, never a model-selected tool argument.
+            exec_args = {**exec_args, "_language": context.language}
         prepared.append((tool_call_id, tool_name, exec_args))
         raw_args.append(dict(declared_args))
     return prepared, raw_args

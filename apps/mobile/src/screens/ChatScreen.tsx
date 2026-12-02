@@ -122,7 +122,8 @@ export function ChatScreen({
   // A turn parked on a question is still live, so the composer must accept the
   // reply — but starting a different chat would abandon it.
   const composing = isComposingStatus(status) || awaitingInput;
-  const canStartNewChat = isComposingStatus(status);
+  const showNewChat =
+    canLeaveTurn || (isComposingStatus(status) && messages.length > 0);
   // The transcript has to be in hand before a question is appended to it: a
   // conversation still loading, or one that failed to load, would otherwise
   // answer with history the learner cannot see.
@@ -400,7 +401,7 @@ export function ChatScreen({
             />
           )}
         </View>
-        {awaitingInput || (canStartNewChat && messages.length > 0) ? (
+        {awaitingInput || showNewChat ? (
           <View style={styles.secondaryRow}>
             {awaitingInput ? (
               <Action
@@ -410,7 +411,7 @@ export function ChatScreen({
                 onPress={stop}
               />
             ) : null}
-            {canStartNewChat || canLeaveTurn ? (
+            {showNewChat ? (
               <Action
                 title="New chat"
                 tone="secondary"

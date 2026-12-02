@@ -157,14 +157,22 @@ class DeepTutorApp:
         await self.container.start()
         from deeptutor.services.workspace.context import current_workspace_id, workspace_context
 
-        with workspace_context(
-            self._turn_workspaces.get(
-                turn_id,
-                self.workspace_id if self.workspace_id is not None else current_workspace_id(),
-            )
-        ):
-            async for item in self.turns.subscribe_turn(turn_id, after_seq=after_seq):
+        workspace_id = self._turn_workspaces.get(
+            turn_id, self.workspace_id if self.workspace_id is not None else current_workspace_id()
+        )
+        with workspace_context(workspace_id) as scope:
+            stream = self.turns.subscribe_turn(turn_id, after_seq=after_seq)
+        try:
+            while True:
+                with workspace_context(scope):
+                    try:
+                        item = await anext(stream)
+                    except StopAsyncIteration:
+                        return
                 yield item
+        finally:
+            with workspace_context(scope):
+                await stream.aclose()
 
     async def cancel_turn(self, turn_id: str) -> bool:
         await self.container.start()
@@ -203,7 +211,11 @@ class DeepTutorApp:
         overrides: dict[str, Any] | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         await self.container.start()
-        return await self.turns.regenerate_last_turn(session_id, overrides=overrides)
+        from deeptutor.services.workspace.context import current_workspace_id
+
+        result = await self.turns.regenerate_last_turn(session_id, overrides=overrides)
+        self._turn_workspaces[result[1]["id"]] = current_workspace_id()
+        return result
 
     @_in_app_workspace
     async def list_sessions(self, limit: int = 50, offset: int = 0) -> list[dict[str, Any]]:

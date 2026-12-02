@@ -810,7 +810,16 @@ async def get_page(book_id: str, page_id: str) -> dict[str, Any]:
     page = engine.load_page(book_id, page_id)
     if page is None:
         raise HTTPException(status_code=404, detail="Page not found")
-    return {"page": page.model_dump(mode="json")}
+    book = engine.load_book(book_id)
+    overview = engine.generation_overview(book) if book is not None else None
+    return {
+        "page": page.model_dump(mode="json"),
+        "generation": (
+            {key: overview[key] for key in ("working", "interrupted", "started_at")}
+            if overview is not None
+            else None
+        ),
+    }
 
 
 @router.delete("/books/{book_id}")
@@ -1302,9 +1311,7 @@ async def quiz_attempt(req: QuizAttemptRequest) -> dict[str, Any]:
             metadata = book.metadata if isinstance(book.metadata, dict) else {}
             page_sessions = metadata.get("page_chat_sessions")
             session_id = str(
-                (page_sessions.get(req.page_id) if isinstance(page_sessions, dict) else "")
-                or book.chat_session_id
-                or ""
+                (page_sessions.get(req.page_id) if isinstance(page_sessions, dict) else "") or ""
             ).strip()
             has_session = bool(session_id and await store.get_session(session_id) is not None)
             from deeptutor.learning.assessment import (
