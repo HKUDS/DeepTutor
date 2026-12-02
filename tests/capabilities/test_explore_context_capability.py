@@ -9,9 +9,11 @@ import pytest
 
 from deeptutor.capabilities.explore_context import ExploreContextCapability
 from deeptutor.capabilities.explore_context import explorer as explorer_mod
+from deeptutor.capabilities.explore_context.capability import _load_prompts
 from deeptutor.capabilities.protocol import PromptBlock
 from deeptutor.core.context import Attachment, UnifiedContext
 from deeptutor.core.stream import StreamEventType
+from deeptutor.runtime.agentic.usage import UsageTracker, message_content_chars
 from deeptutor.runtime.stream_bus import StreamBus
 from deeptutor.services.llm.exceptions import LLMProviderTransportError
 
@@ -198,11 +200,13 @@ class _FakeChoice:
 class _FakeChunk:
     def __init__(
         self,
-        delta: _FakeDelta,
+        delta: _FakeDelta | None = None,
         provider_specific_fields: dict | None = None,
+        *,
+        usage: dict[str, int] | None = None,
     ) -> None:
-        self.choices = [_FakeChoice(delta, provider_specific_fields)]
-        self.usage = None
+        self.choices = [_FakeChoice(delta, provider_specific_fields)] if delta is not None else []
+        self.usage = usage
 
 
 class _FakeResponseStream:
@@ -286,6 +290,65 @@ async def test_loop_reads_source_then_writes_investigation(
     kinds = [e.type for e in bus._history]
     assert StreamEventType.CONTENT not in kinds
     assert StreamEventType.TOOL_CALL in kinds
+
+
+@pytest.mark.asyncio
+async def test_loop_records_reported_or_estimated_usage_per_call(
+    monkeypatch: pytest.MonkeyPatch, _force_loop: None
+) -> None:
+    read = _FakeToolCall(0, "call_1", "read_source", '{"source_id":"hs-x"}')
+    answer = "briefing"
+    client = _FakeClient(
+        [
+            [
+                _FakeChunk(
+                    _FakeDelta(tool_calls=[read]),
+                    usage={"prompt_tokens": 100, "completion_tokens": 4},
+                ),
+                _FakeChunk(usage={"prompt_tokens": 100, "completion_tokens": 8}),
+            ],
+            [_FakeChunk(_FakeDelta(content=answer)), _FakeChunk(usage={})],
+        ]
+    )
+    monkeypatch.setattr(explorer_mod, "build_openai_client", lambda _: client)
+    usage = UsageTracker()
+    block = await ExploreContextCapability().pre_loop(
+        _ctx(source_index={"hs-x": "source text"}), StreamBus(), usage=usage
+    )
+    assert block and answer in block.content
+    first, second = client.chat.completions.calls
+    estimated_input = sum(message_content_chars(m) for m in second["messages"])
+    assert usage.calls == 2
+    assert usage.prompt_tokens == 100 + int(estimated_input / 3.5)
+    assert usage.completion_tokens == 8 + int(len(answer) / 3.5)
+    assert first["stream_options"] == second["stream_options"] == {"include_usage": True}
+
+
+@pytest.mark.asyncio
+async def test_loop_retries_without_rejected_stream_options(
+    monkeypatch: pytest.MonkeyPatch, _force_loop: None
+) -> None:
+    client = _FakeClient([])
+    calls = []
+
+    async def create(**kwargs: Any) -> _FakeResponseStream:
+        calls.append(kwargs)
+        if "stream_options" in kwargs:
+            raise ValueError("Unsupported parameter: stream_options")
+        return _FakeResponseStream([_FakeChunk(_FakeDelta(content="compatible reply"))])
+
+    monkeypatch.setattr(client.chat.completions, "create", create)
+    monkeypatch.setattr(explorer_mod, "build_openai_client", lambda _: client)
+    monkeypatch.setattr(explorer_mod, "llm_stream", _fake_stream(["single-pass reply"]))
+    usage = UsageTracker()
+    block = await ExploreContextCapability().pre_loop(
+        _ctx(source_index={"hs-x": "source text"}), StreamBus(), usage=usage
+    )
+    assert block and "compatible reply" in block.content
+    first, retry = calls
+    assert "stream_options" not in retry
+    assert first == {**retry, "stream_options": {"include_usage": True}}
+    assert usage.calls == 1
 
 
 @pytest.mark.asyncio
@@ -576,6 +639,100 @@ async def test_reasoning_only_exhaustion_falls_back_to_single_pass(
     assert "fallback briefing text" in block.content
 
 
+def _read_call(call_id: str) -> list[_FakeChunk]:
+    return [
+        _FakeChunk(
+            _FakeDelta(
+                tool_calls=[_FakeToolCall(0, call_id, "read_source", '{"source_id": "hs-x"}')]
+            )
+        )
+    ]
+
+
+def _tool_results(messages: list[dict[str, Any]]) -> list[str]:
+    return [m["tool_call_id"] for m in messages if m.get("role") == "tool"]
+
+
+@pytest.mark.asyncio
+async def test_forced_finish_keeps_the_loop_tools(
+    monkeypatch: pytest.MonkeyPatch, _force_loop: None
+) -> None:
+    """The last round sends the same tools as the rounds before it, so its
+    request keeps their cached prefix (caches key on tools first)."""
+    monkeypatch.setattr(explorer_mod, "MAX_LOOP_ROUNDS", 2)
+    monkeypatch.setattr(explorer_mod, "llm_stream", _fake_stream(["fallback briefing"]))
+    fake_client = _FakeClient(
+        [_read_call("call_1"), [_FakeChunk(_FakeDelta(content="The nav was rewritten."))]]
+    )
+    monkeypatch.setattr(explorer_mod, "build_openai_client", lambda _cfg: fake_client)
+
+    cap = ExploreContextCapability()
+    ctx = _ctx(source_index={"hs-x": "I rewrote the nav."}, history_references=["x"])
+    block = await cap.pre_loop(ctx, StreamBus(), usage=None)
+
+    calls = fake_client.chat.completions.calls
+    assert len(calls) == 2
+    assert calls[0]["tools"]
+    assert calls[1]["tools"] == calls[0]["tools"]
+    assert calls[1].get("tool_choice") in (None, "auto")
+    assert "Investigation budget reached" in str(calls[1]["messages"][-1]["content"])
+    assert isinstance(block, PromptBlock)
+    assert "nav was rewritten" in block.content
+
+
+@pytest.mark.asyncio
+async def test_forced_finish_tool_call_is_not_run_and_gets_one_repair(
+    monkeypatch: pytest.MonkeyPatch, _force_loop: None
+) -> None:
+    monkeypatch.setattr(explorer_mod, "MAX_LOOP_ROUNDS", 2)
+    monkeypatch.setattr(explorer_mod, "llm_stream", _fake_stream(["fallback briefing"]))
+    fake_client = _FakeClient(
+        [
+            _read_call("call_1"),
+            _read_call("call_2"),
+            [_FakeChunk(_FakeDelta(content="The nav was rewritten."))],
+        ]
+    )
+    monkeypatch.setattr(explorer_mod, "build_openai_client", lambda _cfg: fake_client)
+
+    cap = ExploreContextCapability()
+    ctx = _ctx(source_index={"hs-x": "I rewrote the nav."}, history_references=["x"])
+    block = await cap.pre_loop(ctx, StreamBus(), usage=None)
+
+    calls = fake_client.chat.completions.calls
+    assert len(calls) == 3
+    assert calls[2]["tools"] == calls[0]["tools"]
+    repair_messages = calls[2]["messages"]
+    # Only the exploration round's call ran; the forced round's call did not.
+    assert _tool_results(repair_messages) == ["call_1"]
+    skipped, repair = repair_messages[-2:]
+    assert skipped["role"] == "assistant"
+    assert not skipped.get("tool_calls")
+    assert skipped["content"] == "(Tool call not run: the investigation must finish now.)"
+    assert repair["role"] == "user"
+    assert "not run" in repair["content"]
+    assert isinstance(block, PromptBlock)
+    assert "nav was rewritten" in block.content
+
+
+@pytest.mark.asyncio
+async def test_forced_finish_that_keeps_calling_tools_falls_back_to_single_pass(
+    monkeypatch: pytest.MonkeyPatch, _force_loop: None
+) -> None:
+    monkeypatch.setattr(explorer_mod, "MAX_LOOP_ROUNDS", 2)
+    monkeypatch.setattr(explorer_mod, "llm_stream", _fake_stream(["fallback briefing text"]))
+    fake_client = _FakeClient([_read_call("call_1"), _read_call("call_2"), _read_call("call_3")])
+    monkeypatch.setattr(explorer_mod, "build_openai_client", lambda _cfg: fake_client)
+
+    cap = ExploreContextCapability()
+    ctx = _ctx(source_index={"hs-x": "I rewrote the nav."}, history_references=["x"])
+    block = await cap.pre_loop(ctx, StreamBus(), usage=None)
+
+    assert len(fake_client.chat.completions.calls) == 3
+    assert isinstance(block, PromptBlock)
+    assert "fallback briefing text" in block.content
+
+
 # ---------------------------------------------------------------------------
 # ContextExplorer source assembly (single-pass helpers)
 # ---------------------------------------------------------------------------
@@ -595,6 +752,33 @@ def test_explorer_kind_label_from_prefix() -> None:
     assert explorer._kind_label("hs-abc") == "Conversation transcript"
     assert explorer._kind_label("at-abc") == "Document"
     assert explorer._kind_label("zz-abc") == "Source"
+
+
+@pytest.mark.parametrize("language", ["en", "zh"])
+def test_preloaded_source_text_stays_in_the_shared_prefix(language: str) -> None:
+    explorer = explorer_mod.ContextExplorer(language=language, prompts=_load_prompts(language))
+    source_text = "Lecture notes on the sampling theorem."
+    sources = {"at-lecture": source_text}
+    fresh = "at-lecture: preview from the upload"
+    previous = "at-lecture: previously attached (turn 1)"
+    upload = explorer._cache_shaped_messages(
+        source_index=sources, mode="chat", manifest=fresh, question="What is the theorem?"
+    )
+    followup = explorer._cache_shaped_messages(
+        source_index=sources, mode="deep_solve", manifest=previous, question="Can you prove it?"
+    )
+
+    assert upload[0] == followup[0]
+    assert source_text in upload[0]["content"]
+    # Without this the model re-reads the preloaded text with read_source on
+    # every turn, sending the whole lecture a second time.
+    assert "read_source" in upload[0]["content"]
+    for messages, mode, manifest, question in (
+        (upload, "chat", fresh, "What is the theorem?"),
+        (followup, "deep_solve", previous, "Can you prove it?"),
+    ):
+        assert [m["role"] for m in messages] == ["user", "user"]
+        assert all(value in messages[1]["content"] for value in (mode, manifest, question))
 
 
 def test_preload_never_exceeds_limit_even_for_the_first_source():

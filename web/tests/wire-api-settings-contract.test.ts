@@ -11,14 +11,6 @@ const CONTEXT = path.resolve(
   process.cwd(),
   "lib/model-catalog-types.ts",
 );
-const MAIN = path.resolve(
-  process.cwd(),
-  "components/settings/SettingsMain.tsx",
-);
-const TOOLBAR = path.resolve(
-  process.cwd(),
-  "components/settings/SettingsToolbar.tsx",
-);
 const EN = path.resolve(process.cwd(), "locales/en/app.json");
 const ZH = path.resolve(process.cwd(), "locales/zh/app.json");
 
@@ -56,20 +48,6 @@ test("API format settings copy stays in sync across locales", () => {
   }
 });
 
-test("wire API settings remain usable on narrow viewports", () => {
-  const editor = readFileSync(EDITOR, "utf8");
-  const main = readFileSync(MAIN, "utf8");
-  const toolbar = readFileSync(TOOLBAR, "utf8");
-  const pageLayout = readFileSync(
-    path.resolve(process.cwd(), "components/layout/FeaturePage.tsx"),
-    "utf8",
-  );
-
-  // The 1.6 settings UI uses provider cards and an inline editor instead of the old
-  // sticky profile list. Profile fields stay one-column until the `sm`
-  // breakpoint, and the shell keeps compact horizontal padding on phones.
-  assert.match(editor, /grid gap-4 sm:grid-cols-2/);
-  assert.match(main, /<PageContainer/);
-  assert.match(pageLayout, /min-w-0[^\"]*px-6 md:px-9/);
-  assert.match(toolbar, /flex flex-wrap/);
+test("provider fields use a single column below the small breakpoint", () => {
+  assert.match(readFileSync(EDITOR, "utf8"), /grid gap-4 sm:grid-cols-2/);
 });

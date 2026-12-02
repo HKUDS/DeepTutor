@@ -8,18 +8,21 @@ Settings catalog UI.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
+from dataclasses import dataclass
 import re
 from typing import Any
 
 from deeptutor.services.voice.adapters import get_stt_adapter, get_tts_adapter
 from deeptutor.services.voice.base import (
+    BaseTTSAdapter,
     TranscriptCue,
     VoiceProviderError,
     strip_markdown_for_speech,
     synthesize_with_timeout,
 )
 from deeptutor.services.voice.config import STTConfig, TTSConfig
+from deeptutor.services.voice.replay import read_aloud_cache, replay_key
 
 
 def _math_speak_from_settings() -> bool:
@@ -32,6 +35,35 @@ def _math_speak_from_settings() -> bool:
         return True
 
 
+def _prepare_speech(
+    text: str,
+    *,
+    catalog: dict[str, Any] | None = None,
+    voice: str | None = None,
+    response_format: str | None = None,
+    strip_markdown: bool = True,
+    math_speak: bool | None = None,
+) -> tuple[BaseTTSAdapter, str, TTSConfig]:
+    from deeptutor.services.config.provider_runtime import resolve_tts_runtime_config
+
+    config = resolve_tts_runtime_config(catalog=catalog)
+    if voice:
+        config.voice = voice
+    if response_format:
+        config.response_format = response_format
+    speak_math = _math_speak_from_settings() if math_speak is None else math_speak
+    prepared = (
+        strip_markdown_for_speech(
+            text, max_chars=config.max_input_chars, math_speak=speak_math, language=config.language
+        )
+        if strip_markdown
+        else text.strip()
+    )
+    if not prepared:
+        raise VoiceProviderError("Nothing to speak after cleaning the text.")
+    return get_tts_adapter(config.adapter), prepared, config
+
+
 async def synthesize_speech(
     text: str,
     *,
@@ -40,14 +72,10 @@ async def synthesize_speech(
     response_format: str | None = None,
     strip_markdown: bool = True,
     math_speak: bool | None = None,
+    replay_for_user: str | None = None,
 ) -> tuple[bytes, str]:
-    """Synthesize ``text`` using the active TTS catalog selection.
-
-    Returns ``(audio_bytes, content_type)``. ``voice`` / ``response_format``
-    override the catalog defaults for this call. ``math_speak`` defaults to
-    the Settings › Text-to-Speech preference (on).
-    """
-    prepared, config = _prepare_speech(
+    """Synthesize a complete audio file using the active TTS catalog selection."""
+    adapter, prepared, config = _prepare_speech(
         text,
         catalog=catalog,
         voice=voice,
@@ -55,36 +83,57 @@ async def synthesize_speech(
         strip_markdown=strip_markdown,
         math_speak=math_speak,
     )
-    adapter = get_tts_adapter(config.adapter)
-    return await synthesize_with_timeout(adapter, prepared, config)
+    key = replay_key(replay_for_user, prepared, config) if replay_for_user is not None else None
+    if key is not None and (cached := read_aloud_cache.get(key)) is not None:
+        return cached
+    audio = await synthesize_with_timeout(adapter, prepared, config)
+    if key is not None:
+        read_aloud_cache.put(key, audio)
+    return audio
 
 
-async def stream_speech(
+SpeechClip = tuple[bytes, str, bool]
+
+
+@dataclass(frozen=True)
+class SpeechClips:
+    """Independently playable audio clips for a file-only provider."""
+
+    chunks: AsyncGenerator[SpeechClip, None]
+
+
+def stream_speech(
     text: str,
     *,
     voice: str | None = None,
     response_format: str | None = None,
-) -> AsyncIterator[tuple[bytes, str, bool]]:
-    """Yield an opening clip and optional continuation from one prepared reply.
+    replay_for_user: str | None = None,
+) -> SpeechClips:
+    """Prepare a segmented read-aloud request using the configured audio format."""
+    adapter, prepared, config = _prepare_speech(text, voice=voice, response_format=response_format)
+    return SpeechClips(_speech_clips(adapter, prepared, config, replay_for_user))
 
-    Each clip uses the same configured provider and format. The boolean marks
-    the last clip. Keep short replies in a single provider request.
-    """
-    prepared, config = _prepare_speech(
-        text,
-        catalog=None,
-        voice=voice,
-        response_format=response_format,
-        strip_markdown=True,
-        math_speak=None,
-    )
-    adapter = get_tts_adapter(config.adapter)
+
+async def _speech_clips(
+    adapter: BaseTTSAdapter,
+    prepared: str,
+    config: TTSConfig,
+    replay_for_user: str | None,
+) -> AsyncGenerator[SpeechClip, None]:
     opening, remaining = _split_opening_clip(prepared)
-    audio, content_type = await synthesize_with_timeout(adapter, opening, config)
-    yield audio, content_type, not remaining
-    if remaining:
-        audio, content_type = await synthesize_with_timeout(adapter, remaining, config)
-        yield audio, content_type, True
+    clips = (opening, remaining) if remaining else (opening,)
+    for index, clip in enumerate(clips):
+        key = (
+            b"playback:clip:" + replay_key(replay_for_user, clip, config)
+            if replay_for_user is not None
+            else None
+        )
+        audio = read_aloud_cache.get(key) if key is not None else None
+        if audio is None:
+            audio = await synthesize_with_timeout(adapter, clip, config)
+            if key is not None:
+                read_aloud_cache.put(key, audio)
+        yield audio[0], audio[1], index == len(clips) - 1
 
 
 _OPENING_CLIP_CHARS = 240
@@ -105,31 +154,51 @@ def _split_opening_clip(prepared: str) -> tuple[str, str]:
     return prepared[:cut].rstrip(), prepared[cut:].lstrip()
 
 
-def _prepare_speech(
+async def synthesize_for_playback(
     text: str,
     *,
-    catalog: dict[str, Any] | None,
-    voice: str | None,
-    response_format: str | None,
-    strip_markdown: bool,
-    math_speak: bool | None,
-) -> tuple[str, TTSConfig]:
-    from deeptutor.services.config.provider_runtime import resolve_tts_runtime_config
+    voice: str | None = None,
+    replay_for_user: str | None = None,
+    opening_clips: bool = False,
+) -> AsyncGenerator[bytes, None] | SpeechClips | tuple[bytes, str]:
+    """Stream playback, optionally splitting audio for file-only adapters."""
+    from contextlib import aclosing
 
-    config = resolve_tts_runtime_config(catalog=catalog)
-    if voice:
-        config.voice = voice
-    if response_format:
-        config.response_format = response_format
-    speak_math = _math_speak_from_settings() if math_speak is None else math_speak
-    prepared = (
-        strip_markdown_for_speech(text, max_chars=config.max_input_chars, math_speak=speak_math)
-        if strip_markdown
-        else text.strip()
-    )
-    if not prepared:
-        raise VoiceProviderError("Nothing to speak after cleaning the text.")
-    return prepared, config
+    from .audio import _pcm16_to_wav
+    from .base import PLAYBACK_SAMPLE_RATE
+
+    adapter, prepared, config = _prepare_speech(text, voice=voice)
+    key = None
+    if replay_for_user is not None:
+        key = b"playback:" + replay_key(replay_for_user, prepared, config)
+        if (cached := read_aloud_cache.get(key)) is not None:
+            return cached
+    stream = adapter.stream_pcm(prepared, config)
+    if stream is None:
+        if opening_clips:
+            return SpeechClips(_speech_clips(adapter, prepared, config, replay_for_user))
+        result = await synthesize_with_timeout(adapter, prepared, config)
+        if key is not None:
+            read_aloud_cache.put(key, result)
+        return result
+    if key is None:
+        return stream
+
+    async def capture() -> AsyncGenerator[bytes, None]:
+        pcm: bytearray | None = bytearray()
+        async with aclosing(stream):
+            async for chunk in stream:
+                if pcm is not None:
+                    if len(pcm) + len(chunk) + 44 <= read_aloud_cache.max_bytes:
+                        pcm.extend(chunk)
+                    else:
+                        pcm = None
+                yield chunk
+        if pcm:
+            wav = _pcm16_to_wav(bytes(pcm), sample_rate=PLAYBACK_SAMPLE_RATE, channels=1)
+            read_aloud_cache.put(key, (wav, "audio/wav"))
+
+    return capture()
 
 
 async def transcribe_audio(
@@ -180,6 +249,9 @@ __all__ = [
     "TTSConfig",
     "STTConfig",
     "synthesize_speech",
+    "synthesize_for_playback",
+    "SpeechClip",
+    "SpeechClips",
     "stream_speech",
     "transcribe_audio",
     "transcribe_audio_cues",

@@ -94,7 +94,7 @@ it.each(["finish", "stop"])("starts the opening clip before the continuation arr
     cancel,
   });
   vi.mocked(apiFetch).mockResolvedValueOnce(new Response(body, {
-    headers: { "Content-Type": "application/x-ndjson" },
+    headers: { "Content-Type": "application/x-ndjson; profile=clips" },
   }));
   const pushClip = (audio: string, final: boolean) => {
     source.enqueue(new TextEncoder().encode(

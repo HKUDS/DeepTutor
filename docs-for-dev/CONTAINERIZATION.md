@@ -253,6 +253,16 @@ frontend container uses to reach the backend container:
 }
 ```
 
+A `system.json` that cannot be read as a settings document — a stray trailing
+comma, a truncated file, or a top-level value that is not a JSON object — is
+left exactly as it is on disk, and the defaults are used for that process. The
+warning names the file and the parse error, and it is written to the process
+output (so it shows up in `docker logs`) and, at most once a minute per worker
+process, to the backend log. Fix the JSON to make the edit take effect: the
+loader never rewrites an unreadable document, so the settings you wrote are
+still there to repair. Saving settings from the UI does write the document, so
+repair the file before saving.
+
 The entrypoint reads this on every start and exports
 `DEEPTUTOR_API_BASE_URL` for `proxy.ts` (precedence: `next_public_api_base`,
 then `next_public_api_base_external`, then `http://localhost:8001`). Note
@@ -270,6 +280,18 @@ auth enabled, add exact frontend origins:
   "cors_origins": ["https://deeptutor.example.com"]
 }
 ```
+
+### Unreadable account store (`users.json`)
+
+`data/system/auth/users.json` is never rewritten when it cannot be read as a
+JSON object — a stray trailing comma, a truncated file, an unreadable file, or a
+non-empty top-level array leaves the bytes exactly as they are. Registration and
+admin provisioning then answer 503 until the file is repaired, while the log
+records the full path and the reason. Because that file is the only copy of the
+account password hashes, recovery is an operator action: fix the JSON or restore
+the file from a backup, as nothing in the application replaces it. A store that
+is absent, empty, whitespace-only, byte-order-mark-only, `null`, `[]` or a JSON
+scalar holds no accounts and is treated as a new store instead.
 
 ### Host LLM providers (Ollama / LM Studio / llama.cpp / vLLM / Lemonade)
 
@@ -440,6 +462,27 @@ The two settings most relevant to a fresh install:
   ports the supervisor binds inside the container. If you change these,
   update the right side of every `-p host:container` mapping (or the
   `HOST_PORT_*` env var that `compose.yaml` reads) to match.
+- **`model_catalog.json` → `services.llm.fallbacks`**. An optional ordered list
+  of `{"profile_id": "...", "model_id": "..."}` entries, drawn from profiles that
+  already exist in the same catalog. It applies to **every LLM text call**:
+  chat, and the background task model (book compilation, reading quizzes,
+  translations, memory maintenance, topic naming). It does **not** apply to
+  image/video generation, speech synthesis or transcription, search providers, or
+  embeddings — those services have their own clients, and silently swapping an
+  embedding model would invalidate existing vector indexes.
+
+  When the active model fails **before any output** (rate limit, quota, auth,
+  5xx, transport error), the turn moves to the next declared candidate and
+  continues; the failed candidate is cooled down (60s → 5m → 15m for repeated
+  failures, rate limits honour `Retry-After`, auth failures disable it until the
+  profile is edited) and the next request starts on the primary again once the
+  cooldown expires. Once a chain is declared, each candidate gets a single
+  attempt instead of the full multi-minute retry schedule. Up to four fallbacks
+  are allowed; duplicates and entries pointing at the active model are dropped.
+
+  The chain is edited on **Settings → Language models** (the editor lists the
+  profiles already configured). Applying a provider on that page preserves the
+  chain; a chain is never created implicitly.
 
 Project-root `.env` files are intentionally ignored as application
 config. The Web **Settings** page is the recommended editor for the

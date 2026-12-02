@@ -24,6 +24,7 @@ import {
   Copy,
   AlertCircle,
   Database,
+  Link2,
   Loader2,
   MessageSquare,
   Pencil,
@@ -52,16 +53,23 @@ import type {
   MessageAttachment,
   MessageRequestSnapshot,
 } from "@/features/chat/ChatStateAdapter";
-import { apiFetch, apiUrl } from "@/lib/api";
+import { apiFetch } from "@/lib/api";
 import { notify } from "@/lib/notifications";
 import { docIconFor } from "@/lib/doc-attachments";
+import { imageSrcForAttachment } from "./attachment-media";
 import { isQuoteAttachment, quoteText } from "@/lib/quote-attachments";
+import {
+  answerSnippet,
+  isAnswerAttachment,
+  readAnswerAttachment,
+} from "@/features/chat/inline-answers/answer-attachment";
+import {
+  answerAnchorId,
+  questionAnchorId,
+  scrollToAnchor,
+} from "@/features/chat/inline-answers/context";
 import { QUOTE_RULE_CLASS } from "@/components/chat/home/QuotedPassage";
 
-import {
-  GeneratedOutputFileActions,
-  supportsGeneratedOutputActions,
-} from "@/components/chat/GeneratedOutputFileActions";
 import { PlayAudioButton } from "@/components/voice/SpeechButton";
 export { PlayAudioButton } from "@/components/voice/SpeechButton";
 import { activeWorkspaceId } from "@/lib/workspace-scope";
@@ -101,11 +109,8 @@ import {
   type MasteryAnswerRejection,
   type MasteryQuestion,
 } from "@/lib/mastery-question";
-import { SetupCredentialCard } from "@/components/chat/home/SetupCredentialCard";
 import { extractSetupCredential } from "@/lib/setup-signals";
-import { PartnerDraftCard } from "@/components/chat/home/PartnerDraftCard";
 import { extractPartnerDraft } from "@/lib/partner-draft";
-import { CreationDraftCard } from "@/components/chat/home/CreationDraftCard";
 import { extractCreationDraft } from "@/lib/creation-draft";
 import { extractMasteryHandoffs } from "@/lib/mastery-handoff";
 import ContextReferenceTree, {
@@ -130,6 +135,21 @@ import {
   isConfirmedResearchFollowup,
   researchFollowupStatus,
 } from "@/lib/deep-research-report";
+
+const PartnerDraftCard = dynamic(
+  () => import("@/components/chat/home/PartnerDraftCard").then(module => module.PartnerDraftCard),
+  { ssr: false },
+);
+const CreationDraftCard = dynamic(
+  () => import("@/components/chat/home/CreationDraftCard").then(module => module.CreationDraftCard),
+  { ssr: false },
+);
+const SetupCredentialCard = dynamic(
+  () => import("@/components/chat/home/SetupCredentialCard").then(module => module.SetupCredentialCard),
+  { ssr: false },
+);
+
+const GeneratedFileCardList = dynamic(() => import("./GeneratedFileCardList"), { ssr: false });
 
 const MathAnimatorViewer = dynamic(
   () => import("@/components/math-animator/MathAnimatorViewer"),
@@ -531,49 +551,6 @@ export function getModeBadgeLabel(capability?: string | null): string {
     .join(" ");
 }
 
-function imageSrcForAttachment(attachment: MessageAttachment): string | null {
-  if (attachment.url) {
-    if (
-      attachment.url.startsWith("http") ||
-      attachment.url.startsWith("blob:") ||
-      attachment.url.startsWith("data:")
-    ) {
-      return attachment.url;
-    }
-    return apiUrl(attachment.url);
-  }
-
-  const base64 = attachment.base64?.trim();
-  if (!base64) return null;
-  if (base64.startsWith("data:")) return base64;
-  return `data:${attachment.mime_type || "image/png"};base64,${base64}`;
-}
-
-/** Format a byte count for a file card subtitle (e.g. "14 KB"). */
-function formatFileSize(bytes?: number): string {
-  if (!bytes || bytes <= 0) return "";
-  const units = ["B", "KB", "MB", "GB"];
-  let value = bytes;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  return `${unit === 0 ? value : value.toFixed(1)} ${units[unit]}`;
-}
-
-/** "DeepTutor_Introduction.pdf" → "DeepTutor Introduction" — the card title
- * reads like a document name; the extension already shows in the subtitle. */
-function humanizeFilename(filename: string): string {
-  const stem = filename.replace(/\.[A-Za-z0-9]{1,8}$/, "");
-  return (
-    stem
-      .replace(/[_-]+/g, " ")
-      .replace(/\s{2,}/g, " ")
-      .trim() || filename
-  );
-}
-
 /**
  * Files the assistant produced this turn (exec/code/media artifacts),
  * rendered as openable cards under the message — click to open in the Viewer
@@ -596,7 +573,6 @@ export function GeneratedFileCards({
   content?: string;
   onOpen?: (attachment: MessageAttachment) => void;
 }) {
-  const { t } = useTranslation();
   const files = useMemo(() => {
     const merged = mergeGeneratedFiles(attachments, events);
     if (!content) return merged;
@@ -606,126 +582,7 @@ export function GeneratedFileCards({
     );
   }, [attachments, events, content]);
   if (!files.length) return null;
-  return (
-    <div className="mt-3 flex flex-col gap-2">
-      {files.map((a, i) => {
-        const filename = a.filename || t("File");
-        const key = a.workspace_item_id || a.id || a.url || `gen-${i}`;
-        const mime = a.mime_type || "";
-        const mediaSrc = imageSrcForAttachment(a);
-        const caption = a.caption?.trim() || "";
-
-        // Generated media renders inline; other MIME types use a file card.
-        if (mime.startsWith("image/") && mediaSrc) {
-          return (
-            <div key={key} className="w-full max-w-[min(520px,90%)]">
-              <button
-                type="button"
-                onClick={onOpen ? () => onOpen(a) : undefined}
-                className="group block w-full overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] text-left shadow-sm transition hover:border-[var(--border)]"
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={mediaSrc}
-                  alt={filename}
-                  loading="lazy"
-                  className="block max-h-[360px] w-full bg-[var(--background)] object-contain"
-                />
-                <span className="flex items-center justify-between gap-2 px-3 py-2">
-                  <span className="min-w-0">
-                    <span className="block truncate text-[12.5px] font-medium text-[var(--foreground)]">
-                      {a.title || humanizeFilename(filename)}
-                    </span>
-                    {caption ? (
-                      <span className="block truncate text-[11px] text-[var(--muted-foreground)]">
-                        {caption}
-                      </span>
-                    ) : null}
-                  </span>
-                  <span className="shrink-0 text-[11px] text-[var(--muted-foreground)] transition group-hover:text-[var(--foreground)]">
-                    {t("Open")}
-                  </span>
-                </span>
-              </button>
-              {supportsGeneratedOutputActions(a) ? (
-                <GeneratedOutputFileActions url={a.url || ""} />
-              ) : null}
-            </div>
-          );
-        }
-
-        if (mime.startsWith("video/") && mediaSrc) {
-          return (
-            <div
-              key={key}
-              className="w-full max-w-[min(520px,90%)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-sm"
-            >
-              <video
-                src={mediaSrc}
-                controls
-                preload="metadata"
-                className="block max-h-[360px] w-full bg-black"
-              />
-              <button
-                type="button"
-                onClick={onOpen ? () => onOpen(a) : undefined}
-                className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition hover:bg-[var(--muted)]/30"
-              >
-                <span className="min-w-0">
-                  <span className="block truncate text-[12.5px] font-medium text-[var(--foreground)]">
-                    {a.title || humanizeFilename(filename)}
-                  </span>
-                  {caption ? (
-                    <span className="block truncate text-[11px] text-[var(--muted-foreground)]">
-                      {caption}
-                    </span>
-                  ) : null}
-                </span>
-                <span className="shrink-0 text-[11px] text-[var(--muted-foreground)]">
-                  {t("Open")}
-                </span>
-              </button>
-              {supportsGeneratedOutputActions(a) ? (
-                <GeneratedOutputFileActions url={a.url || ""} />
-              ) : null}
-            </div>
-          );
-        }
-
-        const spec = docIconFor(filename);
-        const Icon = spec.Icon;
-        const size = formatFileSize(a.size_bytes);
-        return (
-          <div key={key} className="w-full max-w-[min(520px,90%)]">
-            <button
-              type="button"
-              onClick={onOpen ? () => onOpen(a) : undefined}
-              className="group flex w-full items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2.5 text-left shadow-sm transition hover:border-[var(--border)] hover:bg-[var(--muted)]/30"
-            >
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--background)]">
-                <Icon className={`h-[18px] w-[18px] ${spec.tint}`} />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[13px] font-medium text-[var(--foreground)]">
-                  {a.title || humanizeFilename(filename)}
-                </span>
-                <span className="block text-[11px] text-[var(--muted-foreground)]">
-                  {caption || spec.label}
-                  {size ? ` · ${size}` : ""}
-                </span>
-              </span>
-              <span className="shrink-0 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--foreground)] transition group-hover:bg-[var(--muted)]/40">
-                {t("Open")}
-              </span>
-            </button>
-            {supportsGeneratedOutputActions(a) ? (
-              <GeneratedOutputFileActions url={a.url || ""} />
-            ) : null}
-          </div>
-        );
-      })}
-    </div>
-  );
+  return <GeneratedFileCardList files={files} onOpen={onOpen} />;
 }
 
 export const AssistantMessage = memo(function AssistantMessage({
@@ -1206,6 +1063,7 @@ export const AssistantMessage = memo(function AssistantMessage({
             <AssistantResponse
               content={msg.content}
               language={turnLanguage}
+              messageId={msg.id}
               isStreaming={isStreaming}
               readingMaterialId={readingMaterialId}
               readingMaterialRevision={readingMaterialRevision}
@@ -1224,6 +1082,7 @@ export const AssistantMessage = memo(function AssistantMessage({
             <AssistantResponse
               content={msg.content}
               language={turnLanguage}
+              messageId={msg.id}
               isStreaming={isStreaming}
               readingMaterialId={readingMaterialId}
               readingMaterialRevision={readingMaterialRevision}
@@ -1246,6 +1105,7 @@ export const AssistantMessage = memo(function AssistantMessage({
             <AssistantResponse
               content={msg.content}
               language={turnLanguage}
+              messageId={msg.id}
               isStreaming={isStreaming}
               readingMaterialId={readingMaterialId}
               readingMaterialRevision={readingMaterialRevision}
@@ -1294,6 +1154,7 @@ export const AssistantMessage = memo(function AssistantMessage({
               key={block.key}
               content={block.segment.text}
               language={turnLanguage}
+              messageId={msg.id}
               isStreaming={isStreaming}
               readingMaterialId={readingMaterialId}
               readingMaterialRevision={readingMaterialRevision}
@@ -1305,6 +1166,7 @@ export const AssistantMessage = memo(function AssistantMessage({
         <AssistantResponse
           content={body}
           language={turnLanguage}
+          messageId={msg.id}
           isStreaming={isStreaming}
           readingMaterialId={readingMaterialId}
           readingMaterialRevision={readingMaterialRevision}
@@ -1641,6 +1503,10 @@ export const UserMessage = memo(function UserMessage({
   // the bubble (the sent-message mirror of the composer's tree).
   const snap = msg.requestSnapshot;
   const handedTo = parseAnswerBy(snap?.config?.answer_by);
+  const answerChips = (msg.attachments ?? []).flatMap((attachment) => {
+    const payload = readAnswerAttachment(attachment);
+    return payload ? [payload] : [];
+  });
   const refTreeItems: ContextTreeItem[] = [
     ...(consultation ? [{
       key: `${consultation.kind}-${consultation.id}`,
@@ -1649,7 +1515,7 @@ export const UserMessage = memo(function UserMessage({
       label: consultation.name,
       onClick: onOpenConsultation,
     }] : []),
-    ...(msg.attachments ?? []).filter((a) => !isQuoteAttachment(a)).map((a, ai): ContextTreeItem => {
+    ...(msg.attachments ?? []).filter((a) => !isQuoteAttachment(a) && !isAnswerAttachment(a)).map((a, ai): ContextTreeItem => {
       const filename = a.filename || t("Attachment");
       const spec = docIconFor(filename);
       const src = a.type === "image" ? imageSrcForAttachment(a) : null;
@@ -1659,6 +1525,7 @@ export const UserMessage = memo(function UserMessage({
         kind: spec.label,
         label: filename,
         thumbnailUrl: src ?? undefined,
+        attachment: a,
         onClick: onPreviewAttachment ? () => onPreviewAttachment(a) : undefined,
       };
     }),
@@ -1847,6 +1714,40 @@ export const UserMessage = memo(function UserMessage({
                 {quoteText(a)}
               </div>
             ))}
+            {answerChips.length > 0 ? (
+              <div className="mb-1.5 flex flex-wrap justify-end gap-1.5">
+                {answerChips.map((payload) => (
+                  <button
+                    key={`answer-${payload.question_id}`}
+                    id={answerAnchorId(msg.id, payload.question_id)}
+                    type="button"
+                    onClick={() =>
+                      scrollToAnchor(
+                        questionAnchorId(
+                          payload.source_message_id,
+                          payload.question_id,
+                        ),
+                      )
+                    }
+                    className="inline-flex max-w-full items-start gap-1 rounded-lg border border-[var(--border)]/60 bg-[var(--card)]/70 px-2 py-1 text-left text-[11.5px] text-[var(--foreground)] shadow-sm transition-colors hover:border-[var(--foreground)]/25"
+                  >
+                    <Link2
+                      size={12}
+                      strokeWidth={1.8}
+                      className="mt-0.5 shrink-0 text-[var(--muted-foreground)]"
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block max-w-[280px] truncate text-[10.5px] leading-tight text-[var(--muted-foreground)]">
+                        {payload.question || payload.question_id}
+                      </span>
+                      <span className="block max-w-[280px] truncate">
+                        {answerSnippet(payload.answer)}
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
             <div dir="auto" className="whitespace-pre-wrap"><LearningText size={14}>{msg.content}</LearningText></div>
           </div>
         )}

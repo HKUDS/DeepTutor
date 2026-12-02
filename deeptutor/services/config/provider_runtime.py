@@ -8,6 +8,11 @@ import json
 from typing import Any
 from urllib.parse import urlparse
 
+from deeptutor.services.generation_http import (
+    DEFAULT_IMAGEGEN_REQUEST_TIMEOUT,
+    DEFAULT_VIDEOGEN_REQUEST_TIMEOUT,
+    resolve_generation_request_timeout,
+)
 from deeptutor.services.imagegen.config import ImagegenConfig
 from deeptutor.services.keypool import primary_api_key
 from deeptutor.services.model_selection import LLMSelection, apply_llm_selection_to_catalog
@@ -96,6 +101,7 @@ SEARCH_PROVIDERS: dict[str, SearchProviderSpec] = {
     ),
     "duckduckgo": SearchProviderSpec(label="DuckDuckGo"),
     "you": SearchProviderSpec(label="You.com", requires_api_key=True),
+    "webrouter": SearchProviderSpec(label="WebRouter (no proxy support)"),
     "perplexity": SearchProviderSpec(
         label="Perplexity",
         requires_api_key=True,
@@ -612,7 +618,7 @@ IMAGEGEN_PROVIDERS: dict[str, GenerationProviderSpec] = {
     "openai": GenerationProviderSpec(
         label="OpenAI",
         default_api_base="https://api.openai.com/v1",
-        default_model="gpt-image-1",
+        default_model="gpt-image-2.6-flare",
     ),
     "xai": GenerationProviderSpec(
         label="xAI (Grok Imagine)",
@@ -635,7 +641,7 @@ IMAGEGEN_PROVIDERS: dict[str, GenerationProviderSpec] = {
         label="OpenRouter",
         default_api_base="https://openrouter.ai/api/v1",
         adapter="chat_completions",
-        default_model="google/gemini-2.5-flash-image-preview",
+        default_model="google/gemini-3.1-flash-image",
     ),
     "azure_openai": GenerationProviderSpec(
         label="Azure OpenAI",
@@ -1383,6 +1389,7 @@ def resolve_tts_runtime_config(
 
     options = voice_model_options(provider, "tts", resolved_model)
     voice = _as_str((model or {}).get("voice"))
+    expert_voice = _as_str((model or {}).get("expert_voice"))
     response_format = _as_str((model or {}).get("response_format")) or options["formats"][0]
     raw_speed = (model or {}).get("speed")
     speed = _coerce_optional_float(raw_speed)
@@ -1404,6 +1411,7 @@ def resolve_tts_runtime_config(
         api_version=_as_str((profile or {}).get("api_version")) or None,
         extra_headers=_to_headers((profile or {}).get("extra_headers")),
         voice=voice,
+        expert_voice=expert_voice,
         response_format=response_format,
         speed=speed,
         language=_as_str((model or {}).get("language")) or None,
@@ -1488,6 +1496,11 @@ def resolve_imagegen_runtime_config(
         quality=_as_str((model or {}).get("quality")),
         style=_as_str((model or {}).get("style")),
         response_format=_as_str((model or {}).get("response_format")),
+        request_timeout=resolve_generation_request_timeout(
+            (model or {}).get("request_timeout"),
+            default=DEFAULT_IMAGEGEN_REQUEST_TIMEOUT,
+            label="Image generation",
+        ),
     )
 
 
@@ -1528,6 +1541,11 @@ def resolve_videogen_runtime_config(
         aspect_ratio=_as_str((model or {}).get("aspect_ratio")),
         duration=_as_str((model or {}).get("duration")),
         resolution=_as_str((model or {}).get("resolution")),
+        request_timeout=resolve_generation_request_timeout(
+            (model or {}).get("request_timeout"),
+            default=DEFAULT_VIDEOGEN_REQUEST_TIMEOUT,
+            label="Video generation",
+        ),
     )
 
 

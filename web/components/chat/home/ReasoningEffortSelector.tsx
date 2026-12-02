@@ -30,6 +30,7 @@ export default function ReasoningEffortSelector({
   value,
   onChange,
   disabled = false,
+  compact = false,
 }: {
   /** The option backing the conversation's current model selection. */
   option: LLMOption | null;
@@ -37,6 +38,8 @@ export default function ReasoningEffortSelector({
   value: string | null;
   onChange: (value: string | null) => void;
   disabled?: boolean;
+  /** Tighter control for the composer tray. */
+  compact?: boolean;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -68,7 +71,7 @@ export default function ReasoningEffortSelector({
           onClick={() => setOpen((current) => !current)}
           aria-label={t("Reasoning effort")}
           aria-expanded={open}
-          className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-[14px] font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.97] ${
+          className={`inline-flex shrink-0 items-center gap-1 rounded-lg font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.97] ${compact ? "h-6 px-1.5 text-[12px]" : "h-8 px-2 text-[14px]"} ${
             disabled
               ? "cursor-not-allowed text-[var(--border)]"
               : open
@@ -76,7 +79,7 @@ export default function ReasoningEffortSelector({
                 : "text-[var(--muted-foreground)] hover:bg-[var(--muted)]/55 hover:text-[var(--foreground)]"
           }`}
         >
-          <Brain size={16} strokeWidth={1.7} className="shrink-0" />
+          <Brain size={compact ? 14 : 16} strokeWidth={1.7} className="shrink-0" />
           <span className="min-w-0 whitespace-nowrap">
             {selected ? t(selectedLabel) : t("Auto")}
           </span>
