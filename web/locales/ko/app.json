@@ -706,5 +706,6 @@
   "Created {{name}}.": "{{name}}을(를) 만들었습니다.",
   "Renamed to {{name}}.": "{{name}}(으)로 이름을 변경했습니다.",
   "{{name}} moved to trash.": "{{name}}을(를) 휴지통으로 이동했습니다.",
-  "Restored {{name}}.": "{{name}}을(를) 복원했습니다."
+  "Restored {{name}}.": "{{name}}을(를) 복원했습니다.",
+  "10–3600 seconds. Leave blank for {{default}} seconds. Raise this for slow self-hosted backends.": "10–3600초. 비워 두면 {{default}}초입니다. 셀프 호스팅 백엔드가 느린 경우 이 값을 높이세요."
 }

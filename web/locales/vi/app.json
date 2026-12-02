@@ -6699,5 +6699,6 @@
   "Created {{name}}.": "Đã tạo {{name}}.",
   "Renamed to {{name}}.": "Đã đổi tên thành {{name}}.",
   "{{name}} moved to trash.": "Đã chuyển {{name}} vào thùng rác.",
-  "Restored {{name}}.": "Đã khôi phục {{name}}."
+  "Restored {{name}}.": "Đã khôi phục {{name}}.",
+  "10–3600 seconds. Leave blank for {{default}} seconds. Raise this for slow self-hosted backends.": "10–3600 giây. Để trống để dùng {{default}} giây. Tăng giá trị này nếu backend tự lưu trữ chạy chậm."
 }

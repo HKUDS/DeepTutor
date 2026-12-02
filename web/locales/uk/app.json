@@ -6721,5 +6721,6 @@
   "Created {{name}}.": "{{name}} створено.",
   "Renamed to {{name}}.": "Перейменовано на {{name}}.",
   "{{name}} moved to trash.": "{{name}} переміщено до кошика.",
-  "Restored {{name}}.": "{{name}} відновлено."
+  "Restored {{name}}.": "{{name}} відновлено.",
+  "10–3600 seconds. Leave blank for {{default}} seconds. Raise this for slow self-hosted backends.": "10–3600 секунд. Залиште порожнім, щоб використовувати {{default}} с. Збільшуйте це значення для повільних self-hosted бекендів."
 }

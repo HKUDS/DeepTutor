@@ -6699,5 +6699,6 @@
   "Created {{name}}.": "{{name}} oluşturuldu.",
   "Renamed to {{name}}.": "{{name}} olarak yeniden adlandırıldı.",
   "{{name}} moved to trash.": "{{name}} çöp kutusuna taşındı.",
-  "Restored {{name}}.": "{{name}} geri yüklendi."
+  "Restored {{name}}.": "{{name}} geri yüklendi.",
+  "10–3600 seconds. Leave blank for {{default}} seconds. Raise this for slow self-hosted backends.": "10-3600 saniye. {{default}} saniye için boş bırakın. Yavaş kendi kendine barındırılan arka uçlar için bu değeri artırın."
 }

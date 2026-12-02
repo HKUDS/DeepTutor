@@ -6721,5 +6721,6 @@
   "Created {{name}}.": "Utworzono {{name}}.",
   "Renamed to {{name}}.": "Zmieniono nazwę na {{name}}.",
   "{{name}} moved to trash.": "Przeniesiono {{name}} do kosza.",
-  "Restored {{name}}.": "Przywrócono {{name}}."
+  "Restored {{name}}.": "Przywrócono {{name}}.",
+  "10–3600 seconds. Leave blank for {{default}} seconds. Raise this for slow self-hosted backends.": "10–3600 sekund. Pozostaw puste, aby użyć {{default}} sekund. Zwiększ tę wartość dla wolnych backendów self-hosted."
 }

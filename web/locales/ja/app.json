@@ -6699,5 +6699,6 @@
   "Created {{name}}.": "{{name}} を作成しました。",
   "Renamed to {{name}}.": "{{name}} に名前を変更しました。",
   "{{name}} moved to trash.": "{{name}} をゴミ箱に移動しました。",
-  "Restored {{name}}.": "{{name}} を復元しました。"
+  "Restored {{name}}.": "{{name}} を復元しました。",
+  "10–3600 seconds. Leave blank for {{default}} seconds. Raise this for slow self-hosted backends.": "10〜3600秒。空欄の場合は{{default}}秒です。セルフホストのバックエンドが遅い場合はこの値を高めてください。"
 }

@@ -6699,5 +6699,6 @@
   "Created {{name}}.": "{{name}} létrehozva.",
   "Renamed to {{name}}.": "Átnevezve erre: {{name}}.",
   "{{name}} moved to trash.": "{{name}} áthelyezve a kukába.",
-  "Restored {{name}}.": "{{name}} visszaállítva."
+  "Restored {{name}}.": "{{name}} visszaállítva.",
+  "10–3600 seconds. Leave blank for {{default}} seconds. Raise this for slow self-hosted backends.": "10–3600 másodperc. Üresen hagyva {{default}} másodperc. Lassú saját üzemeltetésű backendeknél emelje meg."
 }

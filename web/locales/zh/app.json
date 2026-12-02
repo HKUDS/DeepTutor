@@ -6699,5 +6699,6 @@
   "Created {{name}}.": "已创建 {{name}}。",
   "Renamed to {{name}}.": "已重命名为 {{name}}。",
   "{{name}} moved to trash.": "{{name}} 已移入回收站。",
-  "Restored {{name}}.": "已恢复 {{name}}。"
+  "Restored {{name}}.": "已恢复 {{name}}。",
+  "10–3600 seconds. Leave blank for {{default}} seconds. Raise this for slow self-hosted backends.": "10–3600 秒。留空则使用 {{default}} 秒。自建后端较慢时可调高此值。"
 }
