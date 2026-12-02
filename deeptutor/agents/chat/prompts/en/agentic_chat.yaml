@@ -120,7 +120,14 @@ loop:
     {user_message}
   finish_exhausted: |-
     The round budget ran out before every gap was closed. Stop calling tools
-    and answer now with what you have, noting briefly what remains uncertain.
+    (they are still listed, but no call will run now) and answer now with what
+    you have, noting briefly what remains uncertain.
+  finish_tool_call_skipped: |-
+    (Tool call not run: the turn must finish now.)
+  finish_tool_call_repair: |-
+    That tool call was not run: no tools run once the round budget is spent.
+    Do not call tools. Answer now in plain text with what you have, noting
+    briefly what remains uncertain.
   settle_exhausted: |-
     The exploration round budget is exhausted. Do not start new searches or optional work.
     Complete only protocol steps, state transitions, or user interactions already made
