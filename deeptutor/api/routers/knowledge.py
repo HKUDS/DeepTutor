@@ -46,6 +46,7 @@ from deeptutor.core.errors import AccessError
 from deeptutor.knowledge.add_documents import (
     DocumentAdder,
     hashes_for_indexed_files,
+    relocate_raw_document_metadata,
     remove_raw_document,
 )
 from deeptutor.knowledge.initializer import KnowledgeBaseInitializer
@@ -3255,42 +3256,69 @@ async def create_kb_folder(kb_name: str, payload: CreateFolderPayload):
 
 @router.post("/knowledge-bases/{kb_name}/files/move")
 async def move_kb_file(kb_name: str, payload: MoveFilePayload):
-    """Move a file/folder between organizational folders (display only).
+    """Move a file/folder between organizational folders under ``raw/``.
 
-    Moving never re-indexes: folders don't affect retrieval, so this is a pure
-    filesystem relocation under ``raw/``.
+    Moving never re-indexes: after relocating the filesystem entry, stored
+    document paths (``file_hashes``, visual assets, ``source_pages.json``,
+    ``docstore.json``, and any persisted BM25 corpus) are updated in place.
     """
     manager, kb_name, _ = _writable_kb(kb_name)
     _assert_kb_writable_or_409(kb_name, _load_kb_entry_or_404(manager, kb_name))
-    raw_dir = manager.get_knowledge_base_path(kb_name) / "raw"
+    kb_dir = manager.get_knowledge_base_path(kb_name)
+    return await asyncio.to_thread(_move_kb_file_with_ownership, kb_dir, payload)
+
+
+def _move_kb_file_with_ownership(kb_dir: Path, payload: MoveFilePayload):
+    from deeptutor.services.rag.pipelines.lightrag.indexing_policy import IndexingPolicyError
+    from deeptutor.services.rag.pipelines.lightrag.write_lock import write_ownership
+
+    try:
+        with write_ownership(kb_dir):
+            return _move_indexed_kb_file(kb_dir, payload)
+    except IndexingPolicyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+def _move_indexed_kb_file(kb_dir: Path, payload: MoveFilePayload):
+    from deeptutor.services.file_io import atomic_write_json
+
+    raw_dir = kb_dir / "raw"
 
     source_rel = _sanitize_rel_subdir(payload.source)
     if not source_rel:
         raise HTTPException(status_code=400, detail="Source path is required")
     src = _safe_join_raw(raw_dir, source_rel)
-    if not src.exists():
-        raise HTTPException(status_code=404, detail="Source not found")
 
     dest_folder = _sanitize_rel_subdir(payload.dest_folder)
     dest_dir = _safe_join_raw(raw_dir, dest_folder) if dest_folder else raw_dir.resolve()
     dest = dest_dir / src.name
 
     if dest.resolve() == src.resolve():
+        if not src.exists():
+            raise HTTPException(status_code=404, detail="Source not found")
         return {"status": "ok", "path": source_rel}
     if src.is_dir() and dest_dir.resolve().is_relative_to(src.resolve()):
         raise HTTPException(status_code=400, detail="Cannot move a folder into itself")
-    if dest.exists():
-        raise HTTPException(
-            status_code=409,
-            detail=f"'{src.name}' already exists in the target folder",
-        )
+    new_rel = dest.relative_to(raw_dir.resolve()).as_posix()
+    journal = kb_dir / ".pending-raw-move.json"
+    operation = {"source": source_rel, "destination": new_rel}
+    pending = json.loads(journal.read_text(encoding="utf-8")) if journal.exists() else None
+    if pending is not None and pending != operation:
+        raise HTTPException(status_code=409, detail="Retry the unfinished file move first")
+    if src.exists():
+        if dest.exists():
+            raise HTTPException(status_code=409, detail="Destination already exists")
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        if pending is None:
+            atomic_write_json(journal, operation)
+        shutil.move(str(src), str(dest))
+    elif pending != operation or not dest.exists():
+        raise HTTPException(status_code=404, detail="Source not found")
 
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    shutil.move(str(src), str(dest))
-    VisualAssetStore(manager.get_knowledge_base_path(kb_name)).move_source(
-        source_rel, dest.relative_to(raw_dir.resolve()).as_posix()
-    )
-    return {"status": "ok", "path": dest.relative_to(raw_dir.resolve()).as_posix()}
+    # Each index rewrite maps old to new and can be resumed after a partial write.
+    relocate_raw_document_metadata(kb_dir, source_rel, new_rel)
+    journal.unlink()
+    return {"status": "ok", "path": new_rel}
 
 
 @router.get("/knowledge-bases/{kb_name}/file-preview-text/{filename:path}")
