@@ -119,6 +119,31 @@ def test_disconnect_returns_conflict_while_kb_delete_is_running(client, monkeypa
     assert manager.get_metadata("MyClaude")["type"] == "subagent"
 
 
+def test_connect_returns_conflict_while_the_name_is_being_deleted(client, monkeypatch):
+    """Connecting is a catalog write, so a reserved name is a 409, not a 500.
+
+    ``register_subagent_connection`` reaches the move-id guard, which raises
+    ``KnowledgeBaseDeletionInProgress``. That type no longer subclasses
+    ``ValueError``, so it fell through to this route's catch-all and answered
+    500 — telling the client to stop retrying a transient condition.
+    """
+    from deeptutor.knowledge.catalog import KnowledgeBaseDeletionInProgress
+
+    manager = subagents_module.account_kb_manager()
+
+    def busy(*args, **kwargs):
+        raise KnowledgeBaseDeletionInProgress("MyClaude")
+
+    monkeypatch.setattr(manager, "register_subagent_connection", busy)
+    response = client.post(
+        "/api/subagents/connections",
+        json={"name": "MyClaude", "agent_kind": "claude_code"},
+    )
+
+    assert response.status_code == 409
+    assert "already being deleted" in response.json()["detail"]
+
+
 def test_connect_list_and_disconnect_roundtrip(client, tmp_path):
     created = client.post(
         "/api/subagents/connections",

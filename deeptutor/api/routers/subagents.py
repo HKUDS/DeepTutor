@@ -146,9 +146,15 @@ async def create_connection(payload: ConnectSubagentRequest):
     from deeptutor.modules.catalog import require_module
 
     require_module("knowledge")
+    from deeptutor.knowledge.catalog import KnowledgeBaseDeletionInProgress
+
     try:
         manager = account_kb_manager()
         entry = manager.register_subagent_connection(name, agent_kind, cwd=resolved_cwd)
+    except KnowledgeBaseDeletionInProgress as exc:
+        # A name under deletion is a retryable conflict, not a bad payload.
+        # Must precede the ``ValueError`` branch: the type no longer inherits it.
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:  # pragma: no cover - defensive

@@ -3407,8 +3407,10 @@ def test_upload_during_delete_answers_409_not_500(monkeypatch, tmp_path: Path):
     from deeptutor.knowledge.catalog import kb_catalog
 
     manager = _real_manager(monkeypatch, tmp_path)
+    # The KB directory exists but has no raw/ yet, so any file this request
+    # writes is residue the delete will not clean up.
     kb_dir = manager.base_dir / "busy-kb"
-    (kb_dir / "raw").mkdir(parents=True)
+    kb_dir.mkdir(parents=True)
     manager.config["knowledge_bases"]["busy-kb"] = {
         "rag_provider": "llamaindex",
         "path": "busy-kb",
@@ -3433,6 +3435,9 @@ def test_upload_during_delete_answers_409_not_500(monkeypatch, tmp_path: Path):
 
     assert response.status_code == 409
     assert "already being deleted" in response.json()["detail"]
+    # Rejected before the write, not after it: the delete has already removed
+    # this name's config row, so anything written here would be orphaned.
+    assert not (kb_dir / "raw").exists()
 
 
 def test_delete_kb_file_success_and_traversal(monkeypatch, tmp_path: Path) -> None:

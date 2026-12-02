@@ -340,7 +340,7 @@ def _mark_kb_queued_for_processing(
     from deeptutor.services.rag.pipelines.lightrag.indexing_policy import IndexingPolicyError
     from deeptutor.services.rag.pipelines.lightrag.write_lock import write_ownership
 
-    entry = manager.config.get("knowledge_bases", {}).get(kb_name) or {}
+    entry = manager._load_config().get("knowledge_bases", {}).get(kb_name) or {}
     ownership = (
         write_ownership(Path(manager.base_dir) / kb_name)
         if entry.get("rag_provider") == LIGHTRAG_PROVIDER
@@ -2220,6 +2220,10 @@ async def sync_configs_from_metadata():
         service = get_kb_config_service()
         service.sync_all_from_metadata(_current_kb_base_dir())
         return {"status": "success", "message": "Configurations synced from metadata files"}
+    except KnowledgeBaseDeletionInProgress as exc:
+        # One KB being deleted must not fail the whole sync as a server error;
+        # the caller retries once the delete settles.
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception as e:
         logger.error(f"Error syncing configs: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -3606,6 +3610,14 @@ async def upload_files(
 
         kb_entry = _load_kb_entry_or_404(manager, kb_name)
         _assert_kb_writable_or_409(kb_name, kb_entry)
+        # Check before creating ``raw/``: the catalog only rejects writers when
+        # the status is persisted, which happens after the upload has already
+        # been written. Answering 409 from that point leaves an orphan
+        # directory under a name whose config row the delete just removed.
+        if kb_catalog(Path(kb_base_dir)).is_deleting(kb_name):
+            raise HTTPException(
+                status_code=409, detail=f"Knowledge base '{kb_name}' is already being deleted"
+            )
         kb_path = manager.get_knowledge_base_path(kb_name)
         raw_dir = kb_path / "raw"
         raw_dir.mkdir(parents=True, exist_ok=True)
@@ -3771,6 +3783,99 @@ async def create_knowledge_base(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
+def _clear_reindex_flags(
+    manager: KnowledgeBaseManager,
+    kb_name: str,
+    *,
+    candidate_root,
+    signature_hash: str,
+) -> dict | None:
+    """Clear the legacy mismatch flags after an index version matches.
+
+    Returns ``None`` when the caller should stop (a candidate build was being
+    verified), otherwise the refreshed entry. Synchronous and called from the
+    reindex background task, which already owns a worker thread.
+    """
+    with kb_catalog(Path(manager.base_dir)).lock:
+        manager.config = manager._load_config()
+        kb_entry = manager.config.get("knowledge_bases", {}).get(kb_name) or {}
+        if kb_entry.get("status") != ("processing" if candidate_root else "ready"):
+            raise RuntimeError(f"Re-index terminal state was not persisted for '{kb_name}'.")
+        if candidate_root is not None:
+            return None
+        mutated = False
+        if signature_hash != LIGHTRAG_PROVIDER and kb_entry.get("needs_reindex"):
+            kb_entry["needs_reindex"] = False
+            mutated = True
+        if signature_hash != LIGHTRAG_PROVIDER and kb_entry.get("embedding_mismatch"):
+            kb_entry.pop("embedding_mismatch", None)
+            mutated = True
+        if mutated:
+            manager._save_config()
+        return kb_entry
+
+
+def _persist_created_kb_config(
+    manager: KnowledgeBaseManager,
+    name: str,
+    *,
+    rag_provider: str,
+    pageindex_mode: str,
+    search_mode: str,
+    embedding_selection,
+    embedding_config,
+    pending_policy: dict | None,
+) -> None:
+    """Record the create-time engine choices under the shared catalog lock.
+
+    Synchronous on purpose: callers hand it to ``asyncio.to_thread``. Holding
+    ``catalog.lock`` on the event-loop thread would block every request behind
+    whichever worker thread owns it, which is the stall this module is trying
+    to remove.
+    """
+    with kb_catalog(Path(manager.base_dir)).lock:
+        manager.config = manager._load_config()
+        entry = manager.config.get("knowledge_bases", {}).get(name)
+        if entry is None:
+            return
+        entry["rag_provider"] = rag_provider
+        entry["needs_reindex"] = False
+        if embedding_selection:
+            from deeptutor.services.rag.embedding_binding import binding_fields
+
+            entry.update(binding_fields(embedding_selection, embedding_config))
+        if rag_provider == PAGEINDEX_OSS_PROVIDER and pageindex_mode:
+            entry["pageindex_mode"] = pageindex_mode
+        if search_mode:
+            entry["search_mode"] = search_mode
+        if pending_policy is not None:
+            pinned = dict(pending_policy)
+            pinned["policy"] = "pending_pinned"
+            entry["pending_indexing_policy"] = pinned
+        manager._save_config()
+
+
+def _rebind_empty_kb_embedding(
+    manager: KnowledgeBaseManager,
+    kb_name: str,
+    *,
+    embedding_selection,
+    embedding_config,
+) -> None:
+    """Publish the new binding for a KB that has no index to rebuild yet."""
+    from deeptutor.services.rag.embedding_binding import binding_fields
+
+    with kb_catalog(Path(manager.base_dir)).lock:
+        manager.config = manager._load_config()
+        kb_entry = manager.config.get("knowledge_bases", {}).get(kb_name)
+        if kb_entry is None:
+            raise HTTPException(status_code=404, detail=f"Knowledge base '{kb_name}' not found")
+        kb_entry.update(binding_fields(embedding_selection, embedding_config))
+        kb_entry["needs_reindex"] = False
+        kb_entry["status"] = "ready"
+        manager._save_config()
+
+
 async def _create_knowledge_base_owned(
     background_tasks: BackgroundTasks,
     name: str = Form(...),
@@ -3864,29 +3969,24 @@ async def _create_knowledge_base_owned(
                 "task_id": task_id,
             },
         )
-        # Also store rag_provider in config (reload and update)
-        with kb_catalog(Path(manager.base_dir)).lock:
-            manager.config = manager._load_config()
-            if name in manager.config.get("knowledge_bases", {}):
-                manager.config["knowledge_bases"][name]["rag_provider"] = rag_provider
-                manager.config["knowledge_bases"][name]["needs_reindex"] = False
-                if embedding_selection:
-                    from deeptutor.services.rag.embedding_binding import binding_fields
-
-                    manager.config["knowledge_bases"][name].update(
-                        binding_fields(embedding_selection, embedding_config)
-                    )
-                if rag_provider == PAGEINDEX_OSS_PROVIDER and pageindex_mode:
-                    manager.config["knowledge_bases"][name]["pageindex_mode"] = pageindex_mode
-                if search_mode:
-                    manager.config["knowledge_bases"][name]["search_mode"] = search_mode
-                if indexing_snapshot is not None and files:
-                    pending_policy = indexing_snapshot.persisted_policy()
-                    pending_policy["policy"] = "pending_pinned"
-                    manager.config["knowledge_bases"][name]["pending_indexing_policy"] = (
-                        pending_policy
-                    )
-                manager._save_config()
+        # Also store rag_provider in config (reload and update). Off the event
+        # loop: the catalog lock is shared with worker threads, which can hold
+        # it through a slow config read.
+        await asyncio.to_thread(
+            _persist_created_kb_config,
+            manager,
+            name,
+            rag_provider=rag_provider,
+            pageindex_mode=pageindex_mode,
+            search_mode=search_mode,
+            embedding_selection=embedding_selection,
+            embedding_config=embedding_config,
+            pending_policy=(
+                indexing_snapshot.persisted_policy()
+                if indexing_snapshot is not None and files
+                else None
+            ),
+        )
 
         progress_tracker = ProgressTracker(name, kb_base_dir)
 
@@ -4169,26 +4269,16 @@ async def run_reindex_task(
                 # ProgressTracker persists through its own manager instance. Refresh
                 # this cached instance before clearing flags so stale processing
                 # state cannot overwrite the completed status it just wrote.
-                with kb_catalog(Path(manager.base_dir)).lock:
-                    manager.config = manager._load_config()
-                    # Clear the legacy mismatch / needs_reindex flags now that an
-                    # index version matching the active config exists on disk.
-                    kb_entry = manager.config.get("knowledge_bases", {}).get(kb_name) or {}
-                    if kb_entry.get("status") != ("processing" if candidate_root else "ready"):
-                        raise RuntimeError(
-                            f"Re-index terminal state was not persisted for '{kb_name}'."
-                        )
-                    if candidate_root is not None:
-                        return
-                    mutated = False
-                    if signature_hash != LIGHTRAG_PROVIDER and kb_entry.get("needs_reindex"):
-                        kb_entry["needs_reindex"] = False
-                        mutated = True
-                    if signature_hash != LIGHTRAG_PROVIDER and kb_entry.get("embedding_mismatch"):
-                        kb_entry.pop("embedding_mismatch", None)
-                        mutated = True
-                    if mutated:
-                        manager._save_config()
+                # `persist_terminal_state` is synchronous and runs inside the
+                # reindex background task, so it already owns a worker thread.
+                cleared = _clear_reindex_flags(
+                    manager,
+                    kb_name,
+                    candidate_root=candidate_root,
+                    signature_hash=signature_hash,
+                )
+                if cleared is None:
+                    return
 
             success = await rag_service.initialize(
                 task_id=task_id,
@@ -4377,19 +4467,13 @@ async def reindex_knowledge_base(
             and not has_ready_provider_index(kb_dir, kb_provider)
             and not FileTypeRouter.collect_supported_files(kb_dir / "raw", recursive=True)
         ):
-            from deeptutor.services.rag.embedding_binding import binding_fields
-
-            with kb_catalog(Path(manager.base_dir)).lock:
-                manager.config = manager._load_config()
-                kb_entry = manager.config.get("knowledge_bases", {}).get(kb_name)
-                if kb_entry is None:
-                    raise HTTPException(
-                        status_code=404, detail=f"Knowledge base '{kb_name}' not found"
-                    )
-                kb_entry.update(binding_fields(embedding_selection, embedding_config))
-                kb_entry["needs_reindex"] = False
-                kb_entry["status"] = "ready"
-                manager._save_config()
+            await asyncio.to_thread(
+                _rebind_empty_kb_embedding,
+                manager,
+                kb_name,
+                embedding_selection=embedding_selection,
+                embedding_config=embedding_config,
+            )
             return {
                 "message": "Embedding model updated for the empty knowledge base.",
                 "task_id": None,
