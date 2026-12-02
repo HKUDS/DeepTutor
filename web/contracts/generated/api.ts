@@ -3603,9 +3603,8 @@ export interface paths {
      * Update Lightrag Pipeline Config
      * @description Persist LightRAG's knobs.
      *
-     *     Query knobs (``top_k``, ``response_type``) take effect on the next query;
-     *     the indexing knobs shape how a KB is built, so they apply to the next
-     *     build or rebuild.
+     *     The next query uses the saved ``top_k``, ``response_type`` and ``reranker_model``.
+     *     Indexing settings apply to the next build or rebuild.
      */
     readonly put: operations["update_lightrag_pipeline_config_api_knowledge_bases_rag_pipelines_lightrag_config_put"];
     readonly post?: never;
@@ -9992,6 +9991,145 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/settings/workspace/files": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** List Files */
+    readonly get: operations["list_files_api_settings_workspace_files_get"];
+    readonly put?: never;
+    readonly post?: never;
+    /** Delete File */
+    readonly delete: operations["delete_file_api_settings_workspace_files_delete"];
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/settings/workspace/files/folders": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Post Folder */
+    readonly post: operations["post_folder_api_settings_workspace_files_folders_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/settings/workspace/files/grant": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Get Grant */
+    readonly get: operations["get_grant_api_settings_workspace_files_grant_get"];
+    readonly put?: never;
+    /** Post Grant */
+    readonly post: operations["post_grant_api_settings_workspace_files_grant_post"];
+    /** Delete Grant */
+    readonly delete: operations["delete_grant_api_settings_workspace_files_grant_delete"];
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/settings/workspace/files/preview": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Get Preview */
+    readonly get: operations["get_preview_api_settings_workspace_files_preview_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/settings/workspace/files/rename": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    /** Patch Rename */
+    readonly patch: operations["patch_rename_api_settings_workspace_files_rename_patch"];
+    readonly trace?: never;
+  };
+  readonly "/api/settings/workspace/files/restore": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Post Restore */
+    readonly post: operations["post_restore_api_settings_workspace_files_restore_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/settings/workspace/files/trash": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Get Trash */
+    readonly get: operations["get_trash_api_settings_workspace_files_trash_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/settings/workspace/files/upload": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Post Upload */
+    readonly post: operations["post_upload_api_settings_workspace_files_upload_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/settings/workspace/folders": {
     readonly parameters: {
       readonly query?: never;
@@ -12539,6 +12677,11 @@ export interface components {
        */
       readonly mime_type: string;
     };
+    /** Body_post_upload_api_settings_workspace_files_upload_post */
+    readonly Body_post_upload_api_settings_workspace_files_upload_post: {
+      /** File */
+      readonly file?: string | null;
+    };
     /** Body_preview_office_upload_api_file_preview_pdf_post */
     readonly Body_preview_office_upload_api_file_preview_pdf_post: {
       /** File */
@@ -13535,6 +13678,11 @@ export interface components {
       /** Title */
       readonly title?: string | null;
     };
+    /** CreateFolderBody */
+    readonly CreateFolderBody: {
+      /** Path */
+      readonly path: string;
+    };
     /** CreateFolderPayload */
     readonly CreateFolderPayload: {
       /** Path */
@@ -13869,6 +14017,11 @@ export interface components {
       readonly expected_revision?: number | null;
       /** Page Id */
       readonly page_id: string;
+    };
+    /** DeleteBody */
+    readonly DeleteBody: {
+      /** Path */
+      readonly path: string;
     };
     /** DeleteKnowledgeBaseRequest */
     readonly DeleteKnowledgeBaseRequest: {
@@ -14784,7 +14937,8 @@ export interface components {
         | "ja"
         | "tr"
         | "it"
-        | "hu";
+        | "hu"
+        | "ko";
     };
     /** LearnerOverrideRequest */
     readonly LearnerOverrideRequest: {
@@ -14888,6 +15042,8 @@ export interface components {
       readonly llm_timeout?: number | null;
       /** Max Concurrent Files */
       readonly max_concurrent_files?: number | null;
+      /** Reranker Model */
+      readonly reranker_model?: string | null;
       /** Response Type */
       readonly response_type?: string | null;
       readonly role_models?: components["schemas"]["LightRagRoleModels"] | null;
@@ -16884,6 +17040,13 @@ export interface components {
         readonly [key: string]: unknown;
       } | null;
     };
+    /** RenameBody */
+    readonly RenameBody: {
+      /** New Name */
+      readonly new_name: string;
+      /** Path */
+      readonly path: string;
+    };
     /**
      * RenamePathRequest
      * @description An empty name is a valid request: it restores the derived display name.
@@ -16919,6 +17082,18 @@ export interface components {
       readonly provider_override?: string | null;
       /** Url */
       readonly url: string;
+    };
+    /** RestoreBody */
+    readonly RestoreBody: {
+      /** Batch */
+      readonly batch: string;
+      /**
+       * Destination
+       * @default
+       */
+      readonly destination: string;
+      /** Slot */
+      readonly slot: string;
     };
     /** ResumeBookRequest */
     readonly ResumeBookRequest: {
@@ -18220,6 +18395,7 @@ export interface components {
             | "tr"
             | "it"
             | "hu"
+            | "ko"
           )
         | null;
       /** Response Language */
@@ -18496,6 +18672,11 @@ export interface components {
       /** Name */
       readonly name?: string | null;
       readonly resources?: components["schemas"]["WorkspaceResources"] | null;
+    };
+    /** UploadConflictBody */
+    readonly UploadConflictBody: {
+      /** Detail */
+      readonly detail: string;
     };
     /** UpsertEntryRequest */
     readonly UpsertEntryRequest: {
@@ -19102,6 +19283,8 @@ export type SchemaBodyImportPreviewApiQuestionNotebookPracticeImportPreviewPost 
 export type SchemaBodyImportVisualizerApiVisualizersImportPost =
   components["schemas"]["Body_import_visualizer_api_visualizers_import_post"];
 export type SchemaBodyLibraryAdd = components["schemas"]["Body_library_add"];
+export type SchemaBodyPostUploadApiSettingsWorkspaceFilesUploadPost =
+  components["schemas"]["Body_post_upload_api_settings_workspace_files_upload_post"];
 export type SchemaBodyPreviewOfficeUploadApiFilePreviewPdfPost =
   components["schemas"]["Body_preview_office_upload_api_file_preview_pdf_post"];
 export type SchemaBodyReindexKnowledgeBaseApiKnowledgeBasesKbNameReindexPost =
@@ -19212,6 +19395,7 @@ export type SchemaCreateCalendar = components["schemas"]["CreateCalendar"];
 export type SchemaCreateCard = components["schemas"]["CreateCard"];
 export type SchemaCreateDocumentRequest =
   components["schemas"]["CreateDocumentRequest"];
+export type SchemaCreateFolderBody = components["schemas"]["CreateFolderBody"];
 export type SchemaCreateFolderPayload =
   components["schemas"]["CreateFolderPayload"];
 export type SchemaCreateNotebookRequest =
@@ -19248,6 +19432,7 @@ export type SchemaDeeptutorApiRoutersVideoLearningProgressRequest =
   components["schemas"]["deeptutor__api__routers__video_learning__ProgressRequest"];
 export type SchemaDeleteBlockRequest =
   components["schemas"]["DeleteBlockRequest"];
+export type SchemaDeleteBody = components["schemas"]["DeleteBody"];
 export type SchemaDeleteKnowledgeBaseRequest =
   components["schemas"]["DeleteKnowledgeBaseRequest"];
 export type SchemaDeviceCredentialCreateRequest =
@@ -19517,12 +19702,14 @@ export type SchemaRegenerateBlockRequest =
 export type SchemaRegisterRequest = components["schemas"]["RegisterRequest"];
 export type SchemaRegistryEditPayload =
   components["schemas"]["RegistryEditPayload"];
+export type SchemaRenameBody = components["schemas"]["RenameBody"];
 export type SchemaRenamePathRequest =
   components["schemas"]["RenamePathRequest"];
 export type SchemaRenameTagRequest = components["schemas"]["RenameTagRequest"];
 export type SchemaRenderCleanupPayload =
   components["schemas"]["RenderCleanupPayload"];
 export type SchemaResolveRequest = components["schemas"]["ResolveRequest"];
+export type SchemaRestoreBody = components["schemas"]["RestoreBody"];
 export type SchemaResumeBookRequest =
   components["schemas"]["ResumeBookRequest"];
 export type SchemaReviewCardRequest =
@@ -19664,6 +19851,8 @@ export type SchemaUpdateVideoNoteRequest =
   components["schemas"]["UpdateVideoNoteRequest"];
 export type SchemaUpdateWorkspacePayload =
   components["schemas"]["UpdateWorkspacePayload"];
+export type SchemaUploadConflictBody =
+  components["schemas"]["UploadConflictBody"];
 export type SchemaUpsertEntryRequest =
   components["schemas"]["UpsertEntryRequest"];
 export type SchemaUrlImportRequest = components["schemas"]["UrlImportRequest"];
@@ -41968,6 +42157,448 @@ export interface operations {
           readonly "application/json": {
             readonly [key: string]: unknown;
           };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly list_files_api_settings_workspace_files_get: {
+    readonly parameters: {
+      readonly query?: {
+        readonly path?: string;
+        readonly workspace_id?: string;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly delete_file_api_settings_workspace_files_delete: {
+    readonly parameters: {
+      readonly query?: {
+        readonly workspace_id?: string;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["DeleteBody"] | null;
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly post_folder_api_settings_workspace_files_folders_post: {
+    readonly parameters: {
+      readonly query?: {
+        readonly workspace_id?: string;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: {
+      readonly content: {
+        readonly "application/json":
+          components["schemas"]["CreateFolderBody"] | null;
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_grant_api_settings_workspace_files_grant_get: {
+    readonly parameters: {
+      readonly query?: {
+        readonly workspace_id?: string;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly post_grant_api_settings_workspace_files_grant_post: {
+    readonly parameters: {
+      readonly query?: {
+        readonly workspace_id?: string;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly delete_grant_api_settings_workspace_files_grant_delete: {
+    readonly parameters: {
+      readonly query?: {
+        readonly workspace_id?: string;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_preview_api_settings_workspace_files_preview_get: {
+    readonly parameters: {
+      readonly query?: {
+        readonly path?: string;
+        readonly workspace_id?: string;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly patch_rename_api_settings_workspace_files_rename_patch: {
+    readonly parameters: {
+      readonly query?: {
+        readonly workspace_id?: string;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["RenameBody"] | null;
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly post_restore_api_settings_workspace_files_restore_post: {
+    readonly parameters: {
+      readonly query?: {
+        readonly workspace_id?: string;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: {
+      readonly content: {
+        readonly "application/json":
+          components["schemas"]["RestoreBody"] | null;
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_trash_api_settings_workspace_files_trash_get: {
+    readonly parameters: {
+      readonly query?: {
+        readonly workspace_id?: string;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly post_upload_api_settings_workspace_files_upload_post: {
+    readonly parameters: {
+      readonly query?: {
+        readonly overwrite?: boolean;
+        readonly path?: string;
+        readonly workspace_id?: string;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: {
+      readonly content: {
+        readonly "multipart/form-data": components["schemas"]["Body_post_upload_api_settings_workspace_files_upload_post"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description An existing file requires overwrite permission. */
+      readonly 409: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["UploadConflictBody"];
         };
       };
       /** @description Validation Error */

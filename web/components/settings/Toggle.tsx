@@ -1,19 +1,27 @@
 "use client";
 
+import { useSettingRowLabelId } from "./shared";
+
 export function Toggle({
   checked,
   onChange,
   disabled,
+  label,
 }: {
   checked: boolean;
   onChange: (next: boolean) => void;
   disabled?: boolean;
+  /** Standalone use; inside a `SettingRow` the row title is used instead. */
+  label?: string;
 }) {
+  const rowLabelId = useSettingRowLabelId();
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
+      aria-label={label}
+      aria-labelledby={label ? undefined : rowLabelId}
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={`relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-40 ${

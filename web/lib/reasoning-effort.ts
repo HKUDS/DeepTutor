@@ -143,6 +143,10 @@ function tableReasoningEffortOptions(
   }
 
   if (provider === "gemini" || modelName.includes("gemini")) {
+    if (modelName.includes("gemini-3.8")) {
+      // Accepts "none" but rejects "minimal" (#2702).
+      return options(["none", "low", "medium", "high"], current);
+    }
     if (
       modelName.includes("gemini-3") ||
       modelName.includes("gemini-2.5-pro")
@@ -285,7 +289,7 @@ export function setModelReasoningEffort(
 export interface ReasoningEffortModelOption {
   provider?: string | null;
   model?: string | null;
-  supported_reasoning_efforts?: string[];
+  supported_reasoning_efforts?: string[] | null;
   declared_reasoning?: boolean | null;
 }
 
@@ -304,7 +308,7 @@ export function supportedReasoningEffortValues(
 ): string[] {
   if (!option) return [];
   const offered =
-    option.supported_reasoning_efforts !== undefined
+    Array.isArray(option.supported_reasoning_efforts)
       ? reasoningEffortOptionsFromSupportedLevels(
           option.supported_reasoning_efforts,
         )

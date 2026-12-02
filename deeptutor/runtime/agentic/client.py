@@ -213,6 +213,7 @@ def _sanitize_chat_client(client: Any) -> Any:
         )
 
         request = dict(kwargs)
+        request.pop("deeptutor_session_id", None)
         if "messages" in request:
             request["messages"] = OpenAICompatProvider._sanitize_messages(request["messages"])
         return await create(**request)
@@ -247,6 +248,9 @@ class _KeyRotatingCompletions:
 class _KeyRotatingClient:
     def __init__(self, key_pool: KeyPool, clients: dict[str, Any]) -> None:
         self._clients = clients
+        self._threads_session_id = any(
+            getattr(client, "_threads_session_id", False) for client in clients.values()
+        )
         self.chat = SimpleNamespace(completions=_KeyRotatingCompletions(key_pool, clients))
 
     async def close(self) -> None:
@@ -340,11 +344,12 @@ def agentic_client_pool_size() -> int:
 
 def _build_anthropic_adapter(config: LLMClientConfig, spec: Any) -> Any:
     from deeptutor.services.llm.provider_core import AnthropicProvider
+    from deeptutor.services.llm.provider_core.anthropic_provider import DEFAULT_ANTHROPIC_MODEL
 
     anthropic_provider = AnthropicProvider(
         api_key=primary_api_key(config.api_key),
         api_base=config.base_url or spec.default_api_base_for(config.api_format) or None,
-        default_model=config.model or "claude-sonnet-4-20250514",
+        default_model=config.model or DEFAULT_ANTHROPIC_MODEL,
         extra_headers=config.extra_headers,
         supports_prompt_caching=spec.supports_prompt_caching,
         binding=spec.name,
@@ -447,6 +452,7 @@ class _ProviderOpenAIAdapter:
 
     def __init__(self, provider: Any):
         self._provider = provider
+        self._threads_session_id = provider.__class__.__name__ != "AnthropicProvider"
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create_completion))
 
     async def close(self) -> None:
@@ -778,11 +784,12 @@ def build_completion_kwargs(
     max_tokens: int,
     binding: str | None = None,
     reasoning_effort: str | None = None,
+    context_window: int | None = None,
 ) -> dict[str, Any]:
     """Compose temperature + per-model token-limit kwargs into one dict."""
     kwargs: dict[str, Any] = {"temperature": temperature}
     if model:
-        kwargs.update(get_token_limit_kwargs(model, max_tokens))
+        kwargs.update(get_token_limit_kwargs(model, max_tokens, context_window=context_window))
     kwargs.update(
         build_provider_extra_kwargs(
             binding=binding,

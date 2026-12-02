@@ -234,11 +234,17 @@ class TestCapability:
             raising=False,
         )
 
-        block = ImaCapability().system_block(_context(["ima知识库"]), language="zh", prompts={})
+        context = _context(["ima知识库"])
+        block = ImaCapability().system_block(context, language="zh", prompts={})
 
         assert block is not None
-        assert "ima知识库" in block.content
+        # The protocol stays static; the attached names ride in a snapshot.
+        assert "ima知识库" not in block.content
         assert "{kb_names}" not in block.content
+        snapshot = ImaCapability().runtime_snapshot(context, language="zh", prompts={})
+        assert snapshot is not None
+        assert snapshot.name == "ima_libraries"
+        assert "ima知识库" in snapshot.content
 
     def test_no_system_block_without_a_library(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(

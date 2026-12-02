@@ -268,6 +268,7 @@ class LlamaIndexPipeline:
             )
             if not documents:
                 self.logger.error("No valid documents found")
+                self._cleanup_failed_version_dir(storage_dir, signature)
                 return False
 
             self.logger.info(
@@ -525,6 +526,8 @@ class LlamaIndexPipeline:
             )
             if not documents:
                 self.logger.warning("No valid documents to add")
+                if plan.existing_storage is None or plan.storage_dir != plan.existing_storage:
+                    self._cleanup_failed_version_dir(plan.storage_dir, signature)
                 return False
 
             VisualAssetStore(kb_dir).publish(visual_candidates)
@@ -591,10 +594,12 @@ class LlamaIndexPipeline:
             )
         if run:
             run.data["usable_version"] = storage_dir.name
-            for document in documents:
-                path = (getattr(document, "metadata", None) or {}).get("file_path")
-                if path:
-                    run.document(Path(path), "completed")
+            paths = dict.fromkeys(
+                path
+                for document in documents
+                if (path := (getattr(document, "metadata", None) or {}).get("file_path"))
+            )
+            run.documents([Path(path) for path in paths], "completed")
 
     async def delete(self, kb_name: str) -> bool:
         kb_dir = resolve_kb_dir(self.kb_base_dir, kb_name)
