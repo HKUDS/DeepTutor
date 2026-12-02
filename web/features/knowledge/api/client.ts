@@ -685,6 +685,34 @@ function withDockerUpgradeHint(
   return detail;
 }
 
+export interface ImaFileEntry {
+  id: string;
+  name: string;
+}
+
+export interface ImaFilesPage {
+  folders: ImaFileEntry[];
+  files: ImaFileEntry[];
+  next_cursor: string;
+}
+
+export async function listImaFiles(
+  kbName: string,
+  folderId: string,
+  cursor: string,
+  signal?: AbortSignal,
+): Promise<ImaFilesPage> {
+  const query = new URLSearchParams({ folder_id: folderId, cursor });
+  const response = await apiFetch(
+    apiUrl(`/api/knowledge-bases/${encodeURIComponent(kbName)}/ima-files?${query}`),
+    { cache: "no-store", signal },
+  );
+  if (!response.ok) {
+    throw new Error(await readErrorDetail(response, `Could not read IMA files (${response.status})`));
+  }
+  return response.json();
+}
+
 export async function listKnowledgeBaseFiles(
   name: string,
   options?: { force?: boolean },
