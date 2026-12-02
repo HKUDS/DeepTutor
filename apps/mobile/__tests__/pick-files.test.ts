@@ -78,6 +78,8 @@ test('closing the picker is not an error', async () => {
 
 test('ownership is decided by the cache directory, not the file scheme', () => {
   expect(isOwnedCacheCopy(cacheCopy)).toBe(true);
+  expect(isOwnedCacheCopy('file:///data/app/cache/other/report.pdf')).toBe(false);
+  expect(isOwnedCacheCopy('file:///data/app/cache/DocumentPicker/notes%202.pdf')).toBe(true);
 
   // The learner's own document, reachable through the same file:// scheme.
   expect(isOwnedCacheCopy('file:///data/app/files/report.pdf')).toBe(false);

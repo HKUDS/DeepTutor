@@ -1,4 +1,4 @@
-import { fetch as nativeFetch } from 'expo/fetch';
+import { Platform } from 'react-native';
 
 import { ApiError } from '../src/services/apiClient';
 import type { UploadPolicy } from '../src/services/knowledgeApi';
@@ -10,8 +10,6 @@ import {
 } from '../src/services/knowledgeUpload';
 
 jest.mock('expo/fetch', () => ({ fetch: jest.fn() }));
-
-const probe = nativeFetch as unknown as jest.Mock;
 
 type ProgressHandler =
   | ((event: {
@@ -69,7 +67,7 @@ class FakeXhr {
   }
   respond(status: number, value?: unknown) {
     this.status = status;
-    this.responseURL = this.url;
+    this.responseURL = this.url.replace(/^deeptutor-upload-/, '');
     this.responseText = value === undefined ? '' : JSON.stringify(value);
     this.onload?.();
   }
@@ -95,9 +93,6 @@ beforeEach(() => {
   FakeXhr.failOnSend = null;
   globals.XMLHttpRequest = FakeXhr;
   globals.FormData = RecordingFormData;
-  probe.mockReset();
-  // HEAD on a POST-only route is 405; the probe only cares that it is not 3xx.
-  probe.mockResolvedValue({ status: 405, redirected: false });
 });
 
 afterAll(() => {
@@ -106,15 +101,6 @@ afterAll(() => {
 });
 
 const origin = 'https://tutor.example.test';
-
-/** Let the redirect probe resolve, then hand back the request it allowed. */
-async function opened(count = 1): Promise<FakeXhr> {
-  for (let attempt = 0; attempt < 30; attempt += 1) {
-    if (FakeXhr.instances.length >= count) return FakeXhr.instances[count - 1];
-    await Promise.resolve();
-  }
-  throw new Error('the upload never opened a request');
-}
 
 async function settled(): Promise<void> {
   for (let attempt = 0; attempt < 10; attempt += 1) await Promise.resolve();
@@ -140,7 +126,7 @@ async function start(
     files,
     ...options,
   });
-  return { handle, xhr: await opened() };
+  return { handle, xhr: FakeXhr.instances[0] };
 }
 
 test('streams one multipart part per file to the encoded upload route', async () => {
@@ -160,7 +146,9 @@ test('streams one multipart part per file to the encoded upload route', async ()
   ]);
   expect(xhr.method).toBe('POST');
   expect(xhr.url).toBe(
-    `${origin}/api/knowledge-bases/user%3Akb%3Aphysics/upload`,
+    Platform.OS === 'ios'
+      ? 'deeptutor-upload-https://tutor.example.test/api/knowledge-bases/user%3Akb%3Aphysics/upload'
+      : `${origin}/api/knowledge-bases/user%3Akb%3Aphysics/upload`,
   );
   // The session is an HttpOnly cookie; the platform jar supplies it.
   expect(xhr.withCredentials).toBe(true);
@@ -188,74 +176,10 @@ test('streams one multipart part per file to the encoded upload route', async ()
   });
 });
 
-test('the endpoint is checked for redirects before a byte is sent', async () => {
+test('a 2xx response without an upload receipt is refused', async () => {
   const { handle, xhr } = await start();
-  expect(probe).toHaveBeenCalledTimes(1);
-  const [url, init] = probe.mock.calls[0] as [
-    string,
-    { method: string; redirect: string; credentials: string },
-  ];
-  expect(url).toBe(`${origin}/api/knowledge-bases/user%3Akb%3Aphysics/upload`);
-  expect(init).toMatchObject({
-    method: 'HEAD',
-    // The one setting XHR cannot express; expo/fetch disables following on
-    // both platforms for it.
-    redirect: 'manual',
-    credentials: 'include',
-  });
-  xhr.respond(200, { files: [], task_id: 't1' });
-  await handle.promise;
-});
-
-test('a redirecting endpoint is refused before the file is sent', async () => {
-  probe.mockResolvedValue({ status: 307, redirected: true });
-  const handle = uploadKnowledgeFiles({
-    origin,
-    ref: 'user:kb:physics',
-    files: [
-      { uri: 'file:///cache/notes.pdf', name: 'notes.pdf', mimeType: 'application/pdf' },
-    ],
-  });
-  await expect(handle.promise).rejects.toMatchObject({ kind: 'redirect', status: 307 });
-  expect(FakeXhr.instances).toHaveLength(0);
-});
-
-test('a check that cannot be completed refuses the upload', async () => {
-  probe.mockRejectedValue(new Error('dns'));
-  const handle = uploadKnowledgeFiles({
-    origin,
-    ref: 'user:kb:physics',
-    files: [
-      { uri: 'file:///cache/notes.pdf', name: 'notes.pdf', mimeType: 'application/pdf' },
-    ],
-  });
-  await expect(handle.promise).rejects.toMatchObject({ kind: 'network' });
-  expect(FakeXhr.instances).toHaveLength(0);
-});
-
-test('a check that never answers times out instead of hanging', async () => {
-  jest.useFakeTimers();
-  try {
-    probe.mockImplementation(
-      (_url: string, init: { signal: AbortSignal }) =>
-        new Promise((_resolve, reject) => {
-          init.signal.addEventListener('abort', () => reject(new Error('aborted')));
-        }),
-    );
-    const handle = uploadKnowledgeFiles({
-      origin,
-      ref: 'user:kb:physics',
-      files: [
-        { uri: 'file:///cache/notes.pdf', name: 'notes.pdf', mimeType: 'application/pdf' },
-      ],
-    });
-    const outcome = handle.promise.catch(error => error as ApiError);
-    jest.advanceTimersByTime(15_500);
-    await expect(outcome).resolves.toMatchObject({ kind: 'timeout' });
-    expect(FakeXhr.instances).toHaveLength(0);
-  } finally {
-    jest.useRealTimers();
-  }
+  xhr.respond(200, { message: 'ok' });
+  await expect(handle.promise).rejects.toMatchObject({ kind: 'invalid-response' });
 });
 
 test('reports the bytes the platform actually wrote, and only when measurable', async () => {
@@ -362,26 +286,6 @@ test('an already-aborted signal never checks or sends anything', async () => {
     signal: controller.signal,
   });
   await expect(handle.promise).rejects.toMatchObject({ kind: 'aborted' });
-  expect(probe).not.toHaveBeenCalled();
-  expect(FakeXhr.instances).toHaveLength(0);
-});
-
-test('cancelling during the redirect check never opens the upload', async () => {
-  let release: (value: unknown) => void = () => {};
-  probe.mockImplementation(
-    () => new Promise(resolve => {
-      release = resolve;
-    }),
-  );
-  const handle = uploadKnowledgeFiles({
-    origin,
-    ref: 'notes',
-    files: [{ uri: 'file:///a.pdf', name: 'a.pdf', mimeType: 'application/pdf' }],
-  });
-  handle.abort();
-  await expect(handle.promise).rejects.toMatchObject({ kind: 'aborted' });
-  release({ status: 405, redirected: false });
-  await settled();
   expect(FakeXhr.instances).toHaveLength(0);
 });
 

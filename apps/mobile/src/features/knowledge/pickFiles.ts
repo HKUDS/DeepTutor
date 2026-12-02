@@ -49,23 +49,25 @@ function cachePrefix(): string | null {
  *
  * Ownership is decided by the directory the file lives in, not by the `file://`
  * scheme: any URI on the device uses that scheme, including the learner's own
- * documents and the app's private database. Only paths strictly below
- * `Paths.cache` qualify, and no path segment may be `.` or `..` — a crafted
- * URI must not be able to walk out of the cache.
+ * documents and the app's private database. Only files inside the picker's
+ * DocumentPicker directory qualify. Check each decoded path segment before
+ * handing the URI to the native file API.
  */
 export function isOwnedCacheCopy(uri: string): boolean {
   if (!uri.startsWith('file://')) return false;
   const prefix = cachePrefix();
   if (!prefix) return false;
-  const candidate = uri.split(/[?#]/, 1)[0];
-  const base = prefix.split(/[?#]/, 1)[0];
-  if (!candidate.startsWith(base)) return false;
-  const relative = candidate.slice(base.length);
-  // An empty remainder is the cache directory itself, never a picked file.
-  if (!relative) return false;
-  return relative
-    .split('/')
-    .every(segment => segment !== '' && segment !== '.' && segment !== '..');
+  const pickerDirectory = `${prefix}DocumentPicker/`;
+  if (/[?#]/.test(uri) || !uri.startsWith(pickerDirectory)) return false;
+  try {
+    const segments = uri.slice(pickerDirectory.length).split('/');
+    return segments.every(segment => {
+      const name = decodeURIComponent(segment);
+      return !!name && name !== '.' && name !== '..' && !/[\\/\0]/.test(name);
+    });
+  } catch {
+    return false;
+  }
 }
 
 /**

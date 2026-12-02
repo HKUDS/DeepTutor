@@ -1,4 +1,4 @@
-import { fetch as nativeFetch } from 'expo/fetch';
+import { Platform } from 'react-native';
 
 import { ApiError } from './apiClient';
 import type { PickedFile, UploadPolicy } from './knowledgeApi';
@@ -15,25 +15,8 @@ import type { PickedFile, UploadPolicy } from './knowledgeApi';
  * cancels *this* transfer, not the server's parsing run, and is reported that
  * way in the UI.
  *
- * Redirects are a data-egress risk, not a cosmetic one. React Native's XHR
- * follows them on both platforms: Android builds its OkHttp client with the
- * default `followRedirects = true`, and iOS'
- * `URLSession:task:willPerformHTTPRedirection:` always calls the completion
- * handler with the new request. A 307/308 therefore re-sends the multipart body
- * to whatever host the redirect names, and `xhr.status` still reports the final
- * 200. Two checks keep the file on the configured server:
- *
- * 1. Before any bytes move, a `HEAD` of the exact upload URL is issued with
- *    `redirect: 'manual'` through `expo/fetch`, whose native implementation
- *    disables following on both platforms. A redirect is refused here.
- * 2. After the transfer, `xhr.responseURL` — the final URL on both platforms —
- *    must still be the URL that was asked for; a redirected response is never
- *    parsed as a success.
- *
- * Check 1 cannot cover a redirect that a server only applies to POST, and
- * check 2 observes the redirect after the body was sent. That residual gap is
- * documented rather than hidden; both checks still refuse to treat the upload
- * as landed.
+ * The Android HTTP client and dedicated iOS upload handler both return the
+ * first response to this POST. A redirect cannot resend the multipart body.
  */
 
 export interface UploadResult {
@@ -52,9 +35,6 @@ export interface UploadHandle {
 /** No progress for this long means the connection is dead, not slow. */
 const STALL_TIMEOUT_MS = 60_000;
 
-/** The redirect check is a round trip of its own, so it gets its own deadline. */
-const PROBE_TIMEOUT_MS = 15_000;
-
 export interface UploadRequest {
   origin: string;
   /** Server handle for the knowledge base. */
@@ -69,11 +49,21 @@ function parseUploadResult(value: unknown): UploadResult {
     throw new ApiError('invalid-response', 'The server did not accept the upload.');
   }
   const raw = value as Record<string, unknown>;
-  const files = Array.isArray(raw.files)
-    ? raw.files.filter((name): name is string => typeof name === 'string')
-    : [];
+  const files = raw.files;
+  if (
+    !Array.isArray(files) ||
+    !files.length ||
+    !files.every(name => typeof name === 'string' && name.trim()) ||
+    typeof raw.task_id !== 'string' ||
+    !raw.task_id.trim()
+  ) {
+    throw new ApiError(
+      'invalid-response',
+      'The server did not confirm the uploaded files.',
+    );
+  }
   return {
-    taskId: typeof raw.task_id === 'string' ? raw.task_id : '',
+    taskId: raw.task_id,
     files,
     message: typeof raw.message === 'string' ? raw.message : '',
   };
@@ -124,69 +114,6 @@ function isSameUploadUrl(actual: string, expected: string): boolean {
   }
 }
 
-/**
- * Refuse an upload endpoint that redirects before any of the file is sent.
- *
- * `expo/fetch` is the only transport in the app that can ask the native layer
- * not to follow a redirect (`redirect: 'manual'`), so it is used for this
- * header-only probe. The answer itself is irrelevant — 401, 405 and 200 all
- * mean "this is the server" — only a 3xx does not.
- */
-async function assertUploadTargetIsDirect(
-  url: string,
-  signal: AbortSignal | undefined,
-): Promise<void> {
-  if (signal?.aborted) {
-    throw new ApiError('aborted', 'The upload was cancelled.');
-  }
-  const probe = new AbortController();
-  const forwardAbort = () => probe.abort();
-  signal?.addEventListener('abort', forwardAbort);
-  let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    probe.abort();
-  }, PROBE_TIMEOUT_MS);
-
-  let status = 0;
-  let redirected = false;
-  try {
-    const response = await nativeFetch(url, {
-      method: 'HEAD',
-      credentials: 'include',
-      redirect: 'manual',
-      signal: probe.signal,
-    });
-    status = response.status;
-    redirected = response.redirected;
-  } catch {
-    if (signal?.aborted) {
-      throw new ApiError('aborted', 'The upload was cancelled.');
-    }
-    if (timedOut) {
-      throw new ApiError(
-        'timeout',
-        'The server did not confirm the upload address in time. Try again.',
-      );
-    }
-    throw new ApiError(
-      'network',
-      'Could not check the upload address. Check your connection.',
-    );
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener('abort', forwardAbort);
-  }
-
-  if (redirected || (status >= 300 && status < 400)) {
-    throw new ApiError(
-      'redirect',
-      'The server redirects uploads to another address. Enter its final address.',
-      status,
-    );
-  }
-}
-
 export function uploadKnowledgeFiles({
   origin,
   ref,
@@ -206,8 +133,6 @@ export function uploadKnowledgeFiles({
     } as unknown as Blob);
   }
 
-  /** Aborts the redirect probe, so a cancel never leaves it running. */
-  const probe = new AbortController();
   let xhr: XMLHttpRequest | null = null;
   let settled = false;
   let stall: ReturnType<typeof setTimeout> | undefined;
@@ -224,7 +149,6 @@ export function uploadKnowledgeFiles({
       clearTimeout(stall);
       stall = undefined;
     }
-    probe.abort();
     signal?.removeEventListener('abort', abortTransfer);
   };
   /**
@@ -277,14 +201,11 @@ export function uploadKnowledgeFiles({
   }
   signal?.addEventListener('abort', abortTransfer);
 
-  const start = async () => {
-    await assertUploadTargetIsDirect(url, probe.signal);
-    // A cancel during the check wins over starting the body.
-    if (settled) return;
-
+  const start = () => {
     const request = new XMLHttpRequest();
     xhr = request;
-    request.open('POST', url, true);
+    const requestUrl = Platform.OS === 'ios' ? `deeptutor-upload-${url}` : url;
+    request.open('POST', requestUrl, true);
     // The session is an HttpOnly cookie; the platform cookie jar supplies it.
     request.withCredentials = true;
     request.setRequestHeader('Accept', 'application/json');
@@ -292,8 +213,8 @@ export function uploadKnowledgeFiles({
     request.timeout = 0;
 
     request.upload.onprogress = event => {
-      if (!event.lengthComputable) return;
       armStall();
+      if (!event.lengthComputable) return;
       onProgress?.(event.loaded, event.total);
     };
 
@@ -347,17 +268,14 @@ export function uploadKnowledgeFiles({
       fail('timeout', 'The upload took too long. Try again.');
 
     armStall();
-    try {
-      request.send(form);
-    } catch {
-      fail('network', 'Could not start the upload.');
-    }
+    request.send(form);
   };
 
-  start().catch(error => {
-    if (error instanceof ApiError) fail(error.kind, error.message, error.status);
-    else fail('network', 'Could not start the upload.');
-  });
+  try {
+    start();
+  } catch {
+    fail('network', 'Could not start the upload.');
+  }
 
   return { promise, abort: abortTransfer };
 }
