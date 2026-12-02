@@ -20,6 +20,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { useChatRouteSession } from "@/features/chat/controllers/useChatRouteSession";
 import { waitForReplyLanguageSave } from "@/features/chat/controllers/reply-language-save";
@@ -73,7 +74,10 @@ import {
   type MessageRequestSnapshot,
 } from "@/features/chat/ChatStateAdapter";
 import { useAppShell } from "@/context/AppShellContext";
-import { readStoredResponseLanguage } from "@/context/app-shell-storage";
+import {
+  readStoredResponseLanguage,
+  subscribeResponseLanguage,
+} from "@/context/app-shell-storage";
 import { RESPONSE_LANGUAGE_OPTIONS } from "@/features/settings/store/response-language-options";
 
 import type { FilePreviewSource } from "@/components/chat/preview/previewerFor";
@@ -291,6 +295,11 @@ export default function ChatWorkspace() {
   const { router, sessionId: sessionIdParam } = useChatRouteSession();
   const requestedWorkspaceId = useActiveWorkspaceId() || null;
   const { t } = useTranslation();
+  const storedResponseLanguage = useSyncExternalStore(
+    subscribeResponseLanguage,
+    readStoredResponseLanguage,
+    () => "en" as const,
+  );
   useEffect(() => {
     function showDesktopFileNotice(event: Event) {
       if (!(event instanceof CustomEvent)) return;
@@ -3040,7 +3049,7 @@ export default function ChatWorkspace() {
                 replyLanguageOverride={state.replyLanguageOverride}
                 replyLanguageOptions={RESPONSE_LANGUAGE_OPTIONS}
                 replyLanguageDefaultLabel={RESPONSE_LANGUAGE_OPTIONS.find(
-                  (option) => option.value === readStoredResponseLanguage(),
+                  (option) => option.value === storedResponseLanguage,
                 )?.label ?? "English"}
                 replyLanguageDisabled={replyLanguageSavingKey === state.sessionKey || state.isStreaming}
                 onReplyLanguageChange={handleReplyLanguageChange}

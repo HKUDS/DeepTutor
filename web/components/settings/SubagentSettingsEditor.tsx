@@ -325,8 +325,7 @@ const APPROVALS: { value: string; label: Lang }[] = [
 
 export function SubagentSettingsEditor({ kind }: { kind: string }) {
   const { t, i18n } = useTranslation();
-  const zh = i18n.language?.toLowerCase().startsWith("zh");
-  const tr = useCallback((l: Lang) => (zh ? l.zh : t(l.en)), [zh, t]);
+  const tr = useCallback((l: Lang) => t(l.en), [t]);
 
   const [options, setOptions] = useState<SubagentBackendOptions | null>(null);
   const [liveConfig, setLiveConfig] = useState<SubagentBackendConfig>({
