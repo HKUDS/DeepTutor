@@ -21,22 +21,24 @@ from typing import Any, Literal, TypeVar
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from deeptutor.coco.accounts import learner_accounts, learner_databases
+from deeptutor.coco.daily import redemption_text
+from deeptutor.coco.notify import notify_soon
 from deeptutor.coco.points import points_report, redeem
-from deeptutor.coco.progress import LearnerDatabases, build_progress, zone_of
-from deeptutor.coco.store import CocoStore, InsufficientPoints, db_path
-from deeptutor.multi_user.identity import get_user_by_id, list_user_info
-from deeptutor.multi_user.paths import (
-    get_admin_path_service,
-    get_current_path_service,
-    get_path_service_for_scope,
-    scope_for_user,
+from deeptutor.coco.progress import (
+    LearnerDatabases,
+    build_progress,
+    episode_progress,
+    zone_of,
 )
+from deeptutor.coco.store import CocoStore, InsufficientPoints, Redemption, db_path
+from deeptutor.multi_user.context import get_current_user
+from deeptutor.multi_user.paths import get_admin_path_service, get_current_path_service
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 admin_router = APIRouter()
 
-LEARNER_PRESET = "learner"
 Timezone = Query(default=None, max_length=64)
 T = TypeVar("T")
 
@@ -80,17 +82,21 @@ def _mine() -> LearnerDatabases:
 
 
 def _learner(user_id: str) -> tuple[str, LearnerDatabases]:
-    found = get_user_by_id(user_id)
-    if found is None or str(found[1].get("role") or "user") == "admin":
+    found = learner_databases(user_id)
+    if found is None:
         raise HTTPException(status_code=404, detail="Learner not found")
-    paths = get_path_service_for_scope(scope_for_user(user_id, is_admin=False))
-    return found[0], LearnerDatabases.from_path_service(paths)
+    return found
 
 
 # -- learner ----------------------------------------------------------------
 @router.get("/progress")
 async def my_progress(timezone: str | None = Timezone) -> dict[str, Any]:
     return await _run(build_progress, _mine(), detail=False, timezone=timezone, now=time.time())
+
+
+@router.get("/episodes")
+async def my_episodes() -> dict[str, Any]:
+    return {"episodes": await _run(episode_progress, _mine())}
 
 
 @router.get("/points")
@@ -100,17 +106,15 @@ async def my_points(timezone: str | None = Timezone) -> dict[str, Any]:
 
 @router.post("/points/redeem")
 async def redeem_reward(payload: RedeemRequest, timezone: str | None = Timezone) -> dict[str, Any]:
-    return await _run(redeem, _mine(), _rewards(), payload.reward_id, zone_of(timezone))
+    result = await _run(redeem, _mine(), _rewards(), payload.reward_id, zone_of(timezone))
+    notify_soon(redemption_text(get_current_user().username, Redemption(**result)))
+    return result
 
 
 # -- parent -----------------------------------------------------------------
 @admin_router.get("/learners")
 async def learners() -> dict[str, Any]:
-    rows = [
-        {"user_id": user["id"], "username": user["username"]}
-        for user in list_user_info()
-        if user["preset"] == LEARNER_PRESET and user["role"] != "admin" and not user["disabled"]
-    ]
+    rows = [{"user_id": user_id, "username": name} for user_id, name in learner_accounts()]
     return {"learners": rows}
 
 

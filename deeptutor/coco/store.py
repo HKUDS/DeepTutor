@@ -5,6 +5,8 @@
   count as one study day.
 * ``rewards``: the parent's reward list (kept in the admin account's database).
 * ``redemptions``: rewards a learner exchanged points for (in her database).
+* ``notices``: reminders already sent to the parent (admin database), so a
+  restart never sends the evening summary twice.
 """
 
 from __future__ import annotations
@@ -39,6 +41,8 @@ CREATE TABLE IF NOT EXISTS rewards(
 CREATE TABLE IF NOT EXISTS redemptions(
     redemption_id TEXT PRIMARY KEY, reward_id TEXT NOT NULL, title TEXT NOT NULL,
     cost INTEGER NOT NULL, status TEXT NOT NULL, requested_at REAL NOT NULL, decided_at REAL);
+CREATE TABLE IF NOT EXISTS notices(
+    kind TEXT NOT NULL, key TEXT NOT NULL, sent_at REAL NOT NULL, PRIMARY KEY(kind, key));
 """
 
 
@@ -215,6 +219,23 @@ class CocoStore:
             raise ValueError("这条兑换已经处理过了")
         return Redemption(**dict(row))
 
+    # -- notices (admin database) -------------------------------------------
+    def claim_notice(self, kind: str, key: str, now: float | None = None) -> bool:
+        """Reserve a reminder; False if it was already sent (or is being sent)."""
+        now = time.time() if now is None else now
+        with self.connect() as conn:
+            return (
+                conn.execute(
+                    "INSERT OR IGNORE INTO notices VALUES(?, ?, ?)", (kind, key, now)
+                ).rowcount
+                == 1
+            )
+
+    def release_notice(self, kind: str, key: str) -> None:
+        """Undo a claim whose message could not be sent, so it is tried again."""
+        with self.connect() as conn:
+            conn.execute("DELETE FROM notices WHERE kind = ? AND key = ?", (kind, key))
+
 
 def record_video_day(material_id: str, fraction: float) -> None:
     """Hook for the reading position save: never lets a failure reach the caller."""
@@ -241,3 +262,24 @@ def read_video_day_times(path: Path) -> list[float]:
             float(at)
             for (at,) in conn.execute("SELECT last_at FROM video_days WHERE max_fraction > 0")
         ]
+
+
+def read_video_days(path: Path | None, day: str) -> dict[str, float]:
+    """material_id -> furthest fraction watched on ``day`` (YYYY-MM-DD, Asia/Shanghai)."""
+    if path is None or not path.exists():
+        return {}
+    uri = path.resolve().as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True, timeout=5)) as conn:
+        found = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'video_days'"
+        ).fetchone()
+        if not found:
+            return {}
+        return {
+            str(material_id): float(fraction)
+            for material_id, fraction in conn.execute(
+                "SELECT material_id, max_fraction FROM video_days "
+                "WHERE day = ? AND max_fraction > 0 ORDER BY first_at",
+                (day,),
+            )
+        }

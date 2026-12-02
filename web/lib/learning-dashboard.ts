@@ -6,7 +6,7 @@ import type { SessionSummary } from '@/lib/session-api'
 import {
   bookRoute,
   masteryTopicRoute,
-  readingCollectionRoute,
+  readingFolderRoute,
   practiceRoute,
 } from '@/lib/learning-routes'
 import { bookPageOf, masteryPathIdOf, readingWorkspaceIdOf, sessionRoute } from '@/lib/mastery-session'
@@ -139,8 +139,9 @@ export function allLearningActivity(sources: LearningSources): LearningActivity[
       key: `reading:${workspace.content_workspace_id || ''}:${workspace.workspace_id}`,
       kind: 'reading' as const,
       title: workspace.title,
+      // CoCo: open the folder (episode list with progress marks), not the reader.
       href: scopedUrl(
-        readingCollectionRoute(workspace.workspace_id, ''),
+        readingFolderRoute(workspace.workspace_id, ''),
         workspace.content_workspace_id || ''
       ),
       updatedAt: workspace.updated_at,

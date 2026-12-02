@@ -113,6 +113,18 @@ const withJson = (method: string, body?: unknown): RequestInit => ({
   body: body === undefined ? undefined : JSON.stringify(body),
 });
 
+/** How far one started material is; materials never opened are absent. */
+export interface EpisodeMark {
+  material_id: string;
+  fraction: number;
+  status: EpisodeStatus;
+}
+
+export async function fetchEpisodeMarks(): Promise<EpisodeMark[]> {
+  const body = await getJson<{ episodes: EpisodeMark[] }>("/api/reading/coco/episodes");
+  return body.episodes;
+}
+
 export function fetchMyProgress(): Promise<ProgressReport> {
   return getJson(`/api/reading/coco/progress${timezoneQuery()}`);
 }

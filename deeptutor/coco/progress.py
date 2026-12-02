@@ -174,10 +174,10 @@ def read_video_progress(path: Path) -> dict[str, tuple[float, float]]:
         }
 
 
-def read_messages(path: Path, session_ids: set[str]) -> tuple[Message, ...]:
-    """The learner's own messages in the given (not deleted) conversations."""
+def read_messages(path: Path, session_ids: set[str] | None) -> tuple[Message, ...]:
+    """The learner's own messages in the given (not deleted) conversations; None means all."""
     conn = _open_readonly(path)
-    if conn is None or not session_ids:
+    if conn is None or (session_ids is not None and not session_ids):
         return ()
     with closing(conn):
         if not _has_tables(conn, "messages", "sessions"):
@@ -195,7 +195,8 @@ def read_messages(path: Path, session_ids: set[str]) -> tuple[Message, ...]:
                 _asked_on(row["metadata_json"]),
             )
             for row in rows
-            if row["session_id"] in session_ids and str(row["content"] or "").strip()
+            if (session_ids is None or row["session_id"] in session_ids)
+            and str(row["content"] or "").strip()
         )
 
 
@@ -290,6 +291,18 @@ def _episode_status(fraction: float) -> str:
     if fraction >= WATCHED_AT:
         return "watched"
     return "started" if fraction > 0 else "not_started"
+
+
+def episode_progress(databases: LearnerDatabases) -> list[dict[str, Any]]:
+    """How far each started material is, for marking a collection's file list."""
+    return [
+        {
+            "material_id": material_id,
+            "fraction": round(min(max(fraction, 0.0), 1.0), 3),
+            "status": _episode_status(fraction),
+        }
+        for material_id, (fraction, _at) in read_video_progress(databases.mastery).items()
+    ]
 
 
 def summarize_practice(entries: list[PracticeEntry], *, detail: bool) -> dict[str, Any]:

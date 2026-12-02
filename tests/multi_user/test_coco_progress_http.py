@@ -163,7 +163,11 @@ def test_parent_manages_rewards_and_the_learner_cannot(with_points) -> None:
         assert response.status_code == 403
 
 
-def test_learner_redeems_and_parent_decides(with_points) -> None:
+def test_learner_redeems_and_parent_decides(with_points, monkeypatch) -> None:
+    from deeptutor.coco import routes
+
+    told: list[str] = []
+    monkeypatch.setattr(routes, "notify_soon", told.append)
     client, users = with_points
     reward_id = client.post(
         "/api/coco/admin/rewards", json={"title": "贴纸", "cost": 10}, headers=_auth("root")
@@ -179,6 +183,10 @@ def test_learner_redeems_and_parent_decides(with_points) -> None:
         "/api/reading/coco/points/redeem", json={"reward_id": reward_id}, headers=_auth("coco")
     )
     assert again.status_code == 409  # not enough points left
+    assert told == [
+        "【coco 兑换奖励】coco 用 10 分换了「贴纸」。\n"
+        "兑现后请在「学习进度」页点「已兑现」；不同意的话点「退回积分」。"
+    ]  # the parent hears about the exchange, once
 
     learner = users["coco"]["id"]
     redemption = redeemed.json()["redemption_id"]
@@ -200,3 +208,12 @@ def test_unknown_reward_is_not_found(with_points) -> None:
         "/api/reading/coco/points/redeem", json={"reward_id": "rwd_none"}, headers=_auth("coco")
     )
     assert response.status_code == 404
+
+
+def test_learner_reads_how_far_each_episode_is(with_points) -> None:
+    client, _users = with_points
+    response = client.get("/api/reading/coco/episodes", headers=_auth("coco"))
+    assert response.status_code == 200
+    assert response.json() == {
+        "episodes": [{"material_id": "m1", "fraction": 1.0, "status": "watched"}]
+    }

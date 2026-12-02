@@ -189,3 +189,11 @@ def test_graded_answers_override_the_learners_own_rating(tmp_path: Path) -> None
     (tapped_easy,) = [m for m in q11["practice"]["mistakes"] if m["entry_id"] == 3]
     assert tapped_easy["wrong_times"] == 1 and tapped_easy["mastered_now"] is False
     assert (tapped_easy["last_answer"], tapped_easy["last_work"]) == ("9", "2+6=9")
+
+
+def test_episode_progress_marks_each_started_material(tmp_path: Path) -> None:
+    from deeptutor.coco.progress import episode_progress
+
+    rows = {row["material_id"]: row for row in episode_progress(seed(tmp_path))}
+    assert rows["m1"] == {"material_id": "m1", "fraction": 0.95, "status": "watched"}
+    assert rows["m2"]["status"] == "started" and rows["m3"]["status"] == "not_started"

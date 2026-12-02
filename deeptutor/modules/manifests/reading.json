@@ -174,7 +174,13 @@
     "/learning/reading",
     "/learning/watching"
   ],
-  "services": [],
+  "services": [
+    {
+      "id": "coco-notify",
+      "start": "deeptutor.coco.notify:start_service",
+      "stop": "deeptutor.coco.notify:stop_service"
+    }
+  ],
   "requirements": [
     "youtube-transcript-api>=1.2.0,<2.0.0"
   ],

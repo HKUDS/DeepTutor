@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { CheckCircle2, CircleDashed, Flame, MessageCircleQuestion, PlayCircle } from "lucide-react";
 
-import { practiceRoute, readingCollectionRoute } from "@/lib/learning-routes";
+import { practiceRoute, readingFolderRoute } from "@/lib/learning-routes";
 
 import type {
   EpisodeProgress,
@@ -108,7 +108,7 @@ function LessonCard({ lesson, detail }: { lesson: LessonProgress; detail: boolea
         ))}
       </ul>
       <div className="mt-3 flex flex-wrap gap-3 text-sm">
-        <Link className="text-[var(--primary)] underline" href={readingCollectionRoute(lesson.workspace_id)}>
+        <Link className="text-[var(--primary)] underline" href={readingFolderRoute(lesson.workspace_id)}>
           看视频
         </Link>
         {lesson.practice.total > 0 && (
