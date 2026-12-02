@@ -989,7 +989,8 @@ def test_initialization_task_installs_owner_scope_and_restores_caller(
         if fail:
             raise RuntimeError("indexing failed")
 
-    tracker = SimpleNamespace(task_id=None, update=lambda *_args, **_kwargs: None)
+    tracker = knowledge_router_module.ProgressTracker("kb", manager.base_dir)
+    monkeypatch.setattr(tracker, "update", lambda *_args, **_kwargs: None)
     initializer = SimpleNamespace(
         owner=owner,
         progress_tracker=tracker,
@@ -3570,6 +3571,56 @@ async def test_slow_catalog_read_leaves_event_loop_responsive(monkeypatch):
         release.set()
         request_scope.reset(token)
     assert await task == []
+
+
+@pytest.mark.asyncio
+async def test_default_kb_routes_leave_catalog_wait_off_loop(tmp_path, monkeypatch):
+    import asyncio
+    from threading import Event, Thread
+
+    from deeptutor.knowledge.manager import KnowledgeBaseManager
+
+    manager = KnowledgeBaseManager(base_dir=str(tmp_path))
+    (tmp_path / "first" / "raw").mkdir(parents=True)
+    manager.register_knowledge_base("first")
+    other = KnowledgeBaseManager(base_dir=str(tmp_path))
+    monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)
+    list_started = Event()
+    list_names = manager.list_knowledge_bases
+
+    def list_while_contended():
+        list_started.set()
+        return list_names()
+
+    monkeypatch.setattr(manager, "list_knowledge_bases", list_while_contended)
+
+    for call in (
+        knowledge_router_module.get_default_kb,
+        lambda: knowledge_router_module.set_default_kb("first"),
+    ):
+        acquired, release = Event(), Event()
+        list_started.clear()
+
+        def hold_catalog():
+            with other._catalog_lock:
+                acquired.set()
+                release.wait(timeout=3)
+
+        holder = Thread(target=hold_catalog)
+        holder.start()
+        try:
+            assert await asyncio.to_thread(acquired.wait, 2)
+            task = asyncio.create_task(call())
+            try:
+                assert await asyncio.to_thread(list_started.wait, 2)
+                assert not task.done()
+            finally:
+                release.set()
+                result = await task
+        finally:
+            release.set()
+            await asyncio.to_thread(holder.join)
+        assert result["default_kb"] == "first"
 
 
 @pytest.mark.asyncio

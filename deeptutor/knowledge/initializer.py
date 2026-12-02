@@ -188,7 +188,7 @@ class KnowledgeBaseInitializer:
         """Process documents with the KB's bound provider."""
         provider = self.rag_provider
 
-        self.progress_tracker.update(
+        await self.progress_tracker.update_async(
             ProgressStage.PROCESSING_DOCUMENTS,
             message_key="Starting to process documents with {{provider}} provider...",
             message_params={"provider": provider},
@@ -201,14 +201,14 @@ class KnowledgeBaseInitializer:
         doc_files = FileTypeRouter.collect_supported_files(self.raw_dir, recursive=True)
 
         if not doc_files:
-            self.progress_tracker.update(
+            await self.progress_tracker.update_async(
                 ProgressStage.ERROR,
                 message_key="No documents found to process",
                 error="No documents found",
             )
             raise ValueError("No documents found to process")
 
-        self.progress_tracker.update(
+        await self.progress_tracker.update_async(
             ProgressStage.PROCESSING_DOCUMENTS,
             message_key="Found {{count}} documents, starting to process...",
             message_params={"count": len(doc_files)},
@@ -240,9 +240,9 @@ class KnowledgeBaseInitializer:
                 total=total,
             )
 
-        def _prepare_publication(candidate_root: Path) -> None:
-            self._update_metadata_with_provider(provider)
-            self.progress_tracker.update(
+        async def _prepare_publication(candidate_root: Path) -> None:
+            await asyncio.to_thread(self._update_metadata_with_provider, provider)
+            await self.progress_tracker.update_async(
                 ProgressStage.COMPLETED,
                 message_key="Knowledge base initialization complete!",
                 current=1,
@@ -252,7 +252,8 @@ class KnowledgeBaseInitializer:
                 index_action="create",
                 publication_version=candidate_root.name,
             )
-            self.progress_tracker.verify_terminal(
+            await asyncio.to_thread(
+                self.progress_tracker.verify_terminal,
                 current=1,
                 total=1,
                 indexed_count=len(doc_files),
@@ -271,7 +272,7 @@ class KnowledgeBaseInitializer:
                 before_publish=_prepare_publication if provider == "lightrag" else None,
             )
             if not success:
-                self.progress_tracker.update(
+                await self.progress_tracker.update_async(
                     ProgressStage.ERROR,
                     message_key="Document processing failed",
                     error="RAG pipeline returned failure",
@@ -281,8 +282,8 @@ class KnowledgeBaseInitializer:
             self.index_published = provider == "lightrag"
             try:
                 if provider != "lightrag":
-                    self._update_metadata_with_provider(provider)
-                    self.progress_tracker.update(
+                    await asyncio.to_thread(self._update_metadata_with_provider, provider)
+                    await self.progress_tracker.update_async(
                         ProgressStage.PROCESSING_DOCUMENTS,
                         message_key="Documents processed successfully",
                         current=len(doc_files),
@@ -299,7 +300,7 @@ class KnowledgeBaseInitializer:
         except PermissionError as e:
             error_msg = format_data_volume_permission_error(self.kb_dir, cause=e)
             logger.error("Error processing documents: %s", error_msg)
-            self.progress_tracker.update(
+            await self.progress_tracker.update_async(
                 ProgressStage.ERROR,
                 message_key="Failed to process documents",
                 error=error_msg,
@@ -308,7 +309,7 @@ class KnowledgeBaseInitializer:
         except Exception as e:
             error_msg = str(e)
             logger.error(f"Error processing documents: {error_msg}")
-            self.progress_tracker.update(
+            await self.progress_tracker.update_async(
                 ProgressStage.ERROR,
                 message_key="Failed to process documents",
                 error=error_msg,

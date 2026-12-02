@@ -168,6 +168,11 @@ class ProgressTracker:
                 "Failed to persist progress snapshot for '%s': %s", self.kb_name, e
             )
 
+    async def update_async(self, stage: ProgressStage, *args, **kwargs) -> None:
+        """Persist progress on a worker and notify subscribers on the caller's loop."""
+        loop = asyncio.get_running_loop()
+        await asyncio.to_thread(self.update, stage, *args, _notification_loop=loop, **kwargs)
+
     def update(
         self,
         stage: ProgressStage,
@@ -184,6 +189,8 @@ class ProgressTracker:
         message_key: str | None = None,
         message_params: dict[str, object] | None = None,
         publication_version: str | None = None,
+        *,
+        _notification_loop: asyncio.AbstractEventLoop | None = None,
     ):
         """Update progress.
 
@@ -273,7 +280,10 @@ class ProgressTracker:
             except Exception as e:
                 _logger_instance().debug("Failed to emit task progress event: %s", e)
 
-        self._notify(progress)
+        if _notification_loop is None:
+            self._notify(progress)
+        else:
+            _notification_loop.call_soon_threadsafe(self._notify, progress)
 
     def verify_terminal(
         self,
