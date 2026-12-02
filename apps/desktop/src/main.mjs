@@ -1053,6 +1053,10 @@ else {
     });
   } else {
     window.on('resize', layout);
+    if (process.platform === "darwin") {
+      window.on("enter-full-screen", layout);
+      window.on("leave-full-screen", layout);
+    }
   }
   window.on('close', event => { if (!exitAllowed) { event.preventDefault(); app.quit(); } });
   ipcMain.on('desktop:status-sync', event => {

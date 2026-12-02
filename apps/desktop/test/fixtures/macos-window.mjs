@@ -25,6 +25,14 @@ async function verify() {
   const window = await created;
   if (!window.isVisible()) await once(window, "show");
   assert.equal(window.isVisible(), true);
+  const layout = window.listeners("resize").find(callback => window.listeners("enter-full-screen").includes(callback));
+  assert.ok(layout && window.listeners("leave-full-screen").includes(layout));
+  const entered = once(window, "enter-full-screen");
+  window.setFullScreen(true);
+  await entered;
+  const left = once(window, "leave-full-screen");
+  window.setFullScreen(false);
+  await left;
 }
 
 verify().then(() => app.exit(0), err => { console.error(err); app.exit(1); });
