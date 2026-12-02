@@ -757,16 +757,6 @@ def _timed_media_id(value: Any) -> str:
     return candidate if _TIMED_MEDIA_ID_RE.fullmatch(candidate) else ""
 
 
-def _timed_media_viewport(value: Any) -> dict[str, float]:
-    if not isinstance(value, dict):
-        return {}
-    try:
-        seconds = float(value.get("time_seconds") or 0)
-    except (TypeError, ValueError):
-        return {}
-    return {"time_seconds": min(24 * 60 * 60, max(0.0, seconds))}
-
-
 def _reading_references(value: Any) -> list[dict[str, Any]]:
     """Normalize reading units explicitly attached to an ordinary chat turn."""
 
@@ -855,6 +845,20 @@ def _note_generation(value: Any) -> dict[str, str] | None:
     if not isinstance(value, dict) or not value.get("block_id"):
         return None
     return {"block_id": str(value["block_id"]), "kind": str(value.get("kind") or "")}
+
+
+def _reading_selection_snapshot(viewport: Any) -> dict[str, Any]:
+    normalized = _reading_viewport(viewport)
+    if not normalized.get("selection"):
+        return {}
+    return {"quote": normalized["selection"], "locator": normalized.get("locator", 0)}
+
+
+def _reading_selection_viewport(snapshot: dict[str, Any]) -> dict[str, Any]:
+    selection = snapshot.get("readingSelection")
+    if not isinstance(selection, dict) or not isinstance(selection.get("quote"), str):
+        return {}
+    return _reading_viewport({"selection": selection["quote"], "locator": selection.get("locator")})
 
 
 def _request_snapshot_metadata(
@@ -1025,7 +1029,7 @@ def _format_question_bank_entry(entry: dict[str, Any]) -> str:
 async def _count_branch_user_turns(
     store: SessionStoreProtocol,
     session_id: str,
-    leaf_message_id: int | None,
+    leaf_message_id: int | str | None,
 ) -> int:
     """Count user messages on the active branch's ancestor chain.
 
@@ -1517,6 +1521,7 @@ class _TurnExecution:
     coordination_task: asyncio.Task[None] | None = None
     lease_lost: bool = False
     shutdown_requested: bool = False
+    replace_assistant_message_id: int | str | None = None
 
 
 # Compatibility for saved requests and clients using passage-based tutoring.

@@ -127,7 +127,11 @@ export class SourceRuntime extends EventEmitter {
         ['-m', 'deeptutor_cli.main', 'serve', '--host', '127.0.0.1', '--port', String(backendPort)],
         {
           cwd: config.runtimeHome,
-          env: { ...env, DEEPTUTOR_DESKTOP_FILE_KEY: process.env.DEEPTUTOR_DESKTOP_FILE_KEY },
+          stopOnStdinClose: WINDOWS,
+          env: {
+            ...env, DEEPTUTOR_DESKTOP_FILE_KEY: process.env.DEEPTUTOR_DESKTOP_FILE_KEY,
+            DEEPTUTOR_DESKTOP_STOP_ON_STDIN_CLOSE: WINDOWS ? '1' : undefined,
+          },
         });
       await waitReady(`${backendURL}/health/ready`, {
         signal: this.controller.signal, alive: () => this.group.alive(this.backend),

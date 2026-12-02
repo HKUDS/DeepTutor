@@ -2357,10 +2357,11 @@ export interface paths {
     readonly put?: never;
     /**
      * Move Kb File
-     * @description Move a file/folder between organizational folders (display only).
+     * @description Move a file/folder between organizational folders under ``raw/``.
      *
-     *     Moving never re-indexes: folders don't affect retrieval, so this is a pure
-     *     filesystem relocation under ``raw/``.
+     *     Moving never re-indexes: after relocating the filesystem entry, stored
+     *     document paths (``file_hashes``, visual assets, ``source_pages.json``,
+     *     ``docstore.json``, and any persisted BM25 corpus) are updated in place.
      */
     readonly post: operations["move_kb_file_api_knowledge_bases__kb_name__files_move_post"];
     readonly delete?: never;
@@ -2432,6 +2433,26 @@ export interface paths {
     };
     /** Get Github Sources */
     readonly get: operations["get_github_sources_api_knowledge_bases__kb_name__github_sources_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/knowledge-bases/{kb_name}/ima-files": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /**
+     * List Ima Kb Files
+     * @description Browse one page of a connected IMA library using its stored credentials.
+     */
+    readonly get: operations["list_ima_kb_files_api_knowledge_bases__kb_name__ima_files_get"];
     readonly put?: never;
     readonly post?: never;
     readonly delete?: never;
@@ -9266,6 +9287,74 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/settings/providers/github-copilot/auth/cancel": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Cancel Github Copilot Auth */
+    readonly post: operations["cancel_github_copilot_auth_api_settings_providers_github_copilot_auth_cancel_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/settings/providers/github-copilot/auth/logout": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Logout Github Copilot Auth */
+    readonly post: operations["logout_github_copilot_auth_api_settings_providers_github_copilot_auth_logout_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/settings/providers/github-copilot/auth/start": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Start Github Copilot Auth */
+    readonly post: operations["start_github_copilot_auth_api_settings_providers_github_copilot_auth_start_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/settings/providers/github-copilot/auth/status": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Get Github Copilot Auth Status */
+    readonly get: operations["get_github_copilot_auth_status_api_settings_providers_github_copilot_auth_status_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/settings/providers/openai-codex/models/reasoning-effort": {
     readonly parameters: {
       readonly query?: never;
@@ -12596,7 +12685,10 @@ export interface components {
     };
     /** Body_admin_import_users_api_auth_users_import_post */
     readonly Body_admin_import_users_api_auth_users_import_post: {
-      /** File */
+      /**
+       * File
+       * Format: binary
+       */
       readonly file: string;
     };
     /** Body_create_knowledge_base_api_knowledge_bases_post */
@@ -12640,12 +12732,18 @@ export interface components {
     };
     /** Body_import_docx_api_documents_import_docx_post */
     readonly Body_import_docx_api_documents_import_docx_post: {
-      /** File */
+      /**
+       * File
+       * Format: binary
+       */
       readonly file: string;
     };
     /** Body_import_preview_api_question_notebook_practice_import_preview_post */
     readonly Body_import_preview_api_question_notebook_practice_import_preview_post: {
-      /** File */
+      /**
+       * File
+       * Format: binary
+       */
       readonly file: string;
       /**
        * Target
@@ -12656,13 +12754,17 @@ export interface components {
     };
     /** Body_import_visualizer_api_visualizers_import_post */
     readonly Body_import_visualizer_api_visualizers_import_post: {
-      /** File */
+      /**
+       * File
+       * Format: binary
+       */
       readonly file: string;
     };
     /** Body_library_add */
     readonly Body_library_add: {
       /**
        * File
+       * Format: binary
        * @description Raw file bytes
        */
       readonly file: string;
@@ -12684,7 +12786,10 @@ export interface components {
     };
     /** Body_preview_office_upload_api_file_preview_pdf_post */
     readonly Body_preview_office_upload_api_file_preview_pdf_post: {
-      /** File */
+      /**
+       * File
+       * Format: binary
+       */
       readonly file: string;
     };
     /** Body_reindex_knowledge_base_api_knowledge_bases__kb_name__reindex_post */
@@ -12707,14 +12812,20 @@ export interface components {
     };
     /** Body_speech_to_text_api_voice_stt_post */
     readonly Body_speech_to_text_api_voice_stt_post: {
-      /** File */
+      /**
+       * File
+       * Format: binary
+       */
       readonly file: string;
       /** Language */
       readonly language?: string | null;
     };
     /** Body_upload_avatar_api_auth_profile_avatar_put */
     readonly Body_upload_avatar_api_auth_profile_avatar_put: {
-      /** File */
+      /**
+       * File
+       * Format: binary
+       */
       readonly file: string;
     };
     /** Body_upload_files_api_knowledge_bases__kb_name__upload_post */
@@ -12735,12 +12846,18 @@ export interface components {
     };
     /** Body_upload_material_api_reading_materials_post */
     readonly Body_upload_material_api_reading_materials_post: {
-      /** File */
+      /**
+       * File
+       * Format: binary
+       */
       readonly file: string;
     };
     /** Body_upload_note_asset_api_documents__doc_id__assets_post */
     readonly Body_upload_note_asset_api_documents__doc_id__assets_post: {
-      /** File */
+      /**
+       * File
+       * Format: binary
+       */
       readonly file: string;
     };
     /** BookEdit */
@@ -14322,12 +14439,21 @@ export interface components {
     readonly EntryUpdateRequest: {
       /** Ai Judgment */
       readonly ai_judgment?: string | null;
+      /** Ai Verdict */
+      readonly ai_verdict?: {
+        readonly [key: string]: unknown;
+      } | null;
       /** Bookmarked */
       readonly bookmarked?: boolean | null;
       /** Followup Session Id */
       readonly followup_session_id?: string | null;
+      /** Is Correct */
+      readonly is_correct?: boolean | null;
       /** Resolved */
       readonly resolved?: boolean | null;
+      /** Result */
+      readonly result?:
+        ("correct" | "partial" | "incorrect" | "ungraded") | null;
     };
     /** EpubPairingRequest */
     readonly EpubPairingRequest: {
@@ -14543,6 +14669,31 @@ export interface components {
       readonly name: string;
       /** Sources */
       readonly sources?: readonly components["schemas"]["TopicSourceRequest"][];
+    };
+    /**
+     * GitHubCopilotAuthStatusResponse
+     * @description Strict public contract for GitHub Copilot web auth endpoints.
+     */
+    readonly GitHubCopilotAuthStatusResponse: {
+      /** Account Id */
+      readonly account_id?: string | null;
+      /**
+       * Connection
+       * @enum {string}
+       */
+      readonly connection:
+        "disconnected" | "authorizing" | "connected" | "error";
+      /** Error Code */
+      readonly error_code?: string | null;
+      /** Expires At */
+      readonly expires_at?: number | null;
+      /** Operation State */
+      readonly operation_state?:
+        ("waiting" | "completed" | "cancelled" | "failed") | null;
+      /** User Code */
+      readonly user_code?: string | null;
+      /** Verification Uri */
+      readonly verification_uri?: string | null;
     };
     /** GitHubSourceInfo */
     readonly GitHubSourceInfo: {
@@ -15970,6 +16121,10 @@ export interface components {
        * @default
        */
       readonly ai_judgment: string;
+      /** Ai Verdict */
+      readonly ai_verdict?: {
+        readonly [key: string]: unknown;
+      } | null;
       /**
        * Assessment Type
        * @default
@@ -16791,6 +16946,9 @@ export interface components {
        * @default
        */
       readonly question_type: string;
+      /** Result */
+      readonly result?:
+        ("correct" | "incorrect" | "partial" | "ungraded" | "voided") | null;
       /**
        * User Answer
        * @default
@@ -18427,6 +18585,7 @@ export interface components {
             | "tr"
             | "hi"
             | "hu"
+            | "fa"
           )
         | null;
       /** Sidebar Description */
@@ -19496,6 +19655,8 @@ export type SchemaGenerateFromReadingRequest =
   components["schemas"]["GenerateFromReadingRequest"];
 export type SchemaGenerateTopicDraftRequest =
   components["schemas"]["GenerateTopicDraftRequest"];
+export type SchemaGitHubCopilotAuthStatusResponse =
+  components["schemas"]["GitHubCopilotAuthStatusResponse"];
 export type SchemaGitHubSourceInfo = components["schemas"]["GitHubSourceInfo"];
 export type SchemaGrantPayload = components["schemas"]["GrantPayload"];
 export type SchemaGraphRagConfigUpdate =
@@ -25394,6 +25555,44 @@ export interface operations {
         };
         content: {
           readonly "application/json": readonly components["schemas"]["GitHubSourceInfo"][];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly list_ima_kb_files_api_knowledge_bases__kb_name__ima_files_get: {
+    readonly parameters: {
+      readonly query?: {
+        readonly cursor?: string;
+        readonly folder_id?: string;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly kb_name: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
         };
       };
       /** @description Validation Error */
@@ -40616,6 +40815,138 @@ export interface operations {
           readonly "application/json": {
             readonly [key: string]: unknown;
           };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly cancel_github_copilot_auth_api_settings_providers_github_copilot_auth_cancel_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["GitHubCopilotAuthStatusResponse"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly logout_github_copilot_auth_api_settings_providers_github_copilot_auth_logout_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["GitHubCopilotAuthStatusResponse"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly start_github_copilot_auth_api_settings_providers_github_copilot_auth_start_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["GitHubCopilotAuthStatusResponse"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_github_copilot_auth_status_api_settings_providers_github_copilot_auth_status_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["GitHubCopilotAuthStatusResponse"];
         };
       };
       /** @description Validation Error */

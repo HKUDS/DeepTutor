@@ -3732,7 +3732,10 @@ export function ChatStateAdapterProvider({
             llm_selection: sanitizeOutgoingLLMSelection(session.llmSelection),
             language: session.replyLanguageOverride ?? readStoredResponseLanguage(),
           }
-        : { language: readStoredResponseLanguage() },
+        : {
+            language:
+              session.replyLanguageOverride ?? readStoredResponseLanguage(),
+          },
     });
   }, [sendThroughRunner]);
 

@@ -59,9 +59,8 @@ export default function EduHubImportModal({
   /** Names of skills already installed locally — shown as "已导入". */
   installedNames?: Set<string>;
 }) {
-  const { t, i18n } = useTranslation();
-  const zh = i18n.language?.toLowerCase().startsWith("zh");
-  const tr = useCallback((cn: string, en: string) => (zh ? cn : t(en)), [zh, t]);
+  const { t } = useTranslation();
+  const tr = useCallback((_cn: string, en: string) => t(en), [t]);
 
   const [skills, setSkills] = useState<HubSkillListing[] | null>(null);
   const [webUrl, setWebUrl] = useState<string>(EDUHUB_FALLBACK);

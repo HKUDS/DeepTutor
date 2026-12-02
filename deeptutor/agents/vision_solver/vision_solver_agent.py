@@ -14,6 +14,7 @@ import re
 from typing import Any
 
 from deeptutor.agents.base_agent import BaseAgent
+from deeptutor.services.prompt.language import append_language_directive
 
 
 class VisionSolverAgent(BaseAgent):
@@ -129,8 +130,9 @@ class VisionSolverAgent(BaseAgent):
         system_prompt: str = "",
     ) -> str:
         messages: list[dict[str, Any]] = []
-        if system_prompt:
-            messages.append({"role": "system", "content": system_prompt})
+        messages.append(
+            {"role": "system", "content": append_language_directive(system_prompt, self.language)}
+        )
         messages.append(
             {
                 "role": "user",

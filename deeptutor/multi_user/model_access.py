@@ -161,7 +161,6 @@ def allowed_llm_options() -> dict[str, Any]:
             "label": item.get("name") or item.get("model") or item.get("model_id"),
             "model": item.get("model") or "",
             "provider": item.get("provider") or "",
-            "reasoning_effort": item.get("reasoning_effort"),
             **{key: item[key] for key in ("declared_reasoning", "declared_vision") if key in item},
             "source": item.get("source") or "admin",
             "is_active_default": (
@@ -169,6 +168,8 @@ def allowed_llm_options() -> dict[str, Any]:
                 and item.get("model_id") == active_model_id
             ),
         }
+        if effort := item.get("reasoning_effort"):
+            option["reasoning_effort"] = effort
         levels = item.get("supported_reasoning_efforts")
         if isinstance(levels, list):
             option["supported_reasoning_efforts"] = levels
