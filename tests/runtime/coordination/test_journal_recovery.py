@@ -256,7 +256,15 @@ asyncio.run(run())
         assert await store.get_events("cli-turn") == original
         process.terminate()
         await asyncio.to_thread(process.wait, 5)
-        assert await recovery.recover_once() == 1
+        # Windows keeps a just-exited PID visible to psutil for a few
+        # milliseconds, so a single immediate tick can legitimately defer.
+        recovered = 0
+        for _ in range(100):
+            recovered = await recovery.recover_once()
+            if recovered:
+                break
+            await asyncio.sleep(0.02)
+        assert recovered == 1
         assert (await store.get_turn("cli-turn"))["failure_code"] == "worker_lost"
         assert [event["seq"] for event in await store.get_events("cli-turn")] == [1, 2, 3]
         assert await recovery.recover_once() == 0
