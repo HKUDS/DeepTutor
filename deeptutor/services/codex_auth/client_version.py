@@ -11,13 +11,12 @@ import httpx
 from .constants import (
     CODEX_GITHUB_LATEST_RELEASE_URL,
     CODEX_GITHUB_MAX_RELEASE_BYTES,
-    CODEX_VERSION_TOTAL_TIMEOUT_SECONDS,
     CODEX_MAX_VERSION_BYTES,
     CODEX_NPM_LATEST_URL,
     CODEX_STABLE_VERSION_PATTERN,
     CODEX_VERSION_TIMEOUT_SECONDS,
+    CODEX_VERSION_TOTAL_TIMEOUT_SECONDS,
 )
-
 
 
 def parse_stable_version(value: str | None) -> tuple[int, int, int] | None:
@@ -35,15 +34,19 @@ def max_stable_version(*versions: str | None) -> str | None:
 async def _source_version(http: httpx.AsyncClient, source: str) -> str | None:
     url = CODEX_NPM_LATEST_URL if source == "npm" else CODEX_GITHUB_LATEST_RELEASE_URL
     max_bytes = CODEX_MAX_VERSION_BYTES if source == "npm" else CODEX_GITHUB_MAX_RELEASE_BYTES
-    headers = {"Accept": "application/json"} if source == "npm" else {
-        "Accept": "application/vnd.github+json", "User-Agent": "DeepTutor"
-    }
+    headers = (
+        {"Accept": "application/json"}
+        if source == "npm"
+        else {"Accept": "application/vnd.github+json", "User-Agent": "DeepTutor"}
+    )
     try:
         async with asyncio.timeout(CODEX_VERSION_TIMEOUT_SECONDS):
             # Standalone requests never inherit client cookies, headers or auth.
             response = await http.send(
                 httpx.Request("GET", url, headers=headers),
-                auth=None, follow_redirects=False, stream=True,
+                auth=None,
+                follow_redirects=False,
+                stream=True,
             )
             try:
                 response.raise_for_status()
@@ -72,7 +75,9 @@ async def _source_version(http: httpx.AsyncClient, source: str) -> str | None:
         return None
 
 
-async def discover_client_version(http: httpx.AsyncClient | None = None) -> tuple[str | None, str | None]:
+async def discover_client_version(
+    http: httpx.AsyncClient | None = None,
+) -> tuple[str | None, str | None]:
     if http is None:
         async with httpx.AsyncClient(timeout=CODEX_VERSION_TIMEOUT_SECONDS) as client:
             return await discover_client_version(client)

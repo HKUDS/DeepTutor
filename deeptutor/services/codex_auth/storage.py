@@ -19,9 +19,14 @@ from .contracts import CatalogSnapshot, CodexAuthError, CodexCredentials
 
 _SCHEMA_VERSION = 1
 _REFRESH_KEYS = (
-    "catalog_last_attempt_at", "catalog_last_success_at", "catalog_last_error_code",
-    "catalog_next_refresh_at", "catalog_client_version", "catalog_version_source",
-    "catalog_refresh_lease_until", "catalog_refresh_lease_owner",
+    "catalog_last_attempt_at",
+    "catalog_last_success_at",
+    "catalog_last_error_code",
+    "catalog_next_refresh_at",
+    "catalog_client_version",
+    "catalog_version_source",
+    "catalog_refresh_lease_until",
+    "catalog_refresh_lease_owner",
 )
 
 
@@ -241,7 +246,8 @@ class CodexCredentialStore:
             }
             try:
                 old_payload = self._read_json(
-                    self.credentials_path, code="credential_corrupt",
+                    self.credentials_path,
+                    code="credential_corrupt",
                     message="Stored Codex credentials are invalid.",
                 )
             except CodexAuthError as exc:
@@ -349,8 +355,9 @@ class CodexCredentialStore:
                 return False
             if (state.get("catalog_refresh_lease_until") or 0) > now:
                 return False
-            state.update(catalog_refresh_lease_owner=owner,
-                         catalog_refresh_lease_until=now + lease_seconds)
+            state.update(
+                catalog_refresh_lease_owner=owner, catalog_refresh_lease_until=now + lease_seconds
+            )
             _atomic_write_json(self.state_path, state)
             return True
 
@@ -362,21 +369,31 @@ class CodexCredentialStore:
                 _atomic_write_json(self.state_path, state)
 
     def record_catalog_refresh_result(
-        self, *, generation: int, attempted_at: int, next_refresh_at: int,
-        succeeded: bool, error_code: str | None, client_version: str | None = None,
+        self,
+        *,
+        generation: int,
+        attempted_at: int,
+        next_refresh_at: int,
+        succeeded: bool,
+        error_code: str | None,
+        client_version: str | None = None,
         version_source: str | None = None,
     ) -> None:
         with self._locked():
             state = self._read_state_unlocked()
             if state["generation"] != generation:
                 return
-            state.update(catalog_last_attempt_at=attempted_at,
-                         catalog_next_refresh_at=next_refresh_at,
-                         catalog_last_error_code=error_code)
+            state.update(
+                catalog_last_attempt_at=attempted_at,
+                catalog_next_refresh_at=next_refresh_at,
+                catalog_last_error_code=error_code,
+            )
             if succeeded:
-                state.update(catalog_last_success_at=attempted_at,
-                             catalog_client_version=client_version,
-                             catalog_version_source=version_source)
+                state.update(
+                    catalog_last_success_at=attempted_at,
+                    catalog_client_version=client_version,
+                    catalog_version_source=version_source,
+                )
             _atomic_write_json(self.state_path, state)
 
     def load_catalog_cache(self) -> dict[str, Any] | None:

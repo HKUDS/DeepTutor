@@ -1,4 +1,5 @@
 """Catalog freshness, metadata isolation and owner coordination regressions."""
+
 import asyncio
 import importlib.util
 from pathlib import Path
@@ -11,8 +12,15 @@ from typer.testing import CliRunner
 
 from deeptutor.services.codex_auth import client_version as versions
 from deeptutor.services.codex_auth.catalog import CodexModelCatalog
-from deeptutor.services.codex_auth.constants import CODEX_CLIENT_VERSION, CODEX_CATALOG_HEADER_SCHEMA
-from deeptutor.services.codex_auth.contracts import CatalogSnapshot, CodexCredentials, CodexAuthError
+from deeptutor.services.codex_auth.constants import (
+    CODEX_CATALOG_HEADER_SCHEMA,
+    CODEX_CLIENT_VERSION,
+)
+from deeptutor.services.codex_auth.contracts import (
+    CatalogSnapshot,
+    CodexAuthError,
+    CodexCredentials,
+)
 from deeptutor.services.codex_auth.storage import CodexCredentialStore
 
 
@@ -29,6 +37,7 @@ def test_numeric_versions():
 @pytest.mark.asyncio
 async def test_github_fallback_has_no_secrets():
     requests = []
+
     def handler(request):
         requests.append(request)
         assert "authorization" not in request.headers
@@ -37,9 +46,13 @@ async def test_github_fallback_has_no_secrets():
         if request.url.host == "registry.npmjs.org":
             return httpx.Response(404)
         assert request.headers["User-Agent"] == "DeepTutor"
-        return httpx.Response(200, json={"draft": False, "prerelease": False, "tag_name": "rust-v0.172.0"})
+        return httpx.Response(
+            200, json={"draft": False, "prerelease": False, "tag_name": "rust-v0.172.0"}
+        )
+
     async with httpx.AsyncClient(
-        transport=httpx.MockTransport(handler), auth=("secret", "secret"),
+        transport=httpx.MockTransport(handler),
+        auth=("secret", "secret"),
         headers={"Authorization": "Bearer sentinel", "chatgpt-account-id": "sentinel"},
         cookies={"session": "sentinel"},
     ) as http:
@@ -49,9 +62,11 @@ async def test_github_fallback_has_no_secrets():
 
 @pytest.mark.asyncio
 async def test_total_deadline_and_cancellation(monkeypatch):
-    monkeypatch.setattr(versions, "CODEX_VERSION_TOTAL_TIMEOUT_SECONDS", .03)
+    monkeypatch.setattr(versions, "CODEX_VERSION_TOTAL_TIMEOUT_SECONDS", 0.03)
+
     async def slow(request):
         await asyncio.sleep(1)
+
     async with httpx.AsyncClient(transport=httpx.MockTransport(slow)) as http:
         assert await versions.discover_client_version(http) == (None, None)
         task = asyncio.create_task(versions.discover_client_version(http))
@@ -66,6 +81,7 @@ async def test_legacy_etag_and_older_version_are_not_reused(tmp_path):
     store = CodexCredentialStore(tmp_path)
     creds = store.commit_credentials(credentials(), 0)
     seen = []
+
     def handler(request):
         if request.url.host != "chatgpt.com":
             return httpx.Response(503)
@@ -73,6 +89,7 @@ async def test_legacy_etag_and_older_version_are_not_reused(tmp_path):
         assert request.headers["originator"] == "codex_cli_rs"
         assert request.headers["version"] == CODEX_CLIENT_VERSION
         return httpx.Response(200, json={"models": []}, headers={"etag": "current"})
+
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
         catalog = CodexModelCatalog(store, http=http, version_http=http)
         first = await catalog.get(creds, force=True)
@@ -97,18 +114,30 @@ def test_lease_and_late_result_cannot_clobber_logout(tmp_path):
     assert not store.try_acquire_catalog_refresh_lease("two", 102, 120, creds.generation)
     assert store.try_acquire_catalog_refresh_lease("two", 221, 120, creds.generation)
     store.clear_credentials()
-    store.record_catalog_refresh_result(generation=creds.generation, attempted_at=100,
-        next_refresh_at=200, succeeded=True, error_code=None, client_version="9.0.0")
+    store.record_catalog_refresh_result(
+        generation=creds.generation,
+        attempted_at=100,
+        next_refresh_at=200,
+        succeeded=True,
+        error_code=None,
+        client_version="9.0.0",
+    )
     assert all(value is None for value in store.load_catalog_refresh_state().values())
 
 
 @pytest.mark.parametrize("provider", ["openai-codex", "openai_codex"])
 def test_refresh_cli(provider, monkeypatch):
     from deeptutor_cli import provider_cmd
+
     service = type("Service", (), {})()
-    service.refresh_models = AsyncMock(return_value={
-        "model_count": 3, "catalog_client_version": "0.171.0",
-        "catalog_version_source": "github", "active_model": "gpt-6.2-astra"})
+    service.refresh_models = AsyncMock(
+        return_value={
+            "model_count": 3,
+            "catalog_client_version": "0.171.0",
+            "catalog_version_source": "github",
+            "active_model": "gpt-6.2-astra",
+        }
+    )
     monkeypatch.setattr(provider_cmd, "get_codex_oauth_service", lambda: service)
     app = typer.Typer()
     provider_cmd.register(app)
@@ -136,15 +165,18 @@ async def test_drift_exit_codes(upstream, code, monkeypatch):
 @pytest.mark.asyncio
 async def test_scheduler_stops_promptly(monkeypatch):
     from deeptutor.services.codex_auth.scheduler import CodexCatalogRefreshScheduler
+
     scheduler = CodexCatalogRefreshScheduler()
     entered = asyncio.Event()
+
     async def run_once():
         entered.set()
         await asyncio.sleep(100)
+
     monkeypatch.setattr(scheduler, "run_once", run_once)
     await scheduler.start()
     await entered.wait()
-    await asyncio.wait_for(scheduler.stop(), .5)
+    await asyncio.wait_for(scheduler.stop(), 0.5)
     assert scheduler._task is None
 
 
@@ -153,6 +185,7 @@ async def test_scheduler_enters_each_owner_scope_without_empty_stores(tmp_path, 
     from deeptutor.multi_user import identity, paths
     from deeptutor.multi_user.context import get_current_user
     from deeptutor.services.codex_auth import scheduler as module
+
     monkeypatch.setattr(paths, "SYSTEM_ROOT", tmp_path / "system")
     monkeypatch.setattr(paths, "ADMIN_WORKSPACE_ROOT", tmp_path)
     monkeypatch.setattr(paths, "USERS_ROOT", tmp_path / "users")
@@ -170,9 +203,11 @@ async def test_scheduler_enters_each_owner_scope_without_empty_stores(tmp_path, 
     empty = tmp_path / "system/user-secrets/unused"
     empty.mkdir()
     seen = []
+
     class Service:
         async def refresh_models_if_due(self, **kwargs):
             seen.append(get_current_user().id)
+
     monkeypatch.setattr(module, "get_codex_oauth_service", lambda: Service())
     before = get_current_user()
     await module.CodexCatalogRefreshScheduler().run_once()
@@ -192,10 +227,17 @@ def test_gpt6_family_fallbacks():
         find_by_name,
         model_overrides_for,
     )
+
     assert "gpt-6" in OPENAI_REASONING_FAMILIES
     assert default_context_window_for_model(model="gpt-6.2-astra") == LARGE_CONTEXT_MODEL_DEFAULT
-    assert default_context_window_for_model(model="openai/gpt-6.2-astra") == LARGE_CONTEXT_MODEL_DEFAULT
-    assert default_context_window_for_model(model="custom-gpt-6-proxy") == DEFAULT_CONTEXT_WINDOW_FALLBACK
+    assert (
+        default_context_window_for_model(model="openai/gpt-6.2-astra")
+        == LARGE_CONTEXT_MODEL_DEFAULT
+    )
+    assert (
+        default_context_window_for_model(model="custom-gpt-6-proxy")
+        == DEFAULT_CONTEXT_WINDOW_FALLBACK
+    )
     assert model_overrides_for("custom-gpt-6-proxy", find_by_name("custom")) == {}
     assert model_overrides_for("gpt-6.2-astra", find_by_name("custom")) == {"temperature": None}
 
@@ -203,7 +245,10 @@ def test_gpt6_family_fallbacks():
 @pytest.mark.asyncio
 async def test_github_fallback_accepts_large_release_with_many_assets():
     assets = [
-        {"name": f"codex-asset-{i}.tar.gz", "browser_download_url": f"https://example.test/{'x' * 500}/{i}"}
+        {
+            "name": f"codex-asset-{i}.tar.gz",
+            "browser_download_url": f"https://example.test/{'x' * 500}/{i}",
+        }
         for i in range(196)
     ]
     payload = {"draft": False, "prerelease": False, "tag_name": "rust-v0.172.0", "assets": assets}
@@ -222,14 +267,23 @@ def test_atomic_due_check_prevents_back_to_back_worker_refetch(tmp_path):
     store = CodexCredentialStore(tmp_path)
     creds = store.commit_credentials(credentials(), 0)
     # Worker 1 acquires, refreshes, sets next_refresh_at=1000, and releases.
-    assert store.try_acquire_catalog_refresh_lease("w1", 100, 120, creds.generation, min_interval_seconds=600)
+    assert store.try_acquire_catalog_refresh_lease(
+        "w1", 100, 120, creds.generation, min_interval_seconds=600
+    )
     store.record_catalog_refresh_result(
-        generation=creds.generation, attempted_at=100, next_refresh_at=1000,
-        succeeded=True, error_code=None, client_version="0.171.0", version_source="npm",
+        generation=creds.generation,
+        attempted_at=100,
+        next_refresh_at=1000,
+        succeeded=True,
+        error_code=None,
+        client_version="0.171.0",
+        version_source="npm",
     )
     store.release_catalog_refresh_lease("w1")
     # Worker 2 trying at now=101 must be rejected atomically under the store lock.
-    assert not store.try_acquire_catalog_refresh_lease("w2", 101, 120, creds.generation, min_interval_seconds=600)
+    assert not store.try_acquire_catalog_refresh_lease(
+        "w2", 101, 120, creds.generation, min_interval_seconds=600
+    )
 
 
 def test_commit_credentials_repairs_malformed_prior_json_and_blocks_symlink(tmp_path):
@@ -237,8 +291,11 @@ def test_commit_credentials_repairs_malformed_prior_json_and_blocks_symlink(tmp_
     store.root.mkdir(parents=True)
     store.credentials_path.write_text("{corrupt", encoding="utf-8")
     store.record_catalog_refresh_result(
-        generation=0, attempted_at=100, next_refresh_at=999,
-        succeeded=False, error_code="catalog_unavailable",
+        generation=0,
+        attempted_at=100,
+        next_refresh_at=999,
+        succeeded=False,
+        error_code="catalog_unavailable",
     )
     committed = store.commit_credentials(credentials(), expected_generation=0)
     assert committed.generation == 1
@@ -256,10 +313,15 @@ async def test_stale_lease_does_not_write_error_into_new_generation(tmp_path):
     gen1 = store.commit_credentials(credentials(), 0)
     gen2 = store.commit_credentials(credentials(), gen1.generation)
     model_catalog = ModelCatalogService(tmp_path / "model_catalog.json")
-    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(503))) as http:
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _: httpx.Response(503))
+    ) as http:
         service = CodexOAuthService(
-            store, CodexModelCatalog(store, http=http, version_http=http), model_catalog,
-            oauth_client=CodexOAuthClient(http), clock=lambda: 500,
+            store,
+            CodexModelCatalog(store, http=http, version_http=http),
+            model_catalog,
+            oauth_client=CodexOAuthClient(http),
+            clock=lambda: 500,
         )
         with pytest.raises(CodexAuthError) as exc:
             await service._refresh_models(600, 900, expected_generation=gen1.generation)
@@ -289,22 +351,34 @@ async def test_logout_wins_over_inflight_token_rotation_across_workers(tmp_path)
         if request.url.path == "/oauth/token":
             refresh_entered.set()
             await allow_refresh_return.wait()
-            return httpx.Response(200, json={
-                "access_token": "access-2", "refresh_token": "refresh-2",
-                "id_token": "id-2", "account_id": "account", "expires_in": 3600,
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "access_token": "access-2",
+                    "refresh_token": "refresh-2",
+                    "id_token": "id-2",
+                    "account_id": "account",
+                    "expires_in": 3600,
+                },
+            )
         if request.url.path == "/oauth/revoke":
             return httpx.Response(200)
         return httpx.Response(200, json={"models": []})
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
         svc_a = CodexOAuthService(
-            store_a, CodexModelCatalog(store_a, http=http, version_http=http),
-            model_catalog, oauth_client=CodexOAuthClient(http), clock=lambda: 90,
+            store_a,
+            CodexModelCatalog(store_a, http=http, version_http=http),
+            model_catalog,
+            oauth_client=CodexOAuthClient(http),
+            clock=lambda: 90,
         )
         svc_b = CodexOAuthService(
-            store_b, CodexModelCatalog(store_b, http=http, version_http=http),
-            model_catalog, oauth_client=CodexOAuthClient(http), clock=lambda: 90,
+            store_b,
+            CodexModelCatalog(store_b, http=http, version_http=http),
+            model_catalog,
+            oauth_client=CodexOAuthClient(http),
+            clock=lambda: 90,
         )
         refresh_task = asyncio.create_task(svc_b.get_token())
         await refresh_entered.wait()
@@ -335,11 +409,28 @@ async def test_public_status_reflects_cross_worker_catalog_refresh(tmp_path):
             return httpx.Response(503)
         call_count += 1
         models = (
-            [{"slug": "gpt-5.6-sol", "display_name": "GPT-5.6 Sol", "visibility": "list", "priority": 1}]
+            [
+                {
+                    "slug": "gpt-5.6-sol",
+                    "display_name": "GPT-5.6 Sol",
+                    "visibility": "list",
+                    "priority": 1,
+                }
+            ]
             if call_count == 1
             else [
-                {"slug": "gpt-6.2-astra", "display_name": "GPT-6.2 Astra", "visibility": "list", "priority": 0},
-                {"slug": "gpt-5.6-sol", "display_name": "GPT-5.6 Sol", "visibility": "list", "priority": 1},
+                {
+                    "slug": "gpt-6.2-astra",
+                    "display_name": "GPT-6.2 Astra",
+                    "visibility": "list",
+                    "priority": 0,
+                },
+                {
+                    "slug": "gpt-5.6-sol",
+                    "display_name": "GPT-5.6 Sol",
+                    "visibility": "list",
+                    "priority": 1,
+                },
             ]
         )
         return httpx.Response(200, json={"models": models})
@@ -347,12 +438,18 @@ async def test_public_status_reflects_cross_worker_catalog_refresh(tmp_path):
     now = [1000]
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
         svc_a = CodexOAuthService(
-            store_a, CodexModelCatalog(store_a, http=http, version_http=http, clock=lambda: now[0]),
-            ModelCatalogService(catalog_path), oauth_client=CodexOAuthClient(http), clock=lambda: now[0],
+            store_a,
+            CodexModelCatalog(store_a, http=http, version_http=http, clock=lambda: now[0]),
+            ModelCatalogService(catalog_path),
+            oauth_client=CodexOAuthClient(http),
+            clock=lambda: now[0],
         )
         svc_b = CodexOAuthService(
-            store_b, CodexModelCatalog(store_b, http=http, version_http=http, clock=lambda: now[0]),
-            ModelCatalogService(catalog_path), oauth_client=CodexOAuthClient(http), clock=lambda: now[0],
+            store_b,
+            CodexModelCatalog(store_b, http=http, version_http=http, clock=lambda: now[0]),
+            ModelCatalogService(catalog_path),
+            oauth_client=CodexOAuthClient(http),
+            clock=lambda: now[0],
         )
         await svc_a.refresh_models()
         assert svc_a.public_status()["model_count"] == 1
@@ -368,6 +465,7 @@ async def test_public_status_reflects_cross_worker_catalog_refresh(tmp_path):
 
 def test_model_catalog_interprocess_lock_preserves_concurrent_updates(tmp_path):
     from concurrent.futures import ThreadPoolExecutor
+
     from deeptutor.services.config.model_catalog import ModelCatalogService
 
     catalog_path = tmp_path / "model_catalog.json"
@@ -377,10 +475,15 @@ def test_model_catalog_interprocess_lock_preserves_concurrent_updates(tmp_path):
 
     def add_profile(svc: ModelCatalogService, pid: str) -> None:
         def mutate(cat: dict) -> None:
-            cat["services"]["llm"]["profiles"].append({
-                "id": pid, "name": pid, "binding": "openai",
-                "models": [{"id": f"m-{pid}", "name": pid, "model": pid}],
-            })
+            cat["services"]["llm"]["profiles"].append(
+                {
+                    "id": pid,
+                    "name": pid,
+                    "binding": "openai",
+                    "models": [{"id": f"m-{pid}", "name": pid, "model": pid}],
+                }
+            )
+
         svc.update(mutate)
 
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -403,10 +506,15 @@ async def test_get_token_expected_generation_blocks_account_switch_in_refresh(tm
     gen1 = store.commit_credentials(credentials(), 0)
     model_catalog = ModelCatalogService(tmp_path / "model_catalog.json")
 
-    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(429))) as http:
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _: httpx.Response(429))
+    ) as http:
         service = CodexOAuthService(
-            store, CodexModelCatalog(store, http=http, version_http=http), model_catalog,
-            oauth_client=CodexOAuthClient(http), clock=lambda: 500,
+            store,
+            CodexModelCatalog(store, http=http, version_http=http),
+            model_catalog,
+            oauth_client=CodexOAuthClient(http),
+            clock=lambda: 500,
         )
         # Hold _refresh_lock while credentials rotate to gen 2 (account switch).
         async with service._refresh_lock:
@@ -444,18 +552,32 @@ async def test_cross_worker_401_invalidation_clears_stale_memory_snapshot(tmp_pa
             return httpx.Response(503)
         if mode[0] == "401":
             return httpx.Response(401)
-        return httpx.Response(200, json={
-            "models": [{"slug": "gpt-6.2-astra", "display_name": "GPT-6.2 Astra", "visibility": "list", "priority": 0}]
-        })
+        return httpx.Response(
+            200,
+            json={
+                "models": [
+                    {
+                        "slug": "gpt-6.2-astra",
+                        "display_name": "GPT-6.2 Astra",
+                        "visibility": "list",
+                        "priority": 0,
+                    }
+                ]
+            },
+        )
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
         svc_a = CodexOAuthService(
-            store_a, CodexModelCatalog(store_a, http=http, version_http=http),
-            ModelCatalogService(catalog_path), oauth_client=CodexOAuthClient(http),
+            store_a,
+            CodexModelCatalog(store_a, http=http, version_http=http),
+            ModelCatalogService(catalog_path),
+            oauth_client=CodexOAuthClient(http),
         )
         svc_b = CodexOAuthService(
-            store_b, CodexModelCatalog(store_b, http=http, version_http=http),
-            ModelCatalogService(catalog_path), oauth_client=CodexOAuthClient(http),
+            store_b,
+            CodexModelCatalog(store_b, http=http, version_http=http),
+            ModelCatalogService(catalog_path),
+            oauth_client=CodexOAuthClient(http),
         )
         await svc_a.refresh_models()
         assert svc_a.public_status()["model_count"] == 1
@@ -467,7 +589,9 @@ async def test_cross_worker_401_invalidation_clears_stale_memory_snapshot(tmp_pa
 
 
 @pytest.mark.asyncio
-async def test_logout_revokes_detached_credentials_even_when_catalog_cleanup_fails(tmp_path, monkeypatch):
+async def test_logout_revokes_detached_credentials_even_when_catalog_cleanup_fails(
+    tmp_path, monkeypatch
+):
     from deeptutor.services.codex_auth import service as service_mod
     from deeptutor.services.codex_auth.oauth import CodexOAuthClient
     from deeptutor.services.codex_auth.service import CodexOAuthService
@@ -490,7 +614,8 @@ async def test_logout_revokes_detached_credentials_even_when_catalog_cleanup_fai
     )
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
         svc = CodexOAuthService(
-            store, CodexModelCatalog(store, http=http, version_http=http),
+            store,
+            CodexModelCatalog(store, http=http, version_http=http),
             ModelCatalogService(tmp_path / "model_catalog.json"),
             oauth_client=CodexOAuthClient(http),
         )
@@ -549,24 +674,33 @@ async def test_concurrent_refresh_and_reasoning_effort_edit_share_lock_order(tmp
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.host != "chatgpt.com":
             return httpx.Response(503)
-        return httpx.Response(200, json={
-            "models": [{
-                "slug": "gpt-6.2-astra",
-                "display_name": "GPT-6.2 Astra",
-                "visibility": "list",
-                "priority": 0,
-                "supported_reasoning_levels": [{"effort": "low"}, {"effort": "high"}],
-            }]
-        })
+        return httpx.Response(
+            200,
+            json={
+                "models": [
+                    {
+                        "slug": "gpt-6.2-astra",
+                        "display_name": "GPT-6.2 Astra",
+                        "visibility": "list",
+                        "priority": 0,
+                        "supported_reasoning_levels": [{"effort": "low"}, {"effort": "high"}],
+                    }
+                ]
+            },
+        )
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
         svc_a = CodexOAuthService(
-            store_a, CodexModelCatalog(store_a, http=http, version_http=http),
-            ModelCatalogService(catalog_path), oauth_client=CodexOAuthClient(http),
+            store_a,
+            CodexModelCatalog(store_a, http=http, version_http=http),
+            ModelCatalogService(catalog_path),
+            oauth_client=CodexOAuthClient(http),
         )
         svc_b = CodexOAuthService(
-            store_b, CodexModelCatalog(store_b, http=http, version_http=http),
-            ModelCatalogService(catalog_path), oauth_client=CodexOAuthClient(http),
+            store_b,
+            CodexModelCatalog(store_b, http=http, version_http=http),
+            ModelCatalogService(catalog_path),
+            oauth_client=CodexOAuthClient(http),
         )
         await svc_a.refresh_models()
         await asyncio.wait_for(
@@ -593,9 +727,19 @@ async def test_superseded_refresh_publishes_latest_durable_cache_snapshot(tmp_pa
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.host != "chatgpt.com":
             return httpx.Response(503)
-        return httpx.Response(200, json={
-            "models": [{"slug": "gpt-5.6-sol", "display_name": "Old", "visibility": "list", "priority": 1}]
-        })
+        return httpx.Response(
+            200,
+            json={
+                "models": [
+                    {
+                        "slug": "gpt-5.6-sol",
+                        "display_name": "Old",
+                        "visibility": "list",
+                        "priority": 1,
+                    }
+                ]
+            },
+        )
 
     newer_payload = {
         "models": [
@@ -603,8 +747,9 @@ async def test_superseded_refresh_publishes_latest_durable_cache_snapshot(tmp_pa
             {"slug": "gpt-5.6-sol", "display_name": "Old", "visibility": "list", "priority": 1},
         ]
     }
-    from deeptutor.services.codex_auth.catalog import parse_models_response
     import hashlib
+
+    from deeptutor.services.codex_auth.catalog import parse_models_response
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
         cat_a = CodexModelCatalog(store_a, http=http, version_http=http, clock=lambda: 1000)
@@ -629,8 +774,11 @@ async def test_superseded_refresh_publishes_latest_durable_cache_snapshot(tmp_pa
 
         cat_a.get = get_then_worker_b_commits  # type: ignore[method-assign]
         svc_a = CodexOAuthService(
-            store_a, cat_a, ModelCatalogService(catalog_path),
-            oauth_client=CodexOAuthClient(http), clock=lambda: 1000,
+            store_a,
+            cat_a,
+            ModelCatalogService(catalog_path),
+            oauth_client=CodexOAuthClient(http),
+            clock=lambda: 1000,
         )
         status = await svc_a.refresh_models()
     assert status["model_count"] == 2
@@ -640,12 +788,18 @@ async def test_superseded_refresh_publishes_latest_durable_cache_snapshot(tmp_pa
 def test_drift_json_and_github_summary(tmp_path, monkeypatch, capsys):
     import json
     import sys
+
     path = Path(__file__).resolve().parents[3] / "scripts/check_codex_catalog_version.py"
     spec = importlib.util.spec_from_file_location("drift_output", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    result = {"bundled": CODEX_CLIENT_VERSION, "npm": "99.0.0",
-              "github": None, "upstream": "99.0.0", "status": "drift"}
+    result = {
+        "bundled": CODEX_CLIENT_VERSION,
+        "npm": "99.0.0",
+        "github": None,
+        "upstream": "99.0.0",
+        "status": "drift",
+    }
     monkeypatch.setattr(module, "check_versions", AsyncMock(return_value=(result, 2)))
     monkeypatch.setattr(sys, "argv", ["check", "--json", "--github-summary"])
     summary = tmp_path / "summary.md"

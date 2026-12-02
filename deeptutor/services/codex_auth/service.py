@@ -23,8 +23,8 @@ from deeptutor.services.config.runtime_settings import load_system_settings
 
 from .catalog import CodexModelCatalog
 from .constants import (
-    CODEX_AUTO_REFRESH_INTERVAL_SECONDS,
     CODEX_AUTO_REFRESH_FAILURE_BACKOFF_SECONDS,
+    CODEX_AUTO_REFRESH_INTERVAL_SECONDS,
     CODEX_AUTO_REFRESH_LEASE_SECONDS,
     CODEX_CALLBACK_PATH,
     CODEX_CALLBACK_PORTS,
@@ -692,7 +692,9 @@ class CodexOAuthService:
             CODEX_AUTO_REFRESH_INTERVAL_SECONDS, CODEX_AUTO_REFRESH_FAILURE_BACKOFF_SECONDS
         )
 
-    async def _refresh_models(self, interval: int, backoff: int, expected_generation: int | None = None) -> dict[str, Any]:
+    async def _refresh_models(
+        self, interval: int, backoff: int, expected_generation: int | None = None
+    ) -> dict[str, Any]:
         async with self._catalog_sync_lock:
             attempted_at = int(self._clock())
             generation = self._store.current_generation()
@@ -729,26 +731,38 @@ class CodexOAuthService:
                         )
                         self._last_snapshot = publish_snapshot
                 self._store.record_catalog_refresh_result(
-                    generation=attempt_generation, attempted_at=attempted_at,
-                    next_refresh_at=attempted_at + interval, succeeded=True, error_code=None,
+                    generation=attempt_generation,
+                    attempted_at=attempted_at,
+                    next_refresh_at=attempted_at + interval,
+                    succeeded=True,
+                    error_code=None,
                     client_version=publish_snapshot.client_version,
                     version_source=publish_snapshot.version_source,
                 )
             except Exception as exc:
-                if isinstance(exc, CodexAuthError) and exc.code in {"catalog_unauthorized", "catalog_forbidden"}:
+                if isinstance(exc, CodexAuthError) and exc.code in {
+                    "catalog_unauthorized",
+                    "catalog_forbidden",
+                }:
                     self._last_snapshot = None
                 if not (isinstance(exc, CodexAuthError) and exc.code == "generation_changed"):
                     with suppress(CodexAuthError, OSError):
                         self._store.record_catalog_refresh_result(
-                            generation=attempt_generation, attempted_at=attempted_at,
-                            next_refresh_at=attempted_at + backoff, succeeded=False,
-                            error_code=exc.code if isinstance(exc, CodexAuthError) else "catalog_refresh_failed",
+                            generation=attempt_generation,
+                            attempted_at=attempted_at,
+                            next_refresh_at=attempted_at + backoff,
+                            succeeded=False,
+                            error_code=exc.code
+                            if isinstance(exc, CodexAuthError)
+                            else "catalog_refresh_failed",
                         )
                 raise
             return self.public_status()
 
     async def refresh_models_if_due(
-        self, *, min_interval_seconds: int = CODEX_AUTO_REFRESH_INTERVAL_SECONDS,
+        self,
+        *,
+        min_interval_seconds: int = CODEX_AUTO_REFRESH_INTERVAL_SECONDS,
         failure_backoff_seconds: int = CODEX_AUTO_REFRESH_FAILURE_BACKOFF_SECONDS,
         lease_owner: str = "scheduler",
     ) -> bool:
@@ -770,7 +784,9 @@ class CodexOAuthService:
             )
             if not acquired:
                 return False
-            await self._refresh_models(min_interval_seconds, failure_backoff_seconds, credentials.generation)
+            await self._refresh_models(
+                min_interval_seconds, failure_backoff_seconds, credentials.generation
+            )
             return True
         except Exception:
             return False
@@ -1048,8 +1064,10 @@ class CodexOAuthService:
         except CodexAuthError:
             refresh_state = {}
         return {
-            "catalog_client_version": (snapshot.client_version if snapshot else None) or refresh_state.get("catalog_client_version"),
-            "catalog_version_source": (snapshot.version_source if snapshot else None) or refresh_state.get("catalog_version_source"),
+            "catalog_client_version": (snapshot.client_version if snapshot else None)
+            or refresh_state.get("catalog_client_version"),
+            "catalog_version_source": (snapshot.version_source if snapshot else None)
+            or refresh_state.get("catalog_version_source"),
             "catalog_last_attempt_at": refresh_state.get("catalog_last_attempt_at"),
             "catalog_last_error_code": refresh_state.get("catalog_last_error_code"),
             "catalog_next_refresh_at": refresh_state.get("catalog_next_refresh_at"),

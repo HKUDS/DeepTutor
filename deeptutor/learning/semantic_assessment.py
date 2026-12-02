@@ -13,7 +13,6 @@ import re
 import unicodedata
 
 from deeptutor.core.assessment import Verdict
-
 from deeptutor.learning.grading import numeric_equivalent
 
 # Only strip known table layout tags. A generic <...> pattern also consumes

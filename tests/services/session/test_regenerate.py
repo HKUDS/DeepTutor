@@ -585,7 +585,6 @@ class TestRegenerateLastTurn:
             )
         assert recorder.calls[0].get("reading_viewport") == expected
 
-
     def test_sqlite_replacement_rolls_back_if_anchor_update_fails(self, store, monkeypatch):
         sid, user_id, assistant_id = _seed_session(store)
 

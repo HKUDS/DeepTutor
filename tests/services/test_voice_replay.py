@@ -103,19 +103,26 @@ def test_cache_limits_and_expiry(monkeypatch):
 async def test_playback_caches_only_a_complete_stream(monkeypatch):
     from types import SimpleNamespace
 
-    from deeptutor.services.voice.base import TTSConfig
     from deeptutor.services.voice import replay as replay_store
+    from deeptutor.services.voice.base import TTSConfig
 
     starts = []
+
     async def stream(text, config):
         starts.append(text)
         yield b"\x00\x00"
         yield b"\x01\x00"
 
     config = TTSConfig(model="test", voice="reader")
-    monkeypatch.setattr(voice, "_prepare_speech", lambda text, **_: (
-        SimpleNamespace(stream_pcm=stream), text, config,
-    ))
+    monkeypatch.setattr(
+        voice,
+        "_prepare_speech",
+        lambda text, **_: (
+            SimpleNamespace(stream_pcm=stream),
+            text,
+            config,
+        ),
+    )
     monkeypatch.setattr(voice, "read_aloud_cache", replay_store.AudioReplayCache())
     partial = await voice.synthesize_for_playback("read", replay_for_user="alice")
     await anext(partial)

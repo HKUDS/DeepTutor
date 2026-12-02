@@ -6,17 +6,14 @@ import { useTranslation } from 'react-i18next'
 
 /** Only http(s) images outside this origin need consent. */
 export function isExternalImageSource(src: string): boolean {
-  // A relative reference always resolves against this page on server and client.
-  if (!/^(?:[a-z][a-z\d+.-]*:|[/\\]{2})/i.test(src.trim())) return false
   try {
-    const url = new URL(
-      src,
-      typeof window === 'undefined' ? 'http://localhost' : window.location.href
-    )
-    return (
-      (url.protocol === 'http:' || url.protocol === 'https:') &&
-      (typeof window === 'undefined' || url.origin !== window.location.origin)
-    )
+    const base = typeof window === 'undefined' ? 'https://relative-a.invalid' : window.location.href
+    const url = new URL(src, base)
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return false
+    if (typeof window !== 'undefined') return url.origin !== window.location.origin
+
+    // Only page-relative references change origin when resolved against another page.
+    return url.origin === new URL(src, 'https://relative-b.invalid').origin
   } catch {
     return false
   }

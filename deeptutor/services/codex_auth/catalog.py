@@ -13,13 +13,13 @@ import httpx
 
 from .client_version import discover_client_version, max_stable_version, parse_stable_version
 from .constants import (
-    CODEX_CLIENT_VERSION,
     CODEX_CATALOG_HEADER_SCHEMA,
-    CODEX_OAUTH_ORIGINATOR,
+    CODEX_CLIENT_VERSION,
     CODEX_FRESH_CACHE_SECONDS,
     CODEX_MAX_CATALOG_BYTES,
     CODEX_MAX_MODELS,
     CODEX_MODELS_URL,
+    CODEX_OAUTH_ORIGINATOR,
     CODEX_STALE_CACHE_SECONDS,
 )
 from .contracts import (
@@ -268,7 +268,9 @@ class CodexModelCatalog:
                     "Codex returned an invalid model catalog response.",
                     502,
                 )
-            snapshot = replace(cache, source="revalidated-cache", fetched_at=now, version_source=version_source)
+            snapshot = replace(
+                cache, source="revalidated-cache", fetched_at=now, version_source=version_source
+            )
             self._store.commit_catalog_cache(snapshot)
             return snapshot
 

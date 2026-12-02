@@ -1,6 +1,5 @@
 """Independent OpenAI Codex OAuth support for DeepTutor."""
 
-from .scheduler import CodexCatalogRefreshScheduler
 from .contracts import (
     CatalogSnapshot,
     CodexAuthError,
@@ -10,6 +9,7 @@ from .contracts import (
     TokenClaims,
     decode_codex_jwt,
 )
+from .scheduler import CodexCatalogRefreshScheduler
 from .service import (
     CodexOAuthService,
     get_codex_oauth_service,

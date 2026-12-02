@@ -115,7 +115,13 @@ async def test_json_recursion_failure_is_unavailable_and_closes_response(
     monkeypatch.setattr(
         "deeptutor.services.codex_auth.client_version.json.loads", reject_nested_json
     )
-    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda request: response if request.url.host == "registry.npmjs.org" else httpx.Response(503))) as http:
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda request: (
+                response if request.url.host == "registry.npmjs.org" else httpx.Response(503)
+            )
+        )
+    ) as http:
         assert await latest_client_version(http) is None
     assert response.is_closed
 
@@ -179,8 +185,6 @@ async def test_stream_is_closed_at_size_limit_or_total_deadline(stall: bool) -> 
         streams.append(stream)
         return httpx.Response(200, stream=stream)
 
-    async with httpx.AsyncClient(
-        transport=httpx.MockTransport(handler)
-    ) as http:
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
         assert await latest_client_version(http) is None
     assert streams and all(stream.closed for stream in streams)

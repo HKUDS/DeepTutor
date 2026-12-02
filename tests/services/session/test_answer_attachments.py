@@ -67,13 +67,14 @@ def test_answer_block_keeps_the_question_with_its_answer() -> None:
 
 
 def test_large_cards_share_one_turn_budget():
+    import json
+
     from deeptutor.services.session.answer_attachments import (
         QUESTION_ID_MAX_CHARS,
         QUESTION_MAX_CHARS,
         TURN_ANSWER_MAX_CHARS,
         read_answers,
     )
-    import json
 
     records = [
         {

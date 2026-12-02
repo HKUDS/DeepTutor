@@ -881,12 +881,15 @@ class TurnRequestPreparer:
             # Retain ownership until durable cleanup finishes, even if shutdown
             # cancels this waiter again during a browser disconnect.
             cleanup = asyncio.create_task(settle_admission())
-            while not cleanup.done():
-                try:
-                    await asyncio.shield(cleanup)
-                except asyncio.CancelledError:
-                    continue
-            cleanup.result()
+            try:
+                while not cleanup.done():
+                    try:
+                        await asyncio.shield(cleanup)
+                    except asyncio.CancelledError:
+                        continue
+                cleanup.result()
+            except Exception:
+                logger.exception("Failed to settle turn admission after interruption")
             raise
         if turn.pop(SUBMISSION_REPLAY_FIELD, False):
             if lease is not None and self.coordinator is not None:

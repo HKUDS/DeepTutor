@@ -1,4 +1,5 @@
 """Periodic owner-scoped Codex catalog refresh."""
+
 from __future__ import annotations
 
 import asyncio
@@ -8,8 +9,8 @@ import os
 from pathlib import Path
 
 from .constants import CODEX_AUTO_REFRESH_POLL_SECONDS
-from .service import get_codex_oauth_service
 from .contracts import CodexAuthError
+from .service import get_codex_oauth_service
 from .storage import _assert_safe_directory, _assert_safe_regular_path
 
 logger = logging.getLogger(__name__)
@@ -44,7 +45,7 @@ class CodexCatalogRefreshScheduler:
     async def run_once(self) -> None:
         from deeptutor.core.identities import is_partner_user_id
         from deeptutor.multi_user import identity, paths
-        from deeptutor.multi_user.models import CurrentUser, LOCAL_ADMIN_ID
+        from deeptutor.multi_user.models import LOCAL_ADMIN_ID, CurrentUser
 
         candidate_ids: list[str] = []
         if _has_credentials(paths.get_admin_path_service().get_user_root()):
@@ -79,7 +80,10 @@ class CodexCatalogRefreshScheduler:
                     if resolved is None:
                         continue
                     username, record = resolved
-                    if bool(record.get("disabled", False)) or str(record.get("role") or "user") == "admin":
+                    if (
+                        bool(record.get("disabled", False))
+                        or str(record.get("role") or "user") == "admin"
+                    ):
                         continue
                     user = CurrentUser(
                         id=owner_id,
