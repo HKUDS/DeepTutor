@@ -1,5 +1,5 @@
 {
-  "fingerprint": "c63cd0f860471e9333cba1ee628029d59d4a47c0f772b42dfc10be49fd72c66b",
+  "fingerprint": "91abd811fbcc334e2eb2827cd81bcce8907ed168aa301464a542fbbf9c40e645",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -4337,6 +4337,96 @@
         "kind": "http",
         "methods": [
           "PUT"
+        ]
+      }
+    ],
+    "deeptutor.api.routers.workspace_files:router": [
+      {
+        "path": "/files",
+        "name": "list_files",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/files/grant",
+        "name": "get_grant",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/files/grant",
+        "name": "post_grant",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/files/grant",
+        "name": "delete_grant",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/files/folders",
+        "name": "post_folder",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/files/upload",
+        "name": "post_upload",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/files/rename",
+        "name": "patch_rename",
+        "kind": "http",
+        "methods": [
+          "PATCH"
+        ]
+      },
+      {
+        "path": "/files",
+        "name": "delete_file",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/files/trash",
+        "name": "get_trash",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/files/restore",
+        "name": "post_restore",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/files/preview",
+        "name": "get_preview",
+        "kind": "http",
+        "methods": [
+          "GET"
         ]
       }
     ],
