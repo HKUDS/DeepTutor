@@ -911,6 +911,7 @@ class TurnRequestPreparer:
             capability=capability,
             payload=dict(payload),
             lease=lease,
+            replace_assistant_message_id=replace_assistant_message_id,
         )
         # Publish an ownership marker before trying to recover another path
         # lease. Two start_turn calls can otherwise interleave after the first
@@ -1005,14 +1006,6 @@ class TurnRequestPreparer:
                     metadata=session_metadata,
                 ),
             )
-            # Regenerate must remove the old answer before the new task reads
-            # conversation history. Do it only after the new turn has passed
-            # admission (including workspace, capability, and model access),
-            # while no execution task has been scheduled yet. A rejected replay
-            # must leave the original assistant row and its id intact.
-            if replace_assistant_message_id is not None:
-                if not await self.store.delete_message(replace_assistant_message_id):
-                    raise RuntimeError("Unable to replace the previous assistant message")
             async with self._lock:
                 from deeptutor.services.workspace.activity import acquire_activity
 
@@ -1054,10 +1047,9 @@ class TurnRequestPreparer:
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         """Re-run the prior user message in ``session_id``.
 
-        Deletes the trailing assistant message (if any), then dispatches a new
-        turn with ``persist_user_message=False`` and ``regenerate=True`` so
-        the runtime knows not to duplicate the user row or refresh long-term
-        memory a second time. The original user message stays in place.
+        Reuses the saved user row and replaces the trailing assistant message
+        when the regenerated answer is persisted. The runtime skips long-term
+        memory refresh for the repeated question.
 
         ``overrides.replay_snapshot`` opts into restoring the saved per-turn
         request for a persisted failed-turn Resend. Without it, Regenerate

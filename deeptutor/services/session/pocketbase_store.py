@@ -945,6 +945,7 @@ class PocketBaseSessionStore:
         attachments: list[dict[str, Any]] | None = None,
         metadata: dict[str, Any] | None = None,
         parent_message_id: int | str | None = None,
+        replace_assistant_message_id: int | str | None = None,
     ) -> int | str:
         sid = _validate_id(session_id, "session_id")
         now = time.time()
@@ -976,7 +977,16 @@ class PocketBaseSessionStore:
             return record
 
         try:
+            if replace_assistant_message_id is not None and (
+                role != "assistant"
+                or await self.get_message_role(sid, replace_assistant_message_id) != "assistant"
+            ):
+                raise ValueError("Previous assistant message no longer exists")
             record = await asyncio.to_thread(_add)
+            if replace_assistant_message_id is not None and not await self.delete_message(
+                replace_assistant_message_id
+            ):
+                raise RuntimeError("Unable to retire the previous assistant message")
             # Return the real PocketBase record id — the same id
             # ``get_messages`` serves — so callers (e.g. the DONE-event
             # reconcile metadata) hand the frontend ids that match what a
@@ -1334,12 +1344,16 @@ class PocketBaseSessionStore:
 
     @_captured_store_context
     async def get_messages_for_context(
-        self, session_id: str, leaf_message_id: int | None = None
+        self, session_id: str, leaf_message_id: int | str | None = None
     ) -> list[dict[str, Any]]:
-        # leaf_message_id (branch-aware context) is not supported on PocketBase
-        # yet; fall back to the linear, append-only view.
-        _ = leaf_message_id
         messages = await self.get_messages(session_id)
+        if isinstance(leaf_message_id, str):
+            for index, message in enumerate(messages):
+                if message["id"] == leaf_message_id:
+                    messages = messages[: index + 1]
+                    break
+            else:
+                return []
         return [
             {
                 "id": m["id"],

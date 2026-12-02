@@ -281,8 +281,10 @@ class TurnExecutor:
             # store auto-appends to the latest message in the session.
             branch_parent_explicit = "parent_message_id" in payload
             branch_parent_raw = payload.get("parent_message_id")
-            branch_parent_id: int | None
-            if branch_parent_explicit:
+            branch_parent_id: int | str | None
+            if execution.replace_assistant_message_id is not None:
+                branch_parent_id = payload["regenerated_from_message_id"]
+            elif branch_parent_explicit:
                 try:
                     branch_parent_id = (
                         int(branch_parent_raw) if branch_parent_raw is not None else None
@@ -1238,6 +1240,11 @@ class TurnExecutor:
                 # needs an explicit link to hide an older failed attempt.
                 parent["parent_message_id"] = payload["regenerated_from_message_id"]
 
+            replacement = execution.replace_assistant_message_id
+            turn_status, turn_error = _resolve_turn_outcome(assistant_events, pending_done_event)
+            if replacement is not None:
+                parent["replace_assistant_message_id"] = replacement
+
             async def _save_assistant_reply() -> int | str:
                 message_id = await self.store.add_message(
                     session_id=session_id,
@@ -1249,17 +1256,17 @@ class TurnExecutor:
                     metadata=assistant_provider_metadata,
                     **parent,
                 )
+                if replacement is not None and not message_id:
+                    raise RuntimeError("Unable to persist the replacement assistant message")
                 await self.store.link_turn_message(turn_id, message_id)
                 return message_id
 
             # The database can commit the insert before returning its id.
             # Let the same write finish linking the row if Stop arrives.
-            assistant_write = asyncio.create_task(_save_assistant_reply())
-            assistant_message_id = await asyncio.shield(assistant_write)
-            turn_status, turn_error = _resolve_turn_outcome(
-                assistant_events,
-                pending_done_event,
-            )
+            assistant_message_id = None
+            if replacement is None or turn_status == "completed":
+                assistant_write = asyncio.create_task(_save_assistant_reply())
+                assistant_message_id = await asyncio.shield(assistant_write)
             failure_code, retryable = _resolve_turn_failure_metadata(assistant_events)
             if pending_done_event is None:
                 pending_done_event = StreamEvent(
@@ -1422,7 +1429,9 @@ class TurnExecutor:
             if assistant_write is not None:
                 with contextlib.suppress(Exception):
                     await asyncio.shield(assistant_write)
-            elif partial_content or generated_attachments or assistant_events:
+            elif execution.replace_assistant_message_id is None and (
+                partial_content or generated_attachments or assistant_events
+            ):
                 with contextlib.suppress(Exception):
                     assistant_message_id = await asyncio.shield(
                         self.store.add_message(
