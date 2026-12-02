@@ -116,6 +116,22 @@ def _rag_sources(result: dict[str, Any], *, query: str, kb_name: str) -> list[di
     return sources
 
 
+def _require_attached_kb(kb_name: str, kwargs: dict[str, Any]) -> None:
+    """Refuse a knowledge base outside the turn's attachment list.
+
+    The list is reserved (the model cannot supply it) and only set when the
+    caller scopes the turn, e.g. a chat that keeps the KB tools mounted after
+    the user detached every knowledge base.
+    """
+    attached = kwargs.get("_attached_kb_names")
+    if attached is None or kb_name in attached:
+        return
+    raise ValueError(
+        f"Knowledge base '{kb_name}' is not attached to this turn; "
+        "ask the user to attach it before searching it."
+    )
+
+
 def _rag_selector_error(message: str) -> ToolResult:
     return ToolResult(
         content=message,
@@ -398,6 +414,7 @@ class RAGTool(_PromptHintsMixin, BaseTool):
         kb_name = str(kwargs.get("kb_name") or "").strip()
         if not kb_name:
             raise ValueError("RAG requires an explicit kb_name.")
+        _require_attached_kb(kb_name, kwargs)
         event_sink = None if kwargs.get("_mastery_source_context") else kwargs.get("event_sink")
         vision_supported = bool(kwargs.get("_vision_supported", False))
         from deeptutor.services.rag.source_visuals import (
@@ -706,6 +723,7 @@ class KbFilesTool(_PromptHintsMixin, BaseTool):
         kb_name = str(kwargs.get("kb_name") or "").strip()
         if not kb_name:
             raise ValueError("kb_files requires an explicit kb_name.")
+        _require_attached_kb(kb_name, kwargs)
         pattern = str(kwargs.get("pattern") or "").strip()
         language = str(kwargs.get("language") or "en")
 
@@ -801,6 +819,7 @@ class KnowledgeFrontierTool(_PromptHintsMixin, BaseTool):
         kb_name = str(kwargs.get("kb_name") or "").strip()
         if not kb_name:
             raise ValueError("knowledge_frontier requires an explicit kb_name.")
+        _require_attached_kb(kb_name, kwargs)
 
         manifest = await asyncio.to_thread(resolve_kb_manifest, kb_name, limit=20)
         if manifest is None:
