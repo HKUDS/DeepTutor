@@ -6,6 +6,8 @@ import re
 
 from deeptutor.utils.filenames import safe_filename as safe_filename
 
+_UNESCAPED_PIPE_RE = re.compile(r"(?<!\\)\|")
+
 
 def detect_image_mime(data: bytes) -> str | None:
     """Detect image MIME type from magic bytes, ignoring file extension."""
@@ -76,9 +78,10 @@ def split_markdown_table_row(line: str) -> list[str]:
     line = line.strip()
     if line.startswith("|"):
         line = line[1:]
-    if line.endswith("|"):
+    if line.endswith("|") and not line.endswith("\\|"):
         line = line[:-1]
-    return [cell.strip() for cell in line.split("|")]
+    # ``\|`` is a literal pipe inside a cell, not a column separator.
+    return [cell.strip().replace("\\|", "|") for cell in _UNESCAPED_PIPE_RE.split(line)]
 
 
 def is_markdown_table_separator_row(cells: list[str]) -> bool:
