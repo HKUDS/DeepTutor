@@ -144,6 +144,27 @@ def test_connect_returns_conflict_while_the_name_is_being_deleted(client, monkey
     assert "already being deleted" in response.json()["detail"]
 
 
+def test_move_guard_rejects_a_reserved_name(tmp_path):
+    """The manager itself, not a stub, refuses a name that is being deleted.
+
+    ``register_subagent_connection`` runs the move-id guard before writing, so
+    this is where a connect actually loses the race with a delete.
+    """
+    from deeptutor.knowledge.catalog import KnowledgeBaseDeletionInProgress, kb_catalog
+    from deeptutor.knowledge.manager import KnowledgeBaseManager
+
+    manager = KnowledgeBaseManager(base_dir=str(tmp_path / "kbs"))
+
+    with kb_catalog(manager.base_dir).reserve_deletion("MyClaude"):
+        with pytest.raises(KnowledgeBaseDeletionInProgress, match="already being deleted"):
+            manager.register_subagent_connection("MyClaude", "claude_code")
+
+    assert manager.get_kb_entry("MyClaude") is None
+    # Once the delete finishes the name is usable again.
+    entry = manager.register_subagent_connection("MyClaude", "claude_code")
+    assert entry["type"] == "subagent"
+
+
 def test_connect_list_and_disconnect_roundtrip(client, tmp_path):
     created = client.post(
         "/api/subagents/connections",
