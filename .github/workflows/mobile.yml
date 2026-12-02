@@ -79,7 +79,7 @@ jobs:
   ios:
     name: iOS simulator build
     runs-on: macos-26-intel
-    timeout-minutes: 50
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
