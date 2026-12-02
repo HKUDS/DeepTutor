@@ -1594,7 +1594,7 @@ export default memo(function ChatComposer({
   // The classic layout keeps the tray under the box; the modern and focus
   // layouts move it above the box in a conversation so the input stays on
   // the bottom edge.
-  const trayAbove = hasMessages && arrangement.modeInTray;
+  const trayAbove = (hasMessages || docked) && arrangement.modeInTray;
 
   const composerTray =
     trayMode || trayCreate || answerMode || trayEnd || modelSelectorInTray ? (
