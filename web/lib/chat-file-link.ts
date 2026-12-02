@@ -7,6 +7,21 @@ export function isChatFileLink(href: string): boolean {
   )
 }
 
+/** Map a pasted same-origin file URL back to the route used by the chat viewer. */
+export function chatFilePath(href: string, origin?: string): string | undefined {
+  if (isChatFileLink(href)) return href
+  if (!origin || !/^https?:\/\//i.test(href) || /[\\\r\n\t]/.test(href)) return
+
+  try {
+    const url = new URL(href)
+    if (url.origin !== origin || url.username || url.password) return
+    const path = url.pathname + url.search + url.hash
+    return isChatFileLink(path) ? path : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** Published lesson pages render model-written scripts in the lesson sandbox. */
 export function isChatVideoLessonLink(href: string): boolean {
   if (!isChatFileLink(href)) return false
