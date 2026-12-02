@@ -954,7 +954,12 @@ function buildMenu() {
 
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 else {
-  app.on('second-instance', () => { window?.show(); window?.focus(); });
+  let shellReady = process.platform !== 'darwin';
+  app.on('second-instance', () => {
+    if (!shellReady || quitting) return;
+    window?.show();
+    window?.focus();
+  });
   app.on('before-quit', event => {
     if (exitAllowed) return;
     event.preventDefault();
@@ -994,6 +999,7 @@ else {
         ...minWindowSize(screen.getDisplayMatching(initialBounds).workArea) }
     : { width: 1360, height: 920, minWidth: 900, minHeight: 620 };
   window = new BrowserWindow({
+    show: shellReady,
     title: 'Open DeepTutor', ...size,
     backgroundColor: currentChromeBackground(),
     ...(WINDOWS
@@ -1071,6 +1077,12 @@ else {
   })) ipcMain.handle(`desktop:${channel}`, (event, ...args) => { trustedShell(event); return handler(...args); });
   buildMenu();
   watchInterface();
+  if (!shellReady) {
+    window.once('ready-to-show', () => {
+      shellReady = true;
+      if (!quitting) window.show();
+    });
+  }
   await window.loadURL(shellURL);
   void boot();
   }).catch(async error => {
