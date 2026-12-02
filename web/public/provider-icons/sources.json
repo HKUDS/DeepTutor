@@ -124,9 +124,10 @@
       "source": "Official website asset"
     },
     "morse.svg": {
-      "url": "https://trymorse.ai/brand/favicon.svg",
-      "sha256": "24c3329bd7712850b6059dccc0804d274ff9580ca23c74be1f479d7942d20b0d",
-      "source": "Official website asset"
+      "url": "https://trymorse.ai/brand/mark.svg",
+      "sha256": "8d4850546274f69d3661f7792127f58bc0a1eb0825fa408e3ca53592a1dd8257",
+      "source": "Official website asset",
+      "note": "Official one-ink mark, same paths; its single-colour fills set to currentColor for the mono treatment"
     },
     "api-route.png": {
       "url": "https://www.api-route.com/apple-touch-icon.png?v=2",

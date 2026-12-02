@@ -42,7 +42,7 @@ export const PROVIDER_ICONS: Readonly<Record<string, ProviderIconSpec>> = {
   minimax_anthropic: { file: "minimax-color.svg" },
   mistral: { file: "mistral-color.svg" },
   moonshot: { file: "moonshot.svg", mono: true },
-  morse: { file: "morse.svg" },
+  morse: { file: "morse.svg", mono: true },
   novita: { file: "novita-official.svg", mono: true },
   nvidia_nim: { file: "nvidia-color.svg" },
   opper: { file: "opper.png", darkFile: "opper-dark.png" },
