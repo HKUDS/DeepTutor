@@ -525,6 +525,7 @@ class AgentLoop:
                     max_tokens=output_budget,
                     tool_schemas=finish_tools,
                     dispatch_tool_calls=False,
+                    annotate_failure=False,
                 )
             except LLMError:
                 # Preserve structured provider/config errors (400/401/429,
@@ -868,6 +869,7 @@ class AgentLoop:
         defer_visible_output: bool = False,
         tool_choice: str | None = None,
         dispatch_tool_calls: bool = True,
+        annotate_failure: bool = True,
     ) -> LLMCallResult:
         prepare = getattr(self.pipeline, "prepare_model_request", None)
         lesson_messages = await prepare(self.context, self.stream, messages) if prepare else []
@@ -1297,7 +1299,11 @@ class AgentLoop:
                             attempt += 1
                             continue
                     # Otherwise it must not reach the user as the SDK's bare
-                    # "Error code: 502" (#2693 P0).
+                    # "Error code: 502" (#2693 P0). The forced-finish salvage
+                    # call opts out: #2825 makes it re-raise the provider's own
+                    # exception so callers keep the structured detail.
+                    if not annotate_failure:
+                        raise
                     failed_provider, failed_model = provider_label(self.pipeline)
                     annotated = annotate_provider_failure(
                         exc,
