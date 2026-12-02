@@ -31,8 +31,16 @@ class KnowledgeBaseCatalog:
         self._deleting: dict[str, str] = {}
 
     def is_deleting(self, name: str) -> bool:
-        with self.lock:
-            return normcase(name) in self._deleting
+        """Whether ``name`` is currently reserved for a running delete.
+
+        Reads without taking the lock: every write to ``_deleting`` is a single
+        ``dict`` insert or delete, so a reader sees either the before or the
+        after state and never a torn one. That matters because asynchronous
+        routes call this on the event loop — waiting for the lock there would
+        block every request behind a worker thread holding it, which is the
+        stall this module exists to remove.
+        """
+        return normcase(name) in self._deleting
 
     def deleting_names(self) -> set[str]:
         """Names under deletion, as registered (the spelling callers passed in).

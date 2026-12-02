@@ -3608,7 +3608,10 @@ async def upload_files(
         if rag_provider is not None and str(rag_provider).strip():
             requested_provider = _validate_registered_provider(rag_provider)
 
-        kb_entry = _load_kb_entry_or_404(manager, kb_name)
+        # Catalog reads and the delete-reservation probe both touch the lock
+        # that worker threads hold through slow config reads, so keep them off
+        # the event loop.
+        kb_entry = await asyncio.to_thread(_load_kb_entry_or_404, manager, kb_name)
         _assert_kb_writable_or_409(kb_name, kb_entry)
         # Check before creating ``raw/``: the catalog only rejects writers when
         # the status is persisted, which happens after the upload has already
@@ -3667,7 +3670,8 @@ async def upload_files(
 
         logger.info(f"Uploading {len(uploaded_files)} files to KB '{kb_name}'")
 
-        _mark_kb_queued_for_processing(
+        await asyncio.to_thread(
+            _mark_kb_queued_for_processing,
             manager,
             kb_name,
             task_id,
@@ -3781,6 +3785,20 @@ async def create_knowledge_base(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except WorkspaceError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+def run_on_catalog_thread(work):
+    """Run ``work`` on a worker thread and return its result.
+
+    For synchronous callbacks that the framework invokes on the event loop
+    (Starlette awaits an async background task function). Taking the catalog
+    lock inline there would block every request behind whichever thread owns
+    it, which is the stall this module exists to remove.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="kb-catalog") as pool:
+        return pool.submit(work).result()
 
 
 def _clear_reindex_flags(
@@ -4269,13 +4287,18 @@ async def run_reindex_task(
                 # ProgressTracker persists through its own manager instance. Refresh
                 # this cached instance before clearing flags so stale processing
                 # state cannot overwrite the completed status it just wrote.
-                # `persist_terminal_state` is synchronous and runs inside the
-                # reindex background task, so it already owns a worker thread.
-                cleared = _clear_reindex_flags(
-                    manager,
-                    kb_name,
-                    candidate_root=candidate_root,
-                    signature_hash=signature_hash,
+                #
+                # This callback is synchronous but runs on the event loop: Starlette
+                # awaits an async task function rather than handing it to a thread
+                # pool. Take the catalog lock on a worker thread so a slow read does
+                # not stall the server.
+                cleared = run_on_catalog_thread(
+                    lambda: _clear_reindex_flags(
+                        manager,
+                        kb_name,
+                        candidate_root=candidate_root,
+                        signature_hash=signature_hash,
+                    )
                 )
                 if cleared is None:
                     return
@@ -4524,8 +4547,13 @@ async def reindex_knowledge_base(
         task_id = _build_unique_task_id("kb_reindex", kb_name)
         get_task_stream_manager().ensure_task(task_id)
 
-        _mark_kb_queued_for_processing(
-            manager, kb_name, task_id, "Queueing re-index...", status="initializing"
+        await asyncio.to_thread(
+            _mark_kb_queued_for_processing,
+            manager,
+            kb_name,
+            task_id,
+            "Queueing re-index...",
+            status="initializing",
         )
 
         background_tasks.add_task(
@@ -5117,7 +5145,8 @@ async def sync_folder(kb_name: str, folder_id: str, background_tasks: Background
         # It is updated in run_upload_processing_task only after successful processing.
         # This prevents marking files as synced if processing fails (race condition fix).
 
-        _mark_kb_queued_for_processing(
+        await asyncio.to_thread(
+            _mark_kb_queued_for_processing,
             manager,
             kb_name,
             task_id,
