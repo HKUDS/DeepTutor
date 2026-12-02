@@ -250,7 +250,10 @@ async def test_exec_tool_hides_physical_workspace_paths(
 
 
 @pytest.mark.asyncio
-async def test_brainstorm_tool_passes_declared_arguments(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("language", [None, "ja"])
+async def test_brainstorm_tool_passes_declared_arguments(
+    monkeypatch: pytest.MonkeyPatch, language: str | None
+) -> None:
     captured: dict[str, Any] = {}
 
     async def fake_brainstorm(**kwargs: Any) -> dict[str, Any]:
@@ -262,12 +265,14 @@ async def test_brainstorm_tool_passes_declared_arguments(monkeypatch: pytest.Mon
     result = await BrainstormTool().execute(
         topic="agent-native tutoring",
         context="Focus on fast ideation",
+        _language=language,
     )
 
     assert "Test idea" in result.content
     assert captured == {
         "topic": "agent-native tutoring",
         "context": "Focus on fast ideation",
+        "language": language,
     }
 
 
@@ -589,7 +594,10 @@ async def test_exec_tool_rejects_bad_input() -> None:
 
 
 @pytest.mark.asyncio
-async def test_reason_tool_passes_declared_arguments(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("language", [None, "ja"])
+async def test_reason_tool_passes_declared_arguments(
+    monkeypatch: pytest.MonkeyPatch, language: str | None
+) -> None:
     captured: dict[str, Any] = {}
 
     async def fake_reason(**kwargs: Any) -> dict[str, Any]:
@@ -601,10 +609,15 @@ async def test_reason_tool_passes_declared_arguments(monkeypatch: pytest.MonkeyP
     result = await ReasonTool().execute(
         query="derive the formula",
         context="prior work",
+        _language=language,
     )
 
     assert result.content == "reasoned"
-    assert captured == {"query": "derive the formula", "context": "prior work"}
+    assert captured == {
+        "query": "derive the formula",
+        "context": "prior work",
+        "language": language,
+    }
 
 
 @pytest.mark.asyncio

@@ -14,8 +14,10 @@ One chat turn = ONE agent loop over a single growing conversation:
   calls is the "no exploration needed" fast path);
 * if the exploration budget runs out while work is still in protocol, a
   small bounded settlement phase keeps tools available for already-started
-  follow-up (including user input); one final tool-less round is forced only
-  after that settlement allowance is exhausted.
+  follow-up (including user input); one final forced-finish round follows only
+  after that settlement allowance is exhausted. It still sends the turn's tool
+  schemas so the request keeps its cached prefix, but tells the model to stop
+  calling tools and never dispatches a tool call it returns anyway.
 
 ``ask_user`` pauses the turn for a reply and resumes in-protocol; an
 unresolved pause (or a terminator tool) halts the turn.
@@ -32,6 +34,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import suppress
+import dataclasses
 import json
 import logging
 import os
@@ -53,6 +56,12 @@ from deeptutor.agents.loop.loop_state import (
     _reasoning_budget_exhausted,
 )
 from deeptutor.agents.loop.prompt_blocks import TOOL_MANIFEST_SNAPSHOT
+from deeptutor.agents.loop.provider_visibility import (
+    annotate_provider_failure,
+    provider_label,
+    retry_notice,
+    unavailable_message,
+)
 from deeptutor.core.context import UnifiedContext
 from deeptutor.core.trace import build_trace_metadata, merge_trace_metadata, new_call_id
 from deeptutor.runtime.agentic.messages import (
@@ -92,6 +101,7 @@ from deeptutor.services.llm.request_compat import (
 )
 from deeptutor.services.llm.usage_frame import usage_breakdown
 from deeptutor.services.llm.utils import unreachable_endpoint_hint
+from deeptutor.services.model_selection.fallbacks import fallback_count
 
 if TYPE_CHECKING:  # pragma: no cover
     from deeptutor.agents.loop.pipeline import AgenticLoopPipeline
@@ -103,15 +113,19 @@ logger = logging.getLogger(__name__)
 LOOP_STAGE = "responding"
 # Settlement is deliberately small but large enough for the longest built-in
 # interaction boundary: register state -> ask/resume -> record result -> reply.
-# A single additional tool-less hard finish follows if all of these rounds
-# still request tools. A receipt-backed capability delivery can use that final
+# A single additional hard finish (tools still sent, never dispatched) follows
+# if all of these rounds still request tools. A receipt-backed capability delivery can use that final
 # round instead, with a restricted tool surface: the bound stays exploration + 4.
 MAX_SETTLEMENT_ROUNDS = 3
 # Reasoning-only completions can recur when a model rewrites its plan instead
 # of acting. Give it a stronger directive on the second miss, then use the
-# forced tool-less finish instead of spending the full exploration budget on
-# the same failure.
+# forced finish instead of spending the full exploration budget on the same
+# failure.
 MAX_REASONING_ONLY_RECOVERIES = 2
+# The forced finish keeps the turn's tools in the request (see
+# ``_forced_finish``). A tool call it returns anyway is not run; the model gets
+# one repair round, then the turn ends with the fallback answer.
+MAX_FORCED_FINISH_ATTEMPTS = 2
 # The SDK already retries failures that happen before response headers. These
 # short outer retries also cover SSE connections that fail before yielding any
 # user-visible output. Once output is visible, replay is unsafe because it can
@@ -399,6 +413,42 @@ class AgentLoop:
         messages[:] = prefix
         return boundary
 
+    def _forced_finish_tool_schemas(self) -> list[dict[str, Any]] | None:
+        """The tool list the last round actually sent, for the forced finish.
+
+        ``self.tool_schemas`` is live: the deferred loader appends to it after
+        a round is sent, so reading it here could add tools the previous
+        request never had and change the prefix this round is meant to reuse.
+        The request snapshot is the copy taken when that round went out. No
+        tools when the last round had none (text-manifest mode, or a provider
+        that rejected the schemas and the turn fell back to prose).
+        """
+        if not self._request_tools or self._last_request is None:
+            return None
+        return list(self._last_request.tool_schemas) or None
+
+    def _skipped_tool_round_message(self, result: LLMCallResult) -> dict[str, Any]:
+        """History entry for a forced-finish round whose tool calls were not run.
+
+        It carries the round's text and reasoning but no ``tool_calls``, and
+        drops native Responses items when they hold a ``function_call``: they
+        are replayed verbatim, and a call without its output is rejected. An
+        empty text block next to thinking blocks is rejected too (Anthropic),
+        so a round that only called a tool leaves a short note instead.
+        """
+        text = result.text
+        if not text.strip():
+            text = self.pipeline._t(
+                "loop.finish_tool_call_skipped",
+                default="(Tool call not run: the turn must finish now.)",
+            )
+        items = result.response_output_items
+        if any(isinstance(item, dict) and item.get("type") == "function_call" for item in items):
+            items = []
+        return _assistant_round_message(
+            dataclasses.replace(result, text=text, response_output_items=items, tool_calls=[])
+        )
+
     async def _reject_capability_finish(self) -> LoopOutcome:
         """Fail a turn whose required interaction could not be completed."""
         await self.stream.progress(
@@ -456,37 +506,81 @@ class AgentLoop:
             metadata={"trace_kind": "warning"},
         )
         self._append_loop_instruction(messages, self.pipeline._finish_exhausted_instruction())
-        try:
-            result = await self._call_llm(
-                messages=messages,
-                label=self.pipeline._t("labels.final_response", default="Final response"),
-                call_kind="llm_final_response",
-                trace_role="response",
-                max_tokens=output_budget,
-                tool_schemas=None,  # tools disabled so the model must finish
-            )
-        except LLMError:
-            # Preserve structured provider/config errors (400/401/429, transport,
-            # budget, etc.). Turning a rejected salvage request into a completed
-            # empty-answer notice hides the provider's error detail, suppresses
-            # retry UI, and persists the fallback string into conversation history.
-            raise
-        except Exception as exc:
-            from openai import APIError
-
-            from deeptutor.core.capability_protocol import CapabilityPrerequisiteError
-
-            if isinstance(exc, (CapabilityPrerequisiteError, APIError)):
+        # The tools stay in the request, byte for byte what the last round
+        # sent, so this round starts with the same prefix as the rest of the
+        # turn: prompt caches key on tools, then system, then messages, and
+        # dropping the tools here re-sends the whole history uncached.
+        # ``tool_choice`` stays "auto"; "none" was measured on DeepSeek to
+        # cache exactly like a request with no tools. The instruction above
+        # tells the model to stop, and a call it makes anyway is not run.
+        finish_tools = self._forced_finish_tool_schemas()
+        result: LLMCallResult | None = None
+        for attempt in range(1, MAX_FORCED_FINISH_ATTEMPTS + 1):
+            try:
+                result = await self._call_llm(
+                    messages=messages,
+                    label=self.pipeline._t("labels.final_response", default="Final response"),
+                    call_kind="llm_final_response",
+                    trace_role="response",
+                    max_tokens=output_budget,
+                    tool_schemas=finish_tools,
+                    dispatch_tool_calls=False,
+                    annotate_failure=False,
+                )
+            except LLMError:
+                # Preserve structured provider/config errors (400/401/429,
+                # transport, budget, etc.). Turning a rejected salvage request
+                # into a completed empty-answer notice hides the provider's
+                # error detail, suppresses retry UI, and persists the fallback
+                # string into conversation history.
                 raise
-            # The salvage call itself failed (e.g. the provider is still
-            # returning unusable data). Don't bubble up and lose the turn —
-            # emit the graceful fallback answer instead.
-            logger.warning("forced-finish LLM call failed: %s", exc)
+            except Exception as exc:
+                from openai import APIError
+
+                from deeptutor.core.capability_protocol import CapabilityPrerequisiteError
+
+                if isinstance(exc, (CapabilityPrerequisiteError, APIError)):
+                    raise
+                # The salvage call itself failed (e.g. the provider is still
+                # returning unusable data). Don't bubble up and lose the turn —
+                # emit the graceful fallback answer instead.
+                logger.warning("forced-finish LLM call failed: %s", exc)
+                return await self._finalize_finish(
+                    "",
+                    continued_answer_parts=continued_answer_parts,
+                )
+            if not result.tool_calls:
+                break
+            # Not dispatched, so the round goes into the history as text only:
+            # an assistant tool call without its result would be rejected on
+            # the next request.
+            logger.warning(
+                "forced-finish round returned %d tool call(s) (attempt %d/%d); not executed",
+                len(result.tool_calls),
+                attempt,
+                MAX_FORCED_FINISH_ATTEMPTS,
+            )
+            messages.append(self._skipped_tool_round_message(result))
+            if attempt < MAX_FORCED_FINISH_ATTEMPTS:
+                self._append_loop_instruction(
+                    messages,
+                    self.pipeline._t(
+                        "loop.finish_tool_call_repair",
+                        default=(
+                            "That tool call was not run: no tools run once the "
+                            "round budget is spent. Do not call tools. Answer now "
+                            "in plain text with what you have, noting briefly "
+                            "what remains uncertain."
+                        ),
+                    ),
+                )
+        # One forced finish is one loop round, however many repair calls it took.
+        state.rounds += 1
+        if result is None or result.tool_calls:
             return await self._finalize_finish(
                 "",
                 continued_answer_parts=continued_answer_parts,
             )
-        state.rounds += 1
         # Two readings of one scene, at different precisions. The budget
         # check fires only when this round demonstrably hit its cap — that is
         # a configuration the user can act on (lower the effort, split the
@@ -613,6 +707,87 @@ class AgentLoop:
         """
         apply_gateway_prompt_caching(kwargs, self.pipeline.binding, stable_history_end=True)
 
+    def _attach_retry_observer(self, *, stage: str, trace_meta: dict[str, Any]) -> None:
+        """Make the provider's own retry sleeps visible on the stream.
+
+        The provider retries transient status codes on the configured schedule
+        (5s → 120s per attempt by default). Those waits are invisible to the
+        user, which is how a 502 turns into ten minutes of silence (#2693).
+        """
+        provider = getattr(self.client, "_provider", None)
+        if provider is None or not hasattr(provider, "retry_observer"):
+            return
+        alternatives = fallback_count()
+
+        async def observe(*, attempt: int, total: int, delay: float, detail: str) -> None:
+            provider_name, model = provider_label(self.pipeline)
+            await self.stream.progress(
+                retry_notice(
+                    self.pipeline._t,
+                    provider=provider_name,
+                    model=model,
+                    attempt=attempt,
+                    total=total,
+                ),
+                source=self.source,
+                stage=stage,
+                metadata=merge_trace_metadata(
+                    trace_meta,
+                    {
+                        "trace_kind": "warning",
+                        "error_code": "provider_retry",
+                        "provider": provider_name,
+                        "retry_attempt": attempt,
+                        "retry_total": total,
+                        "retry_delay_s": delay,
+                        "fallbacks_configured": alternatives,
+                    },
+                ),
+            )
+
+        provider.retry_observer = observe
+
+    async def _advance_fallback_chain(
+        self, exc: Exception, *, stage: str, trace_meta: dict[str, Any]
+    ) -> Any:
+        """Move the client to the next healthy candidate, announcing the switch.
+
+        Returns the new candidate, or ``None`` when this client has no chain or
+        no candidate is left; the caller then retries the same provider.
+        """
+        record = getattr(self.client, "record_failure", None)
+        advance = getattr(self.client, "advance", None)
+        if not (callable(record) and callable(advance)):
+            return None
+        reason = record(exc)
+        candidate = advance()
+        if candidate is None:
+            return None
+        await self.stream.progress(
+            self.pipeline._t(
+                "notices.provider_switched",
+                default=(
+                    "The primary model provider failed ({reason}); continuing this "
+                    "turn on {provider}."
+                ),
+                provider=candidate.label,
+                reason=reason,
+            ),
+            source=self.source,
+            stage=stage,
+            metadata=merge_trace_metadata(
+                trace_meta,
+                {
+                    "trace_kind": "warning",
+                    "error_code": "provider_failover",
+                    "provider": candidate.label,
+                    "failover_reason": reason,
+                    "fallbacks_configured": fallback_count(),
+                },
+            ),
+        )
+        return candidate
+
     def _project_request(
         self,
         messages: list[dict[str, Any]],
@@ -693,6 +868,8 @@ class AgentLoop:
         tool_schemas: list[dict[str, Any]] | None = None,
         defer_visible_output: bool = False,
         tool_choice: str | None = None,
+        dispatch_tool_calls: bool = True,
+        annotate_failure: bool = True,
     ) -> LLMCallResult:
         prepare = getattr(self.pipeline, "prepare_model_request", None)
         lesson_messages = await prepare(self.context, self.stream, messages) if prepare else []
@@ -723,6 +900,9 @@ class AgentLoop:
                 {"trace_kind": "call_status", "call_state": "running"},
             ),
         )
+        # Provider-level retries sleep for seconds to minutes and emit nothing on
+        # their own; without this the turn looks frozen (#2693 P0).
+        self._attach_retry_observer(stage=stage, trace_meta=trace_meta)
 
         kwargs: dict[str, Any] = {
             "model": self.pipeline.model,
@@ -782,10 +962,12 @@ class AgentLoop:
         # ``tool_schemas``, so the turn's context budget is read off the last
         # snapshot rather than off the lists' end state.
         #
-        # The forced-finish round deliberately ships no ``tools`` so the model
-        # must answer. That absence is a loop mechanic, not a turn that ran
-        # without tools, so the last non-empty schema list stands — otherwise a
-        # turn that spent eight rounds calling tools would report zero tokens
+        # The forced-finish round ships the same ``tools`` as the round before
+        # it, so it carries its own list. A round that goes out without tools
+        # after earlier ones had them (the provider rejected the schemas and
+        # the turn fell back to prose) keeps the last non-empty list: that
+        # absence is a fallback, not a turn that ran without tools, and a turn
+        # that spent eight rounds calling tools should not report zero tokens
         # for the schemas that sat in its window the whole time.
         carried = list(tool_schemas or [])
         if not carried and self._last_request is not None:
@@ -816,10 +998,12 @@ class AgentLoop:
             # ``ask_user``'s arguments are the card the reader is waiting on,
             # so they are previewed as they stream. Deferred rounds are the
             # one exception: their whole output is withheld until the
-            # capability has ruled on it, and a card is output.
+            # capability has ruled on it, and a card is output. A round whose
+            # calls will not be dispatched (the forced finish) previews none:
+            # that card could never be answered.
             ask_user_drafts = (
                 None
-                if defer_visible_output
+                if defer_visible_output or not dispatch_tool_calls
                 else AskUserDraftEmitter(
                     stream=self.stream,
                     source=self.source,
@@ -1104,7 +1288,31 @@ class AgentLoop:
                                 )
                             )
                         )
-                    raise
+                    # A 401/429/5xx is not retried on the same provider, but with
+                    # a chain it can still run elsewhere. Still gated on "nothing
+                    # emitted": a partial answer is never replayed (#2693 P1).
+                    if not output_emitted:
+                        switched = await self._advance_fallback_chain(
+                            exc, stage=stage, trace_meta=trace_meta
+                        )
+                        if switched is not None:
+                            attempt += 1
+                            continue
+                    # Otherwise it must not reach the user as the SDK's bare
+                    # "Error code: 502" (#2693 P0). The forced-finish salvage
+                    # call opts out: #2825 makes it re-raise the provider's own
+                    # exception so callers keep the structured detail.
+                    if not annotate_failure:
+                        raise
+                    failed_provider, failed_model = provider_label(self.pipeline)
+                    annotated = annotate_provider_failure(
+                        exc,
+                        self.pipeline._t,
+                        provider=failed_provider,
+                        model=failed_model,
+                        fallbacks=fallback_count(),
+                    )
+                    raise annotated from exc
                 can_retry = not output_emitted and attempt < len(_PROVIDER_RETRY_DELAYS)
                 if can_retry:
                     logger.warning(
@@ -1113,26 +1321,42 @@ class AgentLoop:
                         len(_PROVIDER_RETRY_DELAYS) + 1,
                         exc,
                     )
-                    await self.stream.progress(
-                        self.pipeline._t(
-                            "notices.provider_retry",
-                            default="The model provider connection was interrupted; retrying.",
-                        ),
-                        source=self.source,
-                        stage=stage,
-                        metadata=merge_trace_metadata(
-                            trace_meta,
-                            {
-                                "trace_kind": "warning",
-                                "error_code": "provider_transport",
-                                "retry_attempt": attempt + 1,
-                            },
-                        ),
+                    # With a configured chain, spend this retry on the next
+                    # candidate instead of the provider that just failed. Only
+                    # here: nothing was emitted, so a replay is safe (#2693 P1).
+                    switched = await self._advance_fallback_chain(
+                        exc, stage=stage, trace_meta=trace_meta
                     )
+                    provider, model = provider_label(self.pipeline)
+                    if switched is None:
+                        await self.stream.progress(
+                            retry_notice(
+                                self.pipeline._t,
+                                provider=provider,
+                                model=model,
+                                attempt=attempt + 1,
+                                total=len(_PROVIDER_RETRY_DELAYS) + 1,
+                            ),
+                            source=self.source,
+                            stage=stage,
+                            metadata=merge_trace_metadata(
+                                trace_meta,
+                                {
+                                    "trace_kind": "warning",
+                                    "error_code": "provider_transport",
+                                    "provider": provider,
+                                    "retry_attempt": attempt + 1,
+                                },
+                            ),
+                        )
                     await asyncio.sleep(_PROVIDER_RETRY_DELAYS[attempt])
                     continue
 
                 partial_response = output_emitted
+                provider, model = provider_label(self.pipeline)
+                # Read-only: P0 reports how many alternatives exist, it does not
+                # use them. Cheap and only on the failure path.
+                alternatives = fallback_count()
                 if text_parts or reasoning_parts:
                     messages.append(
                         _assistant_round_message(
@@ -1153,23 +1377,29 @@ class AgentLoop:
                             "trace_kind": "call_status",
                             "call_state": "failed",
                             "error_code": "provider_transport",
+                            "provider": provider,
+                            "attempts": attempt + 1,
+                            "fallbacks_configured": alternatives,
                             "retryable": True,
                             "partial_response": partial_response,
                         },
                     ),
                 )
-                message = self.pipeline._t(
-                    (
-                        "notices.provider_stream_interrupted"
-                        if partial_response
-                        else "notices.provider_unavailable"
-                    ),
-                    default=(
-                        "The model provider interrupted this response. Please retry."
-                        if partial_response
-                        else "Unable to reach the model provider. Please retry."
-                    ),
-                )
+                if partial_response:
+                    message = self.pipeline._t(
+                        "notices.provider_stream_interrupted",
+                        default="The model provider interrupted this response. Please retry.",
+                        provider=provider,
+                        model=model,
+                    )
+                else:
+                    message = unavailable_message(
+                        self.pipeline._t,
+                        provider=provider,
+                        model=model,
+                        attempts=attempt + 1,
+                        fallbacks=alternatives,
+                    )
                 if not partial_response:
                     # "Please retry" is the whole story for a cloud endpoint and
                     # none of it for a self-hosted one, where the connection was

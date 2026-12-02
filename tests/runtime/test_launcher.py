@@ -1300,7 +1300,7 @@ def test_terminate_warns_when_both_signal_rounds_fail(
     assert sent == [signal.SIGTERM, launcher.KILL_SIGNAL]
     warnings = [record.getMessage() for record in caplog.records]
     assert any("SIGTERM" in message for message in warnings)
-    assert any("SIGKILL" in message for message in warnings)
+    assert any(launcher.KILL_SIGNAL.name in message for message in warnings)
 
 
 def test_terminate_warns_on_sigterm_but_accepts_kill_escalation(
@@ -1326,7 +1326,7 @@ def test_terminate_warns_on_sigterm_but_accepts_kill_escalation(
     assert child.exited is True
     warnings = [record.getMessage() for record in caplog.records]
     assert any("SIGTERM" in message for message in warnings)
-    assert not any("SIGKILL" in message for message in warnings)
+    assert not any(launcher.KILL_SIGNAL.name in message for message in warnings)
 
 
 def test_terminate_skips_absent_or_exited_child(
@@ -1442,7 +1442,7 @@ def test_kill_port_listeners_reports_kill_round_failures_per_target(
     assert (456, signal.SIGTERM) in sent
     assert (123, launcher.KILL_SIGNAL) in sent
     assert (456, launcher.KILL_SIGNAL) in sent
-    assert any("SIGKILL" in record.getMessage() for record in caplog.records)
+    assert any(launcher.KILL_SIGNAL.name in record.getMessage() for record in caplog.records)
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows venv console inheritance")

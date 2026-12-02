@@ -4,6 +4,7 @@ export {
   knowledgeBaseFilePath,
   knowledgeBaseFilePreviewTextPath,
   listKnowledgeBaseFiles,
+  listImaFiles,
   moveKbFile,
   uploadKnowledgeBaseFiles,
 } from "./client";
@@ -14,3 +15,5 @@ export type {
   KnowledgeTaskResponse,
   KnowledgeUploadPolicy,
 } from "../model/types";
+
+export type { ImaFileEntry, ImaFilesPage } from "./client";

@@ -383,17 +383,18 @@ class AudioOverviewPipeline:
             )
             or "- No source metadata was returned; rely only on the retrieved answer."
         )
-        language_label = "Simplified Chinese" if self.language.startswith("zh") else "English"
+        from deeptutor.services.prompt.language import append_language_directive, language_label
+
         prompt = (
             f"{self.instruction_prompt}\n\n"
-            f"Language: {language_label}\n"
+            f"Language: {language_label(self.language)}\n"
             f"Topic: {topic}\n"
             f"Target duration: about {request_config.target_minutes} minutes\n"
             "Valid citation IDs:\n"
             f"{citation_block}\n\n"
             f"Retrieved context:\n{context.answer or '(no synthesized answer)'}"
         )
-        raw = await complete(prompt, self.system_prompt)
+        raw = await complete(prompt, append_language_directive(self.system_prompt, self.language))
         return parse_script(raw, context.citation_ids)
 
     async def publish(
@@ -423,9 +424,14 @@ class AudioOverviewPipeline:
             choices = voice_model_options(tts.provider_name, "tts", tts.model).get("voices", [])
             host_voice = host_voice or tts.voice
             expert_voice = expert_voice or next(
-                (str(item["id"]) for item in choices if item.get("id") != host_voice), None
+                (str(item["id"]) for item in choices if str(item["id"]) != host_voice),
+                None,
             )
-            if not host_voice or not expert_voice:
+            # Providers without live voice discovery report no choices, so the
+            # catalog's own voices are the only way to pick a second speaker.
+            expert_voice = expert_voice or (tts.expert_voice or None)
+            host_voice = host_voice or (tts.expert_voice or None)
+            if not host_voice or not expert_voice or host_voice == expert_voice:
                 raise AudioOverviewError(
                     "Configure distinct host and expert voices for the active TTS model."
                 )

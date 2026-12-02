@@ -30,6 +30,8 @@ installation before deciding to reinstall it.
 
 ### Runtime and extension development
 
+- [CodeBuddy model availability](codebuddy-model-probe.md)
+
 - [Architecture and source owners](ARCHITECTURE.md): entry points, durable
   turns, frontend boundaries and configuration.
 - [Tools and capabilities](TOOLS_AND_CAPABILITIES.md): single-shot tools,

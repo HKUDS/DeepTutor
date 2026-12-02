@@ -25,6 +25,69 @@ class _FixedStoreProvider:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("after_commit", [False, True])
+@pytest.mark.parametrize("cancel_twice", [False, True])
+async def test_cancelled_admission_releases_session_for_immediate_resend(
+    submission_service, monkeypatch, after_commit, cancel_twice
+):
+    service, store, coordinator, registry, calls = submission_service
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    begin_turn = store.begin_turn
+    owned_turn_ids = []
+    session = await store.ensure_session(None)
+    payload = {
+        "session_id": session["id"],
+        "content": "Explain Fourier transforms",
+        "client_submission_id": "cancelled-admission",
+    }
+
+    async def delayed_begin(*args, **kwargs):
+        owned_turn_ids.append(kwargs["turn_id"])
+        if after_commit:
+            row = await begin_turn(*args, **kwargs)
+        entered.set()
+        await release.wait()
+        return row if after_commit else await begin_turn(*args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "begin_turn", delayed_begin)
+        first = asyncio.create_task(service.start_turn(payload))
+        try:
+            await asyncio.wait_for(entered.wait(), 3)
+            first.cancel()
+            await asyncio.sleep(0)
+            if cancel_twice:
+                first.cancel()
+                await asyncio.sleep(0)
+            release.set()
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(first, 3)
+        finally:
+            release.set()
+            await asyncio.gather(first, return_exceptions=True)
+
+    try:
+        assert await coordinator.get_lease(owned_turn_ids[0]) is None
+        restarted = SQLiteSessionStore(store.db_path)
+        assert await restarted.get_active_turn(session["id"]) is None
+        cancelled = await restarted.get_turn(owned_turn_ids[0])
+        if after_commit:
+            assert cancelled["status"] == "cancelled"
+        assert calls["count"] == 0
+
+        _, retry = await asyncio.wait_for(service.start_turn(payload), 3)
+        events = [event async for event in service.subscribe_turn(retry["id"])]
+        assert events[-1]["type"] == "done"
+        assert retry["id"] != owned_turn_ids[0]
+        assert calls["count"] == 1
+        rows = await restarted.get_messages(session["id"])
+        assert [row["role"] for row in rows] == ["user", "assistant"]
+    finally:
+        await registry.get(store).close()
+
+
+@pytest.mark.asyncio
 async def test_history_budget_failure_is_terminal_before_answer_execution(
     submission_service, monkeypatch
 ):
@@ -787,6 +850,7 @@ async def test_legacy_terminal_row_synthesizes_protocol_valid_done(tmp_path) -> 
     assert events[0]["seq"] == 1
     assert isinstance(events[0]["timestamp"], float)
     assert events[0]["metadata"]["synthesized"] is True
+    assert [event async for event in service.subscribe_turn(turn["id"], after_seq=1)] == []
 
 
 @pytest.mark.asyncio
@@ -878,7 +942,7 @@ async def test_replacement_availability_matches_configured_store_before_mutation
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("interruption", ["append", "cancel", "publish"])
-@pytest.mark.parametrize("after_seq", [0, 1, 10])
+@pytest.mark.parametrize("after_seq", [0, 1, 2, 3, 10])
 async def test_interrupted_worker_loss_recovery_replays_failure(
     tmp_path, monkeypatch, interruption, after_seq
 ):
@@ -899,7 +963,7 @@ async def test_interrupted_worker_loss_recovery_replays_failure(
         if interruption == "publish":
             patch.setattr(coordinator, "publish_event", interrupt)
         else:
-            patch.setattr(store, "append_events", interrupt)
+            patch.setattr(store, "transition_turn", interrupt)
         recovery = TurnRecoveryService(coordinator, store)
         if interruption == "cancel":
             with pytest.raises(asyncio.CancelledError):
@@ -907,16 +971,22 @@ async def test_interrupted_worker_loss_recovery_replays_failure(
         else:
             await recovery.recover_once()
 
-    assert (await store.get_turn(turn["id"]))["status"] == "failed"
-    # A restarted coordinator cannot rediscover an already terminal row.
     restarted = MemoryCoordinator()
-    assert await TurnRecoveryService(restarted, store).recover_once() == 0
+    assert await TurnRecoveryService(restarted, store).recover_once() == int(
+        interruption != "publish"
+    )
+    assert (await store.get_turn(turn["id"]))["status"] == "failed"
     service, _ = _service(store, restarted, "replacement")
 
     async def collect():
         return [event async for event in service.subscribe_turn(turn["id"], after_seq)]
 
     events = await asyncio.wait_for(collect(), timeout=2)
+    if after_seq >= 2:
+        assert [(event["seq"], event["type"]) for event in events] == (
+            [(3, "done")] if after_seq == 2 else []
+        )
+        return
     assert [event["type"] for event in events][-2:] == ["error", "done"]
     assert events[-2]["content"]
     assert events[-2]["metadata"]["turn_terminal"] is True

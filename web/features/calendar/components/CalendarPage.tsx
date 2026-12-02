@@ -2,7 +2,7 @@
 
 import { browserStorage } from '@/shared/storage'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CalendarDays, ChevronLeft, ChevronRight, Plus, Search, PanelLeft, X } from 'lucide-react'
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Plus, Search, PanelLeft, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { PageHeader } from '@/components/layout/FeaturePage'
 import HeaderActionButton from '@/features/chat/components/HeaderActionButton'
@@ -50,6 +50,7 @@ import {
 } from '../model/items'
 import { AnchoredPopover, anchorOf, type Anchor } from './AnchoredPopover'
 import { CalendarRail } from './CalendarRail'
+import { MonthYearPicker } from './MiniMonth'
 import { TimeGrid, type GridDraft } from './TimeGrid'
 import { MonthView } from './MonthView'
 import { AgendaView, SearchResults } from './AgendaView'
@@ -71,6 +72,7 @@ type Panel = { anchor: Anchor } & (
   | { kind: 'delete'; item: EventItem }
   | { kind: 'calendar-delete'; calendar: api.CalendarEntry }
   | { kind: 'move'; item: EventItem; start: Date; end: Date }
+  | { kind: 'jump' }
 )
 const center: Anchor = { top: 110, bottom: 140, left: 280, right: 280 }
 
@@ -367,7 +369,24 @@ export default function CalendarPage() {
         <HeaderActionButton icon={ChevronLeft} label={t('Previous')} onClick={() => navigate(-1)} />
         <HeaderActionButton icon={ChevronRight} label={t('Next')} onClick={() => navigate(1)} />
       </div>
-      <h2>{heading}</h2>
+      <h2>
+        <button
+          type="button"
+          className="dt-cal-heading-button"
+          data-calendar-keep-popover
+          aria-expanded={panel?.kind === 'jump'}
+          onClick={event =>
+            setPanel(prev =>
+              prev?.kind === 'jump'
+                ? null
+                : { kind: 'jump', anchor: anchorOf(event.currentTarget) ?? center }
+            )
+          }
+        >
+          <span>{heading}</span>
+          <ChevronDown size={15} strokeWidth={1.8} aria-hidden />
+        </button>
+      </h2>
     </>
   )
   const tools = (
@@ -557,10 +576,31 @@ export default function CalendarPage() {
         <AnchoredPopover
           anchor={panel.anchor}
           onClose={close}
-          width={panel.kind === 'edit' ? 410 : 350}
-          label={t(panel.kind === 'edit' ? 'Edit event' : 'Calendar details')}
+          width={panel.kind === 'edit' ? 410 : panel.kind === 'jump' ? 248 : 350}
+          label={t(
+            panel.kind === 'edit'
+              ? 'Edit event'
+              : panel.kind === 'jump'
+                ? 'Calendar'
+                : 'Calendar details'
+          )}
         >
-          {panel.kind === 'edit' ? (
+          {panel.kind === 'jump' ? (
+            <div className="dt-cal-ym-popover">
+              <MonthYearPicker
+                activeYear={cursor.getFullYear()}
+                activeMonth={cursor.getMonth()}
+                today={now}
+                locale={i18n.language}
+                onSelect={(year, month) => {
+                  const lastDay = new Date(year, month + 1, 0).getDate()
+                  setCursor(new Date(year, month, Math.min(cursor.getDate(), lastDay)))
+                  setQuery('')
+                  setPanel(null)
+                }}
+              />
+            </div>
+          ) : panel.kind === 'edit' ? (
             <EventEditor
               initial={panel.draft}
               calendars={entries}
