@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { app, nativeTheme } from "electron";
 import { once } from "node:events";
+import { mkdir, writeFile, rename } from "node:fs/promises";
+import path from "node:path";
 import { registerHooks } from "node:module";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -21,10 +23,21 @@ async function verify() {
     assert.equal(window.isVisible(), false);
     resolve(window);
   }));
+  const settings = path.join(process.env.OPEN_DEEPTUTOR_TEST_HOME, "workspace/data/user/settings");
+  await mkdir(settings, { recursive: true });
+  const preferences = path.join(settings, "interface.json");
+  await writeFile(preferences, JSON.stringify({ theme: "dark" }));
   await import(main);
   const window = await created;
   if (!window.isVisible()) await once(window, "show");
   assert.equal(window.isVisible(), true);
+  assert.equal(nativeTheme.themeSource, "dark");
+  for (const theme of ["system", "light"]) {
+    await writeFile(preferences + ".tmp", JSON.stringify({ theme }));
+    await rename(preferences + ".tmp", preferences);
+    for (let attempt = 0; attempt < 100 && nativeTheme.themeSource !== theme; attempt++) await delay(40);
+    assert.equal(nativeTheme.themeSource, theme);
+  }
   const layout = window.listeners("resize").find(callback => window.listeners("enter-full-screen").includes(callback));
   assert.ok(layout && window.listeners("leave-full-screen").includes(layout));
   const entered = once(window, "enter-full-screen");
