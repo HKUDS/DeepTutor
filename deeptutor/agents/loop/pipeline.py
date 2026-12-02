@@ -1969,10 +1969,12 @@ class AgenticLoopPipeline:
             # Mounted only to keep ``tools[]`` stable after the user detached
             # every knowledge base: the tools refuse a KB outside this list.
             kwargs["_attached_kb_names"] = []
-        if tool_name in {"rag", "preprint"}:
+        if tool_name in {"rag", "preprint"} or tool_name.startswith(
+            ("pageindex_cloud_", "pageindex_oss_")
+        ):
             if tool_name == "rag":
                 kwargs.setdefault("mode", "hybrid")
-            else:
+            elif tool_name == "preprint":
                 kwargs["_research_registry"] = self.tool_lookup
             from deeptutor.services.llm.capabilities import supports_vision
 

@@ -1010,6 +1010,11 @@ async def _collect_outcome(
                 if image_count and model_image_count + image_count <= 2:
                     model_messages.append({**private_message, "_after_tool_call_id": tool_call_id})
                     model_image_count += image_count
+                elif image_count:
+                    tool_messages[-1]["content"] += (
+                        "\n[Images from this tool call were omitted because the round's image "
+                        "limit was reached. Request the relevant source separately to view them.]"
+                    )
         if isinstance(tool_extra_meta, dict) and tool_extra_meta:
             tool_metadata_by_id[tool_call_id] = dict(tool_extra_meta)
         if result.get("terminate_turn") and not terminate:
