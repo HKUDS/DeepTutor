@@ -374,8 +374,8 @@ class NotebookManager:
             )
         return notebooks
 
-    def get_notebook(self, notebook_id: str) -> dict | None:
-        return self._load_notebook(notebook_id)
+    def get_notebook(self, notebook_id: str, *, read_only: bool = False) -> dict | None:
+        return self._load_notebook(notebook_id, read_only=read_only)
 
     def update_notebook(
         self,
