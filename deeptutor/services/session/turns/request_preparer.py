@@ -198,6 +198,11 @@ class TurnRequestPreparer:
             {key: value for key, value in payload.items() if key != "type"}
         ).to_payload()
         persona_explicit = "persona" in payload
+        from deeptutor.services.settings.interface_settings import get_ui_language
+
+        # Freeze display copy separately from the effective model language.
+        # A session reply-language override must not switch progress messages.
+        payload["_ui_language"] = get_ui_language(default="en")
         if not payload.get("language"):
             from deeptutor.services.settings.interface_settings import (
                 get_response_language,

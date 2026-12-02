@@ -2628,7 +2628,9 @@ async def test_context_full_round_is_reported_not_continued(
     monkeypatch.setattr(pipeline, "_compose_enabled_tools", lambda _context: [])
     monkeypatch.setattr(pipeline, "_build_openai_client", lambda: client)
 
-    events = await _run(pipeline, UnifiedContext(session_id="s1", user_message="explain"))
+    events = await _run(
+        pipeline, UnifiedContext(session_id="s1", user_message="explain", ui_language=language)
+    )
 
     assert client.call_count == 1
     warnings = [
@@ -4715,7 +4717,9 @@ async def test_truncated_tool_call_says_the_output_hit_the_limit(
     monkeypatch.setattr(pipeline, "_compose_enabled_tools", lambda _context: ["web_search"])
     monkeypatch.setattr(pipeline, "_build_openai_client", lambda: client)
 
-    events = await _run(pipeline, UnifiedContext(session_id="s1", user_message="画一张图"))
+    events = await _run(
+        pipeline, UnifiedContext(session_id="s1", user_message="画一张图", ui_language="zh")
+    )
 
     warnings = [
         str(event.content)

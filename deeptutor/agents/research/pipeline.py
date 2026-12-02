@@ -544,6 +544,9 @@ class ResearchPipeline:
         skips Phase 1+2 (the user already saw the questions and approved
         a structure) and runs Phase 3+4 directly.
         """
+        self._ui_prompts = get_prompt_manager().load_prompts(
+            module_name="research", agent_name="pipeline", language=context.status_language
+        )
         attachments = list(attachments or [])
         image_attachments = [a for a in attachments if getattr(a, "type", "") == "image"]
         client = self._build_client()
@@ -2387,6 +2390,17 @@ class ResearchPipeline:
     # ------------------------------------------------------------------
     def _t(self, key: str, default: str = "", **kwargs: Any) -> str:
         value: Any = self._prompts
+        # Report headings are document content. Trace labels/notices belong
+        # to the interface even when the report itself uses another language.
+        report_content_labels = {
+            "labels.references_heading",
+            "labels.addendum_title",
+            "labels.addendum_intent",
+            "labels.report_intro_part",
+            "labels.report_conclusion_part",
+        }
+        if key.startswith(("labels.", "notices.")) and key not in report_content_labels:
+            value = getattr(self, "_ui_prompts", self._prompts)
         for part in key.split("."):
             if not isinstance(value, dict) or part not in value:
                 return default

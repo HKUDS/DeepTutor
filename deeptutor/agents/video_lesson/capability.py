@@ -40,7 +40,7 @@ class VideoLessonCapability(TurnCapability):
 
         llm_config = get_llm_config()
         usage = UsageTracker(model=getattr(llm_config, "model", None))
-        i18n = StatusI18n(self.name, context.language, module="video_lesson")
+        i18n = StatusI18n(self.name, context.status_language, module="video_lesson")
         paths = get_path_service()
         turn_id = str(context.metadata.get("turn_id", "") or context.session_id or "video-lesson")
         base_dir = paths.get_agent_dir("video_lesson") / turn_id
