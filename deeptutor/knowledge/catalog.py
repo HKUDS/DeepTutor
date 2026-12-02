@@ -33,12 +33,16 @@ class KnowledgeBaseCatalog:
     def is_deleting(self, name: str) -> bool:
         """Whether ``name`` is currently reserved for a running delete.
 
-        Reads without taking the lock: every write to ``_deleting`` is a single
-        ``dict`` insert or delete, so a reader sees either the before or the
-        after state and never a torn one. That matters because asynchronous
-        routes call this on the event loop — waiting for the lock there would
-        block every request behind a worker thread holding it, which is the
-        stall this module exists to remove.
+        Deliberately lock-free. Async routes call this on the event loop, and
+        waiting there for the lock would block every request behind whichever
+        worker thread holds it — the stall this module exists to remove.
+
+        Safety rests on the writes being single ``dict`` insert/delete under
+        the lock, so a concurrent membership test sees the before or the after
+        state, never a torn one, and it never iterates. That atomicity comes
+        from the GIL on CPython and PyPy; free-threaded builds get it from the
+        dict's per-object lock. ``deleting_names`` still takes the lock because
+        it builds a snapshot rather than testing one key.
         """
         return normcase(name) in self._deleting
 
