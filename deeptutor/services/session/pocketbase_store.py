@@ -954,7 +954,8 @@ class PocketBaseSessionStore:
             stored_metadata[_PARENT_MESSAGE_METADATA_KEY] = str(parent_message_id)
 
         def _add():
-            if _find_session_record(_pb(), sid, _current_user_id()) is None:
+            session_record = _find_session_record(_pb(), sid, _current_user_id())
+            if session_record is None:
                 raise ValueError("Session not found in this workspace")
             payload = {
                 "session_id": sid,
@@ -966,27 +967,28 @@ class PocketBaseSessionStore:
                 "metadata_json": stored_metadata,
                 "msg_created_at": now,
             }
-            record = _pb().collection("messages").create(payload)
-            uid = _current_user_id()
-            session_record = _find_session_record(_pb(), sid, uid)
-            if session_record is not None:
-                _pb().collection("sessions").update(session_record.id, {"session_updated_at": now})
+            messages = _pb().collection("messages")
+            if replace_assistant_message_id is None:
+                record = messages.create(payload)
+            else:
+                mid = _validate_id(str(replace_assistant_message_id), "message_id")
+                previous = messages.get_one(mid)
+                if (
+                    role != "assistant"
+                    or previous.role != "assistant"
+                    or previous.session_id != sid
+                ):
+                    raise ValueError("Previous assistant message no longer exists")
+                # A single record update keeps retries idempotent and thread anchors stable.
+                record = messages.update(mid, payload)
+            _pb().collection("sessions").update(session_record.id, {"session_updated_at": now})
             # Title generation is owned by the turn runtime (LLM-driven
             # after the first user+assistant pair). Until that runs the
             # session keeps the ``New conversation`` sentinel.
             return record
 
         try:
-            if replace_assistant_message_id is not None and (
-                role != "assistant"
-                or await self.get_message_role(sid, replace_assistant_message_id) != "assistant"
-            ):
-                raise ValueError("Previous assistant message no longer exists")
             record = await asyncio.to_thread(_add)
-            if replace_assistant_message_id is not None and not await self.delete_message(
-                replace_assistant_message_id
-            ):
-                raise RuntimeError("Unable to retire the previous assistant message")
             # Return the real PocketBase record id — the same id
             # ``get_messages`` serves — so callers (e.g. the DONE-event
             # reconcile metadata) hand the frontend ids that match what a

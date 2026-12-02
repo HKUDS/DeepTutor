@@ -527,3 +527,31 @@ async def test_session_pagination_handles_offsets_between_pages(fake_pb) -> None
         full = await store.list_sessions(limit=20)
         page = await store.list_sessions(limit=5, offset=7)
         assert [row["session_id"] for row in page] == [row["session_id"] for row in full[7:12]]
+
+
+async def test_regenerate_retries_after_lost_update_receipt(fake_pb, monkeypatch):
+    store = PocketBaseSessionStore()
+    with as_user("alice"):
+        session = await store.create_session(session_id="s_retry")
+        sid = session["id"]
+        original = await store.add_message(sid, "assistant", "first answer")
+        messages = fake_pb.collection("messages")
+        update = messages.update
+
+        def lose_receipt(mid, payload):
+            update(mid, payload)
+            raise TimeoutError("response lost after the write")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(messages, "update", lose_receipt)
+            assert (
+                await store.add_message(
+                    sid, "assistant", "new", replace_assistant_message_id=original
+                )
+                == 0
+            )
+        assert (
+            await store.add_message(sid, "assistant", "new", replace_assistant_message_id=original)
+            == original
+        )
+        assert [(row.id, row.content) for row in messages.get_full_list()] == [(original, "new")]
