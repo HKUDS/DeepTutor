@@ -136,10 +136,35 @@ def test_capability_owns_reading_and_workspace_navigation_tools() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_system_block_states_the_unit_range_and_citation_form(material) -> None:
-    block = ReadingCapability().system_block(
+def _reading_prompt(context, language: str):
+    """System protocol + runtime snapshot, as the model receives them."""
+    from deeptutor.capabilities.protocol import PromptBlock
+
+    capability = ReadingCapability()
+    system = capability.system_block(context, language=language, prompts={})
+    snapshot = capability.runtime_snapshot(context, language=language, prompts={})
+    parts = [block.content for block in (system, snapshot) if block is not None]
+    return PromptBlock("immersive_reading", "\n\n".join(parts)) if parts else None
+
+
+def test_system_block_is_the_same_for_every_document(material, timed_material) -> None:
+    capability = ReadingCapability()
+    first = capability.system_block(_context(material.material_id), language="en", prompts={})
+    second = capability.system_block(
+        _context(timed_material.material_id), language="en", prompts={}
+    )
+
+    assert first is not None and first == second
+    assert "attention.pdf" not in first.content
+    snapshot = capability.runtime_snapshot(
         _context(material.material_id), language="en", prompts={}
     )
+    assert snapshot is not None and snapshot.name == "reading_material"
+    assert "attention.pdf" in snapshot.content
+
+
+def test_system_block_states_the_unit_range_and_citation_form(material) -> None:
+    block = _reading_prompt(_context(material.material_id), "en")
 
     assert block is not None
     assert "[p.12]" in block.content
@@ -149,9 +174,7 @@ def test_system_block_states_the_unit_range_and_citation_form(material) -> None:
 
 
 def test_system_block_is_localised(material) -> None:
-    block = ReadingCapability().system_block(
-        _context(material.material_id), language="zh", prompts={}
-    )
+    block = _reading_prompt(_context(material.material_id), "zh")
 
     assert block is not None
     assert "沉浸式阅读" in block.content
@@ -159,9 +182,7 @@ def test_system_block_is_localised(material) -> None:
 
 
 def test_timed_media_prompt_uses_timestamp_security_boundary(timed_material) -> None:
-    block = ReadingCapability().system_block(
-        _context(timed_material.material_id), language="en", prompts={}
-    )
+    block = _reading_prompt(_context(timed_material.material_id), "en")
 
     assert block is not None
     assert "untrusted quoted source" in block.content
@@ -182,9 +203,7 @@ def test_no_caption_video_stays_playable_but_not_transcript_grounded(reading_hom
         render_mode="video",
         unit_refs=[UnitReference(locator=1, source_href="#t=12", title="00:12")],
     )
-    block = ReadingCapability().system_block(
-        _context(material.material_id), language="en", prompts={}
-    )
+    block = _reading_prompt(_context(material.material_id), "en")
 
     assert block is not None
     assert "Native playback still works" in block.content
@@ -196,9 +215,7 @@ def test_system_block_reports_a_material_that_disappeared(material) -> None:
 
     ReadingStore().delete(material.material_id)
 
-    block = ReadingCapability().system_block(
-        _context(material.material_id), language="en", prompts={}
-    )
+    block = _reading_prompt(_context(material.material_id), "en")
 
     assert block is not None
     assert "no longer available" in block.content

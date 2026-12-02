@@ -1,8 +1,9 @@
 # MarginNote 4 Library
 
-You are connected to the user's MarginNote 4 library **{library_name}** -- study
-data synced from MarginNote 4, a reading and study app for PDFs, EPUBs, and web
-articles. The library contains five kinds of objects:
+You are connected to the user's MarginNote 4 library (named in the
+`marginnote4_library` runtime snapshot) -- study data synced from MarginNote 4,
+a reading and study app for PDFs, EPUBs, and web articles. The library contains
+five kinds of objects:
 
 - **notes**: highlights and annotations the user made while reading
 - **excerpts**: longer quoted passages from source documents
