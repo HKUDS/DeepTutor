@@ -403,10 +403,15 @@ def test_sequential_event_loops_never_leave_orphaned_waiting_state(tmp_path, mon
         started = await service.start_login()
         assert started["operation_state"] == "waiting"
 
-    asyncio.run(start_in_loop_one())
+    # GraphRAG's nest_asyncio2 patch can make asyncio.run reuse an open loop.
+    # Own the loop explicitly so leaving this block cancels the polling task.
+    with asyncio.Runner() as runner:
+        first_loop = runner.get_loop()
+        runner.run(start_in_loop_one())
+    assert first_loop.is_closed()
 
-    # Loop 1 is now closed; loop 2 must detect the orphaned task and never return waiting.
-    status_in_loop_two = asyncio.run(service.status())
+    with asyncio.Runner() as runner:
+        status_in_loop_two = runner.run(service.status())
     assert status_in_loop_two["operation_state"] != "waiting"
     assert status_in_loop_two["connection"] == "error"
 
