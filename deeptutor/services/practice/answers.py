@@ -23,6 +23,11 @@ def check_answer(entry: dict, answer: str) -> bool | None:
         if expected_bool is None:
             return None
         return _true_false(answer) is expected_bool
+    if kind == "fill_blank" and not options:
+        # CoCo: single-number blanks are graded (deeptutor/coco/grading.py).
+        from deeptutor.coco.grading import grade_fill_blank
+
+        return grade_fill_blank(entry.get("correct_answer"), answer)
     expected = str(entry.get("correct_answer") or "").strip()
     if (
         not options

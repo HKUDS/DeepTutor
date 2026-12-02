@@ -94,6 +94,8 @@ export const savePracticeReview = (
     rating: PracticeRating
     answer: string
     self_report?: boolean
+    /** CoCo: working behind a fill-in-the-blank result. */
+    work?: string
   },
   workspaceId?: string
 ) =>

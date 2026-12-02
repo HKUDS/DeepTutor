@@ -2,6 +2,9 @@
 
 import Markdown from '@/components/common/MarkdownRenderer'
 import AskTutorButton from '@/components/coco/practice/AskTutorButton'
+import { BlankAnswer } from '@/components/coco/practice/BlankAnswer'
+import { blankCount, blanksFilled } from '@/components/coco/practice/blanks'
+import { useAuthStatus } from '@/hooks/useAuthStatus'
 import { practiceMarkdown } from '@/lib/practice-content'
 import { randomUuid } from '@/lib/random-uuid'
 import { useEffect, useRef, useState } from 'react'
@@ -138,8 +141,11 @@ function PracticeTurn({
   onBusy: (busy: boolean) => void
 }) {
   const { t } = useTranslation()
+  // CoCo: a learner answers every question; "I have mastered this" is not offered.
+  const learner = useAuthStatus().learningPolicy !== null
   const [question, setQuestion] = useState<PracticeQuestion | null>(null)
   const [answer, setAnswer] = useState('')
+  const [work, setWork] = useState('')
   const [revealed, setRevealed] = useState(false)
   const [correct, setCorrect] = useState<boolean | null>(null)
   const [busy, setBusy] = useState(false)
@@ -153,6 +159,7 @@ function PracticeTurn({
     rating: PracticeRating
     answer: string
     self_report?: boolean
+    work?: string
   } | null>(null)
   useEffect(() => {
     let active = true
@@ -198,6 +205,7 @@ function PracticeTurn({
       rating,
       answer,
       self_report: selfReport,
+      work,
     }
     try {
       const result = await savePracticeReview(id, submission.current, workspaceId)
@@ -214,6 +222,7 @@ function PracticeTurn({
   function reset() {
     setQuestion(null)
     setAnswer('')
+    setWork('')
     setRevealed(false)
     setCorrect(null)
     setError('')
@@ -225,6 +234,11 @@ function PracticeTurn({
   const multi =
     entry?.question_type === 'multi_choice' || entry?.question_type === 'multiple_select'
   const choices = Object.entries(entry?.options || {})
+  // CoCo: fill-in-the-blank results go in one box per blank (graded); working is separate.
+  const blank = entry?.question_type === 'fill_blank' && choices.length === 0
+  const blanks = blank ? blankCount(entry?.correct_answer) : 0
+  const tutorAnswer = work.trim() ? `${answer}
+解题过程：${work}` : answer
   return (
     <div className="rounded-2xl border border-border bg-card p-5 sm:p-8">
       {error && (
@@ -299,6 +313,15 @@ function PracticeTurn({
                 )
               })}
             </fieldset>
+          ) : blank ? (
+            <BlankAnswer
+              count={blanks}
+              answer={answer}
+              onAnswerChange={setAnswer}
+              work={work}
+              onWorkChange={setWork}
+              disabled={revealed || busy}
+            />
           ) : (
             <label className="mt-6 block text-sm font-medium">
               {t('Your answer')}
@@ -317,24 +340,26 @@ function PracticeTurn({
             <div className="mt-5 flex flex-wrap items-center gap-3">
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || (blank && !blanksFilled(answer, blanks))}
                 onClick={() => void reveal()}
                 className="rounded-xl bg-primary px-4 py-2.5 text-sm text-primary-foreground disabled:opacity-50"
               >
                 {busy ? t('Checking…') : t('Check and reveal answer')}
               </button>
-              <button
-                type="button"
-                disabled={busy || conflict}
-                onClick={() => void rate('good', true)}
-                className="rounded-xl border border-border px-4 py-2.5 text-sm hover:bg-muted"
-              >
-                {t('I have mastered this')}
-              </button>
+              {!learner && (
+                <button
+                  type="button"
+                  disabled={busy || conflict}
+                  onClick={() => void rate('good', true)}
+                  className="rounded-xl border border-border px-4 py-2.5 text-sm hover:bg-muted"
+                >
+                  {t('I have mastered this')}
+                </button>
+              )}
               <AskTutorButton
                 question={entry.question}
                 options={entry.options}
-                answer={answer}
+                answer={tutorAnswer}
                 revealed={false}
               />
               <button
@@ -376,7 +401,7 @@ function PracticeTurn({
               <AskTutorButton
                 question={entry.question}
                 options={entry.options}
-                answer={answer}
+                answer={tutorAnswer}
                 revealed
                 reference={entry.correct_answer}
                 explanation={entry.explanation}

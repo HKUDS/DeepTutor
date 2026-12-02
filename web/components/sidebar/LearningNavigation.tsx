@@ -5,7 +5,7 @@ import { RecordGroups, RecordHeader, RecordTime, useRecordView } from './RecordL
 import { useLayoutEffect, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname, useSearchParams } from 'next/navigation'
-import { ChevronRight, ClipboardList, LayoutGrid, MessageCircle, Plus } from 'lucide-react'
+import { ChevronRight, ClipboardList, LayoutGrid, MessageCircle, Plus, TrendingUp } from 'lucide-react'
 import { learningSurface } from '@/components/learning/surfaces'
 import { allLearningActivity, fileLearningSessions, type LearningActivity } from '@/lib/learning-dashboard'
 import { isNavigationTargetActive } from '@/lib/navigation'
@@ -102,6 +102,8 @@ export function LearningNavigation({
         label={t('navigation.allLearning')}
         icon={LayoutGrid}
       />
+      {/* CoCo: per-lesson progress (web/components/coco/progress). */}
+      <OverviewRow href="/learning/progress" label="学习进度" icon={TrendingUp} />
       <RecordHeader
         title={t('navigation.learningRecords')}
         count={rows.length}

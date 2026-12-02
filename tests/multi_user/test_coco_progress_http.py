@@ -1,0 +1,123 @@
+"""HTTP boundaries of the CoCo progress endpoints."""
+
+from __future__ import annotations
+
+from pathlib import Path
+import sqlite3
+
+from fastapi import Depends, FastAPI
+from fastapi.testclient import TestClient
+import pytest
+
+
+def _auth(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _grant(user_id: str, surfaces: list[str]) -> None:
+    from deeptutor.multi_user.grants import save_grant
+
+    save_grant(
+        user_id,
+        {
+            "enabled_tools": [],
+            "mcp_tools": [],
+            "cli_apps": [],
+            "exec_enabled": False,
+            "learning_policy": {
+                "age_band": "9-12",
+                "locked_persona": "teacher",
+                "allowed_capabilities": ["chat", "immersive_reading"],
+                "default_capability": "immersive_reading",
+                "allowed_surfaces": surfaces,
+                "reading": {"allow_upload": False, "material_ids": [], "extensions": []},
+            },
+        },
+    )
+
+
+def _seed_lesson(root: Path, user_id: str) -> None:
+    reading = root / "data" / "users" / user_id / "user" / "workspace" / "reading"
+    reading.mkdir(parents=True)
+    with sqlite3.connect(reading / "_catalog.sqlite3") as db:
+        db.executescript("""
+        CREATE TABLE reading_materials(material_id TEXT PRIMARY KEY, title TEXT);
+        CREATE TABLE reading_workspaces(workspace_id TEXT PRIMARY KEY, title TEXT, created_at REAL);
+        CREATE TABLE reading_workspace_materials(workspace_id TEXT, material_id TEXT, tab_order INTEGER);
+        INSERT INTO reading_materials VALUES ('m1', '第1集');
+        INSERT INTO reading_workspaces VALUES ('rw_q11', 'Q11平均数II', 1);
+        INSERT INTO reading_workspace_materials VALUES ('rw_q11', 'm1', 0);
+        """)
+
+
+@pytest.fixture
+def setup(mu_isolated_root, monkeypatch):
+    from deeptutor.api.routers import auth as auth_router
+    from deeptutor.api.routers.auth import require_admin, require_learning_surface
+    from deeptutor.coco import routes
+    from deeptutor.multi_user.identity import save_user
+    from deeptutor.services.auth import TokenPayload, hash_password
+
+    root = save_user("root", hash_password("root-password"), role="admin")
+    learner = save_user("coco", hash_password("learner-password"), preset="learner")
+    other = save_user("plain", hash_password("plain-password"))
+    tokens = {
+        "root": TokenPayload(username="root", role="admin", user_id=root["id"]),
+        "coco": TokenPayload(username="coco", role="user", user_id=learner["id"]),
+    }
+    monkeypatch.setattr(auth_router, "AUTH_ENABLED", True)
+    monkeypatch.setattr(auth_router, "decode_token", lambda token: tokens.get(token))
+    _grant(learner["id"], ["chat", "reading", "learning"])
+    _seed_lesson(mu_isolated_root, learner["id"])
+
+    app = FastAPI()
+    app.include_router(
+        routes.router,
+        prefix="/api/reading/coco",
+        dependencies=[Depends(require_learning_surface)],
+    )
+    app.include_router(
+        routes.admin_router, prefix="/api/coco/admin", dependencies=[Depends(require_admin)]
+    )
+    return TestClient(app), {"root": root, "coco": learner, "plain": other}
+
+
+def test_learner_reads_her_own_progress_without_details(setup) -> None:
+    client, _users = setup
+    response = client.get("/api/reading/coco/progress", headers=_auth("coco"))
+    assert response.status_code == 200
+    (lesson,) = response.json()["lessons"]
+    assert lesson["title"] == "Q11平均数II" and lesson["videos_total"] == 1
+    assert "mistakes" not in lesson["practice"] and "recent_questions" not in lesson
+
+
+def test_learner_without_reading_surface_is_refused(setup) -> None:
+    client, users = setup
+    _grant(users["coco"]["id"], ["chat"])
+    assert client.get("/api/reading/coco/progress", headers=_auth("coco")).status_code == 403
+
+
+def test_learner_cannot_use_the_parent_view(setup) -> None:
+    client, users = setup
+    assert client.get("/api/coco/admin/learners", headers=_auth("coco")).status_code == 403
+    path = f"/api/coco/admin/learners/{users['coco']['id']}/progress"
+    assert client.get(path, headers=_auth("coco")).status_code == 403
+
+
+def test_admin_lists_learners_and_reads_details(setup) -> None:
+    client, users = setup
+    listed = client.get("/api/coco/admin/learners", headers=_auth("root")).json()["learners"]
+    assert listed == [{"user_id": users["coco"]["id"], "username": "coco"}]
+    report = client.get(
+        f"/api/coco/admin/learners/{users['coco']['id']}/progress", headers=_auth("root")
+    ).json()
+    assert report["username"] == "coco"
+    (lesson,) = report["lessons"]
+    assert lesson["practice"]["mistakes"] == [] and lesson["recent_questions"] == []
+
+
+def test_admin_report_rejects_unknown_and_admin_accounts(setup) -> None:
+    client, users = setup
+    for user_id in ("u_missing", users["root"]["id"]):
+        path = f"/api/coco/admin/learners/{user_id}/progress"
+        assert client.get(path, headers=_auth("root")).status_code == 404
