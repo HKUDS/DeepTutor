@@ -1025,7 +1025,7 @@
       "Body_admin_import_users_api_auth_users_import_post": {
         "properties": {
           "file": {
-            "contentMediaType": "application/octet-stream",
+            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1046,7 +1046,7 @@
           "files": {
             "default": [],
             "items": {
-              "contentMediaType": "application/octet-stream",
+              "format": "binary",
               "type": "string"
             },
             "title": "Files",
@@ -1104,7 +1104,7 @@
       "Body_import_docx_api_documents_import_docx_post": {
         "properties": {
           "file": {
-            "contentMediaType": "application/octet-stream",
+            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1118,7 +1118,7 @@
       "Body_import_preview_api_question_notebook_practice_import_preview_post": {
         "properties": {
           "file": {
-            "contentMediaType": "application/octet-stream",
+            "format": "binary",
             "title": "File",
             "type": "string"
           },
@@ -1141,7 +1141,7 @@
       "Body_import_visualizer_api_visualizers_import_post": {
         "properties": {
           "file": {
-            "contentMediaType": "application/octet-stream",
+            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1155,8 +1155,8 @@
       "Body_library_add": {
         "properties": {
           "file": {
-            "contentMediaType": "application/octet-stream",
             "description": "Raw file bytes",
+            "format": "binary",
             "title": "File",
             "type": "string"
           },
@@ -1183,7 +1183,7 @@
           "file": {
             "anyOf": [
               {
-                "contentMediaType": "application/octet-stream",
+                "format": "binary",
                 "type": "string"
               },
               {
@@ -1199,7 +1199,7 @@
       "Body_preview_office_upload_api_file_preview_pdf_post": {
         "properties": {
           "file": {
-            "contentMediaType": "application/octet-stream",
+            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1234,7 +1234,7 @@
       "Body_speech_to_text_api_voice_stt_post": {
         "properties": {
           "file": {
-            "contentMediaType": "application/octet-stream",
+            "format": "binary",
             "title": "File",
             "type": "string"
           },
@@ -1259,7 +1259,7 @@
       "Body_upload_avatar_api_auth_profile_avatar_put": {
         "properties": {
           "file": {
-            "contentMediaType": "application/octet-stream",
+            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1278,7 +1278,7 @@
           },
           "files": {
             "items": {
-              "contentMediaType": "application/octet-stream",
+              "format": "binary",
               "type": "string"
             },
             "title": "Files",
@@ -1317,7 +1317,7 @@
       "Body_upload_material_api_reading_materials_post": {
         "properties": {
           "file": {
-            "contentMediaType": "application/octet-stream",
+            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1331,7 +1331,7 @@
       "Body_upload_note_asset_api_documents__doc_id__assets_post": {
         "properties": {
           "file": {
-            "contentMediaType": "application/octet-stream",
+            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -4815,6 +4815,18 @@
             ],
             "title": "Ai Judgment"
           },
+          "ai_verdict": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Verdict"
+          },
           "bookmarked": {
             "anyOf": [
               {
@@ -4837,6 +4849,17 @@
             ],
             "title": "Followup Session Id"
           },
+          "is_correct": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Correct"
+          },
           "resolved": {
             "anyOf": [
               {
@@ -4847,6 +4870,23 @@
               }
             ],
             "title": "Resolved"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "enum": [
+                  "correct",
+                  "partial",
+                  "incorrect",
+                  "ungraded"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
           }
         },
         "title": "EntryUpdateRequest",
@@ -5453,6 +5493,99 @@
           "fingerprint"
         ],
         "title": "GeneratedOutputCleanupPayload",
+        "type": "object"
+      },
+      "GitHubCopilotAuthStatusResponse": {
+        "additionalProperties": false,
+        "description": "Strict public contract for GitHub Copilot web auth endpoints.",
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "connection": {
+            "enum": [
+              "disconnected",
+              "authorizing",
+              "connected",
+              "error"
+            ],
+            "title": "Connection",
+            "type": "string"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "operation_state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "waiting",
+                  "completed",
+                  "cancelled",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation State"
+          },
+          "user_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Code"
+          },
+          "verification_uri": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verification Uri"
+          }
+        },
+        "required": [
+          "connection"
+        ],
+        "title": "GitHubCopilotAuthStatusResponse",
         "type": "object"
       },
       "GitHubSourceInfo": {
@@ -8465,6 +8598,18 @@
             "title": "Ai Judgment",
             "type": "string"
           },
+          "ai_verdict": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Verdict"
+          },
           "assessment_type": {
             "default": "",
             "title": "Assessment Type",
@@ -10081,6 +10226,24 @@
             "default": "",
             "title": "Question Type",
             "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "enum": [
+                  "correct",
+                  "incorrect",
+                  "partial",
+                  "ungraded",
+                  "voided"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
           },
           "user_answer": {
             "default": "",
@@ -13745,7 +13908,8 @@
                   "vi",
                   "tr",
                   "hi",
-                  "hu"
+                  "hu",
+                  "fa"
                 ],
                 "type": "string"
               },
@@ -29759,7 +29923,7 @@
     },
     "/api/knowledge-bases/{kb_name}/files/move": {
       "post": {
-        "description": "Move a file/folder between organizational folders (display only).\n\nMoving never re-indexes: folders don't affect retrieval, so this is a pure\nfilesystem relocation under ``raw/``.",
+        "description": "Move a file/folder between organizational folders under ``raw/``.\n\nMoving never re-indexes: after relocating the filesystem entry, stored\ndocument paths (``file_hashes``, visual assets, ``source_pages.json``,\n``docstore.json``, and any persisted BM25 corpus) are updated in place.",
         "operationId": "move_kb_file_api_knowledge_bases__kb_name__files_move_post",
         "parameters": [
           {
@@ -30323,6 +30487,101 @@
           }
         },
         "summary": "Get Github Sources",
+        "tags": [
+          "knowledge-bases"
+        ]
+      }
+    },
+    "/api/knowledge-bases/{kb_name}/ima-files": {
+      "get": {
+        "description": "Browse one page of a connected IMA library using its stored credentials.",
+        "operationId": "list_ima_kb_files_api_knowledge_bases__kb_name__ima_files_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kb_name",
+            "required": true,
+            "schema": {
+              "title": "Kb Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "folder_id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 512,
+              "title": "Folder Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 4096,
+              "title": "Cursor",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Ima Kb Files",
         "tags": [
           "knowledge-bases"
         ]
@@ -58967,6 +59226,266 @@
           }
         },
         "summary": "Get Codebuddy Auth Status",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/settings/providers/github-copilot/auth/cancel": {
+      "post": {
+        "operationId": "cancel_github_copilot_auth_api_settings_providers_github_copilot_auth_cancel_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubCopilotAuthStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Github Copilot Auth",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/settings/providers/github-copilot/auth/logout": {
+      "post": {
+        "operationId": "logout_github_copilot_auth_api_settings_providers_github_copilot_auth_logout_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubCopilotAuthStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Logout Github Copilot Auth",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/settings/providers/github-copilot/auth/start": {
+      "post": {
+        "operationId": "start_github_copilot_auth_api_settings_providers_github_copilot_auth_start_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubCopilotAuthStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Github Copilot Auth",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/settings/providers/github-copilot/auth/status": {
+      "get": {
+        "operationId": "get_github_copilot_auth_status_api_settings_providers_github_copilot_auth_status_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubCopilotAuthStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Github Copilot Auth Status",
         "tags": [
           "settings"
         ]

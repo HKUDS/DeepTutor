@@ -32,7 +32,15 @@ def desktop_file_headers(path: Path | None) -> dict[str, str]:
 def browser_file_media_type(
     request: Request, filename: str, media_type: str | None = None
 ) -> str | None:
-    media_type = media_type or guess_type(filename)[0]
+    # Markdown is absent from the system MIME database on some desktop installs.
+    if Path(filename).suffix.lower() in {".md", ".markdown"} and media_type in {
+        None,
+        "",
+        "application/octet-stream",
+    }:
+        media_type = "text/markdown"
+    else:
+        media_type = media_type or guess_type(filename)[0]
     if request.query_params.get("view") == "browser":
         mime = (media_type or "").partition(";")[0].strip().lower()
         if mime in {"text/markdown", "text/x-markdown"}:

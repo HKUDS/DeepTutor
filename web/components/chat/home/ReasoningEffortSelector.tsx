@@ -23,7 +23,7 @@ import {
  * - Hidden when the selected model does not support reasoning controls.
  */
 const TRIGGER_BASE =
-  "inline-flex h-8 shrink-0 items-center rounded-lg font-medium duration-150 active:scale-[0.97]";
+  "inline-flex shrink-0 items-center rounded-lg font-medium duration-150 active:scale-[0.97]";
 const IDLE_TONE =
   "text-[var(--muted-foreground)] hover:bg-[var(--muted)]/55 hover:text-[var(--foreground)]";
 
@@ -32,6 +32,7 @@ export default function ReasoningEffortSelector({
   value,
   onChange,
   disabled = false,
+  compact = false,
 }: {
   /** The option backing the conversation's current model selection. */
   option: LLMOption | null;
@@ -39,6 +40,8 @@ export default function ReasoningEffortSelector({
   value: string | null;
   onChange: (value: string | null) => void;
   disabled?: boolean;
+  /** Tighter control for the composer tray. */
+  compact?: boolean;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -79,7 +82,7 @@ export default function ReasoningEffortSelector({
           onClick={() =>
             onChange(isThinkingOn ? control.offValue : control.onValue)
           }
-          className={`${TRIGGER_BASE} gap-1.5 border px-2.5 text-[13px] transition-[background-color,color,border-color,transform] ${
+          className={`${TRIGGER_BASE} border transition-[background-color,color,border-color,transform] ${compact ? "h-6 gap-1 px-1.5 text-[12px]" : "h-8 gap-1.5 px-2.5 text-[13px]"} ${
             disabled
               ? "cursor-not-allowed border-transparent text-[var(--border)]"
               : isThinkingOn
@@ -87,7 +90,7 @@ export default function ReasoningEffortSelector({
                 : `border-transparent ${IDLE_TONE}`
           }`}
         >
-          <Brain size={15} strokeWidth={1.8} className="shrink-0" />
+          <Brain size={compact ? 13 : 15} strokeWidth={1.8} className="shrink-0" />
           <span className="min-w-0 whitespace-nowrap">
             {t("reasoning.toggle.label")}
           </span>
@@ -115,7 +118,7 @@ export default function ReasoningEffortSelector({
           onClick={() => setOpen((current) => !current)}
           aria-label={t("Reasoning effort")}
           aria-expanded={open}
-          className={`${TRIGGER_BASE} gap-1 px-2 text-[14px] transition-[background-color,color,transform] ${
+          className={`${TRIGGER_BASE} gap-1 transition-[background-color,color,transform] ${compact ? "h-6 px-1.5 text-[12px]" : "h-8 px-2 text-[14px]"} ${
             disabled
               ? "cursor-not-allowed text-[var(--border)]"
               : open
@@ -123,7 +126,7 @@ export default function ReasoningEffortSelector({
                 : IDLE_TONE
           }`}
         >
-          <Brain size={16} strokeWidth={1.7} className="shrink-0" />
+          <Brain size={compact ? 14 : 16} strokeWidth={1.7} className="shrink-0" />
           <span className="min-w-0 whitespace-nowrap">
             {selected ? t(selectedLabel) : t("Auto")}
           </span>

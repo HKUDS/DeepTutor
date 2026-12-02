@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChevronUp, Database, Loader2, Pencil, Sparkles } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useAppShell } from '@/context/AppShellContext'
+import { effectiveResponseLanguage } from '@/context/app-shell-storage'
 import type { Book, BookDepth, BookProposal } from '@/lib/book-types'
 import type { TopicSourceInput } from '@/lib/learning-api'
 import {
@@ -93,9 +94,8 @@ export default function BookCreator({
   onConfirmProposal,
   confirmLoading = false,
 }: BookCreatorProps) {
-  const { t, i18n } = useTranslation()
-  const zh = i18n.language?.toLowerCase().startsWith('zh') ?? false
-  const sourceTr = useMemo(() => catalogTranslate(t, zh), [t, zh])
+  const { t } = useTranslation()
+  const sourceTr = useMemo(() => catalogTranslate(t, false), [t])
   const { language: appLanguage } = useAppShell()
   const [intent, setIntent] = useState('')
   const [language, setLanguage] = useState<string>('auto')
@@ -152,7 +152,7 @@ export default function BookCreator({
         question_categories: [],
         question_entries: [],
         language,
-        fallback_language: appLanguage,
+        fallback_language: effectiveResponseLanguage(appLanguage),
       })
     } catch (err) {
       setSourceError(err instanceof Error ? err.message : String(err))

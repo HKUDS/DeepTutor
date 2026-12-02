@@ -172,7 +172,6 @@ def allowed_llm_options() -> dict[str, Any]:
             "label": item.get("name") or model_name or item.get("model_id"),
             "model": model_name,
             "provider": provider,
-            "reasoning_effort": reasoning_effort,
             **{key: item[key] for key in ("declared_reasoning", "declared_vision") if key in item},
             "reasoning_control": resolve_reasoning_control(
                 provider,
@@ -187,8 +186,10 @@ def allowed_llm_options() -> dict[str, Any]:
                 and item.get("model_id") == active_model_id
             ),
         }
-        # Omit rather than emit null when no levels are declared (#2845):
+        # Omit rather than emit null when unset (#3053, #2845):
         # the admin serializer does the same and null crashed the composer.
+        if reasoning_effort:
+            option["reasoning_effort"] = reasoning_effort
         if isinstance(levels, list):
             option["supported_reasoning_efforts"] = levels
         options.append(option)

@@ -157,9 +157,12 @@ async def regenerate_and_render(
     session_id: str,
     capability: str = "chat",
     fmt: str = "rich",
+    language: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]] | None:
     try:
-        session, turn = await app.regenerate_last_turn(session_id)
+        session, turn = await app.regenerate_last_turn(
+            session_id, overrides={"language": language} if language else None
+        )
     except RuntimeError as exc:
         reason = str(exc)
         if reason == "regenerate_busy":
@@ -886,11 +889,11 @@ def print_session_table(sessions: list[dict[str, Any]]) -> None:
     table.add_column("Messages", justify="right")
     for session in sessions:
         table.add_row(
-            str(session.get("id", "")),
-            str(session.get("title", "")),
-            str(session.get("capability", "") or "chat"),
-            str(session.get("status", "")),
-            str(session.get("message_count", 0)),
+            Text(str(session.get("id", ""))),
+            Text(str(session.get("title", ""))),
+            Text(str(session.get("capability", "") or "chat")),
+            Text(str(session.get("status", ""))),
+            Text(str(session.get("message_count", 0))),
         )
     console.print(table)
 
