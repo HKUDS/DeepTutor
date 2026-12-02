@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 import asyncio
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 import logging
 import re
@@ -19,6 +20,8 @@ from deeptutor.services.voice.config import (
 from deeptutor.services.voice.speech_text import verbalize_latex_for_speech
 
 logger = logging.getLogger(__name__)
+
+PLAYBACK_SAMPLE_RATE = 24000
 
 
 class VoiceProviderError(RuntimeError):
@@ -58,6 +61,10 @@ class VoiceProviderHTTPError(VoiceProviderError):
 
 class BaseTTSAdapter(ABC):
     """Abstract text-to-speech adapter."""
+
+    def stream_pcm(self, text: str, config: TTSConfig) -> AsyncGenerator[bytes, None] | None:
+        """Stream mono PCM16LE samples at PLAYBACK_SAMPLE_RATE when supported."""
+        return None
 
     @abstractmethod
     async def synthesize(self, text: str, config: TTSConfig) -> tuple[bytes, str]:

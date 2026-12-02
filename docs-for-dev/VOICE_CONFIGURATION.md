@@ -31,7 +31,11 @@ old preview; an in-flight preview can be cancelled. Request timeout accepts
 
 - **Volcengine Speech:** Speech credentials differ from Ark LLM keys. The
   adapter accepts Speech API Key authentication and the older App ID/access-token
-  form. Match TTS resource and voice family. STT uses a recording-file API;
+  form. Match TTS resource and voice family. When Web Audio is available, the
+  chat speaker plays the first audio chunk while the rest of the reply is
+  still being synthesized. The whole reply uses one speech request. Selected
+  text and settings previews use the configured file format.
+  STT uses a recording-file API;
   audio normalization may require system FFmpeg.
 - **Aliyun DashScope:** Qwen3 TTS and Qwen-Audio TTS have distinct native
   endpoints and parameters. The adapter normalizes supported official

@@ -97,3 +97,31 @@ def test_cache_limits_and_expiry(monkeypatch):
     assert cache.get(b"d") is not None
     now = 5
     assert cache.get(b"d") is None
+
+
+@pytest.mark.asyncio
+async def test_playback_caches_only_a_complete_stream(monkeypatch):
+    from types import SimpleNamespace
+
+    from deeptutor.services.voice.base import TTSConfig
+    from deeptutor.services.voice import replay as replay_store
+
+    starts = []
+    async def stream(text, config):
+        starts.append(text)
+        yield b"\x00\x00"
+        yield b"\x01\x00"
+
+    config = TTSConfig(model="test", voice="reader")
+    monkeypatch.setattr(voice, "_prepare_speech", lambda text, **_: (
+        SimpleNamespace(stream_pcm=stream), text, config,
+    ))
+    monkeypatch.setattr(voice, "read_aloud_cache", replay_store.AudioReplayCache())
+    partial = await voice.synthesize_for_playback("read", replay_for_user="alice")
+    await anext(partial)
+    await partial.aclose()
+    full = await voice.synthesize_for_playback("read", replay_for_user="alice")
+    assert len([chunk async for chunk in full]) == 2
+    data, mime = await voice.synthesize_for_playback("read", replay_for_user="alice")
+    assert mime == "audio/wav" and data.startswith(b"RIFF")
+    assert len(starts) == 2

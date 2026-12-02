@@ -12,6 +12,19 @@ import { SPEECH_PLAYBACK_FAILURE_MESSAGE, SPEECH_TIMEOUT_MESSAGE } from '@/lib/v
 // Speaker button: synthesizes this one reply and plays it. Auto-play of later
 // replies is a Settings preference (`autoPlayFresh`), not a first-click prompt.
 let activePlayback: { owner: object; stop: () => void } | null = null
+
+// Resume Web Audio in the click task. Loading the PCM decoder can wait until
+// a provider actually returns a stream.
+function unlockSpeechContext() {
+  if (typeof AudioContext === 'undefined') return null
+  try {
+    const context = new AudioContext()
+    const ready = context.resume().then(() => true, () => false)
+    return { context, ready, stop: () => { void context.close().catch(() => {}) } }
+  } catch {
+    return null
+  }
+}
 // 50 ms of playable unsigned 8-bit PCM silence; an empty WAV cannot unlock playback.
 const SILENT_UNLOCK_WAV =
   'data:audio/wav;base64,UklGRrQBAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YZABAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA'
@@ -49,10 +62,12 @@ export function PlayAudioButton({
   const { autoplayEnabled } = useVoiceAutoplay(conversationKey)
   const [state, setState] = useState<'idle' | 'loading' | 'playing'>('idle')
   const audioRef = useRef<HTMLAudioElement | null>(null)
+  const streamRef = useRef<{ stop(): void; setPlaybackRate?(rate: number): void } | null>(null)
   const rateRef = useRef(playbackRate)
   useEffect(() => {
     rateRef.current = playbackRate
     if (audioRef.current) audioRef.current.playbackRate = playbackRate
+    streamRef.current?.setPlaybackRate?.(playbackRate)
   }, [playbackRate])
   const urlRef = useRef<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
@@ -63,6 +78,8 @@ export function PlayAudioButton({
   const cleanup = useCallback(() => {
     abortRef.current?.abort()
     abortRef.current = null
+    streamRef.current?.stop()
+    streamRef.current = null
     if (audioRef.current) {
       audioRef.current.pause()
       audioRef.current = null
@@ -99,11 +116,16 @@ export function PlayAudioButton({
     })
 
     try {
+      const unlocked = selection ? null : unlockSpeechContext()
+      streamRef.current = unlocked
       // Let the active provider apply the user's configured voice, format and
       // language. Provider-specific voice IDs are not portable across services.
       const resp = await apiFetch(apiUrl('/api/voice/tts'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(unlocked && { Accept: 'application/x-ndjson, audio/*' }),
+        },
         body: JSON.stringify({ text: content }),
         signal: ac.signal,
       })
@@ -121,6 +143,18 @@ export function PlayAudioButton({
         stop()
         return
       }
+      if (unlocked && resp.headers.get('Content-Type')?.split(';')[0] === 'application/x-ndjson') {
+        if (!resp.body) throw new Error('Missing speech stream')
+        const { StreamingSpeech } = await import('@/lib/streaming-speech')
+        if (gen !== genRef.current) return
+        const stream = new StreamingSpeech(unlocked.context, unlocked.ready, rateRef.current)
+        streamRef.current = stream
+        await stream.play(resp.body, () => setState('playing'))
+        if (gen === genRef.current) stop()
+        return
+      }
+      unlocked?.stop()
+      streamRef.current = null
       const blob = await resp.blob()
       if (!blob.size) throw new Error('Speech returned empty audio')
       if (gen !== genRef.current) return
@@ -160,7 +194,7 @@ export function PlayAudioButton({
       })
       stop()
     }
-  }, [cleanup, content, stop, t])
+  }, [cleanup, content, selection, stop, t])
 
   const handleClick = useCallback(() => {
     if (state === 'playing' || state === 'loading') {
