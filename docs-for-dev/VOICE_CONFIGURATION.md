@@ -18,6 +18,11 @@ profiles and defaults in Speech settings, independently of the chat model.
 5. Verify actual read-aloud or transcription after saving. Model-list success
    alone does not prove speech synthesis or recognition works.
 
+Chat and selected-text read-aloud can reuse a completed audio file for the
+same account, spoken text and speech settings for up to 30 minutes. Each
+server process holds at most 64 files and 32 MiB of audio in memory. Settings
+previews and connection checks send a fresh request to the provider.
+
 Preview invokes the provider and may incur usage. Form changes invalidate the
 old preview; an in-flight preview can be cancelled. Request timeout accepts
 5–600 seconds, defaulting to 60. Short samples help isolate configuration errors.

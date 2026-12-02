@@ -13,6 +13,7 @@ import logging
 from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile, status
 from pydantic import BaseModel, Field
 
+from deeptutor.multi_user.context import get_current_user
 from deeptutor.services.voice import (
     VoiceProviderError,
     synthesize_speech,
@@ -45,6 +46,7 @@ async def text_to_speech(payload: TTSRequest) -> Response:
             payload.text,
             voice=payload.voice,
             response_format=payload.format,
+            replay_for_user=get_current_user().id,
         )
     except ValueError as exc:  # missing/invalid configuration
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc

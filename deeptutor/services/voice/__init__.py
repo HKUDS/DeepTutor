@@ -18,6 +18,7 @@ from deeptutor.services.voice.base import (
     synthesize_with_timeout,
 )
 from deeptutor.services.voice.config import STTConfig, TTSConfig
+from deeptutor.services.voice.replay import read_aloud_cache, replay_key
 
 
 def _math_speak_from_settings() -> bool:
@@ -38,12 +39,16 @@ async def synthesize_speech(
     response_format: str | None = None,
     strip_markdown: bool = True,
     math_speak: bool | None = None,
+    replay_for_user: str | None = None,
 ) -> tuple[bytes, str]:
     """Synthesize ``text`` using the active TTS catalog selection.
 
     Returns ``(audio_bytes, content_type)``. ``voice`` / ``response_format``
     override the catalog defaults for this call. ``math_speak`` defaults to
     the Settings › Text-to-Speech preference (on).
+
+    The read-aloud endpoint supplies the current account ID to reuse recently
+    synthesized files. Other callers, including provider checks, synthesize afresh.
     """
     from deeptutor.services.config.provider_runtime import resolve_tts_runtime_config
 
@@ -63,7 +68,15 @@ async def synthesize_speech(
     if not prepared:
         raise VoiceProviderError("Nothing to speak after cleaning the text.")
     adapter = get_tts_adapter(config.adapter)
-    return await synthesize_with_timeout(adapter, prepared, config)
+    key = replay_key(replay_for_user, prepared, config) if replay_for_user is not None else None
+    if key is not None:
+        cached = read_aloud_cache.get(key)
+        if cached is not None:
+            return cached
+    result = await synthesize_with_timeout(adapter, prepared, config)
+    if key is not None:
+        read_aloud_cache.put(key, result)
+    return result
 
 
 async def transcribe_audio(
