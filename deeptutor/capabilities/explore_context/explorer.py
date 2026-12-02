@@ -41,6 +41,7 @@ from deeptutor.runtime.agentic import (
     dispatch_tool_calls,
 )
 from deeptutor.runtime.agentic.messages import assistant_message, assistant_message_with_tool_calls
+from deeptutor.runtime.agentic.prompt_caching import apply_gateway_prompt_caching
 from deeptutor.runtime.agentic.tool_call_stream import ToolCallAccumulator
 from deeptutor.runtime.agentic.usage import (
     UsageTracker,
@@ -414,11 +415,17 @@ class ContextExplorer:
                 reasoning_effort=self.reasoning_effort,
             ),
         }
-        if threads_session_id(self.binding):
+        wire_api = getattr(getattr(self, "_client_config", None), "wire_api", None)
+        if threads_session_id(self.binding, wire_api=wire_api) or getattr(
+            client, "_threads_session_id", False
+        ):
             kwargs["deeptutor_session_id"] = f"{session_id}:explore"
         if tool_schemas:
             kwargs["tools"] = tool_schemas
             kwargs["tool_choice"] = "auto"
+        # ``_cache_shaped_messages`` keeps the prefix stable; the breakpoints
+        # let a gateway-routed Claude actually cache it (#3087).
+        apply_gateway_prompt_caching(kwargs, self.binding)
 
         text_parts: list[str] = []
         reasoning_parts: list[str] = []

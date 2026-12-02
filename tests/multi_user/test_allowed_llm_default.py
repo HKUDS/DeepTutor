@@ -158,7 +158,10 @@ def test_non_admin_allowed_llm_options_includes_reasoning_control(tmp_path, monk
         _grant((SHARED_PROFILE, ["m-ds", "m-chat", "m-codex"])),
     )
     by_id = {opt["model_id"]: opt for opt in allowed["options"]}
-    assert by_id["m-ds"]["supported_reasoning_efforts"] is None
+    # No declared levels → the key is omitted, never emitted as null (#2845).
+    assert "supported_reasoning_efforts" not in by_id["m-ds"]
+    assert "supported_reasoning_efforts" not in by_id["m-chat"]
+    assert by_id["m-codex"]["supported_reasoning_efforts"] == ["low", "high"]
     assert by_id["m-ds"]["reasoning_control"] == {
         "mode": "toggle",
         "off_value": "minimal",

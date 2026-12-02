@@ -20,7 +20,7 @@ _THINKING_STYLE_MAP = {
 # response.  ``minimal``/``minimum`` are retained as off sentinels for
 # provider-native thinking controls for backwards compatibility; OpenRouter
 # receives the canonical ``none`` value below.
-_THINKING_OFF_EFFORTS = frozenset({"none", "minimal", "minimum"})
+THINKING_OFF_EFFORTS = frozenset({"none", "minimal", "minimum"})
 _PROVIDER_THINKING_STYLES = {
     "deepseek": "thinking_type",
     "volcengine": "thinking_type",
@@ -262,7 +262,7 @@ def build_openai_compatible_reasoning_kwargs(
     if resolved_effort:
         suppress_top_level = bool(
             thinking_style
-            and (semantic_effort in _THINKING_OFF_EFFORTS or thinking_style == "enable_thinking")
+            and (semantic_effort in THINKING_OFF_EFFORTS or thinking_style == "enable_thinking")
         )
         if not suppress_top_level and not (
             provider_name == "openrouter" and semantic_effort == "none"
@@ -274,7 +274,7 @@ def build_openai_compatible_reasoning_kwargs(
         and resolved_effort is not None
         and not (provider_name == "openrouter" and semantic_effort == "none")
     ):
-        thinking_enabled = semantic_effort not in _THINKING_OFF_EFFORTS
+        thinking_enabled = semantic_effort not in THINKING_OFF_EFFORTS
         extra = _THINKING_STYLE_MAP.get(thinking_style, lambda _enabled: None)(thinking_enabled)
         if extra:
             kwargs.setdefault("extra_body", {}).update(extra)
@@ -554,6 +554,7 @@ def strip_reasoning_kwargs(request_kwargs: dict[str, Any]) -> dict[str, Any]:
 
 __all__ = [
     "RETRY_REASONING_EFFORT",
+    "THINKING_OFF_EFFORTS",
     "build_openai_compatible_reasoning_kwargs",
     "default_reasoning_effort_for",
     "has_reasoning_kwargs",

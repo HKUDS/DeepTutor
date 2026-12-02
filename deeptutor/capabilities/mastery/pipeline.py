@@ -52,11 +52,6 @@ class MasteryPromptAssembler(LoopPromptAssembler):
     three conflicting rule sets at once.
     """
 
-    def blocks(self, **kwargs):
-        if getattr(self, "native_tool_schemas", False):
-            kwargs["include_tool_manifest"] = False
-        return super().blocks(**kwargs)
-
     def session_modes_block(self) -> str:
         return self._t("session_frame")
 
@@ -294,18 +289,17 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
             session_id=context.session_id,
             loaded=loaded,
             allowed={tool.name for tool in pool},
-            capability_names=self._deferred_outline_names,
+            # This loader replaces the base one, so it must keep honouring the
+            # base pipeline's own deferred names (research, setup).
+            capability_names=self._deferred_outline_names
+            | getattr(self, "_local_deferred_names", set()),
+            guides=view.loader.guides if view.loader else None,
         )
         self._tool_view = ProviderToolView(
             registry=view.registry,
             loader=loader,
             pool=pool,
-            manifest="\n\n".join(
-                filter(
-                    None,
-                    [view.manifest, render_deferred_tools_manifest(local, language=self.language)],
-                )
-            ),
+            manifest=render_deferred_tools_manifest(list(pool), language=self.language),
         )
         self._deferred_loader = loader
         self._deferred_pool = list(pool)
@@ -314,7 +308,9 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
         # the same set the next (outline) turn mounts eagerly. Loading them
         # one by one through ``load_tools`` left the next turn's tools[] with
         # a schema more than the request that preceded it: a full cache miss.
-        context.extension("mastery")[OUTLINE_TOOL_LOADER] = lambda: loader.load(outline_names)
+        context.extension("mastery")[OUTLINE_TOOL_LOADER] = lambda: loader.load(
+            outline_names, native=True
+        )
 
     def _remember_outline_tools(self, context) -> None:
         """Keep outline schemas mounted after this conversation leaves outline.
@@ -348,9 +344,6 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
         return briefing.replace(snapshot, "", 1).strip() if snapshot else briefing
 
     def _build_system_prompt(self, enabled_tools, context, *, include_tool_manifest=True):
-        self._prompt_assembler.native_tool_schemas = (
-            bool(enabled_tools) and self._can_use_native_tool_calling()
-        )
         prompt = super()._build_system_prompt(
             enabled_tools,
             context,
@@ -383,17 +376,28 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
         import asyncio
 
         from deeptutor.learning.storage import LearningStore
-        from deeptutor.services.workspace.knowledge import learning_source_access
+        from deeptutor.services.workspace.knowledge import (
+            knowledge_base_ref_available,
+            learning_source_access,
+        )
 
         path_id = str(context.metadata.get("mastery_path_id") or "")
         topic = await asyncio.to_thread(LearningStore().get_topic, path_id) if path_id else None
-        refs = []
+        candidates = [*context.knowledge_bases]
         for source in topic.sources if topic else []:
             if source.kind.value == "knowledge_base":
-                refs.append(source.source_id)
+                candidates.append(source.source_id)
             elif source.kind.value == "file" and source.metadata.get("kb_name"):
-                refs.append(source.metadata["kb_name"])
-        context.knowledge_bases = list(dict.fromkeys([*context.knowledge_bases, *refs]))
+                candidates.append(str(source.metadata["kb_name"]))
+        # A source row outlives the knowledge base it names, and so does a
+        # study session left open across the deletion; only mount a reference
+        # that still resolves, whichever side named it. Resolving config and
+        # filesystem state is blocking, so the whole batch runs off the event
+        # loop.
+        refs = await asyncio.to_thread(
+            lambda: [ref for ref in dict.fromkeys(candidates) if knowledge_base_ref_available(ref)]
+        )
+        context.knowledge_bases = refs
         with learning_source_access(refs):
             return await super().run(context, stream)
 

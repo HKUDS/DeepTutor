@@ -9,6 +9,8 @@ import re
 from typing import ClassVar
 import unicodedata
 
+from deeptutor.utils.filenames import fit_filename_bytes
+
 
 class DocumentValidator:
     """Document validation utilities"""
@@ -145,7 +147,9 @@ class DocumentValidator:
                 f"MIME type validation failed: {guessed_mime}. File may be malicious or corrupted."
             )
 
-        return safe_name
+        # Keep the name writable: a single path component is limited to 255
+        # UTF-8 bytes on ext4, so trim the stem instead of failing at open().
+        return fit_filename_bytes(safe_name, suffix=ext)
 
     @staticmethod
     def get_file_info(filename: str, file_size: int) -> dict:

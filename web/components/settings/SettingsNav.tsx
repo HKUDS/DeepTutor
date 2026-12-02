@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import { Search, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import Tooltip from '@/shared/ui/Tooltip'
@@ -23,6 +23,7 @@ export default function SettingsNav({ onNavigate }: { onNavigate?: () => void })
   const tEn = i18n.getFixedT('en')
   const tZh = i18n.getFixedT('zh')
   const pathname = usePathname()
+  const router = useRouter()
   const access = useSettingsAccess()
   const pages = visibleSettingsPages(access)
   const [query, setQuery] = useState('')
@@ -70,12 +71,16 @@ export default function SettingsNav({ onNavigate }: { onNavigate?: () => void })
   const renderPageLink = (page: SettingsLeaf) => {
     const Icon = needle ? page.icon : settingsPageIcon(page.key, page.icon)
     const active = needle ? page.key === currentKey : currentFamily.includes(page.key)
+    const href = settingsAnchorHref(page.key)
     return (
       <Tooltip key={page.key} label={t(page.blurb)} as="div" side="right">
         <Link
-          href={settingsAnchorHref(page.key)}
+          href={href}
+          prefetch={false}
           scroll={false}
           onClick={onNavigate}
+          onPointerEnter={() => router.prefetch(href)}
+          onFocus={() => router.prefetch(href)}
           aria-current={active ? 'page' : undefined}
           data-tour={`tour-nav-${page.key}`}
           className={`flex min-h-9 items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${active ? 'bg-[var(--accent)] font-medium text-[var(--foreground)]' : 'text-[var(--foreground)] hover:bg-accent/60'}`}

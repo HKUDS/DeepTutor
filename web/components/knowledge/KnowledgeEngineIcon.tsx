@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { Database } from "lucide-react";
 
 /**
@@ -49,13 +50,17 @@ export default function KnowledgeEngineIcon({
   }
 
   return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
+    <Image
       src={source}
       alt=""
       aria-hidden
       width={size}
       height={size}
+      sizes={`${size}px`}
+      quality={75}
+      // The optimizer rejects SVG without `dangerouslyAllowSVG`; those two
+      // marks are already small vectors, so serve them untouched.
+      unoptimized={source.endsWith(".svg")}
       draggable={false}
       className={`shrink-0 select-none object-contain ${className}`.trim()}
     />
