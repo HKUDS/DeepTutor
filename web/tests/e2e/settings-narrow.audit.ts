@@ -11,5 +11,5 @@ test("preferences fit a phone and expose navigation on demand", async ({ page })
   const toggle = shell.getByRole("button", { name: "Settings sections" });
   await expect(toggle).toBeVisible();
   await toggle.click();
-  await expect(shell.getByRole("navigation", { name: "Settings sections" }).last()).toBeVisible();
+  await expect(page.getByRole("dialog").getByRole("navigation", { name: "Settings sections" })).toBeVisible();
 });
