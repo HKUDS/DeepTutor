@@ -383,17 +383,18 @@ class AudioOverviewPipeline:
             )
             or "- No source metadata was returned; rely only on the retrieved answer."
         )
-        language_label = "Simplified Chinese" if self.language.startswith("zh") else "English"
+        from deeptutor.services.prompt.language import append_language_directive, language_label
+
         prompt = (
             f"{self.instruction_prompt}\n\n"
-            f"Language: {language_label}\n"
+            f"Language: {language_label(self.language)}\n"
             f"Topic: {topic}\n"
             f"Target duration: about {request_config.target_minutes} minutes\n"
             "Valid citation IDs:\n"
             f"{citation_block}\n\n"
             f"Retrieved context:\n{context.answer or '(no synthesized answer)'}"
         )
-        raw = await complete(prompt, self.system_prompt)
+        raw = await complete(prompt, append_language_directive(self.system_prompt, self.language))
         return parse_script(raw, context.citation_ids)
 
     async def publish(

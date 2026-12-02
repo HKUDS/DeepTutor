@@ -11,6 +11,7 @@ from deeptutor.agents.base_agent import BaseAgent
 from deeptutor.core.context import Attachment
 from deeptutor.core.trace import build_trace_metadata, new_call_id
 from deeptutor.services.llm.multimodal import prepare_multimodal_messages
+from deeptutor.services.prompt.language import append_language_directive
 
 from .narration import NarrationLine
 from .runtime import ASSETS_DIR
@@ -86,6 +87,7 @@ class LessonWriterAgent(BaseAgent):
         system = system.replace(
             "{kit_source}", (ASSETS_DIR / "kit.tsx").read_text(encoding="utf-8")
         )
+        system = append_language_directive(system, self.language)
         user = template.format(user_input=user_input.strip(), history=history.strip() or "-")
         self._messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
 

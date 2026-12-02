@@ -1000,7 +1000,6 @@ class ResearchPipeline:
         )
         if workspace_note:
             system_prompt = f"{system_prompt}\n\n{workspace_note}"
-        system_prompt = append_language_directive(system_prompt, self.language)
 
         sibling_topics = self._render_sibling_topics(queue, block)
         user_prompt = self._t(
@@ -2352,7 +2351,10 @@ class ResearchPipeline:
         image_attachments: list[Attachment] | None = None,
     ) -> list[dict[str, Any]]:
         messages: list[dict[str, Any]] = [
-            {"role": "system", "content": system_prompt},
+            {
+                "role": "system",
+                "content": append_language_directive(system_prompt, self.language),
+            },
             {"role": "user", "content": user_prompt},
         ]
         if image_attachments:
