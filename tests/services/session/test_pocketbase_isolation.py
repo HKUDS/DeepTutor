@@ -388,6 +388,32 @@ async def test_failed_turn_disappears_after_answered_pocketbase_retry(fake_pb) -
         assert "orphaned_failed_turn" not in detail["messages"][0]["metadata"]
 
 
+async def test_worker_loss_journal_resumes_after_partial_write(fake_pb, monkeypatch):
+    store = PocketBaseSessionStore()
+    with as_user("alice"):
+        session = await store.create_session(session_id="s_recovery")
+        turn = await store.begin_turn(session["id"], capability="chat")
+        assert await store.transition_turn(
+            turn["id"], "failed", error="Lost", failure_code="worker_lost", retryable=True
+        )
+        collection = fake_pb.collection("turn_events")
+        create = collection.create
+
+        def reject_done(data):
+            if data["type"] == "done":
+                raise RuntimeError("storage interrupted")
+            return create(data)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(collection, "create", reject_done)
+            with pytest.raises(RuntimeError, match="interrupted"):
+                await store.get_events(turn["id"])
+        events = await PocketBaseSessionStore().get_events(turn["id"])
+        assert [(event["seq"], event["type"]) for event in events] == [(1, "error"), (2, "done")]
+        assert await store.get_events(turn["id"], 2) == []
+        assert len(collection.get_full_list()) == 2
+
+
 async def test_legacy_pocketbase_answer_suppresses_only_its_own_failed_user(fake_pb) -> None:
     store = PocketBaseSessionStore()
     with as_user("alice"):

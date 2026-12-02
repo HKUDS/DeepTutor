@@ -355,18 +355,19 @@ class TurnApplicationService:
                 # Ownership/cleanup can change between the reads above.
                 if await store.get_events(turn_id, last_seq):
                     continue
-                # Recovery can commit FAILED before its terminal journal is
-                # written. A client may also have seen volatile events beyond
-                # the durable cursor. In either case preserve the failure
-                # envelope: DONE alone hides errors on partial responses.
+                journal = await store.get_events(turn_id)
+                if journal and int(journal[-1]["seq"]) > last_seq:
+                    continue
+                if any(event["type"] == "done" for event in journal):
+                    return
+                terminal_seq = max((int(event["seq"]) for event in journal), default=0) + 1
                 metadata = {
                     "status": status,
                     "synthesized": True,
                     "error_code": str(turn.get("failure_code") or ""),
                     "retryable": bool(turn.get("retryable")),
                 }
-                if status == "failed":
-                    last_seq += 1
+                if status == "failed" and terminal_seq > last_seq:
                     yield {
                         "type": "error",
                         "source": "turn_application",
@@ -375,9 +376,12 @@ class TurnApplicationService:
                         "metadata": {**metadata, "turn_terminal": True},
                         "session_id": turn.get("session_id", ""),
                         "turn_id": turn_id,
-                        "seq": last_seq,
-                        "timestamp": time.time(),
+                        "seq": terminal_seq,
+                        "timestamp": turn.get("finished_at") or time.time(),
                     }
+                terminal_seq += int(status == "failed")
+                if terminal_seq <= last_seq:
+                    return
                 yield {
                     "type": "done",
                     "source": "turn_application",
@@ -386,8 +390,8 @@ class TurnApplicationService:
                     "metadata": metadata,
                     "session_id": turn.get("session_id", ""),
                     "turn_id": turn_id,
-                    "seq": last_seq + 1,
-                    "timestamp": time.time(),
+                    "seq": terminal_seq,
+                    "timestamp": turn.get("finished_at") or time.time(),
                 }
                 return
             if not emitted:
@@ -578,28 +582,6 @@ class TurnApplicationService:
         if turn is None or str(turn.get("status") or "") not in ACTIVE_TURN_STATUSES:
             return False
         error = "The worker executing this turn was lost; resend your answer as a new message"
-        metadata = {
-            "turn_terminal": True,
-            "status": "failed",
-            "error_code": "worker_lost",
-            "retryable": True,
-        }
-        reap_event: dict[str, Any] = {
-            "type": "error",
-            "source": "turn_recovery",
-            "stage": "recovery",
-            "content": error,
-            "metadata": metadata,
-            "session_id": turn.get("session_id", ""),
-        }
-        done_event: dict[str, Any] = {
-            "type": "done",
-            "source": "turn_recovery",
-            "stage": "recovery",
-            "content": "",
-            "metadata": {"status": "failed", "error_code": "worker_lost", "retryable": True},
-            "session_id": turn.get("session_id", ""),
-        }
         try:
             transitioned = await store.transition_turn(
                 turn_id,
@@ -613,14 +595,10 @@ class TurnApplicationService:
             if not transitioned:
                 # A recovery pass or a late executor write beat us to it.
                 return False
-            await store.append_events(
-                turn_id,
-                [reap_event, done_event],
-                fencing_token=int(turn.get("fencing_token") or 0),
-            )
+            events = (await store.get_events(turn_id))[-2:]
         except Exception:
             return False
-        for event in (reap_event, done_event):
+        for event in events:
             with contextlib.suppress(Exception):
                 await self.coordinator.publish_event(turn_id, event)
         return True

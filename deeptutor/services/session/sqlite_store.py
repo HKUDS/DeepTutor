@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 import json
 import os
@@ -36,6 +36,7 @@ from deeptutor.services.session.protocol import (
     SUBMISSION_USER_FIELD,
     ActiveTurnConflict,
 )
+from deeptutor.services.session.recovery_events import worker_loss_events
 from deeptutor.utils.secret_files import ensure_private_directory, ensure_private_file
 
 from .ask_user_trace import select_ask_user_events
@@ -1738,6 +1739,10 @@ class SQLiteSessionStore:
                     turn_id,
                 ),
             )
+            if status == "failed" and failure_code == "worker_lost" and current["status"] != status:
+                self._append_turn_events_sync(
+                    turn_id, worker_loss_events("", error, retryable), fencing_token, conn
+                )
         return cur.rowcount > 0
 
     async def transition_turn(
@@ -1794,14 +1799,16 @@ class SQLiteSessionStore:
         turn_id: str,
         events: list[dict[str, Any]],
         fencing_token: int | None = None,
+        transaction: sqlite3.Connection | None = None,
     ) -> list[dict[str, Any]]:
         # Batch variant of _append_turn_event_sync: one transaction for the whole
         # post-stream flush instead of one fsync'd commit per event. On slow
         # storage (e.g. NAS spinning disks) per-event commits stretch a turn's
         # finalisation to minutes while the client spinner keeps running.
         now = time.time()
-        with self._connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
+        with self._connect() if transaction is None else nullcontext(transaction) as conn:
+            if transaction is None:
+                conn.execute("BEGIN IMMEDIATE")
             turn = conn.execute(
                 "SELECT id, session_id, fencing_token FROM turns WHERE id = ?", (turn_id,)
             ).fetchone()

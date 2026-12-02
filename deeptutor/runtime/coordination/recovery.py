@@ -62,6 +62,9 @@ class TurnRecoveryService:
         turn = await self.repository.get_turn(turn_id)
         if turn is None:
             return None
+        if turn.get("status") == "failed" and turn.get("failure_code") == "worker_lost":
+            await self.repository.get_events(turn_id)
+            return False
         if turn.get("status") not in {
             TurnStatus.QUEUED.value,
             TurnStatus.RUNNING.value,
@@ -95,40 +98,7 @@ class TurnRecoveryService:
         )
         if not transitioned:
             return False
-        # Persist first: a fresh coordinator starts at seq=1, which would
-        # collide with pre-crash events and be ignored by resumed clients.
-        events = await self.repository.append_events(
-            turn_id,
-            [
-                {
-                    "type": "error",
-                    "source": "turn_recovery",
-                    "stage": "recovery",
-                    "content": "The worker executing this turn was lost; regenerate to retry",
-                    "metadata": {
-                        "turn_terminal": True,
-                        "status": TurnStatus.FAILED.value,
-                        "error_code": TurnFailureCode.WORKER_LOST.value,
-                        "retryable": True,
-                    },
-                    "session_id": turn.get("session_id", ""),
-                },
-                {
-                    "type": "done",
-                    "source": "turn_recovery",
-                    "stage": "recovery",
-                    "content": "",
-                    "metadata": {
-                        "status": TurnStatus.FAILED.value,
-                        "error_code": TurnFailureCode.WORKER_LOST.value,
-                        "retryable": True,
-                    },
-                    "session_id": turn.get("session_id", ""),
-                },
-            ],
-            fencing_token=token,
-        )
-        for event in events:
+        for event in (await self.repository.get_events(turn_id))[-2:]:
             await self.coordinator.publish_event(turn_id, event)
         return True
 
