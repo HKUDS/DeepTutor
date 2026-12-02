@@ -28,6 +28,8 @@ import sqlite3
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from deeptutor.coco.store import db_path, read_video_day_times
+
 DEFAULT_TIMEZONE = "Asia/Shanghai"
 # A video counts as watched once she has been through 90% of it: the last
 # seconds are usually the outro.
@@ -43,6 +45,7 @@ class LearnerDatabases:
     catalog: Path
     mastery: Path
     chat: Path
+    coco: Path | None = None  # CoCo's own database (video days, redemptions)
 
     @classmethod
     def from_path_service(cls, paths: Any) -> LearnerDatabases:
@@ -51,6 +54,7 @@ class LearnerDatabases:
             catalog=workspace / "reading" / "_catalog.sqlite3",
             mastery=workspace / "learning" / "mastery" / "mastery.sqlite3",
             chat=paths.get_chat_history_db(),
+            coco=db_path(paths),
         )
 
 
@@ -362,7 +366,7 @@ def _lesson_report(
     return report
 
 
-def _zone(name: str | None) -> ZoneInfo:
+def zone_of(name: str | None) -> ZoneInfo:
     try:
         return ZoneInfo(name or DEFAULT_TIMEZONE)
     except (ZoneInfoNotFoundError, ValueError):
@@ -371,7 +375,7 @@ def _zone(name: str | None) -> ZoneInfo:
 
 def study_calendar(times: list[float], now: float, zone: ZoneInfo) -> dict[str, Any]:
     """Streak of consecutive study days (today may still be pending) and the last week."""
-    days = {datetime.fromtimestamp(t, zone).date() for t in times}
+    days = study_days(times, zone)
     today = datetime.fromtimestamp(now, zone).date()
     cursor = today if today in days else today - timedelta(days=1)
     streak = 0
@@ -385,6 +389,25 @@ def study_calendar(times: list[float], now: float, zone: ZoneInfo) -> dict[str, 
         "last_studied_at": max(times, default=None),
         "recent_days": [{"date": day.isoformat(), "studied": day in days} for day in week],
     }
+
+
+def study_times(
+    databases: LearnerDatabases,
+    videos: dict[str, tuple[float, float]],
+    messages: tuple[Message, ...],
+    practice: tuple[PracticeEntry, ...],
+) -> list[float]:
+    """Every moment that shows she studied: videos, questions asked, practice."""
+    times = [at for fraction, at in videos.values() if fraction > 0]
+    if databases.coco is not None:
+        times += read_video_day_times(databases.coco)
+    times += [message.at for message in messages]
+    times += [review.at for entry in practice for review in entry.reviews]
+    return times
+
+
+def study_days(times: list[float], zone: ZoneInfo) -> set[date]:
+    return {datetime.fromtimestamp(t, zone).date() for t in times}
 
 
 def build_progress(
@@ -423,13 +446,11 @@ def build_progress(
     ]
     lesson_titles = {lesson.title for lesson in lessons}
     other = [entry for entry in practice if not entry.tags & lesson_titles]
-    times = [at for fraction, at in videos.values() if fraction > 0]
-    times += [message.at for message in messages]
-    times += [review.at for entry in practice for review in entry.reviews]
+    times = study_times(databases, videos, messages, practice)
     return {
         "generated_at": now,
-        "timezone": str(_zone(timezone)),
-        **study_calendar(times, now, _zone(timezone)),
+        "timezone": str(zone_of(timezone)),
+        **study_calendar(times, now, zone_of(timezone)),
         "lessons": reports,
         "other_practice": summarize_practice(other, detail=detail),
     }

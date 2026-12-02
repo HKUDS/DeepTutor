@@ -1,10 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { FeaturePage, PageHeader } from "@/components/layout/FeaturePage";
 import { useAuthStatus } from "@/hooks/useAuthStatus";
 
+import { LearnerPoints } from "../points/LearnerPoints";
+import { ParentPoints } from "../points/ParentPoints";
+import { useLoad, type Load } from "../useLoad";
 import {
   fetchLearnerProgress,
   fetchLearners,
@@ -12,26 +15,6 @@ import {
   type LearnerAccount,
 } from "./api";
 import { ProgressView } from "./ProgressView";
-
-type Load<T> = { state: "loading" } | { state: "error" } | { state: "ready"; value: T };
-
-/** Run `load` whenever `key` changes; stale responses are dropped. */
-function useLoad<T>(load: () => Promise<T>, key: string): Load<T> {
-  const [result, setResult] = useState<Load<T>>({ state: "loading" });
-  useEffect(() => {
-    let alive = true;
-    setResult({ state: "loading" });
-    load()
-      .then((value) => alive && setResult({ state: "ready", value }))
-      .catch(() => alive && setResult({ state: "error" }));
-    return () => {
-      alive = false;
-    };
-    // `load` is rebuilt every render; `key` is what identifies the request.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
-  return result;
-}
 
 function Status({ result }: { result: Load<unknown> }) {
   if (result.state === "loading") {
@@ -42,7 +25,12 @@ function Status({ result }: { result: Load<unknown> }) {
 
 function MyProgress() {
   const result = useLoad(fetchMyProgress, "me");
-  return result.state === "ready" ? <ProgressView report={result.value} /> : <Status result={result} />;
+  return (
+    <>
+      <LearnerPoints />
+      {result.state === "ready" ? <ProgressView report={result.value} /> : <Status result={result} />}
+    </>
+  );
 }
 
 function LearnerReport({ userId }: { userId: string }) {
@@ -77,6 +65,7 @@ function ParentProgress() {
           </select>
         </label>
       )}
+      <ParentPoints userId={userId} />
       <LearnerReport userId={userId} />
     </>
   );

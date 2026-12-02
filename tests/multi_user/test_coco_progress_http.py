@@ -121,3 +121,82 @@ def test_admin_report_rejects_unknown_and_admin_accounts(setup) -> None:
     for user_id in ("u_missing", users["root"]["id"]):
         path = f"/api/coco/admin/learners/{user_id}/progress"
         assert client.get(path, headers=_auth("root")).status_code == 404
+
+
+def _watch_one_video(root: Path, user_id: str) -> None:
+    mastery = root / "data" / "users" / user_id / "user" / "workspace" / "learning" / "mastery"
+    mastery.mkdir(parents=True)
+    with sqlite3.connect(mastery / "mastery.sqlite3") as db:
+        db.executescript("""
+        CREATE TABLE reading_progress(material_id TEXT, furthest_percentage REAL, updated_at REAL);
+        INSERT INTO reading_progress VALUES ('m1', 1.0, 1);
+        """)
+
+
+@pytest.fixture
+def with_points(setup, mu_isolated_root):
+    client, users = setup
+    _watch_one_video(mu_isolated_root, users["coco"]["id"])
+    return client, users
+
+
+def test_parent_manages_rewards_and_the_learner_cannot(with_points) -> None:
+    client, _users = with_points
+    created = client.post(
+        "/api/coco/admin/rewards", json={"title": "贴纸", "cost": 10}, headers=_auth("root")
+    )
+    assert created.status_code == 200
+    reward_id = created.json()["reward_id"]
+    assert (
+        client.post(
+            "/api/coco/admin/rewards", json={"title": "x", "cost": 0}, headers=_auth("root")
+        ).status_code
+        == 422
+    )
+    for method, path in (
+        ("post", "/api/coco/admin/rewards"),
+        ("put", f"/api/coco/admin/rewards/{reward_id}"),
+        ("delete", f"/api/coco/admin/rewards/{reward_id}"),
+    ):
+        kwargs = {"json": {"title": "白拿", "cost": 1}} if method != "delete" else {}
+        response = getattr(client, method)(path, headers=_auth("coco"), **kwargs)
+        assert response.status_code == 403
+
+
+def test_learner_redeems_and_parent_decides(with_points) -> None:
+    client, users = with_points
+    reward_id = client.post(
+        "/api/coco/admin/rewards", json={"title": "贴纸", "cost": 10}, headers=_auth("root")
+    ).json()["reward_id"]
+    mine = client.get("/api/reading/coco/points", headers=_auth("coco")).json()
+    assert mine["balance"] == 10 and [r["title"] for r in mine["rewards"]] == ["贴纸"]
+
+    redeemed = client.post(
+        "/api/reading/coco/points/redeem", json={"reward_id": reward_id}, headers=_auth("coco")
+    )
+    assert redeemed.status_code == 200
+    again = client.post(
+        "/api/reading/coco/points/redeem", json={"reward_id": reward_id}, headers=_auth("coco")
+    )
+    assert again.status_code == 409  # not enough points left
+
+    learner = users["coco"]["id"]
+    redemption = redeemed.json()["redemption_id"]
+    decide = f"/api/coco/admin/learners/{learner}/redemptions/{redemption}"
+    assert (
+        client.post(decide, json={"status": "refunded"}, headers=_auth("coco")).status_code == 403
+    )
+    assert (
+        client.post(decide, json={"status": "refunded"}, headers=_auth("root")).json()["status"]
+        == "refunded"
+    )
+    parent_view = client.get(f"/api/coco/admin/learners/{learner}/points", headers=_auth("root"))
+    assert parent_view.json()["balance"] == 10
+
+
+def test_unknown_reward_is_not_found(with_points) -> None:
+    client, _users = with_points
+    response = client.post(
+        "/api/reading/coco/points/redeem", json={"reward_id": "rwd_none"}, headers=_auth("coco")
+    )
+    assert response.status_code == 404
