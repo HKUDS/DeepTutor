@@ -37,6 +37,7 @@ import logging
 import re
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
+from weakref import WeakValueDictionary
 
 import httpx
 
@@ -243,9 +244,9 @@ class MCPConnectionManager:
 
     def __init__(self) -> None:
         self._connections: dict[tuple[str, str], _ServerConnection] = {}
-        # One lock per owner: a cold connect for one owner must not serialise
-        # every other owner's turn behind it.
-        self._locks: dict[str, asyncio.Lock] = {}
+        # Holders and waiters keep their owner's lock alive across eviction.
+        # Once no operation references it, the cache need not retain it.
+        self._locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
         # Monotonic time each owner scope was last used, for idle eviction.
         self._scope_used: dict[str, float] = {}
         self._started = False
@@ -282,7 +283,10 @@ class MCPConnectionManager:
             self._started = True
 
     async def shutdown(self) -> None:
-        for owner in list(self._locks) or [SHARED_OWNER]:
+        # A live connection can outlast the last operation using its lock.
+        owners = set(self._locks)
+        owners.update(owner for owner, _name in self._connections)
+        for owner in owners or {SHARED_OWNER}:
             async with self._lock_for(owner):
                 for key, conn in list(self._connections.items()):
                     if key[0] != owner:
@@ -361,8 +365,7 @@ class MCPConnectionManager:
                         continue
                     await self._disconnect(conn)
                     self._connections.pop(key, None)
-            self._scope_used.pop(owner, None)
-            self._locks.pop(owner, None)
+                self._scope_used.pop(owner, None)
 
     async def _retry_failed(self, owner: str) -> None:
         """Reconnect this owner's failed servers whose backoff has expired.
