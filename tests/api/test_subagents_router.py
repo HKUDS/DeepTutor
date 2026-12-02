@@ -103,10 +103,10 @@ def test_detect_reports_backends(client):
     assert backends["codex"]["available"] is False
 
 
-def test_connect_list_and_disconnect_roundtrip(client):
+def test_connect_list_and_disconnect_roundtrip(client, tmp_path):
     created = client.post(
         "/api/subagents/connections",
-        json={"name": "MyClaude", "agent_kind": "claude_code", "cwd": "/tmp"},
+        json={"name": "MyClaude", "agent_kind": "claude_code", "cwd": str(tmp_path)},
     )
     assert created.status_code == 200
     assert created.json()["agent_kind"] == "claude_code"
@@ -115,7 +115,7 @@ def test_connect_list_and_disconnect_roundtrip(client):
     assert len(listed) == 1
     assert listed[0]["name"] == "MyClaude"
     assert listed[0]["agent_kind"] == "claude_code"
-    assert listed[0]["cwd"] == "/tmp"
+    assert listed[0]["cwd"] == str(tmp_path)
 
     gone = client.delete("/api/subagents/connections/MyClaude")
     assert gone.status_code == 200
