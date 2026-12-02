@@ -60,22 +60,6 @@ class ResumeCandidate:
     index: Any
 
 
-def _storage_path_from_version_entry(entry: dict[str, Any]) -> Path | None:
-    storage_path = entry.get("storage_path")
-    if storage_path:
-        return Path(str(storage_path))
-
-    version_path = entry.get("version_path")
-    if not version_path:
-        return None
-
-    path = Path(str(version_path))
-    layout = str(entry.get("layout") or "")
-    if layout == "nested_legacy":
-        return path / "llamaindex_storage"
-    return path
-
-
 _EMPTY_VERSION_MARKERS = frozenset({"meta.json", ".building.json"})
 _EMBEDDING_CHECKPOINT_FILENAME = ".embedding-checkpoint.json"
 
