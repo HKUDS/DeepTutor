@@ -277,9 +277,11 @@ deeptutor run chat "Use the knowledge base: when does the Cedar Observatory open
 
 Check that creation succeeds, search returns the note, and the completed chat
 answer contains Tuesday at 09:17 and Marigold. These commands use the default
-LlamaIndex pipeline. Its optional reranker loads a local cross-encoder; it
-does not connect to Rapid-MLX's `/v1/rerank` endpoint. Leave reranking disabled
-for this setup.
+LlamaIndex pipeline. Its optional reranker (`reranker_model`) loads a local
+SentenceTransformers `CrossEncoder` in-process
+(`deeptutor/services/rag/pipelines/llamaindex/rerank.py`); no code path calls an
+HTTP rerank endpoint, so it does not use Rapid-MLX's `/v1/rerank`. Leave
+reranking disabled for this setup.
 
 ## 5. Verify and start
 
