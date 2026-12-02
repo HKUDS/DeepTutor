@@ -12,8 +12,9 @@ Scope is deliberately Pareto, not a full MathSpeak engine:
 * High-frequency algebra is verbalized: fractions, roots, limits, Greek,
   relations, trig/log, blackboard number sets.
 * Structural TeX (``\\left``, braces, environments) is stripped.
-* Function words are English; they are portable across OpenAI-compatible TTS
-  engines, including Chinese voices that already mix English math terms.
+* Elementary arithmetic uses Chinese wording for Chinese TTS language settings
+  and recognizable Chinese worksheet text in automatic mode.
+  Other math vocabulary defaults to English.
 """
 
 from __future__ import annotations
@@ -349,6 +350,64 @@ _LOOSE_TEX = re.compile(
 )
 _WINDOWS_PATH = re.compile(r"(?<![A-Za-z0-9])(?:[A-Za-z]:\\|\\\\)[^\s]*")
 
+_ZH_WORDS = {
+    "times": "乘",
+    "divided by": "除以",
+    "less than or equal to": "小于等于",
+    "greater than or equal to": "大于等于",
+    "not equal to": "不等于",
+    "approximately": "约等于",
+    "plus or minus": "加或减",
+    "minus or plus": "减或加",
+}
+_ZH_OPERATORS = {key: _ZH_WORDS.get(word, word) for key, word in _OPERATORS.items()}
+_ZH_SYMBOLS = str.maketrans(
+    {
+        "+": "加",
+        "-": "减",
+        "−": "减",
+        "/": "除以",
+        "*": "乘",
+        "=": "等于",
+        "<": "小于",
+        ">": "大于",
+        "(": "左括号",
+        ")": "右括号",
+        "（": "左括号",
+        "）": "右括号",
+        **{
+            key: _ZH_WORDS[word.strip()]
+            for key, word in _UNICODE_MATH.items()
+            if word.strip() in _ZH_WORDS
+        },
+    }
+)
+_ZH_BLANK = re.compile(r"(?<![a-zA-Z0-9_])_+(?![a-zA-Z0-9_{])|□")
+_ZH_TEX_BLANK = re.compile(r"\\(?:underline|overline|boxed)\s*\{(?:\s|\\qquad|\\quad)*\}")
+_ZH_OPERAND = r"[(（]*(?:[0-9]+(?:\.[0-9]+)?|_+|□)[)）]*"
+_ZH_ARITHMETIC = re.compile(
+    # Match URLs and dates as a whole before looking for unmarked arithmetic.
+    r"https?://[^\s]+|(?<![0-9])\d{4}[-/]\d{1,2}[-/]\d{1,2}(?![0-9])|"
+    rf"(?<![a-zA-Z0-9_./(（-])(?P<expression>{_ZH_OPERAND}"
+    rf"(?:[ \t]*[+−×÷*/=<>≤≥≠≈±xX-][ \t]*{_ZH_OPERAND})+)(?![a-zA-Z0-9_/-]|\.[0-9])"
+)
+_ZH_WORKSHEET_CUE = re.compile(
+    r"算一算|填一填|比一比|填空|请计算|請計算|下列算式|算式中|是多少|等于|等於|分之"
+)
+_KANA_OR_HANGUL = re.compile(r"[\u3040-\u30ff\uff66-\uff9f\uac00-\ud7a3]")
+
+
+def _chinese_arithmetic(text: str) -> str:
+    """Speak numeric expressions in prose without translating variable names or words."""
+
+    def speak(match: re.Match[str]) -> str:
+        if match["expression"] is None:
+            return match.group()
+        expr = _ZH_BLANK.sub("空格", match.group())
+        return expr.replace("x", "乘").replace("X", "乘").translate(_ZH_SYMBOLS)
+
+    return _ZH_ARITHMETIC.sub(speak, text)
+
 
 def _skip_ws(s: str, i: int) -> int:
     n = len(s)
@@ -466,7 +525,14 @@ def _replace_blackboard_sets(text: str) -> str:
     return re.sub(r"\\mathbb\s*\{([RNZQC])\}", repl, text)
 
 
-def _replace_frac_once(text: str) -> str:
+def _replace_frac_once(text: str, *, chinese: bool = False) -> str:
+    def speak_operand(source: str) -> str:
+        spoken = _verbalize_math(source, chinese=chinese)
+        if chinese and not _SIMPLE_OPERAND.fullmatch(source.strip()):
+            # Preserve grouping for compound operands and fractions inside fractions.
+            return f"左括号{spoken}右括号"
+        return _speak_operand(spoken)
+
     out: list[str] = []
     i = 0
     n = len(text)
@@ -482,9 +548,9 @@ def _replace_frac_once(text: str) -> str:
         den, i = _read_tex_token(text, i)
         if num is None or den is None:
             continue
-        num_s = _speak_operand(_verbalize_math(num))
-        den_s = _speak_operand(_verbalize_math(den))
-        out.append(f" {num_s} over {den_s} ")
+        num_s = speak_operand(num)
+        den_s = speak_operand(den)
+        out.append(f" {den_s}分之{num_s} " if chinese else f" {num_s} over {den_s} ")
     return "".join(out)
 
 
@@ -609,7 +675,7 @@ def _speak_sup(inner: str) -> str:
         return " cubed "
     if token in {"-1"}:
         return " inverse "
-    if token in {"T", "t", "top", "intercal"}:
+    if token in {"T", "t", "top", "intercal", "\\top", "\\intercal"}:
         return " transpose "
     if token in {"prime", "'"}:
         return " prime "
@@ -620,7 +686,7 @@ def _speak_sup(inner: str) -> str:
     return f" to the {token} "
 
 
-def _verbalize_scripts(text: str) -> str:
+def _verbalize_scripts(text: str, *, chinese: bool = False) -> str:
     out: list[str] = []
     i = 0
     n = len(text)
@@ -634,10 +700,17 @@ def _verbalize_scripts(text: str) -> str:
                 continue
             i = nxt
             if kind == "^":
-                out.append(_speak_sup(token))
+                if chinese and token.strip() in {"2", "3"}:
+                    out.append(" 的平方 " if token.strip() == "2" else " 的立方 ")
+                else:
+                    out.append(_speak_sup(token))
             else:
-                spoken = _verbalize_math(token).strip() if "\\" in token else token.strip()
-                out.append(f" sub {spoken} ")
+                spoken = (
+                    _verbalize_math(token, chinese=chinese).strip()
+                    if "\\" in token
+                    else token.strip()
+                )
+                out.append(f" 下标 {spoken} " if chinese else f" sub {spoken} ")
             continue
         out.append(ch)
         i += 1
@@ -697,39 +770,45 @@ def _drop_braces(text: str) -> str:
 _DEGREE_SUPERSCRIPT = re.compile(r"\^\s*(?:\{\s*\\circ\s*\}|\\circ(?![a-zA-Z]))")
 
 
-def _verbalize_math(text: str) -> str:
+def _verbalize_math(text: str, *, chinese: bool = False) -> str:
     """Turn one math island's inner TeX into speakable words."""
     if not text:
         return ""
     out = text.replace("&", " ")
+    if chinese:
+        out = _ZH_BLANK.sub("空格", _ZH_TEX_BLANK.sub("空格", out))
+        out = re.sub(r"\\underline(?![a-zA-Z])", r"\\text", out)
     out = out.replace(r"\\", ", ")
     out = _DEGREE_SUPERSCRIPT.sub(" degrees ", out)
     out = _replace_blackboard_sets(out)
     out = _until_stable(_unwrap_style_once, out)
-    out = _until_stable(_replace_frac_once, out)
+    out = _until_stable(lambda s: _replace_frac_once(s, chinese=chinese), out)
     out = _until_stable(_replace_sqrt_once, out)
     out = _until_stable(_replace_binom_once, out)
     out = _until_stable(_replace_limits_once, out)
-    out = _replace_named_commands(out, {**_GREEK, **_OPERATORS, **_FUNCTIONS, **_SPACING_DROP})
-    out = _verbalize_scripts(out)
+    operators = _ZH_OPERATORS if chinese else _OPERATORS
+    out = _replace_named_commands(out, {**_GREEK, **operators, **_FUNCTIONS, **_SPACING_DROP})
+    out = _verbalize_scripts(out, chinese=chinese)
     out = _drop_unknown_commands(out)
     out = _drop_braces(out)
+    if chinese:
+        out = re.sub(r"(?<=[0-9)])\s*[xX]\s*(?=[0-9(])", "乘", out).translate(_ZH_SYMBOLS)
     out = _PAD_PLUS_EQ.sub(r" \1 ", out)
     out = _MULTI_SPACE.sub(" ", out)
     return out.strip()
 
 
-def _replace_unicode(text: str) -> str:
+def _replace_unicode(text: str, *, chinese: bool = False) -> str:
     if not text:
         return text
     out = text
     for src, spoken in _UNICODE_MATH.items():
         if src in out:
-            out = out.replace(src, spoken)
+            out = out.replace(src, _ZH_WORDS.get(spoken.strip(), spoken) if chinese else spoken)
     return out
 
 
-def _verbalize_loose_commands(text: str) -> str:
+def _verbalize_loose_commands(text: str, *, chinese: bool = False) -> str:
     """Convert leftover TeX commands in prose; never touch bare ``_`` / ``^``.
 
     Windows paths are passed through even when nearby prose contains TeX.
@@ -740,13 +819,14 @@ def _verbalize_loose_commands(text: str) -> str:
     def speak(segment: str) -> str:
         out = _replace_blackboard_sets(segment)
         out = _until_stable(_unwrap_style_once, out)
-        out = _until_stable(_replace_frac_once, out)
+        out = _until_stable(lambda s: _replace_frac_once(s, chinese=chinese), out)
         out = _until_stable(_replace_sqrt_once, out)
         out = _until_stable(_replace_binom_once, out)
         out = _until_stable(_replace_limits_once, out)
         # Unknown commands in prose may be path segments or product names.
         # Only an explicit math island is safe to clean up destructively.
-        return _replace_named_commands(out, {**_GREEK, **_OPERATORS, **_FUNCTIONS, **_SPACING_DROP})
+        operators = _ZH_OPERATORS if chinese else _OPERATORS
+        return _replace_named_commands(out, {**_GREEK, **operators, **_FUNCTIONS, **_SPACING_DROP})
 
     parts: list[str] = []
     offset = 0
@@ -758,12 +838,12 @@ def _verbalize_loose_commands(text: str) -> str:
     return "".join(parts)
 
 
-def _emit_island(inner: str, *, math_speak: bool) -> str:
-    return _verbalize_math(inner) if math_speak else inner
-
-
 def verbalize_latex_for_speech(
-    text: str, *, math_speak: bool = True, prose_transform: Callable[[str], str] | None = None
+    text: str,
+    *,
+    math_speak: bool = True,
+    language: str | None = None,
+    prose_transform: Callable[[str], str] | None = None,
 ) -> str:
     """Replace math islands with speakable prose, or just unwrap delimiters.
 
@@ -777,8 +857,19 @@ def verbalize_latex_for_speech(
     """
     if not text:
         return ""
+    primary_language = (language or "").strip().lower().replace("_", "-").split("-")[0]
+    chinese = math_speak and (
+        primary_language in {"zh", "chinese"}
+        or (
+            primary_language in {"", "auto"}
+            and _ZH_WORKSHEET_CUE.search(text) is not None
+            and not _KANA_OR_HANGUL.search(text)
+        )
+    )
     if "$" not in text and "\\" not in text:
-        spoken = _replace_unicode(text) if math_speak else text
+        if chinese:
+            text = _chinese_arithmetic(text)
+        spoken = _replace_unicode(text, chinese=chinese) if math_speak else text
         return prose_transform(spoken) if prose_transform else spoken
 
     out: list[str] = []
@@ -786,12 +877,14 @@ def verbalize_latex_for_speech(
 
     def flush_prose() -> None:
         segment = "".join(prose)
+        if chinese:
+            segment = _chinese_arithmetic(segment)
         out.append(prose_transform(segment) if prose_transform else segment)
         prose.clear()
 
     def append_island(inner: str) -> None:
         flush_prose()
-        out.extend((" ", _emit_island(inner, math_speak=math_speak), " "))
+        out.extend((" ", _verbalize_math(inner, chinese=chinese) if math_speak else inner, " "))
 
     i = 0
     n = len(text)
@@ -842,8 +935,8 @@ def verbalize_latex_for_speech(
     flush_prose()
     spoken = "".join(out)
     if math_speak:
-        spoken = _verbalize_loose_commands(spoken)
-        spoken = _replace_unicode(spoken)
+        spoken = _verbalize_loose_commands(spoken, chinese=chinese)
+        spoken = _replace_unicode(spoken, chinese=chinese)
     spoken = _LEFTOVER_DOLLAR.sub("", spoken)
     return spoken
 

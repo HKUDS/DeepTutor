@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   act,
   cleanup,
@@ -180,4 +181,40 @@ test('a failed turn keeps its question and shows the failure', () => {
   );
   expect(screen.getByText('Explain entropy')).toBeTruthy();
   expect(screen.getByText('The provider timed out.')).toBeTruthy();
+});
+
+test('recovery timeout exposes New chat and restores the composer', () => {
+  const timeout =
+    'No updates from this response. Reconnect or start a new chat.';
+  function RecoveryHarness() {
+    const [timedOut, setTimedOut] = useState(true);
+    return (
+      <ChatScreen
+        {...chat({
+          status: timedOut ? 'running' : 'idle',
+          messages: timedOut
+            ? [
+                {
+                  id: 'message-1',
+                  question: 'Explain this.',
+                  answer: 'Partial',
+                  failed: null,
+                  retryable: false,
+                },
+              ]
+            : [],
+          canLeaveTurn: timedOut,
+          error: timedOut ? timeout : null,
+          reset: () => setTimedOut(false),
+        })}
+      />
+    );
+  }
+
+  render(<RecoveryHarness />);
+  expect(screen.getByText('DeepTutor is replying…')).toBeTruthy();
+  fireEvent.press(button('New chat'));
+  expect(screen.queryByText('DeepTutor is replying…')).toBeNull();
+  expect(screen.queryByText(timeout)).toBeNull();
+  expect(screen.getByLabelText('Message')).toHaveProp('editable', true);
 });

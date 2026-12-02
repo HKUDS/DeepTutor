@@ -3,12 +3,12 @@ import { sourceModuleInventory } from './fixtures/modules'
 
 const SESSION = 'tray-overlap'
 
-async function openConversation(page: Page) {
-  await page.addInitScript(() => {
-    localStorage.setItem('deeptutor.ui-layout', 'modern')
+async function openConversation(page: Page, layout: 'classic' | 'modern' = 'modern') {
+  await page.addInitScript(layout => {
+    localStorage.setItem('deeptutor.ui-layout', layout)
     localStorage.setItem('deeptutor-language', 'en')
     localStorage.setItem('deeptutor-theme', 'light')
-  })
+  }, layout)
   await page.route('**/api/**', route => {
     const path = new URL(route.request().url()).pathname
     const json = (payload: unknown) => route.fulfill({ json: payload })
@@ -24,8 +24,8 @@ async function openConversation(page: Page) {
         updated_at: 2,
         preferences: { capability: 'chat', language: 'en' },
         active_turns: [],
-        leaf_message_id: 1,
-        selected_leaf_message_id: 1,
+        leaf_message_id: 2,
+        selected_leaf_message_id: 2,
         messages: [
           {
             id: 1,
@@ -38,6 +38,19 @@ async function openConversation(page: Page) {
             metadata: {},
             created_at: 1,
             parent_message_id: null,
+          },
+          {
+            id: 2,
+            session_id: SESSION,
+            role: 'assistant',
+            content:
+              'What is the pH of the solution?\n\n[[answer:q1]]\n\nExplain why it is buffered.\n\n[[answer:q2]]',
+            capability: 'chat',
+            events: [],
+            attachments: [],
+            metadata: {},
+            created_at: 2,
+            parent_message_id: 1,
           },
         ],
       })
@@ -98,6 +111,49 @@ async function openConversation(page: Page) {
   })
   await page.goto(`/chat/${SESSION}`, { waitUntil: 'domcontentloaded' })
 }
+
+for (const layout of ['classic', 'modern'] as const) {
+  test(`${layout}: the tray does not intercept the bottom of composer buttons`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await openConversation(page, layout)
+    await expect(page.locator('html')).toHaveAttribute('data-ui-layout', layout)
+
+    const tray = page.locator('.dt-composer-tray')
+    await expect(tray).toBeVisible()
+    const surface = page.locator('.dt-composer-surface')
+    await surface.locator('textarea').fill('A draft')
+    const names = layout === 'classic' ? ['Resources', 'Chat', 'Send'] : ['Resources', 'Send']
+    for (const name of names) {
+      const button = surface.getByRole('button', { name, exact: true })
+      // A centre click can miss a tray covering only the lower part of a button.
+      await expect.poll(() => button.evaluate(element => {
+        const { left, width, bottom } = element.getBoundingClientRect()
+        return element.contains(document.elementFromPoint(left + width / 2, bottom - 3))
+      }), { message: `${name} is obstructed at its lower edge` }).toBe(true)
+    }
+  })
+}
+
+test('an inline answer card attaches to the next message', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await openConversation(page)
+
+  const card = page.locator('[data-answer-question="q1"]')
+  await expect(card).toBeVisible()
+  await page.screenshot({ path: test.info().outputPath('inline-answer-before.png') })
+  await card.getByRole('textbox', { name: 'Your answer' }).fill('pH 12.26')
+  await page.screenshot({ path: test.info().outputPath('inline-answer-armed.png') })
+  await card.getByRole('button', { name: 'Attach', exact: true }).click()
+
+  // The card folds to a link to the answer, and the answer joins the draft.
+  await expect(
+    page.locator('[data-answer-question="q1"]').getByRole('button', { name: /pH 12\.26/ }),
+  ).toBeVisible()
+  await expect(page.locator('.dt-composer-surface').getByText('pH 12.26')).toBeVisible()
+  await page.screenshot({ path: test.info().outputPath('inline-answer-after.png') })
+})
 
 test('upward tray menus keep their final option reachable above the composer', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
