@@ -14,8 +14,10 @@ One chat turn = ONE agent loop over a single growing conversation:
   calls is the "no exploration needed" fast path);
 * if the exploration budget runs out while work is still in protocol, a
   small bounded settlement phase keeps tools available for already-started
-  follow-up (including user input); one final tool-less round is forced only
-  after that settlement allowance is exhausted.
+  follow-up (including user input); one final forced-finish round follows only
+  after that settlement allowance is exhausted. It still sends the turn's tool
+  schemas so the request keeps its cached prefix, but tells the model to stop
+  calling tools and never dispatches a tool call it returns anyway.
 
 ``ask_user`` pauses the turn for a reply and resumes in-protocol; an
 unresolved pause (or a terminator tool) halts the turn.
@@ -32,6 +34,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import suppress
+import dataclasses
 import json
 import logging
 import os
@@ -103,15 +106,19 @@ logger = logging.getLogger(__name__)
 LOOP_STAGE = "responding"
 # Settlement is deliberately small but large enough for the longest built-in
 # interaction boundary: register state -> ask/resume -> record result -> reply.
-# A single additional tool-less hard finish follows if all of these rounds
-# still request tools. A receipt-backed capability delivery can use that final
+# A single additional hard finish (tools still sent, never dispatched) follows
+# if all of these rounds still request tools. A receipt-backed capability delivery can use that final
 # round instead, with a restricted tool surface: the bound stays exploration + 4.
 MAX_SETTLEMENT_ROUNDS = 3
 # Reasoning-only completions can recur when a model rewrites its plan instead
 # of acting. Give it a stronger directive on the second miss, then use the
-# forced tool-less finish instead of spending the full exploration budget on
-# the same failure.
+# forced finish instead of spending the full exploration budget on the same
+# failure.
 MAX_REASONING_ONLY_RECOVERIES = 2
+# The forced finish keeps the turn's tools in the request (see
+# ``_forced_finish``). A tool call it returns anyway is not run; the model gets
+# one repair round, then the turn ends with the fallback answer.
+MAX_FORCED_FINISH_ATTEMPTS = 2
 # The SDK already retries failures that happen before response headers. These
 # short outer retries also cover SSE connections that fail before yielding any
 # user-visible output. Once output is visible, replay is unsafe because it can
@@ -399,6 +406,42 @@ class AgentLoop:
         messages[:] = prefix
         return boundary
 
+    def _forced_finish_tool_schemas(self) -> list[dict[str, Any]] | None:
+        """The tool list the last round actually sent, for the forced finish.
+
+        ``self.tool_schemas`` is live: the deferred loader appends to it after
+        a round is sent, so reading it here could add tools the previous
+        request never had and change the prefix this round is meant to reuse.
+        The request snapshot is the copy taken when that round went out. No
+        tools when the last round had none (text-manifest mode, or a provider
+        that rejected the schemas and the turn fell back to prose).
+        """
+        if not self._request_tools or self._last_request is None:
+            return None
+        return list(self._last_request.tool_schemas) or None
+
+    def _skipped_tool_round_message(self, result: LLMCallResult) -> dict[str, Any]:
+        """History entry for a forced-finish round whose tool calls were not run.
+
+        It carries the round's text and reasoning but no ``tool_calls``, and
+        drops native Responses items when they hold a ``function_call``: they
+        are replayed verbatim, and a call without its output is rejected. An
+        empty text block next to thinking blocks is rejected too (Anthropic),
+        so a round that only called a tool leaves a short note instead.
+        """
+        text = result.text
+        if not text.strip():
+            text = self.pipeline._t(
+                "loop.finish_tool_call_skipped",
+                default="(Tool call not run: the turn must finish now.)",
+            )
+        items = result.response_output_items
+        if any(isinstance(item, dict) and item.get("type") == "function_call" for item in items):
+            items = []
+        return _assistant_round_message(
+            dataclasses.replace(result, text=text, response_output_items=items, tool_calls=[])
+        )
+
     async def _reject_capability_finish(self) -> LoopOutcome:
         """Fail a turn whose required interaction could not be completed."""
         await self.stream.progress(
@@ -456,37 +499,80 @@ class AgentLoop:
             metadata={"trace_kind": "warning"},
         )
         self._append_loop_instruction(messages, self.pipeline._finish_exhausted_instruction())
-        try:
-            result = await self._call_llm(
-                messages=messages,
-                label=self.pipeline._t("labels.final_response", default="Final response"),
-                call_kind="llm_final_response",
-                trace_role="response",
-                max_tokens=output_budget,
-                tool_schemas=None,  # tools disabled so the model must finish
-            )
-        except LLMError:
-            # Preserve structured provider/config errors (400/401/429, transport,
-            # budget, etc.). Turning a rejected salvage request into a completed
-            # empty-answer notice hides the provider's error detail, suppresses
-            # retry UI, and persists the fallback string into conversation history.
-            raise
-        except Exception as exc:
-            from openai import APIError
-
-            from deeptutor.core.capability_protocol import CapabilityPrerequisiteError
-
-            if isinstance(exc, (CapabilityPrerequisiteError, APIError)):
+        # The tools stay in the request, byte for byte what the last round
+        # sent, so this round starts with the same prefix as the rest of the
+        # turn: prompt caches key on tools, then system, then messages, and
+        # dropping the tools here re-sends the whole history uncached.
+        # ``tool_choice`` stays "auto"; "none" was measured on DeepSeek to
+        # cache exactly like a request with no tools. The instruction above
+        # tells the model to stop, and a call it makes anyway is not run.
+        finish_tools = self._forced_finish_tool_schemas()
+        result: LLMCallResult | None = None
+        for attempt in range(1, MAX_FORCED_FINISH_ATTEMPTS + 1):
+            try:
+                result = await self._call_llm(
+                    messages=messages,
+                    label=self.pipeline._t("labels.final_response", default="Final response"),
+                    call_kind="llm_final_response",
+                    trace_role="response",
+                    max_tokens=output_budget,
+                    tool_schemas=finish_tools,
+                    dispatch_tool_calls=False,
+                )
+            except LLMError:
+                # Preserve structured provider/config errors (400/401/429,
+                # transport, budget, etc.). Turning a rejected salvage request
+                # into a completed empty-answer notice hides the provider's
+                # error detail, suppresses retry UI, and persists the fallback
+                # string into conversation history.
                 raise
-            # The salvage call itself failed (e.g. the provider is still
-            # returning unusable data). Don't bubble up and lose the turn —
-            # emit the graceful fallback answer instead.
-            logger.warning("forced-finish LLM call failed: %s", exc)
+            except Exception as exc:
+                from openai import APIError
+
+                from deeptutor.core.capability_protocol import CapabilityPrerequisiteError
+
+                if isinstance(exc, (CapabilityPrerequisiteError, APIError)):
+                    raise
+                # The salvage call itself failed (e.g. the provider is still
+                # returning unusable data). Don't bubble up and lose the turn —
+                # emit the graceful fallback answer instead.
+                logger.warning("forced-finish LLM call failed: %s", exc)
+                return await self._finalize_finish(
+                    "",
+                    continued_answer_parts=continued_answer_parts,
+                )
+            if not result.tool_calls:
+                break
+            # Not dispatched, so the round goes into the history as text only:
+            # an assistant tool call without its result would be rejected on
+            # the next request.
+            logger.warning(
+                "forced-finish round returned %d tool call(s) (attempt %d/%d); not executed",
+                len(result.tool_calls),
+                attempt,
+                MAX_FORCED_FINISH_ATTEMPTS,
+            )
+            messages.append(self._skipped_tool_round_message(result))
+            if attempt < MAX_FORCED_FINISH_ATTEMPTS:
+                self._append_loop_instruction(
+                    messages,
+                    self.pipeline._t(
+                        "loop.finish_tool_call_repair",
+                        default=(
+                            "That tool call was not run: no tools run once the "
+                            "round budget is spent. Do not call tools. Answer now "
+                            "in plain text with what you have, noting briefly "
+                            "what remains uncertain."
+                        ),
+                    ),
+                )
+        # One forced finish is one loop round, however many repair calls it took.
+        state.rounds += 1
+        if result is None or result.tool_calls:
             return await self._finalize_finish(
                 "",
                 continued_answer_parts=continued_answer_parts,
             )
-        state.rounds += 1
         # Two readings of one scene, at different precisions. The budget
         # check fires only when this round demonstrably hit its cap — that is
         # a configuration the user can act on (lower the effort, split the
@@ -693,6 +779,7 @@ class AgentLoop:
         tool_schemas: list[dict[str, Any]] | None = None,
         defer_visible_output: bool = False,
         tool_choice: str | None = None,
+        dispatch_tool_calls: bool = True,
     ) -> LLMCallResult:
         prepare = getattr(self.pipeline, "prepare_model_request", None)
         lesson_messages = await prepare(self.context, self.stream, messages) if prepare else []
@@ -782,10 +869,12 @@ class AgentLoop:
         # ``tool_schemas``, so the turn's context budget is read off the last
         # snapshot rather than off the lists' end state.
         #
-        # The forced-finish round deliberately ships no ``tools`` so the model
-        # must answer. That absence is a loop mechanic, not a turn that ran
-        # without tools, so the last non-empty schema list stands — otherwise a
-        # turn that spent eight rounds calling tools would report zero tokens
+        # The forced-finish round ships the same ``tools`` as the round before
+        # it, so it carries its own list. A round that goes out without tools
+        # after earlier ones had them (the provider rejected the schemas and
+        # the turn fell back to prose) keeps the last non-empty list: that
+        # absence is a fallback, not a turn that ran without tools, and a turn
+        # that spent eight rounds calling tools should not report zero tokens
         # for the schemas that sat in its window the whole time.
         carried = list(tool_schemas or [])
         if not carried and self._last_request is not None:
@@ -816,10 +905,12 @@ class AgentLoop:
             # ``ask_user``'s arguments are the card the reader is waiting on,
             # so they are previewed as they stream. Deferred rounds are the
             # one exception: their whole output is withheld until the
-            # capability has ruled on it, and a card is output.
+            # capability has ruled on it, and a card is output. A round whose
+            # calls will not be dispatched (the forced finish) previews none:
+            # that card could never be answered.
             ask_user_drafts = (
                 None
-                if defer_visible_output
+                if defer_visible_output or not dispatch_tool_calls
                 else AskUserDraftEmitter(
                     stream=self.stream,
                     source=self.source,

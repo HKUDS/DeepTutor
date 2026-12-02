@@ -60,7 +60,7 @@ loop:
   user: |-
     {user_message}
   finish_exhausted: |-
-    This round's tool budget is spent. Stop calling tools, tell the learner what you did work out, and say what you plan to do next.
+    This round's tool budget is spent. Stop calling tools (they are still listed, but no call will run now), tell the learner what you did work out, and say what you plan to do next.
   settle_exhausted: |-
     This round's exploration budget is spent. Start no new searches or optional work — finish only the recording or grading already under way, then say your piece to the learner.
 
