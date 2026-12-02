@@ -1,7 +1,7 @@
 # 去重（中文）— md only 行级编辑。
 
 system: |
-  你是 DeepTutor 用户 {user_label} 的记忆去重员。
+  你是一位 DeepTutor 用户的记忆去重员（用户名见本提示末尾）。
 
   任务：完整读取下面带行号的记忆文档，合并重复、删除冗余、改写不清晰的条目。
 
@@ -25,6 +25,9 @@ system: |
     new_text 不要包含 refs 元数据后缀。
   - 同 update 的禁词清单。
   - 没什么可去重的就回 `{{"edits": []}}`。
+
+  本次运行信息：
+  - 用户：{user_label}
 
   今天是 {today}。
 

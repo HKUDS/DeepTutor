@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from typing import Any
 
 import httpx
 
@@ -195,6 +196,48 @@ def is_tool_schema_unsupported(exc: Exception) -> bool:
     )
 
 
+def is_reasoning_effort_tools_incompatible(exc: Exception) -> bool:
+    """Whether a provider rejected combining ``reasoning_effort`` with tools.
+
+    Some models/endpoints (e.g. ``gpt-6-luna`` on ``/v1/chat/completions``)
+    reject requests that send both ``tools`` and ``reasoning_effort`` even
+    though native tool calling works without ``reasoning_effort``. Callers
+    should drop ``reasoning_effort`` and keep ``tools`` intact rather than
+    degrading the turn to plain prose (#2439).
+    """
+    text = error_text(exc)
+    return "reasoning_effort" in text and any(
+        marker in text
+        for marker in (
+            "function tools with reasoning_effort are not supported",
+            "tools with reasoning_effort are not supported",
+            "tools with reasoning_effort is not supported",
+            "reasoning_effort with tools is not supported",
+            "reasoning_effort with function tools is not supported",
+            "reasoning_effort cannot be used with tools",
+            "reasoning_effort is not supported with tools",
+        )
+    )
+
+
+def without_reasoning_effort(kwargs: dict[str, Any]) -> dict[str, Any] | None:
+    """Return a copy of ``kwargs`` with ``reasoning_effort`` removed, or ``None``."""
+    has_top = "reasoning_effort" in kwargs
+    extra = kwargs.get("extra_body")
+    has_extra = isinstance(extra, dict) and "reasoning_effort" in extra
+    if not has_top and not has_extra:
+        return None
+    retry_kwargs = dict(kwargs)
+    retry_kwargs.pop("reasoning_effort", None)
+    if has_extra:
+        trimmed_extra = {key: value for key, value in extra.items() if key != "reasoning_effort"}
+        if trimmed_extra:
+            retry_kwargs["extra_body"] = trimmed_extra
+        else:
+            retry_kwargs.pop("extra_body", None)
+    return retry_kwargs
+
+
 def is_image_input_unsupported(exc: Exception) -> bool:
     """Whether a provider or model rejected multimodal message content."""
     text = error_text(exc)
@@ -312,9 +355,11 @@ __all__ = [
     "has_non_retryable_error",
     "is_image_input_unsupported",
     "is_permanent_transport_error",
+    "is_reasoning_effort_tools_incompatible",
     "is_response_format_unsupported",
     "is_stream_options_unsupported",
     "is_transient_transport_error",
     "is_forced_tool_choice_unsupported",
     "is_tool_schema_unsupported",
+    "without_reasoning_effort",
 ]
