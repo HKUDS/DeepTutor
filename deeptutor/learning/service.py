@@ -224,7 +224,11 @@ def _drop_quiz_evidence_for_attempts(
 
 
 def _update_quiz_evidence_for_attempts(
-    progress: LearningProgress, attempts: list[QuizAttempt]
+    progress: LearningProgress,
+    attempts: list[QuizAttempt],
+    *,
+    feedback: str,
+    confidence: float | None,
 ) -> None:
     if not attempts:
         return
@@ -241,6 +245,8 @@ def _update_quiz_evidence_for_attempts(
         if match_index is None:
             continue
         attempt = unmatched.pop(match_index)
+        event.feedback = feedback
+        event.confidence = confidence
         event.result = attempt.result or ("correct" if attempt.is_correct else "incorrect")
         event.quality = {"correct": 1.0, "partial": 0.5, "incorrect": 0.0}[event.result]
         if event.hints_used and attempt.is_correct:
@@ -2633,14 +2639,14 @@ class LearningService:
                                     status="active",
                                 )
                             )
+                repair_receipt = (_assessment or {}).get("receipt") or {
+                    "result": "correct" if repaired_correct else "incorrect",
+                    "final": True,
+                    "needs_clarification": False,
+                    "feedback": note,
+                    "confidence": None,
+                }
                 if interaction is not None:
-                    repair_receipt = (_assessment or {}).get("receipt") or {
-                        "result": "correct" if repaired_correct else "incorrect",
-                        "final": True,
-                        "needs_clarification": False,
-                        "feedback": note,
-                        "confidence": None,
-                    }
                     if _assessment and _assessment.get("receipt"):
                         repaired_correct = repair_receipt["is_correct"]
                     interaction.result = {
@@ -2654,6 +2660,8 @@ class LearningService:
                 _update_quiz_evidence_for_attempts(
                     tx.progress,
                     [attempt for attempt in attempts if not attempt.voided],
+                    feedback=repair_receipt["feedback"],
+                    confidence=repair_receipt["confidence"],
                 )
 
             self._recompute_objective_state(tx.progress, kp_id, scheduler)
