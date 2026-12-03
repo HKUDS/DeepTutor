@@ -12,8 +12,8 @@ import {
 } from 'lucide-react'
 import Tooltip from '@/shared/ui/Tooltip'
 import { useMenuPopover } from '@/shared/ui/useMenuPopover'
-import { FeatureCrumb, InstanceCrumb } from '@/components/layout/LocationCrumbs'
-import { useShelfFeature } from '@/components/sidebar/PageBar'
+import { InstanceCrumb } from '@/components/layout/LocationCrumbs'
+import { FeatureCrumb, useShelfFeature } from '@/components/sidebar/PageBar'
 import type { NotePage, NoteSummary } from '@/lib/notes-api'
 const NotePageMenu = dynamic(() => import('./NotePageMenu'), { ssr: false })
 

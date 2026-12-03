@@ -12,9 +12,11 @@ vi.mock('next/link', () => ({
     </a>
   ),
 }))
-vi.mock('@/components/sidebar/PageBar', () => ({ useShelfFeature: () => null }))
-vi.mock('@/components/layout/LocationCrumbs', () => ({
+vi.mock('@/components/sidebar/PageBar', () => ({
+  useShelfFeature: () => null,
   FeatureCrumb: () => null,
+}))
+vi.mock('@/components/layout/LocationCrumbs', () => ({
   InstanceCrumb: ({ label }: { label: React.ReactNode }) => <span>{label}</span>,
 }))
 
