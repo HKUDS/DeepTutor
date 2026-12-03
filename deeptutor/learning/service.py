@@ -1750,7 +1750,7 @@ class LearningService:
         edits that already carry durable IDs. Position never establishes identity.
         """
 
-        with self._store.transaction(book_id, create=True) as tx:
+        with self._store.transaction(book_id, create=expected_revision is None) as tx:
             if expected_revision is not None and tx.base_revision != expected_revision:
                 from deeptutor.learning.storage import LearningConflictError
 

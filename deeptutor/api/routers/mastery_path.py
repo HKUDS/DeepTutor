@@ -149,7 +149,7 @@ async def _cancel_active_learning_turn(book_id: str) -> None:
 
 
 @asynccontextmanager
-async def _exclusive_path_mutation(book_id: str):
+async def _exclusive_path_mutation(book_id: str, *, create_unbound_path: bool = True):
     """Cancel the tutor, then exclude a newly racing tutor/API write."""
     from deeptutor.learning.storage import PathLeaseConflictError
 
@@ -163,7 +163,10 @@ async def _exclusive_path_mutation(book_id: str):
             "__path_api__",
             operation_id,
             bind_session=False,
+            create_unbound_path=create_unbound_path,
         )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Mastery topic not found") from exc
     except PathLeaseConflictError as exc:
         raise HTTPException(
             status_code=409,
@@ -929,7 +932,7 @@ async def edit_topic_map(path_id: str, body: EditTopicMapRequest):
         if module.id in existing_modules and "objective" not in submitted.model_fields_set:
             module.objective = existing_modules[module.id].objective
 
-    async with _exclusive_path_mutation(path_id):
+    async with _exclusive_path_mutation(path_id, create_unbound_path=False):
         try:
             await asyncio.to_thread(
                 LearningService(store).replace_modules_for_path,
@@ -939,6 +942,8 @@ async def edit_topic_map(path_id: str, body: EditTopicMapRequest):
                 expected_revision=progress.version,
                 relation_refs=_relation_refs(body.modules, modules),
             )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Mastery topic not found") from exc
         except LearningConflictError as exc:
             raise HTTPException(status_code=409, detail=conflict) from exc
         except ObjectiveRelationError as exc:

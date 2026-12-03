@@ -273,6 +273,36 @@ class TestTopicProductApi:
         assert current["name"] == "New title"
         assert current["map"]["modules"] == topic["map"]["modules"]
 
+    @pytest.mark.parametrize(
+        "delete_after_lease", [False, True], ids=["before-lease", "after-lease"]
+    )
+    def test_edit_does_not_recreate_a_deleted_topic(
+        self, client, app, monkeypatch, delete_after_lease
+    ):
+        topic = client.post(
+            "/api/mastery-paths/topics",
+            json={"name": "First", "goal": "Learn", "modules": [_module_payload()]},
+        ).json()
+        path_id = topic["path_id"]
+        store = LearningStore(root=app.state.learning_root)
+        acquire = LearningStore.acquire_path_lease
+
+        def race_delete(self, path_id, *args, **kwargs):
+            if not delete_after_lease:
+                store.delete(path_id)
+            lease = acquire(self, path_id, *args, **kwargs)
+            if delete_after_lease:
+                store.delete(path_id)
+            return lease
+
+        monkeypatch.setattr(LearningStore, "acquire_path_lease", race_delete)
+        response = client.put(
+            f"/api/mastery-paths/topics/{path_id}/map",
+            json={"modules": topic["map"]["modules"]},
+        )
+        assert not store.exists(path_id)
+        assert response.status_code == 404
+
     def test_edit_preserves_omitted_module_objective_and_allows_explicit_clear(self, client):
         initial = dict(_module_payload(), objective="Explain how to find real roots")
         topic = client.post(
