@@ -685,9 +685,8 @@ async function recoverInterruptedUpgrade() {
   const transaction = await readJSON(transactionFile);
   if (!transaction || transaction.phase !== 'testing') return;
   status({ phase: 'starting', step: 'recovering' });
-  // Restore in place rather than moving the workspace aside first: a copy that
-  // fails partway then only leaves files the backup itself wrote, and a
-  // junctioned data folder keeps pointing at the drive the user chose (#2721).
+  // Stage the restore on the destination volumes so junctions keep pointing
+  // at the drives the user chose (#2721).
   if (transaction.backup) await restoreWorkspace(transaction.backup, runtimeHome);
   await writeJSON(activeFile, transaction.previous);
   await writeJSON(transactionFile, { ...transaction, phase: 'recovered' });

@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readdir, realpath, rm, stat, unlink } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, mkdtemp, readdir, realpath, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 // An in-place core switch copies the workspace aside first and puts it back if
@@ -85,63 +85,100 @@ export async function snapshotWorkspace(source, destination, { warn = () => {} }
 }
 
 /**
- * Put a workspace backup back in place.
- *
- * The backup is written over the existing tree instead of replacing it. That is
- * what keeps a linked data folder on its own drive, and it means a restore that
- * fails partway can only leave files the backup itself wrote: the previous
- * implementation moved the whole workspace aside first, so a copy that failed
- * after the move left a partial tree where the user's data used to be.
+ * Stage the restore on the destination volumes before changing live files.
+ * Existing links stay in place. Original entries are moved aside by rename so
+ * a failed installation can undo its earlier changes without copying data.
  */
 export async function restoreWorkspace(backup, destination) {
-  await copyWorkspace(backup, destination);
-  await pruneExtra(backup, destination, []);
+  const changes = [];
+  await planRestore(backup, destination, changes, []);
+  // Links can make two logical paths resolve to overlapping live entries.
+  // Refuse that layout before staging or moving either entry.
+  const targets = new Set();
+  for (const { target } of changes) {
+    const key = process.platform === 'win32' ? target.toLowerCase() : target;
+    if (targets.has(key)) throw new Error(`Overlapping workspace restore at ${target}`);
+    targets.add(key);
+  }
+  for (const target of targets) {
+    for (let parent = path.dirname(target); parent !== path.dirname(parent); parent = path.dirname(parent)) {
+      if (targets.has(parent)) throw new Error(`Overlapping workspace restore at ${parent}`);
+    }
+  }
+  const staging = new Map();
+  const undo = [];
+  let keepStaging = false;
+  try {
+    for (const [index, change] of changes.entries()) {
+      const parent = path.dirname(change.target);
+      if (!staging.has(parent)) {
+        staging.set(parent, await mkdtemp(path.join(parent, '.restore-')));
+      }
+      const folder = staging.get(parent);
+      change.previous = path.join(folder, `old-${index}`);
+      if (!change.source) continue;
+      change.staged = path.join(folder, `new-${index}`);
+      if (change.directory) await copyWorkspace(change.source, change.staged);
+      else await copyFile(change.source, change.staged);
+    }
+    for (const { target, exists, previous, staged } of changes) {
+      if (exists) {
+        await rename(target, previous);
+        undo.push(() => rename(previous, target));
+      }
+      if (staged) {
+        await rename(staged, target);
+        undo.push(() => rename(target, staged));
+      }
+    }
+  } catch (error) {
+    const failures = [];
+    for (const reverse of undo.reverse()) {
+      try { await reverse(); } catch (failure) { failures.push(failure); }
+    }
+    if (failures.length) {
+      keepStaging = true;
+      throw new AggregateError(
+        [error, ...failures],
+        `Workspace restore failed and could not be undone. Recovery files: ${[...staging.values()].join(', ')}`,
+      );
+    }
+    throw error;
+  } finally {
+    if (!keepStaging) {
+      await Promise.allSettled([...staging.values()].map(folder =>
+        rm(folder, { recursive: true, force: true, maxRetries: 3 }),
+      ));
+    }
+  }
 }
 
-/**
- * Remove destination entries the backup does not have.
- *
- * The walk descends the backup's shape, so an unreadable backup cannot cause a
- * broad delete, and a link is only descended when the backup describes a
- * directory there — pruning can never reach a user's linked drive through a
- * junction the backup knows nothing about.
- */
-async function pruneExtra(backup, destination, ancestors) {
-  const resolvedBackup = await realpath(backup);
-  if (ancestors.includes(resolvedBackup)) return;
-  const chain = [...ancestors, resolvedBackup];
-
-  let destinationEntries;
-  try {
-    destinationEntries = new Map(
-      (await readdir(destination, { withFileTypes: true })).map(e => [e.name, e]),
-    );
-  } catch (error) {
-    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return;
+async function planRestore(backup, destination, changes, ancestors) {
+  const source = await realpath(backup);
+  if (ancestors.includes(source)) return;
+  const from = await stat(source);
+  if (!from.isDirectory() && !from.isFile()) return;
+  const entry = await lstat(destination).catch(error => {
+    if (error.code === 'ENOENT') return null;
     throw error;
+  });
+  const target = entry ? await realpath(destination) : destination;
+  const to = entry?.isSymbolicLink() ? await stat(target) : entry;
+  if (to && (from.isDirectory() ? !to.isDirectory() : !to.isFile())) {
+    throw new Error(`Workspace restore type conflict at ${destination}`);
+  }
+  if (!to || from.isFile()) {
+    changes.push({ source, target, exists: Boolean(to), directory: from.isDirectory() });
+    return;
   }
 
-  const keep = new Set();
-  for (const entry of await readdir(resolvedBackup, { withFileTypes: true })) {
-    keep.add(entry.name);
-    const from = path.join(resolvedBackup, entry.name);
-    const to = path.join(destination, entry.name);
-    if (entry.isDirectory() && !entry.isSymbolicLink()) {
-      const target = await stat(to).catch(() => null);
-      if (target?.isDirectory()) await pruneExtra(from, to, chain);
-    }
+  const names = new Set(await readdir(source));
+  const chain = [...ancestors, source];
+  for (const name of names) {
+    await planRestore(path.join(source, name), path.join(target, name), changes, chain);
   }
-
-  for (const [name, entry] of destinationEntries) {
-    if (keep.has(name)) continue;
-    const stale = path.join(destination, name);
-    if (entry.isDirectory() && !entry.isSymbolicLink()) {
-      await rm(stale, { recursive: true, force: true, maxRetries: 3 });
-    } else {
-      // unlink never recurses, so a link's target is untouched.
-      await unlink(stale).catch(error => {
-        if (error.code !== 'ENOENT') throw error;
-      });
-    }
+  for (const name of await readdir(target)) {
+    // Move extra entries themselves, including links, without walking them.
+    if (!names.has(name)) changes.push({ target: path.join(target, name), exists: true });
   }
 }
