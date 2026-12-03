@@ -15,14 +15,10 @@ from deeptutor.services.parsing.engines.mineru import local
 from ._mineru_deadline_probe import run_deadline_probe
 
 CLEANUP_OBSERVATION_SECONDS = 20.0
-# Once child.pid appears, the parent only has to notice the configured 1.2s
-# deadline and settle a fixture that polls its own stop file. Measured on this
-# machine: a healthy run costs ~1.2s here and ~3s for the whole test, injected
-# mid-loop stalls of 7.0s still pass while 7.8s fail, and 8s before the
-# decision fails. The budget is therefore a real ceiling on cleanup latency,
-# not generous headroom: adding 4s to each of production's own 5s allowances
-# fails it. It is a stopgap, not a wall-clock guarantee -- see the discussion
-# on #3126 about an external per-test timeout.
+# Bound the entire test from outside the parser loop, including blocking
+# reads that would otherwise prevent the next deadline poll.
+pytestmark = pytest.mark.timeout(30, method="thread")
+
 POST_MARKER_BUDGET_SECONDS = 8.0
 CHILD_LIFETIME_SECONDS = 4 * CLEANUP_OBSERVATION_SECONDS
 
@@ -69,7 +65,7 @@ def owned_child(tmp_path):
         f"c=subprocess.Popen([sys.executable,'-c',{child_code!r}], "
         "stdout=sys.stdout, stderr=sys.stderr); "
         f"marker=pathlib.Path({str(pid_file)!r}); "
-        "tmp=marker.with_suffix('.tmp'); tmp.write_text(str(c.pid),encoding='utf-8'); "
+        "tmp=marker.with_suffix('.tmp'); tmp.write_text(f'{c.pid} {time.monotonic()}',encoding='utf-8'); "
         "tmp.rename(marker); "
     )
 
@@ -78,7 +74,7 @@ def owned_child(tmp_path):
     finally:
         stop_file.touch()
         if pid_file.exists():
-            pid = int(pid_file.read_text(encoding="utf-8"))
+            pid = int(pid_file.read_text(encoding="utf-8").split()[0])
             assert _await_settled(pid, timeout=5), (
                 "Fixture child did not exit after the stop signal"
             )
@@ -164,7 +160,7 @@ def test_cli_can_exit_before_the_configured_deadline(tmp_path, monkeypatch):
 def test_parent_exit_does_not_wait_for_descendant_stdout(tmp_path, monkeypatch, owned_child):
     spawn_child, pid_file = owned_child
     code = (
-        "import sys,subprocess,pathlib; p=pathlib.Path(sys.argv[1]); "
+        "import sys,subprocess,pathlib,time; p=pathlib.Path(sys.argv[1]); "
         + spawn_child
         + "(p/'lesson.md').write_text('# parsed',encoding='utf-8')"
     )
@@ -180,7 +176,7 @@ def test_parent_exit_does_not_wait_for_descendant_stdout(tmp_path, monkeypatch, 
             f"parse took {elapsed:.1f}s while the descendant could hold stdout open "
             f"for {CHILD_LIFETIME_SECONDS:g}s"
         )
-        child = int(pid_file.read_text(encoding="utf-8"))
+        child = int(pid_file.read_text(encoding="utf-8").split()[0])
         assert _await_settled(child), "Owned child survived cleanup"
         assert unrelated.poll() is None, "Cleanup touched an unrelated process"
     finally:
@@ -204,14 +200,10 @@ def test_deadline_and_cancellation_settle_the_owned_tree(
         + f"time.sleep({CHILD_LIFETIME_SECONDS})"
     )
 
-    first_marker_seen: list[float] = []
-
     def check():
         # Let the descendant start before interrupting the CLI. The fake-clock
         # cases cover deadline precision independently of this startup wait.
         _await_marker(pid_file, timeout=CLEANUP_OBSERVATION_SECONDS)
-        if not first_marker_seen:
-            first_marker_seen.append(time.monotonic())
         if cancelled:
             raise progress.IndexingCancelled("controlled cancellation")
 
@@ -231,14 +223,13 @@ def test_deadline_and_cancellation_settle_the_owned_tree(
     # around the deadline, which is the case this test exists for. Once the
     # fixture has published its pid, the parent only has to notice the
     # configured timeout and settle the tree.
-    assert first_marker_seen, "the fixture never published child.pid"
-    after_marker = time.monotonic() - first_marker_seen[0]
+    child_pid, published_at = pid_file.read_text(encoding="utf-8").split()
+    after_marker = time.monotonic() - float(published_at)
     assert after_marker < POST_MARKER_BUDGET_SECONDS, (
-        f"parent took {after_marker:.1f}s after child.pid first appeared"
+        f"parent took {after_marker:.1f}s after the child published its PID"
     )
     assert deadline_file.read_text(encoding="utf-8") == timeout
-    child = int(pid_file.read_text(encoding="utf-8"))
-    assert _await_settled(child), "Owned child survived cleanup"
+    assert _await_settled(int(child_pid)), "Owned child survived cleanup"
 
 
 def test_settled_rejects_a_running_child() -> None:
