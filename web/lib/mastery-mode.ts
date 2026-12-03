@@ -72,7 +72,13 @@ export function masterySessionRoute(
  * request; arriving at an empty screen and being asked to phrase it again
  * would be the product forgetting what it was just told.
  */
-export const MASTERY_OPENING_SCOPE = "mastery_opening";
+export function masteryOpeningScope(
+  pathId: string,
+  mode: MasteryMode,
+  workspaceId?: string,
+): string {
+  return `mastery_opening:${masterySessionRoute(pathId, mode, workspaceId)}`;
+}
 
 /**
  * The message a hand-off sends on the learner's behalf when it opens a
