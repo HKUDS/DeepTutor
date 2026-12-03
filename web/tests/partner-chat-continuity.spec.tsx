@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
+import MotionProvider from "@/components/common/MotionProvider";
 import PartnerChat from "@/components/partners/PartnerChat";
 
 interface MockComposerProps {
@@ -307,7 +308,7 @@ it("opens the editor from a scheduled message and saves the existing task", asyn
   });
   api.getTask.mockResolvedValue({ name: "Quiz", message: "Current description", schedule: { kind: "every", every_seconds: 3600 } });
   api.saveTask.mockResolvedValue({ id: "job1" });
-  render(<PartnerChat canEditTasks partnerId="ada" partnerName="Ada" sessionKey="web-current" />);
+  render(<PartnerChat canEditTasks partnerId="ada" partnerName="Ada" sessionKey="web-current" />, { wrapper: MotionProvider });
   fireEvent.click(await screen.findByRole("button", { name: "Scheduled task triggered" }));
   const description = await screen.findByDisplayValue("Current description");
   expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();

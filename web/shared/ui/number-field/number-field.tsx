@@ -1,6 +1,6 @@
 "use client";
 
-import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion, useTransform, type MotionValue, type Variants } from "framer-motion";
+import { AnimatePresence, animate, m as motion, useMotionValue, useReducedMotion, useTransform, type MotionValue, type Variants } from "framer-motion";
 import { Minus, Plus } from "lucide-react";
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type Ref } from "react";
 import { motionTokens } from "./motion-tokens";
