@@ -65,6 +65,11 @@ const LazyCocoBarsCard = dynamic(
   () => import("@/components/coco/bars/CocoBarsCard"),
   { ssr: false, loading: () => null },
 );
+// CoCo fork: ```coco-figure geometry / number-array diagrams.
+const LazyCocoFigureCard = dynamic(
+  () => import("@/components/coco/figure/CocoFigureCard"),
+  { ssr: false, loading: () => null },
+);
 
 type PluginBundle = {
   remarkMath?: unknown;
@@ -441,6 +446,14 @@ export default function RichMarkdownRenderer({
         return (
           <div className="learning-text-excluded" {...lineProps}>
             <LazyCocoBarsCard raw={raw} className={gap} />
+          </div>
+        );
+      }
+
+      if (lang === "coco-figure") {
+        return (
+          <div className="learning-text-excluded" {...lineProps}>
+            <LazyCocoFigureCard raw={raw} className={gap} />
           </div>
         );
       }

@@ -4,59 +4,12 @@ import { useMemo, useState } from "react";
 import BarsFigure, { PALETTE } from "./BarsFigure";
 import { layoutFigure } from "./layout";
 import { parseBarsSpec, type BarsSpec } from "./spec";
+import { StatusCard, StepNav } from "../StepControls";
 
 export interface CocoBarsCardProps {
   /** Raw body of a ```coco-bars fenced block. */
   readonly raw: string;
   readonly className?: string;
-}
-
-const buttonClass =
-  "rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm text-[var(--foreground)] " +
-  "transition-colors hover:bg-[var(--muted)] aria-disabled:cursor-not-allowed aria-disabled:opacity-40";
-
-interface StatusCardProps {
-  readonly message: string;
-  readonly raw: string;
-  readonly className?: string;
-}
-
-function StatusCard({ message, raw, className }: StatusCardProps) {
-  return (
-    <div
-      role="note"
-      className={`rounded-xl border border-dashed border-[var(--border)] p-3 text-sm text-[var(--muted-foreground)] ${className ?? ""}`}
-    >
-      <p>{message}</p>
-      <details className="mt-1">
-        <summary className="cursor-pointer">查看原始数据</summary>
-        <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap text-xs">{raw}</pre>
-      </details>
-    </div>
-  );
-}
-
-interface StepButtonProps {
-  readonly label: string;
-  readonly enabled: boolean;
-  readonly onPress: () => void;
-  readonly className?: string;
-}
-
-/** aria-disabled (not `disabled`) keeps keyboard focus on the button at the ends. */
-function StepButton({ label, enabled, onPress, className }: StepButtonProps) {
-  return (
-    <button
-      type="button"
-      className={`${buttonClass} ${className ?? ""}`}
-      aria-disabled={!enabled}
-      onClick={() => {
-        if (enabled) onPress();
-      }}
-    >
-      {label}
-    </button>
-  );
 }
 
 interface StepperProps {
@@ -70,7 +23,6 @@ function BarsStepper({ spec, className }: StepperProps) {
   const current = Math.min(step, total - 1);
   const layout = useMemo(() => layoutFigure(spec, current), [spec, current]);
   const title = spec.title ?? "柱形图";
-  const atEnd = current === total - 1;
 
   return (
     <figure
@@ -97,13 +49,7 @@ function BarsStepper({ spec, className }: StepperProps) {
             ))}
           </ul>
         )}
-        {total > 1 && (
-          <div className="flex items-center gap-2 pt-1">
-            <StepButton label="上一步" enabled={current > 0} onPress={() => setStep(current - 1)} />
-            <StepButton label="下一步" enabled={!atEnd} onPress={() => setStep(current + 1)} />
-            <StepButton label="全部显示" enabled={!atEnd} onPress={() => setStep(total - 1)} className="ms-auto" />
-          </div>
-        )}
+        {total > 1 && <StepNav current={current} total={total} onStep={setStep} />}
       </div>
     </figure>
   );
