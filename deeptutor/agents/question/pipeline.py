@@ -26,7 +26,7 @@ to :mod:`deeptutor.runtime.agentic` and the shared tool-composition policy.
 from __future__ import annotations
 
 from collections.abc import Awaitable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 import json
 import logging
@@ -305,6 +305,31 @@ def _format_per_type_counts(per_type_counts: dict[str, int]) -> str:
     if not per_type_counts:
         return "no per-type targets (planner distributes freely)"
     return ", ".join(f"{t}={n}" for t, n in per_type_counts.items())
+
+
+def _apply_per_type_counts(
+    templates: list[QuizTemplate], per_type_counts: dict[str, int]
+) -> list[QuizTemplate]:
+    """Retype planned templates so the quiz matches the requested type mix.
+
+    The planner prompt asks for the exact per-type counts, but a model can
+    still return, say, five ``choice`` templates for ``choice=3,
+    fill_in_blank=2``. Templates keep their type while that type has quota
+    left; the rest are reassigned, in order, to the types still short.
+    Topics, order and difficulty are unchanged.
+    """
+    remaining = dict(per_type_counts)
+    surplus: list[int] = []
+    for index, template in enumerate(templates):
+        if remaining.get(template.question_type, 0) > 0:
+            remaining[template.question_type] -= 1
+        else:
+            surplus.append(index)
+    missing = [qtype for qtype, count in remaining.items() for _ in range(count)]
+    adjusted = list(templates)
+    for index, qtype in zip(surplus, missing):
+        adjusted[index] = replace(adjusted[index], question_type=qtype)
+    return adjusted
 
 
 # ---------------------------------------------------------------------------
@@ -800,6 +825,7 @@ class QuestionPipeline:
             requested=num_questions,
             allowed_types=allowed_types,
             target_difficulty=difficulty,
+            per_type_counts=per_type_counts,
         )
         if not plan.templates:
             # The retry above already gave a starved planner its second pass.
@@ -830,6 +856,7 @@ class QuestionPipeline:
         requested: int,
         allowed_types: list[str],
         target_difficulty: str,
+        per_type_counts: dict[str, int] | None = None,
     ) -> QuizPlan:
         data = parse_json_response(raw, logger_instance=logger, fallback={})
         if not isinstance(data, dict) or not data:
@@ -886,6 +913,8 @@ class QuestionPipeline:
             )
             if len(templates) >= requested:
                 break
+        if per_type_counts:
+            templates = _apply_per_type_counts(templates, per_type_counts)
         return QuizPlan(analysis=analysis, templates=templates)
 
     # ------------------------------------------------------------------

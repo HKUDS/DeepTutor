@@ -45,6 +45,7 @@ from deeptutor.runtime.agentic.labels import (
     classify_label,
     strip_label_probe_prefix,
 )
+from deeptutor.runtime.agentic.prompt_caching import apply_gateway_prompt_caching
 from deeptutor.runtime.agentic.think_stream import InlineThinkFilter
 from deeptutor.runtime.agentic.tool_call_stream import ToolCallAccumulator
 from deeptutor.runtime.agentic.usage import (
@@ -57,8 +58,10 @@ from deeptutor.services.llm import LLMProviderTransportError, clean_thinking_tag
 from deeptutor.services.llm.multimodal import should_degrade_to_text, strip_image_parts_inplace
 from deeptutor.services.llm.request_compat import (
     is_image_input_unsupported,
+    is_reasoning_effort_tools_incompatible,
     is_stream_options_unsupported,
     is_tool_schema_unsupported,
+    without_reasoning_effort,
 )
 
 # Reasoning models (Qwen, Deepseek-R1 via certain proxies, etc.) sometimes
@@ -196,6 +199,10 @@ async def run_labeled_step(
     if tool_schemas:
         kwargs["tools"] = tool_schemas
         kwargs["tool_choice"] = "auto"
+    # The research, question and page-index loops all run through here and
+    # call the SDK client directly, so add the gateway cache breakpoints the
+    # provider path would have added (#3087).
+    apply_gateway_prompt_caching(kwargs, binding)
 
     label: str | None = None
     label_buf = ""
@@ -465,6 +472,10 @@ async def run_labeled_step(
                 retry_kwargs = dict(kwargs)
                 retry_kwargs.pop("stream_options", None)
                 return await client.chat.completions.create(**retry_kwargs)
+            if tool_schemas and is_reasoning_effort_tools_incompatible(exc):
+                retry_kwargs = without_reasoning_effort(kwargs)
+                if retry_kwargs is not None:
+                    return await client.chat.completions.create(**retry_kwargs)
             if tool_schemas and is_tool_schema_unsupported(exc):
                 await stream.progress(
                     "Provider rejected native tool schemas; retrying without tools.",

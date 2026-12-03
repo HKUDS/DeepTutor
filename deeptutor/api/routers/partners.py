@@ -1462,6 +1462,95 @@ async def get_partner_history(
     )
 
 
+class PartnerScheduleBody(BaseModel):
+    kind: Literal["at", "every", "cron"]
+    every_seconds: int | None = None
+    at_ms: int | None = None
+    expr: str | None = None
+    tz: str | None = None
+
+
+class PartnerTaskBody(BaseModel):
+    name: str = Field(min_length=1)
+    message: str = Field(min_length=1)
+    schedule: PartnerScheduleBody
+
+
+def _partner_task_service(partner_id: str, session_key: str):
+    from deeptutor.modules.catalog import require_module
+    from deeptutor.services.cron.service import get_cron_service
+
+    require_module("calendar")
+    try:
+        validate_session_key(session_key)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    page = get_partner_manager().session_store(partner_id).messages_page(session_key, limit=1)
+    if not page["total"]:
+        raise HTTPException(404, "Conversation not found.")
+    return get_cron_service()
+
+
+@router.get("/{partner_id}/scheduled-tasks/{job_id}", dependencies=_MANAGEABLE)
+async def get_partner_task(partner_id: str, session_key: str, job_id: str):
+    job = _partner_task_service(partner_id, session_key).get_job(job_id)
+    if (
+        not job
+        or job.owner.key != f"partner:{partner_id}"
+        or job.owner.channel != "web"
+        or job.owner.session_key != session_key
+    ):
+        return None
+    return {"name": job.name, "message": job.message, "schedule": job.schedule}
+
+
+@router.put("/{partner_id}/scheduled-tasks/{job_id}", dependencies=_MANAGEABLE)
+async def edit_partner_task(
+    partner_id: str, session_key: str, job_id: str, payload: PartnerTaskBody
+):
+    from deeptutor.services.cron.service import CronSchedule
+
+    service = _partner_task_service(partner_id, session_key)
+    try:
+        service.edit_job(
+            job_id,
+            name=payload.name,
+            message=payload.message,
+            schedule=CronSchedule(**payload.schedule.model_dump()),
+            owner_key=f"partner:{partner_id}",
+            session_key=session_key,
+        )
+    except KeyError as exc:
+        raise HTTPException(404, "Scheduled task no longer exists.") from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {"id": job_id}
+
+
+@router.post("/{partner_id}/scheduled-tasks", dependencies=_MANAGEABLE, status_code=201)
+async def schedule_partner_task(partner_id: str, session_key: str, payload: PartnerTaskBody):
+    from deeptutor.services.cron.service import CronOwner, CronSchedule
+
+    service = _partner_task_service(partner_id, session_key)
+    owner = CronOwner(
+        kind="partner",
+        partner_id=partner_id,
+        channel="web",
+        chat_id=session_key,
+        session_key=session_key,
+    )
+    try:
+        job = service.add_job(
+            name=payload.name,
+            message=payload.message,
+            schedule=CronSchedule(**payload.schedule.model_dump()),
+            owner=owner,
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {"id": job.id}
+
+
 @router.get("/{partner_id}/history/page", dependencies=_USABLE)
 async def get_partner_history_page(
     partner_id: str,

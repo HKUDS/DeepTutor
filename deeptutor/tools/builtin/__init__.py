@@ -37,6 +37,13 @@ class _PromptHintsMixin:
         return load_prompt_hints(self.name, language=language)
 
 
+def _model_tool_result(result: dict[str, Any]) -> ToolResult:
+    content = result.get("answer", "")
+    if result.get("truncated"):
+        content = f"{content}\n\n[Partial answer: the model reached its output limit.]".strip()
+    return ToolResult(content=content, metadata=result)
+
+
 class BrainstormTool(_PromptHintsMixin, BaseTool):
     def get_definition(self) -> ToolDefinition:
         return ToolDefinition(
@@ -68,8 +75,9 @@ class BrainstormTool(_PromptHintsMixin, BaseTool):
         result = await brainstorm(
             topic=kwargs.get("topic", ""),
             context=kwargs.get("context", ""),
+            language=kwargs.get("_language"),
         )
-        return ToolResult(content=result.get("answer", ""), metadata=result)
+        return _model_tool_result(result)
 
 
 def _rag_sources(result: dict[str, Any], *, query: str, kb_name: str) -> list[dict[str, Any]]:
@@ -107,6 +115,22 @@ def _rag_sources(result: dict[str, Any], *, query: str, kb_name: str) -> list[di
             )
         sources.append(source)
     return sources
+
+
+def _require_attached_kb(kb_name: str, kwargs: dict[str, Any]) -> None:
+    """Refuse a knowledge base outside the turn's attachment list.
+
+    The list is reserved (the model cannot supply it) and only set when the
+    caller scopes the turn, e.g. a chat that keeps the KB tools mounted after
+    the user detached every knowledge base.
+    """
+    attached = kwargs.get("_attached_kb_names")
+    if attached is None or kb_name in attached:
+        return
+    raise ValueError(
+        f"Knowledge base '{kb_name}' is not attached to this turn; "
+        "ask the user to attach it before searching it."
+    )
 
 
 def _rag_selector_error(message: str) -> ToolResult:
@@ -391,6 +415,7 @@ class RAGTool(_PromptHintsMixin, BaseTool):
         kb_name = str(kwargs.get("kb_name") or "").strip()
         if not kb_name:
             raise ValueError("RAG requires an explicit kb_name.")
+        _require_attached_kb(kb_name, kwargs)
         event_sink = None if kwargs.get("_mastery_source_context") else kwargs.get("event_sink")
         vision_supported = bool(kwargs.get("_vision_supported", False))
         from deeptutor.services.rag.source_visuals import (
@@ -699,6 +724,7 @@ class KbFilesTool(_PromptHintsMixin, BaseTool):
         kb_name = str(kwargs.get("kb_name") or "").strip()
         if not kb_name:
             raise ValueError("kb_files requires an explicit kb_name.")
+        _require_attached_kb(kb_name, kwargs)
         pattern = str(kwargs.get("pattern") or "").strip()
         language = str(kwargs.get("language") or "en")
 
@@ -794,6 +820,7 @@ class KnowledgeFrontierTool(_PromptHintsMixin, BaseTool):
         kb_name = str(kwargs.get("kb_name") or "").strip()
         if not kb_name:
             raise ValueError("knowledge_frontier requires an explicit kb_name.")
+        _require_attached_kb(kb_name, kwargs)
 
         manifest = await asyncio.to_thread(resolve_kb_manifest, kb_name, limit=20)
         if manifest is None:
@@ -895,8 +922,9 @@ class ReasonTool(_PromptHintsMixin, BaseTool):
         result = await reason(
             query=kwargs.get("query", ""),
             context=kwargs.get("context", ""),
+            language=kwargs.get("_language"),
         )
-        return ToolResult(content=result.get("answer", ""), metadata=result)
+        return _model_tool_result(result)
 
 
 class PaperSearchToolWrapper(_PromptHintsMixin, BaseTool):
@@ -1161,7 +1189,7 @@ class GeoGebraAnalysisTool(_PromptHintsMixin, BaseTool):
         image_base64 = kwargs.get("image_base64", "")
         # language is server-injected from the user's session setting by the
         # chat pipeline; never accept an LLM-provided override.
-        language = kwargs.get("language") or "zh"
+        language = kwargs.get("_language") or kwargs.get("language") or "zh"
 
         if not image_base64:
             return ToolResult(
@@ -2070,8 +2098,8 @@ class AskUserTool(_PromptHintsMixin, BaseTool):
                         "exclusive options (set multi_select: true when "
                         "choices can combine, and phrase the question "
                         "accordingly). Option labels are short (1-5 "
-                        "words); put what picking it implies in the "
-                        "description. If you recommend an option, place "
+                        "words); put what picking it implies, trade-offs "
+                        "included, in its description. If you recommend an option, place "
                         "it FIRST and append ' (Recommended)' to its "
                         "label. Never add your own 'Other' option — the "
                         "card offers free-form input automatically."
@@ -2087,8 +2115,7 @@ class AskUserTool(_PromptHintsMixin, BaseTool):
                             "header": {
                                 "type": "string",
                                 "description": (
-                                    "Very short tab label (max 12 chars), "
-                                    "e.g. 'Scope', 'Depth', '受众'."
+                                    "Very short tab label (max 12 chars), e.g. 'Scope', '受众'."
                                 ),
                             },
                             "options": {
@@ -2096,26 +2123,13 @@ class AskUserTool(_PromptHintsMixin, BaseTool):
                                 "items": {
                                     "type": "object",
                                     "properties": {
-                                        "label": {
-                                            "type": "string",
-                                            "description": ("Concise display text (1-5 words)."),
-                                        },
-                                        "description": {
-                                            "type": "string",
-                                            "description": (
-                                                "What this choice means or "
-                                                "implies, trade-offs "
-                                                "included."
-                                            ),
-                                        },
+                                        "label": {"type": "string"},
+                                        "description": {"type": "string"},
                                     },
                                     "required": ["label"],
                                 },
                             },
-                            "multi_select": {
-                                "type": "boolean",
-                                "description": ("true = the user may pick several options."),
-                            },
+                            "multi_select": {"type": "boolean"},
                             "id": {"type": "string"},
                             "allow_free_text": {"type": "boolean"},
                             "placeholder": {
@@ -2129,11 +2143,7 @@ class AskUserTool(_PromptHintsMixin, BaseTool):
                 ToolParameter(
                     name="intro",
                     type="string",
-                    description=(
-                        "Optional one-line lead-in shown above the "
-                        "questions (e.g. 'To tailor the research, please "
-                        "answer:')."
-                    ),
+                    description=("Optional one-line lead-in shown above the questions."),
                     required=False,
                 ),
                 # NOTE: the legacy top-level ``{question, options}`` shape
@@ -2315,10 +2325,112 @@ class LoadToolsTool(_PromptHintsMixin, BaseTool):
                 + ", ".join(outcome["unknown"])
                 + " (use exact names from the Extended Tools section)"
             )
+        content = "\n".join(parts)
+        schemas = outcome.get("schemas") or []
+        if schemas:
+            # Proxy mode: the schemas stay out of ``tools[]`` (the start of the
+            # cached prompt) and travel here, at the end of the messages.
+            content = "\n\n".join(
+                [
+                    content,
+                    "The tools defined below are not in your tool list. Call them with `call_tool`: "
+                    '{"name": "<tool name>", "arguments": {<the tool\'s parameters>}}. '
+                    "Their definitions (name, description, JSON-Schema parameters):",
+                    "\n".join(
+                        json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
+                        for schema in schemas
+                    ),
+                    "If these definitions are no longer in the conversation, call "
+                    "`load_tools` again to read them.",
+                ]
+            )
+        # Usage rules for the loaded tools (e.g. setup's confirm-before-apply
+        # protocol) arrive with their schemas, not in the system prompt.
+        content = "\n\n".join([content, *(outcome.get("guides") or [])]).strip()
         return ToolResult(
-            content="\n".join(parts) or "(nothing to load)",
+            content=content or "(nothing to load)",
             success=not outcome["unknown"] or bool(outcome["loaded"]),
-            metadata=outcome,
+            metadata={key: value for key, value in outcome.items() if key != "schemas"},
+        )
+
+
+class CallToolTool(_PromptHintsMixin, BaseTool):
+    """Call an Extended Tool that ``load_tools`` returned the definition of.
+
+    The chat loop forwards a ``call_tool`` call to the named tool before
+    dispatch (``AgenticLoopPipeline._resolve_proxied_tool_calls``), so the
+    real tool runs with its own argument checks, injected kwargs and trace.
+    ``tools[]`` therefore never changes when a tool is loaded. This
+    ``execute`` only runs when the call could not be forwarded.
+    """
+
+    def get_definition(self) -> ToolDefinition:
+        return ToolDefinition(
+            name="call_tool",
+            description=(
+                "Call an Extended Tool after `load_tools` returned its definition. "
+                "Tools in your tool list are called directly, not through this."
+            ),
+            parameters=[
+                ToolParameter(
+                    name="name",
+                    type="string",
+                    description="Exact name of the loaded Extended Tool.",
+                ),
+                ToolParameter(
+                    name="arguments",
+                    type="object",
+                    description="Arguments for that tool, following its parameters.",
+                ),
+            ],
+        )
+
+    #: What to tell the model for each reason ``call_tool`` was not forwarded
+    #: (:data:`deeptutor.runtime.registry.deferred_tools.PROXY_REFUSALS`).
+    _REFUSALS: dict[str, str] = {
+        "missing_name": (
+            "call_tool needs `name`: the exact name of a tool whose definition "
+            "`load_tools` returned."
+        ),
+        "self": (
+            "call_tool cannot call itself. Put the loaded tool's name in `name` and "
+            "its parameters in `arguments`."
+        ),
+        "in_tool_list": ("`{name}` is in your tool list. Call it directly, not through call_tool."),
+        "proxy_off": (
+            "call_tool is not in use in this conversation: loaded tools appear in your "
+            "tool list. Call `{name}` directly (load it with `load_tools` first if it "
+            "is not there)."
+        ),
+        "unknown": (
+            "`{name}` is not a tool available in this conversation. Use an exact name "
+            "from the Extended Tools section."
+        ),
+        "not_loaded": (
+            "`{name}` is not loaded yet. Call `load_tools` with it first; its result "
+            "gives the definition and says how to call it."
+        ),
+        "bad_arguments": (
+            "`arguments` must be a JSON object of `{name}`'s parameters, e.g. "
+            '{{"name": "{name}", "arguments": {{"key": "value"}}}}. Nothing was run.'
+        ),
+    }
+
+    async def execute(self, **kwargs: Any) -> ToolResult:
+        from deeptutor.runtime.registry.deferred_tools import proxy_call_refusal
+
+        name = str(kwargs.get("name") or "").strip()
+        reason, _ = proxy_call_refusal(kwargs.get("_tool_loader"), name, kwargs.get("arguments"))
+        # ``None`` means the call was forwardable but reached this tool anyway
+        # (a caller outside the chat loop); say so rather than guess.
+        template = self._REFUSALS.get(reason or "", "") or (
+            "`{name}` could not be called through call_tool here. Call it from a chat "
+            "turn after `load_tools` returned its definition."
+        )
+        return ToolResult(
+            content=template.format(name=name or "(missing)"),
+            success=False,
+            metadata={"refusal": reason or "not_forwarded"},
         )
 
 
@@ -2339,13 +2451,11 @@ class CronTool(_PromptHintsMixin, BaseTool):
                 "Schedule a task to run later, list scheduled tasks, or "
                 "cancel one. When a task is due, its message is executed "
                 "as a new instruction in this same conversation and the "
-                "result is delivered here. Use action='schedule' with "
-                "`message` plus EXACTLY ONE of: `at` (ISO 8601 time, one-"
-                "shot), `every_seconds` (repeating interval, min 30), or "
-                "`cron_expr` (cron expression like '0 9 * * *', optional "
-                "`tz` IANA timezone). Use action='list' to see this "
-                "conversation's tasks and action='cancel' with `job_id` "
-                "to remove one. Times without a timezone are server-local."
+                "result is delivered here. action='schedule' needs "
+                "`message` plus EXACTLY ONE of `at`, `every_seconds` or "
+                "`cron_expr`; 'list' shows this conversation's tasks; "
+                "'cancel' needs `job_id`. Times without a timezone are "
+                "server-local."
             ),
             parameters=[
                 ToolParameter(
@@ -2388,7 +2498,7 @@ class CronTool(_PromptHintsMixin, BaseTool):
                 ToolParameter(
                     name="cron_expr",
                     type="string",
-                    description="schedule (cron): 5-field cron expression, e.g. '0 9 * * 1-5'.",
+                    description="schedule (cron): 5-field cron expression, e.g. '0 9 * * 1-5'; optional tz.",
                     required=False,
                 ),
                 ToolParameter(
@@ -2489,6 +2599,7 @@ CONFIGURABLE_BUILTIN_TOOL_NAMES: tuple[str, ...] = (
     "github",
     "exec",
     "load_tools",
+    "call_tool",
     "cron",
     "ask_user",
     "mastery_topics",
@@ -2547,6 +2658,7 @@ __all__ = [
     "PartnerSearchTool",
     "RAGTool",
     "LoadToolsTool",
+    "CallToolTool",
     "ReadMemoryTool",
     "ReadSkillTool",
     "ReadSourceTool",
