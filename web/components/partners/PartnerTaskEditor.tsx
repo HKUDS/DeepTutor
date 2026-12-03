@@ -20,6 +20,7 @@ export function PartnerTaskEditor({
   partnerName,
   sessionKey,
   jobId,
+  messageTime,
   description,
   onClose,
   onSaved,
@@ -28,6 +29,7 @@ export function PartnerTaskEditor({
   partnerName: string
   sessionKey: string
   jobId?: string
+  messageTime?: string
   description: string
   onClose: () => void
   onSaved: (id: string) => void
@@ -79,6 +81,7 @@ export function PartnerTaskEditor({
     }
   }, [jobId, partnerId, sessionKey])
 
+  const recorded = messageTime ? new Date(messageTime) : null
   const seconds = Number(amount) * unit
   const at =
     original?.schedule.kind === 'at' && when === localTime(original.schedule.at_ms)
@@ -156,19 +159,25 @@ export function PartnerTaskEditor({
       {loading && <p>{t('Loading...')}</p>}
       {ready && (
         <fieldset disabled={saving} className="space-y-4 text-sm">
-          <input
-            aria-label={t('Task name')}
-            className={field}
-            value={name}
-            onChange={e => setName(e.target.value)}
-          />
-          <textarea
-            aria-label={t('Task description')}
-            className={`${field} min-h-32 resize-y leading-relaxed`}
-            value={message}
-            onChange={e => setMessage(e.target.value)}
-          />
+          <label className="grid gap-1.5">
+            <span className="text-xs font-medium text-muted-foreground">{t('Task name')}</span>
+            <input className={field} value={name} onChange={e => setName(e.target.value)} />
+          </label>
+          <label className="grid gap-1.5">
+            <span className="text-xs font-medium text-muted-foreground">{t('Task description')}</span>
+            <textarea
+              className={`${field} min-h-32 resize-y leading-relaxed`}
+              value={message}
+              onChange={e => setMessage(e.target.value)}
+            />
+          </label>
           <div className="divide-y divide-border rounded-xl border border-border">
+            {recorded && Number.isFinite(recorded.getTime()) && (
+              <div className={row}>
+                <span>{t('Reminder message time')}</span>
+                <time dateTime={messageTime}>{recorded.toLocaleString()}</time>
+              </div>
+            )}
             <label className={row}>
               {t('Repeat')}
               <select
@@ -206,7 +215,7 @@ export function PartnerTaskEditor({
               </div>
             ) : kind === 'at' ? (
               <label className={row}>
-                {t('Run at')}
+                {t(original ? 'Run at' : 'New run time')}
                 <input
                   type="datetime-local"
                   step="1"

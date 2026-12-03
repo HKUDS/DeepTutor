@@ -67,6 +67,7 @@ interface ChatMsg {
   scheduledTrigger?: boolean;
   scheduledDescription?: string;
   scheduledJobId?: string;
+  messageTime?: string;
 }
 
 interface ExternalDraft {
@@ -277,6 +278,7 @@ function normalizeHistoryMessages(history: PartnerHistoryMessage[]): ChatMsg[] {
       role: message.role as "user" | "assistant",
       content: message.sender_id === "cron" && message.role === "user" ? "" : message.content,
       scheduledDescription: scheduledDescription(message),
+      messageTime: message.timestamp,
       scheduledJobId: typeof message.metadata?.scheduled_job_id === "string" ? message.metadata.scheduled_job_id : undefined,
       scheduledTrigger: message.role === "user" && message.sender_id === "cron",
       activityId:
@@ -907,7 +909,7 @@ export default function PartnerChat({
         if (data.session_key && data.session_key !== sessionKeyRef.current) return;
         setMessages((msgs) => [
           ...msgs,
-          ...(data.scheduled_trigger ? [{ role: "user" as const, content: "", scheduledTrigger: true, scheduledJobId: data.scheduled_job_id, scheduledDescription: data.scheduled_description }] : []),
+          ...(data.scheduled_trigger ? [{ role: "user" as const, content: "", scheduledTrigger: true, messageTime: new Date().toISOString(), scheduledJobId: data.scheduled_job_id, scheduledDescription: data.scheduled_description }] : []),
           { role: "assistant", content: data.content ?? "" },
         ]);
       } else if (data.type === "error") {
@@ -1297,7 +1299,7 @@ export default function PartnerChat({
             ) : null}
             {editingTask && editingTask.session === sessionKey && <PartnerTaskEditor
               partnerId={partnerId} partnerName={partnerName} sessionKey={sessionKey}
-              jobId={editingTask.message.scheduledJobId} description={editingTask.message.scheduledDescription ?? ""}
+              jobId={editingTask.message.scheduledJobId} messageTime={editingTask.message.messageTime} description={editingTask.message.scheduledDescription ?? ""}
               onClose={() => setEditingTask(null)} onSaved={() => { setEditingTask(null); onToast?.(t("Task scheduled")); }}
             />}
             {messages.map((msg, i) =>
