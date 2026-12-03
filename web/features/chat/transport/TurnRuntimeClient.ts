@@ -141,8 +141,7 @@ export class TurnRuntimeClient {
 
   constructor(options: TurnRuntimeClientOptions) {
     this.options = {
-      // A relative path here reaches `new WebSocket()` unchanged, which
-      // rejects it; the default has to be the absolute URL (#2404).
+      // Older browsers reject relative URLs in `new WebSocket()` (#2404).
       url: scopedSocketUrl("/ws"),
       socketFactory: browserSocketFactory,
       scheduler: defaultScheduler,

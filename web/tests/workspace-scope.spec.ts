@@ -40,7 +40,7 @@ it("stays in the tab's workspace when a URL names none, and pins sockets", () =>
 
 it("gives sockets an absolute ws: URL that WebSocket accepts", () => {
   window.history.replaceState(null, "", "/chat?dt_workspace=ws_a");
-  // The constructor rejects a relative path outright (#2404).
+  // jsdom rejects relative WebSocket URLs, as older browsers do (#2404).
   expect(() => new WebSocket(wsUrl("/ws"))).not.toThrow();
   expect(wsUrl("/ws")).toMatch(/^ws:\/\//);
   expect(new URL(wsUrl("/ws")).pathname).toBe("/ws");
@@ -64,7 +64,7 @@ it("maps an https page to wss: and keeps the scoped query", () => {
   }
 });
 
-it("leaves an explicitly scoped https URL's origin intact and only swaps the scheme", () => {
+it("preserves a cross-origin host and query when converting https: to wss:", () => {
   window.history.replaceState(null, "", "/chat?dt_workspace=ws_a");
   const pinned = wsUrl("https://media.example.org/ws?signature=abc");
   expect(pinned).toBe("wss://media.example.org/ws?signature=abc");
@@ -72,8 +72,7 @@ it("leaves an explicitly scoped https URL's origin intact and only swaps the sch
 
 it("keeps apiUrl relative so the browser resolves it against the document", () => {
   window.history.replaceState(null, "", "/chat?dt_workspace=ws_a");
-  // Only sockets need the absolute form; getting this wrong would break
-  // every proxied request.
+  // HTTP requests still use a path relative to the frontend origin.
   expect(apiUrl("/api/books")).toBe("/api/books?dt_workspace=ws_a");
 });
 
@@ -110,9 +109,7 @@ it("drops a fragment, which the WebSocket constructor rejects", () => {
   expect(() => new WebSocket(socket)).not.toThrow();
 });
 
-it("leaves an already absolute ws: URL alone and keeps it on wss:", () => {
-  // A caller that already names a secure endpoint must not be downgraded to
-  // cleartext: that is the regression this whole change exists to prevent.
+it("preserves explicit ws: and wss: schemes and strips fragments", () => {
   expect(wsUrl("wss://media.example.org/ws")).toBe("wss://media.example.org/ws");
   expect(wsUrl("ws://media.example.org/ws")).toBe("ws://media.example.org/ws");
   // The fragment is stripped here too, or the constructor rejects the URL.
