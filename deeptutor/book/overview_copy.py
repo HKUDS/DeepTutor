@@ -201,6 +201,29 @@ _COPY: dict[str, dict[str, Any]] = {
         "chapter_index_title": "Fejezetjegyzék",
         "chapter_index_heading": "## Fejezetjegyzék",
     },
+    "es": {
+        "chapter_title": "Cómo leer este libro",
+        "chapter_summary": (
+            "Resumen generado automáticamente con el grafo de conceptos y el índice "
+            "de capítulos del libro."
+        ),
+        "objectives": [
+            "Ver de un vistazo el mapa completo de capítulos",
+            "Entender cómo dependen unos conceptos de otros",
+            "Elegir la ruta de lectura que mejor encaje con tus objetivos",
+        ],
+        "intro_title": "Cómo leer este libro",
+        "intro_body": (
+            "El siguiente diagrama muestra los {concepts} conceptos clave de este libro y "
+            "cómo dependen entre sí. El índice de capítulos que viene a continuación lista "
+            "los {chapters} capítulos: léelos de arriba abajo para seguir el orden "
+            "recomendado, o salta directamente al que más te interese."
+        ),
+        "untitled_book": "Este libro",
+        "concept_map_title": "Mapa de conceptos",
+        "chapter_index_title": "Índice de capítulos",
+        "chapter_index_heading": "## Índice de capítulos",
+    },
 }
 
 
