@@ -75,6 +75,7 @@ class BrainstormTool(_PromptHintsMixin, BaseTool):
         result = await brainstorm(
             topic=kwargs.get("topic", ""),
             context=kwargs.get("context", ""),
+            language=kwargs.get("_language"),
         )
         return _model_tool_result(result)
 
@@ -114,6 +115,22 @@ def _rag_sources(result: dict[str, Any], *, query: str, kb_name: str) -> list[di
             )
         sources.append(source)
     return sources
+
+
+def _require_attached_kb(kb_name: str, kwargs: dict[str, Any]) -> None:
+    """Refuse a knowledge base outside the turn's attachment list.
+
+    The list is reserved (the model cannot supply it) and only set when the
+    caller scopes the turn, e.g. a chat that keeps the KB tools mounted after
+    the user detached every knowledge base.
+    """
+    attached = kwargs.get("_attached_kb_names")
+    if attached is None or kb_name in attached:
+        return
+    raise ValueError(
+        f"Knowledge base '{kb_name}' is not attached to this turn; "
+        "ask the user to attach it before searching it."
+    )
 
 
 def _rag_selector_error(message: str) -> ToolResult:
@@ -398,6 +415,7 @@ class RAGTool(_PromptHintsMixin, BaseTool):
         kb_name = str(kwargs.get("kb_name") or "").strip()
         if not kb_name:
             raise ValueError("RAG requires an explicit kb_name.")
+        _require_attached_kb(kb_name, kwargs)
         event_sink = None if kwargs.get("_mastery_source_context") else kwargs.get("event_sink")
         vision_supported = bool(kwargs.get("_vision_supported", False))
         from deeptutor.services.rag.source_visuals import (
@@ -706,6 +724,7 @@ class KbFilesTool(_PromptHintsMixin, BaseTool):
         kb_name = str(kwargs.get("kb_name") or "").strip()
         if not kb_name:
             raise ValueError("kb_files requires an explicit kb_name.")
+        _require_attached_kb(kb_name, kwargs)
         pattern = str(kwargs.get("pattern") or "").strip()
         language = str(kwargs.get("language") or "en")
 
@@ -801,6 +820,7 @@ class KnowledgeFrontierTool(_PromptHintsMixin, BaseTool):
         kb_name = str(kwargs.get("kb_name") or "").strip()
         if not kb_name:
             raise ValueError("knowledge_frontier requires an explicit kb_name.")
+        _require_attached_kb(kb_name, kwargs)
 
         manifest = await asyncio.to_thread(resolve_kb_manifest, kb_name, limit=20)
         if manifest is None:
@@ -902,6 +922,7 @@ class ReasonTool(_PromptHintsMixin, BaseTool):
         result = await reason(
             query=kwargs.get("query", ""),
             context=kwargs.get("context", ""),
+            language=kwargs.get("_language"),
         )
         return _model_tool_result(result)
 
@@ -1168,7 +1189,7 @@ class GeoGebraAnalysisTool(_PromptHintsMixin, BaseTool):
         image_base64 = kwargs.get("image_base64", "")
         # language is server-injected from the user's session setting by the
         # chat pipeline; never accept an LLM-provided override.
-        language = kwargs.get("language") or "zh"
+        language = kwargs.get("_language") or kwargs.get("language") or "zh"
 
         if not image_base64:
             return ToolResult(
@@ -2077,8 +2098,8 @@ class AskUserTool(_PromptHintsMixin, BaseTool):
                         "exclusive options (set multi_select: true when "
                         "choices can combine, and phrase the question "
                         "accordingly). Option labels are short (1-5 "
-                        "words); put what picking it implies in the "
-                        "description. If you recommend an option, place "
+                        "words); put what picking it implies, trade-offs "
+                        "included, in its description. If you recommend an option, place "
                         "it FIRST and append ' (Recommended)' to its "
                         "label. Never add your own 'Other' option — the "
                         "card offers free-form input automatically."
@@ -2094,8 +2115,7 @@ class AskUserTool(_PromptHintsMixin, BaseTool):
                             "header": {
                                 "type": "string",
                                 "description": (
-                                    "Very short tab label (max 12 chars), "
-                                    "e.g. 'Scope', 'Depth', '受众'."
+                                    "Very short tab label (max 12 chars), e.g. 'Scope', '受众'."
                                 ),
                             },
                             "options": {
@@ -2103,26 +2123,13 @@ class AskUserTool(_PromptHintsMixin, BaseTool):
                                 "items": {
                                     "type": "object",
                                     "properties": {
-                                        "label": {
-                                            "type": "string",
-                                            "description": ("Concise display text (1-5 words)."),
-                                        },
-                                        "description": {
-                                            "type": "string",
-                                            "description": (
-                                                "What this choice means or "
-                                                "implies, trade-offs "
-                                                "included."
-                                            ),
-                                        },
+                                        "label": {"type": "string"},
+                                        "description": {"type": "string"},
                                     },
                                     "required": ["label"],
                                 },
                             },
-                            "multi_select": {
-                                "type": "boolean",
-                                "description": ("true = the user may pick several options."),
-                            },
+                            "multi_select": {"type": "boolean"},
                             "id": {"type": "string"},
                             "allow_free_text": {"type": "boolean"},
                             "placeholder": {
@@ -2136,11 +2143,7 @@ class AskUserTool(_PromptHintsMixin, BaseTool):
                 ToolParameter(
                     name="intro",
                     type="string",
-                    description=(
-                        "Optional one-line lead-in shown above the "
-                        "questions (e.g. 'To tailor the research, please "
-                        "answer:')."
-                    ),
+                    description=("Optional one-line lead-in shown above the questions."),
                     required=False,
                 ),
                 # NOTE: the legacy top-level ``{question, options}`` shape
@@ -2448,13 +2451,11 @@ class CronTool(_PromptHintsMixin, BaseTool):
                 "Schedule a task to run later, list scheduled tasks, or "
                 "cancel one. When a task is due, its message is executed "
                 "as a new instruction in this same conversation and the "
-                "result is delivered here. Use action='schedule' with "
-                "`message` plus EXACTLY ONE of: `at` (ISO 8601 time, one-"
-                "shot), `every_seconds` (repeating interval, min 30), or "
-                "`cron_expr` (cron expression like '0 9 * * *', optional "
-                "`tz` IANA timezone). Use action='list' to see this "
-                "conversation's tasks and action='cancel' with `job_id` "
-                "to remove one. Times without a timezone are server-local."
+                "result is delivered here. action='schedule' needs "
+                "`message` plus EXACTLY ONE of `at`, `every_seconds` or "
+                "`cron_expr`; 'list' shows this conversation's tasks; "
+                "'cancel' needs `job_id`. Times without a timezone are "
+                "server-local."
             ),
             parameters=[
                 ToolParameter(
@@ -2497,7 +2498,7 @@ class CronTool(_PromptHintsMixin, BaseTool):
                 ToolParameter(
                     name="cron_expr",
                     type="string",
-                    description="schedule (cron): 5-field cron expression, e.g. '0 9 * * 1-5'.",
+                    description="schedule (cron): 5-field cron expression, e.g. '0 9 * * 1-5'; optional tz.",
                     required=False,
                 ),
                 ToolParameter(

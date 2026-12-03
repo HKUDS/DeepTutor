@@ -5,10 +5,12 @@ import httpx
 from deeptutor.services.llm.request_compat import (
     error_text,
     is_image_input_unsupported,
+    is_reasoning_effort_tools_incompatible,
     is_response_format_unsupported,
     is_stream_options_unsupported,
     is_tool_schema_unsupported,
     is_transient_transport_error,
+    without_reasoning_effort,
 )
 
 
@@ -128,3 +130,30 @@ def test_response_format_classifier_ignores_unrelated_unsupported_params() -> No
     assert not is_response_format_unsupported(ValueError("stream_options is not supported"))
     assert not is_response_format_unsupported(ValueError("unknown parameter: temperature"))
     assert not is_response_format_unsupported(RuntimeError("rate limit exceeded"))
+
+
+def test_reasoning_effort_tools_incompatibility_does_not_strip_tools() -> None:
+    """Rejecting tools+reasoning_effort must route to dropping reasoning_effort, not tools (#2439)."""
+    exc = ValueError(
+        "400 Function tools with reasoning_effort are not supported for "
+        "gpt-6-luna in /v1/chat/completions."
+    )
+    assert is_reasoning_effort_tools_incompatible(exc)
+    assert not is_tool_schema_unsupported(exc)
+    assert not is_reasoning_effort_tools_incompatible(ValueError("unsupported parameter: tools"))
+    assert not is_reasoning_effort_tools_incompatible(RuntimeError("rate limit exceeded"))
+
+
+def test_without_reasoning_effort_strips_top_level_and_extra_body() -> None:
+    assert without_reasoning_effort({"model": "gpt-6-luna", "tools": []}) is None
+
+    top = {"model": "gpt-6-luna", "reasoning_effort": "high", "tools": [{"name": "web_search"}]}
+    stripped_top = without_reasoning_effort(top)
+    assert stripped_top == {"model": "gpt-6-luna", "tools": [{"name": "web_search"}]}
+    assert "reasoning_effort" in top  # original dict untouched
+
+    extra_only = {"model": "m", "extra_body": {"reasoning_effort": "medium"}}
+    assert without_reasoning_effort(extra_only) == {"model": "m"}
+
+    extra_mixed = {"model": "m", "extra_body": {"reasoning_effort": "medium", "other": 1}}
+    assert without_reasoning_effort(extra_mixed) == {"model": "m", "extra_body": {"other": 1}}

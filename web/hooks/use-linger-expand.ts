@@ -66,7 +66,7 @@ export function useLingerExpand(
       onMouseEnter,
       onMouseLeave,
       onFocus: (event: FocusEvent<HTMLElement>) => {
-        setKeyboardFocused(event.currentTarget.matches(":focus-visible"));
+        setKeyboardFocused(event.target.matches(":focus-visible"));
       },
       onBlur: () => {
         setKeyboardFocused(false);

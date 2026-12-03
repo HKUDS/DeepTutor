@@ -168,6 +168,7 @@ def serve(
 ) -> None:
     """Start the DeepTutor API server."""
     import asyncio
+    import os
     import sys
 
     from deeptutor.modules.catalog import require_module
@@ -204,6 +205,25 @@ def serve(
     if reload and backend_workers > 1:
         console.print("[bold red]Error:[/] --reload cannot be used when backend_workers > 1.")
         raise typer.Exit(code=2)
+
+    if (
+        sys.platform == "win32"
+        and os.environ.pop("DEEPTUTOR_DESKTOP_STOP_ON_STDIN_CLOSE", "") == "1"
+    ):
+        import _thread
+        import threading
+
+        control_fd = sys.stdin.fileno()
+
+        def wait_for_desktop_exit() -> None:
+            try:
+                while os.read(control_fd, 1):
+                    pass
+            except BrokenPipeError:
+                pass
+            _thread.interrupt_main()
+
+        threading.Thread(target=wait_for_desktop_exit, daemon=True).start()
 
     # ws_max_size tracks the configured chat-attachment total so base64
     # uploads fit in one WS frame (uvicorn defaults to 16MB).

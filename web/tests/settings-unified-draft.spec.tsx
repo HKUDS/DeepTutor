@@ -252,6 +252,31 @@ it("stages language and appearance without changing browser preferences until Ap
   expect(resources.ui.theme).toBe("dark");
 });
 
+it("syncs response_language when aligned with language and preserves explicit divergence", async () => {
+  render(<App page="appearance" />);
+  await ready();
+  await act(async () => {
+    await settings.updateLanguage("ja");
+  });
+  expect(settings.language).toBe("ja");
+  expect(settings.responseLanguage).toBe("ja");
+
+  await act(() => settings.discardDraft());
+  expect(settings.language).toBe("en");
+  expect(settings.responseLanguage).toBe("en");
+
+  await act(async () => {
+    await settings.updateResponseLanguage("fr");
+    await settings.updateLanguage("de");
+  });
+  expect(settings.language).toBe("de");
+  expect(settings.responseLanguage).toBe("fr");
+
+  await act(() => settings.applyCatalog());
+  expect(resources.ui.language).toBe("de");
+  expect(resources.ui.response_language).toBe("fr");
+});
+
 it("removes pending state when an edit is reverted", async () => {
   render(<App />);
   await ready();

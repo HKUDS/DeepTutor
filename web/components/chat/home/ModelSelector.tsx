@@ -116,6 +116,7 @@ export default function ModelSelector({
   helperText,
   placement = "top",
   pinned = false,
+  compact = false,
   onChange,
   onRefresh,
 }: {
@@ -131,6 +132,8 @@ export default function ModelSelector({
   placement?: "top" | "bottom";
   /** Optional always-visible label for surfaces outside the composer. */
   pinned?: boolean;
+  /** Tighter control for the composer tray. */
+  compact?: boolean;
   onChange: (selection: LLMSelection | null) => void;
   onRefresh?: () => void;
 }) {
@@ -198,7 +201,7 @@ export default function ModelSelector({
           aria-label={canRefresh ? t("Refresh models") : t("Select model")}
           aria-expanded={open}
           {...lingerProps}
-          className={`inline-flex h-8 shrink-0 items-center rounded-lg px-2 text-[14px] font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.97] ${
+          className={`inline-flex shrink-0 items-center rounded-lg font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.97] ${compact ? "h-6 px-1.5 text-[12px]" : "h-8 px-2 text-[14px]"} ${
             disabled
               ? "cursor-not-allowed text-[var(--border)]"
               : open
@@ -207,14 +210,14 @@ export default function ModelSelector({
           }`}
         >
           {error ? (
-            <AlertCircle size={16} strokeWidth={1.7} className="shrink-0" />
+            <AlertCircle size={compact ? 14 : 16} strokeWidth={1.7} className="shrink-0" />
           ) : (
-            <ProviderIcon provider={selectedOption?.provider} size={16} />
+            <ProviderIcon provider={selectedOption?.provider} size={compact ? 14 : 16} />
           )}
           <ToolbarLabel expanded={expanded} fullWidth>
             <span className="min-w-0">{label}</span>
             <ChevronDown
-              size={13}
+              size={compact ? 12 : 13}
               className={`shrink-0 transition-transform ${open ? "rotate-180" : ""}`}
             />
           </ToolbarLabel>

@@ -62,7 +62,12 @@ def _ready_timeout(env_name: str, default: int) -> int:
 BACKEND_READY_TIMEOUT = _ready_timeout(BACKEND_READY_TIMEOUT_ENV, 60)
 FRONTEND_READY_TIMEOUT = _ready_timeout(FRONTEND_READY_TIMEOUT_ENV, 120)
 FRONTEND_REUSE_PROBE_TIMEOUT = 2
-KILL_SIGNAL = getattr(signal, "SIGKILL", signal.SIGTERM)
+# Windows has no SIGKILL. Falling back to SIGTERM there would make the
+# graceful round indistinguishable from the forced one: every taskkill would
+# carry /F, and _kill_port_listeners would escalate from SIGTERM to SIGTERM.
+# SIGBREAK exists only on Windows and is never delivered directly — the
+# taskkill branch reads it as "append /F".
+KILL_SIGNAL = signal.SIGKILL if hasattr(signal, "SIGKILL") else signal.SIGBREAK
 SHUTDOWN_GRACE_SECONDS = 3.0
 SHUTDOWN_REAP_SECONDS = 1.0
 WEB_CACHE_DIR = Path("data") / "user" / "runtime" / "web"
