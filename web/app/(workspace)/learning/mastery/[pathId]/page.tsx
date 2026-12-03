@@ -284,7 +284,19 @@ export default function MasteryTopicPage() {
       const savedStrategy = templateId
         ? await updateMasteryReviewStrategy(templateId, input)
         : await createMasteryReviewStrategy(input);
-      await loadStrategies();
+      setStrategies((current) => {
+        if (templateId) {
+          return current.map((strategy) =>
+            strategy.template_id === templateId ? savedStrategy : strategy,
+          );
+        }
+        // The catalog lists presets first, then custom strategies newest first.
+        return [
+          ...current.filter((strategy) => strategy.builtin),
+          savedStrategy,
+          ...current.filter((strategy) => !strategy.builtin),
+        ];
+      });
       return savedStrategy.template_id;
     } catch (error) {
       setStrategyError(
