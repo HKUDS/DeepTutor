@@ -18,7 +18,6 @@
   "Time zone": "时区",
   "Server local time": "服务器本地时间",
   "Task scheduled": "定时任务已保存",
-  "Show more_scheduledTask": "显示更多",
   "Scheduled task": "定时任务",
   "{{task}} triggered": "{{task}}已触发",
   "Speech synthesis and transcription models with saved providers.": "使用已配置的提供方管理语音合成与语音识别模型。",
