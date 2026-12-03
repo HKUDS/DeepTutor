@@ -248,6 +248,7 @@ def _response_language() -> str:
 
 
 async def _call_llm(material: _Material, language: str) -> str:
+    from deeptutor.coco.hint_rules import hint_max_tokens, hint_system_prompt
     from deeptutor.services.llm import complete
     from deeptutor.services.model_selection.tasks import TaskKind, task_llm_scope
 
@@ -258,9 +259,10 @@ async def _call_llm(material: _Material, language: str) -> str:
         return await asyncio.wait_for(
             complete(
                 prompt=_render(material, zh),
-                system_prompt=_SYSTEM_ZH if zh else _SYSTEM_EN,
+                # CoCo: learner accounts get stricter no-answer rules.
+                system_prompt=hint_system_prompt(_SYSTEM_ZH if zh else _SYSTEM_EN),
                 temperature=0.7,
-                max_tokens=120,
+                max_tokens=hint_max_tokens(120),
                 max_retries=0,
             ),
             timeout=_LLM_TIMEOUT,

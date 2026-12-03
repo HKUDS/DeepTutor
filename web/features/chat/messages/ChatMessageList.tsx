@@ -131,6 +131,10 @@ import {
   researchFollowupStatus,
 } from "@/lib/deep-research-report";
 
+// CoCo fork: 「先想一想」card while the tutor thinks (web/components/coco/chat/).
+const CocoThinkCard = dynamic(() => import("@/components/coco/chat/ThinkCard"), {
+  ssr: false,
+});
 const MathAnimatorViewer = dynamic(
   () => import("@/components/math-animator/MathAnimatorViewer"),
   { ssr: false },
@@ -2438,6 +2442,14 @@ export const ChatMessageList = memo(function ChatMessageList({
                 masteryAnswerRejections={masteryAnswerRejections}
               />
             </InlineFileCardProvider>
+            {isActiveAssistant && pairedUserMessage ? (
+              <CocoThinkCard
+                messages={visibleMessages}
+                user={pairedUserMessage}
+                answer={msg.content}
+                startedAt={msg.trace?.started_at}
+              />
+            ) : null}
             <GeneratedFileCards
               attachments={msg.attachments ?? []}
               events={msg.events}

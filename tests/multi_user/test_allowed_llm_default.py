@@ -108,6 +108,23 @@ def test_the_active_model_still_wins_when_the_account_holds_it(tmp_path, monkeyp
     assert allowed["active"] == {"profile_id": SHARED_PROFILE, "model_id": "m-second"}
 
 
+def test_undeclared_reasoning_levels_are_omitted_not_null(tmp_path, monkeypatch):
+    """The web client treats the field as optional ``string[]``; ``null`` crashed the
+    chat page (``null.map``) for every non-admin account granted such a model."""
+    declared = _profile(SHARED_PROFILE, ["m-plain", "m-codex"])
+    declared["models"][1]["codex_supported_reasoning_levels"] = ["low", "high"]
+    allowed = _run(
+        tmp_path,
+        monkeypatch,
+        _catalog(active=(SHARED_PROFILE, "m-plain"), profiles=[declared]),
+        _grant((SHARED_PROFILE, ["m-plain", "m-codex"])),
+    )
+
+    plain, codex = allowed["options"]
+    assert "supported_reasoning_efforts" not in plain
+    assert codex["supported_reasoning_efforts"] == ["low", "high"]
+
+
 def test_an_account_without_usable_models_keeps_no_default(tmp_path, monkeypatch):
     """The fallback only picks among usable options, so the lock still shows nothing."""
     allowed = _run(

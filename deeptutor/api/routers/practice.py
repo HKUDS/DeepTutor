@@ -76,6 +76,8 @@ class ReviewRequest(AnswerRequest):
     request_id: str = Field(min_length=16, max_length=100, pattern=r"^[a-zA-Z0-9_-]+$")
     version: int = Field(ge=0)
     rating: Rating
+    # CoCo: the working behind a fill-in-the-blank result, kept for the parent.
+    work: str = Field(default="", max_length=20000)
 
 
 class CommitRequest(BaseModel):
@@ -174,6 +176,7 @@ async def review(entry_id: int, payload: ReviewRequest):
             payload.rating,
             payload.answer,
             self_report=payload.self_report,
+            work=payload.work,
         )
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from exc

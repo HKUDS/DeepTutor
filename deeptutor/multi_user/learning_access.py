@@ -31,11 +31,32 @@ def current_learning_policy() -> dict[str, Any] | None:
     return learning_policy_for_user(user.id, is_admin=user.is_admin)
 
 
+def granted_admin_knowledge_bases(user_id: str) -> list[str]:
+    """Admin KB ids assigned in the account's grant, in grant order, deduplicated.
+
+    CoCo fork: learners may read these (read-only, access-checked by
+    ``knowledge_access``) so the tutor can ground answers in lesson notes.
+    """
+    from .knowledge_access import ADMIN_PREFIX
+
+    ids: list[str] = []
+    for item in load_grant(user_id).get("knowledge_bases", []) or []:
+        resource_id = str(item.get("resource_id") or item.get("id") or "").strip()
+        if resource_id.startswith(ADMIN_PREFIX):
+            name = resource_id[len(ADMIN_PREFIX) :].strip()
+        else:
+            name = str(item.get("name") or item.get("kb_name") or "").strip()
+        if name and f"{ADMIN_PREFIX}{name}" not in ids:
+            ids.append(f"{ADMIN_PREFIX}{name}")
+    return ids
+
+
 def apply_learning_policy(payload: dict[str, Any]) -> dict[str, Any]:
     """Apply account policy before a turn is validated or persisted."""
     policy = current_learning_policy()
     if policy is None:
         return payload
+    granted_kbs = granted_admin_knowledge_bases(get_current_user().id)
 
     capability = str(payload.get("capability") or "chat")
     allowed = set(policy.get("allowed_capabilities") or [])
@@ -51,9 +72,11 @@ def apply_learning_policy(payload: dict[str, Any]) -> dict[str, Any]:
         # the open material and remain available to the reading capability.
         "tools": [],
         "enabled_tools": [],
-        "knowledge_bases": [],
+        # The client's selection is replaced, never merged: only the admin KBs
+        # in the grant are attached.
+        "knowledge_bases": granted_kbs,
         "kb_name": "",
-        "enable_rag": False,
+        "enable_rag": bool(granted_kbs),
         "enable_web_search": False,
         "partner_id": None,
         "bot_id": None,

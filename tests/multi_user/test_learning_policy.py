@@ -91,6 +91,32 @@ def test_apply_policy_keeps_allowed_modes_and_strips_the_turn_surface(
     assert result["bot_id"] is None
 
 
+def test_apply_policy_attaches_only_admin_granted_knowledge_bases(
+    mu_isolated_root, seed_user, as_user
+):
+    # CoCo fork: a learner keeps the admin KBs assigned in their grant, so the
+    # tutor can ground answers in the lesson notes. Anything the client asks
+    # for is still replaced, never merged.
+    learner = _seed_learner(seed_user, "student")
+    grant = _policy_grant()
+    grant["knowledge_bases"] = [
+        {"resource_id": "admin:kb:四年级数学思维"},
+        {"name": "Q12笔记"},
+        {"resource_id": "admin:kb:四年级数学思维"},
+        {"name": "  "},
+    ]
+    save_grant(learner["id"], grant)
+
+    with as_user(learner["id"], username="student"):
+        result = apply_learning_policy(
+            {"capability": "chat", "knowledge_bases": ["admin:kb:private", "user:kb:mine"]}
+        )
+
+    assert result["knowledge_bases"] == ["admin:kb:四年级数学思维", "admin:kb:Q12笔记"]
+    assert result["kb_name"] == ""
+    assert result["tools"] == []
+
+
 def test_apply_policy_rejects_unallowed_capabilities(mu_isolated_root, seed_user, as_user):
     learner = _seed_learner(seed_user, "student")
     save_grant(learner["id"], _policy_grant())

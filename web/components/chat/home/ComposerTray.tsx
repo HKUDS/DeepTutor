@@ -23,6 +23,7 @@ import {
   type TrayPlacement,
 } from "./ComposerTrayMenu";
 import AnswerModeMenu, { PartnerLinkMenu, type AnswerModeProps, type PartnerLinkProps } from "./AnswerModeMenu";
+import { LockedPersonaChip, useLockedPersona } from "@/components/coco/chat/LockedPersona";
 import { ConnectorHubIcon, SkillDeckIcon, modeIcon } from "./ComposerIcons";
 import type { ComposerControls } from "@/lib/page-customization";
 import { useTrayFold } from "./ComposerTrayFold";
@@ -149,6 +150,7 @@ export function ComposerTray({
   end?: ReactNode;
 }) {
   const { t } = useTranslation();
+  const lockedPersona = useLockedPersona();
   const rowId = useId();
   const fold = useTrayFold(Boolean(answer?.open));
   const gripLabel = fold.away ? t("Expand") : t("Collapse");
@@ -181,8 +183,12 @@ export function ComposerTray({
         {resources && controls?.skills !== false && <SkillsMenu {...resources} placement={placement} />}
         {resources && controls?.mcp !== false && <ConnectorsMenu {...resources} placement={placement} />}
         {create && controls?.create !== false && <CreateMenu {...create} placement={placement} />}
-        {partners && controls?.partners !== false && <PartnerLinkMenu {...partners} placement={placement} />}
-        {answer && controls?.preferences !== false && <AnswerModeMenu {...answer} placement={placement} />}
+        {/* CoCo fork: a learner's persona is locked server-side; show it, offer no choices. */}
+        {!lockedPersona && partners && controls?.partners !== false && (
+          <PartnerLinkMenu {...partners} placement={placement} />
+        )}
+        {answer && controls?.preferences !== false &&
+          (lockedPersona ? <LockedPersonaChip /> : <AnswerModeMenu {...answer} placement={placement} />)}
         {end}
       </div>
     </m.div>

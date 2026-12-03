@@ -263,6 +263,13 @@ def _inject_images(
         if not mime:
             mime = _guess_mime_type(getattr(att, "filename", "image.png"))
 
+        # CoCo: every turn re-sends earlier images; shrink big screenshots so a
+        # 2 MB PNG does not add ~40 s of upload to each answer.
+        if b64:
+            from deeptutor.coco.images import shrink_image
+
+            b64, mime = shrink_image(b64, mime)
+
         if anthropic:
             if not b64:
                 logger.warning("Anthropic image part requires base64; dropping %r", url)

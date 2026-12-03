@@ -98,6 +98,10 @@ def _record_reading_position(material_id: str, *, locator: int, percentage: floa
         locator=locator,
         percentage=percentage,
     )
+    # CoCo: also remember the day, so study streaks count every evening watched.
+    from deeptutor.coco.store import record_video_day
+
+    record_video_day(material_id, percentage)
 
 
 def _catalog() -> ReadingCatalogStore:

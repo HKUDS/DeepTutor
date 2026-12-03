@@ -113,6 +113,28 @@
       "order": 656
     },
     {
+      "reference": "deeptutor.coco.routes:router",
+      "options": {
+        "prefix": "/api/reading/coco",
+        "tags": [
+          "coco-progress"
+        ]
+      },
+      "auth": "learning",
+      "order": 657
+    },
+    {
+      "reference": "deeptutor.coco.routes:admin_router",
+      "options": {
+        "prefix": "/api/coco/admin",
+        "tags": [
+          "coco-progress"
+        ]
+      },
+      "auth": "admin",
+      "order": 658
+    },
+    {
       "reference": "deeptutor.api.routers.video_learning:settings_router",
       "options": {
         "prefix": "/api/settings/video-learning",
@@ -152,7 +174,13 @@
     "/learning/reading",
     "/learning/watching"
   ],
-  "services": [],
+  "services": [
+    {
+      "id": "coco-notify",
+      "start": "deeptutor.coco.notify:start_service",
+      "stop": "deeptutor.coco.notify:stop_service"
+    }
+  ],
   "requirements": [
     "youtube-transcript-api>=1.2.0,<2.0.0"
   ],

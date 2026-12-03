@@ -214,6 +214,7 @@ class PracticeStore:
         now: float | None = None,
         *,
         self_report: bool = False,
+        work: str = "",
     ) -> dict:
         now = time.time() if now is None else now
         with self.connect() as conn:
@@ -297,6 +298,8 @@ class PracticeStore:
                 "self_report": self_report,
                 "mastered": rating in {"good", "easy"},
             }
+            if work.strip():
+                outcome["work"] = work  # CoCo: shown to the parent with a wrong answer
             conn.execute(
                 "INSERT INTO practice_review_events VALUES(?, ?, ?, ?, ?, ?)",
                 (request_id, entry_id, rating, answer, now, json.dumps(outcome)),

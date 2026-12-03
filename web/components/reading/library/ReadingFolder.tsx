@@ -41,6 +41,12 @@ import { FolderDialog } from "./FolderDialog";
 import { ReadingFolderCrumb } from "@/components/layout/instance-crumbs";
 import { DeleteCollectionDialog } from "./ReadingLibrary";
 import { MaterialGlyph, materialDetail, relativeDate } from "./shared";
+import {
+  EpisodeMarkBadge,
+  type EpisodeMarks,
+  nextEpisode,
+  useEpisodeMarks,
+} from "@/components/coco/reading/EpisodeMarks";
 
 /**
  * A collection opened like a folder: what is in it, what has been said about
@@ -58,6 +64,8 @@ export function ReadingFolderPage({ folderId }: { folderId: string }) {
   const [opening, setOpening] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [dialog, setDialog] = useState<"add" | "edit" | "delete" | null>(null);
+  // CoCo: watched / started / next marks on the file list.
+  const marks = useEpisodeMarks();
 
   // The URL names the workspace the folder is stored in; every request on
   // this page is scoped by it.
@@ -148,6 +156,10 @@ export function ReadingFolderPage({ folderId }: { folderId: string }) {
   }
 
   const files = folder.tabs;
+  const next = nextEpisode(
+    files.map((tab) => tab.material),
+    marks,
+  );
   const collection = { ...folder, content_workspace_id: contentWorkspace };
 
   return (
@@ -176,6 +188,13 @@ export function ReadingFolderPage({ folderId }: { folderId: string }) {
           {files.length ? (
             <Link
               href={readerHref}
+              onClick={(event) => {
+                // CoCo: start at the next unwatched episode, not the last opened one.
+                const nextTab = files.find((tab) => tab.material.material_id === next);
+                if (!nextTab) return;
+                event.preventDefault();
+                void openFile(nextTab);
+              }}
               className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--primary)] px-4 text-[12.5px] font-semibold text-[var(--primary-foreground)] transition hover:opacity-90"
             >
               <BookOpen size={14} />
@@ -256,6 +275,8 @@ export function ReadingFolderPage({ folderId }: { folderId: string }) {
                 key={tab.material.material_id}
                 tab={tab}
                 opening={opening === tab.material.material_id}
+                marks={marks}
+                next={next === tab.material.material_id}
                 onOpen={() => void openFile(tab)}
                 onRemove={() => void removeFile(tab)}
               />
@@ -367,11 +388,15 @@ function SectionHeading({ label, count }: { label: string; count: number }) {
 function FileRow({
   tab,
   opening,
+  marks,
+  next,
   onOpen,
   onRemove,
 }: {
   tab: ReadingWorkspaceTab;
   opening: boolean;
+  marks: EpisodeMarks;
+  next: boolean;
   onOpen: () => void;
   onRemove: () => void;
 }) {
@@ -418,6 +443,7 @@ function FileRow({
                 </span>
               )}
             </span>
+            <EpisodeMarkBadge material={material} marks={marks} next={next} />
           </button>
         </Tooltip>
       </span>
