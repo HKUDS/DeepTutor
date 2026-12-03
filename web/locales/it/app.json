@@ -1,4 +1,6 @@
 {
+  "Scheduled task": "Attività pianificata",
+  "{{task}} triggered": "{{task}} avviata",
   "language.english": "English",
   "Guided Learning": "Apprendimento guidato",
   "Save": "Salva",
@@ -6762,5 +6764,24 @@
   "Source: local CLI cache": "Origine: cache CLI locale",
   "Source: live CLI model list": "Origine: elenco modelli CLI in tempo reale",
   "Showing built-in fallback aliases (no synced SDK/cache catalog yet); click Sync to pull your account's models.": "Visualizzazione degli alias di fallback integrati (nessun catalogo SDK/cache sincronizzato); fai clic su Sincronizza per recuperare i modelli del tuo account.",
-  "Synced {{count}} models from CLI": "Sincronizzati {{count}} modelli dalla CLI"
+  "Synced {{count}} models from CLI": "Sincronizzati {{count}} modelli dalla CLI",
+  "Choose a future run time.": "Scegli un orario di esecuzione futuro.",
+  "Keep existing schedule": "Mantieni la pianificazione esistente",
+  "Reminder message time": "Orario del messaggio di promemoria",
+  "New run time": "Nuovo orario di esecuzione",
+  "Edit task": "Modifica attività",
+  "Schedule again": "Pianifica di nuovo",
+  "Task name": "Nome attività",
+  "Task description": "Descrizione attività",
+  "Fixed interval": "Intervallo fisso",
+  "Interval unit": "Unità intervallo",
+  "Seconds": "Secondi",
+  "Minutes": "Minuti",
+  "Hours": "Ore",
+  "Run at": "Esegui alle",
+  "Cron expression": "Espressione Cron",
+  "Runs in": "Si esegue tra",
+  "Time zone": "Fuso orario",
+  "Server local time": "Ora locale del server",
+  "Task scheduled": "Attività pianificata"
 }

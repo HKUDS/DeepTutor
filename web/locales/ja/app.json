@@ -1,4 +1,6 @@
 {
+  "Scheduled task": "スケジュールしたタスク",
+  "{{task}} triggered": "{{task}}を開始しました",
   "Partially correct": "部分的に正解",
   "These answers could not be submitted. Please review or retry.": "これらの回答を送信できませんでした。確認するか、再試行してください。",
   "The edit could not be sent. Your draft is still here; please retry.": "編集内容を送信できませんでした。下書きは残っています。再試行してください。",
@@ -6744,5 +6746,24 @@
   "Source: local CLI cache": "取得元: ローカル CLI キャッシュ",
   "Source: live CLI model list": "取得元: ライブ CLI モデル一覧",
   "Showing built-in fallback aliases (no synced SDK/cache catalog yet); click Sync to pull your account's models.": "組み込みのフォールバックエイリアスを表示しています（同期済み SDK/キャッシュカタログはまだありません）。「同期」をクリックしてアカウントのモデルを取得してください。",
-  "Synced {{count}} models from CLI": "CLI から {{count}} 件のモデルを同期しました"
+  "Synced {{count}} models from CLI": "CLI から {{count}} 件のモデルを同期しました",
+  "Choose a future run time.": "将来の実行日時を選択してください。",
+  "Keep existing schedule": "既存のスケジュールを維持",
+  "Reminder message time": "リマインダーメッセージ時刻",
+  "New run time": "新しい実行時刻",
+  "Edit task": "タスクを編集",
+  "Schedule again": "再スケジュール",
+  "Task name": "タスク名",
+  "Task description": "タスクの説明",
+  "Fixed interval": "固定間隔",
+  "Interval unit": "間隔の単位",
+  "Seconds": "秒",
+  "Minutes": "分",
+  "Hours": "時間",
+  "Run at": "実行時刻",
+  "Cron expression": "Cron 式",
+  "Runs in": "実行まで",
+  "Time zone": "タイムゾーン",
+  "Server local time": "サーバーのローカル時刻",
+  "Task scheduled": "タスクをスケジュールしました"
 }

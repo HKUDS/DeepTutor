@@ -1,4 +1,6 @@
 {
+  "Scheduled task": "Ütemezett feladat",
+  "{{task}} triggered": "{{task}} elindítva",
   "Speech synthesis and transcription models with saved providers.": "Beszédszintézis- és átírási modellek mentett szolgáltatókkal.",
   "Image and video generation models with saved providers.": "Kép- és videógenerálási modellek mentett szolgáltatókkal.",
   "Manage provider names, addresses, credentials, and connectivity.": "Szolgáltatónevek, címek, hitelesítő adatok és a kapcsolódás kezelése.",
@@ -6744,5 +6746,24 @@
   "Source: local CLI cache": "Forrás: helyi CLI gyorsítótár",
   "Source: live CLI model list": "Forrás: élő CLI-modelllista",
   "Showing built-in fallback aliases (no synced SDK/cache catalog yet); click Sync to pull your account's models.": "Beépített tartalék aliasok láthatók (még nincs szinkronizált SDK/gyorsítótár-katalógus); kattintson a Szinkronizálás gombra a fiók modelljeinek lekéréséhez.",
-  "Synced {{count}} models from CLI": "{{count}} modell szinkronizálva a CLI-ből"
+  "Synced {{count}} models from CLI": "{{count}} modell szinkronizálva a CLI-ből",
+  "Choose a future run time.": "Válasszon jövőbeli futtatási időpontot.",
+  "Keep existing schedule": "Meglévő ütemezés megtartása",
+  "Reminder message time": "Emlékeztető üzenet ideje",
+  "New run time": "Új futtatási időpont",
+  "Edit task": "Feladat szerkesztése",
+  "Schedule again": "Újraütemezés",
+  "Task name": "Feladat neve",
+  "Task description": "Feladat leírása",
+  "Fixed interval": "Fix időköz",
+  "Interval unit": "Időköz egysége",
+  "Seconds": "Másodperc",
+  "Minutes": "Perc",
+  "Hours": "Óra",
+  "Run at": "Futtatás ekkor",
+  "Cron expression": "Cron-kifejezés",
+  "Runs in": "Futtatás ennyi idő múlva",
+  "Time zone": "Időzóna",
+  "Server local time": "Szerver helyi ideje",
+  "Task scheduled": "Feladat ütemezve"
 }

@@ -1,4 +1,6 @@
 {
+  "Scheduled task": "Geplante Aufgabe",
+  "{{task}} triggered": "{{task}} ausgelöst",
   "Your account changed. Reload settings before applying learning text.": "Dein Konto hat sich geändert. Lade die Einstellungen neu, bevor du den Lerntext übernimmst.",
   "Customize the visual theme, learning text, and code blocks. Apply changes using the bar below.": "Passe das visuelle Design, den Lerntext und die Codeblöcke an. Übernimm Änderungen über die Leiste unten.",
   "Learning text": "Lerntext",
@@ -6744,5 +6746,24 @@
   "Source: local CLI cache": "Quelle: lokaler CLI-Cache",
   "Source: live CLI model list": "Quelle: Live-CLI-Modellliste",
   "Showing built-in fallback aliases (no synced SDK/cache catalog yet); click Sync to pull your account's models.": "Es werden integrierte Fallback-Aliase angezeigt (noch kein synchronisierter SDK/Cache-Katalog); klicken Sie auf Synchronisieren, um die Modelle Ihres Kontos abzurufen.",
-  "Synced {{count}} models from CLI": "{{count}} Modelle aus der CLI synchronisiert"
+  "Synced {{count}} models from CLI": "{{count}} Modelle aus der CLI synchronisiert",
+  "Choose a future run time.": "Wählen Sie eine zukünftige Ausführungszeit.",
+  "Keep existing schedule": "Bestehenden Zeitplan beibehalten",
+  "Reminder message time": "Zeitpunkt der Erinnerungsnachricht",
+  "New run time": "Neue Ausführungszeit",
+  "Edit task": "Aufgabe bearbeiten",
+  "Schedule again": "Erneut planen",
+  "Task name": "Aufgabenname",
+  "Task description": "Aufgabenbeschreibung",
+  "Fixed interval": "Festes Intervall",
+  "Interval unit": "Intervalleinheit",
+  "Seconds": "Sekunden",
+  "Minutes": "Minuten",
+  "Hours": "Stunden",
+  "Run at": "Ausführen um",
+  "Cron expression": "Cron-Ausdruck",
+  "Runs in": "Wird ausgeführt in",
+  "Time zone": "Zeitzone",
+  "Server local time": "Lokale Serverzeit",
+  "Task scheduled": "Aufgabe geplant"
 }
