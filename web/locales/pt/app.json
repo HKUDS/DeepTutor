@@ -5494,6 +5494,10 @@
   "settings.providerServices.name": "Nome do provedor",
   "settings.providerServices.customDescription": "O protocolo da API começa em Auto. Na próxima etapa, adicione as credenciais, altere o protocolo se necessário e escolha outros tipos de serviço e seus adaptadores.",
   "settings.providerServices.addHint": "As etiquetas mostram integrações nativas, não permissões da conta. Uma conexão pode atender a vários tipos de modelo; contas e produtos separados podem ter conexões separadas.",
+  "Get an API key:": "Obtenha uma chave de API:",
+  "ModelGo website": "Site da ModelGo",
+  "Get the provider URL:": "Obtenha o URL do provedor:",
+  "Configuration documentation": "Documentação de configuração",
   "settings.providerServices.catalogListed": "Lista de modelos obtida. Teste um modelo específico para verificar o acesso à inferência.",
   "settings.providerServices.partial": "O provedor retornou apenas parte da lista de modelos. Os tipos ausentes permanecem desconhecidos e podem ser adicionados manualmente.",
   "Add segment note": "Adicionar nota ao segmento",
@@ -6909,5 +6913,11 @@
   "Runs in": "Executa em",
   "Time zone": "Fuso horário",
   "Server local time": "Hora local do servidor",
-  "Task scheduled": "Tarefa agendada"
+  "Task scheduled": "Tarefa agendada",
+  "Use ModelGo to connect multiple models, including GPT, Claude, Gemini, Grok, DeepSeek, Kimi, and more.": "Use o ModelGo para conectar vários modelos, incluindo GPT, Claude, Gemini, Grok, DeepSeek, Kimi e mais.",
+  "ModelGo is ready!": "ModelGo está pronto!",
+  "One API key, every model.": "Uma chave API, todos os modelos.",
+  "Sponsor": "Patrocinador",
+  "Get ModelGo Key": "Obter chave ModelGo",
+  "Configure in Settings": "Configurar nas definições"
 }

@@ -1,6 +1,5 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import {
   memo,
   useCallback,
@@ -65,10 +64,6 @@ import ComposerResources, {
 } from "./ComposerResources";
 import KnowledgeSelector from "./KnowledgeSelector";
 import ModelSelector from "./ModelSelector";
-const ReasoningEffortSelector = dynamic(
-  () => import("./ReasoningEffortSelector"),
-  { ssr: false },
-);
 import styles from "./ChatComposer.module.css";
 import { ComposerTray, type TrayCreate, type TrayMode } from "./ComposerTray";
 import type { AnswerModeProps, PartnerLinkProps } from "./AnswerModeMenu";
@@ -909,6 +904,24 @@ export default memo(function ChatComposer({
     [llmSelection, activeLLMDefault, onSelectLLM],
   );
 
+  const handleSelectModelReasoning = useCallback(
+    (selection: LLMSelection, effort: string | null) => {
+      onSelectLLM(
+        effort
+          ? {
+              profile_id: selection.profile_id,
+              model_id: selection.model_id,
+              reasoning_effort: effort,
+            }
+          : {
+              profile_id: selection.profile_id,
+              model_id: selection.model_id,
+            },
+      );
+    },
+    [onSelectLLM],
+  );
+
   // A persisted override the selected model no longer supports (#641 —
   // e.g. a saved `xhigh` after the catalog restricts the model to
   // low/high) is dropped from the conversation's selection once the model
@@ -1355,17 +1368,9 @@ export default memo(function ChatComposer({
         loading={llmOptionsLoading}
         error={llmOptionsError}
         onChange={handleSelectLLM}
+        onSelectReasoning={handleSelectModelReasoning}
         onRefresh={onRefreshLLMOptions}
       />
-      {effortModelOption ? (
-        <ReasoningEffortSelector
-          compact
-          option={effortModelOption}
-          value={llmSelection?.reasoning_effort ?? null}
-          onChange={handleSelectReasoningEffort}
-          disabled={llmOptionsLoading}
-        />
-      ) : null}
     </div>
   ) : trayEnd;
   const composerAnswers = attachments.flatMap((file, index) => {
@@ -1724,29 +1729,16 @@ export default memo(function ChatComposer({
 
               <div className={styles.actions}>
                 {!modelSelectorInTray ? (
-                  <>
-                    <ModelSelector
-                      options={llmOptions}
-                      activeDefault={activeLLMDefault}
-                      value={llmSelection}
-                      loading={llmOptionsLoading}
-                      error={llmOptionsError}
-                      onChange={handleSelectLLM}
-                      onRefresh={onRefreshLLMOptions}
-                    />
-
-                    {/* Per-conversation reasoning-effort override (#641). Hidden
-                        by the selector itself when the selected model exposes no
-                        selectable level. */}
-                    {effortModelOption ? (
-                      <ReasoningEffortSelector
-                        option={effortModelOption}
-                        value={llmSelection?.reasoning_effort ?? null}
-                        onChange={handleSelectReasoningEffort}
-                        disabled={llmOptionsLoading}
-                      />
-                    ) : null}
-                  </>
+                  <ModelSelector
+                    options={llmOptions}
+                    activeDefault={activeLLMDefault}
+                    value={llmSelection}
+                    loading={llmOptionsLoading}
+                    error={llmOptionsError}
+                    onChange={handleSelectLLM}
+                    onSelectReasoning={handleSelectModelReasoning}
+                    onRefresh={onRefreshLLMOptions}
+                  />
                 ) : null}
 
                 {contextBudget ? <ContextBudgetChip budget={contextBudget} /> : null}

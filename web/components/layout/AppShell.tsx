@@ -15,6 +15,7 @@ import { Menu } from "lucide-react";
 import { PageChromeProvider } from "./PageChrome";
 import { useTranslation } from "react-i18next";
 import { useDevice } from "@/hooks/useDevice";
+import { ModelGoPromoCard } from "@/components/sidebar/ModelGoPromoCard";
 import type { ReactNode } from "react";
 
 /* Lets the sidebar dismiss the drawer after a nav click without every layout
@@ -148,6 +149,7 @@ export default function AppShell({ sidebar, pageBar, children, homeHref = "/" }:
             </div>
           </PageChromeProvider>
         </main>
+        <ModelGoPromoCard />
       </div>
     </SidebarDrawerContext.Provider>
   );

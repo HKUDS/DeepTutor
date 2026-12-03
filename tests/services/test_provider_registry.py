@@ -10,6 +10,22 @@ def test_nvidia_nim_gateway_detection_by_key_and_base() -> None:
     assert find_gateway(api_base="https://integrate.api.nvidia.com/v1") == spec
 
 
+def test_modelgo_provider_lookup_and_protocol_endpoints() -> None:
+    spec = find_by_name("modelgo")
+
+    assert spec is not None
+    assert spec.display_name == "ModelGo"
+    assert spec.env_key == "MODELGO_API_KEY"
+    assert spec.backend == "openai_compat"
+    assert spec.mode == "gateway"
+    assert spec.default_api_base == "https://api.modelgo.ai/v1"
+    assert spec.default_api_base_for("anthropic") == "https://api.modelgo.ai"
+    assert "anthropic" in spec.api_formats
+    assert find_by_name("ModelGo") == spec
+    assert find_by_name("model-go") == spec
+    assert find_gateway(api_base="https://api.modelgo.ai/v1") == spec
+
+
 def test_atlascloud_provider_aliases_and_base_detection() -> None:
     spec = find_by_name("atlascloud")
 
