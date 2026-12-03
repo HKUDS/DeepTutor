@@ -2,6 +2,7 @@
 export const APP_LANGUAGES = [
   { code: "en", labelKey: "language.english" },
   { code: "zh", labelKey: "language.chinese" },
+  { code: "zh-tw", labelKey: "language.chinese_traditional" },
   { code: "fr", labelKey: "language.french" },
   { code: "de", labelKey: "language.german" },
   { code: "uk", labelKey: "language.ukrainian" },
@@ -28,8 +29,19 @@ export function isAppLanguage(value: unknown): value is AppLanguage {
 export function normalizeLanguage(value: unknown): AppLanguage {
   if (typeof value !== "string") return "en";
   const code = value.trim().toLowerCase().replaceAll("_", "-");
+  if (
+    code === "zh-tw" ||
+    code === "zh-hk" ||
+    code === "zh-mo" ||
+    code.startsWith("zh-hant") ||
+    code === "traditional chinese" ||
+    code === "繁體中文" ||
+    code === "繁体中文"
+  ) {
+    return "zh-tw";
+  }
   const base = code.split("-", 1)[0];
-  if (base === "zh" || base === "cn" || code === "chinese") return "zh";
+  if (base === "zh" || base === "cn" || code === "chinese" || code === "简体中文" || code === "中文") return "zh";
   if (base === "fr" || code === "french") return "fr";
   if (base === "de" || code === "german" || code === "deutsch") return "de";
   if (base === "uk" || base === "ua" || code === "ukrainian") return "uk";

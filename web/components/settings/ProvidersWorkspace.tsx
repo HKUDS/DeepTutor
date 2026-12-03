@@ -46,6 +46,15 @@ import {
   workspaceCardClass,
 } from "./WorkspaceShell";
 
+const MODELGO_API_KEY_URL = "https://modelgo.ai/?utm_source=deeptutor&utm_medium=sponsorship&utm_content=app&campaign_id=deeptutor&ad_group_id=app01";
+const MODELGO_DOCS_URL = "https://modelgo.ai/docs/quickstart/quickstart/?utm_source=deeptutor&utm_medium=sponsorship&utm_content=app&campaign_id=deeptutor&ad_group_id=app02";
+const ADD_PROVIDER_PRIORITY = ["modelgo", "siliconflow"];
+
+function addProviderPriority(value: string): number {
+  const index = ADD_PROVIDER_PRIORITY.indexOf(value);
+  return index === -1 ? ADD_PROVIDER_PRIORITY.length : index;
+}
+
 export function ProvidersWorkspace() {
   const { t, i18n } = useTranslation();
   const uiLanguage = i18n?.resolvedLanguage ?? i18n?.language ?? "en";
@@ -118,7 +127,7 @@ export function ProvidersWorkspace() {
   // Protocol-specific aliases still resolve saved accounts, but new accounts
   // use the vendor once and select their protocol in the connection editor.
   const addableOptions = options.filter((p) => p.status !== "legacy").sort(
-    (a, b) => Number(b.value === "siliconflow") - Number(a.value === "siliconflow"),
+    (a, b) => addProviderPriority(a.value) - addProviderPriority(b.value),
   );
   const optionLabel = (provider: string) => formatProviderLabel(provider, options.find(p => p.value === provider)?.label ?? provider, uiLanguage);
   const source = sources.find((p) => p.id === selected);
@@ -312,6 +321,14 @@ export function ProvidersWorkspace() {
                               defaultBaseUrl || "https://api.example.com/v1"
                             }
                           />
+                          {source.provider === "modelgo" && (
+                            <p className="text-[13px] leading-relaxed text-[var(--muted-foreground)]">
+                              {t("Get the provider URL:")}{" "}
+                              <a href={MODELGO_DOCS_URL} target="_blank" rel="noreferrer" className="text-[var(--primary)] underline underline-offset-4">
+                                {t("Configuration documentation")}
+                              </a>
+                            </p>
+                          )}
                           <p className="text-[13px] leading-relaxed text-[var(--muted-foreground)]">
                             {t(
                               "Leave blank to use the provider default. Enter a custom URL for a gateway or private deployment.",
@@ -323,28 +340,65 @@ export function ProvidersWorkspace() {
                             {Array.isArray(connection.api_key) ? (
                               connection.api_key.map(
                                 (key: string, index: number) => (
-                                  <RegistryField
-                                    key={index}
-                                    label={t("API key {{number}}", {
-                                      number: index + 1,
-                                    })}
-                                    value={key}
-                                    type="password"
-                                    onChange={(value) => {
-                                      const keys = [...connection.api_key];
-                                      keys[index] = value;
-                                      change("api_key", keys);
-                                    }}
-                                  />
+                                  <div key={index} className="space-y-1.5">
+                                    <RegistryField
+                                      label={t("API key {{number}}", {
+                                        number: index + 1,
+                                      })}
+                                      value={key}
+                                      type="password"
+                                      onChange={(value) => {
+                                        const keys = [...connection.api_key];
+                                        keys[index] = value;
+                                        change("api_key", keys);
+                                      }}
+                                    />
+                                    {Boolean(key) && (
+                                      <button
+                                        type="button"
+                                        disabled={applying || !catalogEditable}
+                                        onClick={() => {
+                                          const keys = [...connection.api_key];
+                                          keys[index] = "";
+                                          change("api_key", keys);
+                                        }}
+                                        className="inline-flex items-center gap-1 text-[12px] text-red-600 transition-opacity hover:underline disabled:opacity-50 dark:text-red-400"
+                                      >
+                                        <Trash2 size={12} />
+                                        {t("settings.provider.clearApiKey")}
+                                      </button>
+                                    )}
+                                  </div>
                                 ),
                               )
                             ) : (
-                              <RegistryField
-                                label={t(source.provider === "volcengine_speech" && connection.app_id ? "Speech access token" : "API key")}
-                                value={connection.api_key}
-                                type="password"
-                                onChange={(value) => change("api_key", value)}
-                              />
+                              <div className="space-y-1.5">
+                                <RegistryField
+                                  label={t(source.provider === "volcengine_speech" && connection.app_id ? "Speech access token" : "API key")}
+                                  value={connection.api_key}
+                                  type="password"
+                                  onChange={(value) => change("api_key", value)}
+                                />
+                                {Boolean(connection.api_key) && (
+                                  <button
+                                    type="button"
+                                    disabled={applying || !catalogEditable}
+                                    onClick={() => change("api_key", "")}
+                                    className="inline-flex items-center gap-1 text-[12px] text-red-600 transition-opacity hover:underline disabled:opacity-50 dark:text-red-400"
+                                  >
+                                    <Trash2 size={12} />
+                                    {t("settings.provider.clearApiKey")}
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                            {source.provider === "modelgo" && (
+                              <p className="text-[13px] leading-relaxed text-[var(--muted-foreground)]">
+                                {t("Get an API key:")}{" "}
+                                <a href={MODELGO_API_KEY_URL} target="_blank" rel="noreferrer" className="text-[var(--primary)] underline underline-offset-4">
+                                  {t("ModelGo website")}
+                                </a>
+                              </p>
                             )}
                           </div>
                         )}

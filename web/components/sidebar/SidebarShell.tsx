@@ -16,7 +16,7 @@ import {
   type CSSProperties,
 } from "react";
 import { useAppShell } from "@/context/AppShellContext";
-import { ChevronsLeft, ChevronsRight, PanelLeftClose, Search, SquarePen } from "lucide-react";
+import { ChevronsLeft, ChevronsRight, PanelLeftClose, Search, Settings, SquarePen } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useChatWorkspaces } from "@/hooks/useChatWorkspaces";
 
@@ -347,6 +347,11 @@ export function SidebarShell({
                 <SquarePen size={17} strokeWidth={1.6} />
               </Link>
             </Tooltip>
+            <Tooltip label={t("Settings")} side="right">
+              <Link prefetch={false} href="/settings" onClick={() => drawer?.close()} aria-label={t("Settings")} className="dt-nav-icon">
+                <Settings size={17} strokeWidth={1.6} />
+              </Link>
+            </Tooltip>
           </div>
         )}
         {palette}
@@ -433,10 +438,15 @@ export function SidebarShell({
       {/* Secondary nav + footer */}
       {footerOverride ? footerOverride(false) : (
         <div className="dt-sidebar-footer">
-          <Tooltip label={t("navigation.newChat")} side="top" shortcut={SHORTCUTS.newChat} as="div" className="block w-full">
+          <Tooltip label={t("navigation.newChat")} side="top" shortcut={SHORTCUTS.newChat} as="div" className="min-w-0 flex-1">
             <Link prefetch={false} href="/chat" onClick={handleHomeClick} className="dt-new-conversation">
               <SquarePen size={16} strokeWidth={1.7} />
-              <span>{t("navigation.newChat")}</span>
+              <span className="truncate">{t("navigation.newChat")}</span>
+            </Link>
+          </Tooltip>
+          <Tooltip label={t("Settings")} side="top">
+            <Link prefetch={false} href="/settings" onClick={() => drawer?.close()} aria-label={t("Settings")} className="dt-sidebar-settings">
+              <Settings size={17} strokeWidth={1.65} />
             </Link>
           </Tooltip>
         </div>

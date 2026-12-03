@@ -9,7 +9,7 @@ import { installBundle, bundleConfig, startupRuntime } from './bundles.mjs';
 import { externalURL } from './config.mjs';
 import { mountFileMenu } from './file-menu.mjs';
 import { resolveLanguage, translate } from './i18n.mjs';
-import { WINDOWS, agentMarker, edition, targetId } from './platform.mjs';
+import { WINDOWS, LINUX, agentMarker, edition, targetId } from './platform.mjs';
 import { createContentZoom } from './content-zoom.mjs';
 import { minWindowSize, restoreWindowBounds } from './window-bounds.mjs';
 import { killTree, withinTime } from './processes.mjs';
@@ -34,8 +34,8 @@ const transactionFile = path.join(userRoot, 'upgrade.json');
 const interfaceFile = path.join(runtimeHome, 'data/user/settings/interface.json');
 const seed = app.isPackaged ? path.join(process.resourcesPath, 'seed/runtime.json') : path.join(sourceDirectory, '../.local', targetId(), 'seed/runtime.json');
 const publicKey = await readFile(path.join(sourceDirectory, '../assets/runtime-public.pem'), 'utf8');
-// The native macOS frame already excludes the title bar from the content bounds.
-const HEADER_HEIGHT = WINDOWS ? 38 : process.platform === 'darwin' ? 0 : 44;
+// The native macOS and Linux frames already exclude the title bar from the content bounds.
+const HEADER_HEIGHT = WINDOWS ? 38 : 0;
 // Once loaded, solid themes use the sampled sidebar color. The glass gradient
 // keeps the fallback color for the window chrome.
 const PALETTE_BACKGROUND = WINDOWS
@@ -45,7 +45,6 @@ const OVERLAY_SYMBOL = { light: '#27272a', dark: '#e4e4e7', glass: '#e9e7f5' };
 const CONTENT_LOAD_TIMEOUT_MS = 60000;
 let contentZoom;
 let zoomWrite = Promise.resolve();
-
 let window;
 let view;
 let contentVisible = false;
@@ -57,6 +56,7 @@ const PRIMARY_LANGUAGES = [
 ];
 
 const MORE_LANGUAGES = [
+  { code: 'zh-tw', label: '繁體中文' },
   { code: 'fr', label: 'Français' },
   { code: 'de', label: 'Deutsch' },
   { code: 'ja', label: '日本語' },
@@ -208,6 +208,14 @@ function status(next) {
 
 function normalizeAppLanguage(value) {
   const code = String(value ?? '').trim().toLowerCase().replaceAll('_', '-');
+  if (
+    code === 'zh-tw' ||
+    code === 'zh-hk' ||
+    code === 'zh-mo' ||
+    code.startsWith('zh-hant')
+  ) {
+    return 'zh-tw';
+  }
   const base = code.split('-', 1)[0];
   if (base === 'cn') return 'zh';
   if (base === 'ua') return 'uk';
@@ -827,13 +835,19 @@ function buildMenu() {
         { type: 'separator' },
         { role: 'quit', label: t('quit') },
       ]
-    : [
-        about,
-        { type: 'separator' },
-        { role: 'hide', label: t('hide') }, { role: 'hideOthers', label: t('hideOthers') }, { role: 'unhide', label: t('showAll') },
-        { type: 'separator' },
-        { role: 'quit', label: t('quit') },
-      ];
+    : LINUX
+      ? [
+          about,
+          { type: 'separator' },
+          { role: 'quit', label: t('quit') },
+        ]
+      : [
+          about,
+          { type: 'separator' },
+          { role: 'hide', label: t('hide') }, { role: 'hideOthers', label: t('hideOthers') }, { role: 'unhide', label: t('showAll') },
+          { type: 'separator' },
+          { role: 'quit', label: t('quit') },
+        ];
 
   const activeMoreLang = MORE_LANGUAGES.find(item => item.code === ui.language);
   const preferencesSubmenu = [
@@ -952,10 +966,12 @@ function buildMenu() {
       { role: 'cut', label: t('cut') }, { role: 'copy', label: t('copy') }, { role: 'paste', label: t('paste') },
       { role: 'selectAll', label: t('selectAll') },
     ];
-    const windowSubmenu = [
-      { role: 'minimize', label: t('minimize') }, { role: 'zoom', label: t('zoom') },
-      { type: 'separator' }, { role: 'front', label: t('front') },
-    ];
+    const windowSubmenu = LINUX
+      ? [{ role: 'minimize', label: t('minimize') }]
+      : [
+          { role: 'minimize', label: t('minimize') }, { role: 'zoom', label: t('zoom') },
+          { type: 'separator' }, { role: 'front', label: t('front') },
+        ];
     Menu.setApplicationMenu(Menu.buildFromTemplate([
       { label: 'Open DeepTutor', submenu: appSubmenu },
       { label: t('edit'), submenu: editSubmenu },
@@ -1025,7 +1041,7 @@ else {
     backgroundColor: currentChromeBackground(),
     ...(WINDOWS
       ? { titleBarStyle: 'hidden', titleBarOverlay: titleBarOverlayOptions(ui.theme) }
-      : process.platform === 'darwin' ? {} : { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 16 } }),
+      : {}),
     webPreferences: { preload: path.join(sourceDirectory, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   if (WINDOWS) {

@@ -3,6 +3,7 @@
 import { useTranslation } from "react-i18next";
 
 import { ModelsWorkspace } from "@/components/settings/ModelsWorkspace";
+import { ModelSectionGuideBanner } from "@/components/settings/ModelSectionGuideBanner";
 import { SettingsPageHeader } from "@/components/settings/shared";
 
 import { FallbackChainEditor } from "./FallbackChainEditor";
@@ -18,6 +19,7 @@ export default function LlmSettingsPage() {
           "Manage language models and their context, capabilities, and connection tests.",
         )}
       />
+      <ModelSectionGuideBanner kind="llm" />
       <FallbackChainEditor />
       <ModelsWorkspace page="llm" />
     </div>
