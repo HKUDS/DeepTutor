@@ -17,6 +17,7 @@ from collections import OrderedDict
 import hashlib
 import io
 import logging
+from typing import Any
 
 from PIL import Image, UnidentifiedImageError
 
@@ -26,6 +27,7 @@ MAX_EDGE = 1568
 TARGET_BYTES = 400_000
 JPEG_QUALITIES = (85, 70)
 CACHE_SIZE = 32
+_IMAGE_TYPES = frozenset({"image", "image_url"})
 
 _cache: OrderedDict[str, tuple[str, str]] = OrderedDict()
 
@@ -62,6 +64,60 @@ def _shrink(raw: bytes) -> tuple[bytes, str] | None:
         if len(best) <= TARGET_BYTES:
             break
     return best, "image/jpeg"
+
+
+def _shrunk_block(block: dict[str, Any]) -> dict[str, Any]:
+    """The same image block (Anthropic or OpenAI form) carrying a shrunk image."""
+    source = block.get("source")
+    if block.get("type") == "image" and isinstance(source, dict) and source.get("data"):
+        data, mime = shrink_image(str(source["data"]), str(source.get("media_type") or ""))
+        return {**block, "source": {**source, "data": data, "media_type": mime}}
+    image_url = block.get("image_url")
+    url = image_url.get("url") if isinstance(image_url, dict) else None
+    if block.get("type") == "image_url" and isinstance(url, str) and url.startswith("data:"):
+        header, _, data = url.partition(",")
+        mime = header[len("data:") :].split(";")[0]
+        data, mime = shrink_image(data, mime)
+        return {**block, "image_url": {**image_url, "url": f"data:{mime};base64,{data}"}}
+    return block
+
+
+def tidy_replayed_images(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Replayed history without stale re-attachments, and with images shrunk.
+
+    Every turn re-attaches the conversation's earlier images to its own user
+    message (after ``prior_note``). Upstream stores that message and replays
+    it on every later turn, while the new turn re-attaches the same images
+    again, so copies pile up: coco's 24-turn conversation sent 48 images
+    (47 MB) per answer. The re-attachments are dropped from history (the
+    current turn carries them again); images uploaded with a message stay.
+    """
+    from deeptutor.services.llm.multimodal import PRIOR_IMAGE_NOTE
+
+    tidied: list[dict[str, Any]] = []
+    for message in messages:
+        content = message.get("content")
+        if not isinstance(content, list):
+            tidied.append(message)
+            continue
+        blocks: list[Any] = []
+        skip_image = False
+        for block in content:
+            if not isinstance(block, dict):
+                blocks.append(block)
+                continue
+            if block.get("type") == "text" and block.get("text") == PRIOR_IMAGE_NOTE:
+                skip_image = True
+                continue
+            if block.get("type") in _IMAGE_TYPES:
+                if not skip_image:
+                    blocks.append(_shrunk_block(block))
+                skip_image = False
+                continue
+            skip_image = False
+            blocks.append(block)
+        tidied.append({**message, "content": blocks})
+    return tidied
 
 
 def shrink_image(b64: str, mime: str) -> tuple[str, str]:

@@ -246,8 +246,12 @@ def replay_history(
     messages: list[dict[str, Any]] = []
     for group in history_groups(rows):
         messages.extend(replay_group(group, route))
+    # CoCo: drop stale image re-attachments (the current turn re-attaches them)
+    # and shrink the rest; otherwise copies pile up turn after turn.
+    from deeptutor.coco.images import tidy_replayed_images
+
     # Preserve the sent prefix, including snapshots superseded by later updates.
-    return messages
+    return tidy_replayed_images(messages)
 
 
 def complete_tool_results(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:

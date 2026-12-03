@@ -71,3 +71,40 @@ def test_anthropic_messages_carry_the_shrunk_copy() -> None:
     (image_part,) = [part for part in messages[0]["content"] if part["type"] == "image"]
     assert image_part["source"]["media_type"] == "image/jpeg"
     assert len(image_part["source"]["data"]) < len(big) // 4
+
+
+def test_replayed_history_drops_stale_reattachments_and_shrinks_uploads() -> None:
+    from deeptutor.coco.images import tidy_replayed_images
+    from deeptutor.services.llm.multimodal import PRIOR_IMAGE_NOTE
+
+    big = _b64(_noisy((2400, 1600)))
+    image = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": big}}
+    history = [
+        {"role": "user", "content": [{"type": "text", "text": "这题不会"}, image]},
+        {"role": "assistant", "content": "先看图"},
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": "接下来"},
+                {"type": "text", "text": PRIOR_IMAGE_NOTE},
+                image,
+            ],
+        },
+        {"role": "assistant", "content": "好"},
+    ]
+    tidied = tidy_replayed_images(history)
+    upload = tidied[0]["content"][1]
+    assert upload["source"]["media_type"] == "image/jpeg"  # the upload stays, shrunk
+    assert len(upload["source"]["data"]) < len(big) // 4
+    assert tidied[2]["content"] == [{"type": "text", "text": "接下来"}]  # re-attachment gone
+    assert tidied[1] == history[1] and history[2]["content"][2] is image  # input untouched
+
+
+def test_replayed_openai_images_shrink_too() -> None:
+    from deeptutor.coco.images import tidy_replayed_images
+
+    big = _b64(_noisy((2400, 1600)))
+    part = {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{big}"}}
+    (message,) = tidy_replayed_images([{"role": "user", "content": [part]}])
+    url = message["content"][0]["image_url"]["url"]
+    assert url.startswith("data:image/jpeg;base64,") and len(url) < len(big) // 4
