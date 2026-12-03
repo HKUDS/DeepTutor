@@ -101,7 +101,7 @@ export default function SettingsMain({ children }: { children: React.ReactNode }
     // its own rounded edge, so opening settings no longer replaces the whole
     // window. Phones have no room for a floating card and get the full sheet.
     <div
-      className="animate-overlay-in fixed inset-0 flex items-center justify-center overflow-hidden bg-[var(--overlay)] p-0 md:p-6"
+      className="animate-overlay-in fixed inset-0 z-40 flex items-center justify-center overflow-hidden bg-[var(--overlay)] p-0 md:p-6"
       data-settings-shell
       data-desktop-shell
       onMouseDown={event => {

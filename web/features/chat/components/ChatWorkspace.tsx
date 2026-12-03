@@ -3137,7 +3137,6 @@ export default function ChatWorkspace() {
                 prefillInputRef={prefillInputRef}
                 focusInputRef={focusComposerRef}
                 queueWhileStreaming
-                modelSelectorInTray
                 inputHeader={
                   retrying ? (
                     <div className="flex items-center gap-2 px-4 pt-3 text-[12.5px]">
