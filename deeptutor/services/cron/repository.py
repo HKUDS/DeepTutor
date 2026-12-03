@@ -11,7 +11,6 @@ import sys
 import time
 from typing import Any, Protocol
 
-
 JobChange = Callable[[dict[str, Any]], dict[str, Any] | None]
 
 
