@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
 import logging
 import time
 from typing import TYPE_CHECKING, Any, Literal
@@ -174,6 +174,46 @@ _QUIZ_EVIDENCE_TYPES = ("quiz", "review")
 _QUIZ_EVIDENCE_WINDOW = 2.0
 
 
+def _legacy_quiz_evidence_for_repair(
+    attempts: list[QuizAttempt], rows: list[tuple[int, LearningEvidence]], question_id: str
+) -> dict[int, QuizAttempt]:
+    """Resolve unlinked evidence for one objective after matching known question IDs."""
+    targets = {
+        index for index, attempt in enumerate(attempts) if attempt.question_id == question_id
+    }
+    if not targets or not rows:
+        return {}
+
+    nearby = {
+        row: [
+            index
+            for index, attempt in enumerate(attempts)
+            if abs(event.timestamp - attempt.timestamp) <= _QUIZ_EVIDENCE_WINDOW
+        ]
+        for row, event in rows
+    }
+    uses = Counter(index for candidates in nearby.values() for index in candidates)
+    pairs = {
+        row: candidates[0]
+        for row, candidates in nearby.items()
+        if len(candidates) == 1 and uses[candidates[0]] == 1
+    }
+    # Account for neighbouring questions first. If only one attempt and one
+    # event remain, clock skew cannot make the event belong to another attempt.
+    remaining = set(range(len(attempts))) - set(pairs.values())
+    unpaired = nearby.keys() - pairs.keys()
+    if len(remaining) == len(unpaired) == 1:
+        pairs[next(iter(unpaired))] = next(iter(remaining))
+    elif remaining & targets and any(
+        not nearby[row] or targets.intersection(nearby[row]) for row in unpaired
+    ):
+        raise MasteryInteractionError(
+            f"Cannot repair question {question_id!r}: legacy evidence has no question ID "
+            "and cannot be matched to a single attempt. No changes were saved."
+        )
+    return {row: attempts[index] for row, index in pairs.items() if index in targets}
+
+
 def _quiz_evidence_for_repair(
     progress: LearningProgress, attempts: list[QuizAttempt], question_id: str
 ) -> dict[int, QuizAttempt]:
@@ -187,7 +227,7 @@ def _quiz_evidence_for_repair(
             pending[attempt.knowledge_point_id, attempt.question_id].append(attempt)
 
     matched = {}
-    legacy = []
+    legacy: dict[str, list[tuple[int, LearningEvidence]]] = defaultdict(list)
     for index, event in enumerate(progress.learning_evidence):
         if (
             event.knowledge_point_id not in objectives
@@ -196,7 +236,7 @@ def _quiz_evidence_for_repair(
         ):
             continue
         if not event.question_id:
-            legacy.append((index, event))
+            legacy[event.knowledge_point_id].append((index, event))
             continue
         queue = pending.get((event.knowledge_point_id, event.question_id))
         if queue:
@@ -204,27 +244,15 @@ def _quiz_evidence_for_repair(
             if attempt.question_id == question_id:
                 matched[index] = attempt
 
-    if not any(pending.get((kp_id, question_id)) for kp_id in objectives):
-        return matched
-
-    # A group can grade several answers to one objective in the same instant.
-    # An unlinked event must identify one remaining attempt in both directions.
-    for index, event in legacy:
-        nearby = [
-            attempt
-            for (kp_id, _), queue in pending.items()
-            if kp_id == event.knowledge_point_id
-            for attempt in queue
-            if abs(event.timestamp - attempt.timestamp) <= _QUIZ_EVIDENCE_WINDOW
-        ]
-        if not any(attempt.question_id == question_id for attempt in nearby):
-            continue
-        if len(nearby) != 1 or any(attempt is nearby[0] for attempt in matched.values()):
-            raise MasteryInteractionError(
-                f"Cannot repair question {question_id!r}: legacy evidence has no question ID "
-                "and cannot be matched to a single attempt. No changes were saved."
-            )
-        matched[index] = nearby[0]
+    for kp_id, rows in legacy.items():
+        if pending.get((kp_id, question_id)):
+            remaining = [
+                attempt
+                for (objective, _), queue in pending.items()
+                if objective == kp_id
+                for attempt in queue
+            ]
+            matched.update(_legacy_quiz_evidence_for_repair(remaining, rows, question_id))
     return matched
 
 
