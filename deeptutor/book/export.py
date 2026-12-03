@@ -119,6 +119,19 @@ _LABELS: dict[str, dict[str, str]] = {
         "not_generated": "(Ez a fejezet még nem készült el.)",
         "omitted": "({kind} kihagyva — nincs szöveges megfelelője.)",
     },
+    "es": {
+        "takeaway": "Idea clave",
+        "answer": "Respuesta",
+        "front": "Anverso",
+        "back": "Reverso",
+        "sources": "Fuentes",
+        "chapters": "Capítulos",
+        "note": "Nota",
+        "untitled_book": "Libro sin título",
+        "untitled_chapter": "Capítulo sin título",
+        "not_generated": "(Este capítulo aún no se ha generado.)",
+        "omitted": "({kind} omitido — no tiene representación en texto.)",
+    },
 }
 
 

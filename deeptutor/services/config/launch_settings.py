@@ -78,6 +78,8 @@ def _normalize_language(value: Any) -> str | None:
         return "hu"
     if language in {"korean", "한국어"} or base == "ko":
         return "ko"
+    if language in {"spanish", "español", "espanol"} or base == "es":
+        return "es"
     return None
 
 

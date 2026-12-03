@@ -1,4 +1,5 @@
 import { wsUrl } from "@/lib/api";
+import type { AppLanguage } from "@/i18n/languages";
 import { parseQuizVerdict, type QuizVerdict } from "@/lib/quiz-verdict";
 
 export interface QuizJudgeImage {
@@ -19,7 +20,7 @@ export interface QuizJudgeRequest {
   user_answer: string;
   /** Multi-image list — backend builds a multimodal user message from this. */
   user_answer_images: QuizJudgeImage[];
-  language: string;
+  language: AppLanguage;
 }
 
 export interface QuizJudgeHandle {

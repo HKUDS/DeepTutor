@@ -57,6 +57,7 @@ const PRIMARY_LANGUAGES = [
 ];
 
 const MORE_LANGUAGES = [
+  { code: 'es', label: 'Español' },
   { code: 'fr', label: 'Français' },
   { code: 'de', label: 'Deutsch' },
   { code: 'ja', label: '日本語' },

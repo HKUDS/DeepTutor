@@ -57,6 +57,7 @@ from deeptutor.services.llm.capabilities import threads_session_id
 from deeptutor.services.llm.exceptions import LLMProviderTransportError
 from deeptutor.services.llm.request_compat import is_stream_options_unsupported
 from deeptutor.services.llm.usage_frame import usage_breakdown
+from deeptutor.services.prompt.language import append_language_directive, normalize_language
 from deeptutor.services.session.provider_response_state import normalize_provider_response_state
 
 logger = logging.getLogger(__name__)
@@ -156,7 +157,7 @@ class ContextExplorer:
     """Investigate the turn's attached sources and return an objective briefing."""
 
     def __init__(self, *, language: str, prompts: dict[str, Any]) -> None:
-        self.language = "zh" if str(language or "en").lower().startswith("zh") else "en"
+        self.language = normalize_language(language)
         self._prompts = prompts or {}
         cfg = get_llm_config()
         self._llm_config = cfg
@@ -265,6 +266,7 @@ class ContextExplorer:
             logger.warning("explore_context loop prompts missing; using single pass")
             return ""
 
+        system_prompt = append_language_directive(system_prompt, self.language)
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": system_prompt},
         ]
@@ -577,6 +579,7 @@ class ContextExplorer:
         if not system_prompt or not user_template:
             logger.warning("explore_context single-pass prompts missing; skipping pre-pass")
             return ""
+        system_prompt = append_language_directive(system_prompt, self.language)
         user_prompt = user_template.format(
             question=(context.user_message or "").strip() or "(empty)",
             mode=str(context.active_capability or "chat"),
