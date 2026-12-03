@@ -71,7 +71,10 @@ async def test_cache_miss_never_starts_automatic_paid_preparation(preparation, l
 
 @pytest.mark.asyncio
 async def test_valid_packet_is_reused_without_new_preparation(preparation, monkeypatch):
-    evidence = {"id": "verified", "sources": [{"ref": "one"}, {"ref": "two"}, {"ref": "three"}]}
+    evidence = {
+        "id": "verified",
+        "sources": [{"ref": {"page_index": page}} for page in range(3)],
+    }
     preparation.cache.return_value = evidence
     pixels = Mock(return_value={"role": "user", "content": "verified pixels"})
     monkeypatch.setattr(lesson_evidence, "image_message", pixels)
@@ -109,7 +112,10 @@ async def test_stale_packet_offers_authorized_refresh_without_automatic_paid_wor
 
 @pytest.mark.asyncio
 async def test_cache_is_checked_again_after_state_changes(preparation, monkeypatch):
-    preparation.cache.side_effect = [{"id": "first", "sources": []}, None]
+    preparation.cache.side_effect = [
+        {"id": "first", "sources": [{"ref": {"page_index": 0}}]},
+        None,
+    ]
     monkeypatch.setattr(lesson_evidence, "image_message", lambda _: {"content": "old pixels"})
     monkeypatch.setattr(lesson_evidence, "lesson_context", lambda _: "OLD VERIFIED PACKET")
     monkeypatch.setattr(lesson_evidence, "public_sources", lambda _: [])
