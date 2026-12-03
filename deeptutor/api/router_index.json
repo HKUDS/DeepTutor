@@ -1,5 +1,5 @@
 {
-  "fingerprint": "47ced98d249e495278974ed1d8fbadc27633e21bec82bbb600894ca9f0c2f110",
+  "fingerprint": "12cb9b0dbaac27f6b5375d7194dd031d7d451f8b7ec9f5af84a3d5b820b7ccd0",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -5689,6 +5689,30 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      },
+      {
+        "path": "/{partner_id}/scheduled-tasks/{job_id}",
+        "name": "get_partner_task",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{partner_id}/scheduled-tasks/{job_id}",
+        "name": "edit_partner_task",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/{partner_id}/scheduled-tasks",
+        "name": "schedule_partner_task",
+        "kind": "http",
+        "methods": [
+          "POST"
         ]
       },
       {
