@@ -118,6 +118,7 @@ for (const layout of ['classic', 'modern'] as const) {
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await openConversation(page, layout)
     await expect(page.locator('html')).toHaveAttribute('data-ui-layout', layout)
+    await expect(page.getByRole('region', { name: 'ModelGo is ready!' })).toBeVisible()
 
     const tray = page.locator('.dt-composer-tray')
     await expect(tray).toBeVisible()

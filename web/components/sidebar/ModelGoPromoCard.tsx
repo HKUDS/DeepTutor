@@ -39,7 +39,7 @@ export function ModelGoPromoCard() {
     <div
       role="region"
       aria-label={t("ModelGo is ready!")}
-      className="fixed bottom-4 right-4 z-40 w-[360px] max-w-[calc(100vw-2rem)] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3.5 py-2.5 text-left shadow-lg transition-all duration-200 animate-in fade-in slide-in-from-bottom-2 max-sm:hidden"
+      className="mx-4 mb-4 w-[360px] max-w-[calc(100%-2rem)] shrink-0 self-end rounded-xl border border-[var(--border)] bg-[var(--background)] px-3.5 py-2.5 text-left shadow-lg transition-all duration-200 animate-in fade-in slide-in-from-bottom-2 max-sm:hidden"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
