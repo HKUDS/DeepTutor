@@ -1227,7 +1227,8 @@ async def test_tool_batch_limit_preserves_all_call_results(
     )
 
     assert client.call_count == 2
-    assert ("tools" not in client.calls[1]) is forced_finish
+    # The hard finish keeps the tools of the round before it (prompt-cache prefix).
+    assert client.calls[1]["tools"] == client.calls[0]["tools"]
     assert [entry["kwargs"]["query"] for entry in registry.executed] == [
         f"q{i}" for i in range(min(call_count, 15))
     ]
@@ -2468,7 +2469,7 @@ async def test_pending_recovery_budget_reaches_existing_terminal_call_without_ex
         UnifiedContext(session_id="s1", user_message="Solve", enabled_tools=["web_search"]),
     )
     assert [call["max_tokens"] for call in client.calls] == [1024, 1024, 1024, 1024, 2048]
-    assert "tools" not in client.calls[-1]
+    assert client.calls[-1]["tools"] == client.calls[-2]["tools"]
     assert _answer_text(events) == "Terminal answer"
 
 
@@ -2627,7 +2628,9 @@ async def test_context_full_round_is_reported_not_continued(
     monkeypatch.setattr(pipeline, "_compose_enabled_tools", lambda _context: [])
     monkeypatch.setattr(pipeline, "_build_openai_client", lambda: client)
 
-    events = await _run(pipeline, UnifiedContext(session_id="s1", user_message="explain"))
+    events = await _run(
+        pipeline, UnifiedContext(session_id="s1", user_message="explain", ui_language=language)
+    )
 
     assert client.call_count == 1
     warnings = [
@@ -3058,7 +3061,11 @@ async def test_midloop_transport_failure_retries_current_round(
         if e.type == StreamEventType.PROGRESS
         and e.metadata.get("error_code") == "provider_transport"
     ]
-    assert progress == ["The model provider connection was interrupted; retrying."]
+    # The retry is explicit in the trace, now naming what is being retried and
+    # which attempt this is (#2693 P0).
+    assert len(progress) == 1
+    assert "interrupted" in progress[0]
+    assert "retry 1/" in progress[0]
 
 
 @pytest.mark.asyncio
@@ -3134,6 +3141,8 @@ async def test_first_round_transport_failure_retries_then_becomes_structured_err
     pipeline = AgenticChatPipeline(language="en")
     pipeline.registry = _Registry()
     monkeypatch.setattr(agent_loop_mod, "_PROVIDER_RETRY_DELAYS", (0, 0))
+    # A configured alternative must be reported, not silently promised (#2693 P0).
+    monkeypatch.setattr(agent_loop_mod, "fallback_count", lambda *a, **k: 2)
     monkeypatch.setattr(pipeline, "_compose_enabled_tools", lambda _context: ["web_search"])
     monkeypatch.setattr(pipeline, "_build_openai_client", lambda: client)
 
@@ -3151,7 +3160,13 @@ async def test_first_round_transport_failure_retries_then_becomes_structured_err
     assert raised.value.error_code == "provider_transport"
     assert raised.value.retryable is True
     assert raised.value.partial_response is False
-    assert str(raised.value) == "Unable to reach the model provider. Please retry."
+    message = str(raised.value)
+    # Names the provider, the attempt count, and that an alternative exists but
+    # was not used — instead of a bare "please retry" (#2693 P0).
+    assert "Could not reach the model provider" in message
+    assert "3 attempt" in message
+    assert "2 other provider(s)" in message
+    assert "does not switch" in message
 
 
 @pytest.mark.asyncio
@@ -4273,7 +4288,7 @@ async def test_budget_settlement_completes_quiz_ask_grade_and_feedback(
 
 
 @pytest.mark.asyncio
-async def test_settlement_hard_limit_forces_one_tool_less_finish(
+async def test_settlement_hard_limit_forces_one_finish_round(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A model that ignores settlement instructions cannot loop forever."""
@@ -4304,10 +4319,12 @@ async def test_settlement_hard_limit_forces_one_tool_less_finish(
         UnifiedContext(session_id="s1", user_message="Research", enabled_tools=["web_search"]),
     )
 
-    # N exploration calls + 3 tool-enabled settlement calls + 1 hard finish.
+    # N exploration calls + 3 tool-enabled settlement calls + 1 hard finish,
+    # which still sends the same tools so the cached prefix holds.
     assert client.call_count == 5
     assert all("tools" in call for call in client.calls[:4])
-    assert "tools" not in client.calls[4]
+    assert client.calls[4]["tools"] == client.calls[3]["tools"]
+    assert client.calls[4]["tool_choice"] == "auto"
     assert len(registry.executed) == 4
     result = _result(events)
     assert result.metadata["response"] == "Hard-stop answer."
@@ -4712,7 +4729,9 @@ async def test_truncated_tool_call_says_the_output_hit_the_limit(
     monkeypatch.setattr(pipeline, "_compose_enabled_tools", lambda _context: ["web_search"])
     monkeypatch.setattr(pipeline, "_build_openai_client", lambda: client)
 
-    events = await _run(pipeline, UnifiedContext(session_id="s1", user_message="画一张图"))
+    events = await _run(
+        pipeline, UnifiedContext(session_id="s1", user_message="画一张图", ui_language="zh")
+    )
 
     warnings = [
         str(event.content)

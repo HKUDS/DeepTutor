@@ -862,6 +862,57 @@ async def test_synthesize_speech_facade_strips_markdown(monkeypatch: pytest.Monk
 
 
 @pytest.mark.asyncio
+async def test_synthesize_speech_uses_catalog_language_for_math(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured = _capture_post(monkeypatch, httpx.Response(200, content=b"audio"))
+    catalog = _voice_catalog()
+    catalog["services"]["tts"]["profiles"][0]["models"][0]["language"] = "Chinese"
+    await synthesize_speech(r"$\frac{3}{4}$", catalog=catalog, math_speak=True)
+    assert captured["json"]["input"] == "4分之3"
+
+
+@pytest.mark.parametrize(
+    ("source", "spoken"),
+    [
+        ("算一算3x4", "算一算3乘4"),
+        ("6*(3+2)", "6乘左括号3加2右括号"),
+        ("24÷6=4", "24除以6等于4"),
+        ("24/6−2", "24除以6减2"),
+        ("3<4>2", "3小于4大于2"),
+        ("3≥2", "3大于等于2"),
+        ("填空：3 + ____ = 7", "填空：3加空格等于7"),
+        ("□+2=5", "空格加2等于5"),
+        (r"$3\times4 + \underline{\qquad}=15$", "3乘4加空格等于15"),
+        (r"$\underline{3+4}$", "3加4"),
+        (r"算一算：3\times4", "算一算：3乘4"),
+        (r"比较 $\frac{a}{b}\leq x_i^2$", "比较b分之a小于等于x下标i的平方"),
+        (r"\frac{3}{4}", "4分之3"),
+        (r"$\frac{1}{\frac{2}{3}}$", "左括号3分之2右括号分之1"),
+        ("x≤2", "x小于等于2"),
+    ],
+)
+def test_chinese_elementary_math(source: str, spoken: str) -> None:
+    assert strip_markdown_for_speech(source, language="zh-Hans").replace(" ", "") == spoken
+
+
+def test_chinese_math_preserves_prose_and_respects_language_and_toggle() -> None:
+    prose = (
+        r"many times, file_name, X轴, x=3, 2026-10-02, https://example.org/?q=3+4 和 C:\times\notes"
+    )
+    assert strip_markdown_for_speech(prose, language="zh-CN") == prose
+    assert strip_markdown_for_speech("<em>算一算</em>3X4", language="zh") == "算一算3乘4"
+    assert strip_markdown_for_speech("3X4", max_chars=2, language="Chinese") == "3乘"
+    assert strip_markdown_for_speech("算式 $3×4$", language="zh", math_speak=False) == "算式 3×4"
+    for language in ("auto", None):
+        assert strip_markdown_for_speech("算一算：3X4", language=language) == "算一算：3乘4"
+        assert strip_markdown_for_speech("3×4", language=language) == "3 times 4"
+        assert strip_markdown_for_speech("算式中の3×4", language=language) == "算式中の3 times 4"
+    for language in ("en", "ja"):
+        assert strip_markdown_for_speech("算一算：3×4", language=language) == "算一算：3 times 4"
+
+
+@pytest.mark.asyncio
 async def test_synthesize_speech_math_speak_off_keeps_caret(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

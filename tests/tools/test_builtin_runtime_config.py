@@ -19,14 +19,16 @@ from deeptutor.services.config.provider_runtime import ResolvedSearchConfig
 from deeptutor.services.search.types import WebSearchResponse
 
 
-async def _dispatch(tool_name: str, arguments: dict[str, Any]) -> str:
+async def _dispatch(tool_name: str, arguments: dict[str, Any], *, language: str = "en") -> str:
     registry = ToolRegistry()
     registry.load_builtins()
     stream = StreamBus()
     try:
         outcome = await dispatch_tool_calls(
             tool_calls=[{"id": "call-1", "name": tool_name, "arguments": json.dumps(arguments)}],
-            context=UnifiedContext(session_id="s1", user_message="Explore learning algorithms"),
+            context=UnifiedContext(
+                session_id="s1", user_message="Explore learning algorithms", language=language
+            ),
             stream=stream,
             source="chat",
             stage="responding",
@@ -174,6 +176,26 @@ async def test_programmatic_llm_overrides_remain_available(
     assert request["model"] == "caller-model"
     assert request["max_tokens"] == 256
     assert request["temperature"] == 0.5
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tool_name", ["brainstorm", "reason"])
+@pytest.mark.parametrize("language", ["ja", "es", "zh-tw"])
+async def test_nested_llm_uses_the_turn_language(
+    tool_name: str, language: str, llm_calls: list[dict[str, Any]]
+) -> None:
+    from deeptutor.services.prompt.language import language_directive
+
+    await _dispatch(
+        tool_name,
+        {
+            "topic" if tool_name == "brainstorm" else "query": "learning algorithms",
+            "language": "en",
+            "_language": "en",
+        },
+        language=language,
+    )
+    assert llm_calls[0]["system_prompt"].endswith(language_directive(language).strip())
 
 
 @pytest.mark.asyncio

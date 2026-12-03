@@ -46,6 +46,7 @@ import KbStatusBadge from "./KbStatusBadge";
 import KbTaskLogs from "./KbTaskLogs";
 import KbIndexingRun from "./KbIndexingRun";
 import KbFilesTab from "./KbFilesTab";
+import ImaFilesTab from "./ImaFilesTab";
 import KbDocumentsSection from "./KbDocumentsSection";
 import KbIndexVersionsSection from "./KbIndexVersionsSection";
 import KbSettingsSection from "./KbSettingsSection";
@@ -339,7 +340,11 @@ export default function KnowledgeBaseDetail({
       )}
       <div className="min-h-0 flex-1 overflow-hidden">
         {activeSection === "files" ? (
-          <KbFilesTab key={knowledgeBaseRef(kb)} kb={kb} task={task} />
+          (meta.type === "ima" || provider === "ima") ? (
+            <ImaFilesTab key={knowledgeBaseRef(kb)} kbName={knowledgeBaseRef(kb)} title={kb.name} />
+          ) : (
+            <KbFilesTab key={knowledgeBaseRef(kb)} kb={kb} task={task} />
+          )
         ) : (
           <div className="h-full overflow-y-auto px-6 py-5">
             <div className={fullBleed ? "" : "mx-auto max-w-3xl"}>

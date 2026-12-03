@@ -39,7 +39,14 @@ def _replay_output_item(item: dict[str, Any]) -> dict[str, Any]:
 
 
 def convert_messages(messages: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]]]:
-    """Convert Chat Completions messages to Responses API input items."""
+    """Convert Chat Completions messages to Responses API input items.
+
+    The system messages that open the conversation become ``instructions``. A
+    system message further down (a solve checkpoint, a lesson notice, a
+    history summary) stays in place as a ``developer`` input item: folding it
+    into ``instructions`` would change the start of the request every time it
+    changes, so nothing after it could be served from the prompt cache.
+    """
     system_parts: list[str] = []
     input_items: list[dict[str, Any]] = []
 
@@ -58,7 +65,12 @@ def convert_messages(messages: list[dict[str, Any]]) -> tuple[str, list[dict[str
                     and part["text"]
                 )
             if isinstance(content, str) and content:
-                system_parts.append(content)
+                if input_items:
+                    input_items.append(
+                        {"role": "developer", "content": [{"type": "input_text", "text": content}]}
+                    )
+                else:
+                    system_parts.append(content)
             continue
 
         if role == "user":

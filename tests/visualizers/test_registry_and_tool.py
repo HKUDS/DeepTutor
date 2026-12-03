@@ -216,6 +216,9 @@ async def test_submit_tool_validates_and_commits_geogebra_envelope(tmp_path: Pat
         alt_text="A segment with two draggable endpoints.",
     )
     assert accepted.success is True
+    assert accepted.terminate_turn is True
+    assert invalid.terminate_turn is False
+    assert missing_view.terminate_turn is False
     envelope = context.metadata[VISUALIZATION_RESULT_KEY]
     assert envelope["renderer"]["native_renderer"] == "geogebra"
     # The validator canonicalizes English command calls to GeoGebra's bracket
