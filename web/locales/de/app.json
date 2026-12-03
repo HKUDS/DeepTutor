@@ -6876,7 +6876,7 @@
   "Source: live CLI model list": "Quelle: Live-CLI-Modellliste",
   "Showing built-in fallback aliases (no synced SDK/cache catalog yet); click Sync to pull your account's models.": "Es werden integrierte Fallback-Aliase angezeigt (noch kein synchronisierter SDK/Cache-Katalog); klicken Sie auf Synchronisieren, um die Modelle Ihres Kontos abzurufen.",
   "Synced {{count}} models from CLI": "{{count}} Modelle aus der CLI synchronisiert",
-  "Choose a future run time.": "Wählen Sie eine zukünftige Ausführungszeit.",
+  "Choose a future run time.": "Wähle eine zukünftige Ausführungszeit.",
   "Keep existing schedule": "Bestehenden Zeitplan beibehalten",
   "Reminder message time": "Zeitpunkt der Erinnerungsnachricht",
   "New run time": "Neue Ausführungszeit",
