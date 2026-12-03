@@ -14,7 +14,7 @@ export function apiUrl(path: string): string {
 }
 
 export function wsUrl(path: string): string {
-  // Sockets need an absolute ws:/wss: URL; see `scopedSocketUrl`.
+  // Use an absolute socket URL for older browsers.
   return scopedSocketUrl(path);
 }
 

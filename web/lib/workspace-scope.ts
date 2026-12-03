@@ -59,21 +59,16 @@ export function scopedUrl(path: string, workspaceId = activeWorkspaceId()): stri
 /**
  * The same scope, as an absolute `ws:`/`wss:` URL.
  *
- * A relative path is resolved against the document before it is requested, so
- * `scopedUrl` stays relative for that consumer. `new WebSocket()` does not
- * resolve anything: the constructor parses its argument as an absolute URL and
- * throws `DOMException: The URL is invalid` on `/ws?dt_workspace=…`, which left
- * every socket-backed surface hung instead of connecting (#2404). Sockets
- * therefore take the scoped path and turn it into the matching absolute URL.
+ * Older browsers reject relative WebSocket URLs before starting a handshake
+ * (#2404). An absolute socket URL works across browser versions and keeps the
+ * workspace query added by `scopedUrl`.
  *
  * The scheme follows the target's origin. A same-origin socket follows the
  * page, so an `https:` document gets `wss:`. A target on another origin keeps
  * that origin and takes its scheme from its own protocol, which means an
  * `http:` target stays `ws:` even on a TLS page: the caller named a plaintext
- * endpoint, and there is nothing to upgrade. A URL that is already
- * `ws:`/`wss:` is returned untouched. Anything that is not a URL at all (a
- * bare word, a `data:` URI) is returned unchanged, since the socket layer is
- * not the right place to reject it.
+ * endpoint. Existing `ws:` and `wss:` URLs keep their scheme. Bare words and
+ * URLs with other schemes, such as `data:`, pass through unchanged.
  *
  * Fragments are dropped. The constructor rejects any URL carrying one, with
  * `SyntaxError: The URL contains a fragment identifier`, and a fragment is
