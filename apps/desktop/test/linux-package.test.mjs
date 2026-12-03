@@ -18,3 +18,12 @@ test('the Linux target names its toolchain and artifact', async () => {
   assert.deepEqual(target.pip, ['--only-binary', ':all:']);
   assert.equal(target.artifact, 'Open-DeepTutor-Linux');
 });
+
+test('AppRun and desktop entries point at the binary inside the packaged tree', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('../platforms/linux-x64/package.mjs', import.meta.url), 'utf8');
+  assert.match(source, /APPIMAGE_APP_SUBDIR = 'app'/);
+  assert.match(source, /DEB_INSTALL_DIR = '\/opt\/open-deeptutor'/);
+  assert.match(source, /exec "\$\(dirname "\$0"\)\/\$\{APPIMAGE_APP_SUBDIR\}\/\$\{EXECUTABLE_NAME\}" "\$@"/);
+  assert.doesNotMatch(source, /Exec=\/opt\/Open DeepTutor\//);
+});
