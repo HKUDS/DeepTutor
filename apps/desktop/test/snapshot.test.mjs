@@ -151,6 +151,20 @@ test('a restore that cannot read its backup still leaves the workspace intact', 
   assert.equal(await readFile(path.join(home, 'data/user/settings/interface.json'), 'utf8'), '{"language":"en"}');
 });
 
+test('a restore conflict does not leave earlier files partially restored', async t => {
+  const { root, home } = await workspace(t);
+  const backup = path.join(root, 'backups/before-1.7.3');
+  await snapshotWorkspace(home, backup);
+
+  await writeFile(path.join(home, 'active.json'), '{"runtimeId":"1.7.3-x64"}');
+  await unlink(path.join(home, 'data/user/settings/interface.json'));
+  await mkdir(path.join(home, 'data/user/settings/interface.json'));
+
+  await assert.rejects(restoreWorkspace(backup, home));
+  assert.equal(await readFile(path.join(home, 'active.json'), 'utf8'), '{"runtimeId":"1.7.3-x64"}');
+  await assert.rejects(readFile(path.join(home, 'data/user/settings/interface.json'), 'utf8'));
+});
+
 /**
  * A link to a *file*, or `null` when this account cannot create one.
  *
