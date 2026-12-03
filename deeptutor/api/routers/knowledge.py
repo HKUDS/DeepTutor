@@ -6,6 +6,7 @@ Handles knowledge base CRUD operations, file uploads, and initialization.
 """
 
 import asyncio
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -15,8 +16,10 @@ import mimetypes
 import os
 from pathlib import Path
 import shutil
+import threading
 import traceback
 from typing import TYPE_CHECKING, Annotated, Any
+import unicodedata
 from uuid import uuid4
 
 if TYPE_CHECKING:
@@ -54,7 +57,11 @@ from deeptutor.knowledge.kb_types import IMA_KB_TYPE, is_connected_kb, supports_
 from deeptutor.knowledge.manager import KnowledgeBaseManager
 from deeptutor.knowledge.naming import validate_knowledge_base_name
 from deeptutor.knowledge.progress_tracker import ProgressStage, ProgressTracker
-from deeptutor.knowledge.staging import stage_source
+from deeptutor.knowledge.staging import (
+    BASENAME_KEYED_PROVIDERS,
+    basenames_in_kb,
+    stage_source,
+)
 from deeptutor.logging import PROCESS_LOG_PRIVATE_ATTR
 from deeptutor.multi_user.context import (
     get_current_user,
@@ -407,6 +414,137 @@ def _remove_written(files: list[Path], dirs: list[Path]) -> None:
             pass
 
 
+_upload_locks: dict[str, Any] = {}
+_upload_locks_guard = threading.Lock()
+
+
+@contextmanager
+def _kb_upload_lock(raw_dir: Path) -> Iterator[None]:
+    """Serialise uploads into one knowledge base, rollbacks included.
+
+    Without this, request B could find a file request A had just written,
+    report it as already present and hand it to indexing, and then A's
+    rollback would delete it. Holding the lock for the whole batch means a
+    file that B reuses was committed by an earlier request. The lock lives in
+    this process, which is the process serving the KB tree.
+    """
+    key = str(raw_dir.resolve())
+    with _upload_locks_guard:
+        lock = _upload_locks.setdefault(key, threading.RLock())
+    with lock:
+        yield
+
+
+@dataclass
+class _UploadBatch:
+    """Bookkeeping shared by every file of one upload request."""
+
+    # Files this request created. A failed request removes exactly these, plus
+    # the folders it made, and never a file it only reused.
+    written: list[Path] = field(default_factory=list)
+    written_set: set[Path] = field(default_factory=set)
+    created_dirs: list[Path] = field(default_factory=list)
+    # Reused paths already counted in the report, so one file that several
+    # archives (or a direct file and an archive) hold is reported once.
+    reported_reused: set[Path] = field(default_factory=set)
+    # Basenames in use anywhere in the KB, for basename-keyed engines.
+    basenames: set[str] | None = None
+
+
+def _existing_rel_path(root: Path, rel: str) -> str:
+    """Spell each segment of ``rel`` the way it is stored under ``root``.
+
+    ``rel`` arrives NFC-normalised (see ``_sanitize_rel_subdir``). A folder
+    stored with another Unicode spelling (macOS writes NFD) is listed under
+    that spelling, so an NFC lookup would miss it and ``mkdir`` would create a
+    second folder beside it. An existing sibling whose NFC form matches a
+    segment is used instead; a segment with no match stays NFC. Containment
+    under ``raw/`` is still checked by ``_safe_join_raw``.
+    """
+    if not rel:
+        return ""
+    current = root
+    segments: list[str] = []
+    for segment in rel.split("/"):
+        name = segment
+        if current.is_dir() and not (current / segment).exists():
+            try:
+                entries = sorted(current.iterdir(), key=lambda entry: entry.name)
+            except OSError:
+                entries = []
+            for entry in entries:
+                if unicodedata.normalize("NFC", entry.name) == segment:
+                    name = entry.name
+                    break
+        segments.append(name)
+        current = current / name
+    return "/".join(segments)
+
+
+def _spool_upload(file: UploadFile, sanitized_filename: str) -> Path:
+    """Copy one uploaded file to a temp file, enforcing the per-file size cap."""
+    import tempfile
+
+    max_size = DocumentValidator.MAX_FILE_SIZE
+    file.file.seek(0)
+    tmp = tempfile.NamedTemporaryFile(
+        suffix=Path(sanitized_filename).suffix, prefix="kb-upload-", delete=False
+    )
+    tmp_path = Path(tmp.name)
+    try:
+        with tmp:
+            written = 0
+            for chunk in iter(lambda: file.file.read(8192), b""):
+                written += len(chunk)
+                if written > max_size:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=(
+                            f"File '{sanitized_filename}' exceeds maximum size "
+                            f"limit of {format_bytes_human_readable(max_size)}"
+                        ),
+                    )
+                tmp.write(chunk)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
+    return tmp_path
+
+
+def _store_member(
+    source: Path,
+    requested: Path,
+    *,
+    batch: _UploadBatch,
+    kb_root: Path,
+    report: UploadImportReport,
+) -> tuple[Path, bool]:
+    """Store one upload under the collision rule every upload path shares.
+
+    Direct files, folder picks and archive members all come through here, so
+    a batch cannot hold two different documents at one path and the later
+    writer always takes a free sibling name. Returns ``(placed, copied)``;
+    ``copied`` is False when identical content already sat at the name.
+    """
+    placed, copied = stage_source(source, requested, taken_names=batch.basenames)
+    if copied:
+        batch.written.append(placed)
+        batch.written_set.add(placed)
+        if batch.basenames is not None:
+            batch.basenames.add(placed.name)
+        if placed != requested:
+            report.renamed.append(
+                {
+                    "path": placed.relative_to(kb_root).as_posix(),
+                    "conflicts_with": requested.relative_to(kb_root).as_posix(),
+                }
+            )
+    elif placed not in batch.written_set and placed not in batch.reported_reused:
+        batch.reported_reused.add(placed)
+        report.duplicates.append(placed.relative_to(kb_root).as_posix())
+    return placed, copied
+
+
 def _save_zip_archive(
     file: UploadFile,
     sanitized_filename: str,
@@ -414,29 +552,26 @@ def _save_zip_archive(
     allowed_extensions: set[str] | None,
     kb_root: Path,
     report: UploadImportReport,
-    batch_written: list[Path],
-) -> tuple[list[Path], list[Path], list[Path]]:
+    batch: _UploadBatch,
+) -> tuple[list[Path], list[Path]]:
     """Safely expand an uploaded ``.zip`` into ``target_dir``.
 
     The archive itself is never persisted; each member is validated and
     extracted via :func:`safe_extract_zip` (Zip Slip / zip-bomb / extension
     guards) with its folders kept, exactly like a folder upload. Members are
-    then placed with :func:`stage_source`, the rule every KB staging path
-    shares: a path already holding the same content is reused, one holding a
-    different document is left alone and the member takes a free sibling
-    name. Re-importing an updated course download therefore stores only what
-    changed and never fails the whole archive on one existing file.
+    then placed with :func:`_store_member`: a path already holding the same
+    content is reused, one holding a different document is left alone and the
+    member takes a free sibling name. Re-importing an updated course download
+    therefore stores only what changed and never fails the whole archive on
+    one existing file.
 
     A member that cannot be placed (a file is where its folder should be,
     the path is too long, or it would resolve outside ``kb_root`` through a
-    symlink) is rejected on its own. ``batch_written`` holds the files this
-    upload already stored, so a member repeated across its archives is not
-    reported as "already present".
+    symlink) is rejected on its own.
 
-    Returns ``(stored, reused, created_dirs)``: files this call wrote,
-    existing files that already held a member's content, and the folders it
-    created (for the caller's rollback). Outcomes are recorded in ``report``
-    relative to ``kb_root``.
+    Returns ``(stored, placed)``: the files this call wrote, and every path
+    the archive resolved to, new or reused, for indexing. Outcomes are
+    recorded in ``report`` relative to ``kb_root``.
     """
     import tempfile
     import zipfile
@@ -451,9 +586,9 @@ def _save_zip_archive(
     max_size = DocumentValidator.MAX_FILE_SIZE
     tmp_path: Path | None = None
     stored: list[Path] = []
+    placed_all: list[Path] = []
     created_dirs: list[Path] = []
     kb_root_resolved = kb_root.resolve()
-    already_written = set(batch_written)
     try:
         with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as tmp:
             tmp_path = Path(tmp.name)
@@ -505,10 +640,13 @@ def _save_zip_archive(
             for member, reason in result.skipped:
                 if reason != "system file or dotfile":
                     reject(member, _reject_reason(reason))
-            reused: list[Path] = []
             placed_any = False
             for extracted in result.extracted:
-                member = extracted.relative_to(staging_root).as_posix()
+                # Folders already stored under another spelling (NFD) are reused
+                # so a member never opens a second folder beside them.
+                member = _existing_rel_path(
+                    target_dir, extracted.relative_to(staging_root).as_posix()
+                )
                 requested = target_dir / member
                 if not requested.resolve().is_relative_to(kb_root_resolved):
                     reject(member, "Unsafe path")  # a symlinked folder under raw/
@@ -516,7 +654,9 @@ def _save_zip_archive(
                 member_dirs: list[Path] = []
                 try:
                     make_dirs_recorded(requested.parent, kb_root, member_dirs)
-                    placed, copied = stage_source(extracted, requested)
+                    placed, copied = _store_member(
+                        extracted, requested, batch=batch, kb_root=kb_root, report=report
+                    )
                 except OSError as exc:
                     # A file or folder in the way, a too-long path. Never echo
                     # the OS error: it carries the server's path.
@@ -525,20 +665,11 @@ def _save_zip_archive(
                     reject(member, _UNSTORED_REASON)
                     continue
                 created_dirs.extend(member_dirs)
+                batch.created_dirs.extend(member_dirs)
                 placed_any = True
-                if placed in already_written:
-                    continue  # stored by an earlier archive of this upload
-                rel = placed.relative_to(kb_root).as_posix()
-                if not copied:
-                    reused.append(placed)
-                    report.duplicates.append(rel)
-                    continue
-                stored.append(placed)
-                already_written.add(placed)
-                if placed != requested:
-                    report.renamed.append(
-                        {"path": rel, "conflicts_with": requested.relative_to(kb_root).as_posix()}
-                    )
+                placed_all.append(placed)
+                if copied:
+                    stored.append(placed)
 
         if not placed_any:
             reasons = "; ".join(
@@ -553,9 +684,10 @@ def _save_zip_archive(
                     + "."
                 ),
             )
-        return stored, reused, created_dirs
+        return stored, placed_all
     except BaseException:
-        # A rejected archive leaves none of its members behind in the KB.
+        # A rejected archive leaves none of its members behind in the KB; the
+        # batch-level rollback covers the rest.
         _remove_written(stored, created_dirs)
         raise
     finally:
@@ -597,33 +729,65 @@ def _save_uploaded_files(
     rel_paths: list[str] | None = None,
     dest_subdir: str = "",
     import_report: UploadImportReport | None = None,
+    basename_unique: bool = False,
 ) -> tuple[list[str], list[str]]:
     """
     Save uploaded files to the local raw/ directory.
 
-    ``.zip`` uploads are expanded in place (see :func:`_save_zip_archive`);
-    members that were skipped, reused or renamed are recorded in
-    ``import_report`` when one is given. Reused files are returned in the
-    path list (so indexing can retry one that never got indexed) but not in
-    the stored-name list, and are never removed when the batch fails.
+    Direct files, folder picks and ``.zip`` members (expanded by
+    :func:`_save_zip_archive`) all use one collision rule, :func:`_store_member`.
+    Identical content already at a path is reused, a different document is
+    kept beside it under a sibling name, and nothing is overwritten. Reused
+    files are returned in the path list (so indexing can retry one that never
+    got indexed) but not in the stored-name list, and are never removed when
+    the batch fails. Skipped, reused or renamed files are recorded in
+    ``import_report`` when one is given.
+
+    ``basename_unique`` is set for engines that index by file name: a file
+    whose name is already used elsewhere in the KB then gets a free sibling
+    name in its own folder.
+
+    The whole batch runs under the KB's upload lock, so a concurrent request
+    can never reuse a file that this batch might still roll back.
 
     When PocketBase is enabled and ``kb_name`` is supplied, each file is also
     uploaded to the PocketBase knowledge_bases record as a file attachment
     (best-effort — local write is always the primary path).
     """
+    with _kb_upload_lock(target_dir):
+        return _save_uploaded_files_locked(
+            files,
+            target_dir,
+            allowed_extensions=allowed_extensions,
+            kb_name=kb_name,
+            rel_paths=rel_paths,
+            dest_subdir=dest_subdir,
+            import_report=import_report,
+            basename_unique=basename_unique,
+        )
+
+
+def _save_uploaded_files_locked(
+    files: list[UploadFile],
+    target_dir: Path,
+    allowed_extensions: set[str] | None,
+    kb_name: str | None,
+    rel_paths: list[str] | None,
+    dest_subdir: str,
+    import_report: UploadImportReport | None,
+    basename_unique: bool,
+) -> tuple[list[str], list[str]]:
+    from deeptutor.services.pocketbase_client import is_pocketbase_enabled
+    from deeptutor.utils.archive_extractor import make_dirs_recorded
+
     uploaded_files: list[str] = []
     uploaded_file_paths: list[str] = []
-    written_file_paths: list[Path] = []
-    created_dirs: list[Path] = []
-
-    from deeptutor.services.pocketbase_client import is_pocketbase_enabled
-
     _pb_sync = is_pocketbase_enabled() and bool(kb_name)
     report = import_report if import_report is not None else UploadImportReport()
+    batch = _UploadBatch(basenames=basenames_in_kb(target_dir) if basename_unique else None)
 
     try:
         for idx, file in enumerate(files):
-            file_path = None
             original_filename = file.filename or "upload"
             try:
                 sanitized_filename = DocumentValidator.validate_upload_safety(
@@ -646,30 +810,28 @@ def _save_uploaded_files(
                 # directory, so its ancestors are simply not in the payload.
                 # dest_subdir is how the caller re-attaches the batch to the
                 # place it belongs inside the KB (#866).
-                subdir = "/".join(part for part in (dest_subdir, own_subdir) if part)
+                subdir = _existing_rel_path(
+                    target_dir,
+                    "/".join(part for part in (dest_subdir, own_subdir) if part),
+                )
                 dest_dir = target_dir / subdir if subdir else target_dir
-                if subdir:
-                    dest_dir.mkdir(parents=True, exist_ok=True)
-                rel_name = f"{subdir}/{sanitized_filename}" if subdir else sanitized_filename
+                make_dirs_recorded(dest_dir, target_dir, batch.created_dirs)
 
                 if Path(sanitized_filename).suffix.lower() == ".zip":
                     # Expand the archive in place; register each extracted
                     # member instead of the zip itself.
-                    stored, reused, zip_dirs = _save_zip_archive(
+                    stored, placed_all = _save_zip_archive(
                         file,
                         sanitized_filename,
                         dest_dir,
                         allowed_extensions,
                         kb_root=target_dir,
                         report=report,
-                        batch_written=written_file_paths,
+                        batch=batch,
                     )
-                    created_dirs.extend(zip_dirs)
-                    uploaded_file_paths.extend(str(path) for path in reused)
+                    uploaded_file_paths.extend(str(path) for path in placed_all)
                     for dest in stored:
-                        written_file_paths.append(dest)
                         uploaded_files.append(dest.relative_to(target_dir).as_posix())
-                        uploaded_file_paths.append(str(dest))
                         if _pb_sync and kb_name:
                             try:
                                 _upload_file_to_pb(kb_name, dest.name, dest)
@@ -681,58 +843,44 @@ def _save_uploaded_files(
                                 )
                     continue
 
-                file_path = dest_dir / sanitized_filename
-                max_size = DocumentValidator.MAX_FILE_SIZE
-                written_bytes = 0
-
-                file.file.seek(0)
-                with open(file_path, "wb") as buffer:
-                    for chunk in iter(lambda: file.file.read(8192), b""):
-                        written_bytes += len(chunk)
-                        if written_bytes > max_size:
-                            size_str = format_bytes_human_readable(max_size)
-                            raise HTTPException(
-                                status_code=400,
-                                detail=(
-                                    f"File '{sanitized_filename}' exceeds maximum size "
-                                    f"limit of {size_str}"
-                                ),
-                            )
-                        buffer.write(chunk)
-
-                DocumentValidator.validate_upload_safety(
-                    sanitized_filename, written_bytes, allowed_extensions=allowed_extensions
-                )
-                written_file_paths.append(file_path)
-                uploaded_files.append(rel_name)
-                uploaded_file_paths.append(str(file_path))
+                source = _spool_upload(file, sanitized_filename)
+                try:
+                    DocumentValidator.validate_upload_safety(
+                        sanitized_filename,
+                        source.stat().st_size,
+                        allowed_extensions=allowed_extensions,
+                    )
+                    placed, copied = _store_member(
+                        source,
+                        dest_dir / sanitized_filename,
+                        batch=batch,
+                        kb_root=target_dir,
+                        report=report,
+                    )
+                finally:
+                    source.unlink(missing_ok=True)
+                uploaded_file_paths.append(str(placed))
+                if copied:
+                    uploaded_files.append(placed.relative_to(target_dir).as_posix())
 
                 # Mirror file to PocketBase when enabled (best-effort, non-blocking).
-                if _pb_sync and kb_name:
+                if copied and _pb_sync and kb_name:
                     try:
-                        _upload_file_to_pb(kb_name, sanitized_filename, file_path)
+                        _upload_file_to_pb(kb_name, placed.name, placed)
                     except Exception as pb_exc:
                         logger.debug(
                             "PocketBase file upload failed for '%s': %s",
-                            sanitized_filename,
+                            placed.name,
                             pb_exc,
                         )
             except Exception as e:
-                if file_path and file_path.exists():
-                    try:
-                        os.unlink(file_path)
-                    except OSError:
-                        pass
-
                 error_message = _validation_error(original_filename, e, _get_upload_file_size(file))
                 logger.error(error_message, exc_info=True)
                 raise HTTPException(status_code=400, detail=error_message) from e
     except Exception:
-        _remove_written(written_file_paths, created_dirs)
+        _remove_written(batch.written, batch.created_dirs)
         raise
 
-    # A direct file at a path an archive member of this batch also used
-    # replaced it (direct uploads overwrite); register that path once.
     return list(dict.fromkeys(uploaded_files)), list(dict.fromkeys(uploaded_file_paths))
 
 
@@ -744,6 +892,7 @@ async def _save_uploaded_files_off_loop(
     rel_paths: list[str] | None = None,
     dest_subdir: str = "",
     import_report: UploadImportReport | None = None,
+    basename_unique: bool = False,
 ) -> tuple[list[str], list[str]]:
     """:func:`_save_uploaded_files` on a worker thread.
 
@@ -765,6 +914,7 @@ async def _save_uploaded_files_off_loop(
         rel_paths=rel_paths,
         dest_subdir=dest_subdir,
         import_report=import_report,
+        basename_unique=basename_unique,
     )
 
 
@@ -3403,6 +3553,7 @@ async def create_kb_folder(kb_name: str, payload: CreateFolderPayload):
     subdir = _sanitize_rel_subdir(payload.path)
     if not subdir:
         raise HTTPException(status_code=400, detail="Folder name is required")
+    subdir = _existing_rel_path(raw_dir, subdir)
     target = _safe_join_raw(raw_dir, subdir)
     target.mkdir(parents=True, exist_ok=True)
     return {"status": "ok", "path": subdir}
@@ -3441,9 +3592,10 @@ def _move_indexed_kb_file(kb_dir: Path, payload: MoveFilePayload):
     source_rel = _sanitize_rel_subdir(payload.source)
     if not source_rel:
         raise HTTPException(status_code=400, detail="Source path is required")
+    source_rel = _existing_rel_path(raw_dir, source_rel)
     src = _safe_join_raw(raw_dir, source_rel)
 
-    dest_folder = _sanitize_rel_subdir(payload.dest_folder)
+    dest_folder = _existing_rel_path(raw_dir, _sanitize_rel_subdir(payload.dest_folder))
     dest_dir = _safe_join_raw(raw_dir, dest_folder) if dest_folder else raw_dir.resolve()
     dest = dest_dir / src.name
 
@@ -3765,6 +3917,7 @@ async def upload_files(
             rel_paths=rel_paths,
             dest_subdir=_sanitize_rel_subdir(dest_subdir),
             import_report=import_report,
+            basename_unique=kb_provider in BASENAME_KEYED_PROVIDERS,
         )
         task_id = _build_unique_task_id("kb_upload", kb_name)
         get_task_stream_manager().ensure_task(task_id)
@@ -4059,7 +4212,11 @@ async def _create_knowledge_base_owned(
             }
 
         uploaded_files, _ = await _save_uploaded_files_off_loop(
-            files, initializer.raw_dir, allowed_extensions=allowed_extensions, rel_paths=rel_paths
+            files,
+            initializer.raw_dir,
+            allowed_extensions=allowed_extensions,
+            rel_paths=rel_paths,
+            basename_unique=rag_provider in BASENAME_KEYED_PROVIDERS,
         )
 
         progress_tracker.update(

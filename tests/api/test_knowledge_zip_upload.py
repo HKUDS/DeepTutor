@@ -414,17 +414,267 @@ def test_a_member_that_cannot_be_stored_leaves_no_empty_folder(monkeypatch, tmp_
     assert not (raw / "Week9").exists()
 
 
-def test_direct_file_and_zip_member_at_one_path_are_indexed_once(tmp_path: Path) -> None:
+def _direct(filename: str, data: bytes) -> UploadFile:
+    return UploadFile(filename=filename, file=io.BytesIO(data))
+
+
+def test_zip_member_then_direct_file_at_one_path_keeps_both(tmp_path: Path) -> None:
     raw = tmp_path / "raw"
     raw.mkdir()
-    direct = UploadFile(filename="Slides.pdf", file=io.BytesIO(b"direct"))
+    report = UploadImportReport()
 
     names, paths = _save_uploaded_files(
-        [_zip_upload("course.zip", [("Week1/Slides.pdf", b"zipped")]), direct],
+        [
+            _zip_upload("course.zip", [("Week1/Notes.md", b"zipped")]),
+            _direct("Notes.md", b"direct"),
+        ],
         raw,
         allowed_extensions=ALLOWED,
-        rel_paths=["", "Week1/Slides.pdf"],
+        rel_paths=["", "Week1/Notes.md"],
+        import_report=report,
     )
 
-    assert names == ["Week1/Slides.pdf"]
-    assert paths == [str(raw / "Week1" / "Slides.pdf")]
+    assert sorted(names) == ["Week1/Notes (2).md", "Week1/Notes.md"]
+    assert sorted(paths) == sorted(
+        [str(raw / "Week1" / "Notes.md"), str(raw / "Week1" / "Notes (2).md")]
+    )
+    assert (raw / "Week1" / "Notes.md").read_bytes() == b"zipped"
+    assert (raw / "Week1" / "Notes (2).md").read_bytes() == b"direct"
+    assert report.renamed == [{"path": "Week1/Notes (2).md", "conflicts_with": "Week1/Notes.md"}]
+
+
+def test_direct_file_then_zip_member_at_one_path_keeps_both(tmp_path: Path) -> None:
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    report = UploadImportReport()
+
+    names, _ = _save_uploaded_files(
+        [
+            _direct("Notes.md", b"direct"),
+            _zip_upload("course.zip", [("Week1/Notes.md", b"zipped")]),
+        ],
+        raw,
+        allowed_extensions=ALLOWED,
+        rel_paths=["Week1/Notes.md", ""],
+        import_report=report,
+    )
+
+    assert sorted(names) == ["Week1/Notes (2).md", "Week1/Notes.md"]
+    assert (raw / "Week1" / "Notes.md").read_bytes() == b"direct"
+    assert (raw / "Week1" / "Notes (2).md").read_bytes() == b"zipped"
+    assert report.renamed == [{"path": "Week1/Notes (2).md", "conflicts_with": "Week1/Notes.md"}]
+
+
+def test_identical_file_already_stored_is_reported_once_across_archives(tmp_path: Path) -> None:
+    raw = tmp_path / "raw"
+    (raw / "Week1").mkdir(parents=True)
+    (raw / "Week1" / "Notes.md").write_bytes(b"same")
+    report = UploadImportReport()
+
+    names, paths = _save_uploaded_files(
+        [
+            _zip_upload("a.zip", [("Week1/Notes.md", b"same")]),
+            _zip_upload("b.zip", [("Week1/Notes.md", b"same")]),
+        ],
+        raw,
+        allowed_extensions=ALLOWED,
+        import_report=report,
+    )
+
+    assert names == []
+    assert paths == [str(raw / "Week1" / "Notes.md")]
+    assert report.duplicates == ["Week1/Notes.md"]
+    assert report.rejected == []
+    assert (raw / "Week1" / "Notes.md").read_bytes() == b"same"
+
+
+def test_reimport_of_updated_253_byte_pdf_keeps_both_within_name_limit(tmp_path: Path) -> None:
+    name = "x" * 249 + ".pdf"  # 253 bytes: a suffix of " (2)" would exceed 255
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    (raw / name).write_bytes(b"old version")
+    report = UploadImportReport()
+
+    names, _ = _save_uploaded_files(
+        [_zip_upload("update.zip", [(name, b"new version")])],
+        raw,
+        allowed_extensions=ALLOWED,
+        import_report=report,
+    )
+
+    assert len(names) == 1
+    stored = names[0]
+    assert len(stored.encode("utf-8")) <= 255
+    assert stored.endswith(" (2).pdf")
+    assert (raw / name).read_bytes() == b"old version"
+    assert (raw / stored).read_bytes() == b"new version"
+    assert report.rejected == []
+
+
+def test_direct_reimport_of_long_name_keeps_both_within_name_limit(tmp_path: Path) -> None:
+    name = "x" * 249 + ".pdf"
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    (raw / name).write_bytes(b"old version")
+
+    names, _ = _save_uploaded_files(
+        [_direct(name, b"new version")], raw, allowed_extensions=ALLOWED
+    )
+
+    assert len(names) == 1
+    assert len(names[0].encode("utf-8")) <= 255
+    assert (raw / name).read_bytes() == b"old version"
+    assert (raw / names[0]).read_bytes() == b"new version"
+
+
+def test_zip_member_copy_failure_leaves_no_file_and_keeps_siblings(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import shutil as _shutil
+
+    real_copystat = _shutil.copystat
+
+    def failing_copystat(src, dst, *args, **kwargs):
+        if Path(dst).name == "bad.md":
+            raise PermissionError("cannot copy metadata")
+        return real_copystat(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr("deeptutor.knowledge.staging.shutil.copystat", failing_copystat)
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    report = UploadImportReport()
+
+    names, _ = _save_uploaded_files(
+        [_zip_upload("course.zip", [("Week1/bad.md", b"x"), ("Week1/ok.md", b"ok")])],
+        raw,
+        allowed_extensions=ALLOWED,
+        import_report=report,
+    )
+
+    assert names == ["Week1/ok.md"]
+    assert not (raw / "Week1" / "bad.md").exists()
+    assert report.rejected == [{"file": "course.zip/Week1/bad.md", "reason": "Could not be stored"}]
+
+
+def test_nfd_folder_on_disk_is_reused_for_nfc_upload_paths(tmp_path: Path) -> None:
+    raw = tmp_path / "raw"
+    nfd_folder = "U\u0308bung"  # "Übung" stored decomposed, as macOS writes it
+    (raw / nfd_folder).mkdir(parents=True)
+    (raw / nfd_folder / "old.md").write_bytes(b"old")
+    nfc_folder = "\u00dcbung"
+
+    _save_uploaded_files(
+        [_zip_upload("course.zip", [(f"{nfc_folder}/new.md", b"new")])],
+        raw,
+        allowed_extensions=ALLOWED,
+    )
+    _save_uploaded_files(
+        [_direct("again.md", b"again")],
+        raw,
+        allowed_extensions=ALLOWED,
+        rel_paths=[f"{nfc_folder}/again.md"],
+    )
+
+    assert sorted(p.name for p in raw.iterdir()) == [nfd_folder]
+    assert (raw / nfd_folder / "new.md").read_bytes() == b"new"
+    assert (raw / nfd_folder / "again.md").read_bytes() == b"again"
+
+
+def test_move_resolves_nfd_source_and_folder_named_in_nfc(tmp_path: Path) -> None:
+    kb_dir = tmp_path / "kb"
+    raw = kb_dir / "raw"
+    nfd_folder = "U\u0308bung"
+    (raw / nfd_folder).mkdir(parents=True)
+    (raw / nfd_folder / "old.md").write_bytes(b"old")
+    (raw / "Ziel").mkdir()
+
+    result = knowledge_router._move_indexed_kb_file(
+        kb_dir,
+        knowledge_router.MoveFilePayload(source="\u00dcbung/old.md", dest_folder="Ziel"),
+    )
+
+    assert result == {"status": "ok", "path": "Ziel/old.md"}
+    assert (raw / "Ziel" / "old.md").read_bytes() == b"old"
+    assert sorted(p.name for p in raw.iterdir()) == sorted(["Ziel", nfd_folder])
+
+
+def test_upload_lock_blocks_a_second_batch_until_the_first_commits(tmp_path: Path) -> None:
+    import threading
+
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    done = threading.Event()
+
+    def second_batch() -> None:
+        _save_uploaded_files([_direct("b.md", b"b")], raw, allowed_extensions=ALLOWED)
+        done.set()
+
+    with knowledge_router._kb_upload_lock(raw):
+        worker = threading.Thread(target=second_batch)
+        worker.start()
+        assert not done.wait(0.3)  # still waiting: the first batch holds the KB
+        assert not (raw / "b.md").exists()
+    worker.join(timeout=10)
+    assert done.is_set()
+    assert (raw / "b.md").read_bytes() == b"b"
+
+
+def test_basename_keyed_engine_gets_unique_basenames_and_lightrag_stages_both(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from deeptutor.services.parsing.types import ParsedDocument
+    from deeptutor.services.rag.pipelines.lightrag import config
+    from deeptutor.services.rag.pipelines.lightrag.pipeline import LightRagPipeline
+
+    class ParseService:
+        def parse(self, path):
+            return ParsedDocument(
+                markdown=Path(path).read_text(encoding="utf-8"),
+                engine="text_only",
+                source_hash="h",
+                parser_signature="s",
+            )
+
+    monkeypatch.setattr("deeptutor.services.parsing.get_parse_service", ParseService)
+    monkeypatch.setattr(config, "vision_model_available", lambda: False)
+
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    _, paths = _save_uploaded_files(
+        [
+            _zip_upload(
+                "course.zip",
+                [("Week1/Notes.md", b"first week"), ("Week2/Notes.md", b"second week")],
+            )
+        ],
+        raw,
+        allowed_extensions=ALLOWED,
+        basename_unique=True,
+    )
+
+    basenames = [Path(p).name for p in paths]
+    assert len(set(basenames)) == 2
+    pipeline = LightRagPipeline(kb_base_dir=str(tmp_path / "kb"))
+    staged, failures = pipeline._stage_documents(
+        tmp_path / "version", paths, vision_available=False
+    )
+    assert failures == {}
+    assert len(staged) == 2
+
+
+def test_without_basename_keying_folders_keep_their_notes(tmp_path: Path) -> None:
+    raw = tmp_path / "raw"
+    raw.mkdir()
+
+    names, _ = _save_uploaded_files(
+        [
+            _zip_upload(
+                "course.zip",
+                [("Week1/Notes.md", b"first week"), ("Week2/Notes.md", b"second week")],
+            )
+        ],
+        raw,
+        allowed_extensions=ALLOWED,
+    )
+
+    assert sorted(names) == ["Week1/Notes.md", "Week2/Notes.md"]

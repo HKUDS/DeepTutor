@@ -510,3 +510,106 @@ def test_delete_whole_kb_updates_listing_and_disk(monkeypatch, tmp_path: Path) -
         ]
         == {}
     )
+
+
+# ---------------------------------------------------------------------------
+# Folder-preserving ZIP import on a basename-keyed engine (LightRAG)
+# ---------------------------------------------------------------------------
+
+
+def test_same_basename_zips_reach_lightrag_without_duplicate_canonical_name(
+    monkeypatch, tmp_path: Path
+) -> None:
+    """Upload -> route -> staging -> LightRAG staging/enqueue, mocked parser and rag."""
+    import asyncio
+    import io
+    import zipfile
+
+    from deeptutor.services.parsing.types import ParsedDocument
+    from deeptutor.services.rag.pipelines.lightrag import config as lightrag_config
+    from deeptutor.services.rag.pipelines.lightrag import engine as lightrag_engine
+    from deeptutor.services.rag.pipelines.lightrag.pipeline import LightRagPipeline
+
+    def zip_bytes(entries: list[tuple[str, bytes]]) -> bytes:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            for name, data in entries:
+                zf.writestr(name, data)
+        return buf.getvalue()
+
+    manager = _real_manager(monkeypatch, tmp_path)
+    kb_dir = manager.base_dir / "kb"
+    (kb_dir / "raw").mkdir(parents=True)
+    manager.config.setdefault("knowledge_bases", {})["kb"] = {
+        "path": "kb",
+        "rag_provider": "lightrag",
+        "status": "ready",
+    }
+    manager._save_config()
+    (kb_dir / "metadata.json").write_text(
+        json.dumps({"rag_provider": "lightrag", "needs_reindex": False}), encoding="utf-8"
+    )
+    # The provider gates are environment checks, not part of this contract.
+    monkeypatch.setattr(knowledge_router_module, "_assert_provider_ready", lambda _p: None)
+    monkeypatch.setattr(knowledge_router_module, "_freeze_append_indexing", lambda *_a, **_k: None)
+    monkeypatch.setattr(
+        "deeptutor.services.rag.embedding_binding.binding_status",
+        lambda _entry: ("bound", None),
+    )
+    recorder = _install_dispatch_recorder(monkeypatch)
+
+    with TestClient(_build_app()) as client:
+        first = client.post(
+            "/api/knowledge-bases/kb/upload",
+            files=_upload(
+                "a.zip",
+                zip_bytes([("Week1/Notes.md", b"first week"), ("Week2/Notes.md", b"second week")]),
+            ),
+        )
+        second = client.post(
+            "/api/knowledge-bases/kb/upload",
+            files=_upload("b.zip", zip_bytes([("Week1/Notes.md", b"updated week")])),
+        )
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    assert len(recorder.calls) == 2
+
+    class _ParseService:
+        def parse(self, path):
+            return ParsedDocument(
+                markdown=Path(path).read_text(encoding="utf-8"),
+                engine="text_only",
+                source_hash="h",
+                parser_signature="s",
+            )
+
+    class _FakeRag:
+        def __init__(self) -> None:
+            self.enqueued: list[str] = []
+
+        async def apipeline_enqueue_documents(self, _contents, *, file_paths, **_kwargs):
+            self.enqueued.extend(file_paths)
+            return "track-1"
+
+    monkeypatch.setattr("deeptutor.services.parsing.get_parse_service", _ParseService)
+    monkeypatch.setattr(lightrag_config, "vision_model_available", lambda: False)
+    pipeline = LightRagPipeline(kb_base_dir=str(manager.base_dir))
+
+    all_paths: list[str] = []
+    for index, call in enumerate(recorder.calls):
+        paths = call["uploaded_file_paths"]
+        all_paths.extend(paths)
+        staged, failures = pipeline._stage_documents(
+            tmp_path / f"version-{index}", paths, vision_available=False
+        )
+        assert failures == {}, failures  # no "duplicate canonical basename in request"
+        assert len(staged) == len(paths)
+        rag = _FakeRag()
+        assert asyncio.run(lightrag_engine.enqueue(rag, staged)) == "track-1"
+        assert rag.enqueued == [item.canonical_name for item in staged]
+
+    # Three distinct documents, three distinct names in raw/.
+    assert len({Path(p).name for p in all_paths}) == 3
+    assert (kb_dir / "raw" / "Week1" / "Notes.md").read_bytes() == b"first week"
+    assert (kb_dir / "raw" / "Week2" / "Notes (2).md").read_bytes() == b"second week"
+    assert (kb_dir / "raw" / "Week1" / "Notes (3).md").read_bytes() == b"updated week"
