@@ -48,6 +48,16 @@ _JUDGE_SYSTEM_PROMPTS = {
         "- 直接以学习者的作答为对象，不要泛泛而谈。\n"
         "- 全程使用中文。"
     ),
+    "zh-tw": (
+        "你是一名嚴謹且鼓勵學習者的助教，正在批改一道測驗題。"
+        "請根據題目、參考答案與解析，對學習者的作答給出針對性的判定與回饋。\n\n"
+        "回答要求：\n"
+        "- 先用一行明確結論：✅ 正確 / ⚠️ 部分正確 / ❌ 不正確，並簡短點明關鍵判定依據。\n"
+        "- 接著分條列出：哪裡答對了、哪裡出錯或缺漏、應該如何改正。\n"
+        "- 若題目本身有多種合理答案，請肯定學習者的合理之處。\n"
+        "- 直接針對學習者的作答給出回饋，不要泛泛而談。\n"
+        "- 全程使用繁體中文。"
+    ),
     "en": (
         "You are a rigorous yet encouraging teaching assistant grading a learner's quiz answer. "
         "Use the question, reference answer, and explanation to deliver a targeted assessment.\n\n"
@@ -399,6 +409,33 @@ def _build_judge_user_prompt(
             )
             parts.append(f"{count_text}，请结合图片中的文字/公式/草图一并判定。")
         parts.append("请针对该学习者的具体作答给出 AI 评判。")
+    elif language == "zh-tw":
+        parts = [
+            f"題目類型：{question_type or 'unknown'}",
+            f"題幹：\n{question}",
+        ]
+        if options_block:
+            parts.append(f"選項：\n{options_block}")
+        if correct_answer:
+            parts.append(f"參考答案：\n{correct_answer}")
+        if explanation:
+            parts.append(f"參考解析：\n{explanation}")
+        parts.append(
+            "學習者作答：\n"
+            + (
+                user_answer.strip()
+                if user_answer and user_answer.strip()
+                else "（僅提交了圖片，無文字作答）"
+            )
+        )
+        if has_image:
+            count_text = (
+                f"學習者另附了 {image_count} 張圖片作為作答內容"
+                if image_count > 1
+                else "學習者另附了一張圖片作為作答內容"
+            )
+            parts.append(f"{count_text}，請結合圖片中的文字/公式/草圖一併判定。")
+        parts.append("請針對該學習者的具體作答給出 AI 評判。")
     elif language == "fr":
         parts = [
             f"Type de question : {question_type or 'inconnu'}",
@@ -639,7 +676,11 @@ async def websocket_quiz_judge(websocket: WebSocket):
                 pass
         return
 
-    requested_language = (data.get("language") or "").strip().lower()
+    requested_language = (data.get("language") or "").strip().lower().replace("_", "-")
+    if requested_language in {"zh-tw", "zh-hk", "zh-mo"} or requested_language.startswith(
+        "zh-hant"
+    ):
+        requested_language = "zh-tw"
     if requested_language not in SUPPORTED_JUDGE_LANGUAGES:
         requested_language = get_response_language(
             default=_config.get("system", {}).get("language", "en")

@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, Bot, Check, ChevronDown } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AlertCircle, Bot, Brain, Check, ChevronDown, ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useLingerExpand } from "@/hooks/use-linger-expand";
 import { useOutsideClick } from "@/hooks/use-outside-click";
@@ -14,6 +14,11 @@ import {
   sameLLMSelection,
   type LLMOption,
 } from "@/lib/llm-options";
+import {
+  effectiveReasoningEffort,
+  resolveReasoningControl,
+  type ReasoningControlMode,
+} from "@/lib/reasoning-effort";
 
 function formatContextWindow(value?: number) {
   if (!value) return "";
@@ -28,14 +33,193 @@ function providerLabel(option: LLMOption) {
   );
 }
 
+function isToggleThinkingOn(
+  control: Extract<ReasoningControlMode, { kind: "toggle" }>,
+  effort: string | null | undefined,
+): boolean {
+  const normalized = (effort ?? "").trim().toLowerCase();
+  if (normalized === "") return control.defaultOn;
+  return (
+    normalized !== "none" &&
+    normalized !== "minimal" &&
+    normalized !== "minimum"
+  );
+}
+
+function ReasoningFlyout({
+  option,
+  control,
+  isSelectedModel,
+  currentEffort,
+  top,
+  side,
+  onSelectReasoning,
+  onCloseMenu,
+  onMouseEnter,
+  onMouseLeave,
+}: {
+  option: LLMOption;
+  control: Exclude<ReasoningControlMode, { kind: "none" }>;
+  isSelectedModel: boolean;
+  currentEffort: string | null;
+  top: number;
+  side: "right" | "left";
+  onSelectReasoning: (selection: LLMSelection, effort: string | null) => void;
+  onCloseMenu: () => void;
+  onMouseEnter: () => void;
+  onMouseLeave: () => void;
+}) {
+  const { t } = useTranslation();
+  const optionSelection: LLMSelection = {
+    profile_id: option.profile_id,
+    model_id: option.model_id,
+  };
+  const positionClass =
+    side === "right" ? "left-full pl-1.5" : "right-full pr-1.5";
+
+  if (control.kind === "toggle") {
+    const isThinkingOn = isToggleThinkingOn(
+      control,
+      isSelectedModel ? currentEffort : null,
+    );
+    return (
+      <div
+        role="region"
+        aria-label={t("Reasoning effort")}
+        style={{ top }}
+        onMouseEnter={onMouseEnter}
+        onMouseLeave={onMouseLeave}
+        className={`absolute z-50 ${positionClass}`}
+      >
+        <div className="w-[176px] rounded-xl border border-[var(--border)] bg-[var(--popover)] p-1.5 shadow-lg backdrop-blur-md">
+          <Tooltip
+            label={
+              isThinkingOn
+                ? t("reasoning.toggle.onHint")
+                : t("reasoning.toggle.offHint")
+            }
+            side="top"
+            as="div"
+            className="block w-full"
+          >
+            <button
+              type="button"
+              role="switch"
+              aria-checked={isThinkingOn}
+              aria-label={t("Reasoning effort")}
+              onClick={() => {
+                onSelectReasoning(
+                  optionSelection,
+                  isThinkingOn ? control.offValue : control.onValue,
+                );
+              }}
+              className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] font-medium transition-colors active:scale-[0.98] ${
+                isThinkingOn
+                  ? "bg-[var(--primary)]/10 text-[var(--primary)] hover:bg-[var(--primary)]/15"
+                  : "text-[var(--foreground)] hover:bg-[var(--muted)]/55"
+              }`}
+            >
+              <Brain size={14} strokeWidth={1.8} className="shrink-0" />
+              <span className="min-w-0 flex-1 whitespace-nowrap">
+                {t("reasoning.toggle.label")}
+              </span>
+              <span
+                aria-hidden="true"
+                className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
+                  isThinkingOn
+                    ? "bg-[var(--primary)]"
+                    : "bg-[var(--muted-foreground)]/30"
+                }`}
+              >
+                <span
+                  className={`inline-block h-3 w-3 rounded-full bg-white shadow-xs transition-transform ${
+                    isThinkingOn ? "translate-x-3.5" : "translate-x-0.5"
+                  }`}
+                />
+              </span>
+            </button>
+          </Tooltip>
+        </div>
+      </div>
+    );
+  }
+
+  const options = control.options;
+  if (!options.some((item) => item.value)) return null;
+  const selected = isSelectedModel
+    ? (effectiveReasoningEffort(option, currentEffort) ?? "")
+    : "";
+
+  return (
+    <div
+      role="region"
+      aria-label={t("Reasoning effort")}
+      style={{ top }}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
+      className={`absolute z-50 ${positionClass}`}
+    >
+      <div className="w-[196px] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--popover)] py-1 shadow-lg backdrop-blur-md">
+        <div className="flex items-center gap-1.5 border-b border-[var(--border)]/50 px-3 py-1.5 text-[11px] font-medium text-[var(--muted-foreground)]">
+          <Brain size={12} strokeWidth={1.8} className="shrink-0" />
+          <span className="truncate">{t("reasoning.toggle.label")}</span>
+        </div>
+        {options.map((item) => {
+          const isSelected = isSelectedModel && item.value === selected;
+          return (
+            <button
+              key={item.value || "default"}
+              type="button"
+              onClick={() => {
+                onSelectReasoning(optionSelection, item.value || null);
+                onCloseMenu();
+              }}
+              className={`flex w-full items-center gap-2 px-3 py-1.5 text-left transition-colors active:bg-[var(--muted)]/70 ${
+                isSelected
+                  ? "bg-[var(--primary)]/[0.06]"
+                  : "hover:bg-[var(--muted)]/45"
+              }`}
+            >
+              <span
+                className={`min-w-0 flex-1 truncate text-[12.5px] font-medium ${
+                  isSelected
+                    ? "text-[var(--primary)]"
+                    : "text-[var(--foreground)]"
+                }`}
+              >
+                {t(item.label)}
+              </span>
+              {isSelected && (
+                <Check
+                  size={14}
+                  strokeWidth={2}
+                  className="shrink-0 text-[var(--primary)]"
+                />
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function ModelOptionRow({
   option,
   selected,
+  hasReasoningFlyout,
+  flyoutActive,
   onSelect,
+  onHoverEnter,
+  onHoverLeave,
 }: {
   option: LLMOption;
   selected: boolean;
+  hasReasoningFlyout: boolean;
+  flyoutActive: boolean;
   onSelect: () => void;
+  onHoverEnter?: (rowEl: HTMLButtonElement) => void;
+  onHoverLeave?: () => void;
 }) {
   const { t } = useTranslation();
   // Official model ID as the primary label (what gets sent to the API),
@@ -53,13 +237,24 @@ function ModelOptionRow({
       type="button"
       aria-label={`${option.model_name} | ${option.profile_name}`}
       onClick={onSelect}
-      onMouseEnter={() => {
+      onMouseEnter={(event) => {
         const el = nameRef.current;
         setRevealFull(!!el && el.scrollWidth > el.clientWidth + 1);
+        onHoverEnter?.(event.currentTarget);
       }}
-      onMouseLeave={() => setRevealFull(false)}
+      onMouseLeave={() => {
+        setRevealFull(false);
+        onHoverLeave?.();
+      }}
+      onFocus={(event) => {
+        onHoverEnter?.(event.currentTarget);
+      }}
       className={`relative flex w-full items-center gap-2 px-3 py-1.5 text-left transition-colors active:bg-[var(--muted)]/70 ${
-        selected ? "bg-[var(--primary)]/[0.06]" : "hover:bg-[var(--muted)]/45"
+        selected
+          ? "bg-[var(--primary)]/[0.06]"
+          : flyoutActive
+            ? "bg-[var(--muted)]/45"
+            : "hover:bg-[var(--muted)]/45"
       }`}
     >
       <ProviderIcon
@@ -95,6 +290,17 @@ function ModelOptionRow({
           className="shrink-0 text-[var(--primary)]"
         />
       )}
+      {hasReasoningFlyout && (
+        <ChevronRight
+          size={13}
+          strokeWidth={1.8}
+          className={`shrink-0 transition-colors ${
+            flyoutActive
+              ? "text-[var(--foreground)]"
+              : "text-[var(--muted-foreground)]/60"
+          }`}
+        />
+      )}
       {revealFull && (
         <span className="pointer-events-none absolute inset-x-1.5 top-1/2 z-10 -translate-y-1/2 break-all rounded-lg border border-[var(--border)] bg-[var(--popover)] px-2 py-1 text-[12px] font-medium text-[var(--foreground)] shadow-md">
           {modelLabel}
@@ -118,6 +324,7 @@ export default function ModelSelector({
   pinned = false,
   compact = false,
   onChange,
+  onSelectReasoning,
   onRefresh,
 }: {
   options: LLMOption[];
@@ -135,11 +342,23 @@ export default function ModelSelector({
   /** Tighter control for the composer tray. */
   compact?: boolean;
   onChange: (selection: LLMSelection | null) => void;
+  /** When provided, hovering a reasoning-capable model opens a side flyout for
+   *  toggling Deep Thinking or choosing a reasoning effort level. */
+  onSelectReasoning?: (selection: LLMSelection, effort: string | null) => void;
   onRefresh?: () => void;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const closeFlyoutTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [hoveredFlyout, setHoveredFlyout] = useState<{
+    key: string;
+    option: LLMOption;
+    control: Exclude<ReasoningControlMode, { kind: "none" }>;
+    top: number;
+    side: "right" | "left";
+  } | null>(null);
   const {
     expanded,
     linger,
@@ -157,10 +376,88 @@ export default function ModelSelector({
     [options, selectedSelection],
   );
 
-  useOutsideClick(rootRef, open, () => {
+  const clearFlyoutTimer = useCallback(() => {
+    if (closeFlyoutTimerRef.current) {
+      clearTimeout(closeFlyoutTimerRef.current);
+      closeFlyoutTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleFlyoutClose = useCallback(() => {
+    clearFlyoutTimer();
+    closeFlyoutTimerRef.current = setTimeout(() => {
+      setHoveredFlyout(null);
+    }, 130);
+  }, [clearFlyoutTimer]);
+
+  const closeMenu = useCallback(() => {
+    clearFlyoutTimer();
+    setHoveredFlyout(null);
     setOpen(false);
     linger();
-  });
+  }, [clearFlyoutTimer, linger]);
+
+  useEffect(() => clearFlyoutTimer, [clearFlyoutTimer]);
+  useEffect(() => {
+    if (!open) {
+      clearFlyoutTimer();
+      setHoveredFlyout(null);
+    }
+  }, [open, clearFlyoutTimer]);
+
+  useOutsideClick(rootRef, open, closeMenu);
+
+  const selectedReasoningActive = useMemo(() => {
+    if (!onSelectReasoning || !selectedOption) return false;
+    const control = resolveReasoningControl(selectedOption);
+    if (control.kind === "none") return false;
+    if (control.kind === "toggle") {
+      return isToggleThinkingOn(control, value?.reasoning_effort ?? null);
+    }
+    const effort = effectiveReasoningEffort(
+      selectedOption,
+      value?.reasoning_effort ?? null,
+    );
+    return Boolean(effort && effort !== "none");
+  }, [onSelectReasoning, selectedOption, value?.reasoning_effort]);
+
+  const handleRowHoverEnter = useCallback(
+    (
+      option: LLMOption,
+      optionKey: string,
+      control: ReasoningControlMode,
+      rowEl: HTMLButtonElement,
+    ) => {
+      clearFlyoutTimer();
+      if (!onSelectReasoning || control.kind === "none") {
+        setHoveredFlyout(null);
+        return;
+      }
+      if (control.kind === "levels" && !control.options.some((i) => i.value)) {
+        setHoveredFlyout(null);
+        return;
+      }
+      const menuEl = menuRef.current;
+      let top = 0;
+      let side: "right" | "left" = "right";
+      if (menuEl) {
+        const menuRect = menuEl.getBoundingClientRect();
+        const rowRect = rowEl.getBoundingClientRect();
+        const rawTop = rowRect.top - menuRect.top;
+        const estimatedHeight = control.kind === "toggle" ? 48 : 180;
+        const maxTop = Math.max(0, menuRect.height - estimatedHeight);
+        top = Math.max(0, Math.min(rawTop, maxTop));
+        if (
+          typeof window !== "undefined" &&
+          menuRect.right + 204 > window.innerWidth
+        ) {
+          side = "left";
+        }
+      }
+      setHoveredFlyout({ key: optionKey, option, control, top, side });
+    },
+    [clearFlyoutTimer, onSelectReasoning],
+  );
 
   const defaultLabel = systemDefaultLabel || t("System default");
   const defaultDetail =
@@ -216,6 +513,13 @@ export default function ModelSelector({
           )}
           <ToolbarLabel expanded={expanded} fullWidth>
             <span className="min-w-0">{label}</span>
+            {selectedReasoningActive && (
+              <Brain
+                size={compact ? 12 : 13}
+                strokeWidth={1.9}
+                className="shrink-0 text-[var(--primary)]"
+              />
+            )}
             <ChevronDown
               size={compact ? 12 : 13}
               className={`shrink-0 transition-transform ${open ? "rotate-180" : ""}`}
@@ -226,70 +530,116 @@ export default function ModelSelector({
 
       {open && !disabled && (
         <div
-          className={`absolute right-0 z-50 ${menuPlacementClass} w-[min(280px,calc(100vw-32px))] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--popover)] shadow-lg backdrop-blur-md`}
+          ref={menuRef}
+          className={`absolute right-0 z-50 ${menuPlacementClass} w-[min(280px,calc(100vw-32px))] rounded-xl border border-[var(--border)] bg-[var(--popover)] shadow-lg backdrop-blur-md`}
         >
-          {helperText ? (
-            <div className="border-b border-[var(--border)]/50 px-3 py-1.5 text-[11px] text-[var(--muted-foreground)]">
-              {helperText}
-            </div>
-          ) : null}
-          <div className="max-h-[280px] overflow-y-auto py-1">
-            {allowSystemDefault && (
-              <button
-                type="button"
-                aria-label={defaultDetail}
-                onClick={() => {
-                  onChange(null);
-                  setOpen(false);
-                  linger();
-                }}
-                className={`flex w-full items-center gap-2 px-3 py-1.5 text-left transition-colors active:bg-[var(--muted)]/70 ${
-                  selectedKey === ""
-                    ? "bg-[var(--primary)]/[0.06]"
-                    : "hover:bg-[var(--muted)]/45"
-                }`}
-              >
-                <Bot
-                  size={14}
-                  strokeWidth={1.7}
-                  className={`shrink-0 ${
-                    selectedKey === ""
-                      ? "text-[var(--primary)]"
-                      : "text-[var(--muted-foreground)]"
-                  }`}
-                />
-                <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-[var(--foreground)]">
-                  {defaultLabel}
-                </span>
-                {selectedKey === "" && (
-                  <Check
-                    size={14}
-                    strokeWidth={2}
-                    className="shrink-0 text-[var(--primary)]"
-                  />
-                )}
-              </button>
-            )}
-            {options.map((option) => {
-              const optionSelection = {
-                profile_id: option.profile_id,
-                model_id: option.model_id,
-              };
-              const optionKey = llmSelectionKey(optionSelection);
-              return (
-                <ModelOptionRow
-                  key={optionKey}
-                  option={option}
-                  selected={optionKey === selectedKey}
-                  onSelect={() => {
-                    onChange(optionSelection);
-                    setOpen(false);
-                    linger();
+          <div className="overflow-hidden rounded-xl">
+            {helperText ? (
+              <div className="border-b border-[var(--border)]/50 px-3 py-1.5 text-[11px] text-[var(--muted-foreground)]">
+                {helperText}
+              </div>
+            ) : null}
+            <div
+              className="max-h-[280px] overflow-y-auto py-1"
+              onScroll={() => setHoveredFlyout(null)}
+            >
+              {allowSystemDefault && (
+                <button
+                  type="button"
+                  aria-label={defaultDetail}
+                  onMouseEnter={() => {
+                    clearFlyoutTimer();
+                    setHoveredFlyout(null);
                   }}
-                />
-              );
-            })}
+                  onClick={() => {
+                    onChange(null);
+                    closeMenu();
+                  }}
+                  className={`flex w-full items-center gap-2 px-3 py-1.5 text-left transition-colors active:bg-[var(--muted)]/70 ${
+                    selectedKey === ""
+                      ? "bg-[var(--primary)]/[0.06]"
+                      : "hover:bg-[var(--muted)]/45"
+                  }`}
+                >
+                  <Bot
+                    size={14}
+                    strokeWidth={1.7}
+                    className={`shrink-0 ${
+                      selectedKey === ""
+                        ? "text-[var(--primary)]"
+                        : "text-[var(--muted-foreground)]"
+                    }`}
+                  />
+                  <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-[var(--foreground)]">
+                    {defaultLabel}
+                  </span>
+                  {selectedKey === "" && (
+                    <Check
+                      size={14}
+                      strokeWidth={2}
+                      className="shrink-0 text-[var(--primary)]"
+                    />
+                  )}
+                </button>
+              )}
+              {options.map((option) => {
+                const optionSelection = {
+                  profile_id: option.profile_id,
+                  model_id: option.model_id,
+                };
+                const optionKey = llmSelectionKey(optionSelection);
+                const control = onSelectReasoning
+                  ? resolveReasoningControl(option)
+                  : ({ kind: "none" } as const);
+                const hasReasoningFlyout =
+                  control.kind === "toggle" ||
+                  (control.kind === "levels" &&
+                    control.options.some((item) => item.value));
+                return (
+                  <ModelOptionRow
+                    key={optionKey}
+                    option={option}
+                    selected={optionKey === selectedKey}
+                    hasReasoningFlyout={hasReasoningFlyout}
+                    flyoutActive={hoveredFlyout?.key === optionKey}
+                    onSelect={() => {
+                      onChange(optionSelection);
+                      closeMenu();
+                    }}
+                    onHoverEnter={
+                      onSelectReasoning
+                        ? (rowEl) =>
+                            handleRowHoverEnter(
+                              option,
+                              optionKey,
+                              control,
+                              rowEl,
+                            )
+                        : undefined
+                    }
+                    onHoverLeave={
+                      onSelectReasoning ? scheduleFlyoutClose : undefined
+                    }
+                  />
+                );
+              })}
+            </div>
           </div>
+
+          {onSelectReasoning && hoveredFlyout && (
+            <ReasoningFlyout
+              option={hoveredFlyout.option}
+              control={hoveredFlyout.control}
+              isSelectedModel={hoveredFlyout.key === selectedKey}
+              currentEffort={value?.reasoning_effort ?? null}
+              top={hoveredFlyout.top}
+              side={hoveredFlyout.side}
+              onSelectReasoning={onSelectReasoning}
+              onCloseMenu={closeMenu}
+              onMouseEnter={clearFlyoutTimer}
+              onMouseLeave={scheduleFlyoutClose}
+            />
+          )}
         </div>
       )}
     </div>

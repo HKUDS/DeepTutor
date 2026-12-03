@@ -762,6 +762,7 @@ function PartnerDetail() {
         <div className={activeTab === "chat" ? "h-full" : "hidden"}>
           <div className="mx-auto h-full max-w-3xl px-5">
             <PartnerChat
+              canEditTasks={canManage}
               partnerId={partnerId}
               partnerName={partner.name}
               emoji={partner.emoji}
