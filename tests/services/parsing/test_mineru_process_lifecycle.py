@@ -17,7 +17,7 @@ from ._mineru_deadline_probe import run_deadline_probe
 CLEANUP_OBSERVATION_SECONDS = 20.0
 # Bound the entire test from outside the parser loop, including blocking
 # reads that would otherwise prevent the next deadline poll.
-pytestmark = pytest.mark.timeout(30, method="thread")
+pytestmark = pytest.mark.timeout(30)
 
 POST_MARKER_BUDGET_SECONDS = 8.0
 CHILD_LIFETIME_SECONDS = 4 * CLEANUP_OBSERVATION_SECONDS
