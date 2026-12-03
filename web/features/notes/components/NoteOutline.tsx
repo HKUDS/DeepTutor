@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next'
 import { PanelLeftClose, TableOfContents } from 'lucide-react'
 import Tooltip from '@/shared/ui/Tooltip'
 import type { NoteBlock } from '@/lib/notes-api'
+import { findNoteBlockElement } from '../model/block-dom'
 import { inlineText } from '../model/threads'
 
 interface Heading {
@@ -67,7 +68,7 @@ export default function NoteOutline({
         const top = scroller.getBoundingClientRect().top + 96
         let active: string | null = headings[0]?.id ?? null
         for (const heading of headings) {
-          const el = scroller.querySelector(`.bn-block-outer[data-id="${CSS.escape(heading.id)}"]`)
+          const el = findNoteBlockElement(scroller, heading.id)
           if (!el) continue
           if (el.getBoundingClientRect().top <= top) active = heading.id
           else break

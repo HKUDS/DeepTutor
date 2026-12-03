@@ -5,6 +5,38 @@ import { apiFetch } from "@/lib/api";
 import type { PartnerInfo } from "@/lib/partners-api";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("@/features/editor/components/MarkdownEditor", async () => {
+  const React = await import("react");
+  const MockMarkdownEditor = React.forwardRef(function MockMarkdownEditor(
+    {
+      value,
+      markdown,
+      placeholder,
+      testId,
+      ariaLabel,
+      onChange,
+    }: {
+      value?: string;
+      markdown?: string;
+      placeholder?: string;
+      testId?: string;
+      ariaLabel?: string;
+      onChange?: (nextMarkdown: string, blocks: unknown[]) => void;
+    },
+    _ref: React.Ref<unknown>,
+  ) {
+    return (
+      <textarea
+        data-testid={testId}
+        aria-label={ariaLabel}
+        placeholder={placeholder}
+        value={value ?? markdown ?? ""}
+        onChange={(e) => onChange?.(e.target.value, [])}
+      />
+    );
+  });
+  return { default: MockMarkdownEditor, MarkdownEditor: MockMarkdownEditor };
+});
 vi.mock("@/components/common/MarkdownRenderer", () => ({ default: () => null }));
 vi.mock("@/components/partners/FaceEditor", () => ({ default: () => null }));
 vi.mock("@/components/partners/PartnerModelSelect", () => ({ default: () => null }));

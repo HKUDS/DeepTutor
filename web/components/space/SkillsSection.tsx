@@ -65,6 +65,11 @@ const SkillMarkdown = dynamic(
   { ssr: false },
 );
 
+const MarkdownEditor = dynamic(
+  () => import("@/features/editor/components/MarkdownEditor"),
+  { ssr: false },
+);
+
 function normalizeTag(value: string): string {
   return value.trim().toLowerCase();
 }
@@ -76,7 +81,7 @@ function stripFrontmatter(md: string): string {
 }
 
 export default function SkillsSection() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
 
   const [skills, setSkills] = useState<SkillInfo[]>([]);
   const [tagVocab, setTagVocab] = useState<string[]>([]);
@@ -943,15 +948,21 @@ export default function SkillsSection() {
                 <label className="mb-1 block text-[11px] font-medium uppercase tracking-wide text-[var(--muted-foreground)]">
                   {t("Markdown body")}
                 </label>
-                <textarea
-                  value={editor.content}
-                  onChange={(e) =>
-                    setEditor({ ...editor, content: e.target.value })
-                  }
-                  rows={14}
-                  spellCheck={false}
-                  className="w-full resize-y rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 font-mono text-[12px] leading-relaxed outline-none transition-colors focus:border-[var(--foreground)]/25"
-                />
+                <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--background)] transition-colors focus-within:border-[var(--foreground)]/25">
+                  <MarkdownEditor
+                    mode="document"
+                    value={editor.content}
+                    language={i18n?.language}
+                    onChange={(nextMarkdown) =>
+                      setEditor((prev) =>
+                        prev ? { ...prev, content: nextMarkdown } : prev,
+                      )
+                    }
+                    ariaLabel={t("Markdown body")}
+                    minHeight={280}
+                    maxHeight={420}
+                  />
+                </div>
                 <p className="mt-1 text-[11px] text-[var(--muted-foreground)]/70">
                   {t(
                     "YAML frontmatter is optional and is auto-managed for name, description, and tags.",

@@ -1,18 +1,21 @@
 "use client";
 
 /**
- * Soul markdown editor with an edit/preview toggle, shared by the creation
- * wizard (SoulPicker) and the Configure tab. Styled as a quiet "file card":
- * a SOUL.md chrome strip with an iOS-style sliding segmented control, and a
- * fixed-height body so toggling never shifts the layout.
+ * Unified Soul markdown editor (CodeMirror 6 Live Preview + Ctrl+/ Source Code Mode),
+ * shared by the creation wizard (SoulPicker) and the Configure tab. Styled as
+ * a quiet "file card" with a SOUL.md chrome strip and a fixed-height body.
  */
 
+import dynamic from "next/dynamic";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Eye, PencilLine } from "lucide-react";
-import MarkdownRenderer from "@/components/common/MarkdownRenderer";
+import { Code2, Eye } from "lucide-react";
+import Tooltip from "@/shared/ui/Tooltip";
 
-type Mode = "edit" | "preview";
+const MarkdownEditor = dynamic(
+  () => import("@/features/editor/components/MarkdownEditor"),
+  { ssr: false },
+);
 
 export default function SoulEditor({
   value,
@@ -25,77 +28,68 @@ export default function SoulEditor({
   placeholder?: string;
   heightClass?: string;
 }) {
-  const { t } = useTranslation();
-  const [mode, setMode] = useState<Mode>("edit");
-
-  const segments: { key: Mode; label: string; icon: typeof PencilLine }[] = [
-    { key: "edit", label: t("Edit"), icon: PencilLine },
-    { key: "preview", label: t("Preview"), icon: Eye },
-  ];
+  const { t, i18n } = useTranslation();
+  const [sourceMode, setSourceMode] = useState(false);
 
   return (
     <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--background)] transition-colors focus-within:border-[var(--ring)]">
-      <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--muted)]/40 py-1.5 pl-4 pr-1.5">
+      <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--muted)]/40 py-1.5 pl-4 pr-2">
         <span className="font-mono text-[11px] tracking-wide text-[var(--muted-foreground)]">
-          SOUL.md
+          {"SOUL.md"}
         </span>
-        <div className="relative grid grid-cols-2 rounded-lg bg-[var(--muted)] p-0.5">
-          <span
-            aria-hidden
-            className={`pointer-events-none absolute bottom-0.5 left-0.5 top-0.5 w-[calc(50%-2px)] rounded-[6px] bg-[var(--background)] shadow-sm transition-transform duration-200 ease-out ${
-              mode === "preview" ? "translate-x-full" : ""
+        <Tooltip
+          label={
+            sourceMode
+              ? `${t("Exit source code mode")} (Ctrl+/)`
+              : `${t("Source code mode")} (Ctrl+/)`
+          }
+        >
+          <button
+            type="button"
+            onClick={() => setSourceMode((prev) => !prev)}
+            onMouseDown={(e) => e.preventDefault()}
+            aria-pressed={sourceMode}
+            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
+              sourceMode
+                ? "bg-[var(--background)] text-[var(--foreground)] shadow-sm"
+                : "text-[var(--muted-foreground)] hover:bg-[var(--background)]/60 hover:text-[var(--foreground)]"
             }`}
-          />
-          {segments.map(({ key, label, icon: Icon }) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setMode(key)}
-              onMouseDown={(e) => e.preventDefault()}
-              aria-pressed={mode === key}
-              className={`relative z-[1] inline-flex items-center justify-center gap-1.5 rounded-[6px] px-3 py-1 text-[12px] transition-colors duration-200 ${
-                mode === key
-                  ? "font-medium text-[var(--foreground)]"
-                  : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              {label}
-            </button>
-          ))}
-        </div>
+          >
+            {sourceMode ? (
+              <>
+                <Eye className="h-3.5 w-3.5" />
+                {t("Exit source code mode")}
+              </>
+            ) : (
+              <>
+                <Code2 className="h-3.5 w-3.5" />
+                {t("Source code mode")}
+              </>
+            )}
+          </button>
+        </Tooltip>
       </div>
 
-      {mode === "edit" ? (
-        <textarea
+      <div className={`${heightClass} overflow-y-auto`}>
+        <MarkdownEditor
+          mode="document"
           value={value}
-          onChange={(e) => onChange(e.target.value)}
+          language={i18n?.language}
+          sourceMode={sourceMode}
+          onSourceModeChange={setSourceMode}
+          enableSourceMode
+          onChange={(nextMarkdown) => onChange(nextMarkdown)}
           placeholder={
             placeholder ??
             t(
               "# Soul\nDescribe who this partner is, how it speaks, what it values…",
             )
           }
-          spellCheck={false}
-          className={`block w-full resize-none bg-transparent px-4 py-3.5 font-mono text-[13px] leading-[1.7] text-[var(--foreground)] outline-none placeholder:text-[var(--muted-foreground)]/60 ${heightClass}`}
+          ariaLabel="SOUL.md"
+          minHeight="100%"
+          className="min-h-full"
         />
-      ) : (
-        <div
-          className={`overflow-y-auto px-5 py-4 animate-fade-in ${heightClass}`}
-        >
-          {value.trim() ? (
-            <MarkdownRenderer
-              content={value}
-              variant="compact"
-              className="!font-sans"
-            />
-          ) : (
-            <p className="text-[13px] italic text-[var(--muted-foreground)]">
-              {t("Nothing to preview yet.")}
-            </p>
-          )}
-        </div>
-      )}
+      </div>
     </div>
   );
 }

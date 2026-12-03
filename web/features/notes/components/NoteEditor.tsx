@@ -4,346 +4,121 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from 'react'
-import dynamic from 'next/dynamic'
-import type { FavoriteSnapshot } from '@/lib/favorite-content'
-import NoteFavoriteBlock from './NoteFavoriteBlock'
-import {
-  createExtension,
-  BlockNoteSchema,
-  BlockNoteEditor,
-  defaultBlockSpecs,
-  defaultInlineContentSpecs,
-  type PartialBlock,
-} from '@blocknote/core'
-import { SideMenuExtension, SuggestionMenu } from '@blocknote/core/extensions'
-import { en, zh } from '@blocknote/core/locales'
-import {
-  BlockNoteViewRaw,
-  useCreateBlockNote,
-  createReactBlockSpec,
-  createReactInlineContentSpec,
-  SuggestionMenuController,
-  FormattingToolbarController,
-  SideMenuController,
-  getDefaultReactSlashMenuItems,
-  useExtension,
-  useExtensionState,
-  useActiveStyles,
-} from '@blocknote/react'
+import { createPortal } from 'react-dom'
+import { useRouter } from 'next/navigation'
 import { useTranslation } from 'react-i18next'
 import {
-  Bold,
-  Italic,
-  Underline,
-  Strikethrough,
-  Code,
-  Sparkles,
-  GripVertical,
-  ArrowUp,
-  ArrowDown,
-  Plus,
-  Trash2,
-  Copy,
-  RefreshCcw,
-  Upload,
-  Link as LinkIcon,
-  Info,
-  ListTree,
-  Columns2,
+  BookOpen,
   Bookmark,
-  Globe,
-  FileCode,
   CalendarDays,
-  Table2,
+  Check,
+  CheckSquare,
+  Code,
+  Columns2,
+  FileCode,
   FileText,
-  ArrowUpRight,
-  Image as ImageIcon,
   Film,
-  Music,
+  Globe,
   Heading1,
   Heading2,
   Heading3,
-  Sigma,
-  BookOpen,
-  CheckSquare,
-  Network,
-  Layers,
-  Play,
+  Info,
+  Image as ImageIcon,
+  List,
   ListOrdered,
-  ChevronDown,
-  PenLine,
-  Minimize2,
-  Maximize2,
-  Languages,
-  MessageSquareText,
+  ListTree,
+  MessageSquare,
+  Minus,
+  Music,
+  Network,
+  Quote,
+  Sigma,
+  Sparkles,
+  Table2,
+  Type,
+  Upload,
+  X,
 } from 'lucide-react'
-import Tooltip from '@/shared/ui/Tooltip'
-import { subscribeToThemeChanges } from '@/lib/theme'
-import { parseNoteMarkdown } from '../model/markdown'
-import { insertNoteClips, type NoteClipInput } from '../model/clip-editing'
-import { listNotes, type NoteBlock, type NotePage, type NoteSuggestion } from '@/lib/notes-api'
+import {
+  MarkdownEditor,
+  type DeepTutorPortalSlot,
+  type EditorBlockAction,
+  type MarkdownEditorHandle,
+} from '@/features/editor/components/MarkdownEditor'
+import {
+  markdownToNoteBlocks,
+  noteBlocksToMarkdown,
+  parseDeepTutorBlockJson,
+} from '@/features/editor/model/document-bridge'
+import type { FavoriteSnapshot } from '@/lib/favorite-content'
 import { apiFetch, apiUrl } from '@/lib/api'
-import { inputRules, InputRule } from '@tiptap/pm/inputrules'
-import { closeHistory } from '@tiptap/pm/history'
-import '@blocknote/core/style.css'
-import './notes.css'
-import NoteMath from './NoteMath'
-import NoteInlineReviews from './NoteInlineReviews'
-import useNoteBlockDrag from './useNoteBlockDrag'
-import { noteFile } from './NoteFile'
-import { noteUpload, activeNoteUploads } from './NoteUpload'
+import {
+  listNotes,
+  type NoteBlock,
+  type NotePage,
+  type NoteSuggestion,
+  type NoteSummary,
+} from '@/lib/notes-api'
+import { basicPreviewKinds, isBasicPreviewKind, type BlockPreviewKind } from '../model/block-previews'
+import { findNoteBlockElement } from '../model/block-dom'
+import type { NoteClipInput } from '../model/clip-editing'
+import { LEARNING_KINDS } from '../model/learning-kinds'
+import { parseNoteMarkdown } from '../model/markdown'
 import { noteMediaAccept, noteMediaType } from '../model/media'
-import {
-  basicPreviewKinds,
-  isBasicPreviewKind,
-  type BlockPreviewKind,
-} from '../model/block-previews'
-import NoteInsertMenu, { type NoteMenuItem } from './NoteInsertMenu'
-import NoteThreadMarkers from './NoteThreadMarkers'
-import { LEARNING_KINDS, learningGenerationConfig } from '../model/learning-kinds'
+import { researchOutline } from '../model/research'
 import type { NoteThreadView } from '../model/threads'
-import {
-  callout,
-  toggleHeading,
-  noteColumn,
-  noteColumns,
-  tableOfContents,
-  webCard,
-  htmlEmbed,
-  taskView,
-  noteDate,
-} from './NoteRichBlocks'
+import { safeNoteUrl } from '../model/urls'
+import NoteInsertMenu, { type NoteMenuItem } from './NoteInsertMenu'
+import NoteRichCard from './NoteRichCard'
+import NoteSuggestionContent from './NoteSuggestionContent'
+import NoteThreadMarkers from './NoteThreadMarkers'
+import { activeNoteUploads } from '../model/uploads'
+import './notes.css'
 
-const Markdown = dynamic(() => import('@/components/common/MarkdownRenderer'), { ssr: false })
-const LearningContent = dynamic(() => import('./NoteLearningContent'), { ssr: false })
+const NONE_CONTENT_BLOCK_TYPES = new Set([
+  'learning',
+  'clip',
+  'taskView',
+  'tableOfContents',
+  'webCard',
+  'htmlEmbed',
+  'noteUpload',
+  'math',
+  'divider',
+  'image',
+  'video',
+  'audio',
+  'file',
+  'noteColumns',
+  'noteColumn',
+])
 
-const math = createReactBlockSpec(
-  { type: 'math', propSchema: { formula: { default: '' } }, content: 'none' },
-  {
-    render: function MathBlock({ block, editor }) {
-      const { t } = useTranslation()
-      const [editing, setEditing] = useState(!block.props.formula)
-      return (
-        <div className="dt-note-math" contentEditable={false}>
-          {editing ? (
-            <input
-              autoFocus
-              aria-label={t('Math formula')}
-              value={block.props.formula}
-              onChange={e => editor.updateBlock(block, { props: { formula: e.target.value } })}
-              onBlur={() => {
-                if (block.props.formula.trim()) setEditing(false)
-              }}
-              onKeyDown={e => {
-                if (e.key === 'Enter' || e.key === 'Escape') {
-                  e.preventDefault()
-                  setEditing(false)
-                  editor.focus()
-                }
-              }}
-            />
-          ) : (
-            <button onClick={() => setEditing(true)}>
-              <NoteMath formula={block.props.formula} display />
-            </button>
-          )}
-        </div>
-      )
-    },
-  }
-)
-const clip = createReactBlockSpec(
-  {
-    type: 'clip',
-    content: 'none',
-    propSchema: {
-      title: { default: '' },
-      markdown: { default: '' },
-      sourceUrl: { default: '' },
-      sourceId: { default: '' },
-      favoriteType: { default: '' },
-      summary: { default: '' },
-      metadata: { default: '{}' },
-      expanded: { default: false },
-    },
-  },
-  {
-    render: function ClipBlock({ block, editor }) {
-      const { t } = useTranslation()
-      if (block.props.favoriteType || /^\/notebooks?\//.test(block.props.sourceUrl))
-        return (
-          <NoteFavoriteBlock
-            title={block.props.title}
-            markdown={block.props.markdown}
-            sourceUrl={block.props.sourceUrl}
-            type={block.props.favoriteType}
-            summary={block.props.summary}
-            metadata={block.props.metadata}
-            expanded={block.props.expanded}
-            onActivate={() => {
-              if (editor.getTextCursorPosition().block.id !== block.id)
-                editor.setTextCursorPosition(block.id, 'start')
-            }}
-            onExpanded={expanded =>
-              editor.transact(tr => {
-                // Reading a saved excerpt is view state, not a content edit.
-                tr.setMeta('addToHistory', false)
-                editor.updateBlock(block, { props: { expanded } })
-              })
-            }
-          />
-        )
-      return (
-        <div className="dt-note-clip" contentEditable={false}>
-          <details open>
-            <summary>{block.props.title || t('Excerpt')}</summary>
-            <Markdown content={block.props.markdown} />
-          </details>
-          {block.props.sourceUrl && (
-            <a data-note-source href={block.props.sourceUrl}>
-              {t('Return to source')}
-            </a>
-          )}
-        </div>
-      )
-    },
-  }
-)
-const learning = createReactBlockSpec(
-  {
-    type: 'learning',
-    content: 'none',
-    propSchema: {
-      kind: { default: 'mermaid' },
-      prompt: { default: '' },
-      markdown: { default: '' },
-      data: { default: '{}' },
-      sourceUrl: { default: '' },
-    },
-  },
-  {
-    render: ({ block, editor }) => (
-      <LearningContent
-        id={block.id}
-        {...block.props}
-        onChange={props => editor.updateBlock(block, { props })}
-      />
-    ),
-  }
-)
-const pageLink = createReactInlineContentSpec(
-  {
-    type: 'pageLink',
-    propSchema: { pageId: { default: '' }, title: { default: '' } },
-    content: 'none',
-  },
-  {
-    render: ({ inlineContent }) => (
-      <a className="dt-note-link" href={`/co-writer/${inlineContent.props.pageId}`}>
-        <FileText size={14} aria-hidden="true" />
-        <span>{inlineContent.props.title}</span>
-        <ArrowUpRight size={12} aria-hidden="true" />
-      </a>
-    ),
-  }
-)
-const inlineMath = createReactInlineContentSpec(
-  { type: 'inlineMath', propSchema: { formula: { default: '' } }, content: 'none' },
-  {
-    render: function InlineMath({ inlineContent, updateInlineContent }) {
-      const { t } = useTranslation()
-      const [edit, setEdit] = useState(false)
-      return (
-        <span contentEditable={false} className="dt-note-inline-math">
-          {edit ? (
-            <input
-              aria-label={t('Math formula')}
-              autoFocus
-              value={inlineContent.props.formula}
-              onChange={e =>
-                updateInlineContent({ type: 'inlineMath', props: { formula: e.target.value } })
-              }
-              onBlur={() => setEdit(false)}
-              onKeyDown={e => {
-                if (e.key === 'Enter' || e.key === 'Escape') {
-                  e.preventDefault()
-                  setEdit(false)
-                }
-              }}
-            />
-          ) : (
-            <button onClick={() => setEdit(true)}>
-              <NoteMath formula={inlineContent.props.formula} />
-            </button>
-          )}
-        </span>
-      )
-    },
-  }
-)
-const noteInputRules = createExtension({
-  key: 'note-input-rules',
-  inputRules: [{ find: /^\$\$\s$/, replace: () => ({ type: 'math', props: { formula: '' } }) }],
-  prosemirrorPlugins: [
-    inputRules({
-      rules: [
-        new InputRule(/(?:^|[^$])\$([^$\n]+)\$$/, (state, match, start, end) => {
-          const node = state.schema.nodes.inlineMath
-          if (!node) return null
-          const offset = match[0].startsWith('$') ? 0 : 1
-          return state.tr.replaceWith(start + offset, end, node.create({ formula: match[1] }))
-        }),
-      ],
-    }),
-  ],
-})
-const schema = BlockNoteSchema.create({
-  blockSpecs: {
-    ...defaultBlockSpecs,
-    file: noteFile(),
-    math: math(),
-    clip: clip(),
-    learning: learning(),
-    noteUpload: noteUpload(),
-    callout: callout(),
-    toggleHeading: toggleHeading(),
-    noteColumn: noteColumn(),
-    noteColumns: noteColumns(),
-    tableOfContents: tableOfContents(),
-    webCard: webCard(),
-    htmlEmbed: htmlEmbed(),
-    taskView: taskView(),
-  },
-  inlineContentSpecs: { ...defaultInlineContentSpecs, pageLink, inlineMath, noteDate },
-})
+const createId = () =>
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `note-${Math.random().toString(36).slice(2, 10)}`
+
 /** Drop inline content a block type cannot hold. A stray string there (a model
  *  echoing "timeline" into a learning block) makes the editor reject the page. */
 export function fitSchema(blocks: NoteBlock[]): NoteBlock[] {
   return blocks.map(block => {
-    const spec = (schema.blockSchema as Record<string, { content?: string } | undefined>)[
-      block.type
-    ]
     const { content, ...rest } = block
     return {
-      ...(spec?.content === 'none' ? rest : { ...rest, content }),
+      ...(NONE_CONTENT_BLOCK_TYPES.has(block.type) ? rest : { ...rest, content }),
       children: fitSchema(block.children || []),
     } as NoteBlock
   })
 }
+
 /** Reuse the notebook's normal migration before clipping into an unopened legacy page. */
 export function parseLegacyNoteContent(markdown: string): NoteBlock[] {
-  const editor = BlockNoteEditor.create({ schema })
-  try {
-    return parseNoteMarkdown(markdown, text => editor.tryParseMarkdownToBlocks(text) as NoteBlock[])
-  } finally {
-    editor._tiptapEditor.destroy()
-  }
+  return parseNoteMarkdown(markdown, text => markdownToNoteBlocks(text))
 }
-export type NotesEditor = typeof schema.BlockNoteEditor
+
 export interface NoteEditorHandle {
   blocks: () => NoteBlock[]
   setEditable: (editable: boolean) => void
@@ -365,6 +140,8 @@ export interface NoteEditorHandle {
   /** The block the caret is in, for "ask Dito" from outside the page. */
   cursorBlockId: () => string | null
   hasBlock: (id: string) => boolean
+  toggleSourceMode?: (force?: boolean) => void
+  openSearch?: () => void
 }
 
 /** Where a conversation is opened from, and what it starts with. */
@@ -378,339 +155,228 @@ export interface NoteAsk {
   knowledgeRef?: string
 }
 
-/** BlockNote nudges the side menu down by a guess at each heading level's
- *  line; the notebook's own type scale differs, so the handles measure the
- *  line themselves from the block's top instead. */
-const SIDE_MENU_FLOATING = { useFloatingOptions: { middleware: [] } }
+type FloatingMenuState =
+  | {
+      kind: 'slash'
+      blockId: string | null
+      query: string
+      rect: DOMRect
+    }
+  | {
+      kind: 'page'
+      blockId: string | null
+      query: string
+      rect: DOMRect
+    }
+  | {
+      kind: 'mention'
+      blockId: string | null
+      query: string
+      rect: DOMRect
+    }
 
-function Handles({ editor }: { editor: NotesEditor }) {
+function emptyParagraphBlock(id = createId()): NoteBlock {
+  return {
+    id,
+    type: 'paragraph',
+    props: {},
+    content: [],
+    children: [],
+  }
+}
+
+function ensureNonEmptyBlocks(blocks: NoteBlock[]): NoteBlock[] {
+  return blocks.length ? blocks : [emptyParagraphBlock()]
+}
+
+function insertBlocksAfter(
+  blocks: NoteBlock[],
+  targetBlockId: string | null,
+  newBlocks: NoteBlock[]
+): NoteBlock[] {
+  if (!newBlocks.length) return blocks
+  const index = targetBlockId ? blocks.findIndex(b => b.id === targetBlockId) : blocks.length - 1
+  const next = [...blocks]
+  if (index >= 0) {
+    next.splice(index + 1, 0, ...newBlocks)
+  } else {
+    next.push(...newBlocks)
+  }
+  return next
+}
+
+function moveBlockInList(
+  blocks: NoteBlock[],
+  blockId: string,
+  direction: 'up' | 'down'
+): NoteBlock[] {
+  const index = blocks.findIndex(b => b.id === blockId)
+  if (index < 0) return blocks
+  const target = direction === 'up' ? index - 1 : index + 1
+  if (target < 0 || target >= blocks.length) return blocks
+  const next = [...blocks]
+  const [moved] = next.splice(index, 1)
+  next.splice(target, 0, moved)
+  return next
+}
+
+function buildClipBlock(input: NoteClipInput): NoteBlock {
+  return {
+    id: createId(),
+    type: 'clip',
+    props: {
+      title: input.title,
+      markdown: input.markdown,
+      sourceUrl: input.sourceUrl,
+      sourceId: input.sourceId || '',
+      favoriteType: input.favorite?.type || '',
+      summary: input.favorite?.summary || '',
+      metadata: JSON.stringify(input.favorite?.metadata || {}),
+      expanded: false,
+    },
+    children: [],
+  }
+}
+
+function resolveInitialBlocks(page: NotePage): NoteBlock[] {
+  if (page.blocks !== null && page.blocks !== undefined) {
+    return ensureNonEmptyBlocks(fitSchema(page.blocks))
+  }
+  return ensureNonEmptyBlocks(parseLegacyNoteContent(page.content || ''))
+}
+
+function InlineReviewCards({
+  suggestions,
+  existingIds,
+  busy,
+  errors,
+  onReview,
+  onDiscuss,
+  onContinueResearch,
+}: {
+  suggestions: NoteSuggestion[]
+  existingIds: Set<string>
+  busy: boolean
+  errors: Record<string, string>
+  onReview: (suggestion: NoteSuggestion, accept: boolean) => void
+  onDiscuss: (suggestion: NoteSuggestion) => void
+  onContinueResearch?: (suggestion: NoteSuggestion) => void
+}) {
   const { t } = useTranslation()
-  const handleRoot = useRef<HTMLDivElement>(null)
-  const menu = useExtension(SideMenuExtension)
-  const block = useExtensionState(SideMenuExtension, { selector: state => state?.block })
-  const [open, setOpen] = useState(false)
-  const drag = useNoteBlockDrag(editor)
-  const blockId = block?.id
-  // Centre the handles on the block's first line of text, whatever its type
-  // and font; a card without text keeps them level with its top edge. The
-  // side menu sits at the block's top (see SIDE_MENU_FLOATING), so the
-  // offset is measured from there. Written onto the node rather than kept in
-  // state: it is a measurement of the DOM, and the menu re-renders on hover.
-  useLayoutEffect(() => {
-    const root = handleRoot.current
-    if (!blockId || !root) return
-    root.style.transform = ''
-    const outer = editor.domElement?.querySelector<HTMLElement>(
-      `.bn-block-outer[data-id="${CSS.escape(blockId)}"]`
-    )
-    const content = outer?.querySelector<HTMLElement>(':scope > .bn-block > .bn-block-content')
-    if (!outer || !content) return
-    const top = outer.getBoundingClientRect().top
-    const inline = content.querySelector<HTMLElement>('.bn-inline-content')
-    let center = content.getBoundingClientRect().top - top + root.offsetHeight / 2
-    if (inline) {
-      const range = document.createRange()
-      range.selectNodeContents(inline)
-      const line = [...range.getClientRects()].find(rect => rect.height > 0)
-      const box = inline.getBoundingClientRect()
-      const style = getComputedStyle(inline)
-      const lineHeight = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.5
-      center = line ? line.top + line.height / 2 - top : box.top + lineHeight / 2 - top
-    }
-    root.style.transform = `translateY(${center - root.offsetHeight / 2}px)`
-  }, [blockId, editor])
-  // A menu left open by a click elsewhere would keep the handles frozen on
-  // this block, and no other block would show its own.
-  useEffect(() => {
-    if (!open) return
-    const close = (event: Event) => {
-      if (event instanceof KeyboardEvent && event.key !== 'Escape') return
-      if (event instanceof PointerEvent && handleRoot.current?.contains(event.target as Node))
-        return
-      setOpen(false)
-      menu.unfreezeMenu()
-    }
-    document.addEventListener('pointerdown', close, true)
-    document.addEventListener('keydown', close, true)
-    return () => {
-      document.removeEventListener('pointerdown', close, true)
-      document.removeEventListener('keydown', close, true)
-    }
-  }, [menu, open])
-  if (!block) return null
+  if (!suggestions.length) return null
+
   return (
-    <div ref={handleRoot} className="dt-note-handle">
-      <Tooltip label={t('Add below · Option-click to add above')}>
-        <button
-          aria-label={t('Add block')}
-          onClick={e => {
-            const [next] = editor.insertBlocks(
-              [{ type: 'paragraph' }],
-              block.id,
-              e.altKey ? 'before' : 'after'
-            )
-            if (next) editor.setTextCursorPosition(next.id, 'start')
-            editor.getExtension(SuggestionMenu)?.openSuggestionMenu('/')
-          }}
-        >
-          <Plus size={16} />
-        </button>
-      </Tooltip>
-      <Tooltip label={t('Drag or open block menu')}>
-        <button
-          aria-label={t('Drag or open block menu')}
-          className="dt-note-drag-handle"
-          onPointerDown={event => drag.start(event, block.id)}
-          onPointerMove={drag.move}
-          onPointerUp={drag.end}
-          onPointerCancel={drag.cancel}
-          onClick={() => {
-            if (drag.consumeClick()) return
-            if (!open) editor.setTextCursorPosition(block.id, 'start')
-            setOpen(!open)
-            if (!open) menu.freezeMenu()
-            else menu.unfreezeMenu()
-          }}
-        >
-          <GripVertical size={16} />
-        </button>
-      </Tooltip>
-      {drag.indicator}
-      {open && (
-        <div
-          className="dt-note-menu"
-          onMouseLeave={() => {
-            setOpen(false)
-            menu.unfreezeMenu()
-          }}
-        >
-          {block.type === 'learning' && block.props.kind !== 'task' && (
-            // A generated block shows only its material; asking for another
-            // version opens a conversation with the old request to edit.
-            <button
-              onClick={() => {
-                const props = block.props as { kind: string; prompt: string; data: string }
-                editor.domElement
-                  ?.querySelector(`[data-id="${CSS.escape(block.id)}"]`)
-                  ?.dispatchEvent(
-                    new CustomEvent('note-regenerate', {
-                      bubbles: true,
-                      detail: {
-                        blockId: block.id,
-                        kind: props.kind,
-                        prompt: props.prompt,
-                        config: learningGenerationConfig(props.kind, props.data),
-                      },
-                    })
-                  )
-                setOpen(false)
-                menu.unfreezeMenu()
-              }}
-            >
-              <RefreshCcw size={14} />
-              {t('Regenerate…')}
-            </button>
-          )}
-          {(['up', 'down'] as const).map(direction => (
-            <button
-              key={direction}
-              onClick={() => {
-                editor.transact(tr => closeHistory(tr))
-                if (direction === 'up') editor.moveBlocksUp(block.id)
-                else editor.moveBlocksDown(block.id)
-                editor.transact(tr => closeHistory(tr))
-                setOpen(false)
-                menu.unfreezeMenu()
-              }}
-            >
-              {direction === 'up' ? <ArrowUp size={14} /> : <ArrowDown size={14} />}
-              {t(direction === 'up' ? 'Move up' : 'Move down')}
-            </button>
-          ))}
-          {(['nest', 'unnest'] as const).map(action => (
-            <button
-              key={action}
-              disabled={action === 'nest' ? !editor.canNestBlock() : !editor.canUnnestBlock()}
-              onClick={() => {
-                editor.transact(tr => closeHistory(tr))
-                if (action === 'nest') editor.nestBlock()
-                else editor.unnestBlock()
-                editor.transact(tr => closeHistory(tr))
-                setOpen(false)
-                menu.unfreezeMenu()
-                editor.focus()
-              }}
-            >
-              <ListTree size={14} />
-              {editor.dictionary.formatting_toolbar[action].tooltip}
-            </button>
-          ))}
-          <button
-            onClick={() => {
-              const original = editor.getBlock(block.id)
-              if (original) {
-                const duplicate = JSON.parse(JSON.stringify(original))
-                const rekey = (b: NoteBlock) => {
-                  b.id = crypto.randomUUID()
-                  b.children?.forEach(rekey)
-                }
-                rekey(duplicate)
-                editor.insertBlocks([duplicate], block.id, 'after')
-              }
-              setOpen(false)
-              menu.unfreezeMenu()
-            }}
-          >
-            <Copy size={14} />
-            {t('Duplicate')}
-          </button>
-          <button
-            onClick={() => {
-              editor.removeBlocks([block.id])
-              setOpen(false)
-              menu.unfreezeMenu()
-            }}
-          >
-            <Trash2 size={14} />
-            {t('Delete')}
-          </button>
-          {block.type === 'table' &&
-            [
-              'Add row',
-              'Add column',
-              'Remove last row',
-              'Remove last column',
-              'Toggle header row',
-            ].map(action => (
+    <div className="space-y-2 py-1">
+      {suggestions.map(s => {
+        const missing = s.operation !== 'insert' && !existingIds.has(s.block_id)
+        const opLabel =
+          {
+            replace: 'Suggested replacement',
+            insert: 'Suggested addition',
+            delete: 'Suggested deletion',
+            comment: 'Comment',
+          }[s.operation] || 'Suggested edit'
+        return (
+          <div key={s.id} className="dt-note-inline-review" data-review-for={s.block_id}>
+            <article aria-label={t('Suggested edit')} tabIndex={-1} className="dt-note-review-card">
+              <header>
+                <span>
+                  <Sparkles size={15} />
+                  {t(opLabel)}
+                </span>
+                <div>
+                  <button
+                    type="button"
+                    className="dt-note-button"
+                    disabled={busy}
+                    onClick={() => onReview(s, false)}
+                  >
+                    <X size={14} />
+                    {t('Dismiss suggestion')}
+                  </button>
+                  <button
+                    type="button"
+                    className="dt-note-button dt-note-review-accept"
+                    disabled={busy || missing}
+                    onClick={() =>
+                      researchOutline(s) ? onContinueResearch?.(s) : onReview(s, true)
+                    }
+                  >
+                    <Check size={14} />
+                    {t(
+                      researchOutline(s)
+                        ? 'Research this outline'
+                        : s.operation === 'comment'
+                          ? 'Resolve'
+                          : 'Accept'
+                    )}
+                  </button>
+                </div>
+              </header>
+              {missing && (
+                <p role="status" className="dt-note-review-error">
+                  {t(
+                    'The original block was removed. Restore it to review this suggestion, or dismiss it.'
+                  )}
+                </p>
+              )}
+              {errors[s.id] && (
+                <p role="alert" className="dt-note-review-error">
+                  {errors[s.id]}
+                </p>
+              )}
+              {s.explanation && (
+                <details className="dt-note-review-reason">
+                  <summary>{t('Why this change')}</summary>
+                  <p>{s.explanation}</p>
+                </details>
+              )}
+              {s.operation === 'delete' ? (
+                <p>{t('Accept to remove the highlighted block.')}</p>
+              ) : (
+                <div className="dt-note-review-content">
+                  <NoteSuggestionContent blocks={s.blocks} markdown={s.markdown} />
+                </div>
+              )}
               <button
-                key={action}
-                onClick={() => {
-                  const table = editor.getBlock(block.id)
-                  if (table?.type !== 'table') return
-                  const content = structuredClone(table.content)
-                  if (action === 'Add row')
-                    content.rows.push({
-                      cells: Array.from({ length: content.rows[0]?.cells.length || 2 }, () => []),
-                    })
-                  if (action === 'Add column') {
-                    content.rows.forEach(r => {
-                      if (r.cells.every(c => Array.isArray(c))) r.cells = [...r.cells, []]
-                      else
-                        r.cells = r.cells
-                          .map(c =>
-                            Array.isArray(c)
-                              ? {
-                                  type: 'tableCell' as const,
-                                  props: {
-                                    colspan: 1,
-                                    rowspan: 1,
-                                    backgroundColor: 'default',
-                                    textColor: 'default',
-                                    textAlignment: 'left' as const,
-                                  },
-                                  content: c,
-                                }
-                              : c
-                          )
-                          .concat([
-                            {
-                              type: 'tableCell',
-                              props: {
-                                colspan: 1,
-                                rowspan: 1,
-                                backgroundColor: 'default',
-                                textColor: 'default',
-                                textAlignment: 'left',
-                              },
-                              content: [],
-                            },
-                          ])
-                    })
-                    content.columnWidths.push(undefined)
-                  }
-                  if (action === 'Remove last row' && content.rows.length > 1) content.rows.pop()
-                  if (action === 'Remove last column' && content.rows[0]?.cells.length > 1) {
-                    content.rows.forEach(r => r.cells.pop())
-                    content.columnWidths.pop()
-                  }
-                  if (action === 'Toggle header row')
-                    content.headerRows = content.headerRows ? 0 : 1
-                  editor.updateBlock(table, { content })
-                  setOpen(false)
-                  menu.unfreezeMenu()
-                }}
+                type="button"
+                className="dt-note-button"
+                disabled={busy}
+                onClick={() => onDiscuss(s)}
               >
-                {t(action)}
+                <MessageSquare size={14} />
+                {t('Discuss')}
               </button>
-            ))}
-          {block.type === 'codeBlock' && (
-            <button
-              onClick={() => {
-                const code = editor.getBlock(block.id)
-                const text = Array.isArray(code?.content)
-                  ? code.content.map(c => ('text' in c ? c.text : '')).join('')
-                  : ''
-                handleRoot.current?.dispatchEvent(
-                  new CustomEvent('note-generate', {
-                    bubbles: true,
-                    detail: {
-                      kind: 'code',
-                      prompt: `Use exec only if it is enabled to run this code and report output in a comment. Do not claim execution if unavailable.\n${text}`,
-                      blockId: block.id,
-                    },
-                  })
-                )
-                setOpen(false)
-                menu.unfreezeMenu()
-              }}
-            >
-              {t('Run code')}
-            </button>
-          )}
-          {editor.schema.blockSchema[block.type as keyof typeof schema.blockSchema].content ===
-            'inline' &&
-            (['paragraph', 'heading', 'bulletListItem', 'checkListItem'] as const).map(type => (
-              <button
-                key={type}
-                onClick={() => {
-                  editor.updateBlock(block.id, { type })
-                  setOpen(false)
-                  menu.unfreezeMenu()
-                }}
-              >
-                {t(
-                  {
-                    paragraph: 'Text',
-                    heading: 'Heading',
-                    bulletListItem: 'Bullet list',
-                    checkListItem: 'To-do list',
-                  }[type]
-                )}
-              </button>
-            ))}
-        </div>
-      )}
+            </article>
+          </div>
+        )
+      })}
     </div>
   )
 }
 
 export default function NoteEditor({
   page,
+  suggestions,
+  reviewBusy,
+  reviewErrors = {},
+  onContinueResearch,
+  onReview,
+  onDiscuss,
   onChange,
   onReady,
   onAI,
-  suggestions,
-  reviewBusy,
-  reviewErrors,
-  onReview,
-  onDiscuss,
-  onContinueResearch,
   threads,
   activeThread,
   threadsInteractive,
   onOpenThread,
   onDeleteThread,
   onFocusBlock,
+  embedded = false,
+  readOnly = false,
+  focusMode = false,
+  typewriterMode = false,
+  onSourceModeChange,
 }: {
   page: NotePage
   suggestions: NoteSuggestion[]
@@ -729,272 +395,397 @@ export default function NoteEditor({
   onDeleteThread: (sessionId: string) => Promise<void>
   /** The block the learner clicked or moved the cursor into. */
   onFocusBlock?: (blockId: string) => void
+  embedded?: boolean
+  readOnly?: boolean
+  focusMode?: boolean
+  typewriterMode?: boolean
+  onSourceModeChange?: (enabled: boolean) => void
 }) {
   const { t, i18n } = useTranslation()
-  const theme = useSyncExternalStore<'light' | 'dark'>(
-    subscribeToThemeChanges,
-    () => (document.documentElement.classList.contains('dark') ? 'dark' : 'light'),
-    () => 'light'
+  const router = useRouter()
+
+  const initialBlocks = useMemo(() => resolveInitialBlocks(page), [page.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [blocks, setBlocks] = useState<NoteBlock[]>(initialBlocks)
+  const [editorMarkdown, setEditorMarkdown] = useState<string>(() =>
+    noteBlocksToMarkdown(initialBlocks)
   )
-  const ready = useRef(false)
-  const container = useRef<HTMLDivElement>(null)
+  const [editable, setEditable] = useState(true)
+
+  const [menu, setMenu] = useState<FloatingMenuState | null>(null)
+  const [menuSelectedIndex, setMenuSelectedIndex] = useState(0)
+  const [pageSummaries, setPageSummaries] = useState<NoteSummary[] | null>(null)
+  const [pagesLoading, setPagesLoading] = useState(false)
+
+  const containerRef = useRef<HTMLDivElement>(null)
   const [containerEl, setContainerEl] = useState<HTMLDivElement | null>(null)
   const attachContainer = useCallback((el: HTMLDivElement | null) => {
-    container.current = el
+    containerRef.current = el
     setContainerEl(el)
   }, [])
-  // BlockNote hides the block handles whenever the page scrolls and shows
-  // them again only on the next mouse move; once the scroll settles, show
-  // them for the block under a pointer that has not moved.
-  useEffect(() => {
-    if (!containerEl) return
-    let pointer: { x: number; y: number } | null = null
-    let timer = 0
-    const track = (event: PointerEvent) => {
-      if (event.pointerType === 'mouse') pointer = { x: event.clientX, y: event.clientY }
-    }
-    const settle = () => {
-      window.clearTimeout(timer)
-      timer = window.setTimeout(() => {
-        if (!pointer) return
-        const box = containerEl.getBoundingClientRect()
-        if (pointer.y < box.top || pointer.y > box.bottom) return
-        document.elementFromPoint(pointer.x, pointer.y)?.dispatchEvent(
-          new MouseEvent('mousemove', {
-            bubbles: true,
-            clientX: pointer.x,
-            clientY: pointer.y,
-          })
-        )
-      }, 140)
-    }
-    window.addEventListener('pointermove', track, { passive: true })
-    document.addEventListener('scroll', settle, { capture: true, passive: true })
-    return () => {
-      window.clearTimeout(timer)
-      window.removeEventListener('pointermove', track)
-      document.removeEventListener('scroll', settle, { capture: true })
-    }
-  }, [containerEl])
-  const uploadInput = useRef<HTMLInputElement>(null)
-  const uploadAnchor = useRef<string | null>(null)
-  const uploadRetry = useRef<string | null>(null)
-  const initialized = useRef(false)
-  const latest = useRef({ onChange, onReady, onAI, onFocusBlock })
+
+  const blocksRef = useRef<NoteBlock[]>(blocks)
+  blocksRef.current = blocks
+
+  const markTextRef = useRef<MarkdownEditorHandle | null>(null)
+  const sourceModeRef = useRef(false)
+  const activeBlockIdRef = useRef<string | null>(blocks[0]?.id ?? null)
+  const changeListenersRef = useRef(new Set<() => void>())
+
+  const uploadInputRef = useRef<HTMLInputElement>(null)
+  const uploadAnchorRef = useRef<string | null>(null)
+  const uploadRetryRef = useRef<string | null>(null)
+
+  const latestRef = useRef({ onChange, onReady, onAI, onFocusBlock, onSourceModeChange })
   useLayoutEffect(() => {
-    latest.current = { onChange, onReady, onAI, onFocusBlock }
-  }, [onChange, onReady, onAI, onFocusBlock])
-  const editor = useCreateBlockNote(
-    {
-      schema,
-      tables: { headers: true },
-      extensions: [noteInputRules],
-      dictionary: (() => {
-        const base = i18n.language.startsWith('zh') ? zh : en
-        return {
-          ...base,
-          placeholders: {
-            ...base.placeholders,
-            default: t('Write, press / to insert, or Space to ask Dito'),
-          },
+    latestRef.current = { onChange, onReady, onAI, onFocusBlock, onSourceModeChange }
+  }, [onChange, onReady, onAI, onFocusBlock, onSourceModeChange])
+
+  const markerEditor = useMemo(
+    () => ({
+      onChange: (cb: () => void) => {
+        changeListenersRef.current.add(cb)
+        return () => {
+          changeListenersRef.current.delete(cb)
         }
-      })(),
-      initialContent: page.blocks?.length
-        ? (fitSchema(page.blocks) as PartialBlock<
-            typeof schema.blockSchema,
-            typeof schema.inlineContentSchema,
-            typeof schema.styleSchema
-          >[])
-        : undefined,
-      uploadFile: async file => {
-        const body = new FormData()
-        body.append('file', file)
-        const res = await apiFetch(apiUrl(`/api/documents/${page.id}/assets`), {
-          method: 'POST',
-          body,
-        })
-        if (!res.ok) {
-          const error = await res.json().catch(() => ({}))
-          throw new Error(t(error.detail || 'Upload failed'))
-        }
-        return (await res.json()).url as string
       },
-    },
-    [page.id]
+    }),
+    []
   )
+
+  const commitBlocks = useCallback((nextBlocks: NoteBlock[], emitToParent = true) => {
+    const normalized = ensureNonEmptyBlocks(nextBlocks)
+    const nextMd = noteBlocksToMarkdown(normalized)
+    blocksRef.current = normalized
+    setBlocks(normalized)
+    setEditorMarkdown(nextMd)
+    changeListenersRef.current.forEach(cb => cb())
+    if (emitToParent) {
+      latestRef.current.onChange(normalized)
+    }
+  }, [])
+
+  const updateRichBlock = useCallback(
+    (blockId: string, updater: (prev: NoteBlock) => NoteBlock, emitToParent = true) => {
+      const current = blocksRef.current
+      const existing = current.find(b => b.id === blockId)
+      if (!existing) return
+      const updated = updater(existing)
+      if (updated === existing) return
+
+      const nextBlocks = current.map(b => (b.id === blockId ? updated : b))
+      blocksRef.current = nextBlocks
+      setBlocks(nextBlocks)
+      changeListenersRef.current.forEach(cb => cb())
+
+      const updatedInMuya =
+        !sourceModeRef.current &&
+        Boolean(markTextRef.current?.updateDeepTutorBlock(blockId, updated, 'user'))
+      if (!updatedInMuya) {
+        setEditorMarkdown(noteBlocksToMarkdown(nextBlocks))
+      }
+
+      if (emitToParent) {
+        latestRef.current.onChange(nextBlocks)
+      }
+    },
+    []
+  )
+
+  // Reset editor state cleanly when switching pages (even if mounted without key change)
+  const pageIdRef = useRef(page.id)
+  useEffect(() => {
+    if (pageIdRef.current !== page.id) {
+      pageIdRef.current = page.id
+      const fresh = resolveInitialBlocks(page)
+      blocksRef.current = fresh
+      setBlocks(fresh)
+      setEditorMarkdown(noteBlocksToMarkdown(fresh))
+      activeBlockIdRef.current = fresh[0]?.id ?? null
+      setMenu(null)
+    }
+  }, [page])
+
+  const uploadAssetFile = useCallback(
+    async (file: File): Promise<string> => {
+      const body = new FormData()
+      body.append('file', file)
+      const res = await apiFetch(apiUrl(`/api/documents/${page.id}/assets`), {
+        method: 'POST',
+        body,
+      })
+      if (!res.ok) {
+        const error = await res.json().catch(() => ({}))
+        throw new Error(t(error.detail || 'Upload failed'))
+      }
+      return (await res.json()).url as string
+    },
+    [page.id, t]
+  )
+
+  const handleUploadFiles = useCallback(
+    async (files: File[], afterBlockId?: string | null) => {
+      const anchor = afterBlockId || activeBlockIdRef.current
+      for (const file of files) {
+        const id = createId()
+        activeNoteUploads.add(id)
+        const placeholder: NoteBlock = {
+          id,
+          type: 'noteUpload',
+          props: { name: file.name, error: '' },
+          children: [],
+        }
+        commitBlocks(insertBlocksAfter(blocksRef.current, anchor, [placeholder]), true)
+        try {
+          const type = noteMediaType(file)
+          const url = await uploadAssetFile(file)
+          const uploadedBlock: NoteBlock =
+            type === 'image'
+              ? {
+                  id,
+                  type: 'image',
+                  props: { url: typeof url === 'string' ? url : '', name: file.name, caption: '' },
+                  children: [],
+                }
+              : {
+                  id,
+                  type,
+                  props: { url: typeof url === 'string' ? url : '', name: file.name },
+                  children: [],
+                }
+          const currentBlocks = blocksRef.current
+          if (currentBlocks.some(b => b.id === id)) {
+            const replaced = currentBlocks.map(b => (b.id === id ? uploadedBlock : b))
+            commitBlocks(replaced, true)
+          }
+          if (type === 'image') {
+            markTextRef.current?.focus('end')
+          }
+        } catch (err) {
+          updateRichBlock(
+            id,
+            prev => ({
+              ...prev,
+              props: {
+                ...prev.props,
+                error: t(err instanceof Error ? err.message : 'Upload failed'),
+              },
+            }),
+            true
+          )
+        } finally {
+          activeNoteUploads.delete(id)
+        }
+      }
+    },
+    [commitBlocks, t, updateRichBlock, uploadAssetFile]
+  )
+
+  // Listen for upload retry requests from NoteRichCard upload placeholders
   useEffect(() => {
     const retry = (event: Event) => {
-      uploadRetry.current = (event as CustomEvent).detail.blockId
-      if (uploadInput.current) {
-        uploadInput.current.accept = noteMediaAccept
-        uploadInput.current.click()
+      uploadRetryRef.current = (event as CustomEvent).detail.blockId
+      if (uploadInputRef.current) {
+        uploadInputRef.current.accept = noteMediaAccept
+        uploadInputRef.current.click()
       }
     }
-    const el = container.current
+    const el = containerEl
     el?.addEventListener('note-upload-retry', retry)
     return () => el?.removeEventListener('note-upload-retry', retry)
-  }, [])
-  const parseMarkdown = useCallback(
-    (text: string) =>
-      parseNoteMarkdown(text, value => editor.tryParseMarkdownToBlocks(value) as NoteBlock[]),
-    [editor]
-  )
+  }, [containerEl])
+
+  // Register imperative NoteEditorHandle once ready
   useEffect(() => {
-    let cancelled = false
-    // BlockNote mounts React node views synchronously; initialize after React commits.
-    queueMicrotask(() => {
-      if (cancelled || initialized.current) return
-      initialized.current = true
-      if (page.blocks === null && page.content)
-        editor.replaceBlocks(editor.document, parseMarkdown(page.content) as typeof editor.document)
-      const insertClips = (clips: NoteClipInput[]) => {
-        insertNoteClips(editor, clips)
-        // PickerShell restores focus when it closes. Return to the document
-        // afterwards so immediate undo/redo works without an extra click.
-        requestAnimationFrame(() => {
-          if (container.current) editor.focus()
-        })
-      }
-      latest.current.onReady({
-        blocks: () => editor.document as NoteBlock[],
-        setEditable: editable => {
-          editor.isEditable = editable
-        },
-        replace: blocks => {
-          // Each acceptance is one undo step, independent of nearby typing or
-          // another approval, even when the responses arrive within 500 ms.
-          editor.transact(tr => closeHistory(tr))
-          editor.replaceBlocks(
-            editor.document,
-            blocks.length
-              ? (fitSchema(blocks as NoteBlock[]) as typeof editor.document)
-              : [{ type: 'paragraph' }]
-          )
-          editor.transact(tr => closeHistory(tr))
-        },
-        parse: parseMarkdown,
-        insertClip: (title, markdown, sourceUrl, sourceId = '', favorite) =>
-          insertClips([{ title, markdown, sourceUrl, sourceId, favorite }]),
-        insertClips,
-        insertLearningAfter: (blockId, kind, prompt) => {
-          const anchor = editor.getBlock(blockId)
-          if (!anchor) return null
-          const [created] = editor.insertBlocks(
-            [{ type: 'learning', props: { kind, prompt } }],
-            anchor,
-            'after'
-          )
-          return created?.id ?? null
-        },
-        updateLearningPrompt: (blockId, prompt) => {
-          const target = editor.getBlock(blockId)
-          if (target?.type === 'learning' && target.props.prompt !== prompt)
-            editor.updateBlock(target, { props: { prompt } })
-        },
-        cursorBlockId: () => {
-          try {
-            return editor.getTextCursorPosition().block.id
-          } catch {
-            return (editor.document[0] as NoteBlock | undefined)?.id ?? null
-          }
-        },
-        hasBlock: id => Boolean(editor.getBlock(id)),
-        focusBlock: id => {
-          if (editor.getBlock(id)) {
-            editor.setTextCursorPosition(id, 'start')
-            editor.focus()
-            container.current
-              ?.querySelector(`[data-id="${CSS.escape(id)}"]`)
-              ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-          }
-        },
-      })
-      ready.current = true
-      const target = window.location.hash.slice(1)
-      if (target && editor.getBlock(target)) {
-        editor.setTextCursorPosition(target, 'start')
-        container.current
-          ?.querySelector(`[data-id="${CSS.escape(target)}"]`)
-          ?.scrollIntoView({ block: 'center' })
-      }
-      // Persist the first conversion as a revisioned migration, even before typing.
-      if (page.blocks === null) latest.current.onChange(editor.document as NoteBlock[])
+    latestRef.current.onReady({
+      blocks: () => blocksRef.current,
+      setEditable: value => setEditable(value),
+      replace: nextBlocks => {
+        const fitted = nextBlocks.length ? fitSchema(nextBlocks) : [emptyParagraphBlock()]
+        commitBlocks(fitted, true)
+      },
+      parse: markdown => parseLegacyNoteContent(markdown),
+      insertClip: (title, markdown, sourceUrl, sourceId = '', favorite) => {
+        const clip = buildClipBlock({ title, markdown, sourceUrl, sourceId, favorite })
+        commitBlocks(insertBlocksAfter(blocksRef.current, activeBlockIdRef.current, [clip]), true)
+        activeBlockIdRef.current = clip.id
+      },
+      insertClips: clips => {
+        if (!clips.length) return
+        const created = clips.map(buildClipBlock)
+        commitBlocks(insertBlocksAfter(blocksRef.current, activeBlockIdRef.current, created), true)
+        const lastId = created.at(-1)?.id
+        if (lastId) activeBlockIdRef.current = lastId
+      },
+      focusBlock: id => {
+        activeBlockIdRef.current = id
+        const el = containerRef.current ? findNoteBlockElement(containerRef.current, id) : null
+        if (el) {
+          el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        }
+        markTextRef.current?.focusBlock(id)
+      },
+      insertLearningAfter: (blockId, kind, prompt) => {
+        const currentBlocks = blocksRef.current
+        if (!currentBlocks.some(b => b.id === blockId)) return null
+        const created: NoteBlock = {
+          id: createId(),
+          type: 'learning',
+          props: { kind, prompt, markdown: '', data: '{}', sourceUrl: '' },
+          children: [],
+        }
+        commitBlocks(insertBlocksAfter(currentBlocks, blockId, [created]), true)
+        return created.id
+      },
+      updateLearningPrompt: (blockId, prompt) => {
+        updateRichBlock(
+          blockId,
+          prev =>
+            prev.type === 'learning' && prev.props?.prompt !== prompt
+              ? { ...prev, props: { ...prev.props, prompt } }
+              : prev,
+          true
+        )
+      },
+      cursorBlockId: () => {
+        const all = blocksRef.current
+        if (activeBlockIdRef.current && all.some(b => b.id === activeBlockIdRef.current)) {
+          return activeBlockIdRef.current
+        }
+        return all[0]?.id ?? null
+      },
+      hasBlock: id => blocksRef.current.some(b => b.id === id),
+      toggleSourceMode: (force?: boolean) => {
+        markTextRef.current?.toggleSourceMode(force)
+      },
+      openSearch: () => {
+        markTextRef.current?.openSearch()
+      },
     })
+
+    const targetHash = window.location.hash.slice(1)
+    if (targetHash && containerRef.current) {
+      const targetEl = findNoteBlockElement(containerRef.current, targetHash)
+      targetEl?.scrollIntoView({ block: 'center' })
+    }
+
+    if (page.blocks === null) {
+      latestRef.current.onChange(blocksRef.current)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page.id])
+
+  // Load notebook pages lazily when [[ or @ menu opens
+  useEffect(() => {
+    if (!menu || (menu.kind !== 'page' && menu.kind !== 'mention')) return
+    let cancelled = false
+    setPagesLoading(true)
+    listNotes()
+      .then(({ documents }) => {
+        if (!cancelled) setPageSummaries(documents)
+      })
+      .catch(() => {
+        if (!cancelled) setPageSummaries([])
+      })
+      .finally(() => {
+        if (!cancelled) setPagesLoading(false)
+      })
     return () => {
       cancelled = true
     }
-  }, [editor, page.blocks, page.content, parseMarkdown])
-  /** Open a conversation on the caret's line; with a selection, about it. */
-  const ai = useCallback(
-    (instruction: string) => {
-      const quote = editor.getSelectedText().trim()
-      const block = editor.getTextCursorPosition().block
-      latest.current.onAI({
-        blockId: block.id,
-        quote: quote || undefined,
-        prompt: instruction || undefined,
-        autoSend: Boolean(instruction && quote),
-      })
-    },
-    [editor]
-  )
-  const getItems = async (query: string): Promise<NoteMenuItem[]> => {
-    const insert = (block: Record<string, unknown>) => {
-      const current = editor.getTextCursorPosition().block
-      const empty =
-        current.type === 'paragraph' && (!current.content || current.content.length === 0)
-      const [created] = empty
-        ? editor.replaceBlocks(
-            [current],
-            [
-              block as PartialBlock<
-                typeof schema.blockSchema,
-                typeof schema.inlineContentSchema,
-                typeof schema.styleSchema
-              >,
-            ]
-          ).insertedBlocks
-        : editor.insertBlocks(
-            [
-              block as PartialBlock<
-                typeof schema.blockSchema,
-                typeof schema.inlineContentSchema,
-                typeof schema.styleSchema
-              >,
-            ],
-            current,
-            'after'
-          )
-      if (created) {
-        // Form blocks own focus. Focusing the editor here immediately blurs an
-        // auto-focused formula input and closes it before the user can type.
-        if (['math', 'webCard', 'htmlEmbed', 'learning'].includes(created.type)) {
-          // SuggestionMenu restores editor focus after the insertion callback.
-          // Hand it to the new form after that transaction and React commit.
-          requestAnimationFrame(() => {
-            container.current
-              ?.querySelector<HTMLElement>(
-                `[data-id="${CSS.escape(created.id)}"] input, [data-id="${CSS.escape(created.id)}"] textarea`
-              )
-              ?.focus()
-          })
-        } else {
-          const target =
-            created.type === 'noteColumns'
-              ? created.children?.[0]?.children?.[0]?.id || created.id
-              : created.id
-          editor.setTextCursorPosition(target, 'start')
-          editor.focus()
-        }
+  }, [menu])
+
+  const insertRichBlockFromSlash = useCallback(
+    (block: NoteBlock, focusForm = false) => {
+      const split = markTextRef.current?.consumeSlashTrigger()
+      if (!split) {
+        commitBlocks(insertBlocksAfter(blocksRef.current, activeBlockIdRef.current, [block]), true)
+      } else {
+        commitBlocks([...split.beforeBlocks, block, ...split.afterBlocks], true)
       }
-      return created
+
+      setMenu(null)
+      activeBlockIdRef.current = block.id
+      if (focusForm) {
+        requestAnimationFrame(() => {
+          const el = containerRef.current
+            ? findNoteBlockElement(containerRef.current, block.id)
+            : null
+          el?.querySelector<HTMLElement>('input, textarea')?.focus()
+        })
+      }
+    },
+    [commitBlocks]
+  )
+
+  const menuItems = useMemo<NoteMenuItem[]>(() => {
+    if (!menu) return []
+    const needle = menu.query.toLowerCase().trim()
+
+    if (menu.kind === 'page') {
+      const docs = pageSummaries || []
+      return docs
+        .filter(d => d.id !== page.id && d.title.toLowerCase().includes(needle))
+        .slice(0, 15)
+        .map(d => ({
+          title: d.title,
+          preview: 'pageLink' as const,
+          previewTitle: d.title,
+          subtext: t('Open linked page'),
+          icon: <FileText size={19} />,
+          onItemClick: () => {
+            markTextRef.current?.completePageLink(d.title, `/co-writer/${d.id}`)
+            setMenu(null)
+          },
+        }))
     }
-    const item = (
+
+    if (menu.kind === 'mention') {
+      const docs = (pageSummaries || [])
+        .filter(d => d.id !== page.id && d.title.toLowerCase().includes(needle))
+        .slice(0, 12)
+        .map<NoteMenuItem>(d => ({
+          title: d.title,
+          preview: 'pageLink',
+          previewTitle: d.title,
+          subtext: t('Open linked page'),
+          icon: <FileText size={19} />,
+          onItemClick: () => {
+            markTextRef.current?.consumeAtTrigger(`[${d.title}](/co-writer/${d.id}) `)
+            setMenu(null)
+          },
+        }))
+      const suggested: NoteMenuItem[] = [
+        {
+          title: t('Reference a source'),
+          preview: 'source',
+          onItemClick: () => {
+            markTextRef.current?.consumeAtTrigger('')
+            setMenu(null)
+            containerRef.current?.dispatchEvent(new CustomEvent('note-sources', { bubbles: true }))
+          },
+        },
+        {
+          title: t('Insert favorite'),
+          preview: 'favorite',
+          onItemClick: () => {
+            markTextRef.current?.consumeAtTrigger('')
+            setMenu(null)
+            containerRef.current?.dispatchEvent(
+              new CustomEvent('note-favorites', { bubbles: true })
+            )
+          },
+        },
+      ]
+      return [...suggested, ...docs]
+    }
+
+    // Unified `/` and `、` insert menu: MarkText markdown blocks + DeepTutor rich/AI blocks
+    const mkItem = (
       title: string,
       group: string,
       subtext: string,
       aliases: string[],
-      Icon: typeof Info,
+      IconComponent: typeof Info,
       action: () => void,
       preview: BlockPreviewKind,
       shortcut?: string
@@ -1003,484 +794,608 @@ export default function NoteEditor({
       group: t(group),
       subtext: t(subtext),
       aliases,
-      icon: <Icon size={19} strokeWidth={1.6} />,
+      icon: <IconComponent size={19} strokeWidth={1.6} />,
       onItemClick: action,
       preview,
       shortcut,
     })
-    const shortcuts: Record<string, string> = {
-      heading: '#',
-      heading_2: '##',
-      heading_3: '###',
-      heading_4: '####',
-      bullet_list: '-',
-      numbered_list: '1.',
-      check_list: '[]',
-      toggle_list: '>',
-      quote: '"',
-      code_block: '```',
-      divider: '---',
+
+    const runMarkdown = (action: EditorBlockAction) => {
+      markTextRef.current?.transformBlock(action)
+      setMenu(null)
     }
-    const defaults = getDefaultReactSlashMenuItems(editor).flatMap(i => {
-      const key = (i as { key?: string }).key || ''
-      return isBasicPreviewKind(key)
-        ? [{ ...i, preview: key, group: t('Basic blocks'), shortcut: shortcuts[key] }]
-        : []
+
+    const basicItems: NoteMenuItem[] = [
+      mkItem(
+        'Heading 1',
+        'Basic blocks',
+        'Give this section a clear place in your notes.',
+        ['h1', 'heading1', '标题'],
+        Heading1,
+        () => runMarkdown('heading-1'),
+        'heading',
+        '#'
+      ),
+      mkItem(
+        'Heading 2',
+        'Basic blocks',
+        'Give this section a clear place in your notes.',
+        ['h2', 'heading2', '标题'],
+        Heading2,
+        () => runMarkdown('heading-2'),
+        'heading_2',
+        '##'
+      ),
+      mkItem(
+        'Heading 3',
+        'Basic blocks',
+        'Give this section a clear place in your notes.',
+        ['h3', 'heading3', '标题'],
+        Heading3,
+        () => runMarkdown('heading-3'),
+        'heading_3',
+        '###'
+      ),
+      mkItem(
+        'Paragraph',
+        'Basic blocks',
+        'Write a thought, connect it to what you know, and let the next idea follow.',
+        ['text', 'p', '正文'],
+        Type,
+        () => runMarkdown('paragraph'),
+        'paragraph'
+      ),
+      mkItem(
+        'Bullet List',
+        'Basic blocks',
+        'Make room for your next idea.',
+        ['ul', 'bullet', '列表'],
+        List,
+        () => runMarkdown('bullet-list'),
+        'bullet_list',
+        '-'
+      ),
+      mkItem(
+        'Numbered List',
+        'Basic blocks',
+        'Make room for your next idea.',
+        ['ol', 'numbered', '编号'],
+        ListOrdered,
+        () => runMarkdown('order-list'),
+        'numbered_list',
+        '1.'
+      ),
+      mkItem(
+        'Task List',
+        'Basic blocks',
+        'View and update tasks from this workspace.',
+        ['todo', 'checkbox', '待办'],
+        CheckSquare,
+        () => runMarkdown('task-list'),
+        'check_list',
+        '[]'
+      ),
+      mkItem(
+        'Blockquote',
+        'Basic blocks',
+        'Keep the key idea in sight.',
+        ['quote', '引用'],
+        Quote,
+        () => runMarkdown('block-quote'),
+        'quote',
+        '>'
+      ),
+      mkItem(
+        'Code Block',
+        'Basic blocks',
+        'Explore the details',
+        ['code', '代码'],
+        Code,
+        () => runMarkdown('code-block'),
+        'code_block',
+        '```'
+      ),
+      mkItem(
+        'Table',
+        'Basic blocks',
+        'Arrange related ideas side by side. Stacks on small screens.',
+        ['table', '表格'],
+        Table2,
+        () => runMarkdown('table'),
+        'table'
+      ),
+      mkItem(
+        'Horizontal Rule',
+        'Basic blocks',
+        'Make room for your next idea.',
+        ['hr', 'divider', '分割线'],
+        Minus,
+        () => runMarkdown('thematic-break'),
+        'divider',
+        '---'
+      ),
+    ]
+    basicItems.sort((a, b) => {
+      const ia = isBasicPreviewKind(a.preview) ? basicPreviewKinds.indexOf(a.preview) : 999
+      const ib = isBasicPreviewKind(b.preview) ? basicPreviewKinds.indexOf(b.preview) : 999
+      return ia - ib
     })
-    defaults.sort(
-      (a, b) => basicPreviewKinds.indexOf(a.preview) - basicPreviewKinds.indexOf(b.preview)
-    )
-    const items: NoteMenuItem[] = [
-      item(
+
+    const allItems: NoteMenuItem[] = [
+      mkItem(
         'Ask Dito',
         'Suggested',
         'Write, explain or improve this part of your note.',
         ['ai', '生成', '续写'],
         Sparkles,
-        () => ai(''),
+        () => {
+          const split = markTextRef.current?.consumeSlashTrigger()
+          let nextId = menu.blockId || activeBlockIdRef.current
+          if (split) {
+            const combined = [...split.beforeBlocks, ...split.afterBlocks]
+            if (combined.length) {
+              commitBlocks(combined, true)
+            } else {
+              const fallback = emptyParagraphBlock(split.anchorBlockId || createId())
+              commitBlocks([fallback], true)
+              nextId = fallback.id
+            }
+          }
+          setMenu(null)
+          const bid = nextId || blocksRef.current[0]?.id || ''
+          latestRef.current.onAI({ blockId: bid })
+        },
         'ai'
       ),
-      item(
+      mkItem(
         'Reference a source',
         'Suggested',
         'Bring in a passage from your reading, chats or knowledge bases.',
         ['source', '引用', '知识'],
         BookOpen,
-        () => container.current?.dispatchEvent(new CustomEvent('note-sources', { bubbles: true })),
+        () => {
+          markTextRef.current?.transformBlock('paragraph')
+          setMenu(null)
+          containerRef.current?.dispatchEvent(new CustomEvent('note-sources', { bubbles: true }))
+        },
         'source'
       ),
-      item(
+      mkItem(
         'Insert favorite',
         'Suggested',
         'Keep an original answer with its source.',
         ['favorite', '收藏'],
         Bookmark,
-        () =>
-          container.current?.dispatchEvent(new CustomEvent('note-favorites', { bubbles: true })),
+        () => {
+          markTextRef.current?.transformBlock('paragraph')
+          setMenu(null)
+          containerRef.current?.dispatchEvent(new CustomEvent('note-favorites', { bubbles: true }))
+        },
         'favorite'
       ),
-      ...defaults,
-      item(
+      ...basicItems,
+      mkItem(
         'Callout',
         'Basic blocks',
         'Highlight a key idea, tip or warning.',
         ['callout', '标注', '提示'],
         Info,
-        () => insert({ type: 'callout' }),
+        () =>
+          insertRichBlockFromSlash(
+            { id: createId(), type: 'callout', props: { tone: 'tip' }, content: [], children: [] },
+            true
+          ),
         'callout'
       ),
-      item(
+      mkItem(
         'Page link',
         'Basic blocks',
         'Link to another notebook page.',
         ['page', '页面', '链接'],
         FileText,
-        () => editor.getExtension(SuggestionMenu)?.openSuggestionMenu('[['),
-        'pageLink'
+        () => {
+          setMenu({
+            kind: 'page',
+            blockId: menu.blockId,
+            query: '',
+            rect: menu.rect,
+          })
+          setMenuSelectedIndex(0)
+        },
+        'pageLink',
+        '[['
       ),
       ...(
         [
           ['image', 'Image', ImageIcon, 'image/png,image/jpeg,image/gif,image/webp', '图片'],
           ['video', 'Video', Film, 'video/mp4', '视频'],
-          ['audio', 'Audio', Music, 'audio/mpeg,audio/wav', '音频'],
-          ['file', 'File', Upload, noteMediaAccept, '文件'],
+          ['audio', 'Audio recording', Music, 'audio/mpeg,audio/wav', '音频'],
+          ['file', 'Files', Upload, noteMediaAccept, '文件'],
         ] as const
-      ).map(([key, label, Icon, accept, alias]) =>
-        item(
+      ).map(([key, label, IconComponent, accept, alias]) =>
+        mkItem(
           label,
           'Media',
           'Upload a file to this page.',
           [key, alias],
-          Icon,
+          IconComponent,
           () => {
-            if (uploadInput.current) {
-              uploadAnchor.current = editor.getTextCursorPosition().block.id
-              uploadRetry.current = null
-              uploadInput.current.accept = accept
-              uploadInput.current.click()
+            markTextRef.current?.transformBlock('paragraph')
+            setMenu(null)
+            if (uploadInputRef.current) {
+              uploadAnchorRef.current = menu.blockId || activeBlockIdRef.current
+              uploadRetryRef.current = null
+              uploadInputRef.current.accept = accept
+              uploadInputRef.current.click()
             }
           },
           key
         )
       ),
-      item(
+      mkItem(
         'Web bookmark',
         'Media',
         'Save a link with a title and a short description.',
         ['bookmark', '书签'],
         Bookmark,
-        () => insert({ type: 'webCard' }),
+        () =>
+          insertRichBlockFromSlash(
+            { id: createId(), type: 'webCard', props: { mode: 'bookmark' }, children: [] },
+            true
+          ),
         'bookmark'
       ),
-      item(
+      mkItem(
         'Embed',
         'Media',
         'Display an external page that allows embedding.',
         ['embed', '嵌入'],
         Globe,
-        () => insert({ type: 'webCard', props: { mode: 'embed' } }),
+        () =>
+          insertRichBlockFromSlash(
+            { id: createId(), type: 'webCard', props: { mode: 'embed' }, children: [] },
+            true
+          ),
         'embed'
       ),
-      item(
+      mkItem(
         'HTML',
         'Media',
         'Preview HTML inside an isolated frame.',
         ['html', '网页'],
         FileCode,
-        () => insert({ type: 'htmlEmbed' }),
+        () =>
+          insertRichBlockFromSlash(
+            { id: createId(), type: 'htmlEmbed', props: { source: '' }, children: [] },
+            true
+          ),
         'htmlEmbed'
       ),
       ...(['table', 'board', 'list'] as const).map(view =>
-        item(
+        mkItem(
           { table: 'Task table', board: 'Task board', list: 'Task list' }[view],
           'Linked views',
           'View and update tasks from this workspace.',
           ['task', view, '任务', { table: '表格', board: '看板', list: '列表' }[view]],
           Table2,
-          () => insert({ type: 'taskView', props: { view } }),
+          () =>
+            insertRichBlockFromSlash({
+              id: createId(),
+              type: 'taskView',
+              props: { view },
+              children: [],
+            }),
           `task_${view}`
         )
       ),
-      item(
+      mkItem(
         'Table of contents',
         'Advanced blocks',
         'Jump to headings; updates as your page changes.',
         ['toc', '目录'],
         ListTree,
-        () => insert({ type: 'tableOfContents' }),
+        () =>
+          insertRichBlockFromSlash({
+            id: createId(),
+            type: 'tableOfContents',
+            props: {},
+            children: [],
+          }),
         'toc'
       ),
-      item(
+      mkItem(
         'Math formula',
         'Advanced blocks',
         'Write a mathematical expression using LaTeX.',
         ['math', '公式'],
         Sigma,
-        () => insert({ type: 'math' }),
+        () => runMarkdown('math-block'),
         'math',
         '$$'
       ),
+      mkItem(
+        'Mermaid Diagram',
+        'Advanced blocks',
+        'Diagram',
+        ['mermaid', 'diagram', '流程图'],
+        Network,
+        () => runMarkdown('mermaid'),
+        'mermaid'
+      ),
       ...([1, 2, 3] as const).map(level =>
-        item(
+        mkItem(
           `Toggle heading ${level}`,
           'Advanced blocks',
           'Keep supporting notes inside a collapsible heading.',
           ['toggle', '折叠', `h${level}`],
           [Heading1, Heading2, Heading3][level - 1],
           () =>
-            insert({ type: 'toggleHeading', props: { level }, children: [{ type: 'paragraph' }] }),
+            insertRichBlockFromSlash(
+              {
+                id: createId(),
+                type: 'toggleHeading',
+                props: { level, collapsed: false },
+                content: [],
+                children: [],
+              },
+              true
+            ),
           `toggle_heading_${level}`
         )
       ),
       ...([2, 3, 4, 5] as const).map(count =>
-        item(
+        mkItem(
           `${count} columns`,
           'Advanced blocks',
           'Arrange related ideas side by side. Stacks on small screens.',
           ['columns', '列', String(count)],
           Columns2,
           () =>
-            insert({
-              type: 'noteColumns',
-              children: Array.from({ length: count }, () => ({
-                type: 'noteColumn',
-                children: [{ type: 'paragraph' }],
-              })),
-            }),
+            insertRichBlockFromSlash(
+              {
+                id: createId(),
+                type: 'noteColumns',
+                props: {},
+                children: Array.from({ length: count }, () => ({
+                  id: createId(),
+                  type: 'noteColumn',
+                  props: {},
+                  children: [emptyParagraphBlock()],
+                })),
+              },
+              true
+            ),
           `columns_${count}`
         )
       ),
-      item(
+      mkItem(
         'Date',
         'Inline',
         'Add an editable date in your text.',
         ['date', '日期'],
         CalendarDays,
-        () =>
-          editor.insertInlineContent([
-            { type: 'noteDate', props: { date: new Date().toLocaleDateString('en-CA') } },
-            ' ',
-          ]),
+        () => {
+          markTextRef.current?.insertInlineText(`${new Date().toLocaleDateString('en-CA')} `)
+          setMenu(null)
+        },
         'date'
       ),
-      item(
+      mkItem(
         'Inline formula',
         'Inline',
         'Place a formula within a sentence.',
         ['inline math', '行内公式'],
         Sigma,
-        () => editor.insertInlineContent([{ type: 'inlineMath', props: { formula: 'x^2' } }, ' ']),
+        () => {
+          markTextRef.current?.insertInlineText('$x^2$ ')
+          setMenu(null)
+        },
         'inlineMath',
         '$…$'
       ),
       ...LEARNING_KINDS.map(({ kind, label, alias, Icon }) =>
-        item(
+        mkItem(
           label,
           'Learning',
           'Create learning material grounded in this page.',
           [kind, alias],
           Icon,
-          () => {
-            insert({ type: 'learning', props: { kind } })
-          },
+          () =>
+            insertRichBlockFromSlash(
+              {
+                id: createId(),
+                type: 'learning',
+                props: { kind, prompt: '', markdown: '', data: '{}', sourceUrl: '' },
+                children: [],
+              },
+              true
+            ),
           ({ image: 'generated_image', audio: 'podcast' }[kind] || kind) as BlockPreviewKind
         )
       ),
     ]
-    const needle = query.toLowerCase().trim()
-    return items.filter(i =>
-      [i.title, ...(i.aliases || [])].some(label => label.toLowerCase().includes(needle))
+
+    if (!needle) return allItems
+    return allItems.filter(item =>
+      [item.title, ...(item.aliases || [])].some(candidate =>
+        candidate.toLowerCase().includes(needle)
+      )
     )
-  }
-  const pageItems = async (query: string): Promise<NoteMenuItem[]> => {
-    const { documents } = await listNotes()
-    return documents
-      .filter(d => d.id !== page.id && d.title.toLowerCase().includes(query.toLowerCase()))
-      .slice(0, 15)
-      .map(d => ({
-        title: d.title,
-        preview: 'pageLink' as const,
-        previewTitle: d.title,
-        subtext: t('Open linked page'),
-        icon: <FileText size={19} />,
-        onItemClick: () =>
-          editor.insertInlineContent([
-            { type: 'pageLink', props: { pageId: d.id, title: d.title } },
-            ' ',
-          ]),
-      }))
-  }
-  const Toolbar = () => {
-    const activeStyles = useActiveStyles(editor)
-    const [panel, setPanel] = useState<'link' | 'ai' | 'color' | null>(null)
-    const [linkUrl, setLinkUrl] = useState('')
-    const [linkError, setLinkError] = useState('')
-    // Atomic source/media blocks cannot receive inline formatting. BlockNote
-    // also selects these on interaction; only offer tools for selected text.
-    if (!editor.getSelectedText().trim()) return null
-    const keep = (e: React.MouseEvent) => e.preventDefault()
-    const color = activeStyles.textColor || 'default'
-    return (
-      <div
-        className="dt-note-toolbar"
-        onMouseDown={e => {
-          if (!(e.target as HTMLElement).closest('input')) e.preventDefault()
-        }}
-      >
-        <button
-          className={`dt-note-toolbar-ai ${panel === 'ai' ? 'is-open' : ''}`}
-          aria-haspopup="menu"
-          aria-expanded={panel === 'ai'}
-          onMouseDown={keep}
-          onClick={() => setPanel(panel === 'ai' ? null : 'ai')}
-        >
-          <Sparkles size={14} />
-          {t('Ask Dito')}
-          <ChevronDown size={12} className="opacity-60" />
-        </button>
-        <span className="dt-note-toolbar-sep" aria-hidden />
-        {(
-          [
-            ['bold', Bold, 'Bold'],
-            ['italic', Italic, 'Italic'],
-            ['underline', Underline, 'Underline'],
-            ['strike', Strikethrough, 'Strikethrough'],
-            ['code', Code, 'Code'],
-          ] as const
-        ).map(([style, Icon, label]) => (
-          <Tooltip key={style} label={t(label)}>
-            <button
-              aria-label={t(label)}
-              aria-pressed={!!activeStyles[style]}
-              onMouseDown={keep}
-              onClick={() => editor.toggleStyles({ [style]: true })}
-            >
-              <Icon size={15} />
-            </button>
-          </Tooltip>
-        ))}
-        <Tooltip label={t('Link')}>
-          <button
-            aria-label={t('Link')}
-            aria-expanded={panel === 'link'}
-            onMouseDown={keep}
-            onClick={() => setPanel(panel === 'link' ? null : 'link')}
-          >
-            <LinkIcon size={15} />
-          </button>
-        </Tooltip>
-        <Tooltip label={t('Text color')}>
-          <button
-            aria-label={t('Text color')}
-            aria-haspopup="menu"
-            aria-expanded={panel === 'color'}
-            onMouseDown={keep}
-            onClick={() => setPanel(panel === 'color' ? null : 'color')}
-          >
-            <span className="dt-note-color-glyph" data-color={color}>
-              A
-            </span>
-            <ChevronDown size={11} className="opacity-60" />
-          </button>
-        </Tooltip>
-        {panel === 'ai' && (
-          <div className="dt-note-toolbar-panel" role="menu">
-            {(
-              [
-                ['Rewrite', 'Rewrite the selected text; preserve the rest of the block', PenLine],
-                ['Make shorter', 'Shorten the selected text', Minimize2],
-                ['Make longer', 'Expand the selected text', Maximize2],
-                ['Translate', 'Translate the selected text', Languages],
-                ['Explain in a comment', 'Explain this passage in a comment', MessageSquareText],
-              ] as const
-            ).map(([label, prompt, Icon]) => (
-              <button
-                key={label}
-                role="menuitem"
-                onMouseDown={keep}
-                onClick={() => {
-                  setPanel(null)
-                  ai(t(prompt))
-                }}
-              >
-                <Icon size={14} />
-                {t(label)}
-              </button>
-            ))}
-            <div className="dt-note-toolbar-divider" />
-            <button
-              role="menuitem"
-              onMouseDown={keep}
-              onClick={() => {
-                setPanel(null)
-                ai('')
-              }}
-            >
-              <Sparkles size={14} />
-              {t('Ask about the selection…')}
-            </button>
-          </div>
-        )}
-        {panel === 'color' && (
-          <div className="dt-note-toolbar-panel is-colors" role="menu">
-            {Object.entries({
-              default: t('Default color'),
-              gray: t('Gray color'),
-              red: t('Red color'),
-              orange: t('Orange color'),
-              yellow: t('Yellow color'),
-              green: t('Green color'),
-              blue: t('Blue color'),
-              purple: t('Purple color'),
-            }).map(([c, name]) => (
-              <button
-                key={c}
-                role="menuitemradio"
-                aria-checked={color === c}
-                onMouseDown={keep}
-                onClick={() => {
-                  setPanel(null)
-                  if (c === 'default') editor.removeStyles({ textColor: color })
-                  else editor.addStyles({ textColor: c })
-                }}
-              >
-                <span className="dt-note-color-glyph" data-color={c}>
-                  A
-                </span>
-                {name}
-              </button>
-            ))}
-          </div>
-        )}
-        {panel === 'link' && (
-          <form
-            className="dt-note-link-form"
-            onSubmit={e => {
-              e.preventDefault()
-              if (!/^(https?:\/\/|mailto:|\/(?!\/)|#)/i.test(linkUrl.trim())) {
-                setLinkError(t('Enter a valid link'))
-                return
-              }
-              editor.createLink(linkUrl.trim())
-              setPanel(null)
-              editor.focus()
-            }}
-          >
-            <input
-              autoFocus
-              aria-label={t('Link URL')}
-              placeholder={t('Paste a link…')}
-              value={linkUrl}
-              onChange={e => setLinkUrl(e.target.value)}
-              onKeyDown={e => {
-                if (e.key === 'Escape') {
-                  setPanel(null)
-                  editor.focus()
+  }, [commitBlocks, insertRichBlockFromSlash, menu, page.id, pageSummaries, t])
+
+  // Keyboard navigation while unified insert/page menu is open
+  useEffect(() => {
+    if (!menu) return
+    const handleMenuKeyDown = (event: KeyboardEvent) => {
+      if (!menuItems.length && event.key !== 'Escape') return
+      if (event.key === 'ArrowDown') {
+        event.preventDefault()
+        event.stopPropagation()
+        setMenuSelectedIndex(prev => (prev + 1) % menuItems.length)
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault()
+        event.stopPropagation()
+        setMenuSelectedIndex(prev => (prev - 1 + menuItems.length) % menuItems.length)
+      } else if (event.key === 'Enter' || event.key === 'Tab') {
+        const picked = menuItems[menuSelectedIndex] || menuItems[0]
+        if (picked) {
+          event.preventDefault()
+          event.stopPropagation()
+          picked.onItemClick()
+        }
+      } else if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        setMenu(null)
+      }
+    }
+    window.addEventListener('keydown', handleMenuKeyDown, true)
+    return () => window.removeEventListener('keydown', handleMenuKeyDown, true)
+  }, [menu, menuItems, menuSelectedIndex])
+
+  const existingBlockIds = useMemo(() => new Set(blocks.map(b => b.id)), [blocks])
+
+  const pendingSuggestions = useMemo(
+    () => suggestions.filter(s => s.status === 'pending'),
+    [suggestions]
+  )
+
+  const renderDeepTutorBlock = useCallback(
+    (slot: DeepTutorPortalSlot) => {
+      const fromState = blocksRef.current.find(b => b.id === slot.blockId)
+      const fromRaw = parseDeepTutorBlockJson(slot.rawText)
+      const block: NoteBlock =
+        fromState ||
+        fromRaw ||
+        (slot.payload && typeof slot.payload.type === 'string'
+          ? {
+              id: slot.blockId,
+              type: String(slot.payload.type),
+              props:
+                slot.payload.props && typeof slot.payload.props === 'object'
+                  ? (slot.payload.props as Record<string, unknown>)
+                  : {},
+              ...(slot.payload.content !== undefined ? { content: slot.payload.content } : {}),
+              children: Array.isArray(slot.payload.children)
+                ? (slot.payload.children as NoteBlock[])
+                : [],
+            }
+          : emptyParagraphBlock(slot.blockId))
+
+      return (
+        <NoteRichCard
+          block={block}
+          allBlocks={blocks}
+          readOnly={!editable || readOnly}
+          onUpdate={(id, updater) => updateRichBlock(id, updater, true)}
+          onRemove={id => commitBlocks(blocksRef.current.filter(b => b.id !== id), true)}
+          onMove={(id, direction) =>
+            commitBlocks(moveBlockInList(blocksRef.current, id, direction), true)
+          }
+          onAsk={id => latestRef.current.onAI({ blockId: id })}
+        />
+      )
+    },
+    [blocks, commitBlocks, editable, updateRichBlock]
+  )
+
+  const menuCoords = useMemo(() => {
+    if (!menu) return null
+    const menuWidth = Math.min(300, Math.max(220, window.innerWidth - 24))
+    const hostRect = embedded && containerEl ? containerEl.getBoundingClientRect() : null
+    const minLeft = hostRect ? Math.max(12, hostRect.left + 4) : 12
+    const maxLeft = hostRect
+      ? Math.max(minLeft, Math.min(window.innerWidth - menuWidth - 12, hostRect.right - menuWidth - 4))
+      : Math.max(12, window.innerWidth - menuWidth - 12)
+    const left = Math.min(Math.max(minLeft, menu.rect.left), maxLeft)
+    const top = Math.min(menu.rect.bottom + 8, Math.max(12, window.innerHeight - 360))
+    return { left, top }
+  }, [containerEl, embedded, menu])
+
+  const contextMenuExtras = useMemo(
+    () => ({
+      onAskAI: (
+        ctx: {
+          blockId: string | null
+          selectedText: string
+          sectionText: string | null
+        },
+        instruction?: string
+      ) => {
+        const resolvedBlockId =
+          ctx.blockId || activeBlockIdRef.current || blocksRef.current[0]?.id || ''
+        const quote = (ctx.sectionText || ctx.selectedText).trim() || undefined
+        latestRef.current.onAI({
+          blockId: resolvedBlockId,
+          quote,
+          prompt: instruction || undefined,
+          autoSend: Boolean(instruction && quote),
+        })
+      },
+      onInsertPageLink: (ctx: { blockId: string | null; cursorRect: DOMRect }) => {
+        setMenuSelectedIndex(0)
+        setMenu({
+          kind: 'page',
+          blockId: ctx.blockId || activeBlockIdRef.current,
+          query: '',
+          rect: ctx.cursorRect,
+        })
+      },
+      onInsertSource: () => {
+        containerRef.current?.dispatchEvent(new CustomEvent('note-sources', { bubbles: true }))
+      },
+      onInsertFavorite: () => {
+        containerRef.current?.dispatchEvent(
+          new CustomEvent('note-favorites', { bubbles: true })
+        )
+      },
+      onUploadMedia: (ctx: { blockId: string | null }) => {
+        if (!uploadInputRef.current) return
+        uploadAnchorRef.current = ctx.blockId || activeBlockIdRef.current
+        uploadRetryRef.current = null
+        uploadInputRef.current.accept = noteMediaAccept
+        uploadInputRef.current.click()
+      },
+      onInsertRichBlock: (kind: string, ctx: { blockId: string | null }) => {
+        const anchorId = ctx.blockId || activeBlockIdRef.current
+        const block: NoteBlock =
+          kind === 'tableOfContents'
+            ? { id: createId(), type: 'tableOfContents', props: {}, children: [] }
+            : kind === 'taskTable'
+              ? { id: createId(), type: 'taskView', props: { view: 'table' }, children: [] }
+              : {
+                  id: createId(),
+                  type: 'learning',
+                  props: { kind, prompt: '', markdown: '', data: '{}', sourceUrl: '' },
+                  children: [],
                 }
-              }}
-            />
-            <button type="submit">{t('Apply')}</button>
-            {linkError && <p role="alert">{linkError}</p>}
-          </form>
-        )}
-      </div>
-    )
-  }
-  const activeThreadContent = activeThread
-    ? `.dt-note-editor .bn-block-outer[data-id="${CSS.escape(activeThread.blockId)}"] > .bn-block > .bn-block-content`
-    : null
+        commitBlocks(insertBlocksAfter(blocksRef.current, anchorId, [block]), true)
+        activeBlockIdRef.current = block.id
+      },
+    }),
+    [commitBlocks]
+  )
+
   return (
     <div
-      ref={attachContainer}
       className="dt-note-editor"
-      onPointerDownCapture={e => {
-        // Cards (learning blocks, embeds) take no text cursor, so a click on
-        // one is the only sign the learner is looking at it.
-        const target = e.target as HTMLElement
-        if (target.closest('.bn-side-menu, .dt-note-orbs, .dt-note-ask-orb')) return
-        const id = target.closest<HTMLElement>('.bn-block-outer[data-id]')?.dataset.id
-        if (id) latest.current.onFocusBlock?.(id)
-      }}
-      onKeyDownCapture={e => {
-        // Read-only card controls stop ProseMirror's key handling. Keep the
-        // document history accessible while a card button or source has focus.
-        const target = e.target as HTMLElement
-        if (
-          target.closest('.dt-note-favorite') &&
-          !target.closest('input, textarea, [contenteditable="true"]:not(.bn-editor)') &&
-          !e.nativeEvent.isComposing &&
-          !e.altKey &&
-          (e.metaKey || e.ctrlKey) &&
-          ['z', 'y'].includes(e.key.toLowerCase())
-        ) {
-          e.preventDefault()
-          e.stopPropagation()
-          if (e.shiftKey || e.key.toLowerCase() === 'y') editor.redo()
-          else editor.undo()
-          editor.focus()
-        }
-      }}
-      onKeyDown={e => {
-        if (
-          !(
-            e.target instanceof HTMLElement &&
-            e.target.closest('input, textarea, button, [contenteditable="false"]')
-          ) &&
-          !e.nativeEvent.isComposing &&
-          e.key === ' ' &&
-          editor.getTextCursorPosition().block.type === 'paragraph' &&
-          editor.getSelectedText() === ''
-        ) {
-          const content = editor.getTextCursorPosition().block.content
-          if (Array.isArray(content) && content.length === 0) {
-            e.preventDefault()
-            ai('')
-          }
+      ref={attachContainer}
+      data-embedded={embedded ? 'true' : undefined}
+      data-focus-mode={focusMode ? 'true' : undefined}
+      data-typewriter-mode={typewriterMode ? 'true' : undefined}
+      onPointerDownCapture={event => {
+        const target = event.target as HTMLElement | null
+        if (target?.closest('.dt-note-orbs, .dt-note-ask-orb')) return
+        const el = target?.closest<HTMLElement>('[data-note-block-id]')
+        const id = el?.dataset.noteBlockId
+        if (id) {
+          activeBlockIdRef.current = id
+          latestRef.current.onFocusBlock?.(id)
         }
       }}
     >
       <input
-        ref={uploadInput}
+        ref={uploadInputRef}
         type="file"
         accept={noteMediaAccept}
         className="hidden"
@@ -1488,149 +1403,201 @@ export default function NoteEditor({
           const file = e.target.files?.[0]
           e.target.value = ''
           if (!file) return
-          const retryId = uploadRetry.current
-          uploadRetry.current = null
-          const id = retryId || crypto.randomUUID()
-          activeNoteUploads.add(id)
-          const existing = retryId ? editor.getBlock(retryId) : undefined
-          if (existing?.type === 'noteUpload') {
-            editor.updateBlock(existing, { props: { name: file.name, error: '' } })
-          } else {
-            const anchor =
-              editor.getBlock(uploadAnchor.current || '') || editor.getTextCursorPosition().block
-            const placeholder = { id, type: 'noteUpload' as const, props: { name: file.name } }
-            if (anchor.type === 'paragraph' && !anchor.content?.length)
-              editor.replaceBlocks([anchor], [placeholder])
-            else editor.insertBlocks([placeholder], anchor, 'after')
-          }
-          try {
-            const type = noteMediaType(file)
-            const url = await editor.uploadFile!(file)
-            // The user may move the caret or delete the placeholder while uploading.
-            const target = editor.getBlock(id)
-            if (target?.type === 'noteUpload')
-              editor.replaceBlocks(
-                [target],
-                [{ id, type, props: { url: typeof url === 'string' ? url : '', name: file.name } }]
+          const retryId = uploadRetryRef.current
+          uploadRetryRef.current = null
+          if (retryId) {
+            activeNoteUploads.add(retryId)
+            updateRichBlock(
+              retryId,
+              prev => ({
+                ...prev,
+                props: { ...prev.props, name: file.name, error: '' },
+              }),
+              true
+            )
+            try {
+              const type = noteMediaType(file)
+              const url = await uploadAssetFile(file)
+              const uploaded: NoteBlock =
+                type === 'image'
+                  ? {
+                      id: retryId,
+                      type: 'image',
+                      props: {
+                        url: typeof url === 'string' ? url : '',
+                        name: file.name,
+                        caption: '',
+                      },
+                      children: [],
+                    }
+                  : {
+                      id: retryId,
+                      type,
+                      props: { url: typeof url === 'string' ? url : '', name: file.name },
+                      children: [],
+                    }
+              const nextBlocks = blocksRef.current.map(b => (b.id === retryId ? uploaded : b))
+              commitBlocks(nextBlocks, true)
+            } catch (err) {
+              updateRichBlock(
+                retryId,
+                prev => ({
+                  ...prev,
+                  props: {
+                    ...prev.props,
+                    error: t(err instanceof Error ? err.message : 'Upload failed'),
+                  },
+                }),
+                true
               )
-          } catch (err) {
-            activeNoteUploads.delete(id)
-            if (editor.getBlock(id)?.type === 'noteUpload')
-              editor.updateBlock(id, {
-                props: { error: t(err instanceof Error ? err.message : 'Upload failed') },
-              })
-          } finally {
-            activeNoteUploads.delete(id)
+            } finally {
+              activeNoteUploads.delete(retryId)
+            }
+            return
           }
+          await handleUploadFiles([file], uploadAnchorRef.current)
         }}
       />
-      <BlockNoteViewRaw
-        editor={editor}
-        theme={theme}
-        formattingToolbar={false}
-        linkToolbar={false}
-        slashMenu={false}
-        sideMenu={false}
-        filePanel={false}
-        tableHandles={false}
-        emojiPicker={false}
-        comments={false}
-        onChange={() => {
-          if (ready.current) latest.current.onChange(editor.document as NoteBlock[])
+
+      <MarkdownEditor
+        ref={markTextRef}
+        mode="notebook"
+        embedded={embedded}
+        markdown={editorMarkdown}
+        blocks={blocks}
+        language={i18n?.language}
+        readOnly={!editable || readOnly}
+        focusMode={focusMode}
+        typewriterMode={typewriterMode}
+        enableSearch
+        enableSourceMode
+        contextMenuExtras={contextMenuExtras}
+        renderDeepTutorBlock={renderDeepTutorBlock}
+        onSourceModeChange={enabled => {
+          sourceModeRef.current = enabled
+          if (enabled) {
+            setMenu(null)
+          }
+          latestRef.current.onSourceModeChange?.(enabled)
         }}
-        onSelectionChange={() => {
-          if (!ready.current || !latest.current.onFocusBlock) return
-          try {
-            latest.current.onFocusBlock(editor.getTextCursorPosition().block.id)
-          } catch {
-            // No text cursor (a node selection on a card).
+        onChange={(nextMarkdown, nextBlocks) => {
+          const normalized = ensureNonEmptyBlocks(nextBlocks)
+          blocksRef.current = normalized
+          setBlocks(normalized)
+          setEditorMarkdown(nextMarkdown)
+          changeListenersRef.current.forEach(cb => cb())
+          latestRef.current.onChange(normalized)
+        }}
+        onActiveBlockChange={blockId => {
+          if (blockId) {
+            activeBlockIdRef.current = blockId
+            latestRef.current.onFocusBlock?.(blockId)
           }
         }}
-      >
-        <NoteThreadMarkers
-          editor={editor}
-          container={containerEl}
-          threads={threads}
-          activeSessionId={activeThread?.sessionId ?? null}
-          activeBlockId={activeThread?.blockId ?? null}
-          interactive={threadsInteractive}
-          onOpen={onOpenThread}
-          onDelete={onDeleteThread}
-          onAsk={blockId => latest.current.onAI({ blockId })}
-        />
-        {activeThreadContent && (
-          // The line the open conversation is about stays marked while it is open.
-          <style>{`
-            ${activeThreadContent} {
-              box-shadow: -6px 0 0 var(--dt-note-anchor-bg), 6px 0 0 var(--dt-note-anchor-bg);
-              border-radius: 4px;
-            }
-            ${activeThreadContent}:not([data-content-type='codeBlock']) {
-              background: var(--dt-note-anchor-bg);
-            }
-          `}</style>
-        )}
-        <NoteInlineReviews
-          editor={editor}
-          suggestions={suggestions}
-          busy={reviewBusy}
-          errors={reviewErrors}
-          onReview={onReview}
-          onDiscuss={onDiscuss}
-          onContinueResearch={onContinueResearch}
-        />
-        <FormattingToolbarController formattingToolbar={Toolbar} />
-        <SideMenuController
-          sideMenu={() => <Handles editor={editor} />}
-          floatingUIOptions={SIDE_MENU_FLOATING}
-        />
-        {['/', '、'].map(trigger => (
-          <SuggestionMenuController
-            key={trigger}
-            triggerCharacter={trigger}
-            shouldOpen={tr => {
-              const parent = tr.selection.$from.parent
-              return (
-                !parent.type.spec.code &&
-                !parent.type.isInGroup('tableContent') &&
-                (trigger !== '、' || parent.textContent.length === 0)
-              )
+        onTriggerSlash={trigger => {
+          setMenuSelectedIndex(0)
+          setMenu({
+            kind: 'slash',
+            blockId: trigger.blockId,
+            query: trigger.query,
+            rect: trigger.rect,
+          })
+        }}
+        onCloseSlash={() => setMenu(prev => (prev?.kind === 'slash' ? null : prev))}
+        onTriggerPageLink={trigger => {
+          setMenuSelectedIndex(0)
+          setMenu({
+            kind: 'page',
+            blockId: trigger.blockId,
+            query: trigger.query,
+            rect: trigger.rect,
+          })
+        }}
+        onClosePageLink={() => setMenu(prev => (prev?.kind === 'page' ? null : prev))}
+        onTriggerMention={trigger => {
+          setMenuSelectedIndex(0)
+          setMenu({
+            kind: 'mention',
+            blockId: trigger.blockId,
+            query: trigger.query,
+            rect: trigger.rect,
+          })
+        }}
+        onCloseMention={() => setMenu(prev => (prev?.kind === 'mention' ? null : prev))}
+        onRequestAsk={({ blockId }) => {
+          const resolved = blockId || activeBlockIdRef.current || blocksRef.current[0]?.id || ''
+          latestRef.current.onAI({ blockId: resolved })
+        }}
+        onOpenLink={href => {
+          const clean = safeNoteUrl(href)
+          if (clean?.startsWith('/co-writer/')) {
+            router.push(clean)
+          }
+        }}
+        onUploadFiles={(files, afterBlockId) => {
+          void handleUploadFiles(files, afterBlockId)
+        }}
+      />
+
+      {pendingSuggestions.length > 0 && (
+        <div className="dt-note-reviews-tray">
+          <InlineReviewCards
+            suggestions={pendingSuggestions}
+            existingIds={existingBlockIds}
+            busy={reviewBusy}
+            errors={reviewErrors}
+            onReview={onReview}
+            onDiscuss={onDiscuss}
+            onContinueResearch={onContinueResearch}
+          />
+        </div>
+      )}
+
+      <NoteThreadMarkers
+        editor={markerEditor}
+        container={containerEl}
+        threads={threads}
+        activeSessionId={activeThread?.sessionId ?? null}
+        activeBlockId={activeThread?.blockId ?? null}
+        interactive={threadsInteractive}
+        onOpen={onOpenThread}
+        onDelete={onDeleteThread}
+        onAsk={blockId => latestRef.current.onAI({ blockId })}
+      />
+
+      {activeThread && (
+        <style>{`.dt-note-editor [data-note-block-id="${CSS.escape(activeThread.blockId)}"] { background: var(--dt-note-anchor-bg); box-shadow: -6px 0 0 var(--dt-note-anchor-bg), 6px 0 0 var(--dt-note-anchor-bg); border-radius: 6px; }`}</style>
+      )}
+      {pendingSuggestions
+        .filter(s => s.operation !== 'insert' && existingBlockIds.has(s.block_id))
+        .map(s => (
+          <style
+            key={`review-highlight-${s.id}`}
+          >{`.dt-note-editor [data-note-block-id="${CSS.escape(s.block_id)}"] { background: color-mix(in srgb, var(--primary) 5%, transparent); box-shadow: -4px 0 0 color-mix(in srgb, var(--primary) 5%, transparent), 4px 0 0 color-mix(in srgb, var(--primary) 5%, transparent); border-radius: 6px; }`}</style>
+        ))}
+
+      {menu &&
+        menuCoords &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            style={{
+              position: 'fixed',
+              left: `${menuCoords.left}px`,
+              top: `${menuCoords.top}px`,
+              zIndex: 70,
             }}
-            getItems={getItems}
-            suggestionMenuComponent={NoteInsertMenu}
-          />
-        ))}
-        {['[[', '@'].map(trigger => (
-          <SuggestionMenuController
-            key={trigger}
-            triggerCharacter={trigger}
-            getItems={async (query: string): Promise<NoteMenuItem[]> =>
-              trigger === '[['
-                ? pageItems(query)
-                : [
-                    {
-                      title: t('Reference a source'),
-                      preview: 'source' as const,
-                      onItemClick: () =>
-                        container.current?.dispatchEvent(
-                          new CustomEvent('note-sources', { bubbles: true })
-                        ),
-                    },
-                    {
-                      title: t('Insert favorite'),
-                      preview: 'favorite' as const,
-                      onItemClick: () =>
-                        container.current?.dispatchEvent(
-                          new CustomEvent('note-favorites', { bubbles: true })
-                        ),
-                    },
-                    ...(await pageItems(query)),
-                  ]
-            }
-            suggestionMenuComponent={NoteInsertMenu}
-          />
-        ))}
-      </BlockNoteViewRaw>
+          >
+            <NoteInsertMenu
+              items={menuItems}
+              selectedIndex={menuSelectedIndex}
+              loadingState={pagesLoading ? 'loading' : 'loaded'}
+              onItemClick={item => item.onItemClick()}
+              onClose={() => setMenu(null)}
+            />
+          </div>,
+          document.body
+        )}
     </div>
   )
 }

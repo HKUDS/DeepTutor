@@ -9,21 +9,42 @@
   background: transparent;
   color: var(--foreground);
   font-family: inherit;
-  font-size: 15px;
+  font-size: 15.5px;
   line-height: 1.75;
   min-height: 50vh;
+  caret-color: var(--primary);
+}
+.dt-note-editor .bn-editor ::selection {
+  background: color-mix(in srgb, var(--primary) 22%, transparent);
+}
+.dt-note-editor .bn-block-outer {
+  line-height: 1.75;
+  transition: none;
 }
 .dt-note-editor .bn-block-content {
+  position: relative;
   padding: 3px 0;
+  /* Do not transition font-size on contenteditable blocks: Chromium caches the
+     caret height at t=0, causing caret/heading height mismatches after `# `. */
+  transition: none;
 }
-/* BlockNote italicises its hint; ours is a quiet line of ordinary text. */
+.dt-note-editor .bn-block-content::before {
+  transition: opacity 150ms ease;
+}
+/* BlockNote italicises its hint; ours is a quiet line of ordinary text that
+   inherits the exact heading or paragraph metrics so the caret always matches. */
 .dt-note-editor .bn-block-content:has(.ProseMirror-trailingBreak:only-child)::after {
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
   font-style: normal;
   color: var(--muted-foreground);
-  opacity: 0.75;
+  opacity: 0.55;
 }
-.dt-note-editor .bn-block-content[data-content-type='heading'] {
-  margin-top: 20px;
+.dt-note-editor .bn-block-content[data-content-type='heading']:has(.ProseMirror-trailingBreak:only-child)::after {
+  opacity: 0.42;
 }
 .dt-note-editor .bn-container {
   font-family: inherit;
@@ -424,22 +445,308 @@
 .dt-note-editor .bn-root .bn-block-content[data-content-type='codeBlock'] > pre > code {
   color: inherit;
 }
-
 .dt-note-editor .bn-side-menu {
   z-index: 20;
 }
 
-.dt-note-editor .bn-block-content[data-content-type='heading'] h1 {
-  font-size: 28px;
+/* ---- MarkText-inspired headings & Markdown blocks ----------------------- */
+/* Set heading metrics on .bn-block-content itself (and override BlockNote's
+   3em --level / --prev-level defaults) so the block box, inner <h1>-<h6>,
+   placeholder ::after, and ProseMirror-trailingBreak share one line height. */
+.dt-note-editor [data-prev-level='1'] {
+  --prev-level: 26px;
 }
-.dt-note-editor .bn-block-content[data-content-type='heading'] h2 {
-  font-size: 23px;
+.dt-note-editor [data-prev-level='2'] {
+  --prev-level: 22px;
 }
-.dt-note-editor .bn-block-content[data-content-type='heading'] h3 {
-  font-size: 19px;
+.dt-note-editor [data-prev-level='3'] {
+  --prev-level: 18.5px;
+}
+.dt-note-editor [data-prev-level='4'] {
+  --prev-level: 16px;
+}
+.dt-note-editor [data-prev-level='5'] {
+  --prev-level: 15px;
+}
+.dt-note-editor [data-prev-level='6'] {
+  --prev-level: 14px;
+}
+.dt-note-editor .bn-editor .bn-block-outer .bn-block-content[data-content-type='heading'],
+.dt-note-editor .bn-editor .bn-block-outer .bn-block-content[data-content-type='heading'][data-level='1'] {
+  --level: 26px;
+  font-size: 26px;
+  line-height: 1.35;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin-top: 24px;
+  margin-bottom: 6px;
+  padding: 2px 0 7px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  transition: border-bottom-color 140ms ease;
+}
+.dt-note-editor .bn-editor .bn-block-outer .bn-block-content[data-content-type='heading'][data-level='2'] {
+  --level: 22px;
+  font-size: 22px;
+  line-height: 1.38;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  margin-top: 20px;
+  margin-bottom: 4px;
+  padding: 2px 0 5px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 38%, transparent);
+}
+.dt-note-editor .bn-editor .bn-block-outer .bn-block-content[data-content-type='heading'][data-level='3'] {
+  --level: 18.5px;
+  font-size: 18.5px;
+  line-height: 1.42;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin-top: 16px;
+  margin-bottom: 2px;
+  padding: 2px 0;
+  border-bottom: 0;
+}
+.dt-note-editor .bn-editor .bn-block-outer .bn-block-content[data-content-type='heading'][data-level='4'] {
+  --level: 16px;
+  font-size: 16px;
+  line-height: 1.48;
+  font-weight: 600;
+  letter-spacing: 0;
+  margin-top: 12px;
+  margin-bottom: 2px;
+  padding: 2px 0;
+  border-bottom: 0;
+}
+.dt-note-editor .bn-editor .bn-block-outer .bn-block-content[data-content-type='heading'][data-level='5'] {
+  --level: 15px;
+  font-size: 15px;
+  line-height: 1.5;
+  font-weight: 600;
+  letter-spacing: 0;
+  margin-top: 10px;
+  margin-bottom: 2px;
+  padding: 2px 0;
+  border-bottom: 0;
+}
+.dt-note-editor .bn-editor .bn-block-outer .bn-block-content[data-content-type='heading'][data-level='6'] {
+  --level: 14px;
+  font-size: 14px;
+  line-height: 1.5;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--muted-foreground);
+  margin-top: 8px;
+  margin-bottom: 2px;
+  padding: 2px 0;
+  border-bottom: 0;
+}
+.dt-note-editor
+  .bn-editor
+  > .bn-block-group
+  > .bn-block-outer:first-child
+  > .bn-block
+  > .bn-block-content[data-content-type='heading'] {
+  margin-top: 6px;
+}
+.dt-note-editor .bn-editor .bn-toggle-slot > .bn-block-content[data-content-type='heading'] {
+  padding-top: 0;
+  margin-top: 0;
+  border-bottom: 0;
 }
 .dt-note-editor .bn-block-content[data-content-type='heading'] :is(h1, h2, h3, h4, h5, h6) {
-  font-family: var(--font-serif), Georgia, serif;
+  font-family: inherit;
+  font-size: 1em;
+  font-weight: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
+  margin: 0;
+  padding: 0;
+}
+
+/* MarkText-style hanging Markdown heading marker on the active block.
+   Hidden on block hover so it never collides with the left + / drag handles. */
+.dt-note-editor
+  .bn-block-outer[data-active-block='true']
+  > .bn-block
+  > .bn-block-content[data-content-type='heading']::before {
+  content: '#';
+  position: absolute;
+  right: calc(100% + 10px);
+  top: 0.28em;
+  height: auto;
+  margin-right: 0;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: -0.04em;
+  color: var(--muted-foreground);
+  opacity: 0.65;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 150ms ease;
+}
+.dt-note-editor
+  .bn-block-outer[data-active-block='true']
+  > .bn-block
+  > .bn-block-content[data-content-type='heading'][data-level='2']::before {
+  content: '##';
+}
+.dt-note-editor
+  .bn-block-outer[data-active-block='true']
+  > .bn-block
+  > .bn-block-content[data-content-type='heading'][data-level='3']::before {
+  content: '###';
+}
+.dt-note-editor
+  .bn-block-outer[data-active-block='true']
+  > .bn-block
+  > .bn-block-content[data-content-type='heading'][data-level='4']::before {
+  content: '####';
+}
+.dt-note-editor
+  .bn-block-outer[data-active-block='true']
+  > .bn-block
+  > .bn-block-content[data-content-type='heading'][data-level='5']::before {
+  content: '#####';
+}
+.dt-note-editor
+  .bn-block-outer[data-active-block='true']
+  > .bn-block
+  > .bn-block-content[data-content-type='heading'][data-level='6']::before {
+  content: '######';
+}
+.dt-note-editor
+  .bn-block-outer:hover
+  > .bn-block
+  > .bn-block-content[data-content-type='heading']::before {
+  opacity: 0;
+}
+@media (max-width: 640px) {
+  .dt-note-editor
+    .bn-block-outer[data-active-block='true']
+    > .bn-block
+    > .bn-block-content[data-content-type='heading']::before {
+    display: none;
+  }
+}
+
+/* MarkText Focus Mode & Typewriter Mode */
+.dt-note-editor[data-focus-mode='true']:focus-within
+  .bn-editor
+  > .bn-block-group
+  > .bn-block-outer {
+  opacity: 0.36;
+  transition: opacity 180ms ease;
+}
+.dt-note-editor[data-focus-mode='true']:focus-within
+  .bn-editor
+  > .bn-block-group
+  > .bn-block-outer:is([data-active-block='true'], :has([data-active-block='true']), :hover, :focus-within) {
+  opacity: 1;
+}
+.dt-note-editor[data-typewriter-mode='true'] .bn-editor,
+.dt-note-editor[data-typewriter-mode='true'] .dt-marktext-editor-host {
+  padding-bottom: 42vh;
+}
+
+/* Inline code, links, blockquotes, lists, code blocks, dividers, tables */
+.dt-note-editor .bn-inline-content code {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 0.875em;
+  padding: 1.5px 5px;
+  margin: 0 1px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--foreground) 7%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+}
+.dt-note-editor .bn-inline-content a:not(.dt-note-link) {
+  color: var(--primary);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--primary) 45%, transparent);
+  text-underline-offset: 3px;
+  transition: text-decoration-color 140ms ease;
+}
+.dt-note-editor .bn-inline-content a:not(.dt-note-link):hover {
+  text-decoration-color: var(--primary);
+}
+.dt-note-editor .bn-block-content[data-content-type='quote'] {
+  margin: 6px 0;
+}
+.dt-note-editor .bn-block-content[data-content-type='quote'] blockquote {
+  width: 100%;
+  margin: 0;
+  padding: 8px 14px;
+  border-left: 3px solid color-mix(in srgb, var(--primary) 55%, var(--border));
+  border-radius: 0 6px 6px 0;
+  background: color-mix(in srgb, var(--secondary) 55%, transparent);
+  color: color-mix(in srgb, var(--foreground) 84%, var(--muted-foreground));
+}
+.dt-note-editor .bn-block-content[data-content-type='codeBlock']:has(> pre) {
+  margin: 8px 0;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--secondary) 75%, var(--card));
+  color: var(--foreground);
+}
+.dt-note-editor .bn-block-content[data-content-type='codeBlock'] > pre {
+  --bn-suggestion-surface: color-mix(in srgb, var(--secondary) 75%, var(--card));
+  padding: 16px 18px;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+.dt-note-editor .bn-block-content[data-content-type='codeBlock'] > div > select {
+  color: var(--muted-foreground);
+  top: 7px;
+  left: 14px;
+  font-size: 11.5px;
+}
+.dt-note-editor .bn-block-content[data-content-type='codeBlock'] > pre .shiki {
+  color: var(--bn-suggestion-token-color, var(--shiki-light, inherit));
+}
+:is(.dark, .theme-glass)
+  .dt-note-editor
+  .bn-block-content[data-content-type='codeBlock']
+  > pre
+  .shiki {
+  color: var(--bn-suggestion-token-color, var(--shiki-dark, inherit));
+}
+.dt-note-editor .bn-block-content[data-content-type='bulletListItem'],
+.dt-note-editor .bn-block-content[data-content-type='numberedListItem'],
+.dt-note-editor .bn-block-content[data-content-type='checkListItem'] {
+  padding-top: 2.5px;
+  padding-bottom: 2.5px;
+}
+.dt-note-editor .bn-block-content[data-content-type='bulletListItem']::before,
+.dt-note-editor .bn-block-content[data-content-type='numberedListItem']::before {
+  color: var(--muted-foreground);
+}
+.dt-note-editor .bn-block-content[data-content-type='checkListItem'] > div > input {
+  accent-color: var(--primary);
+  width: 14px;
+  height: 26px;
+}
+.dt-note-editor .bn-block-content[data-content-type='checkListItem'][data-checked='true'] .bn-inline-content {
+  color: var(--muted-foreground);
+  opacity: 0.78;
+}
+.dt-note-editor .bn-block-content[data-content-type='divider'] {
+  padding: 10px 0;
+}
+.dt-note-editor .bn-block-content[data-content-type='divider'] hr {
+  border-top: 1px solid var(--border);
+}
+.dt-note-editor .bn-editor [data-content-type='table'] table {
+  border-collapse: collapse;
+}
+.dt-note-editor .bn-editor [data-content-type='table'] th,
+.dt-note-editor .bn-editor [data-content-type='table'] td {
+  border: 1px solid var(--border);
+  padding: 7px 12px;
+}
+.dt-note-editor .bn-editor [data-content-type='table'] th {
+  background: color-mix(in srgb, var(--secondary) 75%, transparent);
   font-weight: 600;
 }
 
@@ -586,7 +893,7 @@
   overflow: hidden;
 }
 .dt-note-preview-example h3 {
-  font-family: var(--font-serif), Georgia, serif;
+  font-family: inherit;
   font-size: 18px;
   font-weight: 600;
 }
@@ -664,7 +971,7 @@
 .dt-note-toggle > button {
   flex-shrink: 0;
   align-self: flex-start;
-  margin-top: 24px;
+  margin-top: 20px;
   padding: 4px;
   border-radius: 4px;
 }
@@ -682,18 +989,23 @@
   display: none;
 }
 .dt-note-toggle-title {
-  font-family: var(--font-serif), Georgia, serif;
+  font-family: inherit;
   font-weight: 600;
   margin-top: 16px;
 }
 .dt-note-toggle-title.level-1 {
-  font-size: 28px;
+  font-size: 26px;
+  line-height: 1.35;
+  font-weight: 700;
 }
 .dt-note-toggle-title.level-2 {
-  font-size: 23px;
+  font-size: 22px;
+  line-height: 1.38;
+  font-weight: 650;
 }
 .dt-note-toggle-title.level-3 {
-  font-size: 19px;
+  font-size: 18.5px;
+  line-height: 1.42;
 }
 .dt-note-columns {
   display: flex;
@@ -1042,22 +1354,22 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  font-family: var(--font-serif), Georgia, serif;
-  font-weight: 600;
-  line-height: 1.3;
+  font-family: inherit;
+  font-weight: 650;
+  line-height: 1.35;
   margin-bottom: 8px;
 }
 .dt-note-preview-heading.level-1 {
-  font-size: 25px;
+  font-size: 24px;
 }
 .dt-note-preview-heading.level-2 {
-  font-size: 21px;
+  font-size: 20px;
 }
 .dt-note-preview-heading.level-3 {
-  font-size: 18px;
+  font-size: 17.5px;
 }
 .dt-note-preview-heading.level-4 {
-  font-size: 16px;
+  font-size: 15.5px;
 }
 .dt-note-preview-section > p {
   color: var(--muted-foreground);
@@ -1117,9 +1429,6 @@
 .dt-note-inline-math button {
   vertical-align: baseline;
   font: inherit;
-}
-.dt-note-editor .bn-block-content[data-content-type='heading'] h4 {
-  font-size: 16px;
 }
 .dt-note-menu-preview.inline {
   position: static;
@@ -1935,21 +2244,24 @@
 }
 .dt-note-editor .md-renderer {
   font-family: inherit;
-  font-size: 15px;
+  font-size: 15.5px;
   line-height: 1.75;
 }
 .dt-note-review-content .md-renderer :is(h1, h2, h3, h4, h5, h6) {
-  font-family: var(--font-serif), Georgia, serif;
-  font-weight: 600;
+  font-family: inherit;
+  font-weight: 650;
 }
 .dt-note-review-content .md-renderer h1 {
-  font-size: 28px;
+  font-size: 26px;
+  line-height: 1.35;
 }
 .dt-note-review-content .md-renderer h2 {
-  font-size: 23px;
+  font-size: 22px;
+  line-height: 1.38;
 }
 .dt-note-review-content .md-renderer h3 {
-  font-size: 19px;
+  font-size: 18.5px;
+  line-height: 1.42;
 }
 .dt-note-review-error {
   color: var(--destructive, #b42318);
@@ -2153,4 +2465,62 @@
 }
 .dt-note-upload p[role='alert'] {
   color: var(--destructive, #dc2626);
+}
+
+/* Rich DeepTutor cards mounted inside MarkText deeptutor-block portals */
+.dt-note-rich-card {
+  position: relative;
+  margin: 0.35rem 0;
+  border-radius: 12px;
+  transition:
+    box-shadow 150ms ease,
+    border-color 150ms ease;
+}
+.dt-note-rich-card-bar {
+  position: absolute;
+  top: -11px;
+  right: 8px;
+  z-index: 12;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--popover, var(--card, var(--background)));
+  box-shadow: 0 4px 12px color-mix(in srgb, #000 12%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease;
+}
+.dt-note-rich-card:hover .dt-note-rich-card-bar,
+.dt-note-rich-card:focus-within .dt-note-rich-card-bar {
+  opacity: 1;
+  pointer-events: auto;
+}
+.dt-note-rich-card-bar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  color: var(--muted-foreground);
+  transition:
+    color 120ms ease,
+    background-color 120ms ease;
+}
+.dt-note-rich-card-bar button:hover {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+}
+.dt-note-rich-card-bar button[data-danger='true']:hover {
+  color: #ef4444;
+  background: color-mix(in srgb, #ef4444 10%, transparent);
+}
+.dt-note-reviews-tray {
+  padding: 4px var(--note-gutter, 54px) 16px;
+}
+.dt-note-editor[data-embedded='true'] .dt-note-reviews-tray {
+  padding-inline: var(--note-gutter-embedded, 16px);
 }

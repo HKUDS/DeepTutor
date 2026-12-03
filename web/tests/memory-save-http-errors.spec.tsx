@@ -6,7 +6,27 @@ import { apiFetch } from "@/lib/api";
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 vi.mock("next/link", () => ({ default: ({ children }: { children: React.ReactNode }) => <span>{children}</span> }));
-vi.mock("next/dynamic", () => ({ default: () => ({ content }: { content: string }) => <div>{content}</div> }));
+vi.mock("next/dynamic", () => ({
+  default: () =>
+    function MockDynamicComponent(props: {
+      content?: string;
+      value?: string;
+      ariaLabel?: string;
+      mode?: string;
+      onChange?: (next: string) => void;
+    }) {
+      if ("mode" in props || "onChange" in props) {
+        return (
+          <textarea
+            aria-label={props.ariaLabel}
+            value={props.value ?? ""}
+            onChange={(e) => props.onChange?.(e.target.value)}
+          />
+        );
+      }
+      return <div>{props.content}</div>;
+    },
+}));
 vi.mock("@/components/memory/MemoryRunPanel", () => ({ default: () => null }));
 vi.mock("@/lib/api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api")>("@/lib/api");

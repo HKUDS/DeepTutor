@@ -33,6 +33,11 @@ const MarkdownRenderer = dynamic(
   { ssr: false },
 );
 
+const MarkdownEditor = dynamic(
+  () => import("@/features/editor/components/MarkdownEditor"),
+  { ssr: false },
+);
+
 type Layer = "L2" | "L3";
 
 // Each bullet ends with an HTML comment carrying the entry id
@@ -425,11 +430,15 @@ export default function MemoryWorkbench({
             className="min-h-0 flex-1 overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5"
           >
             {editing ? (
-              <textarea
-                value={editorValue}
-                onChange={(e) => setEditorValue(e.target.value)}
-                className="h-[60vh] w-full resize-none rounded-md border border-[var(--border)] bg-[var(--background)] p-3 font-mono text-[12.5px] outline-none focus:border-[var(--primary)]"
-              />
+              <div className="overflow-hidden rounded-md border border-[var(--border)] bg-[var(--background)] transition-colors focus-within:border-[var(--primary)]">
+                <MarkdownEditor
+                  mode="document"
+                  value={editorValue}
+                  onChange={(nextMarkdown) => setEditorValue(nextMarkdown)}
+                  ariaLabel={t("Edit raw")}
+                  minHeight="60vh"
+                />
+              </div>
             ) : view === "lines" ? (
               <LineNumberedView lines={lines} t={t} />
             ) : content.trim().length > 0 ? (

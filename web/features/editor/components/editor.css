@@ -1,0 +1,856 @@
+/* ==========================================================================
+   CodeMirror 6 Live Preview Editor — Theme & Mode Layouts
+   ========================================================================== */
+
+.dt-editor-shell {
+  position: relative;
+  width: 100%;
+  color: var(--foreground);
+  background: transparent;
+  --dt-editor-input-bg: color-mix(in srgb, var(--foreground) 6%, transparent);
+  --dt-editor-code-bg: color-mix(in srgb, var(--foreground) 5%, var(--card, var(--background)));
+  --dt-editor-float-shadow: var(
+    --shadow-raised,
+    0 10px 30px color-mix(in srgb, #000 18%, transparent), 0 0 0 1px var(--border)
+  );
+}
+
+.theme-glass .dt-editor-shell {
+  --dt-editor-code-bg: rgba(255, 255, 255, 0.05);
+}
+
+.dt-editor-host {
+  position: relative;
+  width: 100%;
+  cursor: text;
+  max-height: var(--dt-editor-max-height, none);
+  overflow-y: auto;
+}
+
+.dt-editor-shell[data-read-only='true'] .dt-editor-host {
+  cursor: default;
+}
+
+/* Mode paddings & min-heights */
+.dt-editor-shell[data-mode='notebook'] .dt-editor-host {
+  padding: 4px var(--note-gutter, 54px) 24px;
+  min-height: var(--dt-editor-min-height, 55vh);
+}
+
+.dt-editor-shell[data-mode='notebook'][data-embedded='true'] .dt-editor-host {
+  padding: 4px var(--note-gutter-embedded, 16px) 18px;
+  min-height: var(--dt-editor-min-height, 36vh);
+}
+
+.dt-editor-shell[data-mode='document'] .dt-editor-host {
+  padding: 18px var(--document-gutter, 48px) 64px;
+  min-height: var(--dt-editor-min-height, 60vh);
+}
+
+.dt-editor-shell[data-mode='compact'] .dt-editor-host {
+  padding: 8px 12px;
+  min-height: var(--dt-editor-min-height, 88px);
+}
+
+.dt-editor-shell[data-mode='compact'] .cm-editor {
+  font-size: 14px;
+  line-height: 1.58;
+}
+
+.dt-editor-shell[data-typewriter-mode='true'] .dt-editor-host {
+  padding-bottom: 42vh;
+}
+
+.dt-editor-shell[data-source-mode='true'] .dt-editor-host {
+  padding: 0;
+  border: 1px solid var(--border);
+  border-top: none;
+  border-radius: 0 0 10px 10px;
+  background: var(--card, var(--background));
+}
+
+.dt-editor-shell[data-source-mode='true'] .cm-editor {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.dt-editor-shell[data-source-mode='true'] .cm-content {
+  padding: 12px 14px;
+}
+
+/* Placeholder styling */
+.dt-editor-shell .cm-placeholder {
+  color: color-mix(in srgb, var(--muted-foreground) 72%, transparent);
+  font-style: normal;
+}
+
+/* Headings — no font-size transition to keep Chromium caret metrics aligned */
+.dt-editor-shell .cm-line.cm-dt-h {
+  position: relative;
+  font-family: var(--font-sans, inherit);
+  color: var(--foreground);
+  letter-spacing: -0.015em;
+  line-height: 1.35;
+  padding: 0.24em 0;
+}
+
+.dt-editor-shell:not([data-mode='compact']):not([data-embedded='true']):not([data-source-mode='true'])
+  .cm-line.cm-dt-h-active[data-heading-badge]::before {
+  content: attr(data-heading-badge);
+  position: absolute;
+  left: -42px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0;
+  color: color-mix(in srgb, var(--primary) 72%, var(--muted-foreground));
+  opacity: 0.78;
+  user-select: none;
+  pointer-events: none;
+}
+
+.dt-editor-shell .cm-line.cm-dt-h1 {
+  font-size: 1.72em;
+  font-weight: 700;
+}
+
+.dt-editor-shell .cm-line.cm-dt-h2 {
+  font-size: 1.38em;
+  font-weight: 650;
+}
+
+.dt-editor-shell .cm-line.cm-dt-h3 {
+  font-size: 1.16em;
+  font-weight: 600;
+}
+
+.dt-editor-shell .cm-line.cm-dt-h4 {
+  font-size: 1.05em;
+  font-weight: 600;
+}
+
+.dt-editor-shell .cm-line.cm-dt-h5 {
+  font-size: 0.98em;
+  font-weight: 600;
+}
+
+.dt-editor-shell .cm-line.cm-dt-h6 {
+  font-size: 0.92em;
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+
+.dt-editor-shell[data-mode='compact'] .cm-line.cm-dt-h1 {
+  font-size: 1.38em;
+}
+
+.dt-editor-shell[data-mode='compact'] .cm-line.cm-dt-h2 {
+  font-size: 1.2em;
+}
+
+.dt-editor-shell[data-mode='compact'] .cm-line.cm-dt-h3 {
+  font-size: 1.08em;
+}
+
+/* Inline marks */
+.dt-editor-shell .cm-dt-strong {
+  font-weight: 700;
+}
+
+.dt-editor-shell .cm-dt-em {
+  font-style: italic;
+}
+
+.dt-editor-shell .cm-dt-strike {
+  text-decoration: line-through;
+  opacity: 0.72;
+}
+
+.dt-editor-shell .cm-dt-underline {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.dt-editor-shell .cm-dt-highlight {
+  background: color-mix(in srgb, var(--primary) 22%, transparent);
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
+.dt-editor-shell .cm-dt-inline-code {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
+  background: color-mix(in srgb, var(--foreground) 7%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  border-radius: 5px;
+  padding: 0.1em 0.36em;
+  font-size: 0.87em;
+}
+
+.dt-editor-shell .cm-dt-link {
+  color: var(--primary);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--primary) 45%, transparent);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.dt-editor-shell .cm-dt-link:hover {
+  text-decoration-color: var(--primary);
+}
+
+/* Blockquote */
+.dt-editor-shell .cm-line.cm-dt-quote-line {
+  padding: 0.15em 1em;
+  border-left: 3px solid color-mix(in srgb, var(--primary) 55%, var(--border));
+  background: color-mix(in srgb, var(--secondary) 45%, transparent);
+  color: color-mix(in srgb, var(--foreground) 85%, var(--muted-foreground));
+}
+
+/* Code block lines */
+.dt-editor-shell .cm-line.cm-dt-code-line {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
+  font-size: 13.5px;
+  line-height: 1.62;
+  background: var(--dt-editor-code-bg);
+  padding: 0 14px;
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+}
+
+.dt-editor-shell .cm-line.cm-dt-code-start {
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  border-radius: 8px 8px 0 0;
+  color: var(--muted-foreground);
+}
+
+.dt-editor-shell .cm-line.cm-dt-code-end {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0 0 8px 8px;
+  color: var(--muted-foreground);
+}
+
+/* Lists & checkboxes */
+.dt-editor-shell .cm-dt-bullet {
+  display: inline-block;
+  width: 1.1em;
+  text-align: center;
+  color: var(--muted-foreground);
+  font-weight: 700;
+  user-select: none;
+}
+
+.dt-editor-shell .cm-dt-checkbox {
+  accent-color: var(--primary);
+  width: 14px;
+  height: 14px;
+  vertical-align: middle;
+  margin-right: 2px;
+  cursor: pointer;
+}
+
+/* Live Preview Widgets */
+.dt-editor-shell .cm-dt-hr-wrap {
+  padding: 10px 0;
+}
+
+.dt-editor-shell .cm-dt-hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 0;
+}
+
+.dt-editor-shell .cm-dt-math-inline {
+  display: inline-block;
+  padding: 0 2px;
+  cursor: pointer;
+}
+
+.dt-editor-shell .cm-dt-math-block {
+  padding: 12px 14px;
+  margin: 8px 0;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--dt-editor-code-bg);
+  text-align: center;
+  overflow-x: auto;
+  cursor: pointer;
+}
+
+.dt-editor-shell .cm-dt-image-block {
+  margin: 10px 0;
+  cursor: pointer;
+}
+
+.dt-editor-shell .cm-dt-image-block img {
+  display: inline-block;
+  max-width: 100%;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}
+
+.dt-editor-shell .cm-dt-image-block figcaption {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.dt-editor-shell .cm-dt-image-error {
+  display: inline-block;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px dashed var(--border);
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.dt-editor-shell .cm-dt-table-wrap {
+  margin: 8px 0;
+  overflow-x: auto;
+  cursor: pointer;
+}
+
+.dt-editor-shell .cm-dt-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.dt-editor-shell .cm-dt-table th,
+.dt-editor-shell .cm-dt-table td {
+  border: 1px solid var(--border);
+  padding: 6px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.dt-editor-shell .cm-dt-table th {
+  font-weight: 600;
+  background: color-mix(in srgb, var(--foreground) 4%, transparent);
+}
+
+.dt-editor-shell .cm-dt-mermaid-block {
+  margin: 10px 0;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--dt-editor-code-bg);
+  cursor: pointer;
+  overflow-x: auto;
+}
+
+.dt-editor-shell .cm-dt-rich-block {
+  margin: 0.45rem 0;
+  padding: 0;
+}
+
+/* Focus mode dimming */
+.dt-editor-shell[data-focus-mode='true']:focus-within .cm-line:not(.cm-dt-active-block) {
+  opacity: 0.42;
+  transition: opacity 180ms ease;
+}
+
+.dt-editor-shell[data-focus-mode='true']:focus-within .cm-line.cm-dt-active-block {
+  opacity: 1;
+}
+
+/* ---- Find & Replace Bar ---- */
+.dt-editor-searchbar {
+  position: sticky;
+  top: 8px;
+  z-index: 40;
+  margin: 0 12px 8px auto;
+  width: min(440px, calc(100% - 24px));
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--popover, var(--card, var(--background)));
+  color: var(--foreground);
+  box-shadow: var(--dt-editor-float-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dt-editor-searchbar-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dt-editor-searchbar-toggle-replace,
+.dt-editor-searchbar-icon-btn,
+.dt-editor-searchbar-opt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  color: var(--muted-foreground);
+  flex-shrink: 0;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.dt-editor-searchbar-toggle-replace:hover,
+.dt-editor-searchbar-icon-btn:hover:not(:disabled),
+.dt-editor-searchbar-opt:hover {
+  background: var(--accent, var(--secondary));
+  color: var(--foreground);
+}
+
+.dt-editor-searchbar-icon-btn:disabled,
+.dt-editor-searchbar-text-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.dt-editor-searchbar-opt[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+  color: var(--primary);
+}
+
+.dt-editor-searchbar-input-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--dt-editor-input-bg);
+  padding-right: 4px;
+}
+
+.dt-editor-searchbar-input-wrap:focus-within {
+  border-color: var(--primary);
+}
+
+.dt-editor-searchbar-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  font-size: 13px;
+  color: var(--foreground);
+  background: transparent;
+  border: none;
+  outline: none;
+}
+
+.dt-editor-searchbar-replace-row .dt-editor-searchbar-input {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--dt-editor-input-bg);
+}
+
+.dt-editor-searchbar-replace-row .dt-editor-searchbar-input:focus {
+  border-color: var(--primary);
+}
+
+.dt-editor-searchbar-options {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.dt-editor-searchbar-count {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  padding: 0 4px;
+}
+
+.dt-editor-searchbar-nav,
+.dt-editor-searchbar-replace-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.dt-editor-searchbar-replace-spacer {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  color: var(--muted-foreground);
+  flex-shrink: 0;
+}
+
+.dt-editor-searchbar-text-btn {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--secondary);
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color 120ms ease;
+}
+
+.dt-editor-searchbar-text-btn:hover:not(:disabled) {
+  background: var(--accent, var(--secondary));
+}
+
+.dt-editor-searchbar-error {
+  font-size: 11.5px;
+  color: var(--destructive);
+  padding-left: 32px;
+}
+
+/* ---- Source Mode Header ---- */
+.dt-editor-source-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px 10px 0 0;
+  background: color-mix(in srgb, var(--foreground) 3%, transparent);
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.dt-editor-source-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.dt-editor-source-meta {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.dt-editor-source-exit {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 11.5px;
+  transition: background-color 120ms ease;
+}
+
+.dt-editor-source-exit:hover {
+  background: var(--accent, var(--secondary));
+}
+
+/* ---- Obsidian Muted Markdown Syntax & Minimalist Fold Gutter ---- */
+.dt-editor-shell .cm-dt-syntax {
+  color: var(--muted-foreground);
+  opacity: 0.54;
+  font-weight: 400;
+}
+
+.dt-editor-shell:not([data-source-mode='true']) .cm-editor .cm-gutters {
+  background: transparent;
+  border-right: none;
+  min-width: 18px;
+}
+
+.dt-editor-shell:not([data-source-mode='true']) .cm-foldGutter {
+  width: 18px;
+}
+
+.dt-editor-shell .cm-foldGutter .cm-gutterElement {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+}
+
+.dt-editor-shell .cm-dt-fold-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--muted-foreground);
+  opacity: 0;
+  transition: opacity 120ms ease, color 120ms ease;
+  user-select: none;
+}
+
+.dt-editor-shell .cm-editor:hover .cm-dt-fold-chevron,
+.dt-editor-shell .cm-line:hover .cm-dt-fold-chevron {
+  opacity: 0.65;
+}
+
+.dt-editor-shell .cm-dt-fold-chevron:hover {
+  opacity: 1 !important;
+  color: var(--foreground);
+}
+
+.dt-editor-shell .cm-dt-fold-chevron.is-folded {
+  opacity: 0.85;
+  color: var(--primary);
+}
+
+.dt-editor-shell .cm-foldPlaceholder {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 6px;
+  margin: 0 4px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+  color: var(--muted-foreground);
+  font-size: 11.5px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.dt-editor-shell .cm-foldPlaceholder:hover {
+  color: var(--foreground);
+  border-color: var(--primary);
+}
+
+/* ---- Obsidian Callout Widget ---- */
+.dt-editor-shell .cm-dt-callout {
+  --dt-callout-accent: var(--primary);
+  margin: 10px 0;
+  padding: 12px 16px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--dt-callout-accent) 22%, var(--border));
+  border-left: 3px solid var(--dt-callout-accent);
+  background: color-mix(in srgb, var(--dt-callout-accent) 7%, var(--card, var(--background)));
+  cursor: text;
+}
+
+.dt-editor-shell .cm-dt-callout--note {
+  --dt-callout-accent: var(--info, #3b82f6);
+}
+
+.dt-editor-shell .cm-dt-callout--tip {
+  --dt-callout-accent: var(--primary);
+}
+
+.dt-editor-shell .cm-dt-callout--warning {
+  --dt-callout-accent: #d97706;
+}
+
+.dt-editor-shell .cm-dt-callout--danger {
+  --dt-callout-accent: var(--destructive, #dc2626);
+}
+
+.dt-editor-shell .cm-dt-callout--quote {
+  --dt-callout-accent: var(--muted-foreground);
+}
+
+.dt-editor-shell .cm-dt-callout--success {
+  --dt-callout-accent: var(--success, #16a34a);
+}
+
+.dt-editor-shell .cm-dt-callout--example {
+  --dt-callout-accent: #8b5cf6;
+}
+
+.dt-editor-shell .cm-dt-callout-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--dt-callout-accent);
+}
+
+.dt-editor-shell .cm-dt-callout-body {
+  margin-top: 8px;
+  font-size: 14.5px;
+  line-height: 1.65;
+  color: var(--foreground);
+}
+
+.dt-editor-shell .cm-dt-callout-body p {
+  margin: 0.25em 0;
+}
+
+.dt-editor-shell .cm-dt-callout-body ul {
+  margin: 0.25em 0;
+  padding-left: 1.35em;
+  list-style: disc;
+}
+
+.dt-editor-shell .cm-dt-callout-body code {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
+  background: color-mix(in srgb, var(--foreground) 7%, transparent);
+  border-radius: 4px;
+  padding: 0.08em 0.32em;
+  font-size: 0.88em;
+}
+
+.dt-editor-shell .cm-dt-callout-spacer {
+  height: 6px;
+}
+
+/* ---- Obsidian Right-Click Context Menu ---- */
+.dt-editor-ctxmenu {
+  position: fixed;
+  z-index: 90;
+  min-width: 224px;
+  max-width: 280px;
+  padding: 5px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--popover, var(--card, var(--background)));
+  color: var(--foreground);
+  box-shadow: var(--dt-editor-float-shadow);
+  user-select: none;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.dt-editor-ctxmenu-submenu {
+  position: fixed;
+  z-index: 95;
+  min-width: 212px;
+  max-width: 268px;
+  max-height: min(420px, calc(100vh - 24px));
+  overflow-y: auto;
+  padding: 5px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--popover, var(--card, var(--background)));
+  color: var(--foreground);
+  box-shadow: var(--dt-editor-float-shadow);
+  user-select: none;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.dt-editor-ctxmenu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 9px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.35;
+  cursor: pointer;
+  transition: background-color 90ms ease;
+}
+
+.dt-editor-ctxmenu-item:hover:not(:disabled),
+.dt-editor-ctxmenu-item.is-active {
+  background: var(--accent, var(--secondary));
+}
+
+.dt-editor-ctxmenu-item:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.dt-editor-ctxmenu-item-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+}
+
+.dt-editor-ctxmenu-item-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dt-editor-ctxmenu-item-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.dt-editor-ctxmenu-shortcut {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
+  font-size: 11px;
+  opacity: 0.72;
+}
+
+.dt-editor-ctxmenu-divider {
+  height: 1px;
+  margin: 4px 4px;
+  background: var(--border);
+}
+
+.dt-editor-ctxmenu-link-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px;
+}
+
+.dt-editor-ctxmenu-link-form input {
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--dt-editor-input-bg);
+  color: var(--foreground);
+  font-size: 12.5px;
+  outline: none;
+}
+
+.dt-editor-ctxmenu-link-form input:focus {
+  border-color: var(--primary);
+}
+
+.dt-editor-ctxmenu-link-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.dt-editor-ctxmenu-link-actions button {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 5px;
+  font-size: 12px;
+  border: 1px solid var(--border);
+  background: var(--secondary);
+  color: var(--foreground);
+  cursor: pointer;
+}
+
+.dt-editor-ctxmenu-link-actions button[type='submit'] {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
+}

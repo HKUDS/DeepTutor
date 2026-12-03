@@ -17,6 +17,7 @@ vi.mock("@/lib/workspace-drafts", () => ({
 function composer(overrides: Partial<ComponentProps<typeof ChatComposer>> = {}) {
   const onSend = vi.fn();
   const onRequestConfigConfirm = vi.fn();
+  const onCancelStreaming = vi.fn();
   const noop = () => undefined;
   const props: ComponentProps<typeof ChatComposer> = {
     composerRef: createRef(), capMenuRef: createRef(), capBtnRef: createRef(),
@@ -40,13 +41,13 @@ function composer(overrides: Partial<ComponentProps<typeof ChatComposer>> = {}) 
     onRemoveAgent: noop, onRemoveBookReference: noop, onRemoveNotebook: noop,
     onRemoveQuestion: noop, onDragEnter: noop, onDragLeave: noop, onDragOver: noop,
     onDrop: noop, onPaste: noop, onAddFiles: noop, onSelectCapability: noop,
-    onCancelStreaming: noop,
+    onCancelStreaming,
     ...overrides,
   };
   render(<ChatComposer {...props} />);
   const input = screen.getByRole("textbox");
   fireEvent.change(input, { target: { value: "Explain limits" } });
-  return { input, onSend, onRequestConfigConfirm };
+  return { input, onSend, onRequestConfigConfirm, onCancelStreaming };
 }
 
 it("opens the required configuration on Enter and preserves the unsent draft", async () => {
@@ -77,4 +78,25 @@ it("sends confirmed configuration and keeps Shift Enter available", () => {
   expect(onSend).not.toHaveBeenCalled();
   fireEvent.keyDown(input, { key: "Enter" });
   expect(onSend).toHaveBeenCalledExactlyOnceWith("Explain limits");
+});
+
+it("queues a message when clicking Queue message while streaming with queueWhileStreaming", () => {
+  const { input, onSend } = composer({ isStreaming: true, queueWhileStreaming: true });
+  fireEvent.click(screen.getByRole("button", { name: "Queue message" }));
+  expect(onSend).toHaveBeenCalledExactlyOnceWith("Explain limits");
+  expect(input).toHaveValue("");
+});
+
+it("queues a message on Enter while streaming with queueWhileStreaming", () => {
+  const { input, onSend } = composer({ isStreaming: true, queueWhileStreaming: true });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(onSend).toHaveBeenCalledExactlyOnceWith("Explain limits");
+  expect(input).toHaveValue("");
+});
+
+it("cancels streaming when clicking Stop generating while queueWhileStreaming is active", () => {
+  const { onSend, onCancelStreaming } = composer({ isStreaming: true, queueWhileStreaming: true });
+  fireEvent.click(screen.getByRole("button", { name: "Stop generating" }));
+  expect(onCancelStreaming).toHaveBeenCalledOnce();
+  expect(onSend).not.toHaveBeenCalled();
 });
