@@ -1,5 +1,6 @@
 {
-  "Scheduled task triggered": "Geplante Aufgabe ausgelöst",
+  "Scheduled task": "Geplante Aufgabe",
+  "{{task}} triggered": "{{task}} ausgelöst",
   "Your account changed. Reload settings before applying learning text.": "Dein Konto hat sich geändert. Lade die Einstellungen neu, bevor du den Lerntext übernimmst.",
   "Customize the visual theme, learning text, and code blocks. Apply changes using the bar below.": "Passe das visuelle Design, den Lerntext und die Codeblöcke an. Übernimm Änderungen über die Leiste unten.",
   "Learning text": "Lerntext",

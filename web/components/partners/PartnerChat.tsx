@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import dynamic from "next/dynamic";
+import { Dialog } from "@/shared/ui/Dialog";
 import { Clock3, Paperclip } from "lucide-react";
 import { wsUrl } from "@/lib/api";
 import {
@@ -64,6 +65,7 @@ interface ChatMsg {
   error?: boolean;
   optimisticId?: number;
   scheduledTrigger?: boolean;
+  scheduledDescription?: string;
 }
 
 interface ExternalDraft {
@@ -206,12 +208,47 @@ function PartnerGeneratedFiles({
   );
 }
 
+function scheduledDescription(message: PartnerHistoryMessage): string | undefined {
+  if (message.role !== "user" || message.sender_id !== "cron") return;
+  const saved = message.metadata?.scheduled_description;
+  if (typeof saved === "string") return saved.trim();
+
+  // Older partner turns stored the reminder inside the scheduler envelope.
+  const marker = "\n\nReminder: ";
+  const offset = message.content.indexOf(marker);
+  if (offset >= 0 && message.content.startsWith("The scheduled time has arrived.")) {
+    return message.content.slice(offset + marker.length).trim();
+  }
+}
+
+function ScheduledTrigger({ description }: { description?: string }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const task = t("Scheduled task");
+  const [before, after] = t("{{task}} triggered", { task: "\uFFFC" }).split("\uFFFC");
+  return (
+    <div className="flex items-center justify-center gap-1.5 text-xs text-[var(--muted-foreground)]">
+      <Clock3 size={13} aria-hidden="true" />
+      <span>{before}{description ? (
+        <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}
+          className="cursor-pointer rounded-sm underline decoration-dotted underline-offset-4 hover:text-foreground focus:outline-none focus-visible:bg-[var(--secondary)] focus-visible:text-foreground">
+          {task}
+        </button>
+      ) : task}{after}</span>
+      <Dialog open={open} onClose={() => setOpen(false)} title={task} closeLabel={t("Close")}>
+        <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">{description}</p>
+      </Dialog>
+    </div>
+  );
+}
+
 function normalizeHistoryMessages(history: PartnerHistoryMessage[]): ChatMsg[] {
   return history
     .filter((message) => message.role === "user" || message.role === "assistant")
     .map((message) => ({
       role: message.role as "user" | "assistant",
       content: message.sender_id === "cron" && message.role === "user" ? "" : message.content,
+      scheduledDescription: scheduledDescription(message),
       scheduledTrigger: message.role === "user" && message.sender_id === "cron",
       activityId:
         typeof message.metadata?.activity_id === "string"
@@ -611,6 +648,7 @@ export default function PartnerChat({
         channel?: string;
         external?: boolean;
         scheduled_trigger?: boolean;
+        scheduled_description?: string;
       };
       try {
         data = JSON.parse(String(message.data));
@@ -836,7 +874,7 @@ export default function PartnerChat({
         if (data.session_key && data.session_key !== sessionKeyRef.current) return;
         setMessages((msgs) => [
           ...msgs,
-          ...(data.scheduled_trigger ? [{ role: "user" as const, content: "", scheduledTrigger: true }] : []),
+          ...(data.scheduled_trigger ? [{ role: "user" as const, content: "", scheduledTrigger: true, scheduledDescription: data.scheduled_description }] : []),
           { role: "assistant", content: data.content ?? "" },
         ]);
       } else if (data.type === "error") {
@@ -1226,10 +1264,7 @@ export default function PartnerChat({
             ) : null}
             {messages.map((msg, i) =>
               msg.scheduledTrigger ? (
-                <div key={i} className="flex items-center justify-center gap-1.5 text-xs text-[var(--muted-foreground)]">
-                  <Clock3 size={13} aria-hidden="true" />
-                  {t("Scheduled task triggered")}
-                </div>
+                <ScheduledTrigger key={i} description={msg.scheduledDescription} />
               ) : msg.role === "user" ? (
                 <div key={i} className="flex justify-end">
                   <div className="max-w-[75%] rounded-2xl bg-[var(--secondary)] px-4 py-2.5 text-[14px] leading-relaxed text-[var(--foreground)] shadow-sm">

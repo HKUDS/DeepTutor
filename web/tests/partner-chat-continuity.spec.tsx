@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import PartnerChat from "@/components/partners/PartnerChat";
 
@@ -13,7 +13,7 @@ const api = vi.hoisted(() => ({
   sessions: vi.fn(),
   commands: vi.fn(),
 }));
-const translate = vi.hoisted(() => (key: string) => key);
+const translate = vi.hoisted(() => (key: string, vars?: { task?: string }) => key.replace("{{task}}", vars?.task ?? ""));
 const composer = vi.hoisted(() => ({ current: null as MockComposerProps | null }));
 const sockets = vi.hoisted(() => ({
   instances: [] as Array<{
@@ -256,7 +256,7 @@ it("renders scheduled triggers as events in history and live chat", async () => 
     ...initialPage,
     total: 2,
     messages: [
-      { role: "user", sender_id: "cron", content: "Internal scheduler prompt" },
+      { role: "user", sender_id: "cron", content: "The scheduled time has arrived. Internal scheduler prompt\n\nReminder: Practice arithmetic" },
       { role: "assistant", content: "First reminder" },
     ],
   });
@@ -264,12 +264,18 @@ it("renders scheduled triggers as events in history and live chat", async () => 
   const socket = await ready();
   expect(await screen.findByText("First reminder")).toBeInTheDocument();
   expect(screen.queryByText("Internal scheduler prompt")).not.toBeInTheDocument();
-  expect(screen.getByText("Scheduled task triggered")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Scheduled task" }));
+  expect(screen.getByRole("dialog")).toHaveTextContent("Practice arithmetic");
+  expect(screen.getByRole("dialog")).not.toHaveTextContent("Internal scheduler prompt");
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
   act(() => socket.emit({
-    type: "proactive", scheduled_trigger: true, session_key: "web-current", content: "New reminder",
+    type: "proactive", scheduled_trigger: true, session_key: "web-current", scheduled_description: "Review vocabulary", content: "New reminder",
   }));
-  expect(screen.getAllByText("Scheduled task triggered")).toHaveLength(2);
+  fireEvent.click(screen.getAllByRole("button", { name: "Scheduled task" })[1]);
+  expect(screen.getByRole("dialog")).toHaveTextContent("Review vocabulary");
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(screen.getByText("New reminder")).toBeInTheDocument();
 
   act(() => socket.emit({

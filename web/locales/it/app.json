@@ -1,5 +1,6 @@
 {
-  "Scheduled task triggered": "Attività pianificata avviata",
+  "Scheduled task": "Attività pianificata",
+  "{{task}} triggered": "{{task}} avviata",
   "language.english": "English",
   "Guided Learning": "Apprendimento guidato",
   "Save": "Salva",
