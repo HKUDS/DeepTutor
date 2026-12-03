@@ -560,7 +560,11 @@ class SpacedRepetitionScheduler:
         progress.review_queue = self.build_review_queue(progress, now=moment)
 
     def rebuild_from_evidence(
-        self, progress: LearningProgress, *, now: float | None = None
+        self,
+        progress: LearningProgress,
+        *,
+        now: float | None = None,
+        previous_scheduler: SpacedRepetitionScheduler | None = None,
     ) -> None:
         """Replay retention states under this scheduler without new evidence.
 
@@ -587,10 +591,13 @@ class SpacedRepetitionScheduler:
                 # Legacy imports can have review history without durable evidence.
                 # A settings edit must not turn those reviews into a fresh item.
                 state = self.hydrate(progress.repetition_states[kp_id], knowledge_type)
-                # Without evidence, preserve the legacy position when switching
-                # strategies. Its stored deadline belongs to the previous strategy.
+                # Only the strategy that set the old deadline can identify its round.
                 if state.scheduled_round is None:
-                    state.scheduled_round = state.review_count
+                    state.scheduled_round = (
+                        previous_scheduler._scheduled_round(state, knowledge_type)
+                        if previous_scheduler is not None
+                        else state.review_count
+                    )
                 state.desired_retention = desired
                 anchor = state.last_scheduled_at
                 if anchor is None:

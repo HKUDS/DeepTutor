@@ -482,6 +482,37 @@ def test_bind_and_switch_path_strategy(client, app, path_id):
     ]
 
 
+def test_strategy_switch_reads_a_legacy_deadline_using_the_original_intervals(client, app, path_id):
+    store = LearningStore(root=app.state.learning_root)
+    progress = store.load(path_id)
+    kind = KnowledgeType.MEMORY
+    start = 1_700_000_000.0
+    progress.review_strategy = _template(
+        intervals={**_valid_intervals(), kind.value: [1, 2, 4, 8, 16]}
+    ).as_binding()
+    progress.repetition_states["kp1"] = RepetitionState(
+        review_count=3,
+        stability=10,
+        last_scheduled_at=start,
+        last_review_at=start + 120,
+        next_review_at=start + 2 * 86400,
+    )
+    store.save(progress)
+    replacement = _template(
+        template_id="custom-long", intervals={**_valid_intervals(), kind.value: [1, 3, 6, 12, 24]}
+    )
+    store.save_review_strategy(replacement)
+    response = client.put(
+        f"/api/mastery-paths/topics/{path_id}/review-strategy",
+        json={"template_id": replacement.template_id},
+    )
+    assert response.status_code == 200
+    state = store.load(path_id).repetition_states["kp1"]
+    assert state.review_count == 3
+    assert state.scheduled_round == 1
+    assert state.next_review_at == pytest.approx(start + 3 * 86400, rel=0, abs=0.01)
+
+
 def test_switching_strategy_replays_evidence_and_reschedules_pending_review(client, app, path_id):
     store = LearningStore(root=app.state.learning_root)
     progress = store.load(path_id)
