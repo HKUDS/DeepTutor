@@ -186,6 +186,33 @@ class SpacedRepetitionScheduler:
         retention = min(max(desired_retention, _EPS), 1.0 - _EPS)
         return max(_EPS, max(stability, _EPS) * -math.log(retention))
 
+    def _scheduled_round(self, state: RepetitionState, knowledge_type: KnowledgeType) -> int:
+        if state.scheduled_round is not None:
+            return state.scheduled_round
+        # Old snapshots kept the deadline but counted quick attempts as reviews.
+        # Recover the round only if that deadline identifies one configured interval.
+        if (
+            self._uses_custom_intervals(knowledge_type)
+            and state.last_scheduled_at is not None
+            and not state.scheduled_after_failure
+        ):
+            elapsed = (state.next_review_at - state.last_scheduled_at) / self._seconds_per_unit()
+            matches = [
+                i
+                for i, days in enumerate(self._rounds(knowledge_type))
+                if i <= state.review_count
+                and math.isclose(
+                    self._custom_interval_days(days, state.desired_retention), elapsed, abs_tol=_EPS
+                )
+            ]
+            if len(matches) == 1:
+                return matches[0]
+        return state.review_count
+
+    def _custom_interval_days(self, configured: float, desired_retention: float) -> float:
+        stability = self._stability_from_interval(configured, DEFAULT_DESIRED_RETENTION)
+        return self._interval_from_stability(stability, desired_retention)
+
     def _scheduled_interval_days(
         self, state: RepetitionState, knowledge_type: KnowledgeType
     ) -> float:
@@ -194,11 +221,8 @@ class SpacedRepetitionScheduler:
             return 0.0
         interval_days = self._interval_from_stability(state.stability, state.desired_retention)
         if self._uses_custom_intervals(knowledge_type):
-            configured = float(rounds[min(state.review_count, len(rounds) - 1)])
-            target = self._interval_from_stability(
-                self._stability_from_interval(configured, DEFAULT_DESIRED_RETENTION),
-                state.desired_retention,
-            )
+            configured = rounds[min(self._scheduled_round(state, knowledge_type), len(rounds) - 1)]
+            target = self._custom_interval_days(configured, state.desired_retention)
             if not state.scheduled_after_failure:
                 return target
             interval_days = min(interval_days, target)
@@ -262,6 +286,7 @@ class SpacedRepetitionScheduler:
             retrievability=1.0,
             desired_retention=desired,
             review_count=0,
+            scheduled_round=0,
             lapse_count=0,
             last_review_at=None,
             last_scheduled_at=moment,
@@ -288,6 +313,7 @@ class SpacedRepetitionScheduler:
         now: float | None = None,
     ) -> RepetitionState:
         self.hydrate(state, knowledge_type)
+        state.scheduled_round = self._scheduled_round(state, knowledge_type)
         event_moment = evidence.timestamp if now is None else now
         # A delayed cross-surface write keeps its source timestamp for audit,
         # but cannot move the learner's last review backwards in time.
@@ -375,6 +401,7 @@ class SpacedRepetitionScheduler:
                 state.consecutive_correct = 0
 
         state.review_count += 1
+        state.scheduled_round += 1
         state.last_review_at = moment
         state.last_scheduled_at = moment
         state.scheduled_after_failure = quality < _FAIL_QUALITY
@@ -507,6 +534,7 @@ class SpacedRepetitionScheduler:
             self.hydrate(state, kp_type)
             old_desired = validate_desired_retention(state.desired_retention)
             anchor = state.last_scheduled_at
+            state.scheduled_round = self._scheduled_round(state, kp_type)
             state.desired_retention = desired
             if anchor is not None:
                 interval = self._scheduled_interval_days(state, kp_type)
@@ -557,6 +585,10 @@ class SpacedRepetitionScheduler:
                 # Legacy imports can have review history without durable evidence.
                 # A settings edit must not turn those reviews into a fresh item.
                 state = self.hydrate(progress.repetition_states[kp_id], knowledge_type)
+                # Without evidence, preserve the legacy position when switching
+                # strategies. Its stored deadline belongs to the previous strategy.
+                if state.scheduled_round is None:
+                    state.scheduled_round = state.review_count
                 state.desired_retention = desired
                 anchor = state.last_scheduled_at
                 if anchor is None:

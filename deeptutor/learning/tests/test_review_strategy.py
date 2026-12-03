@@ -13,6 +13,7 @@ from deeptutor.learning.models import (
     KnowledgeType,
     LearningEvidence,
     LearningProgress,
+    RepetitionState,
     ReviewStrategyTemplate,
 )
 from deeptutor.learning.review_strategy import (
@@ -217,6 +218,59 @@ def test_custom_success_uses_the_configured_next_round():
         now=start + 5 * 86400,
     )
     assert state.next_review_at == pytest.approx(start + 15 * 86400)
+
+
+def test_quick_practice_keeps_the_custom_round_for_retention_and_next_review():
+    scheduler = SpacedRepetitionScheduler(
+        interval_sequences={kind: [1, 2, 4, 8, 16] for kind in KnowledgeType}
+    )
+    kind = KnowledgeType.CONCEPT
+    start = 1_700_000_000.0
+    day = 86400
+    events = [
+        LearningEvidence(knowledge_point_id="kp", timestamp=start + offset, result="correct")
+        for offset in (0, 60, 120, 2 * day)
+    ]
+    state = scheduler.replay(kind, events[:3])
+    assert state.review_count == 3
+    assert state.next_review_at == pytest.approx(start + 2 * day, abs=0.01, rel=0)
+    progress = LearningProgress(
+        book_id="p", knowledge_types={"kp": kind}, repetition_states={"kp": state}
+    )
+    scheduler.set_desired_retention(progress, 0.95, now=start + 120)
+    assert start < state.next_review_at < start + 2 * day
+    scheduler.set_desired_retention(progress, 0.9, now=start + 120)
+    reloaded = type(state).model_validate_json(state.model_dump_json())
+    scheduler.schedule_review(reloaded, kind, events[3])
+    assert reloaded.review_count == 4
+    assert reloaded.next_review_at == pytest.approx(start + 6 * day, abs=0.01, rel=0)
+    assert reloaded == scheduler.replay(kind, events)
+
+
+@pytest.mark.parametrize(
+    ("rounds", "expected_round"),
+    [([1, 2, 4, 8, 16], 1), ([1, 2, 2, 8, 16], 3)],
+)
+def test_legacy_custom_deadline_identifies_only_unambiguous_rounds(rounds, expected_round):
+    kind = KnowledgeType.CONCEPT
+    scheduler = SpacedRepetitionScheduler(interval_sequences={kind: rounds})
+    start = 1_700_000_000.0
+    state = RepetitionState(
+        review_count=3,
+        stability=10,
+        last_scheduled_at=start,
+        last_review_at=start + 120,
+        next_review_at=start + 2 * 86400,
+    )
+    saved_due = state.next_review_at
+    scheduler.schedule_review(
+        state,
+        kind,
+        LearningEvidence(knowledge_point_id="kp", timestamp=start + 180, result="correct"),
+    )
+    assert state.review_count == 4
+    assert state.next_review_at == saved_due
+    assert state.scheduled_round == expected_round
 
 
 def test_scheduler_for_progress_follows_binding_snapshot():
