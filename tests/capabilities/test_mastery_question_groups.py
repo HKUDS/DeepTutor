@@ -486,3 +486,55 @@ async def test_grade_tool_cannot_redirect_stale_id_to_active_group(service, monk
     assert not result.success
     assert not service._store.load("p").quiz_attempts
     assert service._store.get_active_interaction("p").interaction_id == "g"
+
+
+@pytest.mark.parametrize("action", ["correct", "void"])
+@pytest.mark.parametrize(
+    "legacy", ["other", "target", "ambiguous", "ambiguous_single_row", "no_evidence"]
+)
+def test_repair_matches_same_objective_evidence_before_legacy_fallback(service, action, legacy):
+    questions = group()
+    questions.questions[1].knowledge_point_id = "kp1"
+    questions.questions[1].prompt = "What follows alpha?"
+    service.register_question("p", questions)
+    service.grade_interaction(
+        "p", answer="", question_id="g", answers={"q1": "alpha", "q2": "gamma"}
+    )
+
+    def seed_legacy(tx):
+        first, second = tx.progress.learning_evidence
+        first.feedback = "Q1 feedback"
+        if legacy in {"other", "ambiguous", "ambiguous_single_row"}:
+            first.question_id = ""
+        if legacy in {"target", "ambiguous"}:
+            second.question_id = ""
+        if legacy == "ambiguous_single_row":
+            tx.progress.learning_evidence.pop()
+        if legacy == "no_evidence":
+            tx.progress.learning_evidence.clear()
+        tx.touch()
+
+    before, _ = service.store.mutate("p", seed_legacy)
+    kwargs = {"action": action, "reason": "Q2 key corrected", "expected_answer": "gamma"}
+    if legacy in {"ambiguous", "ambiguous_single_row"}:
+        with pytest.raises(MasteryInteractionError, match="(?i)legacy evidence"):
+            service.repair_question("p", "q2", **kwargs)
+        assert service.store.load("p") == before
+        return
+
+    repaired, _ = service.repair_question("p", "q2", **kwargs)
+    if action == "void":
+        assert repaired.quiz_attempts[1].voided
+    else:
+        assert repaired.quiz_attempts[1].is_correct
+    if legacy == "no_evidence":
+        assert repaired.learning_evidence == []
+        return
+
+    rows = list(reversed(service.store.list_learning_evidence("p")))
+    assert rows[0] == before.learning_evidence[0]
+    if action == "void":
+        assert len(rows) == 1
+    else:
+        assert rows[1].result == "correct"
+        assert rows[1].feedback == "Q2 key corrected"

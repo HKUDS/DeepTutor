@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import defaultdict, deque
 import logging
 import time
 from typing import TYPE_CHECKING, Any, Literal
@@ -173,84 +174,58 @@ _QUIZ_EVIDENCE_TYPES = ("quiz", "review")
 _QUIZ_EVIDENCE_WINDOW = 2.0
 
 
-def _quiz_evidence_matches_attempt(event: LearningEvidence, attempt: QuizAttempt) -> bool:
-    if (
-        event.knowledge_point_id != attempt.knowledge_point_id
-        or event.assessment_type not in _QUIZ_EVIDENCE_TYPES
-    ):
-        return False
-    if event.question_id:
-        return event.question_id == attempt.question_id
-    # Legacy evidence predates question linkage. Keep its narrow timestamp
-    # match so old paths remain repairable without risking newer linked rows.
-    return abs(event.timestamp - attempt.timestamp) <= _QUIZ_EVIDENCE_WINDOW
+def _quiz_evidence_for_repair(
+    progress: LearningProgress, attempts: list[QuizAttempt], question_id: str
+) -> dict[int, QuizAttempt]:
+    """Pair native evidence with attempts before changing either side of the repair."""
+    objectives = {attempt.knowledge_point_id for attempt in attempts if not attempt.voided}
+    if not objectives:
+        return {}
+    pending: dict[tuple[str, str], deque[QuizAttempt]] = defaultdict(deque)
+    for attempt in progress.quiz_attempts:
+        if attempt.knowledge_point_id in objectives and not attempt.voided:
+            pending[attempt.knowledge_point_id, attempt.question_id].append(attempt)
 
-
-def _drop_quiz_evidence_for_attempts(
-    progress: LearningProgress, attempts: list[QuizAttempt]
-) -> None:
-    if not attempts:
-        return
-    unmatched = list(attempts)
-    kept: list[LearningEvidence] = []
-    for event in progress.learning_evidence:
-        match_index = next(
-            (
-                index
-                for index, attempt in enumerate(unmatched)
-                if _quiz_evidence_matches_attempt(event, attempt)
-            ),
-            None,
-        )
-        if match_index is not None:
-            unmatched.pop(match_index)
+    matched = {}
+    legacy = []
+    for index, event in enumerate(progress.learning_evidence):
+        if (
+            event.knowledge_point_id not in objectives
+            or event.assessment_type not in _QUIZ_EVIDENCE_TYPES
+            or event.source != "mastery_path"
+        ):
             continue
-        kept.append(event)
-    leftover_by_kp: dict[str, int] = {}
-    for attempt in unmatched:
-        leftover_by_kp[attempt.knowledge_point_id] = (
-            leftover_by_kp.get(attempt.knowledge_point_id, 0) + 1
-        )
-    if leftover_by_kp:
-        rebuilt: list[LearningEvidence] = []
-        for event in reversed(kept):
-            leftover = leftover_by_kp.get(event.knowledge_point_id, 0)
-            if leftover and not event.question_id and event.assessment_type in _QUIZ_EVIDENCE_TYPES:
-                leftover_by_kp[event.knowledge_point_id] = leftover - 1
-                continue
-            rebuilt.append(event)
-        kept = list(reversed(rebuilt))
-    progress.learning_evidence = kept
-
-
-def _update_quiz_evidence_for_attempts(
-    progress: LearningProgress,
-    attempts: list[QuizAttempt],
-    *,
-    feedback: str,
-    confidence: float | None,
-) -> None:
-    if not attempts:
-        return
-    unmatched = list(attempts)
-    for event in progress.learning_evidence:
-        match_index = next(
-            (
-                index
-                for index, attempt in enumerate(unmatched)
-                if _quiz_evidence_matches_attempt(event, attempt)
-            ),
-            None,
-        )
-        if match_index is None:
+        if not event.question_id:
+            legacy.append((index, event))
             continue
-        attempt = unmatched.pop(match_index)
-        event.feedback = feedback
-        event.confidence = confidence
-        event.result = attempt.result or ("correct" if attempt.is_correct else "incorrect")
-        event.quality = {"correct": 1.0, "partial": 0.5, "incorrect": 0.0}[event.result]
-        if event.hints_used and attempt.is_correct:
-            event.quality = min(event.quality, 0.6)
+        queue = pending.get((event.knowledge_point_id, event.question_id))
+        if queue:
+            attempt = queue.popleft()
+            if attempt.question_id == question_id:
+                matched[index] = attempt
+
+    if not any(pending.get((kp_id, question_id)) for kp_id in objectives):
+        return matched
+
+    # A group can grade several answers to one objective in the same instant.
+    # An unlinked event must identify one remaining attempt in both directions.
+    for index, event in legacy:
+        nearby = [
+            attempt
+            for (kp_id, _), queue in pending.items()
+            if kp_id == event.knowledge_point_id
+            for attempt in queue
+            if abs(event.timestamp - attempt.timestamp) <= _QUIZ_EVIDENCE_WINDOW
+        ]
+        if not any(attempt.question_id == question_id for attempt in nearby):
+            continue
+        if len(nearby) != 1 or any(attempt is nearby[0] for attempt in matched.values()):
+            raise MasteryInteractionError(
+                f"Cannot repair question {question_id!r}: legacy evidence has no question ID "
+                "and cannot be matched to a single attempt. No changes were saved."
+            )
+        matched[index] = nearby[0]
+    return matched
 
 
 def assign_objective_identities(
@@ -2539,6 +2514,7 @@ class LearningService:
 
             repaired_correct: bool | None = previous_is_correct
             new_expected = previous_expected
+            evidence_matches = _quiz_evidence_for_repair(tx.progress, attempts, resolved_id)
             if action_name == "void":
                 for attempt in attempts:
                     attempt.voided = True
@@ -2560,7 +2536,11 @@ class LearningService:
                         "reason": note,
                     }
                     tx.put_interaction(interaction)
-                _drop_quiz_evidence_for_attempts(tx.progress, attempts)
+                tx.progress.learning_evidence = [
+                    event
+                    for index, event in enumerate(tx.progress.learning_evidence)
+                    if index not in evidence_matches
+                ]
                 repaired_correct = None
             else:
                 new_expected = str(expected_answer or "").strip()
@@ -2657,12 +2637,16 @@ class LearningService:
                         **repair_receipt,
                     }
                     tx.put_interaction(interaction)
-                _update_quiz_evidence_for_attempts(
-                    tx.progress,
-                    [attempt for attempt in attempts if not attempt.voided],
-                    feedback=repair_receipt["feedback"],
-                    confidence=repair_receipt["confidence"],
-                )
+                for index, attempt in evidence_matches.items():
+                    event = tx.progress.learning_evidence[index]
+                    event.feedback = repair_receipt["feedback"]
+                    event.confidence = repair_receipt["confidence"]
+                    event.result = attempt.result or (
+                        "correct" if attempt.is_correct else "incorrect"
+                    )
+                    event.quality = {"correct": 1.0, "partial": 0.5, "incorrect": 0.0}[event.result]
+                    if event.hints_used and attempt.is_correct:
+                        event.quality = min(event.quality, 0.6)
 
             self._recompute_objective_state(tx.progress, kp_id, scheduler)
             if interaction is not None and interaction.result.get("group_question_id"):
