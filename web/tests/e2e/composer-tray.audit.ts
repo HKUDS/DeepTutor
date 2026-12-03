@@ -116,9 +116,12 @@ for (const layout of ['classic', 'modern'] as const) {
   test(`${layout}: the tray does not intercept the bottom of composer buttons`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.emulateMedia({ reducedMotion: 'reduce' })
+    // Use a browser that has already dismissed the promotion to isolate the tray.
+    await page.addInitScript(() => {
+      localStorage.setItem('deeptutor.modelgo_sidebar_promo_dismissed_v1', '1')
+    })
     await openConversation(page, layout)
     await expect(page.locator('html')).toHaveAttribute('data-ui-layout', layout)
-    await expect(page.getByRole('region', { name: 'ModelGo is ready!' })).toBeVisible()
 
     const tray = page.locator('.dt-composer-tray')
     await expect(tray).toBeVisible()
@@ -133,6 +136,18 @@ for (const layout of ['classic', 'modern'] as const) {
         return element.contains(document.elementFromPoint(left + width / 2, bottom - 3))
       }), { message: `${name} is obstructed at its lower edge` }).toBe(true)
     }
+  })
+
+  test(`${layout}: Send can be clicked while the ModelGo card is visible`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await openConversation(page, layout)
+    await expect(page.locator('html')).toHaveAttribute('data-ui-layout', layout)
+    await expect(page.getByRole('region', { name: 'ModelGo is ready!' })).toBeVisible()
+
+    const surface = page.locator('.dt-composer-surface')
+    await surface.locator('textarea').fill('A draft')
+    await surface.getByRole('button', { name: 'Send', exact: true }).click({ trial: true, timeout: 5000 })
   })
 }
 
