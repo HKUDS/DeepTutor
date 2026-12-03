@@ -11,11 +11,10 @@
  * the same retraction rules as chat.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import dynamic from "next/dynamic";
-import { Dialog } from "@/shared/ui/Dialog";
-import { Clock3, Paperclip } from "lucide-react";
+import { ChevronDown, Clock3, Paperclip } from "lucide-react";
 import { wsUrl } from "@/lib/api";
 import {
   archivePartnerSession,
@@ -223,21 +222,45 @@ function scheduledDescription(message: PartnerHistoryMessage): string | undefine
 
 function ScheduledTrigger({ description }: { description?: string }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  const task = t("Scheduled task");
-  const [before, after] = t("{{task}} triggered", { task: "\uFFFC" }).split("\uFFFC");
+  const [expanded, setExpanded] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  const preview = useRef<HTMLParagraphElement>(null);
+  const previewId = useId();
+
+  useEffect(() => {
+    const node = preview.current;
+    if (!node) return;
+    const measure = () => {
+      const lineHeight = parseFloat(getComputedStyle(node).lineHeight);
+      setOverflows(node.scrollHeight > 2 * lineHeight + 1);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [description]);
+
   return (
-    <div className="flex items-center justify-center gap-1.5 text-xs text-[var(--muted-foreground)]">
-      <Clock3 size={13} aria-hidden="true" />
-      <span>{before}{description ? (
-        <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}
-          className="cursor-pointer rounded-sm underline decoration-dotted underline-offset-4 hover:text-foreground focus:outline-none focus-visible:bg-[var(--secondary)] focus-visible:text-foreground">
-          {task}
-        </button>
-      ) : task}{after}</span>
-      <Dialog open={open} onClose={() => setOpen(false)} title={task} closeLabel={t("Close")}>
-        <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">{description}</p>
-      </Dialog>
+    <div className="flex flex-col items-end gap-1.5">
+      <span className="inline-flex items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
+        <Clock3 size={13} aria-hidden="true" />
+        {t("{{task}} triggered", { task: t("Scheduled task") })}
+      </span>
+      {description && (
+        <div className="max-w-[90%] rounded-2xl bg-[color-mix(in_srgb,#4099ef_12%,var(--background))] px-4 py-2.5 text-sm leading-6 text-foreground sm:max-w-[75%]">
+          <p ref={preview} id={previewId} className={`whitespace-pre-wrap [overflow-wrap:anywhere] ${expanded ? "" : "line-clamp-2"}`}>
+            {description}
+          </p>
+          {overflows && (
+            <button type="button" aria-controls={previewId} aria-expanded={expanded}
+              onClick={() => setExpanded(value => !value)}
+              className="mt-2 inline-flex cursor-pointer items-center gap-1 rounded-sm font-medium hover:underline focus:outline-none focus-visible:bg-[var(--accent)] focus-visible:underline">
+              {expanded ? t("Show less") : t("Show more", { context: "scheduledTask" })}
+              <ChevronDown size={14} aria-hidden="true" className={expanded ? "rotate-180" : ""} />
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

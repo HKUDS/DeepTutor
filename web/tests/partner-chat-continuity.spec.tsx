@@ -252,6 +252,16 @@ it("does not recreate the socket for an ordinary parent rerender", async () => {
 });
 
 it("renders scheduled triggers as events in history and live chat", async () => {
+  // jsdom has no layout. Give only the historical description three lines.
+  const styles = window.getComputedStyle.bind(window);
+  const lineHeight = vi.spyOn(window, "getComputedStyle").mockImplementation((node) => {
+    const style = styles(node);
+    if (node.tagName === "P") style.lineHeight = "24px";
+    return style;
+  });
+  const height = vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(function (this: Element) {
+    return this.textContent === "Practice arithmetic" ? 72 : 24;
+  });
   api.historyPage.mockResolvedValue({
     ...initialPage,
     total: 2,
@@ -263,19 +273,21 @@ it("renders scheduled triggers as events in history and live chat", async () => 
   render(<PartnerChat partnerId="ada" partnerName="Ada" sessionKey="web-current" />);
   const socket = await ready();
   expect(await screen.findByText("First reminder")).toBeInTheDocument();
-  expect(screen.queryByText("Internal scheduler prompt")).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Scheduled task" }));
-  expect(screen.getByRole("dialog")).toHaveTextContent("Practice arithmetic");
-  expect(screen.getByRole("dialog")).not.toHaveTextContent("Internal scheduler prompt");
-  fireEvent.keyDown(window, { key: "Escape" });
+  expect(screen.queryByText(/Internal scheduler prompt/)).not.toBeInTheDocument();
+  const preview = screen.getByText("Practice arithmetic");
+  expect(preview).toHaveClass("line-clamp-2");
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
   act(() => socket.emit({
     type: "proactive", scheduled_trigger: true, session_key: "web-current", scheduled_description: "Review vocabulary", content: "New reminder",
   }));
-  fireEvent.click(screen.getAllByRole("button", { name: "Scheduled task" })[1]);
-  expect(screen.getByRole("dialog")).toHaveTextContent("Review vocabulary");
-  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(screen.getByText("Review vocabulary")).toHaveClass("line-clamp-2");
+  fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+  expect(preview).not.toHaveClass("line-clamp-2");
+  fireEvent.click(screen.getByRole("button", { name: "Show less" }));
+  expect(preview).toHaveClass("line-clamp-2");
+  height.mockRestore();
+  lineHeight.mockRestore();
   expect(screen.getByText("New reminder")).toBeInTheDocument();
 
   act(() => socket.emit({
