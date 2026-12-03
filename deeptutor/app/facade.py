@@ -171,8 +171,10 @@ class DeepTutorApp:
                         return
                 yield item
         finally:
-            with workspace_context(scope):
-                await stream.aclose()
+            aclose = getattr(stream, "aclose", None)
+            if aclose is not None:
+                with workspace_context(scope):
+                    await aclose()
 
     async def cancel_turn(self, turn_id: str) -> bool:
         await self.container.start()

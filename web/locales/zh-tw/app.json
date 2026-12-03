@@ -5611,6 +5611,10 @@
   "settings.providerServices.name": "提供方名稱",
   "settings.providerServices.customDescription": "介面協定預設為自動。下一步填寫憑證，按需修改協定，並增加其他服務型別及其介面卡。",
   "settings.providerServices.addHint": "標籤表示已有內建介面卡，不代表帳號權限。同一連線可以用於多類模型，不同帳號或獨立產品也可以分別新增。",
+  "Get an API key:": "立刻取得 API Key：",
+  "ModelGo website": "ModelGo 官網",
+  "Get the provider URL:": "取得位址：",
+  "Configuration documentation": "設定文件",
   "settings.providerServices.catalogListed": "已取得模型清單。請測試具體模型，確認帳號的實際呼叫權限。",
   "settings.providerServices.partial": "本次僅取得到部分模型清單。未返回的型別仍視為未知，可手動補充。",
   "Add segment note": "新增片段筆記",
@@ -6898,5 +6902,11 @@
   "quickSetup.step2.regionHint": "不同區域的 API Key 並不互通，請與取得 Key 的平台保持一致。",
   "quickSetup.region.minimax.cn": "中國大陸 (api.minimaxi.com)",
   "quickSetup.region.minimax.global": "國際區 (api.minimax.io)",
-  "quickSetup.success.probeSkipped": "此介面未開放 /models 模型清單探測，已直接儲存設定，發起對話即可驗證可用性。"
+  "quickSetup.success.probeSkipped": "此介面未開放 /models 模型清單探測，已直接儲存設定，發起對話即可驗證可用性。",
+  "Use ModelGo to connect multiple models, including GPT, Claude, Gemini, Grok, DeepSeek, Kimi, and more.": "使用 ModelGo 連接多種模型。支援 GPT、Claude、Gemini、Grok、DeepSeek、Kimi 等頂尖模型。",
+  "ModelGo is ready!": "ModelGo已經準備就緒！",
+  "One API key, every model.": "一個 API Key，暢用主流頂尖模型。",
+  "Sponsor": "贊助商",
+  "Get ModelGo Key": "取得 ModelGo 金鑰",
+  "Configure in Settings": "前往設定"
 }

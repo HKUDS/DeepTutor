@@ -780,5 +780,11 @@
   "Runs in": "실행 예정",
   "Time zone": "시간대",
   "Server local time": "서버 현지 시간",
-  "Task scheduled": "작업이 예약되었습니다"
+  "Task scheduled": "작업이 예약되었습니다",
+  "Use ModelGo to connect multiple models, including GPT, Claude, Gemini, Grok, DeepSeek, Kimi, and more.": "ModelGo를 통해 GPT, Claude, Gemini, Grok, DeepSeek, Kimi 등 다양한 주요 모델을 연결할 수 있습니다.",
+  "ModelGo is ready!": "ModelGo가 준비되었습니다!",
+  "One API key, every model.": "하나의 API 키로 모든 주요 모델을.",
+  "Sponsor": "스폰서",
+  "Get ModelGo Key": "ModelGo 키 받기",
+  "Configure in Settings": "설정에서 구성"
 }

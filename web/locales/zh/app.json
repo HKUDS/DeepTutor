@@ -6898,5 +6898,15 @@
   "quickSetup.step2.regionHint": "不同区域的 API Key 不互通，请与获取 Key 的平台保持一致。",
   "quickSetup.region.minimax.cn": "中国大陆 (api.minimaxi.com)",
   "quickSetup.region.minimax.global": "国际区 (api.minimax.io)",
-  "quickSetup.success.probeSkipped": "该接口未开放 /models 模型列表探活，已直接保存配置，发起对话即可验证可用性。"
+  "quickSetup.success.probeSkipped": "该接口未开放 /models 模型列表探活，已直接保存配置，发起对话即可验证可用性。",
+  "Get an API key:": "立刻获取 API Key：",
+  "ModelGo website": "ModelGo 官网",
+  "Get the provider URL:": "获取地址：",
+  "Configuration documentation": "配置文档",
+  "Use ModelGo to connect multiple models, including GPT, Claude, Gemini, Grok, DeepSeek, Kimi, and more.": "使用 ModelGo 连接多种模型。支持 GPT、Claude、Gemini、Grok、DeepSeek、Kimi 等顶尖模型。",
+  "ModelGo is ready!": "ModelGo已经准备就绪！",
+  "One API key, every model.": "一个 API Key，畅用主流顶尖模型。",
+  "Sponsor": "赞助商",
+  "Get ModelGo Key": "获取 ModelGo 密钥",
+  "Configure in Settings": "前往配置"
 }
