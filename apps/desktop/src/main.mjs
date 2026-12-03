@@ -57,6 +57,7 @@ const PRIMARY_LANGUAGES = [
 ];
 
 const MORE_LANGUAGES = [
+  { code: 'zh-tw', label: '繁體中文' },
   { code: 'fr', label: 'Français' },
   { code: 'de', label: 'Deutsch' },
   { code: 'ja', label: '日本語' },
@@ -208,6 +209,14 @@ function status(next) {
 
 function normalizeAppLanguage(value) {
   const code = String(value ?? '').trim().toLowerCase().replaceAll('_', '-');
+  if (
+    code === 'zh-tw' ||
+    code === 'zh-hk' ||
+    code === 'zh-mo' ||
+    code.startsWith('zh-hant')
+  ) {
+    return 'zh-tw';
+  }
   const base = code.split('-', 1)[0];
   if (base === 'cn') return 'zh';
   if (base === 'ua') return 'uk';

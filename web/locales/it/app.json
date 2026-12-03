@@ -6604,6 +6604,7 @@
   "settings.modelImport.selected": "Selezionato: {{count}}",
   "language.korean": "한국어 (일부 번역)",
   "language.italian": "Italiano",
+  "language.chinese_traditional": "繁體中文",
   "Web fetch backend": "Backend di recupero web",
   "Current section {{section}} · furthest position {{percent}}%": "Sezione attuale {{section}} · posizione più avanzata {{percent}}%",
   "Quiz records have not been initialized.": "I registri dei quiz non sono stati inizializzati.",
