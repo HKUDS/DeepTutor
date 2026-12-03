@@ -980,7 +980,7 @@ class OpenAICompatProvider(LLMProvider):
         """Whether Responses requests may send ``prompt_cache_key`` for *model_name*."""
         if not getattr(self, "_prompt_cache_key_supported", False):
             return False
-        rejected = getattr(self, "_responses_without_prompt_cache_models", set())
+        rejected: set[str] = getattr(self, "_responses_without_prompt_cache_models", set())
         return str(model_name or "").strip().lower() not in rejected
 
     def _supports_explicit_prompt_cache(self, model_name: str) -> bool:
