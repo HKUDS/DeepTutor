@@ -15,21 +15,17 @@ const NEXT_BIN = path.join(WEB_ROOT, "node_modules", "next", "dist", "bin", "nex
 // Inline answer cards (2026-11-28) add the card, its marker parser and the
 // question/answer anchors to the chat and reading routes: measured 1113KB
 // and 1371KB raw JS. Keep a small headroom above those measurements.
-// v1.7.5 follow-up (2026-12-03): loading the ModelGo card separately brings
-// chat and the co-writer index back under budget. Production builds measure
-// 516KB for the co-writer document and 1440KB for the reading session;
-// both routes already exceeded their limits before the ModelGo change.
 const ROUTE_TARGETS = [
   { route: "/chat", requestPath: "/chat", budgetKb: 1_120 },
   { route: "/chat/[sessionId]", requestPath: "/chat/perf-budget", budgetKb: 1_120 },
   { route: "/settings", requestPath: "/settings", budgetKb: 840 },
   { route: "/knowledge-bases", requestPath: "/knowledge-bases", budgetKb: 550 },
   { route: "/co-writer", requestPath: "/co-writer", budgetKb: 470 },
-  { route: "/co-writer/[docId]", requestPath: "/co-writer/perf-budget", budgetKb: 520 },
+  { route: "/co-writer/[docId]", requestPath: "/co-writer/perf-budget", budgetKb: 515 },
   {
     route: "/learning/reading/[workspaceId]/sessions/[sessionId]",
     requestPath: "/learning/reading/perf-budget/sessions/perf-session",
-    budgetKb: 1_450,
+    budgetKb: 1_375,
   },
   {
     route: "/learning/mastery/[pathId]/sessions/[sessionId]",

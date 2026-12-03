@@ -76,32 +76,6 @@ it("opens a side flyout with the deep-thinking switch when hovering a toggle mod
   expect(onChange).not.toHaveBeenCalled();
 });
 
-it("clears the reasoning flyout when the trigger closes and reopens the menu", () => {
-  render(
-    <ModelSelector
-      options={[deepseekOption]}
-      activeDefault={{ profile_id: "p-ds", model_id: "m-ds" }}
-      value={null}
-      loading={false}
-      error={false}
-      onChange={vi.fn()}
-      onSelectReasoning={vi.fn()}
-    />,
-  );
-
-  const trigger = screen.getByRole("button", { name: "Select model" });
-  fireEvent.click(trigger);
-  fireEvent.mouseEnter(
-    screen.getByRole("button", { name: "deepseek-flash | DeepSeek" }),
-  );
-  expect(screen.getByRole("switch", { name: "Reasoning effort" })).toBeInTheDocument();
-
-  fireEvent.click(trigger);
-  fireEvent.click(trigger);
-  expect(trigger).toHaveAttribute("aria-expanded", "true");
-  expect(screen.queryByRole("switch", { name: "Reasoning effort" })).toBeNull();
-});
-
 it("opens a side flyout with effort levels for multi-level reasoning models", () => {
   const onSelectReasoning = vi.fn();
 

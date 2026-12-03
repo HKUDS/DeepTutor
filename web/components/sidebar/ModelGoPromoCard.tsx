@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 import { ArrowUpRight, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import ProviderIcon from "@/components/common/ProviderIcon";
@@ -13,10 +13,8 @@ export const MODELGO_SIDEBAR_DISMISS_KEY =
 export const MODELGO_SIDEBAR_URL =
   "https://modelgo.ai/?utm_source=deeptutor&utm_medium=sponsorship&utm_content=app&campaign_id=deeptutor&ad_group_id=app03";
 
-const subscribeToNothing = () => () => {};
-
-function shouldShowPromo(): boolean {
-  return browserStorage.readRaw("local", MODELGO_SIDEBAR_DISMISS_KEY) !== "1";
+function isDismissedInStorage(): boolean {
+  return browserStorage.readRaw("local", MODELGO_SIDEBAR_DISMISS_KEY) === "1";
 }
 
 function persistDismissedInStorage(): void {
@@ -25,21 +23,26 @@ function persistDismissedInStorage(): void {
 
 export function ModelGoPromoCard() {
   const { t } = useTranslation();
-  const [dismissed, setDismissed] = useState(false);
-  const visible = useSyncExternalStore(subscribeToNothing, shouldShowPromo, () => false);
+  const [visible, setVisible] = useState(false);
 
-  if (dismissed || !visible) return null;
+  useEffect(() => {
+    if (!isDismissedInStorage()) {
+      setVisible(true);
+    }
+  }, []);
+
+  if (!visible) return null;
 
   const handleDismiss = () => {
     persistDismissedInStorage();
-    setDismissed(true);
+    setVisible(false);
   };
 
   return (
     <div
       role="region"
       aria-label={t("ModelGo is ready!")}
-      className="mx-4 mb-4 w-[360px] max-w-[calc(100%-2rem)] shrink-0 self-end rounded-xl border border-[var(--border)] bg-[var(--background)] px-3.5 py-2.5 text-left shadow-lg transition-all duration-200 animate-in fade-in slide-in-from-bottom-2 max-sm:hidden"
+      className="fixed bottom-4 right-4 z-40 w-[360px] max-w-[calc(100vw-2rem)] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3.5 py-2.5 text-left shadow-lg transition-all duration-200 animate-in fade-in slide-in-from-bottom-2 max-sm:hidden"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">

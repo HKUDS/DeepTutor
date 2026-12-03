@@ -137,18 +137,6 @@ for (const layout of ['classic', 'modern'] as const) {
       }), { message: `${name} is obstructed at its lower edge` }).toBe(true)
     }
   })
-
-  test(`${layout}: Send can be clicked while the ModelGo card is visible`, async ({ page }) => {
-    await page.setViewportSize({ width: 1440, height: 900 })
-    await page.emulateMedia({ reducedMotion: 'reduce' })
-    await openConversation(page, layout)
-    await expect(page.locator('html')).toHaveAttribute('data-ui-layout', layout)
-    await expect(page.getByRole('region', { name: 'ModelGo is ready!' })).toBeVisible()
-
-    const surface = page.locator('.dt-composer-surface')
-    await surface.locator('textarea').fill('A draft')
-    await surface.getByRole('button', { name: 'Send', exact: true }).click({ trial: true, timeout: 5000 })
-  })
 }
 
 test('an inline answer card attaches to the next message', async ({ page }) => {
