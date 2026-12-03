@@ -1503,6 +1503,8 @@
   "Target level": "目標水平",
   "Estimated chapters": "預計章節數",
   "Knowledge bases used": "使用的知識庫",
+  "Sources used": "使用的知識來源",
+  "Selected, but could not be read when this book was created.": "已選取，但建立本書時無法讀取。",
   "No knowledge bases selected. The book will rely on general knowledge.": "未選擇知識庫。本書將依賴通用知識生成。",
   "Loading spine…": "正在載入主線…",
   "All books": "全部書籍",
