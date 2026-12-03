@@ -57,3 +57,14 @@ def test_slack_conversion_keeps_escaped_pipe_cell() -> None:
     out = convert_markdown_table_to_labeled_rows(table)
     assert "**Op**: `a || b`" in out
     assert "**Meaning**: or" in out
+
+
+def test_two_backslashes_before_pipe_keep_it_a_separator() -> None:
+    # ``\\`` is an escaped backslash, so the pipe after it still splits cells
+    # (remark-gfm gives three cells, the first ending in one backslash).
+    assert split_markdown_table_row(r"| a \\| b | c |") == ["a \\", "b", "c"]
+
+
+def test_three_backslashes_before_pipe_escape_it() -> None:
+    # An escaped backslash followed by an escaped pipe: one cell, not two.
+    assert split_markdown_table_row(r"| a \\\| b | c |") == ["a \\| b", "c"]

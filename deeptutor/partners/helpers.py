@@ -6,7 +6,13 @@ import re
 
 from deeptutor.utils.filenames import safe_filename as safe_filename
 
-_UNESCAPED_PIPE_RE = re.compile(r"(?<!\\)\|")
+# A pipe is a column separator only when an even number of backslashes (zero
+# included) precedes it: ``\\|`` is an escaped backslash followed by a separator.
+_UNESCAPED_PIPE_RE = re.compile(r"(?<!\\)(?:\\\\)*\|")
+# Inside a cell every pipe is escaped: the odd run of backslashes before it is
+# one escape plus pairs that each stand for one literal backslash.
+_ESCAPED_PIPE_RE = re.compile(r"(\\+)\|")
+_TRAILING_BACKSLASHES_RE = re.compile(r"\\+$")
 
 
 def detect_image_mime(data: bytes) -> str | None:
@@ -78,10 +84,26 @@ def split_markdown_table_row(line: str) -> list[str]:
     line = line.strip()
     if line.startswith("|"):
         line = line[1:]
-    if line.endswith("|") and not line.endswith("\\|"):
+    seps = [m.end() - 1 for m in _UNESCAPED_PIPE_RE.finditer(line)]
+    trailing_sep = bool(seps) and seps[-1] == len(line) - 1
+    if trailing_sep:
         line = line[:-1]
-    # ``\|`` is a literal pipe inside a cell, not a column separator.
-    return [cell.strip().replace("\\|", "|") for cell in _UNESCAPED_PIPE_RE.split(line)]
+        seps.pop()
+    bounds = list(zip([-1, *seps], [*seps, len(line)]))
+    return [
+        _unescape_table_cell(line[i + 1 : j], before_sep=k < len(seps) or trailing_sep)
+        for k, (i, j) in enumerate(bounds)
+    ]
+
+
+def _unescape_table_cell(cell: str, *, before_sep: bool) -> str:
+    r"""Unescape ``\|`` in a raw cell, and ``\\`` pairs right before a separator."""
+    cell = _ESCAPED_PIPE_RE.sub(lambda m: "\\" * (len(m.group(1)) // 2) + "|", cell)
+    if before_sep:
+        # The backslashes ending the cell sit right before the separator pipe,
+        # so they come in escaped pairs.
+        cell = _TRAILING_BACKSLASHES_RE.sub(lambda m: "\\" * (len(m.group(0)) // 2), cell)
+    return cell.strip()
 
 
 def is_markdown_table_separator_row(cells: list[str]) -> bool:
