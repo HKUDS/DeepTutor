@@ -1660,6 +1660,7 @@ def start(
     common_env["DEEPTUTOR_AUTH_ENABLED"] = "true" if auth_enabled else "false"
     common_env["PYTHONUNBUFFERED"] = "1"
     common_env["PYTHONIOENCODING"] = "utf-8:replace"
+    common_env["PYTHONSAFEPATH"] = "1"
     # Anchor for deeptutor.runtime.memory_probe: the backend and the frontend
     # are siblings under this process, so only the supervisor's pid identifies
     # the tree that is "DeepTutor". Without it the probe can only measure the
