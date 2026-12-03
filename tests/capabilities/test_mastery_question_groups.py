@@ -597,3 +597,44 @@ def test_legacy_repair_accounts_for_clock_skew_and_unrelated_rows(
         assert [(event.result, event.feedback) for event in target] == [("correct", "Reviewed Q1")]
     else:
         assert target == []
+
+
+@pytest.mark.parametrize("action", ["correct", "void"])
+@pytest.mark.parametrize(
+    "times, row_times, target",
+    [
+        ([10, 12.3], [10.4, 12.4], 0),
+        # Each event also fits the following attempt. Only the full chain fits.
+        ([10 + 2.3 * i for i in range(10)], [10.4 + 2.3 * i for i in range(10)], 5),
+        # The final two can exchange rows; the first cannot.
+        ([10, 12.3, 13], [10.4, 12.5, 13.1], 0),
+    ],
+)
+def test_legacy_repair_uses_forced_pairs_in_a_time_window_chain(
+    service, action, times, row_times, target
+):
+    for index in range(len(times)):
+        question = leaf(question_id=f"q{index}")
+        question.prompt = f"Question {index}"
+        service.register_question("p", question)
+        service.grade_interaction("p", answer="beta", question_id=question.question_id)
+
+    def remove_ids(tx):
+        for attempt, event, at, when in zip(
+            tx.progress.quiz_attempts, tx.progress.learning_evidence, times, row_times, strict=True
+        ):
+            attempt.timestamp = at
+            event.question_id = ""
+            event.timestamp = when
+        tx.touch()
+
+    before, _ = service.store.mutate("p", remove_ids)
+    after, _ = service.repair_question(
+        "p", f"q{target}", action=action, reason="Reviewed", expected_answer="beta"
+    )
+    unchanged = [e for e in after.learning_evidence if e.timestamp != row_times[target]]
+    assert unchanged == [e for e in before.learning_evidence if e.timestamp != row_times[target]]
+    result = [
+        (e.result, e.feedback) for e in after.learning_evidence if e.timestamp == row_times[target]
+    ]
+    assert result == ([] if action == "void" else [("correct", "Reviewed")])

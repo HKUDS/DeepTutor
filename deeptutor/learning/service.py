@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from collections import Counter, defaultdict, deque
+from bisect import bisect_left, bisect_right
+from collections import defaultdict, deque
+from heapq import heappop, heappush
 import logging
 import time
 from typing import TYPE_CHECKING, Any, Literal
@@ -174,44 +176,74 @@ _QUIZ_EVIDENCE_TYPES = ("quiz", "review")
 _QUIZ_EVIDENCE_WINDOW = 2.0
 
 
+def _match_evidence_windows(windows: list[tuple[int, int]], row_count: int) -> dict[int, int]:
+    """Match as many attempts as possible to distinct rows in their [start, end) windows."""
+    starts = sorted((start, end, i) for i, (start, end) in enumerate(windows) if start < end)
+    available: list[tuple[int, int]] = []
+    pairs = {}
+    cursor = 0
+    for row in range(row_count):
+        while cursor < len(starts) and starts[cursor][0] <= row:
+            _, end, attempt = starts[cursor]
+            heappush(available, (end, attempt))
+            cursor += 1
+        while available and available[0][0] <= row:
+            heappop(available)
+        if available:
+            # An attempt with a later deadline can always take the earlier
+            # one's place in a later row. Serving the earliest first is optimal.
+            _, attempt = heappop(available)
+            pairs[attempt] = row
+    return pairs
+
+
 def _legacy_quiz_evidence_for_repair(
     attempts: list[QuizAttempt], rows: list[tuple[int, LearningEvidence]], question_id: str
 ) -> dict[int, QuizAttempt]:
-    """Resolve unlinked evidence for one objective after matching known question IDs."""
-    targets = {
-        index for index, attempt in enumerate(attempts) if attempt.question_id == question_id
-    }
-    if not targets or not rows:
-        return {}
-
-    nearby = {
-        row: [
-            index
-            for index, attempt in enumerate(attempts)
-            if abs(event.timestamp - attempt.timestamp) <= _QUIZ_EVIDENCE_WINDOW
-        ]
-        for row, event in rows
-    }
-    uses = Counter(index for candidates in nearby.values() for index in candidates)
-    pairs = {
-        row: candidates[0]
-        for row, candidates in nearby.items()
-        if len(candidates) == 1 and uses[candidates[0]] == 1
-    }
-    # Account for neighbouring questions first. If only one attempt and one
-    # event remain, clock skew cannot make the event belong to another attempt.
-    remaining = set(range(len(attempts))) - set(pairs.values())
-    unpaired = nearby.keys() - pairs.keys()
-    if len(remaining) == len(unpaired) == 1:
-        pairs[next(iter(unpaired))] = next(iter(remaining))
-    elif remaining & targets and any(
-        not nearby[row] or targets.intersection(nearby[row]) for row in unpaired
-    ):
-        raise MasteryInteractionError(
-            f"Cannot repair question {question_id!r}: legacy evidence has no question ID "
-            "and cannot be matched to a single attempt. No changes were saved."
+    """Return a legacy row only when the target owns it in every maximum time-window match."""
+    ordered = sorted(rows, key=lambda item: item[1].timestamp)
+    times = [event.timestamp for _, event in ordered]
+    windows = [
+        (
+            bisect_left(times, attempt.timestamp - _QUIZ_EVIDENCE_WINDOW),
+            bisect_right(times, attempt.timestamp + _QUIZ_EVIDENCE_WINDOW),
         )
-    return {row: attempts[index] for row, index in pairs.items() if index in targets}
+        for attempt in attempts
+    ]
+    pairs = _match_evidence_windows(windows, len(rows))
+    ambiguous = MasteryInteractionError(
+        f"Cannot repair question {question_id!r}: legacy evidence has no question ID "
+        "and cannot be matched to a single attempt. No changes were saved."
+    )
+    result = {}
+    for i, attempt in enumerate(attempts):
+        if attempt.question_id != question_id:
+            continue
+        start, end = windows[i]
+        if i in pairs:
+            row = pairs[i]
+            # Forbid this one pairing. Every alternative either puts the
+            # attempt before this row, after it, or leaves it unmatched.
+            for alternative in ((start, row), (row + 1, end)):
+                windows[i] = alternative
+                if len(_match_evidence_windows(windows, len(rows))) == len(pairs):
+                    raise ambiguous
+            windows[i] = (start, end)
+        else:
+            # Any nearby row could be reassigned to this unmatched attempt.
+            if start < end:
+                raise ambiguous
+            if len(pairs) == len(rows):
+                continue  # All rows belong to other attempts.
+            # Old clocks can drift. Recover the last pair only when neither
+            # side can match any other row/attempt within the time window.
+            if len(attempts) != len(rows) or len(pairs) != len(rows) - 1:
+                raise ambiguous
+            row = (set(range(len(rows))) - set(pairs.values())).pop()
+            if any(lo <= row < hi for lo, hi in windows):
+                raise ambiguous
+        result[ordered[row][0]] = attempt
+    return result
 
 
 def _quiz_evidence_for_repair(
