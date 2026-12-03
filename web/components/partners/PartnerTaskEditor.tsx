@@ -75,6 +75,7 @@ export function PartnerTaskEditor({
   const [message, setMessage] = useState(description)
   const [kind, setKind] = useState<PartnerTask['schedule']['kind']>('at')
   const [when, setWhen] = useState('')
+  const [validationTime, setValidationTime] = useState(Date.now)
   const [amount, setAmount] = useState(1)
   const [unit, setUnit] = useState(3600)
 
@@ -131,13 +132,18 @@ export function PartnerTaskEditor({
     name.trim() &&
     message.trim() &&
     (kind === 'at'
-      ? at && at > Date.now()
+      ? at && at > validationTime
       : kind === 'every'
         ? Number.isSafeInteger(seconds) && seconds >= 30
         : original?.schedule.kind === 'cron')
 
   async function save() {
     if (!ready || saving || !valid || unchanged) return
+    if (kind === 'at' && at && at <= Date.now()) {
+      setValidationTime(Date.now())
+      setError(t('Choose a future run time.'))
+      return
+    }
     setSaving(true)
     setError('')
     try {
@@ -235,7 +241,11 @@ export function PartnerTaskEditor({
                   step="1"
                   className={control}
                   value={when}
-                  onChange={e => setWhen(e.target.value)}
+                  onChange={e => {
+                    setWhen(e.target.value)
+                    setValidationTime(Date.now())
+                    setError('')
+                  }}
                 />
               </label>
             ) : null}
