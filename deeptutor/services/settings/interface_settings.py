@@ -13,13 +13,13 @@ import os
 from pathlib import Path
 import tempfile
 import threading
-from typing import Any, Literal
+from typing import Any
 
+from deeptutor.core.interface_languages import UiLanguage as UiLanguage
+from deeptutor.core.interface_languages import normalize_ui_language
 from deeptutor.response_languages import SUPPORTED_RESPONSE_LANGUAGES
 from deeptutor.services.path_service import get_path_service
 from deeptutor.tools.builtin import USER_TOGGLEABLE_TOOL_NAMES
-
-UiLanguage = Literal["en", "zh", "fr", "de", "uk", "pl", "pt", "vi", "ja", "tr", "it", "hu", "ko"]
 
 DEFAULT_UI_SETTINGS: dict[str, Any] = {
     # "system" follows the OS. "snow" is the pure-white Default palette.
@@ -107,66 +107,14 @@ def _interface_settings_file():
 
 
 def _normalize_language(language: Any, default: str = "en") -> str:
-    """
-    Normalize language codes:
-    - en/english -> en
-    - zh/chinese/cn -> zh
-    - fr/french/français -> fr
-    - de/german/deutsch -> de
-    - uk/ukrainian/ua -> uk
-    - pl/polish/polski -> pl
-    - vi/vietnamese/tiếng việt -> vi
-    - ja/jp/japanese -> ja
-    - hu/hungarian/magyar -> hu
-    - ko/korean/한국어 -> ko
-
-    An unknown code falls back to ``default`` rather than raising, so this is
-    also the gate that decides which languages exist at all: a locale shipped
-    in ``web/locales/`` but missing here is silently served as English.
-    """
-    if language is None or language == "":
-        language = default
-
-    if isinstance(language, str):
-        s = language.lower().strip().replace("_", "-")
-        base = s.split("-", 1)[0]
-        if s == "english" or base == "en":
-            return "en"
-        if s == "chinese" or base in {"zh", "cn"}:
-            return "zh"
-        if s in {"french", "français", "francais"} or base == "fr":
-            return "fr"
-        if s in {"german", "deutsch"} or base == "de":
-            return "de"
-        if s == "ukrainian" or base in {"uk", "ua"}:
-            return "uk"
-        if s in {"polish", "polski"} or base == "pl":
-            return "pl"
-        if s in {"portuguese", "português"} or base == "pt":
-            return "pt"
-        if s in {"vietnamese", "tiếng việt", "tieng viet"} or base == "vi":
-            return "vi"
-        if s in {"turkish", "türkçe"} or base == "tr":
-            return "tr"
-        if s in {"italian", "italiano"} or base == "it":
-            return "it"
-        if s == "japanese" or base in {"ja", "jp"}:
-            return "ja"
-        if s in {"hungarian", "magyar"} or base == "hu":
-            return "hu"
-        if s in {"korean", "한국어"} or base == "ko":
-            return "ko"
-
-    # Fall back to default
-    if isinstance(default, str):
-        return _normalize_language(default, "en")
-    return "en"
+    """Normalize a saved interface locale with the caller's fallback policy."""
+    return normalize_ui_language(language) or normalize_ui_language(default) or "en"
 
 
 def _normalize_response_language(language: Any, default: str = "en") -> str:
     """Normalize only the wider model-output-language domain.
 
-    Interface language remains en/zh. This function accepts the labels a user
+    Interface locales have their own registry. This accepts the labels a user
     may have copied from an issue or another deployment, then maps region
     variants to their supported prompt-language base.
     """
