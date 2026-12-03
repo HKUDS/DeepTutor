@@ -57,9 +57,8 @@ export function CreateTopicWizard({
   ) => void;
   returnFocusRef: RefObject<HTMLElement | null>;
 }) {
-  const { t, i18n } = useTranslation();
-  const zh = i18n.language?.toLowerCase().startsWith("zh") ?? false;
-  const sourceTr = useMemo(() => catalogTranslate(t, zh), [t, zh]);
+  const { t } = useTranslation();
+  const sourceTr = useMemo(() => catalogTranslate(t, false), [t]);
   const [step, setStep] = useState(1);
   const [goal, setGoal] = useState("");
   const [emoji, setEmoji] = useState("🧭");

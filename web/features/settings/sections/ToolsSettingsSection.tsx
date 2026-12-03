@@ -2,7 +2,7 @@
 
 import Tooltip from "@/shared/ui/Tooltip";
 import { useStagedSettings } from "@/features/settings/store/useStagedSettings";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronDown, Loader2, Lock, Search, Wrench, X } from "lucide-react";
 import Link from "next/link";
 import { useTranslation } from "react-i18next";
@@ -79,6 +79,19 @@ export default function ToolsSettingsPage() {
   const { t } = useTranslation();
   const { language, draftRevision } = useSettings();
   const hintLanguage = language === "zh" ? "zh" : "en";
+  const localizedHints = useCallback((tool: BuiltinTool): ToolHints => {
+    const hints = tool.hints[language] ?? tool.hints[hintLanguage] ?? tool.hints.en;
+    if (language === "en" || language === "zh" || tool.hints[language]) return hints;
+    const translate = (text: string) => text ? t(text, { defaultValue: text }) : text;
+    return { ...hints,
+      short_description: translate(hints.short_description),
+      when_to_use: translate(hints.when_to_use),
+      input_format: translate(hints.input_format),
+      guideline: translate(hints.guideline),
+      note: translate(hints.note),
+      aliases: hints.aliases.map(alias => ({ ...alias, description: translate(alias.description) })),
+    };
+  }, [language, hintLanguage, t]);
   const [tools, setTools] = useState<BuiltinTool[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -122,7 +135,6 @@ export default function ToolsSettingsPage() {
 
   const sections = useMemo<ToolSection[] | null>(() => {
     if (!tools) return null;
-    const zh = language === "zh";
     // Buckets: toggleable (体验增强) first, then locked-on built-ins, then one
     // section per capability for its owned tools. Backend order is preserved
     // within each bucket (mirrors USER_TOGGLEABLE_TOOL_NAMES / the
@@ -146,37 +158,31 @@ export default function ToolsSettingsPage() {
     if (experience.length) {
       out.push({
         key: "experience",
-        label: zh ? "体验增强" : t("Experience Enhancement"),
-        hint: zh
-          ? "用户可选；按需为 chat agent 开启或关闭。"
-          : t("User-toggleable. Switch on or off to shape the chat agent's behavior."),
+        label: t("Experience Enhancement"),
+        hint: t("User-toggleable. Switch on or off to shape the chat agent's behavior."),
         tools: experience,
       });
     }
     if (builtin.length) {
       out.push({
         key: "builtin",
-        label: zh ? "内置工具" : t("Built-in Tools"),
-        hint: zh
-          ? "Chat agent 在需要时自动挂载，无需手动开关。"
-          : t("Mounted automatically by the chat agent when needed. Not user-toggleable."),
+        label: t("Built-in Tools"),
+        hint: t("Mounted automatically by the chat agent when needed. Not user-toggleable."),
         tools: builtin,
       });
     }
     for (const [cap, list] of capabilities) {
       const capLabel = CAPABILITY_LABELS[cap];
-      const label = capLabel ? (zh ? capLabel.zh : t(capLabel.en)) : cap;
+      const label = capLabel ? t(capLabel.en) : cap;
       out.push({
         key: `cap:${cap}`,
-        label: zh ? `${label} · 能力工具` : t("{{label}} · Capability Tools", { label }),
-        hint: zh
-          ? "该能力的专属工具，仅在此能力运行时挂载。"
-          : t("Tools specific to this capability; mounted only when it runs."),
+        label: t("{{label}} · Capability Tools", { label }),
+        hint: t("Tools specific to this capability; mounted only when it runs."),
         tools: list,
       });
     }
     return out;
-  }, [tools, language, t]);
+  }, [tools, t]);
 
   const filteredSections = useMemo<ToolSection[] | null>(() => {
     if (!sections) return null;
@@ -187,7 +193,7 @@ export default function ToolsSettingsPage() {
       .map((section) => ({
         ...section,
         tools: section.tools.filter((tool) => {
-          const hints = tool.hints[hintLanguage] ?? tool.hints.en;
+          const hints = localizedHints(tool);
           const alternateHints =
             tool.hints[hintLanguage === "zh" ? "en" : "zh"] ?? tool.hints.en;
           const searchableText = [
@@ -223,7 +229,7 @@ export default function ToolsSettingsPage() {
         }),
       }))
       .filter((section) => section.tools.length > 0);
-  }, [hintLanguage, query, sections]);
+  }, [hintLanguage, localizedHints, query, sections]);
 
   const toggleExpanded = (name: string) => {
     setExpanded((prev) => {
@@ -319,7 +325,7 @@ export default function ToolsSettingsPage() {
                 <div className="border-t border-[var(--border)]/60">
                   {list.map((tool, idx) => {
                     const isOpen = expanded.has(tool.name);
-                    const hints = tool.hints[hintLanguage] ?? tool.hints.en;
+                    const hints = localizedHints(tool);
                     const isPending = pending.has(tool.name);
                     const isComingSoon = !!tool.coming_soon;
                     const isAvailable = tool.available !== false;
@@ -383,9 +389,7 @@ export default function ToolsSettingsPage() {
                                 )}
                                 {isComingSoon && (
                                   <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--muted)]/40 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-[var(--muted-foreground)]">
-                                    {language === "zh"
-                                      ? "敬请期待"
-                                      : t("Coming soon")}
+                                    {t("Coming soon")}
                                   </span>
                                 )}
                                 {availability && !isComingSoon && (
@@ -411,9 +415,7 @@ export default function ToolsSettingsPage() {
                                       href={availability.href}
                                       className="font-medium underline underline-offset-2"
                                     >
-                                      {language === "zh"
-                                        ? "打开设置"
-                                        : t("Open settings")}
+                                      {t("Open settings")}
                                     </Link>
                                   )}
                                 </p>
@@ -433,9 +435,7 @@ export default function ToolsSettingsPage() {
                                 onChange={() => {
                                   /* locked */
                                 }}
-                                label={
-                                  language === "zh" ? "敬请期待" : t("Coming soon")
-                                }
+                                label={t("Coming soon")}
                               />
                             ) : !isAvailable ? (
                               <ToolToggle

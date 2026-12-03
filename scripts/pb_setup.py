@@ -15,6 +15,7 @@ Safe to re-run — existing collections receive missing fields and indexes.
 from __future__ import annotations
 
 from pathlib import Path
+import re
 import sys
 import time
 
@@ -64,26 +65,20 @@ def _existing_collections(pb) -> set[str]:
         return set()
 
 
-def _public_dict(value):
-    if isinstance(value, dict):
-        return dict(value)
-    return {key: item for key, item in vars(value).items() if not key.startswith("_")}
-
-
 def _sync_existing_collection(pb, schema: dict) -> None:
     """Idempotently append v2 fields/indexes to an existing collection."""
-    record = next(item for item in pb.collections.get_full_list() if item.name == schema["name"])
-    current_fields = [_public_dict(item) for item in getattr(record, "schema", [])]
+    record = pb.send(f"/api/collections/{schema['name']}", {"method": "GET"})
+    current_fields = record["schema"]
     field_names = {field.get("name") for field in current_fields}
     merged_fields = current_fields + [
         field for field in schema.get("schema", []) if field["name"] not in field_names
     ]
-    current_indexes = list(getattr(record, "indexes", []) or [])
+    current_indexes = record["indexes"]
 
     # Add fields first: duplicate cleanup below writes the new failure columns
     # before the partial unique index can be installed.
     if len(merged_fields) != len(current_fields):
-        pb.collections.update(record.id, {"schema": merged_fields, "indexes": current_indexes})
+        pb.collections.update(record["id"], {"schema": merged_fields, "indexes": current_indexes})
 
     if schema["name"] == "turns":
         active = {"queued", "running", "waiting_input"}
@@ -115,11 +110,19 @@ def _sync_existing_collection(pb, schema: dict) -> None:
                 )
 
     desired_indexes = schema.get("indexes", [])
-    merged_indexes = current_indexes + [
-        index for index in desired_indexes if index not in current_indexes
-    ]
+    merged_indexes = list(current_indexes)
+    for desired in desired_indexes:
+        name = re.search(r"\bINDEX (\w+) ON\b", desired).group(1)
+        for position, existing in enumerate(merged_indexes):
+            normalized = existing.replace("`", "").replace('"', "")
+            if re.search(rf"\bINDEX\s+{name}\s+ON\b", normalized, re.I):
+                if normalized != desired:
+                    merged_indexes[position] = desired
+                break
+        else:
+            merged_indexes.append(desired)
     if merged_indexes != current_indexes:
-        pb.collections.update(record.id, {"schema": merged_fields, "indexes": merged_indexes})
+        pb.collections.update(record["id"], {"schema": merged_fields, "indexes": merged_indexes})
 
 
 def _create_if_missing(pb, name: str, schema: dict, existing: set[str]):
@@ -226,8 +229,9 @@ def main():
             "indexes": [
                 "CREATE UNIQUE INDEX idx_turns_turn_id ON turns (turn_id)",
                 "CREATE UNIQUE INDEX idx_turns_one_active_session ON turns (session_id) "
-                "WHERE status IN ('queued', 'running', 'waiting_input')",
-                "CREATE UNIQUE INDEX idx_turns_assistant_message ON turns (assistant_message_id)",
+                "WHERE status = 'queued' OR status = 'running' OR status = 'waiting_input'",
+                "CREATE UNIQUE INDEX idx_turns_assistant_message ON turns (assistant_message_id) "
+                "WHERE assistant_message_id != ''",
             ],
             "listRule": "",
             "viewRule": "",

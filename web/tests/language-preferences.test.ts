@@ -35,6 +35,16 @@ test("the locale registry accepts every supported language", () => {
     assert.equal(normalizeLanguage(raw), "ko");
   }
   assert.equal(getLocale("ko"), "ko-KR");
+  for (const raw of ["it", "it-IT", "it_IT", "Italian", "Italiano", "italiano"]) {
+    assert.equal(normalizeLanguage(raw), "it");
+    assert.equal(resolveResponseLanguage(raw, "en"), "it");
+  }
+  assert.equal(getLocale("it"), "it-IT");
+  for (const raw of ["hu", "hu-HU", "hu_HU", "Hungarian", "Magyar"]) {
+    assert.equal(normalizeLanguage(raw), "hu");
+    assert.equal(resolveResponseLanguage(raw, "en"), "hu");
+  }
+  assert.equal(getLocale("hu"), "hu-HU");
 });
 
 test("response language remains independent from the interface language", () => {
@@ -55,6 +65,14 @@ test("response language remains independent from the interface language", () => 
 test("response language accepts and normalizes the extended registry", () => {
   assert.equal(resolveResponseLanguage("ja", "en"), "ja");
   assert.equal(resolveResponseLanguage("zh-tw", "en"), "zh-tw");
+  assert.equal(resolveResponseLanguage("zh-TW", "en"), "zh-tw");
+  assert.equal(resolveResponseLanguage("zh_TW", "en"), "zh-tw");
+  assert.equal(resolveResponseLanguage("zh-Hant", "en"), "zh-tw");
+  assert.equal(resolveResponseLanguage("zh-Hant-TW", "en"), "zh-tw");
+  assert.equal(resolveResponseLanguage("zh-HK", "en"), "zh-tw");
+  assert.equal(resolveResponseLanguage("繁體中文", "en"), "zh-tw");
+  assert.equal(resolveResponseLanguage("Español", "en"), "es");
+  assert.equal(resolveResponseLanguage("espanol", "en"), "es");
   assert.equal(resolveResponseLanguage("Japanese", "en"), "ja");
   assert.equal(resolveResponseLanguage("zh-cn", "en"), "zh");
   assert.equal(resolveResponseLanguage("pt-BR", "en"), "pt");
@@ -63,6 +81,12 @@ test("response language accepts and normalizes the extended registry", () => {
   assert.equal(resolveResponseLanguage("Português", "en"), "pt");
   assert.equal(resolveResponseLanguage("ms-MY", "en"), "ms");
   assert.equal(resolveResponseLanguage("Malay", "en"), "ms");
+  for (const raw of ["hi", "hi-IN", "hi_IN", "Hindi", "हिन्दी", "हिंदी"]) {
+    assert.equal(resolveResponseLanguage(raw, "en"), "hi");
+  }
+  for (const raw of ["fa", "fa-IR", "fa_IR", "Persian", "Farsi", "فارسی"]) {
+    assert.equal(resolveResponseLanguage(raw, "en"), "fa");
+  }
   assert.equal(resolveResponseLanguage("klingon", "zh"), "zh");
 });
 

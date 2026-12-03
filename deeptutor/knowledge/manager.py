@@ -35,6 +35,7 @@ from deeptutor.knowledge.kb_types import (
 from deeptutor.knowledge.manifest import iter_kb_documents
 from deeptutor.knowledge.naming import validate_knowledge_base_name
 from deeptutor.services.file_io import atomic_write_json
+from deeptutor.services.parsing.cache import cache_root_for, reclaim_sources
 from deeptutor.services.rag.factory import (
     DEFAULT_PROVIDER,
     IMA_PROVIDER,
@@ -692,7 +693,15 @@ class KnowledgeBaseManager:
                 continue
             rel_path = (kb_entry or {}).get("path", kb_name)
             kb_dir = self.base_dir / rel_path
-            if base_exists and not kb_dir.exists():
+            try:
+                directory_missing = base_exists and not kb_dir.exists()
+            except OSError as exc:
+                # An unreadable directory is not evidence that the KB is gone.
+                # Keep the entry and let version probing degrade it instead.
+                logger.warning("Cannot inspect knowledge base '%s': %s", kb_name, exc)
+                kb_list.add(kb_name)
+                continue
+            if directory_missing:
                 if _entry_updated_after(kb_entry, grace_cutoff):
                     kb_list.add(kb_name)
                     continue
@@ -709,8 +718,18 @@ class KnowledgeBaseManager:
         # Also scan directory for KBs that may not be registered yet
         # This ensures backward compatibility and auto-discovery
         if base_exists:
-            for item in self.base_dir.iterdir():
-                if not item.is_dir() or item.name.startswith(("__", ".")):
+            try:
+                entries = list(self.base_dir.iterdir())
+            except OSError as exc:
+                logger.warning("Failed to scan knowledge bases in %s: %s", self.base_dir, exc)
+                entries = []
+            for item in entries:
+                try:
+                    is_directory = item.is_dir()
+                except OSError as exc:
+                    logger.warning("Cannot inspect knowledge base path '%s': %s", item, exc)
+                    continue
+                if not is_directory or item.name.startswith(("__", ".")):
                     continue
 
                 # Skip if already in config
@@ -721,11 +740,18 @@ class KnowledgeBaseManager:
                 rag_storage = item / "rag_storage"
                 from deeptutor.services.rag.index_versioning import list_kb_versions
 
-                versions = list_kb_versions(item)
-                detected_provider = _detect_provider_from_versions(versions)
-                is_valid_kb = has_ready_provider_index(item, detected_provider) or (
-                    rag_storage.exists() and rag_storage.is_dir()
-                )
+                try:
+                    versions = list_kb_versions(item)
+                    detected_provider = _detect_provider_from_versions(versions)
+                    is_valid_kb = has_ready_provider_index(item, detected_provider) or (
+                        rag_storage.exists() and rag_storage.is_dir()
+                    )
+                except OSError as exc:
+                    # One unreadable KB must not take the whole catalogue down;
+                    # skip it, leave it unregistered, and let the next listing
+                    # retry once the filesystem is readable again.
+                    logger.warning("Skipping unreadable knowledge base '%s': %s", item.name, exc)
+                    continue
 
                 if is_valid_kb:
                     # Auto-register this KB to kb_config.json
@@ -1826,6 +1852,25 @@ class KnowledgeBaseManager:
             self._delete_marginnote4_store(name, entry)
 
         if dir_exists:
+            # Reclaim the derived parse cache while the raw bytes are still
+            # readable: entries are keyed by each source file's content hash.
+            # Enumerate exactly what ``rmtree`` below will delete — dotfiles
+            # included, symlinks skipped because only the link goes away — and
+            # derive the cache root from this KB's directory, not from the
+            # request scope (library-view requests run in the account scope).
+            # Best-effort: a cache failure must never leave the KB stuck in the
+            # list (cf. the rmtree handling below and issue #370).
+            raw_dir = kb_dir / "raw"
+            source_files = (
+                path for path in raw_dir.rglob("*") if path.is_file() and not path.is_symlink()
+            )
+            try:
+                reclaim_sources(source_files, cache_root=cache_root_for(Path(self.base_dir)))
+            except Exception as exc:  # noqa: BLE001 - cache cleanup is never fatal
+                logger.warning(
+                    f"Could not reclaim the parse cache for KB '{name}': {exc}. "
+                    "Continuing; the KB is still deleted."
+                )
 
             def _on_rmtree_error(func, path, exc_info):
                 exc = exc_info[1]

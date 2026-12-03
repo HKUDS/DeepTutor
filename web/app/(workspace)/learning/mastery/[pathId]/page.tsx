@@ -407,11 +407,7 @@ export default function MasteryTopicPage() {
 
   const nextLabel = NEXT_LABELS[topic.next.action];
   // The reason comes from the server as-is; only the known labels are catalog copy.
-  const nextCopy = nextLabel
-    ? zh
-      ? nextLabel.zh
-      : t(nextLabel.en)
-    : topic.next.reason;
+  const nextCopy = nextLabel ? t(nextLabel.en) : topic.next.reason;
   const progress = topic.map.counts.total
     ? Math.round((topic.map.counts.mastered / topic.map.counts.total) * 100)
     : 0;
@@ -437,7 +433,7 @@ export default function MasteryTopicPage() {
     // no second column to balance, and a fixed-height stack there would just
     // be three tiny scrollers.
     <main className="mastery-shell flex h-full flex-col overflow-y-auto [scrollbar-gutter:stable]">
-      <PageContainer className="flex min-h-0 flex-1 flex-col pb-40 sm:pb-10">
+      <PageContainer className="flex flex-none flex-col pb-10 lg:min-h-0 lg:flex-1">
         <MasteryPathCrumb id={pathId} label={displayName} />
         <div className="flex items-center justify-between gap-3">
           <Link
@@ -487,7 +483,7 @@ export default function MasteryTopicPage() {
         </div>
 
         <header className="dt-page-header mt-2 mb-6 flex flex-col gap-4">
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="flex items-center gap-3">
               <div className="min-w-0">
                 <PathTitle
@@ -513,7 +509,7 @@ export default function MasteryTopicPage() {
               </div>
             )}
           </div>
-          <div className="flex shrink-0 items-center gap-3">
+          <div className="flex shrink-0 flex-wrap items-center gap-3">
             <span className="text-[13px] tabular-nums text-[var(--muted-foreground)]">
               {topic.map.counts.mastered}/{topic.map.counts.total}{" "}
               {t("knowledge points")}
@@ -533,7 +529,7 @@ export default function MasteryTopicPage() {
           </div>
         </header>
 
-        <section className="dt-next-up fixed bottom-3 left-4 right-4 z-20 shadow-lg sm:static sm:mt-2 sm:shadow-none">
+        <section className="dt-next-up mt-2">
           <div className="flex min-w-0 items-baseline gap-3">
             <span className="shrink-0 text-[12px] text-[var(--muted-foreground)]">
               {t("Next up")}
@@ -588,9 +584,7 @@ export default function MasteryTopicPage() {
               className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[var(--primary)] px-3.5 text-[13px] font-medium text-[var(--primary-foreground)] transition hover:opacity-90"
             >
               {nextCta
-                ? zh
-                  ? nextCta.zh
-                  : t(nextCta.en)
+                ? t(nextCta.en)
                 : topic.session_count > 0
                   ? t("Continue learning")
                   : t("Begin first waypoint")}
@@ -599,7 +593,7 @@ export default function MasteryTopicPage() {
           )}
         </section>
 
-        <div className="mt-6 grid min-h-0 flex-1 grid-cols-1 items-start gap-7 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-stretch">
+        <div className="mt-6 grid flex-none grid-cols-1 items-start gap-7 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-stretch">
           {needsRouteRepair ? (
             // A goal starts without an outline: the first session is where the
             // tutor asks about the learner and designs one with them. Writing

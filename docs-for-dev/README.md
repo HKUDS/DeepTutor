@@ -30,6 +30,8 @@ installation before deciding to reinstall it.
 
 ### Runtime and extension development
 
+- [CodeBuddy model availability](codebuddy-model-probe.md)
+
 - [Architecture and source owners](ARCHITECTURE.md): entry points, durable
   turns, frontend boundaries and configuration.
 - [Tools and capabilities](TOOLS_AND_CAPABILITIES.md): single-shot tools,
@@ -48,6 +50,8 @@ installation before deciding to reinstall it.
   every seam a new locale must pass through.
 - [Remote Hermes backend](remote-hermes-backend.md): gateway protocol and
   Connected Agents integration.
+- [Knowledge and settings UI audit](perf/knowledge-settings-ui.md): measured
+  baseline/after, accessibility checks and payload limits for those surfaces.
 
 ### Storage, deployment and feature contracts
 

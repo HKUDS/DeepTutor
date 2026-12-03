@@ -729,16 +729,6 @@ def _timed_media_id(value: Any) -> str:
     return candidate if _TIMED_MEDIA_ID_RE.fullmatch(candidate) else ""
 
 
-def _timed_media_viewport(value: Any) -> dict[str, float]:
-    if not isinstance(value, dict):
-        return {}
-    try:
-        seconds = float(value.get("time_seconds") or 0)
-    except (TypeError, ValueError):
-        return {}
-    return {"time_seconds": min(24 * 60 * 60, max(0.0, seconds))}
-
-
 def _reading_references(value: Any) -> list[dict[str, Any]]:
     """Normalize reading units explicitly attached to an ordinary chat turn."""
 
@@ -750,6 +740,50 @@ def _reading_references(value: Any) -> list[dict[str, Any]]:
     from deeptutor.reading.references import normalize_reading_references
 
     return normalize_reading_references(value)
+
+
+# One reading unit's own cap, for all attached units together: up to 24 units
+# of 60k chars each would otherwise be inlined into a single message.
+READING_SECTIONS_MAX_CHARS = 60_000
+
+
+def _reading_sections_context(references: list[dict[str, Any]]) -> str:
+    """Text of the reading units attached to a turn, for capabilities that
+    cannot call ``read_source`` (chat reaches them through the source
+    inventory).
+
+    Units are kept in order until ``READING_SECTIONS_MAX_CHARS`` is used up; the
+    unit that crosses it is cut with a marker, and the ones after it are named
+    but left out."""
+
+    if not references:
+        return ""
+    from deeptutor.reading.references import resolve_reading_sources
+
+    sections: list[str] = []
+    omitted: list[str] = []
+    remaining = READING_SECTIONS_MAX_CHARS
+    for source in resolve_reading_sources(references):
+        text = source.full_text.strip()
+        if not text:
+            continue
+        if remaining <= 0:
+            omitted.append(source.name)
+            continue
+        if len(text) > remaining:
+            text = (
+                text[:remaining].rstrip()
+                + f"\n… [{source.name}: truncated, {remaining:,} of {len(text):,}"
+                " characters shown]"
+            )
+        remaining -= len(text)
+        sections.append(text)
+    if omitted:
+        sections.append(
+            f"[{len(omitted)} more attached reading section(s) left out, over the "
+            f"{READING_SECTIONS_MAX_CHARS:,}-character limit: " + "; ".join(omitted) + "]"
+        )
+    return "\n\n---\n\n".join(sections)
 
 
 def _llm_selection_dict(value: Any) -> dict[str, str] | None:
@@ -783,6 +817,20 @@ def _note_generation(value: Any) -> dict[str, str] | None:
     if not isinstance(value, dict) or not value.get("block_id"):
         return None
     return {"block_id": str(value["block_id"]), "kind": str(value.get("kind") or "")}
+
+
+def _reading_selection_snapshot(viewport: Any) -> dict[str, Any]:
+    normalized = _reading_viewport(viewport)
+    if not normalized.get("selection"):
+        return {}
+    return {"quote": normalized["selection"], "locator": normalized.get("locator", 0)}
+
+
+def _reading_selection_viewport(snapshot: dict[str, Any]) -> dict[str, Any]:
+    selection = snapshot.get("readingSelection")
+    if not isinstance(selection, dict) or not isinstance(selection.get("quote"), str):
+        return {}
+    return _reading_viewport({"selection": selection["quote"], "locator": selection.get("locator")})
 
 
 def _request_snapshot_metadata(
@@ -873,12 +921,9 @@ def _request_snapshot_metadata(
     # The passage the question was asked about. Without it the bubble shows a
     # bare "Explain this" with nothing to say what "this" was, and a
     # regenerate re-asks it about no passage at all.
-    viewport = _reading_viewport(payload.get("reading_viewport"))
-    if reading_material_id and viewport.get("selection"):
-        snapshot["readingSelection"] = {
-            "quote": viewport["selection"],
-            "locator": viewport.get("locator", 0),
-        }
+    selection = _reading_selection_snapshot(payload.get("reading_viewport"))
+    if reading_material_id and selection:
+        snapshot["readingSelection"] = selection
     timed_media_id = _timed_media_id(payload.get("timed_media_id"))
     if timed_media_id:
         snapshot["timedMediaId"] = timed_media_id
@@ -950,7 +995,7 @@ def _format_question_bank_entry(entry: dict[str, Any]) -> str:
 async def _count_branch_user_turns(
     store: SessionStoreProtocol,
     session_id: str,
-    leaf_message_id: int | None,
+    leaf_message_id: int | str | None,
 ) -> int:
     """Count user messages on the active branch's ancestor chain.
 
@@ -1442,6 +1487,7 @@ class _TurnExecution:
     coordination_task: asyncio.Task[None] | None = None
     lease_lost: bool = False
     shutdown_requested: bool = False
+    replace_assistant_message_id: int | str | None = None
 
 
 # Compatibility for saved requests and clients using passage-based tutoring.

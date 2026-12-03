@@ -37,6 +37,7 @@ import { ProviderServices } from "./ProviderServices";
 import { AddProviderPanel, ProviderProtocol, type CustomProviderInput } from "./AddProviderPanel";
 import { CodexOAuthCard } from "./CodexOAuthCard";
 import { CodeBuddyAuthCard } from "./CodeBuddyAuthCard";
+import { GitHubCopilotAuthCard } from "./GitHubCopilotAuthCard";
 import { stringifyExtraHeaders, subPanelClass } from "./shared";
 import {
   WorkspaceDetailEmpty,
@@ -116,7 +117,9 @@ export function ProvidersWorkspace() {
   })).sort((a, b) => a.label.localeCompare(b.label));
   // Protocol-specific aliases still resolve saved accounts, but new accounts
   // use the vendor once and select their protocol in the connection editor.
-  const addableOptions = options.filter((p) => p.status !== "legacy");
+  const addableOptions = options.filter((p) => p.status !== "legacy").sort(
+    (a, b) => Number(b.value === "siliconflow") - Number(a.value === "siliconflow"),
+  );
   const optionLabel = (provider: string) => formatProviderLabel(provider, options.find(p => p.value === provider)?.label ?? provider, uiLanguage);
   const source = sources.find((p) => p.id === selected);
   const option = options.find((p) => p.value === source?.provider);
@@ -291,6 +294,8 @@ export function ProvidersWorkspace() {
                 <div className="space-y-6 p-4 sm:p-6">
                   {managed ? (
                     <CodexOAuthCard />
+                  ) : source.provider === "github_copilot" ? (
+                    <GitHubCopilotAuthCard />
                   ) : (
                     <>
                       {source.provider === "codebuddy" && <CodeBuddyAuthCard />}

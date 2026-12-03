@@ -13,6 +13,43 @@ from deeptutor.logging import PROCESS_LOG_PRIVATE_ATTR
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("terminal", ["complete", "failed"])
+@pytest.mark.parametrize("evicted", [False, True])
+async def test_reconnecting_to_finished_task_closes_after_late_worker_logs(
+    monkeypatch, terminal, evicted
+):
+    from fastapi import FastAPI
+    import httpx
+
+    from deeptutor.api.routers import knowledge
+
+    manager = KnowledgeTaskStreamManager()
+    monkeypatch.setattr(knowledge, "get_task_stream_manager", lambda: manager)
+    monkeypatch.setattr(manager, "_schedule_memory_reclaim", lambda: None)
+    manager._MAX_RETAINED_TASKS = 1
+    manager.emit_log("upload", "Starting parser.")
+    manager.emit("upload", terminal, {"detail": "Parser finished.", "task_id": "upload"})
+    if evicted:
+        manager.emit_complete("other-upload")
+        assert "upload" in manager._terminal_tombstones
+
+    # Background parser threads can still be unwinding when the task reports
+    # its outcome. The reader reconnects after a late cleanup diagnostic.
+    await asyncio.to_thread(manager.emit_log, "upload", "Closing parser worker.")
+    app = FastAPI()
+    app.add_api_route("/knowledge-bases/tasks/{task_id}/stream", knowledge.stream_task_logs)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await asyncio.wait_for(client.get("/knowledge-bases/tasks/upload/stream"), 1)
+
+    assert response.status_code == 200
+    assert response.text.count(f"event: {terminal}\n") == 1
+    assert "Closing parser worker." not in response.text
+    assert response.text.rstrip().endswith('"task_id": "upload"}')
+
+
+@pytest.mark.asyncio
 async def test_knowledge_task_stream_emits_process_log_sse_event():
     manager = KnowledgeTaskStreamManager()
     manager.ensure_task("task-1")
@@ -228,3 +265,42 @@ def test_task_buffer_has_approximate_byte_ceiling():
 
     assert manager._buffer_bytes["large-task"] <= manager._MAX_BYTES_PER_TASK
     assert len(manager._buffers["large-task"]) < 20
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("terminal", ["complete", "failed"])
+@pytest.mark.parametrize("log_count", [3, 200, 205])
+async def test_subscribed_streams_finish_after_a_log_burst(terminal, log_count, monkeypatch):
+    manager = KnowledgeTaskStreamManager()
+    monkeypatch.setattr(manager, "_schedule_memory_reclaim", lambda: None)
+    manager.emit("task-burst", "started", {})
+    streams = [manager.stream("task-burst"), manager.stream("task-burst")]
+
+    async def collect(stream):
+        return [chunk async for chunk in stream]
+
+    try:
+        for stream in streams:
+            assert (await anext(stream)).startswith("event: started\n")
+        for index in range(log_count):
+            manager.emit("task-burst", "process_log", {"index": index})
+        if terminal == "complete":
+            manager.emit_complete("task-burst", "Finished")
+        else:
+            manager.emit_failed("task-burst", "Finished")
+        # Deliver the scheduled callbacks before either subscriber drains its queue.
+        await asyncio.sleep(0)
+
+        for stream in streams:
+            chunks = await asyncio.wait_for(collect(stream), timeout=1)
+            assert chunks[-1].startswith(f"event: {terminal}\n")
+            payloads = [
+                json.loads(chunk.splitlines()[1].removeprefix("data: ")) for chunk in chunks
+            ]
+            assert payloads[-1] == {"detail": "Finished", "task_id": "task-burst"}
+            # A full subscriber sacrifices only its oldest log to fit the terminal.
+            indices = list(range(1, 200)) if log_count >= 200 else list(range(log_count))
+            assert [payload["index"] for payload in payloads[:-1]] == indices
+    finally:
+        for stream in streams:
+            await stream.aclose()

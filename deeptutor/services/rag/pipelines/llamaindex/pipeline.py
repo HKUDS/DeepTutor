@@ -181,6 +181,8 @@ async def _run_with_stall_guard(
 class LlamaIndexPipeline:
     """Pipeline that indexes and retrieves KB content via LlamaIndex."""
 
+    supports_document_scope = True
+
     def __init__(
         self,
         kb_base_dir: Optional[str] = None,
@@ -266,6 +268,7 @@ class LlamaIndexPipeline:
             )
             if not documents:
                 self.logger.error("No valid documents found")
+                self._cleanup_failed_version_dir(storage_dir, signature)
                 return False
 
             self.logger.info(
@@ -394,11 +397,21 @@ class LlamaIndexPipeline:
         try:
             loop = asyncio.get_running_loop()
             top_k = kwargs.get("top_k") or default_top_k()
+            # Plain-text nodes carry no document_key; the scoped matcher also
+            # needs the raw root to recognise them by location (#2374).
+            scope_kwargs = (
+                {"document_keys": document_keys, "raw_root": kb_dir / "raw"}
+                if document_keys is not None
+                else {}
+            )
             nodes = await loop.run_in_executor(
                 None,
                 copy_context().run,
                 lambda: storage.retrieve_nodes(
-                    storage_dir, query, top_k=top_k, document_keys=kwargs.get("document_keys")
+                    storage_dir,
+                    query,
+                    top_k=top_k,
+                    **scope_kwargs,
                 ),
             )
 
@@ -513,6 +526,8 @@ class LlamaIndexPipeline:
             )
             if not documents:
                 self.logger.warning("No valid documents to add")
+                if plan.existing_storage is None or plan.storage_dir != plan.existing_storage:
+                    self._cleanup_failed_version_dir(plan.storage_dir, signature)
                 return False
 
             VisualAssetStore(kb_dir).publish(visual_candidates)
@@ -579,10 +594,12 @@ class LlamaIndexPipeline:
             )
         if run:
             run.data["usable_version"] = storage_dir.name
-            for document in documents:
-                path = (getattr(document, "metadata", None) or {}).get("file_path")
-                if path:
-                    run.document(Path(path), "completed")
+            paths = dict.fromkeys(
+                path
+                for document in documents
+                if (path := (getattr(document, "metadata", None) or {}).get("file_path"))
+            )
+            run.documents([Path(path) for path in paths], "completed")
 
     async def delete(self, kb_name: str) -> bool:
         kb_dir = resolve_kb_dir(self.kb_base_dir, kb_name)
