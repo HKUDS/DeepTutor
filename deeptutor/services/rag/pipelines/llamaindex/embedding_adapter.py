@@ -21,6 +21,15 @@ from deeptutor.services.embedding.validation import validate_embedding_batch
 from .config import chunk_geometry
 
 
+class EmbeddingDimensionUnknownError(RuntimeError):
+    """Raised when the configured embedding model has no known vector dimension.
+
+    Indexing with an unknown dimension builds a 0-dimensional signed index that
+    permanently fails RAG preflight (upstream HKUDS/DeepTutor#3136), so callers
+    must resolve the dimension before any embed call is issued.
+    """
+
+
 @dataclass
 class _IndexingProgress:
     total_batches: int
@@ -254,6 +263,26 @@ async def verify_embedding_connectivity(logger=None) -> None:
     """Quick smoke-test to catch embedding config/network issues before indexing."""
     if logger is not None:
         logger.info("Verifying embedding API connectivity...")
+    #Gate: reject unknown dimensions before any embed call. A model without a
+    # known dimension used to reach indexing and sign a 0-dimensional index,
+    # which permanently fails the RAG preflight (#3136). dim=0 stays legal for
+    # other flows as the "not yet probed" semantic, so gate only here.
+    config = get_embedding_config()
+    dim = getattr(config, "dim", None)
+    if dim is None or dim <= 0:
+        model = getattr(config, "model", None) or "<unknown model>"
+        binding_name = getattr(config, "binding", None) or "<unknown binding>"
+        if logger is not None:
+            logger.error(
+                f"Embedding dimension unknown for model '{model}' ({binding_name}): "
+                f"dim={dim!r}. Indexing is refused to avoid building a 0-dimensional index."
+            )
+        raise EmbeddingDimensionUnknownError(
+            f"Embedding model '{model}' has no known vector dimension (dim={dim!r}). "
+            "Before indexing, either test the connection in the model settings so the "
+            "dimension can be probed, or set an explicit 'dimension' value for this "
+            "model in the model catalog, then retry."
+        )
     try:
         client = get_embedding_client()
         result = await client.embed(["connectivity test"])
