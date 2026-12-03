@@ -157,26 +157,35 @@ export function QuickModelSetupWorkspace() {
   const [showModelPicker, setShowModelPicker] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
+  const [connectPhase, setConnectPhase] = useState<"idle" | "probing" | "applying">("idle");
   const [switchingActive, setSwitchingActive] = useState(false);
   const [errorState, setErrorState] = useState<FriendlyErrorResult | null>(null);
   const [showRawError, setShowRawError] = useState(false);
 
-  // Generation counter + AbortController for in-flight Quick Setup connects so
-  // switching vendor/region, hiding the form, or unmounting discards stale
-  // probe/apply responses instead of saving the old vendor or clearing the
-  // newly entered API key.
+  // Generation counter + AbortController for read-only `/test-provider` probes
+  // so switching vendor/region or collapsing the form discards stale probes
+  // before any save is dispatched. Once `/apply/provider` is on the wire
+  // (`isApplyingRef`), switching is locked until the save finishes so client
+  // state and server activation never diverge silently.
   const connectSeqRef = useRef(0);
   const connectAbortRef = useRef<AbortController | null>(null);
+  const isApplyingRef = useRef(false);
+  const mountedRef = useRef(true);
+  const isApplying = connectPhase === "applying";
 
-  const cancelInFlightConnect = useCallback(() => {
+  const cancelInFlightProbe = useCallback(() => {
+    if (isApplyingRef.current) return;
     connectSeqRef.current += 1;
     connectAbortRef.current?.abort();
     connectAbortRef.current = null;
+    setConnectPhase("idle");
     setSubmitting(false);
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       connectSeqRef.current += 1;
       connectAbortRef.current?.abort();
       connectAbortRef.current = null;
@@ -232,8 +241,8 @@ export function QuickModelSetupWorkspace() {
   );
 
   const handleSelectVendor = (vendorId: string) => {
-    if (vendorId === selectedVendorId) return;
-    cancelInFlightConnect();
+    if (isApplyingRef.current || vendorId === selectedVendorId) return;
+    cancelInFlightProbe();
     setSelectedVendorId(vendorId);
     setSelectedRegionId(null);
     setApiKey("");
@@ -247,8 +256,8 @@ export function QuickModelSetupWorkspace() {
   };
 
   const handleSelectRegion = (regionId: string) => {
-    if (regionId === activeRegion?.id) return;
-    cancelInFlightConnect();
+    if (isApplyingRef.current || regionId === activeRegion?.id) return;
+    cancelInFlightProbe();
     setSelectedRegionId(regionId);
     setApiKey("");
     setShowApiKey(false);
@@ -288,8 +297,10 @@ export function QuickModelSetupWorkspace() {
 
     const presetSnapshot = selectedPreset;
     const manualModelSnapshot = manualModel.trim();
+    let enteredApplying = false;
 
     setSubmitting(true);
+    setConnectPhase("probing");
     setErrorState(null);
     setShowRawError(false);
 
@@ -384,10 +395,19 @@ export function QuickModelSetupWorkspace() {
         ],
       };
 
+      // Lock vendor/region switching before dispatching the mutating apply call
+      // so the server save and client UI/cache always finish in lockstep.
+      if (isStale()) return;
+      enteredApplying = true;
+      isApplyingRef.current = true;
+      if (connectAbortRef.current === controller) {
+        connectAbortRef.current = null;
+      }
+      setConnectPhase("applying");
+
       const applyRes = await apiFetch(apiUrl("/api/settings/apply/provider"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
         body: JSON.stringify({
           service: "llm",
           profile: llmProfile,
@@ -396,10 +416,7 @@ export function QuickModelSetupWorkspace() {
           active_model_id: modelEntryId,
         }),
       });
-      if (isStale()) return;
-
       const applyPayload = await applyRes.json().catch(() => ({}));
-      if (isStale()) return;
 
       if (!applyRes.ok) {
         throw new Error(
@@ -418,12 +435,11 @@ export function QuickModelSetupWorkspace() {
             kind: "task_choice",
             task: { mode: "inherit" },
           });
-          if (isStale()) return;
         }
       }
 
       await reloadSettings();
-      if (isStale()) return;
+      if (!mountedRef.current) return;
 
       const extraCandidates = getSyncableCapabilities(presetSnapshot.id).filter(
         (svc) => !hasActiveService(catalog.services, svc),
@@ -444,7 +460,8 @@ export function QuickModelSetupWorkspace() {
       setApiKey("");
       setShowApiKey(false);
     } catch (error) {
-      if (isStale()) return;
+      if (!enteredApplying && isStale()) return;
+      if (!mountedRef.current) return;
       setErrorState(
         formatFriendlySetupError(
           null,
@@ -452,10 +469,14 @@ export function QuickModelSetupWorkspace() {
         ),
       );
     } finally {
-      if (!isStale()) {
+      if (enteredApplying) {
+        isApplyingRef.current = false;
+      }
+      if ((enteredApplying || !isStale()) && mountedRef.current) {
         if (connectAbortRef.current === controller) {
           connectAbortRef.current = null;
         }
+        setConnectPhase("idle");
         setSubmitting(false);
       }
     }
@@ -654,8 +675,9 @@ export function QuickModelSetupWorkspace() {
       <button
         key={preset.id}
         type="button"
+        disabled={isApplying}
         onClick={() => handleSelectVendor(preset.id)}
-        className={`group relative flex flex-col gap-2 rounded-xl border p-4 text-left transition-[border-color,background-color,box-shadow] duration-150 ${
+        className={`group relative flex flex-col gap-2 rounded-xl border p-4 text-left transition-[border-color,background-color,box-shadow] duration-150 disabled:cursor-not-allowed disabled:opacity-60 ${
           isSelected
             ? "border-[var(--foreground)] bg-[color-mix(in_srgb,var(--foreground)_3%,var(--background))] shadow-sm ring-1 ring-[var(--foreground)]"
             : "border-[color-mix(in_srgb,var(--border)_85%,transparent)] bg-[var(--background)] hover:border-[color-mix(in_srgb,var(--foreground)_28%,var(--border))] hover:bg-[color-mix(in_srgb,var(--muted)_35%,transparent)]"
@@ -940,8 +962,10 @@ export function QuickModelSetupWorkspace() {
 
               <button
                 type="button"
+                disabled={isApplying}
                 onClick={() => {
-                  cancelInFlightConnect();
+                  if (isApplyingRef.current) return;
+                  cancelInFlightProbe();
                   setShowAddForm((prev) => !prev);
                   setSetupResult(null);
                 }}
@@ -1030,29 +1054,37 @@ export function QuickModelSetupWorkspace() {
                   </p>
                 )}
 
-                {setupResult.discoveredModels.length > 1 && (
-                  <div className="mt-3 flex flex-wrap items-center gap-2 text-[12.5px]">
-                    <span className="text-[var(--muted-foreground)]">
-                      {t("quickSetup.success.switchDiscovered", {
-                        count: setupResult.discoveredModels.length,
-                      })}
-                    </span>
-                    <select
-                      value={setupResult.modelName}
-                      disabled={submitting}
-                      onChange={(e) =>
-                        void handleSwitchModelAfterSetup(e.target.value)
-                      }
-                      className={compactSelectClass}
-                    >
-                      {setupResult.discoveredModels.map((id) => (
-                        <option key={id} value={id}>
-                          {id}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
+                {(() => {
+                  const selectableModels = setupResult.discoveredModels.includes(
+                    setupResult.modelName,
+                  )
+                    ? setupResult.discoveredModels
+                    : [setupResult.modelName, ...setupResult.discoveredModels];
+                  if (selectableModels.length <= 1) return null;
+                  return (
+                    <div className="mt-3 flex flex-wrap items-center gap-2 text-[12.5px]">
+                      <span className="text-[var(--muted-foreground)]">
+                        {t("quickSetup.success.switchDiscovered", {
+                          count: selectableModels.length,
+                        })}
+                      </span>
+                      <select
+                        value={setupResult.modelName}
+                        disabled={submitting}
+                        onChange={(e) =>
+                          void handleSwitchModelAfterSetup(e.target.value)
+                        }
+                        className={compactSelectClass}
+                      >
+                        {selectableModels.map((id) => (
+                          <option key={id} value={id}>
+                            {id}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
 
@@ -1188,8 +1220,9 @@ export function QuickModelSetupWorkspace() {
             <div>
               <button
                 type="button"
+                disabled={isApplying}
                 onClick={() => setShowMoreVendors((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)]"
+                className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {showMoreVendors ? (
                   <ChevronUp size={14} />
@@ -1245,9 +1278,10 @@ export function QuickModelSetupWorkspace() {
                         <button
                           key={region.id}
                           type="button"
+                          disabled={isApplying}
                           aria-pressed={isActive}
                           onClick={() => handleSelectRegion(region.id)}
-                          className={`rounded-lg border px-3 py-1.5 text-[12.5px] font-medium transition-colors ${
+                          className={`rounded-lg border px-3 py-1.5 text-[12.5px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                             isActive
                               ? "border-[var(--foreground)] bg-[color-mix(in_srgb,var(--foreground)_5%,var(--background))] text-[var(--foreground)]"
                               : "border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
@@ -1271,6 +1305,7 @@ export function QuickModelSetupWorkspace() {
                   <input
                     type="url"
                     required
+                    disabled={isApplying}
                     value={customBaseUrl}
                     onChange={(e) => setCustomBaseUrl(e.target.value)}
                     placeholder="https://api.example.com/v1"
@@ -1286,6 +1321,7 @@ export function QuickModelSetupWorkspace() {
                 <div className="relative">
                   <input
                     type={showApiKey ? "text" : "password"}
+                    disabled={isApplying}
                     value={apiKey}
                     onChange={(e) => setApiKey(e.target.value)}
                     placeholder={
@@ -1339,6 +1375,7 @@ export function QuickModelSetupWorkspace() {
                     </span>
                     <input
                       type="text"
+                      disabled={isApplying}
                       value={manualModel}
                       onChange={(e) => setManualModel(e.target.value)}
                       placeholder={

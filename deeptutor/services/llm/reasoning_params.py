@@ -452,6 +452,9 @@ def resolve_reasoning_control(
             }
 
     if resolved_provider == "gemini" or "gemini" in model_name:
+        if "gemini-3.8" in model_name:
+            # Accepts "none" and rejects "minimal" (#2702).
+            return {"mode": "levels", "levels": ["none", "low", "medium", "high"]}
         if "gemini-3" in model_name or "gemini-2.5-pro" in model_name:
             return {"mode": "levels", "levels": ["minimal", "low", "medium", "high"]}
         if "gemini-2.5" in model_name:
@@ -461,7 +464,15 @@ def resolve_reasoning_control(
     if resolved_provider in {"anthropic", "custom_anthropic"} or "claude" in model_name:
         if any(
             token in model_name
-            for token in ("opus-4-7", "opus-4-8", "opus-5", "sonnet-5", "fable-5", "mythos-5")
+            for token in (
+                "opus-4-7",
+                "opus-4-8",
+                "opus-5",
+                "sonnet-5",
+                "haiku-5",
+                "fable-5",
+                "mythos-5",
+            )
         ):
             return {"mode": "levels", "levels": ["none"]}
         if any(

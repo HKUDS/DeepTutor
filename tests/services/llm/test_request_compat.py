@@ -145,9 +145,11 @@ def test_is_reasoning_param_unsupported_matches_only_400_reasoning_rejections():
     assert "is_reasoning_param_unsupported" in request_compat.__all__
 
     class FakeBadRequest(Exception):
-        def __init__(self, msg: str, status_code: int = 400):
+        def __init__(self, msg: str, status_code: int = 400, body: object | None = None):
             super().__init__(msg)
             self.status_code = status_code
+            if body is not None:
+                self.body = body
 
     # Parameter-level rejections: retryable AND safe to cache per endpoint.
     for msg, status in (
@@ -157,11 +159,54 @@ def test_is_reasoning_param_unsupported_matches_only_400_reasoning_rejections():
         ("Unsupported parameter: extra_body.reasoning", 400),
         ("Field reasoning is not supported by this model", 400),
         ("This model does not support reasoning_effort", 400),
+        # Regressions from PR #2938 review: parameter-level rejections whose
+        # wording contains broad tokens ("not a valid", "expected one of",
+        # "only supports", or an unrelated field's literal_error) must still
+        # classify as "param" so the endpoint disablement cache engages.
+        ("unknown_parameter: reasoning_effort is not a valid parameter for this model", 400),
+        ("reasoning_effort is not a valid parameter for this model", 400),
+        (
+            "Unknown parameter 'reasoning_effort'. Expected one of: messages, model, temperature, max_tokens.",
+            400,
+        ),
+        (
+            "Unknown parameter 'reasoning_effort'. This endpoint only supports: messages, model, temperature.",
+            400,
+        ),
+        (
+            "{'detail': ["
+            "{'type': 'extra_forbidden', 'loc': ['body', 'reasoning_effort'], 'msg': 'Extra inputs are not permitted'}, "
+            "{'type': 'literal_error', 'loc': ['body', 'temperature'], 'msg': 'Input should be 1.0'}"
+            "]}",
+            422,
+        ),
     ):
         exc = FakeBadRequest(msg, status)
         assert classify_reasoning_param_error(exc) == "param", msg
         assert is_reasoning_param_unsupported(exc) is True, msg
         assert is_reasoning_param_error(exc) is True, msg
+
+    # Structured body dict on SDK 422 exception with mixed fields.
+    sdk_422 = FakeBadRequest(
+        "Error code: 422",
+        422,
+        body={
+            "detail": [
+                {
+                    "type": "extra_forbidden",
+                    "loc": ["body", "reasoning_effort"],
+                    "msg": "Extra inputs are not permitted",
+                },
+                {
+                    "type": "literal_error",
+                    "loc": ["body", "temperature"],
+                    "msg": "Input should be 1.0",
+                },
+            ]
+        },
+    )
+    assert classify_reasoning_param_error(sdk_422) == "param"
+    assert is_reasoning_param_unsupported(sdk_422) is True
 
     # Value-level rejections: retryable once, must NOT cache parameter disablement.
     for msg, status in (
@@ -883,6 +928,90 @@ def test_openai_compat_provider_compat_retry_is_bounded_on_persistent_error() ->
     finally:
         llm_capabilities._RUNTIME_DISABLED_RESPONSE_FORMAT.clear()
         llm_capabilities._RUNTIME_DISABLED_REASONING_PARAMS.clear()
+
+
+def test_openai_compat_provider_caches_tricky_param_rejections_across_turns() -> None:
+    """Endpoints returning parameter-level rejections with broad words
+    ('not a valid parameter', 'Expected one of: messages, ...', or a 422
+    mixing extra_forbidden on reasoning_effort with literal_error on
+    temperature) must still cache disablement so 3 turns cost 4 calls, not 6."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from deeptutor.services.llm import capabilities as llm_capabilities
+    from deeptutor.services.llm.capabilities import is_reasoning_params_disabled_at_runtime
+    from deeptutor.services.llm.provider_core.openai_compat_provider import OpenAICompatProvider
+    from deeptutor.services.provider_registry import find_by_name
+
+    class FakeBadRequest(Exception):
+        def __init__(self, msg: str, status_code: int = 400):
+            super().__init__(msg)
+            self.status_code = status_code
+
+    phrasings = (
+        ("unknown_parameter: reasoning_effort is not a valid parameter for this model", 400),
+        (
+            "Unknown parameter 'reasoning_effort'. Expected one of: messages, model, temperature, max_tokens.",
+            400,
+        ),
+        (
+            "{'detail': ["
+            "{'type': 'extra_forbidden', 'loc': ['body', 'reasoning_effort'], 'msg': 'Extra inputs are not permitted'}, "
+            "{'type': 'literal_error', 'loc': ['body', 'temperature'], 'msg': 'Input should be 1.0'}"
+            "]}",
+            422,
+        ),
+    )
+
+    for err_msg, status_code in phrasings:
+        llm_capabilities._RUNTIME_DISABLED_REASONING_PARAMS.clear()
+        try:
+            provider = OpenAICompatProvider(
+                api_key="test-key",
+                api_base="https://strict-relay.example.com/v1",
+                default_model="strict-chat",
+                spec=find_by_name("custom"),
+                provider_name="custom",
+                configure_env=False,
+            )
+            seen_kwargs: list[dict] = []
+
+            async def fake_create(**kwargs):
+                seen_kwargs.append(dict(kwargs))
+                if "reasoning_effort" in kwargs:
+                    raise FakeBadRequest(err_msg, status_code)
+                return SimpleNamespace(
+                    choices=[
+                        SimpleNamespace(
+                            message=SimpleNamespace(content="ok", tool_calls=None),
+                            finish_reason="stop",
+                        )
+                    ],
+                    usage=None,
+                )
+
+            provider._client.chat.completions.create = fake_create  # type: ignore[method-assign]
+
+            async def _three_turns():
+                for _ in range(3):
+                    res = await provider.chat(
+                        messages=[{"role": "user", "content": "hi"}],
+                        model="strict-chat",
+                        reasoning_effort="high",
+                    )
+                    assert res.content == "ok"
+
+            asyncio.run(_three_turns())
+
+            # Turn 1: 1 rejection + 1 retry; Turns 2 & 3: cached short-circuit (total 4 calls, not 6).
+            assert len(seen_kwargs) == 4, (err_msg, len(seen_kwargs))
+            assert "reasoning_effort" in seen_kwargs[0]
+            assert all("reasoning_effort" not in call for call in seen_kwargs[1:])
+            assert is_reasoning_params_disabled_at_runtime(
+                "custom", "strict-chat", "https://strict-relay.example.com/v1"
+            )
+        finally:
+            llm_capabilities._RUNTIME_DISABLED_REASONING_PARAMS.clear()
 
 
 def test_reasoning_effort_tools_incompatibility_does_not_strip_tools() -> None:

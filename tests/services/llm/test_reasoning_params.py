@@ -357,6 +357,7 @@ def test_gemini_3_8_keeps_real_effort_levels() -> None:
 
 
 def test_gemini_3_8_selector_offers_none_not_minimal() -> None:
+    from deeptutor.services.llm.reasoning_params import resolve_reasoning_control
     from deeptutor.services.model_selection.reasoning import supported_reasoning_efforts
 
     assert supported_reasoning_efforts("gemini", "models/gemini-3.8-flash") == [
@@ -365,9 +366,21 @@ def test_gemini_3_8_selector_offers_none_not_minimal() -> None:
         "medium",
         "high",
     ]
+    assert resolve_reasoning_control("gemini", "models/gemini-3.8-flash") == {
+        "mode": "levels",
+        "levels": ["none", "low", "medium", "high"],
+    }
     assert supported_reasoning_efforts("gemini", "gemini-3.6-flash") == [
         "minimal",
         "low",
         "medium",
         "high",
     ]
+    assert resolve_reasoning_control("gemini", "gemini-3.6-flash") == {
+        "mode": "levels",
+        "levels": ["minimal", "low", "medium", "high"],
+    }
+    assert resolve_reasoning_control("anthropic", "claude-haiku-5") == {
+        "mode": "levels",
+        "levels": ["none"],
+    }

@@ -203,6 +203,7 @@ function tableReasoningEffortOptions(
         "opus-4-8",
         "opus-5",
         "sonnet-5",
+        "haiku-5",
         "fable-5",
         "mythos-5",
       ])

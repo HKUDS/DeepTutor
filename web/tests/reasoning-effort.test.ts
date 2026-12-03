@@ -121,7 +121,7 @@ test("provider aliases resolve to the canonical adapter", () => {
 test("effort-based Claude families offer adaptive, older ones do not", () => {
   // Opus 4.7+ reject enabled+budget_tokens and every real level collapses to
   // adaptive; the older families 400 on adaptive instead.
-  for (const model of ["claude-opus-4-7", "claude-opus-5", "claude-fable-5"]) {
+  for (const model of ["claude-opus-4-7", "claude-opus-5", "claude-haiku-5", "claude-fable-5"]) {
     assert.deepEqual(values("anthropic", model), ["", "none", "adaptive"]);
   }
   assert.equal(

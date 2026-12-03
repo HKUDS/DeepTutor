@@ -446,4 +446,101 @@ describe("QuickModelSetupWorkspace", () => {
     expect(finalApplyBody.profile.binding).toBe("siliconflow");
     expect(finalApplyBody.profile.api_key).toBe("sk-siliconflow-new");
   });
+
+  it("locks vendor switching while /api/settings/apply/provider is in flight so save, cache, and UI stay in sync", async () => {
+    const settings = makeSettings();
+    mockUseSettings.mockReturnValue(settings);
+
+    let resolveApply!: (value: unknown) => void;
+    const applyPromise = new Promise((resolve) => {
+      resolveApply = resolve;
+    });
+
+    mockApiFetch.mockImplementation((url: string) => {
+      if (url === "/api/settings/test-provider") {
+        return jsonResponse({
+          status: "connected",
+          models: [{ id: "deepseek-chat" }],
+        });
+      }
+      if (url === "/api/settings/apply/provider") {
+        return applyPromise;
+      }
+      return jsonResponse({});
+    });
+
+    render(<QuickModelSetupWorkspace />);
+    const keyInput = screen.getByPlaceholderText("sk-...") as HTMLInputElement;
+    fireEvent.change(keyInput, { target: { value: "sk-deepseek" } });
+    fireEvent.click(screen.getByRole("button", { name: /quickSetup\.action\.verifyAndEnable/ }));
+
+    // Wait until /api/settings/apply/provider has been dispatched.
+    await waitFor(() => {
+      expect(mockApiFetch).toHaveBeenCalledWith(
+        "/api/settings/apply/provider",
+        expect.anything(),
+      );
+    });
+
+    // While apply is in flight, vendor switching is disabled so client state cannot drift from server save.
+    const siliconflowButton = screen
+      .getByText("quickSetup.vendor.siliconflow.name")
+      .closest("button") as HTMLButtonElement;
+    expect(siliconflowButton.disabled).toBe(true);
+    fireEvent.click(siliconflowButton);
+
+    // Complete the apply response -> cache invalidation, reloadSettings, and success card must all run.
+    resolveApply({
+      ok: true,
+      status: 200,
+      json: async () => ({ catalog: emptyCatalog() }),
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("quickSetup.success.title")).toBeTruthy();
+    });
+    expect(mockInvalidateLLMOptionsCache).toHaveBeenCalledTimes(1);
+    expect(settings.reloadSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("activates metadata-admitted models without re-filtering them out and keeps the success picker aligned", async () => {
+    const settings = makeSettings();
+    mockUseSettings.mockReturnValue(settings);
+    mockApiFetch.mockImplementation((url: string) => {
+      if (url === "/api/settings/test-provider") {
+        return jsonResponse({
+          status: "connected",
+          models: [
+            { id: "acme/chat-embed-v1", services: ["llm"] },
+            { id: "my-video-assistant", services: ["llm"] },
+          ],
+        });
+      }
+      if (url === "/api/settings/apply/provider") {
+        return jsonResponse({ catalog: emptyCatalog() });
+      }
+      return jsonResponse({});
+    });
+
+    render(<QuickModelSetupWorkspace />);
+    fireEvent.click(screen.getByText("quickSetup.step1.moreProviders"));
+    fireEvent.click(screen.getByText("quickSetup.vendor.openai.name"));
+    fireEvent.change(screen.getByPlaceholderText("sk-..."), {
+      target: { value: "sk-openai-meta" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /quickSetup\.action\.verifyAndEnable/ }));
+
+    await waitFor(() => {
+      expect(screen.getByText("quickSetup.success.title")).toBeTruthy();
+    });
+
+    const applyCall = mockApiFetch.mock.calls.find(
+      ([url]) => url === "/api/settings/apply/provider",
+    );
+    const applyBody = JSON.parse(applyCall![1].body as string);
+    expect(applyBody.profile.models[0].model).toBe("acme/chat-embed-v1");
+
+    const picker = screen.getByRole("combobox") as HTMLSelectElement;
+    expect(picker.value).toBe("acme/chat-embed-v1");
+  });
 });

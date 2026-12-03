@@ -208,13 +208,14 @@ export function resolveQuickPresetRegion(
 
 /**
  * Model ids that are clearly not chat/completion models (embeddings, rerankers,
- * speech, image/video generation, moderation). Used only when the provider's
- * /models listing carries no `services` metadata — e.g. OpenAI returns
- * `text-embedding-3-small` alongside chat models with nothing to tell them
- * apart, and it must never become the default chat model.
+ * audio/speech/realtime, image/video generation, moderation, legacy base
+ * completions). Used only when the provider's /models listing carries no
+ * `services` metadata — e.g. OpenAI returns `text-embedding-3-small`,
+ * `voyage-3`, or `gpt-4o-audio-preview` alongside chat models with nothing to
+ * tell them apart, and they must never become the default chat model.
  */
 const NON_CHAT_MODEL_ID_RE =
-  /(?:^|[-_/.:])(?:text-)?embed(?:ding)?s?(?:$|[-_/.:\d])|embedding|rerank|(?:^|[-_/])bge-|(?:^|[-_/])m3e|(?:^|[-_/])tts(?:$|[-_/.\d])|(?:^|[-_/])speech|whisper|transcri|(?:^|[-_/])asr(?:$|[-_/.\d])|dall-e|imagen|(?:^|[-_/])image-|-image(?:$|[-_/.:])|stable-diffusion|sdxl|(?:^|[-_/])flux|cogview|cogvideo|wanx|(?:^|[-_/])veo|-video(?:$|[-_/.:])|(?:^|[-_/])video-|moderation/;
+  /(?:^|[-_/.:])(?:text-)?embed(?:ding)?s?(?:$|[-_/.:\d])|embedding|rerank|(?:^|[-_/.:])bge-|(?:^|[-_/.:])m3e|(?:^|[-_/.:])(?:multilingual-)?e5(?:$|[-_/.:])|(?:^|[-_/.:])gte-|(?:^|[-_/.:])voyage(?:$|[-_/.:\d])|(?:^|[-_/.:])(?:text-similarity|text-search|code-search)|(?:^|[-_/.:])tts(?:$|[-_/.:\d])|(?:^|[-_/.:])speech|whisper|transcri|(?:^|[-_/.:])asr(?:$|[-_/.:\d])|(?:^|[-_/.:])audio(?:$|[-_/.:\d])|(?:^|[-_/.:])realtime(?:$|[-_/.:\d])|dall-e|imagen|(?:^|[-_/.:])image-|-image(?:$|[-_/.:])|stable-diffusion|sdxl|(?:^|[-_/.:])flux|cogview|cogvideo|wanx|(?:^|[-_/.:])veo|(?:^|[-_/.:])sora(?:$|[-_/.:\d])|(?:^|[-_/.:])kling(?:$|[-_/.:\d])|-video(?:$|[-_/.:])|(?:^|[-_/.:])video-|moderation|(?:^|[-_/.:])(?:davinci|babbage)-002/;
 
 export function isLikelyChatModelId(id: string): boolean {
   return !NON_CHAT_MODEL_ID_RE.test(id.trim().toLowerCase());
@@ -235,14 +236,20 @@ export function selectChatModelIds(
     .filter(Boolean);
 }
 
-/** Pick the best default model given discovered models and vendor recommendations. */
+/**
+ * Pick the best default model given discovered chat-capable models and vendor
+ * recommendations.
+ *
+ * Callers with probe metadata should pre-filter via `selectChatModelIds` so
+ * explicit `services: ["llm"]` admissions are never dropped here. When no
+ * recommended model matches, likely-chat IDs are preferred over heuristic
+ * non-chat IDs while still keeping the first admitted ID rather than falling
+ * back to an unverified preset guess.
+ */
 export function pickRecommendedModel(
   preset: QuickProviderPreset,
   discovered: string[],
 ): string {
-  // Defence in depth: callers should already pass chat-only ids, but a
-  // non-chat id must never be returned as the default chat model.
-  discovered = discovered.filter(isLikelyChatModelId);
   if (discovered.length > 0) {
     const lowerMap = new Map(discovered.map((id) => [id.toLowerCase(), id]));
     for (const candidate of preset.recommendedModels) {
@@ -255,7 +262,7 @@ export function pickRecommendedModel(
       );
       if (prefix) return prefix;
     }
-    return discovered[0];
+    return discovered.find(isLikelyChatModelId) ?? discovered[0];
   }
   return preset.recommendedModels[0] ?? "";
 }

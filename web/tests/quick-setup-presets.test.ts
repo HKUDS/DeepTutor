@@ -94,6 +94,11 @@ test("formatFriendlySetupError maps auth, quota, network, access, and fallback f
 test("selectChatModelIds and pickRecommendedModel exclude non-chat models lacking services metadata", () => {
   assert.equal(isLikelyChatModelId("text-embedding-3-small"), false);
   assert.equal(isLikelyChatModelId("text-embedding-3-large"), false);
+  assert.equal(isLikelyChatModelId("voyage-3"), false);
+  assert.equal(isLikelyChatModelId("voyage-code-3"), false);
+  assert.equal(isLikelyChatModelId("gpt-4o-audio-preview"), false);
+  assert.equal(isLikelyChatModelId("o4-mini-audio"), false);
+  assert.equal(isLikelyChatModelId("gpt-4o-realtime-preview"), false);
   assert.equal(isLikelyChatModelId("BAAI/bge-m3"), false);
   assert.equal(isLikelyChatModelId("Qwen/Qwen3-Embedding-8B"), false);
   assert.equal(isLikelyChatModelId("whisper-1"), false);
@@ -108,6 +113,8 @@ test("selectChatModelIds and pickRecommendedModel exclude non-chat models lackin
   assert.deepEqual(
     selectChatModelIds([
       { id: "text-embedding-3-small" },
+      { id: "voyage-3" },
+      { id: "gpt-4o-audio-preview" },
       { id: "gpt-5.4" },
       { id: "whisper-1" },
       { id: "custom-embed-tagged-llm", services: ["llm"] },
@@ -116,15 +123,34 @@ test("selectChatModelIds and pickRecommendedModel exclude non-chat models lackin
     ["gpt-5.4", "custom-embed-tagged-llm"],
   );
 
-  // Even if callers pass unfiltered IDs, pickRecommendedModel never chooses an embedding model.
+  // Explicit services: ["llm"] admissions must NOT be re-filtered out by pickRecommendedModel
+  // even when their IDs trip the name heuristic (PR #2938 review regression).
   const openai = findQuickPreset("openai")!;
+  const metadataAdmitted = selectChatModelIds([
+    { id: "acme/chat-embed-v1", services: ["llm"] },
+    { id: "my-video-assistant", services: ["llm"] },
+  ]);
+  assert.deepEqual(metadataAdmitted, ["acme/chat-embed-v1", "my-video-assistant"]);
+  assert.equal(
+    pickRecommendedModel(openai, metadataAdmitted),
+    "acme/chat-embed-v1",
+  );
+
+  // Unfiltered fallback still prefers a chat-like ID over a non-chat ID when both are present.
   assert.equal(
     pickRecommendedModel(openai, ["text-embedding-3-small", "gpt-5.4"]),
     "gpt-5.4",
   );
-  // When only non-chat models are returned, fall back to the preset's recommended chat model.
+  // When selectChatModelIds rejects all untagged non-chat models, fall back to the preset default.
   assert.equal(
-    pickRecommendedModel(openai, ["text-embedding-3-small", "text-embedding-3-large"]),
+    pickRecommendedModel(
+      openai,
+      selectChatModelIds([
+        { id: "text-embedding-3-small" },
+        { id: "voyage-3" },
+        { id: "gpt-4o-audio-preview" },
+      ]),
+    ),
     openai.recommendedModels[0],
   );
 });
