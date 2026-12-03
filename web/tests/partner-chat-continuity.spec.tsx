@@ -12,6 +12,8 @@ const api = vi.hoisted(() => ({
   historyPage: vi.fn(),
   sessions: vi.fn(),
   commands: vi.fn(),
+  getTask: vi.fn(),
+  saveTask: vi.fn(),
 }));
 const translate = vi.hoisted(() => (key: string, vars?: { task?: string }) => key.replace("{{task}}", vars?.task ?? ""));
 const composer = vi.hoisted(() => ({ current: null as MockComposerProps | null }));
@@ -27,6 +29,8 @@ vi.mock("@/lib/partners-api", () => ({
   getPartnerHistoryPage: api.historyPage,
   getPartnerSessions: api.sessions,
   getPartnerCommands: api.commands,
+  getPartnerTask: api.getTask,
+  savePartnerTask: api.saveTask,
 }));
 vi.mock("@/lib/reconnecting-websocket", () => {
   class MockSocket {
@@ -294,4 +298,24 @@ it("renders scheduled triggers as events in history and live chat", async () => 
     type: "proactive", scheduled_trigger: true, session_key: "elsewhere", content: "Unrelated reminder",
   }));
   expect(screen.queryByText("Unrelated reminder")).not.toBeInTheDocument();
+});
+
+it("opens the editor from a scheduled message and saves the existing task", async () => {
+  api.historyPage.mockResolvedValue({
+    ...initialPage,
+    messages: [{ role: "user", sender_id: "cron", metadata: { scheduled_job_id: "job1", scheduled_description: "Old description" } }],
+  });
+  api.getTask.mockResolvedValue({ name: "Quiz", message: "Current description", schedule: { kind: "every", every_seconds: 3600 } });
+  api.saveTask.mockResolvedValue({ id: "job1" });
+  render(<PartnerChat canEditTasks partnerId="ada" partnerName="Ada" sessionKey="web-current" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Scheduled task triggered" }));
+  const description = await screen.findByDisplayValue("Current description");
+  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  fireEvent.change(description, { target: { value: "New description" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(api.saveTask).toHaveBeenCalledWith("ada", "web-current", {
+    name: "Quiz", message: "New description", schedule: { kind: "every", every_seconds: 3600 },
+  }, "job1");
+  expect(screen.getByText("Old description")).toBeInTheDocument();
 });

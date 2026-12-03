@@ -876,6 +876,7 @@ class PartnerManager:
                                     "type": "proactive",
                                     "content": msg.content or "",
                                     "scheduled_description": metadata.get("_scheduled_description"),
+                                    "scheduled_job_id": metadata.get("_cron_job_id"),
                                     "scheduled_trigger": bool(metadata.get("_cron_job_id")),
                                     "session_key": metadata.get("_cron_session_key"),
                                 },
