@@ -197,15 +197,17 @@ class SpacedRepetitionScheduler:
             and not state.scheduled_after_failure
         ):
             elapsed = (state.next_review_at - state.last_scheduled_at) / self._seconds_per_unit()
+            rounds = self._rounds(knowledge_type)
             matches = [
                 i
-                for i, days in enumerate(self._rounds(knowledge_type))
+                for i, days in enumerate(rounds)
                 if i <= state.review_count
                 and math.isclose(
                     self._custom_interval_days(days, state.desired_retention), elapsed, abs_tol=_EPS
                 )
             ]
-            if len(matches) == 1:
+            # Every round past the end uses the last interval as well.
+            if len(matches) == 1 and matches[0] < len(rounds) - 1:
                 return matches[0]
         return state.review_count
 

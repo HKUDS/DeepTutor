@@ -273,6 +273,34 @@ def test_legacy_custom_deadline_identifies_only_unambiguous_rounds(rounds, expec
     assert state.scheduled_round == expected_round
 
 
+@pytest.mark.parametrize("extra_practice", [False, True])
+def test_switching_strategy_preserves_legacy_rounds_past_the_last_interval(extra_practice):
+    kind = KnowledgeType.CONCEPT
+    short = SpacedRepetitionScheduler(interval_sequences={kind: [1, 2, 4]})
+    long = SpacedRepetitionScheduler(interval_sequences={kind: [1, 2, 4, 8, 16, 32, 64]})
+    start = 1_700_000_000.0
+    state = RepetitionState(
+        review_count=5,
+        stability=10,
+        last_scheduled_at=start,
+        last_review_at=start,
+        next_review_at=start + 4 * 86400,
+    )
+    if extra_practice:
+        short.schedule_review(
+            state,
+            kind,
+            LearningEvidence(knowledge_point_id="kp", timestamp=start + 60, result="correct"),
+        )
+    progress = LearningProgress(
+        book_id="p", knowledge_types={"kp": kind}, repetition_states={"kp": state}
+    )
+    long.rebuild_from_evidence(progress, now=start + 120)
+    assert state.scheduled_round == 5
+    assert state.review_count == 5 + int(extra_practice)
+    assert state.next_review_at == pytest.approx(start + 32 * 86400, rel=0, abs=0.01)
+
+
 def test_scheduler_for_progress_follows_binding_snapshot():
     progress = LearningProgress(book_id="p")
     assert scheduler_for_progress(progress).interval_sequences[KnowledgeType.MEMORY] == [
