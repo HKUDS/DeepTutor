@@ -243,6 +243,10 @@ it("places ModelGo beside SiliconFlow with relationship badges and tracked setup
     "href",
     "https://modelgo.ai/docs/quickstart/quickstart/?utm_source=deeptutor&utm_medium=sponsorship&utm_content=app&campaign_id=deeptutor&ad_group_id=app02",
   );
+  expect(
+    screen.getByText("Use ModelGo to connect multiple models, including GPT, Claude, Gemini, Grok, DeepSeek, Kimi, and more."),
+  ).toBeTruthy();
+  expect(screen.queryByText("settings.providerServices.description")).toBeNull();
 });
 
 it("switches MiniMax default endpoints and probes with the chosen protocol while preserving custom URLs", async () => {

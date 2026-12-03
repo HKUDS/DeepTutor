@@ -6913,5 +6913,11 @@
   "Runs in": "Executa em",
   "Time zone": "Fuso horário",
   "Server local time": "Hora local do servidor",
-  "Task scheduled": "Tarefa agendada"
+  "Task scheduled": "Tarefa agendada",
+  "Use ModelGo to connect multiple models, including GPT, Claude, Gemini, Grok, DeepSeek, Kimi, and more.": "Use o ModelGo para conectar vários modelos, incluindo GPT, Claude, Gemini, Grok, DeepSeek, Kimi e mais.",
+  "ModelGo is ready!": "ModelGo está pronto!",
+  "One API key, every model.": "Uma chave API, todos os modelos.",
+  "Sponsor": "Patrocinador",
+  "Get ModelGo Key": "Obter chave ModelGo",
+  "Configure in Settings": "Configurar nas definições"
 }

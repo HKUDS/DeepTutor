@@ -6895,5 +6895,11 @@
   "Source: local CLI cache": "Source: local CLI cache",
   "Source: live CLI model list": "Source: live CLI model list",
   "Showing built-in fallback aliases (no synced SDK/cache catalog yet); click Sync to pull your account's models.": "Showing built-in fallback aliases (no synced SDK/cache catalog yet); click Sync to pull your account's models.",
-  "Synced {{count}} models from CLI": "Synced {{count}} models from CLI"
+  "Synced {{count}} models from CLI": "Synced {{count}} models from CLI",
+  "Use ModelGo to connect multiple models, including GPT, Claude, Gemini, Grok, DeepSeek, Kimi, and more.": "Use ModelGo to connect multiple models, including GPT, Claude, Gemini, Grok, DeepSeek, Kimi, and more.",
+  "ModelGo is ready!": "ModelGo is ready!",
+  "One API key, every model.": "One API key, every model.",
+  "Sponsor": "Sponsor",
+  "Get ModelGo Key": "Get ModelGo Key",
+  "Configure in Settings": "Configure in Settings"
 }
