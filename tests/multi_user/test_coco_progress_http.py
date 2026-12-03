@@ -217,3 +217,34 @@ def test_learner_reads_how_far_each_episode_is(with_points) -> None:
     assert response.json() == {
         "episodes": [{"material_id": "m1", "fraction": 1.0, "status": "watched"}]
     }
+
+
+def test_learner_gets_a_think_card(setup, monkeypatch) -> None:
+    from deeptutor.coco import routes, think_card
+    from deeptutor.coco.think_card import ThinkCard
+
+    seen: list[tuple[str, str, str | None]] = []
+
+    async def fake(text: str, previous: str = "", image: str | None = None) -> ThinkCard:
+        seen.append((text, previous, image))
+        return ThinkCard(show=True, kind="想一想", text="先数一数图里有几条线？")
+
+    monkeypatch.setattr(routes, "make_card", fake)
+    monkeypatch.setattr(think_card, "_last_request", {})
+    client, _ = setup
+    body = {"text": "这题不会", "previous": "", "image": "data:image/png;base64,AAAA"}
+    first = client.post("/api/reading/coco/think-card", json=body, headers=_auth("coco"))
+    assert first.status_code == 200
+    assert first.json() == {"show": True, "kind": "想一想", "text": "先数一数图里有几条线？"}
+    assert seen == [("这题不会", "", "data:image/png;base64,AAAA")]
+    # A double send right after is answered without another model call.
+    again = client.post("/api/reading/coco/think-card", json=body, headers=_auth("coco"))
+    assert again.json()["show"] is False and len(seen) == 1
+
+
+def test_think_card_rejects_oversized_text(setup) -> None:
+    client, _ = setup
+    response = client.post(
+        "/api/reading/coco/think-card", json={"text": "题" * 5000}, headers=_auth("coco")
+    )
+    assert response.status_code == 422

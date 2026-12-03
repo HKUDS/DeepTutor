@@ -32,6 +32,7 @@ from deeptutor.coco.progress import (
     zone_of,
 )
 from deeptutor.coco.store import CocoStore, InsufficientPoints, Redemption, db_path
+from deeptutor.coco.think_card import NO_CARD, make_card, throttled
 from deeptutor.multi_user.context import get_current_user
 from deeptutor.multi_user.paths import get_admin_path_service, get_current_path_service
 
@@ -54,6 +55,13 @@ class RewardRequest(BaseModel):
 
 class DecisionRequest(BaseModel):
     status: Literal["fulfilled", "refunded"]
+
+
+class ThinkCardRequest(BaseModel):
+    text: str = Field(default="", max_length=4000)
+    previous: str = Field(default="", max_length=4000)
+    # One image as a data URL; 8 MB of base64 covers a phone photo.
+    image: str | None = Field(default=None, max_length=8_000_000)
 
 
 async def _run(work: Callable[..., T], *args: Any, **kwargs: Any) -> T:
@@ -109,6 +117,15 @@ async def redeem_reward(payload: RedeemRequest, timezone: str | None = Timezone)
     result = await _run(redeem, _mine(), _rewards(), payload.reward_id, zone_of(timezone))
     notify_soon(redemption_text(get_current_user().username, Redemption(**result)))
     return result
+
+
+@router.post("/think-card")
+async def think_card(payload: ThinkCardRequest) -> dict[str, Any]:
+    """A「先想一想」prompt to show while the tutor is still thinking."""
+    if throttled(get_current_user().id):
+        return asdict(NO_CARD)
+    card = await make_card(payload.text, payload.previous, payload.image)
+    return asdict(card)
 
 
 # -- parent -----------------------------------------------------------------
