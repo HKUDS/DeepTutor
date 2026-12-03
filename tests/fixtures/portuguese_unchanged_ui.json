@@ -140,6 +140,7 @@
   "OAuth": "OAuth",
   "language.italian": "Italiano",
   "language.hungarian": "Magyar",
+  "language.chinese_traditional": "繁體中文",
   "quickSetup.vendor.deepseek.name": "DeepSeek",
   "quickSetup.vendor.dashscope.name": "Alibaba DashScope (Qwen)",
   "quickSetup.vendor.siliconflow.name": "SiliconFlow",

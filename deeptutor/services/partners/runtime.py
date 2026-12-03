@@ -369,7 +369,16 @@ class PartnerRunner:
                             inbound_meta.get("chat_type") or inbound_meta.get("channel_type") or ""
                         ),
                     ),
-                    metadata=activity_meta,
+                    metadata=(
+                        {
+                            **(activity_meta or {}),
+                            "scheduled_description": inbound_meta["_scheduled_description"],
+                            "scheduled_job_id": inbound_meta["_cron_job_id"],
+                        }
+                        if inbound_meta.get("_cron_job_id")
+                        and "_scheduled_description" in inbound_meta
+                        else activity_meta
+                    ),
                     attachments=list(inbound_meta.get("_attachment_records") or []),
                 )
                 if final:
