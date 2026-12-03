@@ -11,6 +11,7 @@
     "moduleResolution": "bundler",
     "resolveJsonModule": true,
     "isolatedModules": true,
+    "experimentalDecorators": true,
     "jsx": "react-jsx",
     "incremental": true,
     "plugins": [
@@ -19,7 +20,9 @@
       }
     ],
     "paths": {
-      "@/*": ["./*"]
+      "@/*": ["./*"],
+      "@marktext/muya": ["./vendor/marktext-muya/index.ts"],
+      "@marktext/muya/styles.css": ["./vendor/marktext-muya/styles.css"]
     },
     "types": ["node"]
   },
@@ -50,6 +53,7 @@
     "tests/**/*.ts",
     "tests/**/*.tsx",
     "types/**/*.d.ts",
+    "vendor/marktext-muya/**/*.ts",
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts"
   ],

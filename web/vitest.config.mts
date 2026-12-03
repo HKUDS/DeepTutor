@@ -7,6 +7,14 @@ const webRoot = path.dirname(fileURLToPath(import.meta.url));
 export default defineConfig({
   resolve: {
     alias: {
+      "@marktext/muya/styles.css": path.resolve(
+        webRoot,
+        "vendor/marktext-muya/styles.css",
+      ),
+      "@marktext/muya": path.resolve(
+        webRoot,
+        "vendor/marktext-muya/index.ts",
+      ),
       "@": webRoot,
     },
   },
@@ -14,6 +22,12 @@ export default defineConfig({
     environment: "jsdom",
     environmentOptions: {
       jsdom: { url: "http://localhost/" },
+    },
+    css: false,
+    server: {
+      deps: {
+        inline: [/@marktext\/file-icons/, /katex/],
+      },
     },
     setupFiles: ["./tests/setup/rendered.ts"],
     include: ["tests/**/*.spec.ts", "tests/**/*.spec.tsx"],

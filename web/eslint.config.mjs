@@ -64,6 +64,21 @@ const config = [
     },
   },
   {
+    // Vendored marktext/muya core — see `web/vendor/marktext-muya/PROVENANCE.md`.
+    files: ["vendor/marktext-muya/**/*.{ts,tsx}"],
+    linterOptions: {
+      reportUnusedDisableDirectives: "off",
+    },
+    rules: {
+      "@typescript-eslint/ban-ts-comment": "off",
+      "@typescript-eslint/no-explicit-any": "off",
+      "@typescript-eslint/no-this-alias": "off",
+      "@typescript-eslint/no-unsafe-declaration-merging": "off",
+      "import/no-anonymous-default-export": "off",
+      "react-hooks/rules-of-hooks": "off",
+    },
+  },
+  {
     // ``.next-*`` covers every build output, including the throwaway dist dirs
     // a second dev server needs (DEEPTUTOR_NEXT_DIST_DIR, see next.config.js):
     // without it, running one turns `npx eslint .` — a CI gate — red with

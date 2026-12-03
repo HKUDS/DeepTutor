@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, render, waitFor } from '@testing-library/react'
 import type { ComponentProps } from 'react'
 import { expect, it, vi } from 'vitest'
 import { AppShellProvider } from '@/context/AppShellContext'
@@ -9,6 +9,7 @@ import {
 import NoteEditor from '@/features/notes/components/NoteEditor'
 import type { NotePage } from '@/lib/notes-api'
 
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }),
 }))
@@ -57,8 +58,12 @@ async function renderCodeBlock(
       </AppShellProvider>
     )
   })
-  const codeSelector = '.bn-root .bn-block-content[data-content-type="codeBlock"] > pre > code'
-  const code = screen.getByText('let x = 1', { selector: codeSelector })
+  const codeSelector = '.dt-marktext-shell pre.mu-code-block code.mu-code'
+  const code = await waitFor(() => {
+    const el = document.querySelector<HTMLElement>(codeSelector)
+    expect(el?.textContent).toContain('let x = 1')
+    return el!
+  })
   const editor = code.closest<HTMLElement>('.dt-note-editor')!
   return { code, codeSelector, editor, onChange }
 }
@@ -82,7 +87,7 @@ it('updates an existing Notebook code block when its Appearance theme changes', 
 
 it('keeps a code block’s themed surface when its comment thread is open', async () => {
   const { code, editor } = await renderCodeBlock('oneLight', { blockId: 'code', sessionId: null })
-  const block = code.closest('[data-content-type="codeBlock"]')!
+  const block = code.closest('.mu-code-block')!
   const rules = Array.from(editor.querySelector('style')!.sheet!.cssRules).filter(
     (rule): rule is CSSStyleRule => rule instanceof CSSStyleRule
   )

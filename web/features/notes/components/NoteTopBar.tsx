@@ -48,8 +48,15 @@ export default function NoteTopBar({
   embedded,
   treeOpen,
   companionOpen,
+  focusMode = false,
+  typewriterMode = false,
+  sourceMode = false,
   onToggleTree,
   onToggleCompanion,
+  onToggleFocusMode,
+  onToggleTypewriterMode,
+  onToggleSourceMode,
+  onOpenSearch,
   onNavigate,
   onOpenPage,
   onCreatePage,
@@ -65,8 +72,15 @@ export default function NoteTopBar({
   embedded: boolean
   treeOpen: boolean
   companionOpen: boolean
+  focusMode?: boolean
+  typewriterMode?: boolean
+  sourceMode?: boolean
   onToggleTree: () => void
   onToggleCompanion: () => void
+  onToggleFocusMode?: () => void
+  onToggleTypewriterMode?: () => void
+  onToggleSourceMode?: () => void
+  onOpenSearch?: () => void
   onNavigate: (event: MouseEvent<HTMLAnchorElement>, id: string) => void
   /** Opens another page from the page switcher, saving this one first. */
   onOpenPage: (id: string) => void
@@ -190,6 +204,13 @@ export default function NoteTopBar({
             onMetadata={onMetadata}
             onInsertFavorite={onInsertFavorite}
             onExport={onExport}
+            focusMode={focusMode}
+            typewriterMode={typewriterMode}
+            sourceMode={sourceMode}
+            onToggleFocusMode={onToggleFocusMode}
+            onToggleTypewriterMode={onToggleTypewriterMode}
+            onToggleSourceMode={onToggleSourceMode}
+            onOpenSearch={onOpenSearch}
           />
         )}
       </div>

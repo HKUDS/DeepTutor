@@ -19,20 +19,19 @@ import {
   type NoteSummary,
   type NoteSuggestion,
 } from '@/lib/notes-api'
-import { exportCoWriterDocx } from '@/lib/co-writer-api'
 import { notifyCoWriterChanged } from '@/lib/co-writer-events'
 import { browserStorage } from '@/shared/storage'
 import { useAuthStatus } from '@/hooks/useAuthStatus'
-import { researchOutline } from '../model/research'
+import { blockLineCenter, findNoteBlockElement } from '../model/block-dom'
 import type { NoteAsk, NoteEditorHandle } from './NoteEditor'
 import './note-workspace.css'
 import NoteTopBar, { type NoteSaveStatus } from './NoteTopBar'
-import { blockLineCenter } from './NoteThreadMarkers'
 import { foldIntoOrb } from '../model/fold-motion'
 import { useNoteThreads } from './useNoteThreads'
 import { pageDescendants } from '../model/page-tree'
 import { inlineText } from '../model/threads'
 import { learningKind } from '../model/learning-kinds'
+import { countNoteText } from '../model/stats'
 const Editor = dynamic(() => import('./NoteEditor'), {
   ssr: false,
   loading: () => <div className="dt-note-editor-loading" aria-hidden />,
@@ -69,6 +68,21 @@ export default function NoteWorkspace({
     setOutlineOpenState(open)
     if (owner) browserStorage.writeRaw('local', `deeptutor.notes.outline:${owner}`, String(open))
   }
+  const [focusMode, setFocusModeState] = useState(false)
+  const setFocusMode = (enabled: boolean) => {
+    setFocusModeState(enabled)
+    if (owner) browserStorage.writeRaw('local', `deeptutor.notes.focus:${owner}`, String(enabled))
+  }
+  const [typewriterMode, setTypewriterModeState] = useState(false)
+  const setTypewriterMode = (enabled: boolean) => {
+    setTypewriterModeState(enabled)
+    if (owner)
+      browserStorage.writeRaw('local', `deeptutor.notes.typewriter:${owner}`, String(enabled))
+  }
+  const [sourceMode, setSourceMode] = useState(false)
+  useEffect(() => {
+    setSourceMode(false)
+  }, [docId])
   const [mainEl, setMainEl] = useState<HTMLElement | null>(null)
   // How much margin the page column leaves: room for the open outline, for
   // its folded rail, or for neither.
@@ -206,6 +220,10 @@ export default function NoteWorkspace({
         setOutlineOpenState(
           browserStorage.readRaw('local', `deeptutor.notes.outline:${owner}`) !== 'false'
         )
+        setFocusModeState(browserStorage.readRaw('local', `deeptutor.notes.focus:${owner}`) === 'true')
+        setTypewriterModeState(
+          browserStorage.readRaw('local', `deeptutor.notes.typewriter:${owner}`) === 'true'
+        )
         refreshPages()
         refreshSuggestions()
         void noteRequest<{ pages: NoteSummary[] }>(`/${docId}/backlinks`).then(r => {
@@ -286,13 +304,12 @@ export default function NoteWorkspace({
     [findBlock, t]
   )
   const scrollToBlock = useCallback((blockId: string, flash = true) => {
-    const el = root.current?.querySelector<HTMLElement>(
-      `.dt-note-editor .bn-block-outer[data-id="${CSS.escape(blockId)}"]`
-    )
+    const scope = root.current?.querySelector('.dt-note-editor') || root.current
+    const el = scope ? findNoteBlockElement(scope, blockId) : null
     if (!el) return
     el.scrollIntoView({ block: 'center', behavior: 'smooth' })
     if (flash)
-      el.querySelector('.bn-block-content')?.animate(
+      (el.querySelector('.bn-block-content') || el)?.animate(
         [{ backgroundColor: 'var(--dt-note-anchor-flash)' }, { backgroundColor: 'transparent' }],
         { duration: 1400, easing: 'ease-out' }
       )
@@ -442,6 +459,7 @@ export default function NoteWorkspace({
     }
   }
   const continueResearch = async (suggestion: NoteSuggestion) => {
+    const { researchOutline } = await import('../model/research')
     const outline = researchOutline(suggestion)
     if (!outline) return
     try {
@@ -489,7 +507,10 @@ export default function NoteWorkspace({
       const doc = latest.current!
       const blob =
         format === 'docx'
-          ? await exportCoWriterDocx({ title: doc.title, content: doc.content })
+          ? await (await import('@/lib/co-writer-api')).exportCoWriterDocx({
+              title: doc.title,
+              content: doc.content,
+            })
           : format === 'anki'
             ? await exportNoteFlashcards(doc.id)
             : new Blob([doc.content], { type: 'text/markdown' })
@@ -539,10 +560,24 @@ export default function NoteWorkspace({
       }
     }
   }
+  const noteStats = page ? countNoteText(page.blocks, page.title) : null
   return (
     <div
       ref={root}
       className="dt-note-workspace"
+      data-embedded={embedded ? 'true' : undefined}
+      onKeyDown={event => {
+        if (event.defaultPrevented) return
+        const hasModifier = event.ctrlKey || event.metaKey
+        if (!hasModifier || event.altKey) return
+        if (event.key.toLowerCase() === 'f' && !sourceMode) {
+          event.preventDefault()
+          editor.current?.openSearch?.()
+        } else if (event.key === '/') {
+          event.preventDefault()
+          editor.current?.toggleSourceMode?.()
+        }
+      }}
       onClickCapture={event => {
         const link = (event.target as HTMLElement).closest<HTMLAnchorElement>('a[data-note-source]')
         if (
@@ -579,8 +614,15 @@ export default function NoteWorkspace({
         embedded={embedded}
         treeOpen={tree}
         companionOpen={Boolean(threads.open)}
+        focusMode={focusMode}
+        typewriterMode={typewriterMode}
+        sourceMode={sourceMode}
         onToggleTree={() => setTree(!tree)}
         onToggleCompanion={() => (threads.open ? foldPanel() : askAtCursor())}
+        onToggleFocusMode={() => setFocusMode(!focusMode)}
+        onToggleTypewriterMode={() => setTypewriterMode(!typewriterMode)}
+        onToggleSourceMode={() => editor.current?.toggleSourceMode?.()}
+        onOpenSearch={() => editor.current?.openSearch?.()}
         onNavigate={navigate}
         onOpenPage={id => void openPage(id)}
         onCreatePage={() => void createPage()}
@@ -691,6 +733,10 @@ export default function NoteWorkspace({
                 onOpenThread={openThread}
                 onDeleteThread={threads.removeThread}
                 onFocusBlock={threads.open && !embedded ? focusBlock : undefined}
+                embedded={embedded}
+                focusMode={focusMode}
+                typewriterMode={typewriterMode}
+                onSourceModeChange={setSourceMode}
               />
               {!!backlinks.length && (
                 <section className="dt-note-backlinks" aria-label={t('Linked from')}>
@@ -703,6 +749,16 @@ export default function NoteWorkspace({
                   ))}
                 </section>
               )}
+            </div>
+          )}
+          {noteStats && (noteStats.words > 0 || noteStats.characters > 0) && (
+            <div className="dt-note-stats" aria-live="off">
+              <span>
+                {t('{{words}} words · {{chars}} chars', {
+                  words: noteStats.words,
+                  chars: noteStats.characters,
+                })}
+              </span>
             </div>
           )}
         </main>

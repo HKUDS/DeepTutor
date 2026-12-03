@@ -72,6 +72,12 @@ import {
 } from "@/features/co-writer/storage/drafts";
 import { useSelectionEdit } from "@/features/co-writer/hooks/useSelectionEdit";
 import type { LLMSelection } from "@/features/chat/model/protocol";
+import type {
+  MarkTextBlockAction,
+  MarkTextEditorHandle,
+  MarkTextFormatType,
+  MarkTextSelectionInfo,
+} from "@/features/marktext/components/MarkTextEditor";
 import { useSplitPane } from "@/features/co-writer/hooks/useSplitPane";
 import { useSynchronizedScroll } from "@/features/co-writer/hooks/useSynchronizedScroll";
 import { useDocumentLifecycle } from "@/features/co-writer/hooks/useDocumentLifecycle";
@@ -80,6 +86,11 @@ import { CO_WRITER_SAMPLE_TEMPLATE } from "@/app/(workspace)/co-writer/sampleTem
 import ModelSelector from "@/components/chat/home/ModelSelector";
 import { useLLMOptions } from "@/hooks/useLLMOptions";
 import Tooltip from "@/shared/ui/Tooltip";
+
+const MarkTextEditor = dynamic(
+  () => import("@/features/marktext/components/MarkTextEditor"),
+  { ssr: false },
+);
 
 const MarkdownRenderer = dynamic(
   () => import("@/components/common/MarkdownRenderer"),
@@ -130,8 +141,84 @@ interface ToolbarItem {
   icon: React.ComponentType<{ size?: number; className?: string }>;
   title: string;
   snippet?: string;
+  format?: MarkTextFormatType;
+  blockAction?: MarkTextBlockAction;
   type?: "separator";
   action?: () => void;
+}
+
+function findMarkdownSpan(
+  markdown: string,
+  selectedText: string,
+): { start: number; end: number } | null {
+  if (!selectedText) return null;
+  const directIdx = markdown.indexOf(selectedText);
+  if (directIdx >= 0) {
+    return { start: directIdx, end: directIdx + selectedText.length };
+  }
+  // Map stripped inline formatting back to source indices when a Muya selection
+  // spans bold/italic/strike/code/inline-tag markers.
+  let stripped = "";
+  const indexMap: number[] = [];
+  for (let i = 0; i < markdown.length; ) {
+    if (
+      markdown.startsWith("**", i) ||
+      markdown.startsWith("__", i) ||
+      markdown.startsWith("~~", i)
+    ) {
+      i += 2;
+      continue;
+    }
+    const ch = markdown[i];
+    if (ch === "*" || ch === "_" || ch === "`") {
+      i += 1;
+      continue;
+    }
+    if (ch === "<") {
+      const tagMatch = /^<\/?(?:u|mark)>/i.exec(markdown.slice(i));
+      if (tagMatch) {
+        i += tagMatch[0].length;
+        continue;
+      }
+    }
+    stripped += ch;
+    indexMap.push(i);
+    i += 1;
+  }
+  const strippedIdx = stripped.indexOf(selectedText);
+  if (strippedIdx < 0) return null;
+  const start = indexMap[strippedIdx];
+  const lastCharOriginal = indexMap[strippedIdx + selectedText.length - 1];
+  if (start === undefined || lastCharOriginal === undefined) return null;
+  return { start, end: lastCharOriginal + 1 };
+}
+
+function computeMarkdownBlockStartLines(markdown: string): number[] {
+  const lines = markdown.split("\n");
+  const starts: number[] = [];
+  let inFence = false;
+  let expectBlock = true;
+  for (let i = 0; i < lines.length; i += 1) {
+    const trimmed = lines[i].trim();
+    if (/^(```|~~~|\$\$)/.test(trimmed)) {
+      if (expectBlock) {
+        starts.push(i + 1);
+        expectBlock = false;
+      }
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    if (!trimmed) {
+      expectBlock = true;
+      continue;
+    }
+    if (expectBlock) {
+      starts.push(i + 1);
+      expectBlock = false;
+    }
+  }
+  return starts;
 }
 
 interface SelectedRange {
@@ -180,7 +267,7 @@ export interface CoWriterWorkspaceProps {
 }
 
 export default function CoWriterWorkspace({ docId, onBack }: CoWriterWorkspaceProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const router = useRouter();
   const draftRevisionRef = useRef(0);
   const lastSavedContentRef = useRef<string>("");
@@ -195,7 +282,8 @@ export default function CoWriterWorkspace({ docId, onBack }: CoWriterWorkspacePr
   const [isSavingDoc, setIsSavingDoc] = useState(false);
   const [isExportingDocx, setIsExportingDocx] = useState(false);
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const editorRef = useRef<MarkTextEditorHandle>(null);
+  const editorScrollRef = useRef<HTMLDivElement>(null);
   const previewScrollRef = useRef<HTMLDivElement>(null);
   const splitContainerRef = useRef<HTMLDivElement>(null);
   const {
@@ -467,7 +555,10 @@ export default function CoWriterWorkspace({ docId, onBack }: CoWriterWorkspacePr
       return;
     }
 
-    if (undoStack.length === 0) return;
+    if (undoStack.length === 0) {
+      editorRef.current?.undo();
+      return;
+    }
     const prev = undoStack[undoStack.length - 1];
     setRedoStack((s) => [...s, markdown]);
     setUndoStack((s) => s.slice(0, -1));
@@ -475,38 +566,15 @@ export default function CoWriterWorkspace({ docId, onBack }: CoWriterWorkspacePr
   }, [undoStack, markdown]);
 
   const handleRedo = useCallback(() => {
-    if (redoStack.length === 0) return;
+    if (redoStack.length === 0) {
+      editorRef.current?.redo();
+      return;
+    }
     const next = redoStack[redoStack.length - 1];
     setUndoStack((s) => [...s, markdown]);
     setRedoStack((s) => s.slice(0, -1));
     setMarkdown(next);
   }, [redoStack, markdown]);
-
-  const handleEditorKeyDown = useCallback(
-    (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      const key = event.key.toLowerCase();
-      const hasUndoModifier = event.metaKey || event.ctrlKey;
-      if (!hasUndoModifier || event.altKey) return;
-
-      if (key === "z" && event.shiftKey) {
-        event.preventDefault();
-        handleRedo();
-        return;
-      }
-
-      if (key === "z") {
-        event.preventDefault();
-        handleUndo();
-        return;
-      }
-
-      if (key === "y") {
-        event.preventDefault();
-        handleRedo();
-      }
-    },
-    [handleRedo, handleUndo],
-  );
 
   const startEditingTitle = useCallback(() => {
     if (isLoadingDoc) return;
@@ -583,144 +651,97 @@ export default function CoWriterWorkspace({ docId, onBack }: CoWriterWorkspacePr
     setSelectionTrace(null);
   }, [cancelSelectionRequest]);
 
-  const measureSelectionAnchor = useCallback(
-    (textarea: HTMLTextAreaElement, index: number) => {
-      const rect = textarea.getBoundingClientRect();
-      const computed = window.getComputedStyle(textarea);
-      const mirror = document.createElement("div");
-      const properties = [
-        "box-sizing",
-        "width",
-        "height",
-        "overflow-x",
-        "overflow-y",
-        "border-top-width",
-        "border-right-width",
-        "border-bottom-width",
-        "border-left-width",
-        "padding-top",
-        "padding-right",
-        "padding-bottom",
-        "padding-left",
-        "font-style",
-        "font-variant",
-        "font-weight",
-        "font-stretch",
-        "font-size",
-        "font-size-adjust",
-        "line-height",
-        "font-family",
-        "letter-spacing",
-        "text-align",
-        "text-transform",
-        "text-indent",
-        "text-decoration",
-        "tab-size",
-      ];
-
-      properties.forEach((property) => {
-        mirror.style.setProperty(property, computed.getPropertyValue(property));
-      });
-
-      mirror.style.position = "fixed";
-      mirror.style.top = `${rect.top}px`;
-      mirror.style.left = `${rect.left}px`;
-      mirror.style.whiteSpace = "pre-wrap";
-      mirror.style.overflowWrap = "break-word";
-      mirror.style.visibility = "hidden";
-      mirror.style.pointerEvents = "none";
-
-      mirror.textContent = textarea.value.slice(0, index);
-
-      const marker = document.createElement("span");
-      marker.textContent = textarea.value.slice(index) || ".";
-      mirror.appendChild(marker);
-
-      document.body.appendChild(mirror);
-
-      const top = rect.top + marker.offsetTop - textarea.scrollTop;
-      const left = rect.left + marker.offsetLeft - textarea.scrollLeft;
-
-      document.body.removeChild(mirror);
-      return { top, left };
-    },
-    [],
-  );
-
-  const updateSelectionPopover = useCallback(() => {
-    const textarea = textareaRef.current;
-    if (!textarea) {
-      hideSelectionPopover();
-      return;
-    }
-
-    const start = textarea.selectionStart;
-    const end = textarea.selectionEnd;
-    if (start === end) {
-      hideSelectionPopover();
-      return;
-    }
-
-    const text = textarea.value.slice(start, end);
-    if (!text.trim()) {
-      hideSelectionPopover();
-      return;
-    }
-
-    const anchor = measureSelectionAnchor(textarea, end);
-    const width = 360;
-    const left = Math.min(
-      Math.max(anchor.left - width / 2, 12),
-      window.innerWidth - width - 12,
-    );
-    const top = Math.max(anchor.top - 98, 12);
-
-    setSelectedRange((prev) => {
-      const changed =
-        !prev ||
-        prev.start !== start ||
-        prev.end !== end ||
-        prev.text !== text ||
-        prev.snapshot !== markdown;
-      if (changed) {
-        setSelectionPopoverPinned(false);
-        if (preserveSelectionTraceRef.current) {
-          preserveSelectionTraceRef.current = false;
-        } else {
-          setSelectionTrace(null);
+  const handleMarkTextSelectionChange = useCallback(
+    (info: MarkTextSelectionInfo | null) => {
+      if (!info || !info.text.trim()) {
+        const activeEl = document.activeElement;
+        if (
+          (activeEl && selectionPopoverRef.current?.contains(activeEl)) ||
+          isEditing
+        ) {
+          return;
         }
+        hideSelectionPopover();
+        return;
       }
-      return { start, end, text, snapshot: markdown };
-    });
-    setSelectionPopover((prev) => ({
-      visible: true,
-      top: selectionPopoverPinned ? prev.top : top,
-      left: selectionPopoverPinned ? prev.left : left,
-    }));
-  }, [
-    hideSelectionPopover,
-    markdown,
-    measureSelectionAnchor,
-    selectionPopoverPinned,
-  ]);
+
+      const currentMd = markdownRef.current;
+      const span = findMarkdownSpan(currentMd, info.text);
+      const start = span?.start ?? -1;
+      const end = span?.end ?? -1;
+      const text =
+        span && start >= 0 ? currentMd.slice(start, end) : info.text;
+
+      const width = 360;
+      const left = Math.min(
+        Math.max(info.rect.right - width / 2, 12),
+        window.innerWidth - width - 12,
+      );
+      const top = Math.max(info.rect.top - 98, 12);
+
+      setSelectedRange((prev) => {
+        const changed =
+          !prev ||
+          prev.start !== start ||
+          prev.end !== end ||
+          prev.text !== text ||
+          prev.snapshot !== currentMd;
+        if (changed) {
+          setSelectionPopoverPinned(false);
+          if (preserveSelectionTraceRef.current) {
+            preserveSelectionTraceRef.current = false;
+          } else {
+            setSelectionTrace(null);
+          }
+        }
+        return { start, end, text, snapshot: currentMd };
+      });
+      setSelectionPopover((prev) => ({
+        visible: true,
+        top: selectionPopoverPinned ? prev.top : top,
+        left: selectionPopoverPinned ? prev.left : left,
+      }));
+    },
+    [hideSelectionPopover, isEditing, selectionPopoverPinned],
+  );
 
   const insertSnippet = useCallback(
     (snippet: string) => {
       commitPendingTypingUndo();
       pushUndo(markdown);
-      const textarea = textareaRef.current;
-      if (!textarea) {
-        setMarkdown((prev) => `${prev}\n${snippet}`);
+      const sourceTextarea =
+        editorScrollRef.current?.querySelector<HTMLTextAreaElement>(
+          ".dt-marktext-source-textarea",
+        );
+      if (sourceTextarea) {
+        const start = sourceTextarea.selectionStart;
+        const end = sourceTextarea.selectionEnd;
+        const next = `${markdown.slice(0, start)}${snippet}${markdown.slice(end)}`;
+        setMarkdown(next);
+        requestAnimationFrame(() => {
+          sourceTextarea.focus();
+          const cursor = start + snippet.length;
+          sourceTextarea.setSelectionRange(cursor, cursor);
+        });
         return;
       }
-      const start = textarea.selectionStart;
-      const end = textarea.selectionEnd;
-      const next = `${markdown.slice(0, start)}${snippet}${markdown.slice(end)}`;
+
+      const cleanSnippet = snippet.replace(/^\n+/, "");
+      const hasActiveBlock = Boolean(
+        editorRef.current
+          ?.getMuya()
+          ?.editor?.selection?.getSelection?.()?.anchorBlock,
+      );
+      if (hasActiveBlock && !cleanSnippet.includes("\n")) {
+        editorRef.current?.insertInlineText(cleanSnippet);
+        return;
+      }
+      const next = markdown
+        ? `${markdown.replace(/\n+$/, "")}\n\n${cleanSnippet}`
+        : cleanSnippet;
       setMarkdown(next);
       requestAnimationFrame(() => {
-        textarea.focus();
-        const cursor = start + snippet.length;
-        textarea.setSelectionRange(cursor, cursor);
+        editorRef.current?.focus("end");
       });
     },
     [commitPendingTypingUndo, markdown, pushUndo],
@@ -865,30 +886,37 @@ export default function CoWriterWorkspace({ docId, onBack }: CoWriterWorkspacePr
 
   const replaceSelectedText = useCallback(
     (range: SelectedRange, replacement: string) => {
-      const next = replaceTextInSnapshot(range.snapshot, range, replacement);
-      if (next === null) return;
+      const resolvedSpan =
+        range.start >= 0 && range.end >= range.start
+          ? range
+          : findMarkdownSpan(range.snapshot, range.text);
+      const effectiveRange = resolvedSpan
+        ? {
+            ...range,
+            start: resolvedSpan.start,
+            end: resolvedSpan.end,
+            text: range.snapshot.slice(resolvedSpan.start, resolvedSpan.end),
+          }
+        : null;
+      const next = effectiveRange
+        ? replaceTextInSnapshot(range.snapshot, effectiveRange, replacement)
+        : null;
+      if (next === null || !effectiveRange) return;
       pushUndo(range.snapshot);
       preserveSelectionTraceRef.current = true;
       setMarkdown(next);
       setSelectedRange({
-        start: range.start,
-        end: range.start + replacement.length,
+        start: effectiveRange.start,
+        end: effectiveRange.start + replacement.length,
         text: replacement,
         snapshot: next,
       });
 
       requestAnimationFrame(() => {
-        const textarea = textareaRef.current;
-        if (!textarea) return;
-        textarea.focus();
-        textarea.setSelectionRange(
-          range.start,
-          range.start + replacement.length,
-        );
-        updateSelectionPopover();
+        editorRef.current?.focus();
       });
     },
-    [pushUndo, updateSelectionPopover],
+    [pushUndo],
   );
 
   const toggleSelectionTool = useCallback((tool: ToolName) => {
@@ -1200,48 +1228,101 @@ export default function CoWriterWorkspace({ docId, onBack }: CoWriterWorkspacePr
       { id: "undo", icon: Undo2, title: "Undo", action: handleUndo },
       { id: "redo", icon: Redo2, title: "Redo", action: handleRedo },
       { id: "sep-1", icon: Minus, title: "", type: "separator" },
-      { id: "h1", icon: Heading1, title: "Heading 1", snippet: "\n# " },
-      { id: "h2", icon: Heading2, title: "Heading 2", snippet: "\n## " },
-      { id: "h3", icon: Heading3, title: "Heading 3", snippet: "\n### " },
+      {
+        id: "h1",
+        icon: Heading1,
+        title: "Heading 1",
+        blockAction: "heading-1",
+        snippet: "\n# ",
+      },
+      {
+        id: "h2",
+        icon: Heading2,
+        title: "Heading 2",
+        blockAction: "heading-2",
+        snippet: "\n## ",
+      },
+      {
+        id: "h3",
+        icon: Heading3,
+        title: "Heading 3",
+        blockAction: "heading-3",
+        snippet: "\n### ",
+      },
       { id: "h4", icon: Heading4, title: "Heading 4", snippet: "\n#### " },
       { id: "h5", icon: Heading5, title: "Heading 5", snippet: "\n##### " },
       { id: "h6", icon: Heading6, title: "Heading 6", snippet: "\n###### " },
       { id: "sep-2", icon: Minus, title: "", type: "separator" },
-      { id: "bold", icon: Bold, title: "Bold", snippet: "**bold**" },
-      { id: "italic", icon: Italic, title: "Italic", snippet: "*italic*" },
+      {
+        id: "bold",
+        icon: Bold,
+        title: "Bold",
+        format: "strong",
+        snippet: "**bold**",
+      },
+      {
+        id: "italic",
+        icon: Italic,
+        title: "Italic",
+        format: "em",
+        snippet: "*italic*",
+      },
       {
         id: "strikethrough",
         icon: Strikethrough,
         title: "Strikethrough",
+        format: "del",
         snippet: "~~text~~",
       },
-      { id: "code", icon: Braces, title: "Inline Code", snippet: "`code`" },
+      {
+        id: "code",
+        icon: Braces,
+        title: "Inline Code",
+        format: "inline_code",
+        snippet: "`code`",
+      },
       { id: "sep-3", icon: Minus, title: "", type: "separator" },
-      { id: "quote", icon: Quote, title: "Blockquote", snippet: "\n> " },
+      {
+        id: "quote",
+        icon: Quote,
+        title: "Blockquote",
+        blockAction: "block-quote",
+        snippet: "\n> ",
+      },
       {
         id: "ul",
         icon: List,
         title: "Bullet List",
+        blockAction: "bullet-list",
         snippet: "\n- Item\n- Item\n",
       },
       {
         id: "ol",
         icon: ListOrdered,
         title: "Numbered List",
+        blockAction: "order-list",
         snippet: "\n1. Item\n2. Item\n",
       },
       {
         id: "task",
         icon: ListTodo,
         title: "Task List",
+        blockAction: "task-list",
         snippet: "\n- [ ] Task\n- [x] Done\n",
       },
       { id: "sep-4", icon: Minus, title: "", type: "separator" },
-      { id: "hr", icon: Minus, title: "Horizontal Rule", snippet: "\n---\n" },
+      {
+        id: "hr",
+        icon: Minus,
+        title: "Horizontal Rule",
+        blockAction: "thematic-break",
+        snippet: "\n---\n",
+      },
       {
         id: "table",
         icon: Table2,
         title: "Table",
+        blockAction: "table",
         snippet:
           "\n| Column | Column |\n| ------ | ------ |\n| Cell   | Cell   |\n",
       },
@@ -1249,6 +1330,7 @@ export default function CoWriterWorkspace({ docId, onBack }: CoWriterWorkspacePr
         id: "link",
         icon: LinkIcon,
         title: "Link",
+        format: "link",
         snippet: "[text](https://)",
       },
       {
@@ -1262,12 +1344,14 @@ export default function CoWriterWorkspace({ docId, onBack }: CoWriterWorkspacePr
         id: "codeblock",
         icon: Code2,
         title: "Code Block",
+        blockAction: "code-block",
         snippet: '\n```python\nprint("hello")\n```\n',
       },
       {
         id: "mermaid",
         icon: Workflow,
         title: "Mermaid Diagram",
+        blockAction: "mermaid",
         snippet: "\n```mermaid\nflowchart TD\n  A[Start] --> B[End]\n```\n",
       },
       {
@@ -1278,25 +1362,74 @@ export default function CoWriterWorkspace({ docId, onBack }: CoWriterWorkspacePr
           </span>
         ),
         title: "Math Block",
+        blockAction: "math-block",
         snippet: "\n$$\na^2 + b^2 = c^2\n$$\n",
       },
     ],
     [handleUndo, handleRedo],
   );
 
+  const handleToolbarItemClick = useCallback(
+    (item: ToolbarItem) => {
+      if (item.action) {
+        item.action();
+        return;
+      }
+      const inSourceMode = Boolean(
+        editorScrollRef.current?.querySelector(".dt-marktext-source-textarea"),
+      );
+      const hasActiveBlock = Boolean(
+        !inSourceMode &&
+          editorRef.current
+            ?.getMuya()
+            ?.editor?.selection?.getSelection?.()?.anchorBlock,
+      );
+      if (item.format && hasActiveBlock) {
+        commitPendingTypingUndo();
+        pushUndo(markdown);
+        if (item.format === "link") {
+          editorRef.current?.setLink("https://");
+        } else {
+          editorRef.current?.format(item.format);
+        }
+        return;
+      }
+      if (item.blockAction && hasActiveBlock) {
+        commitPendingTypingUndo();
+        pushUndo(markdown);
+        editorRef.current?.transformBlock(item.blockAction);
+        return;
+      }
+      insertSnippet(item.snippet || "");
+    },
+    [commitPendingTypingUndo, insertSnippet, markdown, pushUndo],
+  );
+
   useEffect(() => {
     if (!selectionPopover.visible) return;
-    const handleViewportChange = () => updateSelectionPopover();
+    const handleViewportChange = () => {
+      setSelectionPopover((prev) => ({
+        ...prev,
+        left: Math.min(Math.max(prev.left, 12), window.innerWidth - 372),
+        top: Math.max(prev.top, 12),
+      }));
+    };
     window.addEventListener("resize", handleViewportChange);
     return () => window.removeEventListener("resize", handleViewportChange);
-  }, [selectionPopover.visible, updateSelectionPopover]);
+  }, [selectionPopover.visible]);
 
   useEffect(() => {
     if (!selectionPopover.visible) return;
     const handlePointerDown = (event: MouseEvent) => {
       const target = event.target as Node;
       if (selectionPopoverRef.current?.contains(target)) return;
-      if (textareaRef.current?.contains(target)) return;
+      if (editorScrollRef.current?.contains(target)) return;
+      if (
+        target instanceof Element &&
+        target.closest(".mu-float-wrapper, .mu-front-button-wrapper")
+      ) {
+        return;
+      }
       hideSelectionPopover();
     };
     document.addEventListener("mousedown", handlePointerDown);
@@ -1357,84 +1490,102 @@ export default function CoWriterWorkspace({ docId, onBack }: CoWriterWorkspacePr
   } | null>(null);
 
   const measureEditorLineYs = useCallback((): Map<number, number> => {
-    const editor = textareaRef.current;
+    const editor = editorScrollRef.current;
     if (!editor) return new Map();
-    const value = editor.value;
-    const sourceLines = value.split("\n");
-    if (sourceLines.length === 0) return new Map();
 
-    const computed = window.getComputedStyle(editor);
-    const rect = editor.getBoundingClientRect();
-    const mirror = document.createElement("div");
+    const sourceTextarea = editor.querySelector<HTMLTextAreaElement>(
+      ".dt-marktext-source-textarea",
+    );
+    if (sourceTextarea) {
+      const value = sourceTextarea.value;
+      const sourceLines = value.split("\n");
+      if (sourceLines.length === 0) return new Map();
 
-    const properties = [
-      "box-sizing",
-      "width",
-      "border-top-width",
-      "border-right-width",
-      "border-bottom-width",
-      "border-left-width",
-      "padding-top",
-      "padding-right",
-      "padding-bottom",
-      "padding-left",
-      "font-style",
-      "font-variant",
-      "font-weight",
-      "font-stretch",
-      "font-size",
-      "font-size-adjust",
-      "line-height",
-      "font-family",
-      "letter-spacing",
-      "text-align",
-      "text-transform",
-      "text-indent",
-      "tab-size",
-    ];
-    for (const property of properties) {
-      mirror.style.setProperty(property, computed.getPropertyValue(property));
+      const computed = window.getComputedStyle(sourceTextarea);
+      const rect = sourceTextarea.getBoundingClientRect();
+      const mirror = document.createElement("div");
+
+      const properties = [
+        "box-sizing",
+        "width",
+        "border-top-width",
+        "border-right-width",
+        "border-bottom-width",
+        "border-left-width",
+        "padding-top",
+        "padding-right",
+        "padding-bottom",
+        "padding-left",
+        "font-style",
+        "font-variant",
+        "font-weight",
+        "font-stretch",
+        "font-size",
+        "font-size-adjust",
+        "line-height",
+        "font-family",
+        "letter-spacing",
+        "text-align",
+        "text-transform",
+        "text-indent",
+        "tab-size",
+      ];
+      for (const property of properties) {
+        mirror.style.setProperty(property, computed.getPropertyValue(property));
+      }
+
+      mirror.style.position = "fixed";
+      mirror.style.top = `${rect.top}px`;
+      mirror.style.left = `${rect.left}px`;
+      mirror.style.height = "auto";
+      mirror.style.maxHeight = "none";
+      mirror.style.minHeight = "0";
+      mirror.style.whiteSpace = "pre-wrap";
+      mirror.style.overflowWrap = "break-word";
+      mirror.style.wordBreak = "normal";
+      mirror.style.visibility = "hidden";
+      mirror.style.pointerEvents = "none";
+      mirror.style.zIndex = "-1";
+
+      const spans: HTMLSpanElement[] = [];
+      for (let i = 0; i < sourceLines.length; i += 1) {
+        if (i > 0) mirror.appendChild(document.createTextNode("\n"));
+        const span = document.createElement("span");
+        span.textContent = sourceLines[i].length > 0 ? sourceLines[i] : "\u200B";
+        mirror.appendChild(span);
+        spans.push(span);
+      }
+
+      document.body.appendChild(mirror);
+      const result = new Map<number, number>();
+      for (let i = 0; i < spans.length; i += 1) {
+        result.set(i + 1, spans[i].offsetTop);
+      }
+      document.body.removeChild(mirror);
+      return result;
     }
 
-    mirror.style.position = "fixed";
-    mirror.style.top = `${rect.top}px`;
-    mirror.style.left = `${rect.left}px`;
-    mirror.style.height = "auto";
-    mirror.style.maxHeight = "none";
-    mirror.style.minHeight = "0";
-    mirror.style.whiteSpace = "pre-wrap";
-    mirror.style.overflowWrap = "break-word";
-    mirror.style.wordBreak = "normal";
-    mirror.style.visibility = "hidden";
-    mirror.style.pointerEvents = "none";
-    mirror.style.zIndex = "-1";
+    const blockEls = Array.from(
+      editor.querySelectorAll<HTMLElement>(".mu-container > *"),
+    );
+    if (blockEls.length === 0) return new Map();
 
-    const spans: HTMLSpanElement[] = [];
-    for (let i = 0; i < sourceLines.length; i += 1) {
-      if (i > 0) mirror.appendChild(document.createTextNode("\n"));
-      const span = document.createElement("span");
-      // Empty lines need measurable content for offsetTop to be meaningful.
-      span.textContent = sourceLines[i].length > 0 ? sourceLines[i] : "\u200B";
-      mirror.appendChild(span);
-      spans.push(span);
-    }
-
-    document.body.appendChild(mirror);
-
+    const startLines = computeMarkdownBlockStartLines(markdown);
+    const editorRect = editor.getBoundingClientRect();
+    const baseTop = editorRect.top - editor.scrollTop;
     const result = new Map<number, number>();
-    // span.offsetTop is the y-position of the line within the mirror, which
-    // mirrors the textarea's scroll content. Setting `editor.scrollTop` to
-    // this value lifts that source line to the top of the visible viewport.
-    for (let i = 0; i < spans.length; i += 1) {
-      result.set(i + 1, spans[i].offsetTop);
+    const count = Math.min(blockEls.length, startLines.length);
+    for (let i = 0; i < count; i += 1) {
+      const line = startLines[i];
+      if (!result.has(line)) {
+        result.set(line, blockEls[i].getBoundingClientRect().top - baseTop);
+      }
     }
-
-    document.body.removeChild(mirror);
     return result;
-  }, []);
+  }, [markdown]);
 
   const getEditorLineYs = useCallback((): Map<number, number> => {
-    const editor = textareaRef.current;
+    const editor = editorScrollRef.current;
     if (!editor) return new Map();
     const signature = `${editor.clientWidth}|${markdown}`;
     const cached = editorYCacheRef.current;
@@ -1477,7 +1628,7 @@ export default function CoWriterWorkspace({ docId, onBack }: CoWriterWorkspacePr
       .filter((line) => editorYs.has(line))
       .sort((a, b) => a - b);
 
-    const editor = textareaRef.current;
+    const editor = editorScrollRef.current;
     const preview = previewScrollRef.current;
     const markers: Array<{ line: number; editorY: number; previewY: number }> =
       [];
@@ -1535,10 +1686,9 @@ export default function CoWriterWorkspace({ docId, onBack }: CoWriterWorkspacePr
   };
 
   const handleEditorScrollSync = useCallback(() => {
-    updateSelectionPopover();
     if (!syncScrollEnabled) return;
     if (scrollSyncSourceRef.current === "preview") return;
-    const editor = textareaRef.current;
+    const editor = editorScrollRef.current;
     const preview = previewScrollRef.current;
     if (!editor || !preview) return;
     const markers = buildJointMarkers();
@@ -1574,13 +1724,12 @@ export default function CoWriterWorkspace({ docId, onBack }: CoWriterWorkspacePr
     releaseScrollSyncSource,
     scrollSyncSourceRef,
     syncScrollEnabled,
-    updateSelectionPopover,
   ]);
 
   const handlePreviewScrollSync = useCallback(() => {
     if (!syncScrollEnabled) return;
     if (scrollSyncSourceRef.current === "editor") return;
-    const editor = textareaRef.current;
+    const editor = editorScrollRef.current;
     const preview = previewScrollRef.current;
     if (!editor || !preview) return;
     const markers = buildJointMarkers();
@@ -1847,9 +1996,7 @@ export default function CoWriterWorkspace({ docId, onBack }: CoWriterWorkspacePr
               <button
                 type="button"
                 aria-label={t(item.title)}
-                onClick={() =>
-                  item.action ? item.action() : insertSnippet(item.snippet || "")
-                }
+                onClick={() => handleToolbarItemClick(item)}
                 className="shrink-0 rounded-md p-1.5 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)]/55 hover:text-[var(--foreground)] active:scale-[0.97]"
               >
                 <Icon size={16} />
@@ -1934,19 +2081,24 @@ export default function CoWriterWorkspace({ docId, onBack }: CoWriterWorkspacePr
                 </button>
               </Tooltip>
             </div>
-            <textarea
-              ref={textareaRef}
-              value={markdown}
-              onChange={(e) => handleMarkdownChange(e.target.value)}
-              onSelect={updateSelectionPopover}
-              onKeyDown={handleEditorKeyDown}
-              onKeyUp={updateSelectionPopover}
-              onMouseUp={updateSelectionPopover}
+            <div
+              ref={editorScrollRef}
               onScroll={handleEditorScrollSync}
-              spellCheck={false}
-              className="min-h-0 flex-1 resize-none bg-transparent p-4 font-mono text-[13px] leading-relaxed text-[var(--foreground)] outline-none placeholder:text-[var(--muted-foreground)]"
-              placeholder={t("Start writing in Markdown...")}
-            />
+              className="min-h-0 flex-1 overflow-y-auto"
+            >
+              <MarkTextEditor
+                ref={editorRef}
+                mode="document"
+                value={markdown}
+                language={i18n?.language}
+                placeholder={t("Start writing in Markdown...")}
+                ariaLabel={t("Editor")}
+                minHeight="100%"
+                className="min-h-full"
+                onChange={(nextMarkdown) => handleMarkdownChange(nextMarkdown)}
+                onSelectionChange={handleMarkTextSelectionChange}
+              />
+            </div>
           </div>
         )}
 

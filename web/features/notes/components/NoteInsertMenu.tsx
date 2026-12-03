@@ -1,29 +1,37 @@
 'use client'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FileText, Search, CornerDownLeft } from 'lucide-react'
-import {
-  useExtension,
-  type DefaultReactSuggestionItem,
-  type SuggestionMenuProps,
-} from '@blocknote/react'
 import NoteBlockPreview from './NoteBlockPreview'
 import type { BlockPreviewKind } from '../model/block-previews'
-import { SuggestionMenu } from '@blocknote/core/extensions'
-export type NoteMenuItem = DefaultReactSuggestionItem & {
+
+export type NoteMenuItem = {
   key?: string
+  title: string
+  subtext?: string
+  group?: string
+  aliases?: string[]
+  icon?: ReactNode
   shortcut?: string
   preview: BlockPreviewKind
   previewTitle?: string
+  onItemClick: () => void
 }
+
 export default function NoteInsertMenu({
   items,
   selectedIndex,
-  loadingState,
+  loadingState = 'loaded',
   onItemClick,
-}: SuggestionMenuProps<NoteMenuItem>) {
+  onClose,
+}: {
+  items: NoteMenuItem[]
+  selectedIndex?: number
+  loadingState?: 'loading' | 'loaded'
+  onItemClick?: (item: NoteMenuItem) => void
+  onClose?: () => void
+}) {
   const { t } = useTranslation()
-  const extension = useExtension(SuggestionMenu)
   const root = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const [hover, setHover] = useState<{ index: number; signature: string } | null>(null)
@@ -124,7 +132,7 @@ export default function NoteInsertMenu({
         ))}
       </div>
       <footer>
-        <button onMouseDown={e => e.preventDefault()} onClick={() => extension.closeMenu()}>
+        <button onMouseDown={e => e.preventDefault()} onClick={() => onClose?.()}>
           {t('Close menu')}
           <kbd>{t('esc')}</kbd>
         </button>

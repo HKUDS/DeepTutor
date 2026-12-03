@@ -14,6 +14,15 @@
   background: var(--background);
   color: var(--foreground);
 }
+.dt-note-workspace[data-embedded='true'] {
+  --note-gutter: 16px;
+}
+.dt-note-workspace[data-embedded='true'] .dt-note-head-body {
+  padding-top: 18px;
+}
+.dt-note-workspace[data-embedded='true'] .dt-note-document {
+  padding-bottom: 48px;
+}
 .dt-note-body {
   display: flex;
   flex: 1;
@@ -366,11 +375,11 @@ a.dt-note-crumb:hover {
   overflow: hidden;
   background: transparent;
   outline: none;
-  font-family: var(--font-serif), Georgia, serif;
-  font-size: 38px;
-  font-weight: 600;
-  line-height: 1.22;
-  letter-spacing: -0.01em;
+  font-family: inherit;
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.28;
+  letter-spacing: -0.02em;
   color: var(--foreground);
   text-wrap: pretty;
 }
@@ -1038,4 +1047,31 @@ button.dt-note-tree-toggle:hover {
 }
 .dt-note-outline li[data-level='1'] .dt-note-outline-text {
   color: var(--foreground);
+}
+
+/* ---- Whisper-quiet bottom-right word count pill ------------------------ */
+.dt-note-stats {
+  position: sticky;
+  bottom: 12px;
+  z-index: 4;
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 18px;
+  pointer-events: none;
+}
+.dt-note-stats > span {
+  pointer-events: auto;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--background) 84%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  backdrop-filter: blur(6px);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+  opacity: 0.6;
+  transition: opacity 160ms ease;
+}
+.dt-note-stats > span:hover {
+  opacity: 0.95;
 }

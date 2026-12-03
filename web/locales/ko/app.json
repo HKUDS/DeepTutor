@@ -751,5 +751,17 @@
   "Source: local CLI cache": "출처: 로컬 CLI 캐시",
   "Source: live CLI model list": "출처: 실시간 CLI 모델 목록",
   "Showing built-in fallback aliases (no synced SDK/cache catalog yet); click Sync to pull your account's models.": "기본 대체 별칭을 표시 중입니다(동기화된 SDK/캐시 카탈로그 없음). 동기화를 클릭하여 계정의 모델을 가져오세요.",
-  "Synced {{count}} models from CLI": "CLI에서 모델 {{count}}개 동기화됨"
+  "Synced {{count}} models from CLI": "CLI에서 모델 {{count}}개 동기화됨",
+  "Focus mode": "집중 모드",
+  "Typewriter mode": "타자기 모드",
+  "{{words}} words · {{chars}} chars": "{{words}}단어 · {{chars}}자",
+  "Find": "찾기",
+  "Find and replace": "찾기 및 바꾸기",
+  "Match case": "대소문자 구분",
+  "Whole word": "단어 단위",
+  "Regular expression": "정규 표현식",
+  "Toggle replace": "바꾸기 전환",
+  "Replace all": "모두 바꾸기",
+  "Source code mode": "소스 코드 모드",
+  "Exit source code mode": "소스 코드 모드 종료"
 }

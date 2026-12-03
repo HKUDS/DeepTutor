@@ -15,6 +15,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -53,6 +54,11 @@ import { YouTubeReadingPlayer } from "./YouTubeReadingPlayer";
 import { BilibiliReadingPlayer } from "./BilibiliReadingPlayer";
 import { formatMediaTime, timeFromSourceHref } from "@/lib/reading-media-time";
 import type { TranscriptRow } from "./types";
+
+const MarkTextEditor = dynamic(
+  () => import("@/features/marktext/components/MarkTextEditor"),
+  { ssr: false },
+);
 
 export function MediaReadingStage({
   material,
@@ -780,19 +786,28 @@ export function MediaReadingStage({
                 <label className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--muted-foreground)]">
                   {editingNoteId ? t("Edit note") : t("New note")}
                 </label>
-                <textarea
-                  value={noteDraft}
-                  data-testid="media-note-input"
-                  onChange={(event) => { noteRevision.current += 1; setNoteDraft(event.target.value); }}
-                  onKeyDown={(event) => {
-                    if (event.key === "Escape") {
-                      event.preventDefault();
-                      cancelNote();
-                    }
-                  }}
-                  rows={3}
-                  className="dt-soft-input mt-2 w-full resize-y rounded-lg bg-[var(--background)] p-2 text-[11.5px] leading-relaxed outline-none"
-                />
+                <div className="mt-2">
+                  <MarkTextEditor
+                    mode="compact"
+                    autoFocus
+                    testId="media-note-input"
+                    ariaLabel={editingNoteId ? t("Edit note") : t("New note")}
+                    value={noteDraft}
+                    onChange={(nextMarkdown) => {
+                      noteRevision.current += 1;
+                      setNoteDraft(nextMarkdown);
+                    }}
+                    onSubmit={() => {
+                      void saveNote();
+                    }}
+                    onCancel={cancelNote}
+                    minHeight={72}
+                    maxHeight={180}
+                    enableSearch={false}
+                    enableSourceMode={false}
+                    className="dt-soft-input rounded-lg bg-[var(--background)]"
+                  />
+                </div>
                 {noteError && <p role="alert" className="mt-2 text-xs text-destructive">{noteError}</p>}
                 <div className="mt-2 flex justify-end gap-1">
                   <button

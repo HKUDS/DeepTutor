@@ -1,8 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
+import { useState } from "react";
 import { Check, Loader2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
+
+const MarkTextEditor = dynamic(
+  () => import("@/features/marktext/components/MarkTextEditor"),
+  { ssr: false },
+);
 
 export interface BlockBodyEditorProps {
   initialValue: string;
@@ -25,17 +31,6 @@ export default function BlockBodyEditor({
   const { t } = useTranslation();
   const [draft, setDraft] = useState(initialValue);
   const [saving, setSaving] = useState(false);
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-
-  useEffect(() => {
-    const node = textareaRef.current;
-    if (!node) return;
-    node.focus();
-    node.setSelectionRange(node.value.length, node.value.length);
-    // Grow to fit so a long section doesn't open as a four-line slot.
-    node.style.height = "auto";
-    node.style.height = `${Math.min(node.scrollHeight, 640)}px`;
-  }, []);
 
   const commit = async () => {
     if (saving) return;
@@ -49,23 +44,21 @@ export default function BlockBodyEditor({
 
   return (
     <div className="space-y-2 rounded-xl border border-[var(--primary)]/40 bg-[var(--card)] p-2">
-      <textarea
-        ref={textareaRef}
+      <MarkTextEditor
+        mode="compact"
+        autoFocus
         value={draft}
-        onChange={(event) => setDraft(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.preventDefault();
-            onCancel();
-          } else if (
-            event.key === "Enter" &&
-            (event.metaKey || event.ctrlKey)
-          ) {
-            event.preventDefault();
-            void commit();
-          }
+        onChange={(nextMarkdown) => setDraft(nextMarkdown)}
+        onSubmit={() => {
+          void commit();
         }}
-        className="w-full resize-y dt-soft-input rounded-lg bg-[var(--background)] px-3 py-2 font-mono text-[13px] leading-relaxed text-[var(--foreground)] outline-none"
+        onCancel={onCancel}
+        ariaLabel={t("Edit")}
+        minHeight={120}
+        maxHeight={640}
+        enableSearch={false}
+        enableSourceMode={false}
+        className="dt-soft-input rounded-lg bg-[var(--background)]"
       />
       <div className="flex items-center justify-between gap-2">
         <span className="text-[11px] text-[var(--muted-foreground)]">

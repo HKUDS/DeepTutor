@@ -6743,5 +6743,17 @@
   "Source: local CLI cache": "來源：本機 CLI 快取",
   "Source: live CLI model list": "來源：CLI 即時模型清單",
   "Showing built-in fallback aliases (no synced SDK/cache catalog yet); click Sync to pull your account's models.": "目前顯示內建的備援別名，尚無已同步的 SDK 或快取目錄。點選「同步」即可取得帳號可用的模型。",
-  "Synced {{count}} models from CLI": "已從 CLI 同步 {{count}} 個模型"
+  "Synced {{count}} models from CLI": "已從 CLI 同步 {{count}} 個模型",
+  "Focus mode": "專注模式",
+  "Typewriter mode": "打字機模式",
+  "{{words}} words · {{chars}} chars": "{{words}} 詞 · {{chars}} 字",
+  "Find": "尋找",
+  "Find and replace": "尋找與取代",
+  "Match case": "區分大小寫",
+  "Whole word": "全字拼寫須相符",
+  "Regular expression": "使用正規表示式",
+  "Toggle replace": "切換取代",
+  "Replace all": "全部取代",
+  "Source code mode": "原始碼模式",
+  "Exit source code mode": "退出原始碼模式"
 }

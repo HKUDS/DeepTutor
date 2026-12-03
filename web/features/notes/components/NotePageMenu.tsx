@@ -2,12 +2,28 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ArrowLeft, Bookmark, Check, ChevronRight, CornerUpRight, FileDown, FileText, Pin, PinOff } from 'lucide-react'
+import {
+  AlignVerticalJustifyCenter,
+  ArrowLeft,
+  Bookmark,
+  Check,
+  ChevronRight,
+  Code2,
+  CornerUpRight,
+  FileDown,
+  FileText,
+  Focus,
+  Pin,
+  PinOff,
+  Search,
+} from 'lucide-react'
 import type { NotePage, NoteSummary } from '@/lib/notes-api'
 import { pageHasFlashcards } from '../model/flashcards'
 
 export default function NotePageMenu({
   page, pages, invalidParents, busy, onClose, onMetadata, onInsertFavorite, onExport,
+  focusMode = false, typewriterMode = false, sourceMode = false,
+  onToggleFocusMode, onToggleTypewriterMode, onToggleSourceMode, onOpenSearch,
 }: {
   page: NotePage
   pages: NoteSummary[]
@@ -17,6 +33,13 @@ export default function NotePageMenu({
   onMetadata: (patch: Partial<NotePage>) => void
   onInsertFavorite: () => void
   onExport: (format: 'md' | 'docx' | 'anki') => void
+  focusMode?: boolean
+  typewriterMode?: boolean
+  sourceMode?: boolean
+  onToggleFocusMode?: () => void
+  onToggleTypewriterMode?: () => void
+  onToggleSourceMode?: () => void
+  onOpenSearch?: () => void
 }) {
   const { t } = useTranslation()
   const [moving, setMoving] = useState(false)
@@ -117,6 +140,71 @@ export default function NotePageMenu({
             <Bookmark size={14} />
             {t('Insert favorite')}
           </button>
+          {(onOpenSearch || onToggleSourceMode || onToggleFocusMode || onToggleTypewriterMode) && (
+            <>
+              <div className="dt-menu-divider" />
+              {onOpenSearch && (
+                <button
+                  role="menuitem"
+                  className="dt-menu-item"
+                  aria-keyshortcuts="Control+F"
+                  onClick={() => {
+                    onClose()
+                    onOpenSearch()
+                  }}
+                >
+                  <Search size={14} />
+                  <span className="flex-1">{t('Find and replace')}</span>
+                </button>
+              )}
+              {onToggleSourceMode && (
+                <button
+                  role="menuitemcheckbox"
+                  aria-checked={sourceMode}
+                  aria-keyshortcuts="Control+Slash"
+                  className="dt-menu-item"
+                  onClick={() => {
+                    onClose()
+                    onToggleSourceMode()
+                  }}
+                >
+                  <Code2 size={14} />
+                  <span className="flex-1">{t('Source code mode')}</span>
+                  {sourceMode && <Check size={14} />}
+                </button>
+              )}
+              {onToggleFocusMode && (
+                <button
+                  role="menuitemcheckbox"
+                  aria-checked={focusMode}
+                  className="dt-menu-item"
+                  onClick={() => {
+                    onClose()
+                    onToggleFocusMode()
+                  }}
+                >
+                  <Focus size={14} />
+                  <span className="flex-1">{t('Focus mode')}</span>
+                  {focusMode && <Check size={14} />}
+                </button>
+              )}
+              {onToggleTypewriterMode && (
+                <button
+                  role="menuitemcheckbox"
+                  aria-checked={typewriterMode}
+                  className="dt-menu-item"
+                  onClick={() => {
+                    onClose()
+                    onToggleTypewriterMode()
+                  }}
+                >
+                  <AlignVerticalJustifyCenter size={14} />
+                  <span className="flex-1">{t('Typewriter mode')}</span>
+                  {typewriterMode && <Check size={14} />}
+                </button>
+              )}
+            </>
+          )}
           <div className="dt-menu-divider" />
           <button
             role="menuitem"

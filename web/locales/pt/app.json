@@ -6761,5 +6761,17 @@
   "Source: local CLI cache": "Origem: cache local da CLI",
   "Source: live CLI model list": "Origem: lista de modelos ao vivo da CLI",
   "Showing built-in fallback aliases (no synced SDK/cache catalog yet); click Sync to pull your account's models.": "Exibindo aliases de fallback integrados (nenhum catálogo SDK/cache sincronizado ainda); clique em Sincronizar para obter os modelos da sua conta.",
-  "Synced {{count}} models from CLI": "{{count}} modelos sincronizados da CLI"
+  "Synced {{count}} models from CLI": "{{count}} modelos sincronizados da CLI",
+  "Focus mode": "Modo de foco",
+  "Typewriter mode": "Modo máquina de escrever",
+  "{{words}} words · {{chars}} chars": "{{words}} palavras · {{chars}} caracteres",
+  "Find": "Localizar",
+  "Find and replace": "Localizar e substituir",
+  "Match case": "Diferenciar maiúsculas de minúsculas",
+  "Whole word": "Palavra inteira",
+  "Regular expression": "Expressão regular",
+  "Toggle replace": "Alternar substituição",
+  "Replace all": "Substituir tudo",
+  "Source code mode": "Modo de código-fonte",
+  "Exit source code mode": "Sair do modo de código-fonte"
 }

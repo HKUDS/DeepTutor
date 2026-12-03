@@ -224,6 +224,7 @@ export default function NotePageHead({
         <textarea
           ref={title}
           rows={1}
+          spellCheck={false}
           disabled={disabled}
           aria-label={t('Page title')}
           placeholder={t('Untitled')}
@@ -234,7 +235,7 @@ export default function NotePageHead({
               e.preventDefault()
               const editor = e.currentTarget
                 .closest('.dt-note-document')
-                ?.querySelector<HTMLElement>('.bn-editor')
+                ?.querySelector<HTMLElement>('.mu-editor, .bn-editor')
               if (editor) editor.focus()
               else e.currentTarget.blur()
             }
