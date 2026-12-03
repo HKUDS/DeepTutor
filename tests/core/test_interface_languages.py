@@ -22,9 +22,12 @@ def test_registry_and_both_backend_normalizers_agree(code):
 @pytest.mark.parametrize(
     "raw,expected",
     [
-        (" ZH_TW ", "zh"),
-        ("zh-Hant", "zh"),
-        ("zh-Hant-TW", "zh"),
+        (" ZH_TW ", "zh-tw"),
+        ("zh-Hant", "zh-tw"),
+        ("zh-Hant-TW", "zh-tw"),
+        ("zh-HK", "zh-tw"),
+        ("traditional chinese", "zh-tw"),
+        ("繁體中文", "zh-tw"),
         ("zh-CN", "zh"),
         ("zh-Hans", "zh"),
         ("ko-KR", "ko"),
@@ -58,14 +61,14 @@ def test_legacy_migration_and_explicit_reply_preference_remain_separate(code):
     }
 
 
-@pytest.mark.parametrize("code", ["es", "es-ES", "Spanish", "traditional chinese"])
+@pytest.mark.parametrize("code", ["es", "es-ES", "Spanish"])
 def test_unshipped_interface_languages_are_not_activated(code):
     assert normalize_ui_language(code) is None
     assert launch_language(code) is None
     assert _normalize_language(code) == "en"
 
 
-@pytest.mark.parametrize("code", ["es", "zh-tw"])
+@pytest.mark.parametrize("code", ["es"])
 def test_output_only_languages_remain_valid_reply_preferences(code):
     assert code not in SUPPORTED_UI_LANGUAGES
     assert resolve_languages({"language": "ko", "response_language": code}) == {

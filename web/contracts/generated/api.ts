@@ -15079,6 +15079,7 @@ export interface components {
       readonly language:
         | "en"
         | "zh"
+        | "zh-tw"
         | "fr"
         | "de"
         | "uk"
@@ -18543,6 +18544,7 @@ export interface components {
         | (
             | "en"
             | "zh"
+            | "zh-tw"
             | "fr"
             | "de"
             | "uk"

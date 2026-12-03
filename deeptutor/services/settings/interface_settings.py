@@ -41,7 +41,10 @@ _RESPONSE_LANGUAGE_ALIASES: dict[str, str] = {
     "english": "en",
     "chinese": "zh",
     "simplified chinese": "zh",
+    "简体中文": "zh",
     "traditional chinese": "zh-tw",
+    "繁體中文": "zh-tw",
+    "繁体中文": "zh-tw",
     "japanese": "ja",
     "korean": "ko",
     "spanish": "es",
@@ -128,6 +131,8 @@ def _normalize_response_language(language: Any, default: str = "en") -> str:
         return fallback
 
     code = language.strip().lower().replace("_", "-")
+    if code in {"zh-tw", "zh-hk", "zh-mo"} or code.startswith("zh-hant"):
+        return "zh-tw"
     code = _RESPONSE_LANGUAGE_ALIASES.get(code, code)
     if code in SUPPORTED_RESPONSE_LANGUAGES:
         return code
