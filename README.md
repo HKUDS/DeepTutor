@@ -60,18 +60,6 @@
     </td>
     <td valign="middle">ModelGo is an AI API platform that provides unified access to mainstream models, including Claude, GPT, Gemini, and DeepSeek (40% off v4.1 Flash). <a href="https://modelgo.ai/?utm_source=deeptutor&amp;utm_medium=sponsorship&amp;utm_content=readme&amp;campaign_id=deeptutor&amp;ad_group_id=readme">Sign up</a> and receive a $10 bonus with your first top-up.</td>
   </tr>
-  <tr>
-    <td width="240" align="center" valign="middle">
-      <a href="https://www.amd.com/en/corporate/university-program.html">
-        <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="assets/figs/partners/amd-university-program-dark.svg">
-          <source media="(prefers-color-scheme: light)" srcset="assets/figs/partners/amd-university-program.svg">
-          <img src="assets/figs/partners/amd-university-program.svg" alt="AMD University Program" height="42">
-        </picture>
-      </a>
-    </td>
-    <td valign="middle">The AMD University Program supports academic research, teaching, and innovation in computing and AI.</td>
-  </tr>
 </table>
 
 #### Partners
