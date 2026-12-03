@@ -33,6 +33,7 @@ arguments, not a human):
 
 from __future__ import annotations
 
+import asyncio
 import codecs
 from dataclasses import dataclass
 import ipaddress
@@ -118,8 +119,10 @@ async def fetch_url_as_markdown(
     ``httpx.AsyncClient``-compatible context manager. ``host_validator``
     is a ``(host: str) -> bool`` that returns ``True`` iff the host
     should be **rejected** as private/loopback — defaults to
-    :py:func:`_is_disallowed_host`. Both default to real production
-    behaviour; tests inject stubs to bypass DNS or network I/O.
+    :py:func:`_is_disallowed_host`, which resolves DNS and therefore runs in a
+    worker thread (``asyncio.to_thread``) so a slow resolver cannot stall the
+    loop. Both default to real production behaviour; tests inject stubs to
+    bypass DNS or network I/O.
     """
     url_clean = (url or "").strip().strip("`\"'")
     parsed = urlparse(url_clean)
@@ -132,6 +135,21 @@ async def fetch_url_as_markdown(
     if not host:
         return FetchOutcome(ok=False, error="URL is missing a host.")
     validator = host_validator or _is_disallowed_host
+    default_validator = host_validator is None
+
+    async def rejected(host_value: str) -> bool:
+        """The SSRF gate, without blocking the event loop on a DNS answer.
+
+        The default validator resolves the hostname (``socket.getaddrinfo``), and
+        this runs once per request plus once per redirect hop. Inline, a slow or
+        dead resolver stalls every other task on the loop — the same reason
+        :func:`deeptutor.services.mcp.network.validate_mcp_url_async` exists. A
+        caller-supplied validator is used as given: tests pass stubs precisely to
+        avoid DNS, and a stub that blocks is the caller's own choice.
+        """
+        if not default_validator:
+            return bool(validator(host_value))
+        return await asyncio.to_thread(validator, host_value)
 
     backend_name = _resolve_backend_name(backend)
     if backend_name is None:
@@ -149,7 +167,7 @@ async def fetch_url_as_markdown(
         # replaces the HTTP+extract step, never the decision of whether the
         # URL is safe to contact — otherwise a private URL would be handed
         # to a third party.
-        if validator(host):
+        if await rejected(host):
             return FetchOutcome(
                 ok=False,
                 error=f"Refusing to fetch private/loopback host: {host}.",
@@ -178,7 +196,7 @@ async def fetch_url_as_markdown(
                 current_host = (current.hostname or "").strip()
                 if current.scheme.lower() not in ALLOWED_SCHEMES or not current_host:
                     return FetchOutcome(ok=False, error="Redirect target is not a valid HTTP URL.")
-                if validator(current_host):
+                if await rejected(current_host):
                     return FetchOutcome(
                         ok=False,
                         error=(
