@@ -60,22 +60,6 @@ class ResumeCandidate:
     index: Any
 
 
-def _storage_path_from_version_entry(entry: dict[str, Any]) -> Path | None:
-    storage_path = entry.get("storage_path")
-    if storage_path:
-        return Path(str(storage_path))
-
-    version_path = entry.get("version_path")
-    if not version_path:
-        return None
-
-    path = Path(str(version_path))
-    layout = str(entry.get("layout") or "")
-    if layout == "nested_legacy":
-        return path / "llamaindex_storage"
-    return path
-
-
 _EMPTY_VERSION_MARKERS = frozenset({"meta.json", ".building.json"})
 _EMBEDDING_CHECKPOINT_FILENAME = ".embedding-checkpoint.json"
 
@@ -361,14 +345,16 @@ def _write_embedding_snapshot(
 
 
 def _discard_sidecar_debris(storage_dir: Path, target: Path) -> None:
-    """Drop staging/backup directories a crashed sidecar publish may have left."""
-    for stale in storage_dir.glob(".bm25-sidecar-*"):
-        shutil.rmtree(stale, ignore_errors=True)
-    for stale in storage_dir.glob(f".{target.name}.previous-*"):
-        shutil.rmtree(stale, ignore_errors=True)
+    """Try to drop staging and backup directories from an interrupted publish."""
+    try:
+        for pattern in (".bm25-sidecar-*", f".{target.name}.previous-*"):
+            for stale in storage_dir.glob(pattern):
+                shutil.rmtree(stale, ignore_errors=True)
+    except OSError as exc:
+        logger.debug("Could not clean up BM25 sidecar debris in %s: %s", storage_dir, exc)
 
 
-def _persist_bm25_sidecar(index: Any, storage_dir: Path) -> bool:
+def _persist_bm25_sidecar(index: Any, storage_dir: Path, *, record_snapshot: bool = False) -> bool:
     """Write the BM25 sidecar once, after the candidate index is complete.
 
     Each checkpoint would rebuild the BM25 sidecar from all indexed sources,
@@ -392,8 +378,11 @@ def _persist_bm25_sidecar(index: Any, storage_dir: Path) -> bool:
         shutil.rmtree(target, ignore_errors=True)
         return False
     try:
+        staged = staging / retrievers.BM25_PERSIST_DIRNAME
         try:
             persisted = retrievers.persist_bm25_retriever(index, staging, top_k=_BM25_SIDECAR_TOP_K)
+            if persisted and staged.is_dir() and record_snapshot:
+                retrievers.record_bm25_snapshot(storage_dir, staged)
         except Exception as exc:  # noqa: BLE001 - the sidecar is optional
             # e.g. a path-length or permission error escaping the helper; a
             # missing accelerator must not fail an otherwise complete rebuild.
@@ -409,7 +398,6 @@ def _persist_bm25_sidecar(index: Any, storage_dir: Path) -> bool:
                     "BM25 retriever package unavailable; skipped sidecar for %s", storage_dir
                 )
             return False
-        staged = staging / retrievers.BM25_PERSIST_DIRNAME
         if not staged.is_dir():
             shutil.rmtree(target, ignore_errors=True)
             return False
@@ -518,7 +506,10 @@ def create_resumable_index(
         checkpoint_documents.clear()
         checkpointed_at = time.monotonic()
     if index is not None:
-        _persist_bm25_sidecar(index, storage_dir)
+        if not remaining and retrievers.has_complete_bm25_sidecar(index, storage_dir):
+            _discard_sidecar_debris(storage_dir, storage_dir / retrievers.BM25_PERSIST_DIRNAME)
+        else:
+            _persist_bm25_sidecar(index, storage_dir, record_snapshot=True)
     return len(documents)
 
 

@@ -16,7 +16,7 @@ class AppDelegate: ExpoAppDelegate {
   ) -> Bool {
     let delegate = ReactNativeDelegate()
     let factory = ExpoReactNativeFactory(delegate: delegate)
-    delegate.dependencyProvider = RCTAppDependencyProvider()
+    delegate.dependencyProvider = AppDependencyProvider()
 
     reactNativeDelegate = delegate
     reactNativeFactory = factory
@@ -39,6 +39,12 @@ class AppDelegate: ExpoAppDelegate {
   ) -> Bool {
     return super.application(app, open: url, options: options)
       || RCTLinkingManager.application(app, open: url, options: options)
+  }
+}
+
+private final class AppDependencyProvider: RCTAppDependencyProvider {
+  override func urlRequestHandlerClassNames() -> [String] {
+    super.urlRequestHandlerClassNames() + ["DeepTutorUploadHandler"]
   }
 }
 

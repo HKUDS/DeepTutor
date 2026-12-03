@@ -190,16 +190,23 @@ async def test_intermediate_checkpoints_carry_no_bm25_sidecar(
 
 
 @pytest.mark.asyncio
-async def test_resume_with_every_source_done_backfills_the_missing_sidecar(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    "sidecar_state",
+    [
+        "complete",
+        "cleanup_unavailable",
+        "legacy",
+        "missing",
+        "incomplete",
+        "truncated",
+        "old_tokenizer",
+        "stale_legacy",
+    ],
+)
+async def test_resume_with_every_source_done_reuses_complete_bm25_sidecar(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sidecar_state: str
 ) -> None:
-    """A candidate killed between the last checkpoint and the sidecar write resumes.
-
-    Every source is already checkpointed, so the rebuild loop does nothing; the
-    sidecar write must still happen once, and the candidate must then pass the
-    publish-time verification. This is the regression seam for the new order of
-    operations (checkpoints first, sidecar last).
-    """
+    """An interrupted publication can have a complete or missing BM25 sidecar."""
     pytest.importorskip("bm25s")
     pytest.importorskip("llama_index.retrievers.bm25")
     import shutil
@@ -231,11 +238,30 @@ async def test_resume_with_every_source_done_backfills_the_missing_sidecar(
         signature=None,
         show_progress=False,
     )
-    assert (storage_dir / "bm25_retriever").is_dir()
-
-    # Simulate the crash window: all sources checkpointed, sidecar absent.
-    shutil.rmtree(storage_dir / "bm25_retriever")
-    assert not (storage_dir / "bm25_retriever").exists()
+    sidecar = storage_dir / "bm25_retriever"
+    assert (sidecar / "corpus.jsonl").is_file()
+    if sidecar_state == "complete":
+        (storage_dir / ".bm25-sidecar-interrupted").mkdir()
+        (storage_dir / ".bm25_retriever.previous-interrupted").mkdir()
+    elif sidecar_state in {"legacy", "stale_legacy"}:
+        (sidecar / "snapshot.json").unlink()
+        if sidecar_state == "stale_legacy":
+            # Older builds could replace the docstore in place before
+            # atomically replacing the sidecar, leaving the old checkpoint.
+            documents[0] = Document(
+                text="A rewritten document about wavelets.", metadata=documents[0].metadata
+            )
+            storage.ingestion.create_index_from_documents(
+                documents, storage_dir, show_progress=False
+            )
+    elif sidecar_state == "missing":
+        shutil.rmtree(sidecar)
+    elif sidecar_state == "incomplete":
+        (sidecar / "corpus.jsonl").unlink()
+    elif sidecar_state == "truncated":
+        (sidecar / "params.index.json").write_text("{", encoding="utf-8")
+    elif sidecar_state == "old_tokenizer":
+        (sidecar / "token_pattern.txt").write_text("old pattern", encoding="utf-8")
 
     writes: list[Path] = []
     original_persist = retrievers.persist_bm25_retriever
@@ -246,17 +272,32 @@ async def test_resume_with_every_source_done_backfills_the_missing_sidecar(
 
     monkeypatch.setattr(retrievers, "persist_bm25_retriever", counting_persist)
 
-    storage.create_resumable_index(
-        documents,
-        storage_dir,
-        source_records=source_records,
-        signature=None,
-        show_progress=False,
-    )
+    original_glob = Path.glob
 
-    assert len(writes) == 1
-    assert writes[0].parent == storage_dir
-    assert (storage_dir / "bm25_retriever" / "corpus.jsonl").is_file()
+    def blocked_debris_glob(path, pattern):
+        if path == storage_dir and pattern == ".bm25-sidecar-*":
+            raise PermissionError("cannot enumerate previous staging directories")
+        return original_glob(path, pattern)
+
+    with monkeypatch.context() as cleanup_patch:
+        if sidecar_state == "cleanup_unavailable":
+            cleanup_patch.setattr(Path, "glob", blocked_debris_glob)
+        storage.create_resumable_index(
+            documents,
+            storage_dir,
+            source_records=source_records,
+            signature=None,
+            show_progress=False,
+        )
+
+    if sidecar_state in {"complete", "cleanup_unavailable", "legacy"}:
+        assert writes == []
+    else:
+        assert len(writes) == 1
+        assert writes[0].parent == storage_dir
+    assert (sidecar / "corpus.jsonl").is_file()
+    if sidecar_state == "stale_legacy":
+        assert "wavelets" in (sidecar / "corpus.jsonl").read_text(encoding="utf-8")
     assert not list(storage_dir.glob(".bm25-sidecar-*"))
     assert not list(storage_dir.glob(".*.previous-*"))
     storage.verify_persisted_index(storage_dir)

@@ -92,7 +92,7 @@ class VisualizeCapability(TurnCapability):
     async def run(self, context: UnifiedContext, stream: StreamBus) -> None:
         request_config = validate_visualize_request_config(context.config_overrides)
         render_mode = request_config.render_mode
-        i18n = StatusI18n(self.name, context.language, module="visualize")
+        i18n = StatusI18n(self.name, context.status_language, module="visualize")
         registry = get_visualizer_registry()
 
         history_context = str(context.metadata.get("conversation_context_text", "") or "").strip()
@@ -292,7 +292,7 @@ class VisualizeCapability(TurnCapability):
         from deeptutor.services.llm.config import get_llm_config
 
         if i18n is None:
-            i18n = StatusI18n(self.name, context.language, module="visualize")
+            i18n = StatusI18n(self.name, context.status_language, module="visualize")
         output_mode = "image" if render_type == "manim_image" else "video"
         request_config = MathAnimatorRequestConfig(
             output_mode=output_mode,  # type: ignore[arg-type]
