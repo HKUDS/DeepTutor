@@ -311,11 +311,20 @@ it("opens the editor from a scheduled message and saves the existing task", asyn
   fireEvent.click(await screen.findByRole("button", { name: "Scheduled task triggered" }));
   const description = await screen.findByDisplayValue("Current description");
   expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Seconds" }));
+  const interval = screen.getByRole("spinbutton", { name: "Every" });
+  expect(interval).toHaveAttribute("aria-valuenow", "30");
+  fireEvent.click(screen.getByRole("button", { name: "Increase Every" }));
+  expect(interval).toHaveAttribute("aria-valuenow", "31");
+  fireEvent.click(screen.getByRole("button", { name: "Decrease Every" }));
+  expect(interval).toHaveAttribute("aria-valuenow", "30");
+  fireEvent.change(interval, { target: { value: "45" } });
+  fireEvent.blur(interval);
   fireEvent.change(description, { target: { value: "New description" } });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(api.saveTask).toHaveBeenCalledWith("ada", "web-current", {
-    name: "Quiz", message: "New description", schedule: { kind: "every", every_seconds: 3600 },
+    name: "Quiz", message: "New description", schedule: { kind: "every", every_seconds: 45 },
   }, "job1");
   expect(screen.getByText("Old description")).toBeInTheDocument();
 });

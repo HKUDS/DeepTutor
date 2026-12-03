@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/shared/ui/Button'
+import { NumberField } from '@/shared/ui/number-field/number-field'
 import { Field } from '@/shared/ui/Field'
 import { Dialog } from '@/shared/ui/Dialog'
 import { getPartnerTask, savePartnerTask, type PartnerTask } from '@/lib/partners-api'
@@ -74,7 +75,7 @@ export function PartnerTaskEditor({
   const [message, setMessage] = useState(description)
   const [kind, setKind] = useState<PartnerTask['schedule']['kind']>('at')
   const [when, setWhen] = useState('')
-  const [amount, setAmount] = useState('1')
+  const [amount, setAmount] = useState(1)
   const [unit, setUnit] = useState(3600)
 
   useEffect(() => {
@@ -92,7 +93,7 @@ export function PartnerTaskEditor({
           const seconds = task.schedule.every_seconds ?? 3600
           const scale = seconds % 3600 === 0 ? 3600 : seconds % 60 === 0 ? 60 : 1
           setUnit(scale)
-          setAmount(String(seconds / scale))
+          setAmount(seconds / scale)
         }
         setReady(true)
       })
@@ -108,7 +109,7 @@ export function PartnerTaskEditor({
   }, [jobId, partnerId, sessionKey])
 
   const recorded = messageTime ? new Date(messageTime) : null
-  const seconds = Number(amount) * unit
+  const seconds = amount * unit
   const at =
     original?.schedule.kind === 'at' && when === localTime(original.schedule.at_ms)
       ? original.schedule.at_ms
@@ -209,20 +210,16 @@ export function PartnerTaskEditor({
             </div>
             {kind === 'every' ? (
               <div className={row}>
-                <label className="flex grow items-center justify-between">
-                  {t('Every')}
-                  <input
-                    type="number"
-                    min={unit === 1 ? 30 : 1}
-                    className={`w-20 text-right ${control}`}
-                    value={amount}
-                    onChange={e => setAmount(e.target.value)}
-                  />
-                </label>
+                <NumberField label={t('Every')} size="sm" value={amount}
+                  min={unit === 1 ? 30 : 1} max={Math.floor(Number.MAX_SAFE_INTEGER / unit)}
+                  onValueChange={setAmount} disabled={saving} limitHint={false} />
                 <TaskChoices
                   label={t('Interval unit')}
                   value={unit}
-                  onChange={setUnit}
+                  onChange={next => {
+                    setUnit(next)
+                    setAmount(value => Math.min(Math.floor(Number.MAX_SAFE_INTEGER / next), Math.max(next === 1 ? 30 : 1, value)))
+                  }}
                   options={[
                     [1, t('Seconds')],
                     [60, t('Minutes')],
