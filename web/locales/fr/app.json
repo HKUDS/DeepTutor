@@ -6915,5 +6915,9 @@
   "One API key, every model.": "Une seule clé API pour tous les modèles.",
   "Sponsor": "Sponsor",
   "Get ModelGo Key": "Obtenir une clé ModelGo",
-  "Configure in Settings": "Configurer dans les paramètres"
+  "Configure in Settings": "Configurer dans les paramètres",
+  "Get an API key:": "Obtenir une clé API :",
+  "ModelGo website": "Site officiel de ModelGo",
+  "Get the provider URL:": "Obtenir l'URL du fournisseur :",
+  "Configuration documentation": "Documentation de configuration"
 }

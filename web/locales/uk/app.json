@@ -6933,5 +6933,9 @@
   "One API key, every model.": "Один API-ключ для всіх моделей.",
   "Sponsor": "Спонсор",
   "Get ModelGo Key": "Отримати ключ ModelGo",
-  "Configure in Settings": "Налаштувати в параметрах"
+  "Configure in Settings": "Налаштувати в параметрах",
+  "Get an API key:": "Отримати API-ключ:",
+  "ModelGo website": "Вебсайт ModelGo",
+  "Get the provider URL:": "Отримати URL провайдера:",
+  "Configuration documentation": "Документація з налаштування"
 }

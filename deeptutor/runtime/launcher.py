@@ -67,7 +67,7 @@ FRONTEND_REUSE_PROBE_TIMEOUT = 2
 # carry /F, and _kill_port_listeners would escalate from SIGTERM to SIGTERM.
 # SIGBREAK exists only on Windows and is never delivered directly — the
 # taskkill branch reads it as "append /F".
-KILL_SIGNAL = signal.SIGKILL if hasattr(signal, "SIGKILL") else signal.SIGBREAK
+KILL_SIGNAL: int = getattr(signal, "SIGKILL", getattr(signal, "SIGBREAK", signal.SIGTERM))
 SHUTDOWN_GRACE_SECONDS = 3.0
 SHUTDOWN_REAP_SECONDS = 1.0
 WEB_CACHE_DIR = Path("data") / "user" / "runtime" / "web"

@@ -197,7 +197,7 @@ def _numeric_parts(text: str) -> list[tuple[str | None, _Number]] | None:
         labels = list(_LABEL.finditer(chunk))
         if labels and chunk[: labels[0].start()].strip():
             return None
-        bodies = (
+        bodies: list[tuple[str | None, str]] = (
             [(None, chunk)]
             if not labels
             else [
