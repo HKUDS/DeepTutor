@@ -912,3 +912,23 @@ def test_visual_images_are_bounded_across_tool_rounds(monkeypatch):
     assert images == ["data:image/png;base64,10", "data:image/png;base64,11"]
     assert guard_estimates[2] >= 2 * IMAGE_TOKEN_GUARD_RESERVE
     assert "base64" not in str(result.messages)
+
+
+def test_managed_markdown_keeps_only_local_valid_images(tmp_path):
+    from PIL import Image
+
+    from deeptutor.services.rag.visual_assets import collect_markdown_visuals
+
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    image = raw / "my image.png"
+    Image.new("RGB", (4, 4)).save(image)
+    source = raw / "guide.md"
+    text = '![Diagram](<my image.png> "a title") ![outside](../other.png) ![](https://example.org/a.png) ![](missing.png)'
+    source.write_text(text)
+    Image.new("RGB", (4, 4)).save(tmp_path / "other.png")
+    candidates = collect_markdown_visuals(text, source, tmp_path)
+    assert [v.path for v in candidates] == [image]
+    assert candidates[0].record["caption"] == "Diagram"
+    assert candidates[0].record["source_path"] == "guide.md"
+    assert candidates[0].record["source_hash"]
