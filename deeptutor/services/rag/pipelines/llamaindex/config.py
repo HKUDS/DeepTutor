@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from email.errors import MessageError
 from importlib.metadata import PackageNotFoundError, version
 import os
 import sys
+
+from packaging.version import Version
 
 VECTOR_PROFILE = "vector"
 HYBRID_PROFILE = "hybrid"
@@ -71,10 +74,11 @@ def normalize_retrieval_profile(value: str | None) -> str:
 
 
 def bm25_installed() -> bool:
-    """Check the optional integration without importing LlamaIndex or NumPy."""
+    """Check whether the optional integration has readable version metadata."""
     try:
-        version("llama-index-retrievers-bm25")
-    except PackageNotFoundError:
+        Version(version("llama-index-retrievers-bm25") or "")
+    except (PackageNotFoundError, OSError, ValueError, MessageError, KeyError, TypeError):
+        # Some Python versions raise for missing metadata or headers; others return None.
         return False
     return True
 
