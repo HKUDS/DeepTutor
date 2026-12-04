@@ -103,7 +103,7 @@ def test_extracts_only_after_class_sections_in_order(tmp_path: Path) -> None:
     first = result.questions[0]
     assert first.question == "小明骑车的平均速度是 ______ 千米/时．"
     assert first.answer == "36"
-    assert first.explanation == "总路程÷总时间．\n72 ÷ 2 = 36"
+    assert first.explanation == "对应例题：Exploration1\n总路程÷总时间．\n72 ÷ 2 = 36"
 
 
 def test_comments_and_source_lines_are_dropped_but_notes_kept() -> None:
@@ -118,9 +118,15 @@ def test_types_difficulty_and_tags() -> None:
     assert (p1.kind, p1.difficulty) == ("填空", "中")
     assert p2.kind == "简答"  # multi-line answer
     assert c1.difficulty == "难"
-    assert p1.tags == ("Q10相遇问题II", "课后练习", "Practice", "对应Exploration1")
-    assert c1.tags[-1] == "对应Exploration5"
-    assert p2.tags[-1] == "Practice"  # not in the table
+    # One tag per question, the lesson: the bank's tag bar stays short.
+    assert {p1.tags, p2.tags, c1.tags} == {("Q10相遇问题II",)}
+
+
+def test_matching_example_goes_into_the_explanation() -> None:
+    p1, p2, c1 = bp.extract(DOC, "Q10相遇问题II").questions
+    assert p1.explanation.startswith("对应例题：Exploration1\n")
+    assert c1.explanation.startswith("对应例题：Exploration5")
+    assert "对应例题" not in p2.explanation  # not in the table
 
 
 def test_missing_answer_is_reported_not_written() -> None:
@@ -275,7 +281,7 @@ def test_sheet_without_sections_is_all_practice() -> None:
     result = bp.extract_from(EXTENSION, "Q03数形结合", "拓展题")
     (question,) = result.questions  # 知识点 skipped, no-answer one reported
     assert question.label == "拓展题 第1题" and question.difficulty == "难"
-    assert "拓展题" in question.tags
+    assert question.tags == ("Q03数形结合",)
     assert result.problems == ("拓展题 第2题：缺少答案，没有写进练习",)
 
 

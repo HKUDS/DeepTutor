@@ -2,8 +2,9 @@
 
 The digitized 教师版 (digitize_materials.py) already holds every question as
 ``## Practice 第N题`` with **题目** / **答案** / **解析** blocks, so no model
-is needed: this script copies them out, tags each one with the lecture
-example it practises (from the 题目对应 table), and writes a CSV that the
+is needed: this script copies them out, tags each one with its lesson,
+starts its explanation with the lecture example it practises (from the
+题目对应 table), and writes a CSV that the
 learner imports on 「学习 → 练习」.
 
 The lecture examples (Exploration, Extension) are left out by default: she
@@ -148,7 +149,11 @@ def make_question(
 ) -> Question:
     answer, inline_explanation = split_answer(fields["答案"])
     answer = answer.rstrip(TRAILING_STOP).strip()
-    explanation = "\n".join(x for x in (inline_explanation, fields.get("解析", "")) if x)
+    example = table.get((section, number))
+    # Which lecture example to rewatch goes in the explanation, not in a tag:
+    # every lesson has an Exploration1, so as tags they mix lessons together.
+    pointer = f"对应例题：{example}" if example else ""
+    explanation = "\n".join(x for x in (pointer, inline_explanation, fields.get("解析", "")) if x)
     stem, options = split_options(fields["题目"])
     # Only a clean A, B, C… set whose answer is one of its letters is a choice question.
     is_choice = (
@@ -157,8 +162,6 @@ def make_question(
         and answer in options
     )
     single_line = "\n" not in answer and len(answer) <= FILL_BLANK_MAX_CHARS
-    example = table.get((section, number))
-    tags = (lesson, "课后练习", section) + ((f"对应{example}",) if example else ())
     return Question(
         label=label,
         question=stem if is_choice else fields["题目"],
@@ -166,7 +169,7 @@ def make_question(
         explanation=explanation,
         kind="单选" if is_choice else ("填空" if single_line else "简答"),
         difficulty=DIFFICULTY.get(section, "中"),
-        tags=tags,
+        tags=(lesson,),  # one tag: the bank's material filter covers the rest
         options=tuple(options.values()) if is_choice else (),
     )
 
