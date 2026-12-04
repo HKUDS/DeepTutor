@@ -1,4 +1,5 @@
 {
+  "Retrieved figure": "檢索到的圖片",
   "Speech synthesis and transcription models with saved providers.": "使用已配置的提供方管理語音合成與語音識別模型。",
   "Image and video generation models with saved providers.": "使用已配置的提供方管理圖片與影片生成模型。",
   "Manage provider names, addresses, credentials, and connectivity.": "管理提供方的名稱、位址、金鑰並測試連線。",
