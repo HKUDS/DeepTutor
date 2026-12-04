@@ -1173,6 +1173,46 @@ class TestManualObjectiveActions:
         assert store.load("manual").pending_question.question_id == "manual-question"
         assert store.get_active_interaction("manual") is not None
 
+    @pytest.mark.parametrize("action,body", [("override", {"mastered": True}), ("defer", {})])
+    @pytest.mark.parametrize("answered_target", [False, True])
+    def test_submitted_sibling_can_be_graded_after_manual_action(
+        self, client, app, action, body, answered_target
+    ):
+        store = self._path(client, app, pending=True, group=True)
+        service = LearningService(store)
+        answers = {"other-leaf": "A second diagram is required"}
+        if answered_target:
+            answers["leaf-question"] = "A diagram is required"
+        service.record_question_answer(
+            "manual", "", interaction_id="manual-question", answers=answers
+        )
+
+        response = client.post(
+            f"/api/mastery-paths/topics/manual/objectives/kp1/{action}", json=body
+        )
+        assert response.status_code == 200, response.text
+        progress, group, replayed = service.grade_interaction(
+            "manual", answer="", question_id="manual-question"
+        )
+        assert not replayed
+        assert group.answers == answers
+        first, second = group.result["results"]
+        assert first["question_id"] == "leaf-question"
+        assert first["skipped"] and first["final"] and first["is_correct"] is None
+        assert second["question_id"] == "other-leaf" and second["is_correct"]
+        assert group.result["complete"]
+        assert group.result["remaining_question_ids"] == []
+        assert group.status.value == "graded"
+        assert progress.pending_question is None
+        assert [(a.question_id, a.is_correct) for a in progress.quiz_attempts] == [
+            ("other-leaf", True)
+        ]
+        progress, _, replayed = service.grade_interaction(
+            "manual", answer="", question_id="manual-question", answers=answers
+        )
+        assert replayed
+        assert len(progress.quiz_attempts) == 1
+
     @pytest.mark.parametrize("pending", [False, True])
     def test_defer_moves_on_even_without_a_question_and_earns_no_mastery(
         self, client, app, pending
@@ -1216,11 +1256,17 @@ class TestManualObjectiveActions:
         assert response.status_code == status, response.text
         assert store.load("manual") == before
 
-    def test_defer_does_not_remove_earned_mastery(self, client, app):
+    def test_rejected_deferral_preserves_mastery_and_active_lesson(self, client, app):
         store = self._path(client, app)
         LearningService(store).set_learner_mastery_override("manual", "kp1", mastered=True)
-        response = client.post("/api/mastery-paths/topics/manual/objectives/kp1/defer", json={})
+        lease = store.acquire_path_lease("manual", "lesson-session", "lesson-turn")
+        with patch("deeptutor.api.routers.mastery_path._turn_application_service") as turns:
+            cancel = turns.return_value.cancel_turn_and_wait = AsyncMock(return_value=True)
+            response = client.post("/api/mastery-paths/topics/manual/objectives/kp1/defer", json={})
         assert response.status_code == 409
+        assert "already mastered" in response.json()["detail"]
+        cancel.assert_not_awaited()
+        assert store.get_path_lease("manual") == lease
         assert "kp1" in store.load("manual").learner_mastery_overrides
 
     @pytest.mark.parametrize("action,body", [("override", {"mastered": True}), ("defer", {})])

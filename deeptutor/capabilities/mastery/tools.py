@@ -942,7 +942,9 @@ class MasteryStatusTool(BaseTool):
             }
             if interaction.question.questions:
                 graded_ids = {
-                    result["question_id"] for result in interaction.result.get("results", [])
+                    result["question_id"]
+                    for result in interaction.result.get("results", [])
+                    if result.get("final", True)
                 }
                 pending_interaction["answers"] = dict(interaction.answers)
                 pending_interaction["remaining_question_ids"] = [

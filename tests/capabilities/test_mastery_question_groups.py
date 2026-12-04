@@ -138,6 +138,32 @@ def test_partial_answers_are_retained_and_graded_once_after_reload(service):
     assert final.pending_question is None
 
 
+def test_deferred_leaf_stays_skipped_while_unanswered_sibling_remains_available(service):
+    pending = group()
+    third = leaf("q3", "kp2", "gamma")
+    third.prompt = "Name another example."
+    pending.questions.append(third)
+    service.register_question("p", pending)
+    service.record_question_answer("p", "", interaction_id="g", answers={"q2": "beta"})
+    service.defer_objective("p", "kp1")
+
+    with pytest.raises(MasteryInteractionError, match="exact group question_id"):
+        service.record_question_answer("p", "", interaction_id="g", answers={"q1": "alpha"})
+    progress, partial, _ = service.grade_interaction("p", answer="", question_id="g")
+    assert [a.question_id for a in progress.quiz_attempts] == ["q2"]
+    assert partial.result["remaining_question_ids"] == ["q3"]
+    assert progress.pending_question.question_id == "g"
+
+    service.defer_objective("p", "kp1")
+    progress, completed, _ = service.grade_interaction(
+        "p", answer="", question_id="g", answers={"q3": "gamma"}
+    )
+    assert completed.result["complete"]
+    assert completed.result["results"][0]["skipped"]
+    assert [a.question_id for a in progress.quiz_attempts] == ["q2", "q3"]
+    assert progress.pending_question is None
+
+
 def test_changed_partial_reply_rolls_back_without_affecting_siblings(service):
     service.register_question("p", group())
     service.grade_interaction("p", answer="", question_id="g", answers={"q2": "wrong"})

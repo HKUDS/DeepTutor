@@ -976,8 +976,13 @@ async def defer_learner_objective(path_id: str, kp_id: str, body: DeferObjective
     _validate_book_id(path_id)
     store = LearningStore()
     progress = await asyncio.to_thread(store.load, path_id)
-    if progress is None or learning_policy.find_knowledge_point(progress, kp_id)[0] is None:
+    kp = learning_policy.find_knowledge_point(progress, kp_id)[0] if progress is not None else None
+    if progress is None or kp is None:
         raise HTTPException(status_code=404, detail="Objective not found")
+    if learning_policy.is_mastered(progress, kp):
+        raise HTTPException(
+            status_code=409, detail=f"{kp.name!r} is already mastered, so there is nothing to defer"
+        )
     async with _exclusive_path_mutation(path_id):
         try:
             progress, _ = await asyncio.to_thread(
