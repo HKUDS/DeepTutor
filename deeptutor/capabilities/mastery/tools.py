@@ -971,13 +971,85 @@ class MasteryStatusTool(BaseTool):
         return _json_result(payload, meta_key="mastery_status")
 
 
+# Benign typing differences a delivered explanation can carry without changing
+# what was actually said. Folding them lets a clean excerpt the model quoted
+# still resolve onto the public events it spans (#2862); content that was never
+# streamed is rejected as before.
+def _DELIVERY_CJK(c: str) -> bool:
+    return "㐀" <= c <= "鿿"
+
+
+_DELIVERY_FULL_WIDTH = str.maketrans({chr(c): chr(c - 0xFEE0) for c in range(0xFF01, 0xFF5F)})
+
+
+def _delivery_comparable(text: str) -> tuple[str, list[int]]:
+    """Fold benign delivery differences while keeping a segment position map.
+
+    Returns ``(normalized, pos_map)`` where ``pos_map[i]`` is the index in
+    ``text`` that produced ``normalized[i]``, so a match can be mapped back onto
+    the exact published segments it spans. Full-width ASCII is folded, Markdown
+    emphasis (``**``/``__``), code delimiters (`` ` ``) and LaTeX delimiters
+    (``$``) are dropped, CJK line-wrap spacing is removed and the remaining
+    whitespace is collapsed. A lone ``*`` or ``_`` is kept, since it can be a
+    real operator or identifier character, not a marker. NFC is intentionally
+    left untouched: it would shift indices and so break the segment provenance,
+    and it is not among the #2862 failure modes.
+    """
+    s = str(text or "").translate(_DELIVERY_FULL_WIDTH)
+    buf: list[str] = []
+    pos: list[int] = []
+    i, n = 0, len(s)
+    while i < n:
+        c = s[i]
+        if c in "*_":
+            j = i
+            while j < n and s[j] == c:
+                j += 1
+            if j - i >= 2:  # an emphasis-marker run; a lone * or _ is content
+                i = j
+                continue
+            buf.append(c)
+            pos.append(i)
+            i += 1
+            continue
+        if c in "`$":  # a markdown code or LaTeX delimiter, not the content
+            i += 1
+            continue
+        if c.isspace():
+            j = i
+            while j < n and s[j].isspace():
+                j += 1
+            if 0 < i and _DELIVERY_CJK(s[i - 1]) and j < n and _DELIVERY_CJK(s[j]):
+                i = j  # CJK line-wrap spacing: dropped entirely
+                continue
+            buf.append(" ")
+            pos.append(i)
+            i = j
+            continue
+        buf.append(c)
+        pos.append(i)
+        i += 1
+    return "".join(buf), pos
+
+
 class MasteryNoteExplainedTool(BaseTool):
     """Record teaching without pretending that explanation is an assessment."""
 
     def get_definition(self) -> ToolDefinition:
         return ToolDefinition(
             name="mastery_note_explained",
-            description="After publicly explaining a source-supported slice of an objective, record that delivered explanation with an exact quote. Current source evidence is revalidated. Never record a planned explanation or treat this as complete-objective coverage, understanding, assessment or mastery. A quiz is optional until the learner wants practice.",
+            description=(
+                "After publicly explaining a source-supported slice of an objective in the visible "
+                "assistant text of this turn, record that delivered explanation with an exact quote. "
+                "The quote must come from explanation you already streamed as visible text in the same "
+                "message (or an earlier visible round of this turn), never from a planned or future "
+                "explanation: write the teaching first, then call this tool, and an empty assistant "
+                "text cannot be recorded. Typing marks are ignored when matching, so a clean excerpt "
+                "still resolves to the bold, code, math-delimited or CJK line-wrapped text you actually "
+                "streamed. Current source evidence is revalidated. Never record a planned explanation or "
+                "treat this as complete-objective coverage, understanding, assessment or mastery. A quiz "
+                "is optional until the learner wants practice."
+            ),
             parameters=[
                 ToolParameter(
                     name="knowledge_point_id",
@@ -992,7 +1064,13 @@ class MasteryNoteExplainedTool(BaseTool):
                 ToolParameter(
                     name="explanation_quote",
                     type="string",
-                    description="Exact 24-2000 character excerpt of explanation already publicly delivered in this turn; not source text, reasoning or a future plan.",
+                    description=(
+                        "24-2000 character excerpt of the explanation you already delivered as visible "
+                        "assistant text in this same turn (the visible text of this message, or an "
+                        "earlier visible round of it). Never source text, reasoning, a plan or anything "
+                        "you have not yet streamed. Markdown/LaTeX typing marks and CJK line-wrap "
+                        "spacing are ignored when it is matched to the streamed text."
+                    ),
                 ),
             ],
         )
@@ -1045,8 +1123,36 @@ class MasteryNoteExplainedTool(BaseTool):
                 success=False,
             )
         published = "".join(segment[2] for segment in segments)
+        if not published.strip():
+            # The model called the tool before any visible explanation text was
+            # streamed this turn. Name that separately: the fix is to explain in
+            # the visible reply of this turn, not to hand over a planned quote
+            # (#2862).
+            return ToolResult(
+                content="No visible explanation has been delivered in this turn yet, so there is "
+                "nothing to record. Explain it in the visible assistant text of this turn, then "
+                "call mastery_note_explained with the excerpt you just wrote; a planned "
+                "explanation is not delivered teaching.",
+                success=False,
+            )
+        span_start = span_end = None
         start = published.rfind(quote)
-        if start < 0:
+        if start >= 0:
+            span_start, span_end = start, start + len(quote)
+        else:
+            # The quote is a faithful excerpt that merely strips typing marks
+            # (bold / code / LaTeX delimiters, CJK line-wrap spacing) from what
+            # was actually streamed (#2862). Fold the same differences on both
+            # sides and resolve the span back onto the published characters, so
+            # provenance still names the events that carried the words.
+            normalized, _ = _delivery_comparable(quote)
+            if normalized:
+                published_normalized, published_pos = _delivery_comparable(published)
+                match = published_normalized.rfind(normalized)
+                if match >= 0:
+                    span_start = published_pos[match]
+                    span_end = published_pos[match + len(normalized) - 1] + 1
+        if span_start is None:
             return ToolResult(
                 content="That excerpt has not been publicly delivered in this turn. Explain first, then record only what was taught; do not record a future plan.",
                 success=False,
@@ -1055,7 +1161,7 @@ class MasteryNoteExplainedTool(BaseTool):
         matched = []
         for segment in segments:
             end = offset + len(segment[2])
-            if offset < start + len(quote) and end > start:
+            if offset < span_end and end > span_start:
                 matched.append(segment)
             offset = end
         provenance = {
