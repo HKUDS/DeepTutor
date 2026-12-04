@@ -38,6 +38,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import re
 
+from deeptutor.services.memory.ids import new_entry_id
+
 _ENTRY_ID_RE = r"m_[0-9A-HJKMNP-TV-Z]{26}"
 
 _TITLE_RE = re.compile(r"^#\s+(.+?)\s*$")
@@ -47,8 +49,12 @@ _SECTION_RE = re.compile(r"^##\s+(.+?)\s*$")
 # Markers are optional (an entry may cite no refs); commas + whitespace
 # between markers are tolerated so the rendered superscripts read
 # ``¹, ³`` instead of the visually-merged ``¹³``.
+# The label is matched as digits only, because ``serialize`` emits integer
+# labels exclusively. A looser ``[^...]`` would also swallow a footnote-like
+# token that is part of the entry text (e.g. prose ending in ``[^note]``),
+# dropping it on the round-trip.
 _NEW_BULLET_RE = re.compile(
-    rf"^\s*-\s+(?P<text>.*?)(?P<markers>(?:\s*,?\s*\[\^[^\]]+\])*)\s*<!--\s*(?P<id>{_ENTRY_ID_RE})\s*-->\s*$"
+    rf"^\s*-\s+(?P<text>.*?)(?P<markers>(?:\s*,?\s*\[\^\d+\])*)\s*<!--\s*(?P<id>{_ENTRY_ID_RE})\s*-->\s*$"
 )
 # Legacy bullet: "- text[^m_xxx]"
 _OLD_BULLET_RE = re.compile(rf"^\s*-\s+(?P<text>.*?)\[\^(?P<id>{_ENTRY_ID_RE})\]\s*$")
@@ -232,4 +238,37 @@ def serialize(doc: Document) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-__all__ = ["Document", "Entry", "parse", "serialize"]
+# A bullet typed by hand in the workbench editor: no id anchor yet.
+_UNANCHORED_BULLET_RE = re.compile(r"^\s*-\s+\S")
+
+
+def anchor_new_entries(md: str) -> str:
+    """Give hand-written bullets an entry-id anchor so ``parse`` keeps them.
+
+    ``parse`` only reads bullets that carry an id, and every write path
+    re-serializes the parsed document. A bullet saved from the editor without
+    an anchor would therefore vanish on the next write. Only bullets inside a
+    section are anchored; every other line is returned unchanged.
+    """
+    out: list[str] = []
+    title_seen = False
+    in_section = False
+    for raw in md.splitlines(keepends=True):
+        line = raw.rstrip("\r\n")
+        stripped = line.rstrip()
+        if not title_seen and _TITLE_RE.match(stripped):
+            title_seen = True
+        elif _SECTION_RE.match(stripped):
+            in_section = True
+        elif (
+            in_section
+            and _UNANCHORED_BULLET_RE.match(stripped)
+            and not _NEW_BULLET_RE.match(stripped)
+            and not _OLD_BULLET_RE.match(stripped)
+        ):
+            raw = f"{stripped} <!--{new_entry_id()}-->{raw[len(line) :]}"
+        out.append(raw)
+    return "".join(out)
+
+
+__all__ = ["Document", "Entry", "anchor_new_entries", "parse", "serialize"]

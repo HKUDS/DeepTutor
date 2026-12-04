@@ -1,14 +1,13 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
-import tomllib
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 import pytest
 
 from deeptutor.api.routers import reading_extensions
+from deeptutor.modules.catalog import manifests
 from deeptutor.reading import ReadingStore
 from deeptutor.reading.extensions import ReadingContext, ReadingExtensionRegistry
 from deeptutor.reading.quiz import ReadingQuizExtension
@@ -45,6 +44,17 @@ def _model_response(evidence: str = "verified phrase supports the answer") -> st
             * 3
         }
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("evidence", ["--------", "1234\n5678"])
+async def test_quiz_rejects_evidence_that_normalizes_to_empty(monkeypatch, evidence):
+    async def complete(**_kwargs):
+        return _model_response(evidence)
+
+    monkeypatch.setattr("deeptutor.reading.quiz.complete", complete)
+    with pytest.raises(ValueError, match="evidence must come from"):
+        await ReadingQuizExtension().run_action("start", _context())
 
 
 @pytest.mark.asyncio
@@ -191,8 +201,7 @@ async def test_invalid_or_ungrounded_model_output_is_rejected(monkeypatch, respo
 
 
 def test_quiz_is_registered_as_a_packaged_extension():
-    project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
-    group = project["project"]["entry-points"]["deeptutor.reading_extensions"]
+    group = manifests()["reading"]["entry_points"]["deeptutor.reading_extensions"]
 
     assert group["quiz"] == "deeptutor.reading.quiz:ReadingQuizExtension"
 
@@ -245,6 +254,9 @@ def test_quiz_crosses_the_api_boundary_with_stored_text(monkeypatch, tmp_path):
     body = response.json()
     assert body["type"] == "quiz"
     assert len(body["payload"]["questions"]) == 3
+    for question in body["payload"]["questions"]:
+        assert set(question) == {"id", "prompt", "choices", "can_answer"}
+        assert question["can_answer"] is True
     assert len(calls) == 2
     prompt = json.loads(calls[1]["prompt"])
     assert prompt["selection"] == "verified phrase supports the answer"

@@ -35,19 +35,22 @@ from fastapi import (
     WebSocketDisconnect,
 )
 from fastapi.responses import FileResponse, PlainTextResponse, Response, StreamingResponse
+import httpx
 from pydantic import BaseModel, Field
 
 from deeptutor.api.routers.auth import require_admin
 from deeptutor.api.utils.progress_broadcaster import ProgressBroadcaster
 from deeptutor.api.utils.task_id_manager import TaskIDManager
 from deeptutor.api.utils.task_log_stream import capture_task_logs, get_task_stream_manager
+from deeptutor.core.errors import AccessError
 from deeptutor.knowledge.add_documents import (
     DocumentAdder,
     hashes_for_indexed_files,
+    relocate_raw_document_metadata,
     remove_raw_document,
 )
 from deeptutor.knowledge.initializer import KnowledgeBaseInitializer
-from deeptutor.knowledge.kb_types import is_connected_kb, supports_local_raw_files
+from deeptutor.knowledge.kb_types import IMA_KB_TYPE, is_connected_kb, supports_local_raw_files
 from deeptutor.knowledge.manager import KnowledgeBaseManager
 from deeptutor.knowledge.naming import validate_knowledge_base_name
 from deeptutor.knowledge.progress_tracker import ProgressStage, ProgressTracker
@@ -79,7 +82,6 @@ from deeptutor.services.rag.factory import (
     normalize_provider_name,
     provider_uses_embedding_versions,
 )
-from deeptutor.services.rag.file_routing import FileTypeRouter
 from deeptutor.services.rag.linked_kb import (
     LINKABLE_PROVIDERS,
     assert_path_allowed,
@@ -95,11 +97,14 @@ from deeptutor.services.rag.pipelines.ima.client import (
 from deeptutor.services.rag.pipelines.ima.config import (
     ImaConfig,
     ImaCredentials,
+    ImaNotConfiguredError,
     get_account_credentials,
+    resolve_kb_config,
 )
 from deeptutor.services.rag.visual_assets import VisualAssetStore
 from deeptutor.services.web_source.scheduler import get_web_source_sync_scheduler
 from deeptutor.services.workspace.knowledge import workspace_id_for_kb_base_dir
+from deeptutor.services.workspace.models import WorkspaceError
 from deeptutor.utils.document_extractor import (
     MAX_EXTRACTED_CHARS_PER_DOC,
     DocumentExtractionError,
@@ -108,6 +113,8 @@ from deeptutor.utils.document_extractor import (
 )
 from deeptutor.utils.document_validator import DocumentValidator
 from deeptutor.utils.error_utils import format_exception_message
+from deeptutor.utils.file_types import FileTypeRouter
+from deeptutor.utils.filenames import NAME_MAX_BYTES, fit_filename_bytes
 
 # Initialize logger with config
 config = load_config_with_main("main.yaml", PROJECT_ROOT)
@@ -146,6 +153,41 @@ def get_kb_manager():
     if kb_manager is not None:
         return kb_manager
     return current_kb_manager()
+
+
+@contextmanager
+def _connected_kb_registration(name: str):
+    """Register a connected KB in the workspace viewing the library."""
+    from contextlib import nullcontext
+
+    from deeptutor.services.workspace.context import current_workspace_id, workspace_context
+    from deeptutor.services.workspace.knowledge import (
+        canonical_kb_id,
+        library_request,
+        library_viewer,
+        qualified_kb_id,
+    )
+    from deeptutor.services.workspace.models import WorkspaceError
+
+    viewer = library_viewer.get() if library_request.get() else None
+    try:
+        with workspace_context(viewer) if viewer is not None else nullcontext() as scope:
+            if scope is not None and scope.archived:
+                raise WorkspaceError(
+                    "Restore the storage workspace before creating a knowledge base."
+                )
+            token = library_request.set(False) if viewer is not None else None
+            try:
+                workspace_id = "" if library_request.get() else current_workspace_id()
+                resource_id = qualified_kb_id(validate_knowledge_base_name(name), workspace_id)
+                if canonical_kb_id(resource_id) != resource_id:
+                    raise WorkspaceError("This knowledge base ID is reserved by an earlier move.")
+                yield get_kb_manager(), resource_id
+            finally:
+                if token is not None:
+                    library_request.reset(token)
+    except WorkspaceError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 def _overridden_kb_manager() -> KnowledgeBaseManager | None:
@@ -358,6 +400,18 @@ def _save_zip_archive(
                 status_code=400,
                 detail=f"'{sanitized_filename}' is not a valid zip archive.",
             ) from exc
+        except FileExistsError as exc:
+            # The extractor refuses to replace a document the KB already holds.
+            # Name the member only: the OS error carries the server's path.
+            existing = Path(exc.filename or "").name or "a file"
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Archive '{sanitized_filename}' contains '{existing}', which is "
+                    "already in this knowledge base. Rename it in the archive or "
+                    "remove the existing document, then upload again."
+                ),
+            ) from exc
 
         if not result.extracted:
             raise HTTPException(
@@ -379,7 +433,9 @@ _BAD_PATH_CHARS = re.compile(r'[\\:*?"<>|\x00-\x1f]')
 def _sanitize_path_segment(segment: str) -> str:
     """Sanitize a single folder/file path segment for safe FS use."""
     cleaned = _BAD_PATH_CHARS.sub("", segment).strip().strip(".")
-    return cleaned[:128]
+    # 128 characters of CJK is up to 384 bytes — still over the 255-byte
+    # ext4 component limit, so byte-fit after the character cap.
+    return fit_filename_bytes(cleaned[:128], max_bytes=NAME_MAX_BYTES)
 
 
 def _sanitize_rel_subdir(rel_path: str | None) -> str:
@@ -1675,6 +1731,7 @@ class LightRagConfigUpdate(BaseModel):
     """Partial update for LightRAG query + indexing knobs (omitted fields kept)."""
 
     role_models: LightRagRoleModels | None = None
+    reranker_model: str | None = None
     top_k: int | None = None
     response_type: str | None = None
     max_concurrent_files: int | None = None
@@ -1731,9 +1788,8 @@ async def get_lightrag_model_options() -> dict[str, Any]:
 async def update_lightrag_pipeline_config(payload: LightRagConfigUpdate):
     """Persist LightRAG's knobs.
 
-    Query knobs (``top_k``, ``response_type``) take effect on the next query;
-    the indexing knobs shape how a KB is built, so they apply to the next
-    build or rebuild.
+    The next query uses the saved ``top_k``, ``response_type`` and ``reranker_model``.
+    Indexing settings apply to the next build or rebuild.
     """
     try:
         from deeptutor.services.config import get_runtime_settings_service
@@ -1765,7 +1821,7 @@ async def update_lightrag_pipeline_config(payload: LightRagConfigUpdate):
         return service.save_lightrag(candidate)
     except (ValueError, PermissionError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except HTTPException:
+    except (HTTPException, AccessError):
         raise
     except Exception as e:
         logger.error(f"Error updating LightRAG config: {e}")
@@ -2015,7 +2071,7 @@ async def set_rag_active_model(payload: ActiveModelUpdate):
         svc["active_model_id"] = payload.model_id
         service.apply(catalog)
         return _model_options_payload([payload.kind])[payload.kind]
-    except HTTPException:
+    except (HTTPException, AccessError):
         raise
     except Exception as e:
         logger.error(f"Error setting active model: {e}")
@@ -2025,8 +2081,9 @@ async def set_rag_active_model(payload: ActiveModelUpdate):
 @router.get("/knowledge-bases/supported-file-types", response_model=SupportedFileTypesInfo)
 async def get_supported_file_types():
     """Return the current upload policy so the web client stays in sync."""
-    allow_any_extension = FileTypeRouter.active_parser_accepts_any_format()
-    extensions = [] if allow_any_extension else sorted(FileTypeRouter.get_supported_extensions())
+    accepted = FileTypeRouter.accepted_upload_extensions()
+    allow_any_extension = not accepted
+    extensions = sorted(accepted)
     accept_items = (
         []
         if allow_any_extension
@@ -2127,7 +2184,7 @@ async def update_kb_config(kb_name: str, config: dict):
 
         service.set_kb_config(kb_name, config)
         return {"status": "success", "kb_name": kb_name, "config": service.get_kb_config(kb_name)}
-    except HTTPException:
+    except (HTTPException, AccessError):
         raise
     except Exception as e:
         logger.error(f"Error updating config for KB '{kb_name}': {e}")
@@ -2172,7 +2229,7 @@ async def set_default_kb(kb_name: str):
 
         manager.set_default(kb_name)
         return {"status": "success", "default_kb": kb_name}
-    except HTTPException:
+    except (HTTPException, AccessError):
         raise
     except Exception as e:
         logger.error(f"Error setting default KB: {e}")
@@ -2198,13 +2255,18 @@ async def connect_obsidian_vault(payload: ConnectObsidianRequest):
         raise HTTPException(status_code=400, detail="Both name and vault_path are required.")
     try:
         folder = assert_path_allowed(vault_path)
-        manager = get_kb_manager()
-        entry = manager.register_obsidian_vault(name, str(folder))
-        return {"status": "connected", "name": name, "vault_path": entry["vault_path"]}
+        with _connected_kb_registration(name) as (manager, resource_id):
+            entry = manager.register_obsidian_vault(name, str(folder))
+        return {
+            "status": "connected",
+            "id": resource_id,
+            "name": name,
+            "vault_path": entry["vault_path"],
+        }
     except ValueError as e:
         # Missing/invalid path, disallowed location, or a name clash → 400.
         raise HTTPException(status_code=400, detail=str(e))
-    except HTTPException:
+    except (HTTPException, AccessError):
         raise
     except Exception as e:
         logger.error(f"Error connecting Obsidian vault: {e}")
@@ -2229,18 +2291,20 @@ async def connect_marginnote4(payload: ConnectMarginNote4Request):
     if not name:
         raise HTTPException(status_code=400, detail="name is required.")
     try:
-        manager = get_kb_manager()
-        entry = manager.register_marginnote4_kb(
-            name,
-            db_path=(payload.db_path or "").strip(),
-            description=(payload.description or "").strip(),
-        )
-        result = {"status": "connected", "name": name}
+        with _connected_kb_registration(name) as (manager, resource_id):
+            entry = manager.register_marginnote4_kb(
+                name,
+                db_path=(payload.db_path or "").strip(),
+                description=(payload.description or "").strip(),
+            )
+        result = {"status": "connected", "id": resource_id, "name": name}
         if entry.get("db_path"):
             result["db_path"] = entry["db_path"]
         return result
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    except (HTTPException, AccessError):
+        raise
     except Exception as e:
         logger.error(f"Error connecting MarginNote 4 library: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -2303,16 +2367,16 @@ async def connect_linked_folder_route(payload: ConnectFolderRequest):
         "doc_count": result.doc_count,
     }
     try:
-        manager = get_kb_manager()
-        entry = manager.register_linked_kb(
-            name,
-            str(folder),
-            result.provider,
-            stats=stats,
-        )
+        with _connected_kb_registration(name) as (manager, resource_id):
+            entry = manager.register_linked_kb(
+                name,
+                str(folder),
+                result.provider,
+                stats=stats,
+            )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    except HTTPException:
+    except (HTTPException, AccessError):
         raise
     except Exception as e:
         logger.error(f"Error connecting linked folder: {e}")
@@ -2320,6 +2384,7 @@ async def connect_linked_folder_route(payload: ConnectFolderRequest):
 
     return {
         "status": "connected",
+        "id": resource_id,
         "name": name,
         "external_path": entry["external_path"],
         "rag_provider": entry["rag_provider"],
@@ -2413,16 +2478,16 @@ async def connect_lightrag_server_route(payload: ConnectLightRagServerRequest):
         search_mode = ""
 
     try:
-        manager = get_kb_manager()
-        entry = manager.register_lightrag_server_kb(
-            name,
-            result.base_url,
-            api_key=api_key,
-            search_mode=search_mode,
-        )
+        with _connected_kb_registration(name) as (manager, resource_id):
+            entry = manager.register_lightrag_server_kb(
+                name,
+                result.base_url,
+                api_key=api_key,
+                search_mode=search_mode,
+            )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    except HTTPException:
+    except (HTTPException, AccessError):
         raise
     except Exception as e:
         logger.error(f"Error connecting LightRAG server: {e}")
@@ -2430,6 +2495,7 @@ async def connect_lightrag_server_route(payload: ConnectLightRagServerRequest):
 
     return {
         "status": "connected",
+        "id": resource_id,
         "name": name,
         "server_url": entry["server_url"],
         "rag_provider": entry["rag_provider"],
@@ -2482,16 +2548,16 @@ async def connect_weknora_route(payload: ConnectWeKnoraRequest):
         )
 
     try:
-        manager = get_kb_manager()
-        entry = manager.register_weknora_kb(
-            name,
-            result.base_url,
-            payload.api_key or "",
-            result.knowledge_base_id,
-        )
+        with _connected_kb_registration(name) as (manager, resource_id):
+            entry = manager.register_weknora_kb(
+                name,
+                result.base_url,
+                payload.api_key or "",
+                result.knowledge_base_id,
+            )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    except HTTPException:
+    except (HTTPException, AccessError):
         raise
     except Exception as e:
         logger.error(f"Error connecting WeKnora knowledge base: {e}")
@@ -2499,6 +2565,7 @@ async def connect_weknora_route(payload: ConnectWeKnoraRequest):
 
     return {
         "status": "connected",
+        "id": resource_id,
         "name": name,
         "server_url": entry["server_url"],
         "knowledge_base_id": entry["knowledge_base_id"],
@@ -2632,17 +2699,18 @@ async def connect_kiwix_route(payload: ConnectKiwixRequest) -> dict[str, Any]:
     try:
         client = KiwixClient(payload.server_url, payload.zim_name)
         title = await client.probe()
-        manager = get_kb_manager()
-        entry = manager.register_kiwix_kb(
-            payload.name,
-            client.base_url,
-            client.zim_name,
-            zim_title=title,
-        )
+        with _connected_kb_registration(payload.name) as (manager, resource_id):
+            entry = manager.register_kiwix_kb(
+                payload.name,
+                client.base_url,
+                client.zim_name,
+                zim_title=title,
+            )
     except (KiwixError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {
         "status": "connected",
+        "id": resource_id,
         "name": payload.name,
         "zim_name": entry["zim_name"],
         "title": entry["zim_title"],
@@ -2731,17 +2799,17 @@ async def connect_ima_route(payload: ConnectImaRequest):
         )
 
     try:
-        manager = get_kb_manager()
-        entry = manager.register_ima_kb(
-            name,
-            overrides.client_id,
-            overrides.api_key,
-            payload.knowledge_base_id,
-            description=result.description or "",
-        )
+        with _connected_kb_registration(name) as (manager, resource_id):
+            entry = manager.register_ima_kb(
+                name,
+                overrides.client_id,
+                overrides.api_key,
+                payload.knowledge_base_id,
+                description=result.description or "",
+            )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    except HTTPException:
+    except (HTTPException, AccessError):
         raise
     except Exception as exc:
         # Never echo or log an upstream message from this credential-bearing
@@ -2751,6 +2819,7 @@ async def connect_ima_route(payload: ConnectImaRequest):
 
     return {
         "status": "connected",
+        "id": resource_id,
         "name": name,
         "knowledge_base_id": entry["knowledge_base_id"],
         "rag_provider": entry["rag_provider"],
@@ -2973,7 +3042,7 @@ def _list_knowledge_bases():
                         )
                     )
         return result
-    except HTTPException:
+    except (HTTPException, AccessError):
         raise
     except Exception as e:
         error_msg = f"Error listing knowledge bases: {e}"
@@ -3014,9 +3083,9 @@ async def get_knowledge_base_details(kb_name: str):
         if resource.assigned:
             info.pop("path", None)
         return info
-    except HTTPException:
+    except (HTTPException, AccessError):
         raise
-    except HTTPException:
+    except (HTTPException, AccessError):
         raise
     except ValueError:
         raise HTTPException(status_code=404, detail=f"Knowledge base '{kb_name}' not found")
@@ -3079,6 +3148,46 @@ def _resolve_kb_raw_file_or_404(kb_name: str, filename: str) -> Path:
     raw_dir = _resolve_kb_raw_dir(kb_name)
     assert raw_dir is not None  # allow_unsupported=False guarantees a path
     return _resolve_raw_file_or_404(raw_dir, filename)
+
+
+@router.get("/knowledge-bases/{kb_name}/ima-files")
+async def list_ima_kb_files(
+    kb_name: str,
+    folder_id: Annotated[str, Query(max_length=512)] = "",
+    cursor: Annotated[str, Query(max_length=4096)] = "",
+):
+    """Browse one page of a connected IMA library using its stored credentials."""
+    resource = resolve_kb(kb_name)
+    entry = _load_kb_entry_or_404(manager_for_resource(resource), resource.name)
+    if entry.get("type") != IMA_KB_TYPE:
+        raise HTTPException(status_code=409, detail="This knowledge base is not connected to IMA.")
+    try:
+        config = resolve_kb_config(entry)
+        page = await ImaClient(config, timeout=10.0).get_knowledge_list(
+            folder_id=folder_id, cursor=cursor, limit=MAX_PAGE_LIMIT
+        )
+    except ImaNotConfiguredError as exc:
+        raise HTTPException(
+            status_code=409, detail="Configure IMA credentials to browse files."
+        ) from exc
+    except ImaAuthError as exc:
+        raise HTTPException(status_code=403, detail="IMA denied access to this library.") from exc
+    except ImaRateLimitError as exc:
+        raise HTTPException(
+            status_code=429, detail="IMA rate limit reached. Try again shortly."
+        ) from exc
+    except (ImaAPIError, httpx.RequestError) as exc:
+        raise HTTPException(
+            status_code=502, detail="Could not read files from Tencent IMA."
+        ) from exc
+
+    return {
+        "folders": [{"id": folder.folder_id, "name": folder.name} for folder in page.folders],
+        "files": [
+            {"id": doc.media_id, "name": doc.title} for doc in page.documents if doc.media_id
+        ],
+        "next_cursor": "" if page.is_end or page.next_cursor == cursor else page.next_cursor,
+    }
 
 
 @router.get("/knowledge-bases/{kb_name}/files")
@@ -3147,42 +3256,69 @@ async def create_kb_folder(kb_name: str, payload: CreateFolderPayload):
 
 @router.post("/knowledge-bases/{kb_name}/files/move")
 async def move_kb_file(kb_name: str, payload: MoveFilePayload):
-    """Move a file/folder between organizational folders (display only).
+    """Move a file/folder between organizational folders under ``raw/``.
 
-    Moving never re-indexes: folders don't affect retrieval, so this is a pure
-    filesystem relocation under ``raw/``.
+    Moving never re-indexes: after relocating the filesystem entry, stored
+    document paths (``file_hashes``, visual assets, ``source_pages.json``,
+    ``docstore.json``, and any persisted BM25 corpus) are updated in place.
     """
     manager, kb_name, _ = _writable_kb(kb_name)
     _assert_kb_writable_or_409(kb_name, _load_kb_entry_or_404(manager, kb_name))
-    raw_dir = manager.get_knowledge_base_path(kb_name) / "raw"
+    kb_dir = manager.get_knowledge_base_path(kb_name)
+    return await asyncio.to_thread(_move_kb_file_with_ownership, kb_dir, payload)
+
+
+def _move_kb_file_with_ownership(kb_dir: Path, payload: MoveFilePayload):
+    from deeptutor.services.rag.pipelines.lightrag.indexing_policy import IndexingPolicyError
+    from deeptutor.services.rag.pipelines.lightrag.write_lock import write_ownership
+
+    try:
+        with write_ownership(kb_dir):
+            return _move_indexed_kb_file(kb_dir, payload)
+    except IndexingPolicyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+def _move_indexed_kb_file(kb_dir: Path, payload: MoveFilePayload):
+    from deeptutor.services.file_io import atomic_write_json
+
+    raw_dir = kb_dir / "raw"
 
     source_rel = _sanitize_rel_subdir(payload.source)
     if not source_rel:
         raise HTTPException(status_code=400, detail="Source path is required")
     src = _safe_join_raw(raw_dir, source_rel)
-    if not src.exists():
-        raise HTTPException(status_code=404, detail="Source not found")
 
     dest_folder = _sanitize_rel_subdir(payload.dest_folder)
     dest_dir = _safe_join_raw(raw_dir, dest_folder) if dest_folder else raw_dir.resolve()
     dest = dest_dir / src.name
 
     if dest.resolve() == src.resolve():
+        if not src.exists():
+            raise HTTPException(status_code=404, detail="Source not found")
         return {"status": "ok", "path": source_rel}
     if src.is_dir() and dest_dir.resolve().is_relative_to(src.resolve()):
         raise HTTPException(status_code=400, detail="Cannot move a folder into itself")
-    if dest.exists():
-        raise HTTPException(
-            status_code=409,
-            detail=f"'{src.name}' already exists in the target folder",
-        )
+    new_rel = dest.relative_to(raw_dir.resolve()).as_posix()
+    journal = kb_dir / ".pending-raw-move.json"
+    operation = {"source": source_rel, "destination": new_rel}
+    pending = json.loads(journal.read_text(encoding="utf-8")) if journal.exists() else None
+    if pending is not None and pending != operation:
+        raise HTTPException(status_code=409, detail="Retry the unfinished file move first")
+    if src.exists():
+        if dest.exists():
+            raise HTTPException(status_code=409, detail="Destination already exists")
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        if pending is None:
+            atomic_write_json(journal, operation)
+        shutil.move(str(src), str(dest))
+    elif pending != operation or not dest.exists():
+        raise HTTPException(status_code=404, detail="Source not found")
 
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    shutil.move(str(src), str(dest))
-    VisualAssetStore(manager.get_knowledge_base_path(kb_name)).move_source(
-        source_rel, dest.relative_to(raw_dir.resolve()).as_posix()
-    )
-    return {"status": "ok", "path": dest.relative_to(raw_dir.resolve()).as_posix()}
+    # Each index rewrite maps old to new and can be resumed after a partial write.
+    relocate_raw_document_metadata(kb_dir, source_rel, new_rel)
+    journal.unlink()
+    return {"status": "ok", "path": new_rel}
 
 
 @router.get("/knowledge-bases/{kb_name}/file-preview-text/{filename:path}")
@@ -3326,7 +3462,8 @@ async def delete_kb_file(kb_name: str, filename: str):
             resolved_name,
             target.name,
         )
-    VisualAssetStore(kb_dir).remove_source(target.relative_to(raw_dir).as_posix())
+    # Source figures are dropped by remove_raw_document, the layer every
+    # deletion path (this route and both source syncs) shares.
     removal = remove_raw_document(Path(kb_dir), target)
     return {
         "status": "ok",
@@ -3340,7 +3477,7 @@ def _delete_kb(kb_name: str) -> dict[str, str]:
     try:
         manager, resolved_name, _ = _writable_kb(kb_name)
         success = manager.delete_knowledge_base(resolved_name, confirm=True)
-    except HTTPException:
+    except (HTTPException, AccessError):
         # Re-raised before the catch-all below, which used to turn a 404 from
         # ``_writable_kb`` into a 500 whose detail read "404: ... not found".
         raise
@@ -3418,6 +3555,11 @@ async def upload_files(
     """
     try:
         manager, kb_name, kb_base_dir = _writable_kb(kb_name)
+        # Resolve the storage scope before copying anything or marking the KB
+        # queued: this lookup walks the workspace catalog and may fail, and a
+        # failure here must not leave a "queued" progress entry whose
+        # background task was never registered.
+        storage_workspace_id = workspace_id_for_kb_base_dir(kb_base_dir)
         requested_provider = None
         if rag_provider is not None and str(rag_provider).strip():
             requested_provider = _validate_registered_provider(rag_provider)
@@ -3455,11 +3597,7 @@ async def upload_files(
                 kb_name, kb_base_dir, kb_provider, image_analysis
             )
         _enforce_provider_formats(kb_provider, files)
-        allowed_extensions = (
-            set()
-            if FileTypeRouter.active_parser_accepts_any_format()
-            else FileTypeRouter.get_supported_extensions()
-        )
+        allowed_extensions = FileTypeRouter.accepted_upload_extensions()
         # ``.zip`` is accepted as an upload container; its members are
         # validated against ``allowed_extensions`` during extraction and the
         # archive itself is never indexed (``safe_extract_zip`` skips ``.zip``).
@@ -3493,7 +3631,7 @@ async def upload_files(
             task_id=task_id,
             rag_provider=kb_provider,
             owner=get_current_user(),
-            storage_workspace_id=workspace_id_for_kb_base_dir(kb_base_dir),
+            storage_workspace_id=storage_workspace_id,
         )
 
         return {
@@ -3501,8 +3639,11 @@ async def upload_files(
             "files": uploaded_files,
             "task_id": task_id,
         }
-    except HTTPException:
+    except (HTTPException, AccessError):
         raise
+    except WorkspaceError as exc:
+        # A workspace problem is not a missing knowledge base; keep the reason.
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError:
         raise HTTPException(status_code=404, detail=f"Knowledge base '{kb_name}' not found")
     except Exception as e:
@@ -3662,11 +3803,7 @@ async def _create_knowledge_base_owned(
                     ),
                 )
         _enforce_provider_formats(rag_provider, files)
-        allowed_extensions = (
-            set()
-            if FileTypeRouter.active_parser_accepts_any_format()
-            else FileTypeRouter.get_supported_extensions()
-        )
+        allowed_extensions = FileTypeRouter.accepted_upload_extensions()
         _validate_upload_batch(files, allowed_extensions=allowed_extensions, rel_paths=rel_paths)
 
         logger.info(f"Creating KB: {name} (provider={rag_provider})")
@@ -3794,7 +3931,7 @@ async def _create_knowledge_base_owned(
             "task_id": task_id,
         }
 
-    except HTTPException:
+    except (HTTPException, AccessError):
         raise
     except Exception as e:
         logger.error(f"Failed to create KB: {e}")
@@ -4118,6 +4255,8 @@ async def reindex_knowledge_base(
     """
     try:
         manager, kb_name, kb_base_dir = _writable_kb(kb_name)
+        # See upload_files(): resolve the destination scope before queueing.
+        storage_workspace_id = workspace_id_for_kb_base_dir(kb_base_dir)
         kb_entry = _load_kb_entry_or_404(manager, kb_name)
         _assert_not_connected_kb(kb_name, kb_entry)
         force_reindex = str(kb_entry.get("status") or "").lower() == "error"
@@ -4260,7 +4399,7 @@ async def reindex_knowledge_base(
             signature_hash=signature_hash,
             indexing_snapshot=indexing_snapshot,
             owner=get_current_user(),
-            storage_workspace_id=workspace_id_for_kb_base_dir(kb_base_dir),
+            storage_workspace_id=storage_workspace_id,
             **(
                 {"embedding_selection": embedding_selection, "embedding_config": embedding_config}
                 if embedding_selection
@@ -4274,7 +4413,7 @@ async def reindex_knowledge_base(
             "signature": signature_hash,
             "noop": False,
         }
-    except HTTPException:
+    except (HTTPException, AccessError):
         raise
     except Exception as e:
         logger.error(f"Failed to start reindex for '{kb_name}': {e}")
@@ -4323,7 +4462,7 @@ async def retry_knowledge_base(
         return await reindex_knowledge_base(
             kb_name, background_tasks, indexing_llm="", config_fingerprint="", embedding_model=""
         )
-    except HTTPException:
+    except (HTTPException, AccessError):
         raise
     except Exception as e:
         logger.error(f"Failed to retry KB '{kb_name}': {e}")
@@ -4395,7 +4534,7 @@ async def get_progress(kb_name: str):
             return {"status": "not_started", "message": "Initialization not started"}
 
         return progress
-    except HTTPException:
+    except (HTTPException, AccessError):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -4409,7 +4548,7 @@ async def clear_progress(kb_name: str):
         progress_tracker = ProgressTracker(resolved_name, base_dir)
         progress_tracker.clear()
         return {"status": "success", "message": f"Progress cleared for {kb_name}"}
-    except HTTPException:
+    except (HTTPException, AccessError):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -4735,7 +4874,7 @@ async def link_folder(kb_name: str, request: LinkFolderRequest):
         folder_info = manager.link_folder(resolved_name, request.folder_path)
         logger.info(f"Linked folder '{request.folder_path}' to KB '{kb_name}'")
         return LinkedFolderInfo(**folder_info)
-    except HTTPException:
+    except (HTTPException, AccessError):
         raise
     except ValueError as e:
         error_msg = str(e)
@@ -4754,7 +4893,7 @@ async def get_linked_folders(kb_name: str):
         manager = manager_for_resource(resource)
         folders = manager.get_linked_folders(resource.name)
         return [LinkedFolderInfo(**f) for f in folders]
-    except HTTPException:
+    except (HTTPException, AccessError):
         raise
     except ValueError:
         raise HTTPException(status_code=404, detail=f"Knowledge base '{kb_name}' not found")
@@ -4773,7 +4912,7 @@ async def unlink_folder(kb_name: str, folder_id: str):
             raise HTTPException(status_code=404, detail=f"Folder '{folder_id}' not found")
         logger.info(f"Unlinked folder '{folder_id}' from KB '{kb_name}'")
         return {"message": "Folder unlinked successfully", "folder_id": folder_id}
-    except HTTPException:
+    except (HTTPException, AccessError):
         raise
     except ValueError:
         raise HTTPException(status_code=404, detail=f"Knowledge base '{kb_name}' not found")
@@ -4794,6 +4933,9 @@ async def sync_folder(kb_name: str, folder_id: str, background_tasks: Background
     """
     try:
         manager, kb_name, kb_base_dir = _writable_kb(kb_name)
+        # See upload_files(): resolve the destination scope before queueing so a
+        # failing lookup cannot leave a task-less "starting" progress entry.
+        storage_workspace_id = workspace_id_for_kb_base_dir(kb_base_dir)
         kb_entry = _load_kb_entry_or_404(manager, kb_name)
         _assert_kb_writable_or_409(kb_name, kb_entry)
         kb_provider = _validate_registered_provider(
@@ -4858,7 +5000,7 @@ async def sync_folder(kb_name: str, folder_id: str, background_tasks: Background
             folder_id=folder_id,  # Pass folder_id to update state on success
             folder_root=folder_path,  # Preserve each file's path relative to this root
             owner=get_current_user(),
-            storage_workspace_id=workspace_id_for_kb_base_dir(kb_base_dir),
+            storage_workspace_id=storage_workspace_id,
         )
 
         return SyncFolderResponse(
@@ -4870,8 +5012,10 @@ async def sync_folder(kb_name: str, folder_id: str, background_tasks: Background
             file_count=len(files_to_process),
             task_id=task_id,
         )
-    except HTTPException:
+    except (HTTPException, AccessError):
         raise
+    except WorkspaceError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError:
         raise HTTPException(status_code=404, detail=f"Knowledge base '{kb_name}' not found")
     except Exception as e:
@@ -4957,7 +5101,7 @@ def _knowledge_source_errors(kb_name: str, *, validation_status: int = 404):
     """Translate source-service failures without duplicating route ladders."""
     try:
         yield
-    except HTTPException:
+    except (HTTPException, AccessError):
         raise
     except ValueError as exc:
         detail = str(exc)

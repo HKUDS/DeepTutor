@@ -4,12 +4,9 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 from functools import wraps
-import importlib.util
 import inspect
 import json
 from typing import Any, AsyncIterator
-
-from deeptutor.services.notebook import get_notebook_manager
 
 from .container import get_application_container
 from .contracts import TurnRequest
@@ -76,6 +73,11 @@ class DeepTutorApp:
 
     @property
     def notebooks(self):
+        from deeptutor.modules.catalog import require_module
+
+        require_module("notebook")
+        from deeptutor.services.notebook import get_notebook_manager
+
         with self._workspace_context():
             return get_notebook_manager()
 
@@ -114,19 +116,15 @@ class DeepTutorApp:
 
     def get_capability_availability(self, capability: str) -> CapabilityAvailability:
         resolved = self.resolve_capability(capability)
-        if resolved == "math_animator":
-            available = importlib.util.find_spec("manim") is not None
-            return CapabilityAvailability(
-                name=resolved,
-                available=available,
-                install_hint=(
-                    ""
-                    if available
-                    else "Install with `pip install -e '.[math-animator]'` "
-                    "or `pip install -r requirements/math-animator.txt`."
-                ),
-            )
-        return CapabilityAvailability(name=resolved, available=True)
+        from deeptutor.modules.catalog import contribution_owner, module_statuses
+
+        owner = contribution_owner("capabilities", resolved)
+        status = next(row for row in module_statuses() if row["id"] == owner)
+        return CapabilityAvailability(
+            name=resolved,
+            available=status["ready"],
+            install_hint="; ".join(status["issues"]) if not status["ready"] else "",
+        )
 
     async def start_turn(
         self, request: TurnRequest | dict[str, Any]
@@ -159,14 +157,24 @@ class DeepTutorApp:
         await self.container.start()
         from deeptutor.services.workspace.context import current_workspace_id, workspace_context
 
-        with workspace_context(
-            self._turn_workspaces.get(
-                turn_id,
-                self.workspace_id if self.workspace_id is not None else current_workspace_id(),
-            )
-        ):
-            async for item in self.turns.subscribe_turn(turn_id, after_seq=after_seq):
+        workspace_id = self._turn_workspaces.get(
+            turn_id, self.workspace_id if self.workspace_id is not None else current_workspace_id()
+        )
+        with workspace_context(workspace_id) as scope:
+            stream = self.turns.subscribe_turn(turn_id, after_seq=after_seq)
+        try:
+            while True:
+                with workspace_context(scope):
+                    try:
+                        item = await anext(stream)
+                    except StopAsyncIteration:
+                        return
                 yield item
+        finally:
+            aclose = getattr(stream, "aclose", None)
+            if aclose is not None:
+                with workspace_context(scope):
+                    await aclose()
 
     async def cancel_turn(self, turn_id: str) -> bool:
         await self.container.start()
@@ -205,7 +213,11 @@ class DeepTutorApp:
         overrides: dict[str, Any] | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         await self.container.start()
-        return await self.turns.regenerate_last_turn(session_id, overrides=overrides)
+        from deeptutor.services.workspace.context import current_workspace_id
+
+        result = await self.turns.regenerate_last_turn(session_id, overrides=overrides)
+        self._turn_workspaces[result[1]["id"]] = current_workspace_id()
+        return result
 
     @_in_app_workspace
     async def list_sessions(self, limit: int = 50, offset: int = 0) -> list[dict[str, Any]]:

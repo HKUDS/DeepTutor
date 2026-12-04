@@ -3,8 +3,7 @@
 Covers the tree-termination path (``_terminate`` / ``_send_tree_signal``),
 port-listener cleanup (``_kill_port_listeners``) and marker-file corruption
 tolerance for the packaged-web cache, the source production build and the
-detached-runtime state. Every child process is mocked — no real service is
-started and no product code is changed.
+detached-runtime state. Process shutdown integration tests live in test_launcher_shutdown.py.
 """
 
 from __future__ import annotations
@@ -93,7 +92,9 @@ def test_send_tree_signal_uses_process_group_when_known(monkeypatch) -> None:
     killpg_calls: list[tuple[int, signal.Signals]] = []
     kill_calls: list[tuple[int, signal.Signals]] = []
     monkeypatch.setattr(launcher.os, "name", "posix")
-    monkeypatch.setattr(launcher.os, "killpg", lambda pgid, sig: killpg_calls.append((pgid, sig)))
+    monkeypatch.setattr(
+        launcher.os, "killpg", lambda pgid, sig: killpg_calls.append((pgid, sig)), raising=False
+    )
     monkeypatch.setattr(launcher.os, "kill", lambda pid, sig: kill_calls.append((pid, sig)))
 
     launcher._send_tree_signal(4242, 4242, signal.SIGTERM)
@@ -106,7 +107,9 @@ def test_send_tree_signal_falls_back_to_single_pid_without_pgid(monkeypatch) -> 
     killpg_calls: list[tuple[int, signal.Signals]] = []
     kill_calls: list[tuple[int, signal.Signals]] = []
     monkeypatch.setattr(launcher.os, "name", "posix")
-    monkeypatch.setattr(launcher.os, "killpg", lambda pgid, sig: killpg_calls.append((pgid, sig)))
+    monkeypatch.setattr(
+        launcher.os, "killpg", lambda pgid, sig: killpg_calls.append((pgid, sig)), raising=False
+    )
     monkeypatch.setattr(launcher.os, "kill", lambda pid, sig: kill_calls.append((pid, sig)))
 
     launcher._send_tree_signal(4242, None, signal.SIGTERM)
@@ -123,6 +126,13 @@ def test_send_tree_signal_ignores_missing_pid(monkeypatch) -> None:
     launcher._send_tree_signal(None, None, signal.SIGTERM)
 
     assert kill_calls == []
+
+
+def test_the_kill_signal_cannot_be_confused_with_terminate() -> None:
+    """The ladder sends TERM, waits, then sends KILL. Windows has no SIGKILL;
+    if the fallback were SIGTERM, the graceful taskkill and the forced one
+    would be the same command and the ladder would have one real round."""
+    assert launcher.KILL_SIGNAL != signal.SIGTERM
 
 
 def test_send_tree_signal_windows_uses_taskkill_with_force_only_on_kill(
@@ -143,70 +153,6 @@ def test_send_tree_signal_windows_uses_taskkill_with_force_only_on_kill(
 
     assert commands[0] == ["taskkill", "/PID", "4242", "/T"]
     assert commands[1] == ["taskkill", "/PID", "4242", "/T", "/F"]
-
-
-# --------------------------------------------------------------------------
-# _terminate — SIGTERM, wait, then escalate to KILL
-# --------------------------------------------------------------------------
-
-
-def test_terminate_skips_none_and_already_finished_processes(monkeypatch) -> None:
-    signals = _SignalRecorder()
-    monkeypatch.setattr(launcher, "_send_tree_signal", signals)
-    monkeypatch.setattr(launcher, "_log", lambda _message: None)
-
-    launcher._terminate(None)
-    launcher._terminate(_managed(4242, returncode=0))
-
-    assert signals.calls == []
-
-
-def test_terminate_sends_sigterm_to_the_process_group(monkeypatch) -> None:
-    signals = _SignalRecorder()
-    monkeypatch.setattr(launcher, "_send_tree_signal", signals)
-    monkeypatch.setattr(launcher, "_log", lambda _message: None)
-
-    launcher._terminate(_managed(4242))
-
-    assert signals.calls == [(4242, 4242, signal.SIGTERM)]
-
-
-def test_terminate_escalates_to_kill_when_sigterm_times_out(monkeypatch) -> None:
-    signals = _SignalRecorder()
-    monkeypatch.setattr(launcher, "_send_tree_signal", signals)
-    monkeypatch.setattr(launcher, "_log", lambda _message: None)
-    proc = _managed(4242, wait_error=subprocess.TimeoutExpired(cmd="uvicorn", timeout=8))
-
-    launcher._terminate(proc)
-
-    assert signals.calls == [
-        (4242, 4242, signal.SIGTERM),
-        (4242, 4242, launcher.KILL_SIGNAL),
-    ]
-
-
-def test_terminate_swallows_signal_errors_and_still_reaps(monkeypatch) -> None:
-    waited: list[float] = []
-
-    def failing_signal(_pid, _pgid, _sig) -> None:
-        raise OSError("signal delivery failed")
-
-    class _ReapingProcess(_FakeProcess):
-        def wait(self, timeout: float | None = None) -> int:
-            waited.append(timeout or 0.0)
-            return 0
-
-    proc = launcher.ManagedProcess(
-        name="backend",
-        process=_ReapingProcess(4242),
-        pgid=4242,
-    )
-    monkeypatch.setattr(launcher, "_send_tree_signal", failing_signal)
-    monkeypatch.setattr(launcher, "_log", lambda _message: None)
-
-    launcher._terminate(proc)
-
-    assert waited == [8]
 
 
 # --------------------------------------------------------------------------

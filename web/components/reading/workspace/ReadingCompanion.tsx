@@ -53,7 +53,7 @@ import {
   type ReadingConversation,
   type ReadingLibraryMaterial,
 } from "@/lib/reading-workspace-api";
-import { READER_ASK_EVENT } from "@/components/reading/ReaderPane";
+import { READER_ASK_EVENT } from "@/components/reading/reading-actions-context";
 import {
   focusReadingComposer,
   useReadingActions,
@@ -85,6 +85,7 @@ export function ReadingCompanion({
   onClearSelection,
   onOpenLinker,
   prefillInputRef,
+  head,
 }: {
   workspaceId: string;
   /** The material currently open in the reader, if any. */
@@ -98,6 +99,8 @@ export function ReadingCompanion({
   onClearSelection: () => void;
   onOpenLinker: () => void;
   prefillInputRef: React.MutableRefObject<((text: string) => void) | null>;
+  /** The sheet's own header, with the companion's controls. */
+  head?: React.ReactNode;
 }) {
   const { t } = useTranslation();
   const {
@@ -362,11 +365,12 @@ export function ReadingCompanion({
   );
 
   return (
-    <aside className="absolute inset-y-0 right-0 z-30 flex w-[min(420px,100%)] min-h-0 min-w-0 flex-col bg-[var(--card)] shadow-[-18px_0_42px_rgba(0,0,0,.12)] dark:bg-[var(--background)] xl:static xl:w-auto xl:shadow-none">
-      {/* No header of its own: the workspace bar above already names this
-          column, and its actions live there (new conversation, quiz) or in
-          the workspace ⋯ (save, export, link). The question list is the one
-          thing that still opens here, over the conversation it jumps through. */}
+    <aside className="dt-reading-companion absolute inset-y-0 right-0 z-30 flex w-[min(420px,100%)] min-h-0 min-w-0 flex-col bg-[var(--card)] shadow-[-18px_0_42px_rgba(0,0,0,.12)] dark:bg-[var(--background)] xl:static xl:row-span-2 xl:row-start-1 xl:w-auto xl:shadow-none xl:[grid-column:-2/-1]">
+      {head}
+      {/* Its own header on its own sheet: what the companion is doing and
+          its three controls sit with it, not across the page in the bar.
+          The question list opens here, over the conversation it jumps
+          through; saving, exporting and linking stay in the workspace ⋯. */}
       {turnsOpen && (
         <div className="relative z-50 h-0">
           <div className="fixed inset-0" onClick={closeTurns} />
@@ -405,30 +409,9 @@ export function ReadingCompanion({
         // without it the browser's own scroll anchoring fights the pin every
         // time a code block or KaTeX span reflows.
         data-chat-scroll-root="true"
-        onScroll={() => {
-          const container = messagesContainerRef.current;
-          if (!container) return;
-          const distanceFromBottom =
-            container.scrollHeight -
-            container.scrollTop -
-            container.clientHeight;
-          // Arm-only while streaming: the exported handler decides "did the
-          // user move?" by distance-from-bottom alone, a fine proxy in a
-          // 960px column but not in this 380px one — a single paragraph
-          // reflowing mid-answer can clear 80px with no user intent at all,
-          // and using that to RELEASE the pin mid-turn used to kill it
-          // halfway through a reply. Confirming the user scrolled back near
-          // the bottom is safe either way, though — that's a real "let me
-          // keep following" signal regardless of column width — so only that
-          // direction runs unconditionally; releasing on distance alone
-          // waits for the turn to finish (a gesture already releases it
-          // instantly and unconditionally, inside the hook itself).
-          if (distanceFromBottom < 80) {
-            shouldAutoScrollRef.current = true;
-          } else if (!state.isStreaming) {
-            handleMessagesScroll();
-          }
-        }}
+        // The shared gesture-aware heuristic, unconditionally — the same
+        // handler /chat uses.
+        onScroll={handleMessagesScroll}
         // No rule above the composer: the last lines fade out instead, so the
         // composer floats over the conversation as it does on /chat. The
         // bottom padding keeps that fade over empty space, not the last line.
@@ -473,6 +456,7 @@ export function ReadingCompanion({
           <CompanionWelcome hasMaterial={Boolean(material)} />
         )}
         <ReadingActionCards
+          selection={selection}
           sessionId={state.sessionId}
           onFollowUp={followUpCard}
         />

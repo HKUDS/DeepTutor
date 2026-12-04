@@ -46,13 +46,6 @@ def _utcnow_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _url_to_filename(url: str, base_path_prefix: str) -> str:
-    """Stable ``.md`` filename derived from a page URL."""
-    from deeptutor.services.web_source.crawler import _to_filename
-
-    return _to_filename(url, base_path_prefix)
-
-
 def _record_sync_failure(
     kb_name: str,
     source_id: str,
@@ -80,8 +73,8 @@ async def _rebuild_index_after_removal(
     base_dir: str,
 ) -> int:
     """Rebuild the bound provider so removed pages cannot remain retrievable."""
-    from deeptutor.services.rag.file_routing import FileTypeRouter
     from deeptutor.services.rag.service import RAGService
+    from deeptutor.utils.file_types import FileTypeRouter
 
     files = FileTypeRouter.collect_supported_files(raw_dir, recursive=True)
     if not files:

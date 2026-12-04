@@ -65,7 +65,27 @@ async def test_explicit_reply_language_stays_with_one_conversation(
 
 @pytest.mark.parametrize(
     "code",
-    ["en", "zh", "zh-tw", "ja", "ko", "es", "fr", "de", "ru", "pt", "it", "ar", "pl", "uk", "ms"],
+    [
+        "en",
+        "zh",
+        "zh-tw",
+        "ja",
+        "ko",
+        "es",
+        "fr",
+        "de",
+        "ru",
+        "pt",
+        "it",
+        "ar",
+        "pl",
+        "uk",
+        "ms",
+        "vi",
+        "tr",
+        "hi",
+        "fa",
+    ],
 )
 def test_selector_accepts_every_supported_response_language(code: str) -> None:
     assert TurnRequest(content="hi", reply_language_override=code).reply_language_override == code
@@ -102,3 +122,50 @@ async def test_selector_does_not_create_a_missing_session(
         )
     assert error.value.status_code == 404
     assert await store.get_session("missing") is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("selector", "overrides", "expected"),
+    [
+        (None, {}, "ja"),
+        ("fr", {}, "fr"),
+        (None, {"language": "zh-tw"}, "zh-tw"),
+        ("fr", {"reply_language_override": None}, "ja"),
+        ("fr", {"reply_language_override": "es"}, "es"),
+        (None, {"replay_snapshot": True}, "en"),
+    ],
+)
+async def test_regenerate_resolves_current_language_without_pinning_old_default(
+    monkeypatch: pytest.MonkeyPatch, tmp_path, selector, overrides, expected
+) -> None:
+    store = SQLiteSessionStore(tmp_path / "regenerate-language.db")
+    runtime = TurnRuntimeManager(store)
+    current_language = "en"
+    captured = []
+
+    monkeypatch.setattr(
+        "deeptutor.services.settings.interface_settings.get_response_language",
+        lambda **_: current_language,
+    )
+
+    async def capture_turn(execution) -> None:
+        captured.append(execution.payload["language"])
+        await store.transition_turn(execution.turn_id, "completed")
+
+    monkeypatch.setattr(runtime, "_run_turn", capture_turn)
+    session, turn = await runtime.start_turn(
+        {"content": "Explain gravity", "reply_language_override": selector}
+    )
+    await runtime._executions[turn["id"]].task
+    await store.add_message(
+        session["id"],
+        role="user",
+        content="Explain gravity",
+        metadata={"request_snapshot": {"language": "en"}},
+    )
+    # Simulate changing Settings without sending another message first.
+    current_language = "ja"
+    _, regenerated = await runtime.regenerate_last_turn(session["id"], overrides=overrides)
+    await runtime._executions[regenerated["id"]].task
+    assert captured[-1] == expected

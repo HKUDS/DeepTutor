@@ -133,6 +133,8 @@ PROVIDER_ALIASES = {
     "azureopenai": "azure_openai",
     "google": "gemini",
     "google_genai": "gemini",
+    "x_ai": "xai",
+    "grok": "xai",
     "claude": "anthropic",
     "openai_compatible": "custom",
     "openai-compatible": "custom",
@@ -147,7 +149,10 @@ PROVIDER_ALIASES = {
     "codebuddy-code": "codebuddy",
     "codebuddy_code": "codebuddy",
     "workbuddy": "codebuddy",
+    "claude-code": "claude_code",
+    "claudecode": "claude_code",
     "lm-studio": "lm_studio",
+    "lite_llm": "litellm",
     "atlas": "atlascloud",
     "atlas_cloud": "atlascloud",
     "atlas-cloud": "atlascloud",
@@ -156,6 +161,7 @@ PROVIDER_ALIASES = {
     "cheaper_inference": "cheaperinference",
     "api route": "api_route",
     "future_infra": "futureinfra",
+    "model_go": "modelgo",
     "y-api": "y_api",
     "yapi": "y_api",
 }
@@ -180,8 +186,20 @@ ANTHROPIC_EFFORT_BASED_FAMILIES: tuple[str, ...] = (
     "claude-opus-4-8",
     "claude-opus-5",
     "claude-sonnet-5",
+    "claude-haiku-5",
     "claude-fable-5",
     "claude-mythos-5",
+)
+
+# OpenAI reasoning models accept only their default temperature and answer
+# HTTP 400 to any other value, on Azure deployments as on OpenAI itself. The
+# services providers' ``_supports_temperature`` skips it for the same names;
+# the agentic Chat Completions path relies on these overrides (#2181).
+OPENAI_REASONING_FAMILIES: tuple[str, ...] = ("gpt-6", "gpt-5", "o1", "o3", "o4")
+# ``find_by_model`` maps gpt-* names to OpenAI but not bare o-series ids such
+# as ``o3-mini``, so the bindings that serve them carry the rule themselves.
+_OPENAI_REASONING_OVERRIDES: tuple[tuple[str, dict[str, Any]], ...] = tuple(
+    (family, {"temperature": None}) for family in OPENAI_REASONING_FAMILIES
 )
 
 
@@ -198,6 +216,7 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         display_name="Custom",
         backend="openai_compat",
         is_direct=True,
+        model_overrides=_OPENAI_REASONING_OVERRIDES,
     ),
     ProviderSpec(
         name="custom_anthropic",
@@ -215,6 +234,7 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         display_name="Azure OpenAI",
         backend="azure_openai",
         is_direct=True,
+        model_overrides=_OPENAI_REASONING_OVERRIDES,
     ),
     # === Gateways (detected by api_key / api_base, route any model) ========
     ProviderSpec(
@@ -259,6 +279,18 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         is_gateway=True,
         detect_by_base_keyword="siliconflow",
         default_api_base="https://api.siliconflow.cn/v1",
+        thinking_style="enable_thinking",
+    ),
+    ProviderSpec(
+        name="modelgo",
+        keywords=("modelgo", "model go"),
+        env_key="MODELGO_API_KEY",
+        display_name="ModelGo",
+        backend="openai_compat",
+        is_gateway=True,
+        detect_by_base_keyword="modelgo",
+        default_api_base="https://api.modelgo.ai/v1",
+        api_base_by_format=(("anthropic", "https://api.modelgo.ai"),),
     ),
     ProviderSpec(
         name="novita",
@@ -362,6 +394,47 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         default_api_base="https://onomeo.com/v1",
     ),
     ProviderSpec(
+        name="runcrate",
+        keywords=("runcrate",),
+        env_key="RUNCRATE_API_KEY",
+        display_name="Runcrate",
+        backend="openai_compat",
+        is_gateway=True,
+        detect_by_base_keyword="runcrate",
+        default_api_base="https://api.runcrate.ai/v1",
+    ),
+    ProviderSpec(
+        name="llmtr",
+        keywords=("llmtr",),
+        env_key="LLMTR_API_KEY",
+        display_name="LLMTR",
+        backend="openai_compat",
+        is_gateway=True,
+        detect_by_key_prefix="llmtr-",
+        detect_by_base_keyword="llmtr",
+        default_api_base="https://llmtr.com/v1",
+    ),
+    ProviderSpec(
+        name="cloudgpu",
+        keywords=("cloudgpu",),
+        env_key="CLOUDGPU_API_KEY",
+        display_name="CloudGPU",
+        backend="openai_compat",
+        is_gateway=True,
+        detect_by_base_keyword="cloudgpu",
+        default_api_base="https://cloudgpu.app/v1",
+    ),
+    ProviderSpec(
+        name="standardcompute",
+        keywords=("standardcompute",),
+        env_key="STANDARDCOMPUTE_API_KEY",
+        display_name="Standard Compute",
+        backend="openai_compat",
+        is_gateway=True,
+        detect_by_base_keyword="stdcmpt",
+        default_api_base="https://api.stdcmpt.com/v1",
+    ),
+    ProviderSpec(
         name="volcengine",
         keywords=("volcengine", "volces", "ark"),
         env_key="OPENAI_API_KEY",
@@ -429,6 +502,9 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         backend="openai_compat",
         default_api_base="https://api.openai.com/v1",
         supports_max_completion_tokens=True,
+        # This model rule also applies when GPT-5 is reached through a
+        # generic OpenAI-compatible binding or gateway.
+        model_overrides=_OPENAI_REASONING_OVERRIDES,
     ),
     ProviderSpec(
         name="openai_codex",
@@ -461,6 +537,16 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         supports_stream_options=False,
     ),
     ProviderSpec(
+        name="claude_code",
+        keywords=("claude-code", "claude_code"),
+        env_key="",
+        display_name="Claude Code (subscription)",
+        backend="claude_code",
+        is_oauth=True,
+        strip_model_prefix=True,
+        supports_stream_options=False,
+    ),
+    ProviderSpec(
         name="deepseek",
         keywords=("deepseek",),
         env_key="DEEPSEEK_API_KEY",
@@ -487,6 +573,7 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         backend="openai_compat",
         env_extras=(("ZHIPUAI_API_KEY", "{api_key}"),),
         default_api_base="https://open.bigmodel.cn/api/paas/v4",
+        thinking_style="thinking_type",
     ),
     ProviderSpec(
         name="dashscope",
@@ -519,6 +606,7 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
             ("^k3", {"temperature": None}),
         ),
         model_id_families=("k3",),
+        thinking_style="thinking_type",
     ),
     # MiniMax runs two separate platforms: global (platform.minimax.io /
     # api.minimax.io) and mainland China (platform.minimaxi.com /
@@ -552,6 +640,18 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         display_name="Mistral",
         backend="openai_compat",
         default_api_base="https://api.mistral.ai/v1",
+    ),
+    # xAI's OpenAI-compatible surface serves the full Grok language-model
+    # catalog from https://api.x.ai/v1; model ids are discovered from
+    # GET /v1/models, so new Grok releases appear without a catalog update.
+    ProviderSpec(
+        name="xai",
+        keywords=("xai", "grok"),
+        env_key="XAI_API_KEY",
+        display_name="xAI (Grok)",
+        backend="openai_compat",
+        default_api_base="https://api.x.ai/v1",
+        model_id_families=("grok",),
     ),
     ProviderSpec(
         name="stepfun",
@@ -597,6 +697,16 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         is_local=True,
         detect_by_base_keyword="1234",
         default_api_base="http://localhost:1234/v1",
+    ),
+    ProviderSpec(
+        name="litellm",
+        keywords=("litellm",),
+        env_key="LITELLM_MASTER_KEY",
+        display_name="LiteLLM",
+        backend="openai_compat",
+        is_local=True,
+        detect_by_base_keyword="4000",
+        default_api_base="http://localhost:4000/v1",
     ),
     ProviderSpec(
         name="llama_cpp",
@@ -818,6 +928,9 @@ def _matching_overrides(spec: ProviderSpec, model_lower: str) -> dict[str, Any]:
             if pattern.startswith("^")
             else pattern in model_lower
         )
+        if pattern == "gpt-6":
+            family = model_lower.rsplit("/", 1)[-1]
+            matched = family == "gpt-6" or family.startswith(("gpt-6-", "gpt-6."))
         if matched:
             return dict(overrides)
     return {}

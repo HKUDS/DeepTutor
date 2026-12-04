@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 import importlib
 from pathlib import Path
 
@@ -46,6 +47,26 @@ def workspace_api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     app.include_router(module.settings_router, prefix="/api/settings/workspace")
     app.include_router(module.files_router, prefix="/files/workspace-items")
     return TestClient(app), service
+
+
+def test_workspace_folder_picker_browses_only_configured_server_roots(
+    workspace_api, tmp_path: Path, monkeypatch
+) -> None:
+    client, _ = workspace_api
+    root = tmp_path / "server-projects"
+    (root / "oss" / "flashinfer").mkdir(parents=True)
+    monkeypatch.setenv("DEEPTUTOR_WORKSPACE_BROWSER_ROOTS", str(root))
+    response = client.get("/api/settings/workspace/folders")
+    assert response.status_code == 200
+    assert response.json()["folders"] == [{"name": "oss", "path": str(root / "oss")}]
+    nested = client.get("/api/settings/workspace/folders", params={"path": str(root / "oss")})
+    assert nested.json()["parent"] == str(root)
+    assert nested.json()["folders"][0]["name"] == "flashinfer"
+    assert (
+        client.get("/api/settings/workspace/folders", params={"path": str(root.parent)}).status_code
+        == 400
+    )
+    assert not (root / "outputs").exists()
 
 
 def test_workspace_settings_select_and_reset(workspace_api, tmp_path: Path) -> None:
@@ -134,6 +155,32 @@ def test_workspace_item_endpoint_serves_the_published_snapshot(workspace_api) ->
     assert "inline" in response.headers["content-disposition"]
     assert response.headers["x-content-type-options"] == "nosniff"
     assert response.headers["content-security-policy"].startswith("sandbox;")
+
+
+@pytest.mark.parametrize("mime_type", ["text/markdown; charset=utf-8", "text/x-markdown", ""])
+def test_workspace_markdown_browser_view_uses_the_filename_and_normalized_mime(
+    workspace_api, monkeypatch, mime_type
+):
+    client, service = workspace_api
+    binding = service.current_binding(ensure_output=True)
+    source = binding.root / "notes.md"
+    source.write_text("# Snapshot", encoding="utf-8")
+    item = service.publish(binding, [{"path": "notes.md"}])[0]
+    blob, _ = service.resolve_published_item(item.workspace_id, item.workspace_item_id)
+    assert not blob.suffix
+    monkeypatch.setattr(
+        service, "resolve_published_item", lambda *_: (blob, replace(item, mime_type=mime_type))
+    )
+
+    metadata = client.head(item.url)
+    assert metadata.status_code == 200
+    assert 'filename="notes.md"' in metadata.headers["content-disposition"]
+    assert metadata.headers["content-type"].startswith(mime_type or "text/markdown")
+
+    browser_view = client.get(item.url, params={"view": "browser"})
+    assert browser_view.status_code == 200
+    assert browser_view.headers["content-type"].startswith("text/plain")
+    assert browser_view.text == "# Snapshot"
 
 
 @pytest.fixture
@@ -255,3 +302,21 @@ def test_workspace_migration_api_blocks_active_turns_and_keeps_bindings(
     assert result.status_code == 200
     assert service.validate_chat_binding(row["workspace_id"]).root == individual
     assert client.post("/api/settings/workspace/registrations/system-snapshot").status_code == 200
+
+
+def test_successful_workspace_write_probe_ignores_cleanup_failures(
+    workspace_api, tmp_path, monkeypatch
+):
+    _, service = workspace_api
+    root = tmp_path / "custom"
+    root.mkdir()
+    original = Path.unlink
+
+    def locked_probe(self, *args, **kwargs):
+        if self.name.startswith(".dt-wp-"):
+            raise RuntimeError("antivirus cleanup hook failed")
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", locked_probe)
+    service.set_workspace(root)
+    assert service.current_binding().root == root.resolve()

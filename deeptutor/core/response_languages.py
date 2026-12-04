@@ -16,6 +16,11 @@ SUPPORTED_RESPONSE_LANGUAGES: tuple[str, ...] = (
     "pl",
     "uk",
     "ms",
+    "vi",
+    "tr",
+    "hi",
+    "hu",
+    "fa",
 )
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import subprocess
 import sys
 from types import SimpleNamespace
 
@@ -111,7 +112,7 @@ async def test_example_worker_tool_and_capability(tmp_path, monkeypatch) -> None
     monkeypatch.setattr(runtime, "get_plugin_registry", lambda: registry)
     manifest = parse_manifest(_raw_manifest())
     installation = _installation(tmp_path)
-    example_root = Path(__file__).parents[2] / "examples" / "plugins" / "learning_echo"
+    example_root = Path(__file__).parents[2] / "docs-for-dev" / "examples" / "learning_echo"
     monkeypatch.setattr(
         "deeptutor.plugins.runtime._clean_env",
         lambda: {
@@ -146,7 +147,7 @@ def test_example_worker_http_route(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(runtime, "get_plugin_registry", lambda: registry)
     manifest = parse_manifest(_raw_manifest())
     installation = _installation(tmp_path)
-    example_root = Path(__file__).parents[2] / "examples" / "plugins" / "learning_echo"
+    example_root = Path(__file__).parents[2] / "docs-for-dev" / "examples" / "learning_echo"
     monkeypatch.setattr(
         "deeptutor.plugins.runtime._clean_env",
         lambda: {**dict(os.environ), "PYTHONPATH": str(example_root)},
@@ -276,3 +277,54 @@ def test_one_failed_worker_does_not_block_other_managed_extensions(tmp_path, mon
     workers = runtime.load_enabled_workers(registry)
 
     assert isinstance(workers[0], _Capability)
+
+
+@pytest.mark.parametrize("kind", ["tool", "capability"])
+def test_typed_loader_only_describes_requested_worker(tmp_path, monkeypatch, kind) -> None:
+    registry = _registry(tmp_path)
+    registry.approve("org.deeptutor.learning_echo")
+    example_root = Path(__file__).parents[2] / "docs-for-dev" / "examples" / "learning_echo"
+    monkeypatch.setattr(
+        runtime, "_clean_env", lambda: {**os.environ, "PYTHONPATH": str(example_root)}
+    )
+    operations = []
+    request = runtime._WorkerClient.request
+
+    def record_request(client, operation, payload=None):
+        operations.append(operation)
+        return request(client, operation, payload)
+
+    monkeypatch.setattr(runtime._WorkerClient, "request", record_request)
+    if kind == "tool":
+        (tool,) = runtime.load_enabled_tools(registry)
+        assert tool.get_definition().name == "learning_echo"
+    else:
+        (capability,) = runtime.load_enabled_capabilities(registry)
+        assert capability.name == "learning_echo_capability"
+    assert operations == [f"describe_{kind}"]
+
+
+_WINDOWS_SYSTEM_ENV = ("SYSTEMROOT", "WINDIR", "TEMP", "TMP", "USERPROFILE", "PATHEXT")
+
+
+def test_worker_env_keeps_windows_system_variables_only(monkeypatch, tmp_path) -> None:
+    for key in _WINDOWS_SYSTEM_ENV:
+        monkeypatch.setenv(key, os.environ.get(key) or str(tmp_path))
+    monkeypatch.setenv("DEEPTUTOR_TEST_PROVIDER_KEY", "not-for-plugins")
+
+    env = runtime._clean_env()
+
+    assert {key: env.get(key) for key in _WINDOWS_SYSTEM_ENV} == {
+        key: os.environ[key] for key in _WINDOWS_SYSTEM_ENV
+    }
+    assert "DEEPTUTOR_TEST_PROVIDER_KEY" not in env
+
+
+def test_worker_env_can_open_a_socket() -> None:
+    # On Windows a child without SYSTEMROOT fails here with WinError 10106,
+    # before any plugin code (asyncio, httpx, ...) gets to run.
+    probe = "import socket; socket.socket().close()"
+    completed = subprocess.run(
+        [sys.executable, "-c", probe], env=runtime._clean_env(), capture_output=True
+    )
+    assert completed.returncode == 0, completed.stderr.decode(errors="replace")

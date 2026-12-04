@@ -66,7 +66,7 @@ def test_replay_preserves_exact_protocol_without_duplicating_the_display_rows():
     assert source[-1]["metadata"] == {}
 
 
-def test_replay_replaces_only_marked_runtime_snapshots_and_keeps_dialogue():
+def test_replay_preserves_all_runtime_snapshots_and_dialogue_in_order():
     first = turn_record()
     first["messages"].insert(
         0,
@@ -88,8 +88,7 @@ def test_replay_replaces_only_marked_runtime_snapshots_and_keeps_dialogue():
     original = rows(first) + rows(second, start=3)
     before = deepcopy(original)
     result = replay_history(original)
-    assert sum(m.get("_context_snapshot") == "memory" for m in result) == 1
-    assert result[4]["content"] == "new runtime state"
+    assert result == first["messages"] + second["messages"]
     assert sum(m.get("content") == "Original answer" for m in result) == 2
     assert original == before
 
@@ -106,6 +105,22 @@ def test_legacy_mastery_suffix_is_removed_but_literal_user_quote_is_preserved():
     assert replay_history(source)[0]["content"] == "Question"
     source[0]["content"] = "Please explain this literal quotation:\n" + suffix
     assert replay_history(source)[0]["content"] == record["messages"][0]["content"]
+
+
+def test_tagged_mastery_status_snapshot_replays_byte_for_byte():
+    """Issue #2922: the legacy suffix cleanup must not blank a separate snapshot."""
+    import json
+
+    from deeptutor.services.session.model_history import _MASTERY_SNAPSHOT_NOTICE
+
+    snapshot = {
+        "role": "user",
+        "content": _MASTERY_SNAPSHOT_NOTICE + json.dumps({"path_id": "p", "map": {}}),
+        "_context_snapshot": "mastery_status_snapshot",
+    }
+    record = turn_record()
+    record["messages"].insert(0, dict(snapshot))
+    assert replay_history(rows(record))[0] == snapshot
 
 
 def test_invalid_or_incomplete_protocol_uses_display_history():
@@ -296,7 +311,7 @@ async def test_budget_uses_the_replayed_route_and_preserves_stored_signed_state(
         session_id="s",
         llm_config=SimpleNamespace(binding="openai", model="gpt-test", context_window=16000),
     )
-    builder._summarize.assert_awaited_once()
+    builder._summarize.assert_not_awaited()
     assert records == before
 
 
@@ -371,3 +386,100 @@ async def test_recompaction_retains_prior_summary_when_history_replay_has_no_sum
     assert request["messages"][-1]["content"] == "[Conversation summary]\nEarlier stable preference"
     assert all("_context_snapshot" not in message for message in request["messages"])
     assert "already condensed" not in str(request["messages"])
+
+
+@pytest.mark.parametrize("representation", ["direct", "private", "content"])
+def test_completed_turn_replay_drops_thinking_before_a_new_question(representation):
+    from deeptutor.services.llm.provider_core.anthropic_provider import AnthropicProvider
+
+    record = turn_record()
+    # A completed stored turn may end with a tool result. The following user
+    # question must not be confused with another tool-loop continuation.
+    record["messages"].pop()
+    thought = {"type": "thinking", "thinking": "old thought", "signature": "old-signature"}
+    assistant = record["messages"][1]
+    encrypted = {"type": "reasoning", "id": "r", "encrypted_content": "opaque"}
+    assistant["_provider_response_state"] = {"responses_output_items": [encrypted]}
+    if representation == "direct":
+        assistant["thinking_blocks"] = [thought]
+    elif representation == "private":
+        assistant["_provider_response_state"]["thinking_blocks"] = [thought]
+    else:
+        assistant["content"] = [thought, {"type": "redacted_thinking", "data": "opaque"}]
+    source = rows(record)
+    before = deepcopy(source)
+    history = replay_history(source)
+    assert history[1]["_provider_response_state"] == {"responses_output_items": [encrypted]}
+    provider = object.__new__(AnthropicProvider)
+    _, converted = provider._convert_messages([*history, {"role": "user", "content": "next"}])
+    assert all(
+        block.get("type") not in {"thinking", "redacted_thinking"}
+        for message in converted
+        for block in message["content"]
+        if isinstance(block, dict)
+    )
+    assert history[2]["content"] == "tool evidence"
+    assert source == before
+
+    # A live tool round bypasses durable replay, including internal user nudges.
+    _, current = provider._convert_messages(
+        [
+            {"role": "user", "content": "current question"},
+            {"role": "assistant", "content": "working", "thinking_blocks": [thought]},
+            {"role": "user", "content": "finish the current turn"},
+        ]
+    )
+    assert current[1]["content"][0] == thought
+
+
+def test_legacy_display_history_drops_only_completed_thinking():
+    thought = {"type": "thinking", "thinking": "old", "signature": "signature"}
+    source = [
+        {
+            "role": "assistant",
+            "content": "answer",
+            "metadata": {
+                "provider_response_state": {
+                    "thinking_blocks": [thought],
+                    "reasoning_content": "portable",
+                }
+            },
+        }
+    ]
+    before = deepcopy(source)
+    replayed = replay_history(source)
+    assert replayed[0]["_provider_response_state"] == {"reasoning_content": "portable"}
+    assert source == before
+
+
+def test_plain_turn_is_copied_without_a_json_round_trip(monkeypatch):
+    # Stored turns hold the whole request of a long session and are grouped
+    # several times per build; re-encoding them starved the event loop.
+    from deeptutor.services.session import model_history
+
+    def fail(*_args, **_kwargs):
+        raise AssertionError("plain JSON turns must not be re-encoded")
+
+    monkeypatch.setattr(model_history.json, "dumps", fail)
+    record = turn_record("x" * 100_000)
+    normalized = normalize_model_turn(record)
+    assert normalized is not None
+    assert normalized["messages"][2]["content"] == "x" * 100_000
+    normalized["messages"][1]["tool_calls"][0]["function"]["name"] = "changed"
+    normalized["tools"][0]["function"]["parameters"]["type"] = "changed"
+    assert record == turn_record("x" * 100_000)
+
+
+def test_non_plain_json_turn_keeps_round_trip_semantics():
+    nan = turn_record()
+    nan["tools"][0]["function"]["parameters"]["default"] = float("nan")
+    assert normalize_model_turn(nan) is None
+    opaque = turn_record()
+    opaque["route"]["extra"] = object()
+    assert normalize_model_turn(opaque) is None
+    cyclic = turn_record()
+    cyclic["tools"][0]["function"]["parameters"]["self"] = cyclic["tools"]
+    assert normalize_model_turn(cyclic) is None
+    tupled = turn_record()
+    tupled["tools"][0]["function"]["parameters"]["required"] = ("key",)
+    assert normalize_model_turn(tupled)["tools"][0]["function"]["parameters"]["required"] == ["key"]

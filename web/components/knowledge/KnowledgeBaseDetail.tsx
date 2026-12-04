@@ -1,5 +1,6 @@
 "use client";
 
+import { KnowledgeBaseCrumb } from "@/components/layout/instance-crumbs";
 import Tooltip from "@/shared/ui/Tooltip";
 import { knowledgeBaseRef } from "@/lib/knowledge-helpers";
 import type { EmbeddingModelSelection } from "@/features/knowledge/model/types";
@@ -9,6 +10,7 @@ import { useTranslation } from "react-i18next";
 import LightRagEmbeddingWarning from "./LightRagEmbeddingWarning";
 import {
   ArrowLeft,
+  ChevronRight,
   Database,
   FileText,
   FolderSync,
@@ -44,6 +46,7 @@ import KbStatusBadge from "./KbStatusBadge";
 import KbTaskLogs from "./KbTaskLogs";
 import KbIndexingRun from "./KbIndexingRun";
 import KbFilesTab from "./KbFilesTab";
+import ImaFilesTab from "./ImaFilesTab";
 import KbDocumentsSection from "./KbDocumentsSection";
 import KbIndexVersionsSection from "./KbIndexVersionsSection";
 import KbSettingsSection from "./KbSettingsSection";
@@ -205,6 +208,11 @@ export default function KnowledgeBaseDetail({
 
   return (
     <main className="flex h-full flex-1 flex-col overflow-hidden bg-[var(--background)]">
+      {/* The page bar owns this crumb on desktop. Under 768px it is absent,
+          and an in-place crumb would render only its separator. */}
+      <div className="hidden md:contents">
+        <KnowledgeBaseCrumb id={kb.name} label={kb.name} />
+      </div>
       {/* Header */}
       <div className="border-b border-[var(--border)] bg-[var(--card)] px-6 py-4">
         <div className="flex items-start justify-between gap-3">
@@ -222,24 +230,27 @@ export default function KnowledgeBaseDetail({
                 <button
                   type="button"
                   onClick={onBack}
-                  className="mb-1.5 inline-flex items-center gap-1 text-[11.5px] font-medium text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)]"
+                  className="dt-section-back mb-1.5 inline-flex items-center gap-1 text-[12px] font-medium text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)]"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
                   {t("Knowledge bases")}
                 </button>
               )}
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="truncate font-serif text-[18px] font-semibold tracking-tight text-[var(--foreground)]">
+                <h1
+                  className="truncate text-[18px] font-semibold tracking-tight text-[var(--foreground)]"
+                  style={{ fontFamily: "var(--dt-page-title-font)" }}
+                >
                   {kb.name}
                 </h1>
                 {kb.is_default && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:bg-amber-950/30 dark:text-amber-300">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[12px] font-medium text-amber-700 dark:bg-amber-950/30 dark:text-amber-300">
                     <Star className="h-3 w-3" fill="currentColor" />
                     {t("Default")}
                   </span>
                 )}
                 {(kb.assigned || kb.provenance_label) && (
-                  <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
+                  <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-[12px] font-medium text-emerald-700 dark:text-emerald-300">
                     {kb.provenance_label || t("Assigned by admin")}
                   </span>
                 )}
@@ -287,35 +298,53 @@ export default function KnowledgeBaseDetail({
         </div>
 
         {/* Section nav */}
-        <nav className="-mb-3 mt-3 flex gap-1 overflow-x-auto">
-          {sections.map((key) => {
-            const { label, Icon } = SECTION_CHROME[key];
-            const active = activeSection === key;
-            return (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setSection(key)}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-t-md px-3 py-2 text-[12.5px] font-medium transition-colors ${
-                  active
-                    ? "border-b-2 border-[var(--primary)] text-[var(--foreground)]"
-                    : "border-b-2 border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                }`}
-              >
-                <Icon size={13} />
-                {t(label)}
-              </button>
-            );
-          })}
-        </nav>
+        <div className="relative -mb-3 mt-3">
+          <nav className="flex gap-1 overflow-x-auto pr-6 md:pr-0">
+            {sections.map((key) => {
+              const { label, Icon } = SECTION_CHROME[key];
+              const active = activeSection === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setSection(key)}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-t-md px-3 py-2 text-[13px] font-medium transition-colors ${
+                    active
+                      ? "border-b-2 border-[var(--primary)] text-[var(--foreground)]"
+                      : "border-b-2 border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                  }`}
+                >
+                  <Icon size={13} />
+                  {t(label)}
+                </button>
+              );
+            })}
+          </nav>
+          <span
+            aria-hidden
+            className="pointer-events-none absolute inset-y-0 right-0 flex w-10 items-center justify-end bg-gradient-to-l from-[var(--card)] to-transparent pr-0.5 text-[var(--muted-foreground)] md:hidden"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </span>
+        </div>
       </div>
 
       {/* Body */}
       <KbTaskLogs key={knowledgeBaseRef(kb)} kb={kb} task={task} />
-      <KbIndexingRun key={`run-${knowledgeBaseRef(kb)}`} kbName={knowledgeBaseRef(kb)} readOnly={kb.read_only} />
+      {activeSection === "versions" && (
+        <KbIndexingRun
+          key={`run-${knowledgeBaseRef(kb)}`}
+          kbName={knowledgeBaseRef(kb)}
+          readOnly={kb.read_only}
+        />
+      )}
       <div className="min-h-0 flex-1 overflow-hidden">
         {activeSection === "files" ? (
-          <KbFilesTab key={knowledgeBaseRef(kb)} kb={kb} task={task} />
+          (meta.type === "ima" || provider === "ima") ? (
+            <ImaFilesTab key={knowledgeBaseRef(kb)} kbName={knowledgeBaseRef(kb)} title={kb.name} />
+          ) : (
+            <KbFilesTab key={knowledgeBaseRef(kb)} kb={kb} task={task} />
+          )
         ) : (
           <div className="h-full overflow-y-auto px-6 py-5">
             <div className={fullBleed ? "" : "mx-auto max-w-3xl"}>

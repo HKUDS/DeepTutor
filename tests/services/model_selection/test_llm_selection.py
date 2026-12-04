@@ -1,8 +1,20 @@
+import pytest
+
+from deeptutor.services.llm.capabilities import set_catalog_capability_overrides
 from deeptutor.services.model_selection import (
     LLMSelection,
     apply_llm_selection_to_catalog,
     list_llm_options,
 )
+
+
+@pytest.fixture(autouse=True)
+def _clear_overrides():
+    # supports_vision() reads a process-global table; pin it empty so these
+    # assertions cannot inherit a leftover declaration from another test file.
+    set_catalog_capability_overrides([])
+    yield
+    set_catalog_capability_overrides([])
 
 
 def _catalog():
@@ -68,6 +80,29 @@ def test_list_llm_options_is_redacted_and_marks_active_default():
     assert "extra_headers" not in payload["options"][0]
 
 
+def test_list_llm_options_reports_effective_vision_support():
+    def vision_by_model(catalog):
+        return {o["model_id"]: o["supports_vision"] for o in list_llm_options(catalog)["options"]}
+
+    # Provider defaults when the catalog declares nothing: openrouter is
+    # vision-capable, ollama is per-model.
+    assert vision_by_model(_catalog()) == {"m1": True, "m2": True, "m3": False}
+
+    # A declaration in the catalog itself must decide on its own. The global
+    # override table is empty here, exactly as in a process that has not
+    # resolved a runtime config yet -- relying on it left the model hidden.
+    declared = _catalog()
+    declared["services"]["llm"]["profiles"][1]["models"][0]["capabilities"] = {"vision": True}
+    assert vision_by_model(declared)["m3"] is True
+
+    # The declaration also wins when it turns a table-true model off (openrouter
+    # m1 is True above), so `option.get("declared_vision") or supports_vision(...)`
+    # cannot pass the suite.
+    disabled = _catalog()
+    disabled["services"]["llm"]["profiles"][0]["models"][0]["capabilities"] = {"vision": False}
+    assert vision_by_model(disabled)["m1"] is False
+
+
 def test_apply_llm_selection_to_catalog_returns_copy_with_selected_active_ids():
     selected = apply_llm_selection_to_catalog(
         _catalog(), LLMSelection(profile_id="p2", model_id="m3")
@@ -126,3 +161,67 @@ def test_llm_selection_to_dict_round_trips_reasoning_effort():
 def test_llm_selection_to_dict_omits_reasoning_effort_when_unset():
     selection = LLMSelection(profile_id="p1", model_id="m1")
     assert "reasoning_effort" not in selection.to_dict()
+
+
+def test_list_llm_options_includes_reasoning_control():
+    from deeptutor.services.model_selection.llm import list_llm_options
+
+    catalog = {
+        "services": {
+            "llm": {
+                "active_profile_id": "p1",
+                "active_model_id": "m1",
+                "profiles": [
+                    {
+                        "id": "p1",
+                        "name": "DeepSeek",
+                        "binding": "deepseek",
+                        "models": [
+                            {"id": "m1", "name": "deepseek-flash", "model": "deepseek-flash"},
+                            {"id": "m3", "name": "deepseek-reasoner", "model": "deepseek-reasoner"},
+                            {
+                                "id": "m4",
+                                "name": "deepseek-chat",
+                                "model": "deepseek-chat",
+                                "reasoning_effort": "high",
+                            },
+                            {"id": "m5", "name": "deepseek-chat-default", "model": "deepseek-chat"},
+                        ],
+                    },
+                    {
+                        "id": "p2",
+                        "name": "OpenAI",
+                        "binding": "openai",
+                        "models": [{"id": "m2", "name": "gpt-5.2", "model": "gpt-5.2"}],
+                    },
+                ],
+            }
+        }
+    }
+    payload = list_llm_options(catalog)
+    by_id = {opt["model_id"]: opt for opt in payload["options"]}
+    assert by_id["m1"]["reasoning_control"] == {
+        "mode": "toggle",
+        "off_value": "minimal",
+        "on_value": "high",
+        "default_on": True,
+    }
+    assert by_id["m3"]["reasoning_control"] == {
+        "mode": "toggle",
+        "off_value": "minimal",
+        "on_value": "high",
+        "default_on": True,
+    }
+    assert by_id["m4"]["reasoning_control"] == {
+        "mode": "toggle",
+        "off_value": "minimal",
+        "on_value": "high",
+        "default_on": True,
+    }
+    assert by_id["m5"]["reasoning_control"] == {
+        "mode": "toggle",
+        "off_value": "minimal",
+        "on_value": "high",
+        "default_on": False,
+    }
+    assert by_id["m2"]["reasoning_control"]["mode"] == "levels"

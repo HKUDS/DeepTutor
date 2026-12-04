@@ -60,6 +60,7 @@ from deeptutor.agents.research.data_structures import (
 )
 from deeptutor.agents.research.utils.citation_manager import CitationManager
 from deeptutor.core.context import Attachment, UnifiedContext
+from deeptutor.core.reasoning_efforts import normalize_reasoning_effort
 from deeptutor.core.trace import (
     build_trace_metadata,
     derive_trace_metadata,
@@ -95,6 +96,7 @@ from deeptutor.services.llm import (
     get_llm_config,
     prepare_multimodal_messages,
 )
+from deeptutor.services.llm.reasoning_params import RETRY_REASONING_EFFORT, THINKING_OFF_EFFORTS
 from deeptutor.services.llm.structured_retry import payload_with_reasoning_retry
 from deeptutor.services.prompt import get_prompt_manager
 from deeptutor.services.prompt.language import append_language_directive
@@ -542,6 +544,9 @@ class ResearchPipeline:
         skips Phase 1+2 (the user already saw the questions and approved
         a structure) and runs Phase 3+4 directly.
         """
+        self._ui_prompts = get_prompt_manager().load_prompts(
+            module_name="research", agent_name="pipeline", language=context.status_language
+        )
         attachments = list(attachments or [])
         image_attachments = [a for a in attachments if getattr(a, "type", "") == "image"]
         client = self._build_client()
@@ -790,7 +795,6 @@ class ResearchPipeline:
             "rephrase.system",
             max_rounds=self.rephrase_max_rounds,
             max_questions_per_round=self.rephrase_max_questions_per_round,
-            topic=topic,
         )
         user_prompt = self._t("rephrase.user_template", topic=topic)
         messages = self._build_system_user_messages(
@@ -976,31 +980,42 @@ class ResearchPipeline:
         )
         kb_note = self._kb_system_note()
 
+        # Every block of a run shares this system prompt byte-for-byte, so
+        # the long protocol stays in the cached prefix. Block-level facts
+        # (topic, sub-topic, mode, the turn's output folder) go into the
+        # user message instead.
         system_prompt = self._t(
             "research_step.system",
-            topic=topic,
-            block_title=block.sub_topic,
-            block_overview=block.overview or "(no overview)",
-            mode=self.research_mode,
             max_iterations=effective_max_iterations,
             kb_note=kb_note,
             tool_list=tool_list,
         )
-        from deeptutor.agents._shared.workspace_prompt import workspace_system_note
+        from deeptutor.agents._shared.workspace_prompt import (
+            workspace_system_note,
+            workspace_turn_note,
+        )
 
-        workspace_note = workspace_system_note(context, language=self.language)
+        workspace_note = workspace_system_note(
+            context, language=self.language, state_turn_path=False
+        )
         if workspace_note:
             system_prompt = f"{system_prompt}\n\n{workspace_note}"
-        system_prompt = append_language_directive(system_prompt, self.language)
 
         sibling_topics = self._render_sibling_topics(queue, block)
         user_prompt = self._t(
             "research_step.user_template",
+            topic=topic,
+            block_title=block.sub_topic,
+            block_overview=block.overview or "(no overview)",
+            mode=self.research_mode,
             accumulated_knowledge=self._t(
                 "empty.no_evidence", default="(no evidence collected yet)"
             ),
             sibling_topics=sibling_topics,
         )
+        turn_note = workspace_turn_note(context, language=self.language)
+        if turn_note:
+            user_prompt = f"{user_prompt}\n\n{turn_note}"
         messages = self._build_system_user_messages(system_prompt, user_prompt)
 
         host = _BlockLoopHost(
@@ -1012,6 +1027,7 @@ class ResearchPipeline:
             stream=stream,
             context=context,
             client=client,
+            tool_schemas=tool_schemas,
         )
         try:
             outcome = await run_agentic_loop(
@@ -1052,10 +1068,19 @@ class ResearchPipeline:
         stream: StreamBus,
         start_iteration: int,
         block: TopicBlock,
+        tool_schemas: list[dict[str, Any]] | None = None,
     ) -> tuple[str, bool, int]:
         """Per-block ``LoopHost.force_finalize`` recovery: prompt the model
         to emit a final ``FINISH`` consolidating what was learned so far,
-        with a small retry budget for protocol-repair attempts."""
+        with a small retry budget for protocol-repair attempts.
+
+        The block's tools stay in the request, so it starts with the same
+        bytes as the block's earlier rounds and their cached prefix is
+        reused; the prompt tells the model to stop calling tools. Dropping
+        them, or ``tool_choice="none"`` (measured on deepseek-flash, which
+        renders that like no tools), re-sends the whole block uncached. Only
+        DeepSeek was measured. A tool call here is not dispatched; it counts
+        as a failed attempt and gets the repair note."""
         calls = 0
         messages.append({"role": "user", "content": self._t("protocol.force_finish")})
         await stream.progress(
@@ -1075,7 +1100,7 @@ class ResearchPipeline:
             result = await self._run_labeled_step(
                 client=client,
                 messages=messages,
-                tool_schemas=None,
+                tool_schemas=tool_schemas,
                 protocol=LabelProtocol(
                     allowed=(LABEL_FINISH,),
                     terminal=frozenset({LABEL_FINISH}),
@@ -1090,9 +1115,14 @@ class ResearchPipeline:
             calls += 1
             if result.label == LABEL_FINISH and result.text.strip():
                 return result.text, True, calls
+            content = result.text[:500]
+            if result.tool_calls and not content.strip():
+                # Anthropic rejects an empty text block next to the thinking
+                # blocks, so the skipped call leaves a short note.
+                content = self._t("protocol.force_finish_tool_call_skipped")
             messages.append(
                 assistant_message(
-                    result.text[:500],
+                    content,
                     reasoning_content=result.reasoning_content or None,
                     thinking_blocks=list(result.thinking_blocks) or None,
                 )
@@ -1789,7 +1819,7 @@ class ResearchPipeline:
         evidence = self._render_section_evidence(
             section=section, blocks=blocks, citations=citations
         )
-        system_prompt = self._t("report.section.system", section_number=section_number)
+        system_prompt = self._t("report.section.system")
         user_prompt = self._t(
             "report.section.user_template",
             topic=topic,
@@ -2065,6 +2095,12 @@ class ResearchPipeline:
     # Tool composition for the block loop
     # ------------------------------------------------------------------
     async def _prepare_pageindex_tools(self) -> None:
+        from deeptutor.modules.catalog import require_module
+
+        self._pageindex_tool_context = None
+        if not self.kb_name:
+            return
+        require_module("knowledge")
         from deeptutor.services.rag.pipelines.pageindex.tools import (
             build_pageindex_tool_context,
         )
@@ -2253,14 +2289,17 @@ class ResearchPipeline:
     def _completion_kwargs(
         self, max_tokens: int, reasoning_effort: str | None = None
     ) -> dict[str, Any]:
+        # A structured retry may lower thinking, but must not turn it back on.
+        if (
+            reasoning_effort == RETRY_REASONING_EFFORT
+            and normalize_reasoning_effort(self.reasoning_effort) in THINKING_OFF_EFFORTS
+        ):
+            reasoning_effort = None
         return build_completion_kwargs(
             temperature=self._temperature,
             model=self.model,
             max_tokens=max_tokens,
             binding=self.binding,
-            # A step may turn thinking down for one call (a retry after the
-            # model spent the whole budget on it); otherwise the configured
-            # level stands.
             reasoning_effort=reasoning_effort or self.reasoning_effort,
         )
 
@@ -2312,7 +2351,10 @@ class ResearchPipeline:
         image_attachments: list[Attachment] | None = None,
     ) -> list[dict[str, Any]]:
         messages: list[dict[str, Any]] = [
-            {"role": "system", "content": system_prompt},
+            {
+                "role": "system",
+                "content": append_language_directive(system_prompt, self.language),
+            },
             {"role": "user", "content": user_prompt},
         ]
         if image_attachments:
@@ -2350,6 +2392,17 @@ class ResearchPipeline:
     # ------------------------------------------------------------------
     def _t(self, key: str, default: str = "", **kwargs: Any) -> str:
         value: Any = self._prompts
+        # Report headings are document content. Trace labels/notices belong
+        # to the interface even when the report itself uses another language.
+        report_content_labels = {
+            "labels.references_heading",
+            "labels.addendum_title",
+            "labels.addendum_intent",
+            "labels.report_intro_part",
+            "labels.report_conclusion_part",
+        }
+        if key.startswith(("labels.", "notices.")) and key not in report_content_labels:
+            value = getattr(self, "_ui_prompts", self._prompts)
         for part in key.split("."):
             if not isinstance(value, dict) or part not in value:
                 return default
@@ -2712,9 +2765,11 @@ class _BlockLoopHost:
         stream: StreamBus,
         context: UnifiedContext,
         client: Any,
+        tool_schemas: list[dict[str, Any]] | None = None,
     ) -> None:
         self._pipeline = pipeline
         self._block = block
+        self._tool_schemas = tool_schemas
         self._queue = queue
         self._citations = citations
         self._topic = topic
@@ -2930,6 +2985,7 @@ class _BlockLoopHost:
             stream=self._stream,
             block=self._block,
             start_iteration=start_iteration,
+            tool_schemas=self._tool_schemas,
         )
 
     async def on_intermediate(self, label: str, text: str) -> str | None:

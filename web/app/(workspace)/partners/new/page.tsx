@@ -33,6 +33,7 @@ import PartnerAvatar from "@/components/partners/PartnerAvatar";
 import FaceEditor, { type FaceValue } from "@/components/partners/FaceEditor";
 import PartnerModelPicker from "@/components/partners/PartnerModelPicker";
 import PartnerModelSelect from "@/components/partners/PartnerModelSelect";
+import PartnerReplyLanguageSelect from "@/components/partners/PartnerReplyLanguageSelect";
 import SoulPicker from "@/components/partners/SoulPicker";
 import ToolPicker from "@/components/partners/ToolPicker";
 
@@ -296,8 +297,8 @@ export default function NewPartnerPage() {
       {/* Step body */}
       <div className="min-h-0 flex-1 overflow-y-auto">
         <PageContainer key={step} className="animate-fade-in">
-          <PageHeader title={stepTitle[step].title} description={stepTitle[step].subtitle} />
-          <div className="max-w-2xl">
+          <div className="mx-auto w-full max-w-2xl">
+            <PageHeader title={stepTitle[step].title} description={stepTitle[step].subtitle} />
 
           {step === "identity" && (
             <div className="space-y-5">
@@ -337,16 +338,11 @@ export default function NewPartnerPage() {
                 <label className="mb-1.5 block text-[13px] font-medium">
                   {t("Reply language")}
                 </label>
-                <select
+                <PartnerReplyLanguageSelect
                   value={language}
-                  onChange={(e) => setLanguage(e.target.value)}
+                  onChange={setLanguage}
                   className="w-48 rounded-xl border border-[var(--border)] bg-transparent px-3 py-2 text-[14px] outline-none transition-colors focus:border-[var(--ring)]"
-                >
-                  <option value="">{t("Auto (English)")}</option>
-                  <option value="en">English</option>
-                  <option value="zh">中文</option>
-                  <option value="uk">Українська</option>
-                </select>
+                />
               </div>
             </div>
           )}
@@ -491,7 +487,7 @@ export default function NewPartnerPage() {
       {/* Footer actions */}
       <div className="border-t border-[var(--border)]">
         <PageContainer spacing="toolbar">
-        <div className="flex w-full max-w-2xl items-center justify-between">
+        <div className="mx-auto flex w-full max-w-2xl items-center justify-between">
           <button
             type="button"
             onClick={goBack}

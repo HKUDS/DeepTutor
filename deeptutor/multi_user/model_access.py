@@ -19,6 +19,7 @@ from typing import Any
 from deeptutor.services.config.model_catalog import ModelCatalogService
 from deeptutor.services.config.provider_links import resolve_profile_provider
 from deeptutor.services.model_selection import list_llm_options
+from deeptutor.services.model_selection.llm import declared_reasoning_levels
 
 from .context import get_current_user
 from .grants import load_grant
@@ -53,7 +54,7 @@ def _model_by_id(profile: dict[str, Any], model_id: str) -> dict[str, Any] | Non
 #: a CodeBuddy profile is, and it reads the operator's own IDE-plugin session —
 #: and there is nowhere for such a profile to acquire the flag. Binding is the
 #: durable fact, so it decides too.
-OWNER_BOUND_BINDINGS = frozenset({"openai_codex", "codebuddy", "github_copilot"})
+OWNER_BOUND_BINDINGS = frozenset({"openai_codex", "codebuddy", "github_copilot", "claude_code"})
 
 
 def is_owner_bound(profile: dict[str, Any]) -> bool:
@@ -102,27 +103,30 @@ def redacted_model_access(user_id: str | None = None) -> dict[str, list[dict[str
                 continue
             if is_owner_bound(effective):
                 continue
-            result["llm"].append(
-                {
-                    "profile_id": profile_id,
-                    "model_id": str(model_id),
-                    "name": (model or {}).get("name") or str(model_id),
-                    "model": (model or {}).get("model") or "",
-                    "provider": effective.get("binding") or "",
-                    "profile_name": effective.get("name") or profile_id,
-                    "reasoning_effort": (model or {}).get("reasoning_effort"),
-                    "supported_reasoning_efforts": (model or {}).get(
-                        "codex_supported_reasoning_levels"
-                    ),
-                    **{
-                        f"declared_{key}": value
-                        for key, value in ((model or {}).get("capabilities") or {}).items()
-                        if key in {"reasoning", "vision"} and type(value) is bool
-                    },
-                    "source": "admin",
-                    "available": model is not None,
-                }
+            option = {
+                "profile_id": profile_id,
+                "model_id": str(model_id),
+                "name": (model or {}).get("name") or str(model_id),
+                "model": (model or {}).get("model") or "",
+                "provider": effective.get("binding") or "",
+                "profile_name": effective.get("name") or profile_id,
+                "reasoning_effort": (model or {}).get("reasoning_effort"),
+                **{
+                    f"declared_{key}": value
+                    for key, value in ((model or {}).get("capabilities") or {}).items()
+                    if key in {"reasoning", "vision"} and type(value) is bool
+                },
+                "source": "admin",
+                "available": model is not None,
+            }
+            # Omit rather than emit null: the admin serializer does the same,
+            # and null made the composer crash for non-admin accounts (#2732).
+            levels = declared_reasoning_levels(
+                (model or {}).get("codex_supported_reasoning_levels")
             )
+            if levels is not None:
+                option["supported_reasoning_efforts"] = levels
+            result["llm"].append(option)
     if user_id == user.id:
         # Only ever the caller's OWN personal models. An administrator
         # inspecting somebody's grants asks for that user's id, and their
@@ -138,37 +142,67 @@ def allowed_llm_options() -> dict[str, Any]:
     user = get_current_user()
     if user.is_admin:
         return list_llm_options(admin_catalog())
+    from deeptutor.services.llm.reasoning_params import resolve_reasoning_control
+
     catalog = admin_catalog()
     llm_service = catalog.get("services", {}).get("llm", {})
     active_profile_id = str(llm_service.get("active_profile_id") or "")
     active_model_id = str(llm_service.get("active_model_id") or "")
-    options = [
-        {
+    options = []
+    for item in redacted_model_access(user.id).get("llm", []):
+        if not item.get("available"):
+            continue
+        provider = item.get("provider") or ""
+        model_name = item.get("model") or ""
+        reasoning_effort = item.get("reasoning_effort")
+        levels = item.get("supported_reasoning_efforts")
+        supported_levels = (
+            [str(level).strip().lower() for level in levels if str(level).strip()]
+            if isinstance(levels, list)
+            else None
+        )
+        option = {
             "profile_id": item.get("profile_id"),
             "model_id": item.get("model_id"),
             "profile_name": item.get("profile_name")
             or item.get("name")
             or item.get("profile_id")
             or "LLM",
-            "model_name": item.get("name") or item.get("model") or item.get("model_id"),
-            "label": item.get("name") or item.get("model") or item.get("model_id"),
-            "model": item.get("model") or "",
-            "provider": item.get("provider") or "",
-            "reasoning_effort": item.get("reasoning_effort"),
-            "supported_reasoning_efforts": item.get("supported_reasoning_efforts"),
+            "model_name": item.get("name") or model_name or item.get("model_id"),
+            "label": item.get("name") or model_name or item.get("model_id"),
+            "model": model_name,
+            "provider": provider,
             **{key: item[key] for key in ("declared_reasoning", "declared_vision") if key in item},
+            "reasoning_control": resolve_reasoning_control(
+                provider,
+                model_name,
+                supported_reasoning_efforts=supported_levels,
+                declared_reasoning=item.get("declared_reasoning"),
+                configured_effort=reasoning_effort,
+            ),
             "source": item.get("source") or "admin",
             "is_active_default": (
                 item.get("profile_id") == active_profile_id
                 and item.get("model_id") == active_model_id
             ),
         }
-        for item in redacted_model_access(user.id).get("llm", [])
-        if item.get("available")
-    ]
+        # Omit rather than emit null when unset (#3053, #2845):
+        # the admin serializer does the same and null crashed the composer.
+        if reasoning_effort:
+            option["reasoning_effort"] = reasoning_effort
+        if isinstance(levels, list):
+            option["supported_reasoning_efforts"] = levels
+        options.append(option)
+    # The administrator's active model is often not one of the models an
+    # account was granted, which used to leave every option unflagged and the
+    # composer showing "Select model" even though the turn path already pins
+    # the first granted model (see request_preparer). Flag that same option so
+    # the picker and the runtime agree on the default (#2438).
+    if options and not any(option["is_active_default"] for option in options):
+        options[0]["is_active_default"] = True
     active = next(
         (
-            {"profile_id": active_profile_id, "model_id": active_model_id}
+            {"profile_id": option["profile_id"], "model_id": option["model_id"]}
             for option in options
             if option["is_active_default"]
         ),

@@ -29,6 +29,14 @@ class Attachment:
     # Populated by ``extract_documents_from_records`` so the frontend can
     # show "what the LLM saw" when previewing office files.
     extracted_text: str = ""
+    # True when this image was NOT uploaded with the current message but
+    # re-attached from an earlier message of the same conversation (#2632).
+    # The multimodal layer labels such images so the model does not mistake
+    # them for a fresh upload. Current-turn uploads keep the default.
+    historical: bool = False
+    # Id of the message the attachment originally arrived with; empty for
+    # current-turn uploads.
+    source_message_id: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,8 +59,12 @@ class WorkspaceRuntimeContext:
 class TurnRuntimeContext:
     """Non-serializable execution state owned by the runtime adapter."""
 
+    loop_extensions: dict[str, Any] = field(default_factory=dict, repr=False)
     turn_id: str = ""
     wait_for_user_reply: Callable[[], Awaitable[dict[str, Any] | None]] | None = None
+    # Takes the messages the learner sent while this turn was running
+    # (``[{command_id, content}]``, oldest first); the loop reads it between steps.
+    drain_user_inputs: Callable[[], list[dict[str, Any]]] | None = None
     provider_response_state: dict[str, Any] | None = None
     # Private model history and this turn's retained protocol. Display history
     # remains separate so non-loop capabilities and public APIs keep their view.
@@ -62,6 +74,7 @@ class TurnRuntimeContext:
     subagent_consult_budget: int | None = None
     consult_partner_id: str | None = None
     partner_discussion_group_id: str | None = None
+    answer_by: str | None = None
     min_loop_rounds: int = 0
     workspace: WorkspaceRuntimeContext | None = None
 
@@ -104,7 +117,8 @@ class UnifiedContext:
         knowledge_bases: KB names to use for RAG.
         attachments: Images / files sent with the message.
         config_overrides: Per-request config tweaks (e.g. temperature).
-        language: UI / response language ("en" | "zh").
+        language: Requested model reply language (for example "en", "ja", "zh-tw").
+        ui_language: Interface/status locale; None preserves the legacy language fallback.
         memory_context: Memory text in the latest runtime-context snapshot.
         learning_journal_context: Mission and handoff snapshot taken at turn start.
         persona_context: Selected persona's instructions, eagerly injected
@@ -112,10 +126,12 @@ class UnifiedContext:
             first token; empty when no persona is active).
         sidebar_context: High-priority grounding for an isolated sidebar tutor
             (for example, the exact passage selected in another chat).
-        skills_manifest: System-prompt Skills block — one line per
-            capability skill visible to this user, plus any ``always``
-            skills' full bodies. The model pulls full skill content on
-            demand via the ``read_skill`` tool.
+        skills_manifest: Skills list — one line per available skill visible
+            to this user (unavailable ones are only counted). Replayed as a
+            runtime snapshot; the model pulls full skill content on demand
+            via the ``read_skill`` tool.
+        active_skills_context: Full bodies of available ``always`` skills,
+            kept in the system prompt (empty when none).
         source_manifest: Plain-text manifest of attached sources (one line per
             source: id/name/type/preview). Empty when no sources are attached.
             Consumed by the chat capability to render an "Attached Sources"
@@ -143,12 +159,19 @@ class UnifiedContext:
     persona_context: str = ""
     sidebar_context: str = ""
     skills_manifest: str = ""
+    active_skills_context: str = ""
     source_manifest: str = ""
     runtime: TurnRuntimeContext = field(default_factory=TurnRuntimeContext)
     interaction: InteractionState = field(default_factory=InteractionState)
     capability_output: CapabilityOutput = field(default_factory=CapabilityOutput)
     extension_state: dict[str, dict[str, Any]] = field(default_factory=dict)
     metadata: dict[str, Any] = field(default_factory=dict)
+    ui_language: str | None = None
+
+    @property
+    def status_language(self) -> str:
+        """Interface locale, retaining compatibility with direct SDK/plugin callers."""
+        return self.ui_language or self.language
 
     def extension(self, namespace: str) -> dict[str, Any]:
         """Return an isolated mutable namespace for a loop extension."""

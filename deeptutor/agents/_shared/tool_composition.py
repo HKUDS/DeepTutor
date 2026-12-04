@@ -25,6 +25,7 @@ from dataclasses import dataclass
 import json
 from typing import Any
 
+from deeptutor.modules.catalog import module_enabled
 from deeptutor.tools.builtin import (
     BUILTIN_TOOL_NAMES,
     CONFIGURABLE_BUILTIN_TOOL_NAMES,
@@ -52,12 +53,16 @@ _CONDITIONAL_MOUNT_FLAGS: dict[str, str] = {
     "kb_files": "has_kb",
     "knowledge_frontier": "has_kb",
     "read_source": "has_sources",
+    "propose_book_edit": "has_book_authoring",
     "read_memory": "has_memory",
-    "list_notebook": "has_notebooks",
-    "write_note": "has_notebooks",
+    "list_favorites": "has_notebooks",
+    "save_favorite": "has_notebooks",
     "question_bank": "has_question_bank",
     "read_skill": "has_skills",
     "load_tools": "has_deferred_tools",
+    # Reaches tools loaded through ``load_tools`` without adding them to
+    # ``tools[]`` (see ``DeferredToolLoader.proxy``).
+    "call_tool": "has_proxyable_tools",
     # The single execution surface for source code and shell scripts.
     "exec": "has_exec",
     "mastery_topics": "has_mastery_topics",
@@ -65,6 +70,19 @@ _CONDITIONAL_MOUNT_FLAGS: dict[str, str] = {
     "mastery_open_session": "has_mastery_nav",
     "mastery_new_session": "has_mastery_nav",
 }
+
+# Built-ins that are the non-exclusive surface's always-on auto-mounts: they
+# ride on every chat turn unless the partner ``builtin_whitelist`` denies
+# them. ``ask_user`` is additionally the floor of the exclusive branch.
+_ALWAYS_ON_TOOLS: tuple[str, ...] = (
+    "write_memory",
+    "learning_status",
+    "learning_update",
+    "web_fetch",
+    "github",
+    "ask_user",
+    "cron",
+)
 
 # Built-ins that survive an exclusive knowledge capability when other KBs are
 # co-selected: retrieval over them, and enumeration of what they hold.
@@ -78,7 +96,18 @@ WORKSPACE_BASELINE_TOOLS: tuple[str, ...] = (
     "workspace_read",
     "workspace_search",
     "workspace_present",
+    "write_note",
+    "search_notes",
 )
+
+
+def tools_gated_by(flag: str) -> frozenset[str]:
+    """The conditional auto-mounts a ``ToolMountFlags`` attribute controls.
+
+    Lets a caller that keeps a gate open for the rest of a conversation (the
+    chat loop's sticky surface) name the gated tools without restating them.
+    """
+    return frozenset(name for name, gate in _CONDITIONAL_MOUNT_FLAGS.items() if gate == flag)
 
 
 def default_optional_tools(excluded: Iterable[str] = ()) -> list[str]:
@@ -153,11 +182,13 @@ class ToolMountFlags:
 
     has_kb: bool = False
     has_sources: bool = False
+    has_book_authoring: bool = False
     has_memory: bool = False
     has_notebooks: bool = False
     has_question_bank: bool = False
     has_skills: bool = False
     has_deferred_tools: bool = False
+    has_proxyable_tools: bool = False
     has_scientific_research: bool = False
     has_exec: bool = False
     #: The learner has at least one mastery topic to be sent back to.
@@ -180,6 +211,7 @@ def compose_enabled_tools(
     capability_owned: Iterable[str] = (),
     exclusive: bool = False,
     builtin_whitelist: set[str] | None = None,
+    coexisting: Iterable[str] = (),
     forced: Iterable[str] = (),
     suppressed: Iterable[str] = (),
 ) -> list[str]:
@@ -205,11 +237,19 @@ def compose_enabled_tools(
     ``exclusive=True`` flips that for the *knowledge* category (an active
     :class:`~deeptutor.capabilities.protocol.KnowledgeCapability`): the turn
     runs on ``capability_owned`` plus the ``ask_user`` floor — no other
-    built-ins, no composer toggles. The one exception is ``rag`` when
-    ``mount_flags.has_kb`` is set: it serves co-selected KBs the capability does
-    not own (e.g. LlamaIndex KBs alongside an Obsidian vault), so it coexists
-    with the owned surface instead of being dropped (issue #650). The capability
-    otherwise owns the surface.
+    built-ins, no composer toggles. Two exceptions:
+
+    * ``rag`` when ``mount_flags.has_kb`` is set: it serves co-selected KBs the
+      capability does not own (e.g. LlamaIndex KBs alongside an Obsidian
+      vault), so it coexists with the owned surface instead of being dropped
+      (issue #650).
+    * ``coexisting`` — built-ins the capability itself declares as surviving
+      its exclusivity (issue #2612). Each name keeps its usual gate: the
+      user's composer toggle (``web_search``), the always-on rule
+      (``web_fetch``), or its conditional flag. The ``builtin_whitelist``
+      subtracts on top.
+
+    The capability otherwise owns the surface.
 
     ``builtin_whitelist`` gates the *built-in* auto-mounts (steps 2 and 4 —
     the :data:`AUTO_MOUNTED_TOOLS` members). ``None`` (the product-chat default)
@@ -247,8 +287,24 @@ def compose_enabled_tools(
             if mount_flags.has_kb
             else []
         )
+        coexisting_mounts = _coexisting_mounts(
+            coexisting,
+            registry=registry,
+            requested_tools=requested_tools,
+            optional_whitelist=optional_whitelist,
+            mount_flags=mount_flags,
+            builtin_whitelist=builtin_whitelist,
+        )
         return _finalize(
-            [*WORKSPACE_BASELINE_TOOLS, *owned, *extra, "ask_user"], forced, suppressed
+            [
+                *WORKSPACE_BASELINE_TOOLS,
+                *owned,
+                *extra,
+                *coexisting_mounts,
+                "ask_user",
+            ],
+            forced,
+            suppressed,
         )
 
     def _builtin_allowed(name: str) -> bool:
@@ -263,18 +319,53 @@ def compose_enabled_tools(
         if getattr(mount_flags, flag) and _builtin_allowed(tool_name):
             composed.append(tool_name)
     composed.extend(str(name) for name in capability_owned if str(name).strip())
-    for always_on in (
-        "write_memory",
-        "learning_status",
-        "learning_update",
-        "web_fetch",
-        "github",
-        "ask_user",
-        "cron",
-    ):
+    for always_on in _ALWAYS_ON_TOOLS:
         if _builtin_allowed(always_on):
             composed.append(always_on)
     return _finalize([*WORKSPACE_BASELINE_TOOLS, *composed], forced, suppressed)
+
+
+def _coexisting_mounts(
+    declared: Iterable[str],
+    *,
+    registry: Any,
+    requested_tools: list[str] | None,
+    optional_whitelist: list[str],
+    mount_flags: ToolMountFlags,
+    builtin_whitelist: set[str] | None,
+) -> list[str]:
+    """Which declared coexisting built-ins keep their usual gates (#2612).
+
+    A name the capability declared mounts only if it would have mounted on a
+    plain chat turn: the user's composer toggle for user-toggleable tools
+    (``web_search``), the ``ToolMountFlags`` gate for conditional built-ins,
+    or the always-on rule (``web_fetch``). The partner ``builtin_whitelist``
+    subtracts on top, so a denied built-in can never ride in through a
+    capability declaration.
+    """
+    toggled = {
+        tool.name
+        for tool in registry.get_enabled(requested_tools or [])
+        if tool.name in optional_whitelist
+    }
+    mounted: list[str] = []
+    for raw in declared:
+        name = str(raw).strip()
+        if not name or name in mounted:
+            continue
+        if builtin_whitelist is not None and name not in builtin_whitelist:
+            continue
+        if name in toggled:
+            mounted.append(name)
+            continue
+        flag = _CONDITIONAL_MOUNT_FLAGS.get(name)
+        if flag is not None:
+            if getattr(mount_flags, flag, False):
+                mounted.append(name)
+            continue
+        if name in _ALWAYS_ON_TOOLS:
+            mounted.append(name)
+    return mounted
 
 
 def _finalize(names: Iterable[str], forced: Iterable[str], suppressed: Iterable[str]) -> list[str]:
@@ -305,6 +396,8 @@ def user_has_memory() -> bool:
     a tool with no payload to read.
     """
     try:
+        if not module_enabled("memory"):
+            return False
         from deeptutor.services.memory import get_memory_store
 
         store = get_memory_store()
@@ -319,10 +412,12 @@ def user_has_memory() -> bool:
 def user_has_notebooks() -> bool:
     """Whether the active user has at least one notebook.
 
-    Auto-mount gate for ``list_notebook`` + ``write_note``. Same
+    Auto-mount gate for ``list_favorites`` + ``save_favorite``. Same
     fail-closed posture as :func:`user_has_memory`.
     """
     try:
+        if not module_enabled("notebook"):
+            return False
         from deeptutor.services.notebook import get_notebook_manager
 
         notebooks = get_notebook_manager().list_notebooks()
@@ -342,6 +437,8 @@ def user_has_mastery_topics() -> bool:
     ``LearningStore.default_db_path``).
     """
     try:
+        if not module_enabled("mastery"):
+            return False
         from deeptutor.learning.navigation import learner_has_topics
 
         return learner_has_topics()
@@ -390,6 +487,7 @@ __all__ = [
     "compose_enabled_tools",
     "default_optional_tools",
     "partner_can_record_questions",
+    "tools_gated_by",
     "user_has_mastery_topics",
     "user_has_memory",
     "user_has_notebooks",

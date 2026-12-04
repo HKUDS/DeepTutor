@@ -8,31 +8,34 @@ import asyncio
 from dataclasses import dataclass
 from datetime import datetime
 import hashlib
-import itertools
 import json
 import logging
 from pathlib import Path
 import shutil
-from typing import TYPE_CHECKING, List, Optional
+import sys
+from typing import TYPE_CHECKING, Any, List, Optional
 
+from deeptutor.knowledge.staging import content_hash, stage_source
 from deeptutor.services.config import resolve_llm_runtime_config
-from deeptutor.services.file_io import atomic_write_json
+from deeptutor.services.file_io import atomic_write_json, atomic_write_text
+from deeptutor.services.parsing.cache import cache_root_for, reclaim_sources
 from deeptutor.services.rag.factory import (
     DEFAULT_PROVIDER,
     LIGHTRAG_PROVIDER,
     has_ready_provider_index,
     normalize_provider_name,
 )
-from deeptutor.services.rag.file_routing import FileTypeRouter
 from deeptutor.services.rag.index_probe import provider_failure_summary
 from deeptutor.services.rag.index_versioning import list_kb_versions
 from deeptutor.services.rag.provider_binding import resolve_bound_provider
 from deeptutor.services.rag.service import RAGService
+from deeptutor.services.rag.visual_assets import VisualAssetStore
 from deeptutor.services.setup.data_volume import (
     DataVolumePermissionError,
     ensure_data_volume_writable,
     format_data_volume_permission_error,
 )
+from deeptutor.utils.file_types import FileTypeRouter
 
 logger = logging.getLogger(__name__)
 
@@ -122,24 +125,22 @@ def _raw_hash_key(file_path: Path, raw_dir: Path) -> str:
         return file_path.name
 
 
-def _file_hash(file_path: Path) -> str:
-    sha256_hash = hashlib.sha256()
-    with open(file_path, "rb") as handle:
-        for block in iter(lambda: handle.read(65536), b""):
-            sha256_hash.update(block)
-    return sha256_hash.hexdigest()
-
-
 def hashes_for_indexed_files(file_paths: list[str], raw_dir: Path) -> dict[str, str]:
     """Hash source files already confirmed in an index, keyed by their raw path."""
     return {
-        _raw_hash_key(Path(file_path), raw_dir): _file_hash(Path(file_path))
+        _raw_hash_key(Path(file_path), raw_dir): content_hash(Path(file_path))
         for file_path in file_paths
     }
 
 
 def remove_raw_document(kb_dir: Path, file_path: Path) -> RawDocumentRemoval:
     """Delete one staged raw file and drop its indexed-hash record.
+
+    Also reclaims the document's derived parse-cache entries, hashing the bytes
+    while they still exist. That is best-effort and never fails the delete; the
+    cache is shared across KBs, so a byte-identical copy in another KB loses its
+    entry too and re-parses on next use (see
+    :func:`deeptutor.services.parsing.cache.reclaim_sources`).
 
     Deliberately decoupled from :class:`DocumentAdder` (whose constructor
     requires a ready provider index): a KB stuck in an *error* state often has
@@ -149,6 +150,13 @@ def remove_raw_document(kb_dir: Path, file_path: Path) -> RawDocumentRemoval:
     vectors from an already-indexed file are cleared by a subsequent re-index,
     which the returned ``was_indexed`` flag lets the caller surface.
 
+    Source figures are dropped here too, because the vector index does not own
+    them: this is the single deletion layer shared by the HTTP route and the
+    GitHub/web source syncs, so cleaning up anywhere else leaves a path that
+    leaks. The manifest is keyed by ``_raw_hash_key`` — the same rule indexing
+    used to record ``source_path`` — so removal cannot miss assets that were
+    published under a nested raw/ path.
+
     ``file_path`` must already be sandbox-resolved under the KB's raw/ dir.
     """
     raw_dir = kb_dir / "raw"
@@ -156,7 +164,25 @@ def remove_raw_document(kb_dir: Path, file_path: Path) -> RawDocumentRemoval:
 
     target = file_path.resolve()
     if target.exists():
+        # Reclaim the derived parse cache while the bytes are still readable:
+        # the cache key is the source content hash. The cache root is derived
+        # from this KB's directory (a sibling of knowledge_bases/), not from the
+        # request scope, which is the account scope in library view. Reclaiming
+        # is best-effort (see ``reclaim_sources``); a cache failure must not
+        # block the delete.
+        try:
+            reclaim_sources([target], cache_root=cache_root_for(Path(kb_dir).parent))
+        except Exception as exc:  # noqa: BLE001 - cache cleanup is never fatal
+            logger.warning("Could not reclaim the parse cache for %s: %s", target, exc)
         target.unlink()
+
+    # Best-effort: the manifest may be corrupt or read-only, and reclaiming its
+    # bytes must never turn a user's delete into an error. ``remove_source`` is
+    # idempotent and does not create visual_assets/ for KBs that have none.
+    try:
+        VisualAssetStore(kb_dir).remove_source(hash_key)
+    except Exception as exc:  # noqa: BLE001 - asset cleanup is never fatal
+        logger.warning("Could not remove visual assets for %s: %s", hash_key, exc)
 
     metadata_file = kb_dir / "metadata.json"
     metadata = _read_metadata(metadata_file)
@@ -167,6 +193,270 @@ def remove_raw_document(kb_dir: Path, file_path: Path) -> RawDocumentRemoval:
         _write_metadata(metadata_file, metadata)
 
     return RawDocumentRemoval(rel_path=hash_key, was_indexed=was_indexed)
+
+
+def _normalize_rel_path(value: str) -> str:
+    return value.replace("\\", "/").strip("/")
+
+
+def _remap_rel_path(value: Any, old_rel: str, new_rel: str) -> str | None:
+    if not isinstance(value, str):
+        return None
+    normalized = _normalize_rel_path(value)
+    if normalized == old_rel:
+        return new_rel
+    if normalized.startswith(old_rel + "/"):
+        return new_rel + normalized[len(old_rel) :]
+    return None
+
+
+def _remap_file_path(value: Any, raw_dir: Path, old_rel: str, new_rel: str) -> str | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    direct = _remap_rel_path(value, old_rel, new_rel)
+    if direct is not None:
+        return direct
+    raw_resolved = raw_dir.resolve()
+    candidate = Path(value)
+    rel: Path | None = None
+    for root in (raw_dir, raw_resolved):
+        try:
+            rel = candidate.relative_to(root)
+            break
+        except ValueError:
+            continue
+    if rel is None:
+        try:
+            rel = candidate.resolve(strict=False).relative_to(raw_resolved)
+        except (OSError, ValueError):
+            return None
+    remapped = _remap_rel_path(rel.as_posix(), old_rel, new_rel)
+    return str(raw_resolved / remapped) if remapped is not None else None
+
+
+def _remap_metadata_dict(meta: dict[str, Any], raw_dir: Path, old_rel: str, new_rel: str) -> bool:
+    changed = False
+    remapped_key = _remap_rel_path(meta.get("document_key"), old_rel, new_rel)
+    if remapped_key is not None and meta.get("document_key") != remapped_key:
+        meta["document_key"] = remapped_key
+        changed = True
+
+    remapped_file_path = _remap_file_path(meta.get("file_path"), raw_dir, old_rel, new_rel)
+    if remapped_file_path is None and remapped_key is not None:
+        existing_path = meta.get("file_path")
+        if isinstance(existing_path, str) and existing_path.strip():
+            remapped_file_path = str(raw_dir.resolve() / remapped_key)
+    if remapped_file_path is not None and meta.get("file_path") != remapped_file_path:
+        meta["file_path"] = remapped_file_path
+        changed = True
+    return changed
+
+
+def _remap_node_dict(node_data: dict[str, Any], raw_dir: Path, old_rel: str, new_rel: str) -> bool:
+    changed = False
+    meta = node_data.get("metadata")
+    if isinstance(meta, dict) and _remap_metadata_dict(meta, raw_dir, old_rel, new_rel):
+        changed = True
+
+    relationships = node_data.get("relationships")
+    if not isinstance(relationships, dict):
+        return changed
+    for related in relationships.values():
+        items = related if isinstance(related, list) else [related]
+        for item in items:
+            if isinstance(item, dict):
+                rel_meta = item.get("metadata")
+                if isinstance(rel_meta, dict) and _remap_metadata_dict(
+                    rel_meta, raw_dir, old_rel, new_rel
+                ):
+                    changed = True
+    return changed
+
+
+def _relocate_file_hashes(kb_dir: Path, old_rel: str, new_rel: str) -> None:
+    metadata_file = kb_dir / "metadata.json"
+    if not metadata_file.exists():
+        return
+    metadata = json.loads(metadata_file.read_text(encoding="utf-8"))
+    hashes = metadata.get("file_hashes")
+    if not isinstance(hashes, dict):
+        return
+    updated: dict[str, Any] = {}
+    changed = False
+    for key, digest in hashes.items():
+        remapped = _remap_rel_path(key, old_rel, new_rel)
+        if remapped is not None and remapped != key:
+            updated[remapped] = digest
+            changed = True
+        else:
+            updated[key] = digest
+    if changed:
+        metadata["file_hashes"] = updated
+        _write_metadata(metadata_file, metadata)
+
+
+def _relocate_source_pages(storage_dir: Path, old_rel: str, new_rel: str) -> None:
+    catalog_path = storage_dir / "source_pages.json"
+    if not catalog_path.is_file():
+        return
+    payload = json.loads(catalog_path.read_text(encoding="utf-8"))
+    pages = payload.get("pages") if isinstance(payload, dict) else None
+    if not isinstance(pages, list):
+        return
+    changed = False
+    for page in pages:
+        if not isinstance(page, dict):
+            continue
+        remapped = _remap_rel_path(page.get("document_key"), old_rel, new_rel)
+        if remapped is not None and page.get("document_key") != remapped:
+            page["document_key"] = remapped
+            changed = True
+    if changed:
+        atomic_write_json(catalog_path, payload)
+
+
+def _relocate_docstore(storage_dir: Path, raw_dir: Path, old_rel: str, new_rel: str) -> bool:
+    docstore_path = storage_dir / "docstore.json"
+    if not docstore_path.is_file():
+        return False
+    payload = json.loads(docstore_path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        return False
+
+    changed = False
+    ref_docs = payload.get("docstore/ref_doc_info")
+    if isinstance(ref_docs, dict):
+        for info in ref_docs.values():
+            if isinstance(info, dict) and isinstance(info.get("metadata"), dict):
+                if _remap_metadata_dict(info["metadata"], raw_dir, old_rel, new_rel):
+                    changed = True
+
+    nodes = payload.get("docstore/data")
+    if isinstance(nodes, dict):
+        for wrapper in nodes.values():
+            if isinstance(wrapper, dict) and isinstance(wrapper.get("__data__"), dict):
+                if _remap_node_dict(wrapper["__data__"], raw_dir, old_rel, new_rel):
+                    changed = True
+
+    if changed:
+        atomic_write_json(docstore_path, payload)
+    return changed
+
+
+def _corpus_line_offsets(raw_bytes: bytes) -> list[int]:
+    offsets: list[int] = []
+    pos = 0
+    for line_bytes in raw_bytes.splitlines(keepends=True):
+        offsets.append(pos)
+        pos += len(line_bytes)
+    return offsets
+
+
+def _write_bm25_snapshot(storage_dir: Path, persist_dir: Path) -> None:
+    docstore_path = storage_dir / "docstore.json"
+    snapshot_path = persist_dir / "snapshot.json"
+    if not docstore_path.is_file() or not snapshot_path.is_file():
+        return
+    with docstore_path.open("rb") as docstore:
+        docstore_digest = hashlib.file_digest(docstore, "sha256").hexdigest()
+    snapshot = {
+        "docstore_sha256": docstore_digest,
+        "files": {
+            path.name: path.stat().st_size
+            for path in persist_dir.iterdir()
+            if path.name != "snapshot.json" and path.is_file()
+        },
+    }
+    atomic_write_text(snapshot_path, json.dumps(snapshot))
+
+
+def _relocate_bm25_corpus(persist_dir: Path, raw_dir: Path, old_rel: str, new_rel: str) -> bool:
+    corpus_path = persist_dir / "corpus.jsonl"
+    if not corpus_path.is_file():
+        return False
+    raw_lines = corpus_path.read_text(encoding="utf-8").splitlines()
+    updated_lines: list[str] = []
+    changed = False
+    for line in raw_lines:
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        if not isinstance(row, dict):
+            raise ValueError("BM25 corpus row must be a JSON object")
+        row_changed = _remap_metadata_dict(row, raw_dir, old_rel, new_rel)
+        node_content = row.get("_node_content")
+        if isinstance(node_content, str):
+            inner = json.loads(node_content)
+            if isinstance(inner, dict) and _remap_node_dict(inner, raw_dir, old_rel, new_rel):
+                row["_node_content"] = json.dumps(inner, ensure_ascii=False)
+                row_changed = True
+        if row_changed:
+            changed = True
+        updated_lines.append(json.dumps(row, ensure_ascii=False))
+
+    if changed:
+        new_corpus = ("\n".join(updated_lines) + "\n") if updated_lines else ""
+        atomic_write_text(corpus_path, new_corpus)
+    mmindex_path = persist_dir / "corpus.mmindex.json"
+    if mmindex_path.is_file():
+        # Recompute from the persisted bytes even when resuming after the corpus write.
+        offsets = _corpus_line_offsets(corpus_path.read_bytes())
+        atomic_write_text(mmindex_path, json.dumps(offsets))
+    return changed
+
+
+def _relocate_bm25_sidecar(
+    storage_dir: Path, persist_dir: Path, raw_dir: Path, old_rel: str, new_rel: str
+) -> None:
+    try:
+        _relocate_bm25_corpus(persist_dir, raw_dir, old_rel, new_rel)
+    except (ValueError, UnicodeError) as exc:
+        logger.warning("Dropping unreadable BM25 sidecar %s: %s", persist_dir, exc)
+        shutil.rmtree(persist_dir)
+        return
+    _write_bm25_snapshot(storage_dir, persist_dir)
+
+
+def _kb_storage_dirs(kb_dir: Path) -> list[Path]:
+    seen: set[Path] = set()
+    dirs: list[Path] = []
+    for entry in list_kb_versions(kb_dir):
+        storage_path = entry.get("storage_path")
+        if not storage_path:
+            continue
+        candidate = Path(str(storage_path)).resolve()
+        if candidate not in seen and candidate.is_dir():
+            seen.add(candidate)
+            dirs.append(candidate)
+    return dirs
+
+
+def relocate_raw_document_metadata(kb_dir: Path, old_rel_path: str, new_rel_path: str) -> None:
+    """Keep KB hash records, page catalogs, and docstores aligned after a move.
+
+    Handles both single-file moves and whole-folder moves (prefix match with a
+    path boundary) without triggering re-embedding or rebuilding BM25 in-process.
+    """
+    old_rel = _normalize_rel_path(old_rel_path)
+    new_rel = _normalize_rel_path(new_rel_path)
+    if not old_rel or not new_rel or old_rel == new_rel:
+        return
+
+    raw_dir = kb_dir / "raw"
+
+    VisualAssetStore(kb_dir).move_source(old_rel, new_rel)
+    _relocate_file_hashes(kb_dir, old_rel, new_rel)
+    for storage_dir in _kb_storage_dirs(kb_dir):
+        _relocate_source_pages(storage_dir, old_rel, new_rel)
+        _relocate_docstore(storage_dir, raw_dir, old_rel, new_rel)
+        persist_dir = storage_dir / "bm25_retriever"
+        if persist_dir.is_dir():
+            _relocate_bm25_sidecar(storage_dir, persist_dir, raw_dir, old_rel, new_rel)
+
+    storage_module = sys.modules.get("deeptutor.services.rag.pipelines.llamaindex.storage")
+    clear_cache = getattr(storage_module, "clear_index_cache", None)
+    if callable(clear_cache):
+        clear_cache()
 
 
 class DocumentAdder:
@@ -261,7 +551,7 @@ class DocumentAdder:
         return resolve_bound_provider(self.base_dir, self.kb_name)
 
     def _get_file_hash(self, file_path: Path) -> str:
-        return _file_hash(file_path)
+        return content_hash(file_path)
 
     def get_ingested_hashes(self) -> dict[str, str]:
         if self.metadata_file.exists():
@@ -272,24 +562,6 @@ class DocumentAdder:
             except Exception:
                 return {}
         return {}
-
-    @staticmethod
-    def _non_colliding(dest_path: Path) -> Path:
-        """A free sibling name for a *different* document that wants a taken one.
-
-        Two files can legitimately share a name and hold different content — a
-        docs tree with a README.md per folder is the ordinary case, and batched
-        syncs of sibling folders stage them against different roots, so they
-        land on the same name even with structure preserved. Dropping the later
-        one loses a document the user asked to index, silently.
-        """
-        if not dest_path.exists():
-            return dest_path
-        for index in itertools.count(2):
-            candidate = dest_path.with_name(f"{dest_path.stem} ({index}){dest_path.suffix}")
-            if not candidate.exists():
-                return candidate
-        raise AssertionError("unreachable")  # pragma: no cover
 
     def add_documents(
         self,
@@ -337,20 +609,12 @@ class DocumentAdder:
             else:
                 dest_path = self.raw_dir / source_path.name
 
-            if dest_path.exists():
-                dest_hash = self._get_file_hash(dest_path)
-                if dest_hash == current_hash:
-                    logger.info(f"Recovering staged file: {source_path.name}")
-                    files_to_process.append(dest_path)
-                    continue
-                # Same name, different document: keep both rather than
-                # silently dropping this one.
-                dest_path = self._non_colliding(dest_path)
-
-            dest_path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source_path, dest_path)
-            logger.info(f"Staged to raw: {dest_path.relative_to(self.raw_dir).as_posix()}")
-            files_to_process.append(dest_path)
+            staged_path, copied = stage_source(source_path, dest_path, source_hash=current_hash)
+            if copied:
+                logger.info(f"Staged to raw: {staged_path.relative_to(self.raw_dir).as_posix()}")
+            else:
+                logger.info(f"Recovering staged file: {source_path.name}")
+            files_to_process.append(staged_path)
 
         return files_to_process
 
@@ -361,13 +625,135 @@ class DocumentAdder:
 
         if self.rag_provider == LIGHTRAG_PROVIDER:
             return await self._process_lightrag_batch(new_files)
+        # LlamaIndex publishes a full snapshot on every add_documents call.
+        # One call for the whole staged list keeps folder sync at one version
+        # instead of one version per file (#2173). A single file stays on the
+        # per-file path, and a batch that throws falls back there so one bad
+        # file does not discard the others.
+        if self.rag_provider == DEFAULT_PROVIDER and len(new_files) > 1:
+            return await self._process_llamaindex_batch(new_files)
+        return await self._process_provider_files_one_by_one(new_files)
 
+    async def _process_llamaindex_batch(self, new_files: List[Path]) -> DocumentIndexResult:
+        """Index every staged file in one LlamaIndex publish."""
+        requested = {str(path.resolve()): path for path in new_files}
+        confirmed: list[Path] = []
+        seen: set[str] = set()
+        callback_fired = False
+
+        def on_indexed(paths: list[str]) -> None:
+            nonlocal callback_fired
+            callback_fired = True
+            for raw in paths:
+                try:
+                    key = str(Path(raw).resolve())
+                except OSError:
+                    continue
+                path = requested.get(key)
+                if path is None or key in seen:
+                    continue
+                seen.add(key)
+                confirmed.append(path)
+
+        rag_service = RAGService(kb_base_dir=str(self.base_dir), provider=self.rag_provider)
+        total_files = len(new_files)
+
+        def on_progress(current: int, total: int) -> None:
+            if self.progress_tracker is None:
+                return
+            from deeptutor.knowledge.progress_tracker import ProgressStage
+
+            self.progress_tracker.update(
+                ProgressStage.PROCESSING_DOCUMENTS,
+                message_key="Embedding batches: {{current}}/{{total}}",
+                message_params={"current": current, "total": total},
+                current=current,
+                total=total,
+            )
+
+        if self.progress_tracker is not None:
+            from deeptutor.knowledge.progress_tracker import ProgressStage
+
+            self.progress_tracker.update(
+                ProgressStage.PROCESSING_FILE,
+                message_key="Queued {{count}} files for indexing.",
+                message_params={"count": total_files},
+                current=0,
+                total=total_files,
+            )
+        try:
+            success = await rag_service.add_documents(
+                self.kb_name,
+                [str(path) for path in new_files],
+                indexed_file_callback=on_indexed,
+                progress_callback=on_progress,
+                task_id=self.progress_tracker.task_id if self.progress_tracker is not None else "",
+            )
+        except PermissionError as exc:
+            logger.exception("Permission denied while indexing a LlamaIndex batch: %s", exc)
+            raise DataVolumePermissionError(
+                format_data_volume_permission_error(self.kb_dir, cause=exc)
+            ) from exc
+        except Exception as exc:
+            logger.warning(
+                "LlamaIndex batch of %d file(s) failed (%s); retrying one file at a time",
+                total_files,
+                exc,
+            )
+            return await self._process_provider_files_one_by_one(new_files)
+
+        if not success:
+            return DocumentIndexResult(
+                processed_files=[],
+                failures=[
+                    DocumentIndexFailure(path, "Provider returned failure without details.")
+                    for path in new_files
+                ],
+            )
+        # Pipelines that do not report per-file receipts still indexed the
+        # batch. A receipt that omits a file means that file was skipped.
+        processed = list(new_files) if not callback_fired else confirmed
+        failures = [
+            DocumentIndexFailure(path, "Provider skipped this file.")
+            for path in new_files
+            if path not in processed
+        ]
+        recorded: list[Path] = []
+        for path in processed:
+            try:
+                await asyncio.to_thread(self._record_successful_hash, path)
+            except Exception as exc:
+                logger.exception("Failed %s: %s", path.name, exc)
+                failures.append(DocumentIndexFailure(path, str(exc)))
+                continue
+            recorded.append(path)
+            logger.info("Processed: %s", path.name)
+        if self.progress_tracker is not None:
+            from deeptutor.knowledge.progress_tracker import ProgressStage
+
+            self.progress_tracker.update(
+                ProgressStage.PROCESSING_FILE,
+                message_key="Successfully processed {{count}} files!",
+                message_params={"count": len(recorded)},
+                current=len(recorded),
+                total=total_files,
+            )
+        return DocumentIndexResult(processed_files=recorded, failures=failures)
+
+    async def _process_provider_files_one_by_one(
+        self, new_files: List[Path]
+    ) -> DocumentIndexResult:
+        """Index each staged file with its own provider call.
+
+        PageIndex and GraphRAG stay on this path. LlamaIndex uses it for a
+        single file, and as the fallback when a multi-file publish throws.
+        """
         rag_service = RAGService(kb_base_dir=str(self.base_dir), provider=self.rag_provider)
         processed_files: list[Path] = []
         failures: list[DocumentIndexFailure] = []
         total_files = len(new_files)
 
-        for idx, doc_file in enumerate(new_files, 1):
+        for doc_file in new_files:
             try:
                 if self.progress_tracker is not None:
                     from deeptutor.knowledge.progress_tracker import ProgressStage

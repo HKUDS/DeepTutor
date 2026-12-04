@@ -5,11 +5,31 @@ from __future__ import annotations
 import json
 import re
 
+from deeptutor.learning.grading import numeric_equivalent
+
+
+def _true_false(value: object) -> bool | None:
+    text = str(value).strip().casefold()
+    if text in {"true", "t", "对", "正确", "yes", "y", "1"}:
+        return True
+    if text in {"false", "f", "错", "错误", "no", "n", "0"}:
+        return False
+    return None
+
 
 def check_answer(entry: dict, answer: str) -> bool | None:
     kind = entry.get("question_type", "")
     options = entry.get("options") or json.loads(entry.get("options_json") or "{}")
+    if kind in {"concept", "true_false"} and not options:
+        expected_bool = _true_false(entry.get("correct_answer"))
+        if expected_bool is None:
+            return None
+        return _true_false(answer) is expected_bool
     expected = str(entry.get("correct_answer") or "").strip()
+    if not options and kind in {"fill_blank", "fill_in_blank", "short_answer"}:
+        numeric = numeric_equivalent(answer, expected)
+        # Only an unambiguous numeric pair is objective; text stays self-assessed.
+        return numeric.correct if numeric.comparable and not numeric.ambiguous else None
     if (
         not options
         or not expected

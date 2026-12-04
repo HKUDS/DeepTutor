@@ -13,19 +13,21 @@ import os
 from pathlib import Path
 import tempfile
 import threading
-from typing import Any, Literal
+from typing import Any
 
+from deeptutor.core.interface_languages import UiLanguage as UiLanguage
+from deeptutor.core.interface_languages import normalize_ui_language
 from deeptutor.response_languages import SUPPORTED_RESPONSE_LANGUAGES
 from deeptutor.services.path_service import get_path_service
 from deeptutor.tools.builtin import USER_TOGGLEABLE_TOOL_NAMES
 
-UiLanguage = Literal["en", "zh", "fr", "de", "uk", "pl"]
-
 DEFAULT_UI_SETTINGS: dict[str, Any] = {
-    # "snow" is the pure-white neutral theme, shown as "Default" in the UI.
-    "theme": "snow",
+    # "system" follows the OS. "snow" is the pure-white Default palette.
+    "theme": "system",
     "language": "en",
     "response_language": "en",
+    "content_font_scale": 100,
+    "content_line_spacing": "normal",
     # When true, TTS verbalizes LaTeX (fractions, powers, Greek). Dollar
     # delimiters are stripped either way so the voice never says "dollar".
     "voice_math_speak": True,
@@ -39,19 +41,39 @@ _RESPONSE_LANGUAGE_ALIASES: dict[str, str] = {
     "english": "en",
     "chinese": "zh",
     "simplified chinese": "zh",
+    "简体中文": "zh",
     "traditional chinese": "zh-tw",
+    "繁體中文": "zh-tw",
+    "繁体中文": "zh-tw",
     "japanese": "ja",
     "korean": "ko",
     "spanish": "es",
     "french": "fr",
+    "français": "fr",
+    "francais": "fr",
     "german": "de",
     "russian": "ru",
     "portuguese": "pt",
+    "português": "pt",
+    "turkish": "tr",
+    "türkçe": "tr",
     "italian": "it",
+    "italiano": "it",
     "arabic": "ar",
     "polish": "pl",
     "malay": "ms",
     "bahasa melayu": "ms",
+    "vietnamese": "vi",
+    "tiếng việt": "vi",
+    "tieng viet": "vi",
+    "hindi": "hi",
+    "हिन्दी": "hi",
+    "हिंदी": "hi",
+    "hungarian": "hu",
+    "magyar": "hu",
+    "persian": "fa",
+    "farsi": "fa",
+    "فارسی": "fa",
 }
 
 
@@ -88,48 +110,14 @@ def _interface_settings_file():
 
 
 def _normalize_language(language: Any, default: str = "en") -> str:
-    """
-    Normalize language codes:
-    - en/english -> en
-    - zh/chinese/cn -> zh
-    - fr/french -> fr
-    - de/german/deutsch -> de
-    - uk/ukrainian/ua -> uk
-    - pl/polish/polski -> pl
-
-    An unknown code falls back to ``default`` rather than raising, so this is
-    also the gate that decides which languages exist at all: a locale shipped
-    in ``web/locales/`` but missing here is silently served as English.
-    """
-    if language is None or language == "":
-        language = default
-
-    if isinstance(language, str):
-        s = language.lower().strip().replace("_", "-")
-        base = s.split("-", 1)[0]
-        if s == "english" or base == "en":
-            return "en"
-        if s == "chinese" or base in {"zh", "cn"}:
-            return "zh"
-        if s == "french" or base == "fr":
-            return "fr"
-        if s in {"german", "deutsch"} or base == "de":
-            return "de"
-        if s == "ukrainian" or base in {"uk", "ua"}:
-            return "uk"
-        if s in {"polish", "polski"} or base == "pl":
-            return "pl"
-
-    # Fall back to default
-    if isinstance(default, str):
-        return _normalize_language(default, "en")
-    return "en"
+    """Normalize a saved interface locale with the caller's fallback policy."""
+    return normalize_ui_language(language) or normalize_ui_language(default) or "en"
 
 
 def _normalize_response_language(language: Any, default: str = "en") -> str:
     """Normalize only the wider model-output-language domain.
 
-    Interface language remains en/zh. This function accepts the labels a user
+    Interface locales have their own registry. This accepts the labels a user
     may have copied from an issue or another deployment, then maps region
     variants to their supported prompt-language base.
     """
@@ -143,6 +131,8 @@ def _normalize_response_language(language: Any, default: str = "en") -> str:
         return fallback
 
     code = language.strip().lower().replace("_", "-")
+    if code in {"zh-tw", "zh-hk", "zh-mo"} or code.startswith("zh-hant"):
+        return "zh-tw"
     code = _RESPONSE_LANGUAGE_ALIASES.get(code, code)
     if code in SUPPORTED_RESPONSE_LANGUAGES:
         return code
@@ -174,6 +164,20 @@ def resolve_languages(saved: Mapping[str, Any]) -> dict[str, str]:
     }
 
 
+def resolve_display_settings(saved: Mapping[str, Any]) -> dict[str, Any]:
+    """Read bounded learning typography, including legacy or malformed files."""
+    scale = saved.get("content_font_scale")
+    spacing = saved.get("content_line_spacing")
+    return {
+        "content_font_scale": scale
+        if type(scale) is int and scale in (90, 100, 110, 125, 150)
+        else 100,
+        "content_line_spacing": spacing
+        if isinstance(spacing, str) and spacing in ("compact", "normal", "relaxed")
+        else "normal",
+    }
+
+
 def get_ui_settings() -> dict[str, Any]:
     """
     Read UI settings from interface.json with defaults.
@@ -187,7 +191,12 @@ def get_ui_settings() -> dict[str, Any]:
         try:
             with open(settings_file, encoding="utf-8") as f:
                 saved = json.load(f) or {}
-            return {**DEFAULT_UI_SETTINGS, **saved, **resolve_languages(saved)}
+            return {
+                **DEFAULT_UI_SETTINGS,
+                **saved,
+                **resolve_languages(saved),
+                **resolve_display_settings(saved),
+            }
         except Exception:
             # On any parse error, fall back to defaults (safe)
             return DEFAULT_UI_SETTINGS.copy()

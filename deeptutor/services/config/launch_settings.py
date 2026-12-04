@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+from deeptutor.core.interface_languages import normalize_ui_language
 from deeptutor.runtime.home import get_runtime_home
 
 from .runtime_settings import RuntimeSettingsService
@@ -48,23 +49,7 @@ def _coerce_port(value: Any) -> int | None:
 
 
 def _normalize_language(value: Any) -> str | None:
-    if not isinstance(value, str):
-        return None
-    language = value.strip().lower().replace("_", "-")
-    base = language.split("-", 1)[0]
-    if language == "english" or base == "en":
-        return "en"
-    if language == "chinese" or base in {"zh", "cn"}:
-        return "zh"
-    if language == "french" or base == "fr":
-        return "fr"
-    if language in {"german", "deutsch"} or base == "de":
-        return "de"
-    if language == "ukrainian" or base in {"uk", "ua"}:
-        return "uk"
-    if language in {"polish", "polski"} or base == "pl":
-        return "pl"
-    return None
+    return normalize_ui_language(value)
 
 
 def load_launch_settings(project_root: Path | None = None) -> LaunchSettings:

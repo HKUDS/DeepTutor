@@ -1,10 +1,13 @@
 "use client";
 
-import { createContext, useContext, useMemo, type ReactNode } from "react";
+import { createContext, useContext, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { fromMarkdown } from "mdast-util-from-markdown";
 
 import type { MessageAttachment } from "@/features/chat/ChatStateAdapter";
 import { docIconFor } from "@/lib/doc-attachments";
+import { chatFilePath } from "@/lib/chat-file-link";
+import { ChatFileLink } from "./ChatFileLink";
+import { langForFilename } from "@/lib/code-languages";
 import type { StreamEvent } from "@/features/chat/model/protocol";
 
 /**
@@ -19,8 +22,8 @@ import type { StreamEvent } from "@/features/chat/model/protocol";
  * scheme; the renderers' ``a`` component intercepts it (``parseAttachmentHref``)
  * and renders a compact ``InlineFileCard``. The href survives the markdown URL
  * sanitizer only because ``attachment`` is allow-listed in
- * ``SAFE_MARKDOWN_PROTOCOL_REGEX`` (lib/markdown-display.ts), and these links
- * are never emitted as navigable anchors, so allowing the scheme is safe.
+ * ``SAFE_MARKDOWN_PROTOCOL_REGEX`` (lib/markdown-display.ts). The rendered
+ * anchor only uses a first-party file route.
  */
 const ATTACHMENT_HREF_PREFIX = "attachment:";
 
@@ -75,7 +78,11 @@ export function extractStreamedArtifacts(
         }>;
       };
     };
-    const workspaceItems = meta.tool_metadata?.workspace_items ?? [];
+    // Older Redis event serialization could turn empty arrays into {}.
+    // Validate stored/streamed metadata before iterating so old chats render.
+    const workspaceItems = Array.isArray(meta.tool_metadata?.workspace_items)
+      ? meta.tool_metadata.workspace_items
+      : [];
     for (const item of workspaceItems) {
       if (!item?.url || !item.workspace_item_id) continue;
       out.push({
@@ -95,7 +102,10 @@ export function extractStreamedArtifacts(
       });
     }
     if (workspaceItems.length) continue;
-    for (const a of meta.tool_metadata?.artifacts ?? []) {
+    const artifacts = Array.isArray(meta.tool_metadata?.artifacts)
+      ? meta.tool_metadata.artifacts
+      : [];
+    for (const a of artifacts) {
       if (!a?.url) continue;
       out.push({
         type: a.mime_type?.startsWith("image/") ? "image" : "document",
@@ -168,9 +178,12 @@ function boundaryOk(text: string, start: number, len: number): boolean {
  * Build a remark plugin that wraps every plain-text occurrence of a known
  * generated filename in an ``attachment:`` link. Matches the exact filename
  * and a separator-normalized variant (``_``/``-`` ⇄ space), longest first.
- * Returns null when there are no filenames to match.
+ * Returns null when there are no filenames and relative-link fallback is off.
  */
-export function makeFileLinkRemarkPlugin(files: MessageAttachment[]) {
+export function makeFileLinkRemarkPlugin(
+  files: MessageAttachment[],
+  unresolvedRelativeLinksAsText = false,
+) {
   const entries: Array<{ needle: string; name: string }> = [];
   const seen = new Set<string>();
   for (const file of files) {
@@ -189,7 +202,7 @@ export function makeFileLinkRemarkPlugin(files: MessageAttachment[]) {
       }
     }
   }
-  if (!entries.length) return null;
+  if (!entries.length && !unresolvedRelativeLinksAsText) return null;
   // Prefer the most specific (longest) needle when several could match.
   entries.sort((a, b) => b.needle.length - a.needle.length);
 
@@ -307,13 +320,30 @@ export function makeFileLinkRemarkPlugin(files: MessageAttachment[]) {
     return nodes;
   };
 
-  const visit = (node: Record<string, unknown>): void => {
+  const visit = (
+    node: Record<string, unknown>,
+    definitions: Map<string, Record<string, unknown>>,
+  ): void => {
     const children = node.children as
       | Array<Record<string, unknown>>
       | undefined;
     if (!Array.isArray(children)) return;
     const out: Array<Record<string, unknown>> = [];
-    for (const child of children) {
+    for (let child of children) {
+      if (
+        unresolvedRelativeLinksAsText &&
+        (child.type === "linkReference" || child.type === "imageReference")
+      ) {
+        const definition = definitions.get(String(child.identifier).toUpperCase());
+        if (definition) {
+          child = {
+            ...child,
+            type: child.type === "linkReference" ? "link" : "image",
+            url: definition.url,
+            title: definition.title,
+          };
+        }
+      }
       if (child.type === "text" && typeof child.value === "string") {
         out.push(...splitText(child.value));
       } else if (child.type === "link" || child.type === "image") {
@@ -324,17 +354,40 @@ export function makeFileLinkRemarkPlugin(files: MessageAttachment[]) {
         const real = linkTargetFile(child);
         if (real) {
           child.url = `${ATTACHMENT_HREF_PREFIX}${encodeURIComponent(real)}`;
+        } else if (
+          unresolvedRelativeLinksAsText &&
+          !/^(?:[a-z][a-z\d+.-]*:|\/|#|\?)/i.test(String(child.url ?? ""))
+        ) {
+          // Archive file paths without a published snapshot must not navigate.
+          out.push(
+            ...(child.type === "image"
+              ? [{ type: "text", value: String(child.alt ?? "") }]
+              : ((child.children as Record<string, unknown>[] | undefined) ?? [])),
+          );
+          continue;
         }
         out.push(child);
       } else {
-        if (!SKIP_NODE_TYPES.has(child.type as string)) visit(child);
+        if (!SKIP_NODE_TYPES.has(child.type as string)) visit(child, definitions);
         out.push(child);
       }
     }
     node.children = out;
   };
 
-  return () => (tree: Record<string, unknown>) => visit(tree);
+  return () => (tree: Record<string, unknown>) => {
+    const definitions = new Map<string, Record<string, unknown>>();
+    const collectDefinitions = (node: Record<string, unknown>): void => {
+      // mdast already normalizes identifiers; match mdast-to-hast's case fold.
+      const id = String(node.identifier).toUpperCase();
+      if (node.type === "definition" && !definitions.has(id)) definitions.set(id, node);
+      for (const child of (node.children as Record<string, unknown>[] | undefined) ?? []) {
+        collectDefinitions(child);
+      }
+    };
+    if (unresolvedRelativeLinksAsText) collectDefinitions(tree);
+    visit(tree, definitions);
+  };
 }
 
 /** Files with no visible inline link in the rendered Markdown. Reuse the
@@ -342,13 +395,14 @@ export function makeFileLinkRemarkPlugin(files: MessageAttachment[]) {
 export function unlinkedGeneratedFiles(
   content: string,
   files: MessageAttachment[],
+  { imagesOnly = false }: { imagesOnly?: boolean } = {},
 ): MessageAttachment[] {
   if (!files.length) return [];
   const tree = fromMarkdown(content) as unknown as Record<string, unknown>;
   makeFileLinkRemarkPlugin(files)?.()(tree);
   const linked = new Set<string>();
   const visit = (node: Record<string, unknown>): void => {
-    if (node.type === "link" || node.type === "image") {
+    if (node.type === "image" || (!imagesOnly && node.type === "link")) {
       const name = parseAttachmentHref(node.url as string | undefined);
       if (name) {
         const matching = files.filter(
@@ -376,11 +430,15 @@ export function unlinkedGeneratedFiles(
 
 interface InlineFileCardValue {
   files: MessageAttachment[];
+  origin?: string;
   resolve: (name: string) => MessageAttachment | undefined;
   onOpen?: (attachment: MessageAttachment) => void;
+  unresolvedRelativeLinksAsText: boolean;
 }
 
 const InlineFileCardContext = createContext<InlineFileCardValue | null>(null);
+// The page origin is constant for the document and becomes known after hydration.
+const subscribeToOrigin = () => () => {};
 
 export function useInlineFileCardContext(): InlineFileCardValue | null {
   return useContext(InlineFileCardContext);
@@ -400,13 +458,16 @@ export function InlineFileCardProvider({
   attachments,
   events,
   onOpen,
+  unresolvedRelativeLinksAsText = false,
   children,
 }: {
   attachments: MessageAttachment[];
   events?: StreamEvent[];
   onOpen?: (attachment: MessageAttachment) => void;
+  unresolvedRelativeLinksAsText?: boolean;
   children: ReactNode;
 }) {
+  const origin = useSyncExternalStore(subscribeToOrigin, () => window.location.origin, () => undefined);
   const files = useMemo(
     () => mergeGeneratedFiles(attachments, events),
     [attachments, events],
@@ -430,12 +491,49 @@ export function InlineFileCardProvider({
       if (direct) return direct;
       return base.get(norm(basename(name)));
     };
-    return { files, resolve, onOpen };
-  }, [files, onOpen]);
+    return { files, origin, resolve, onOpen, unresolvedRelativeLinksAsText };
+  }, [files, origin, onOpen, unresolvedRelativeLinksAsText]);
   return (
     <InlineFileCardContext.Provider value={value}>
       {children}
     </InlineFileCardContext.Provider>
+  );
+}
+
+export function ChatFileReference({
+  href,
+  label,
+  fallback,
+}: {
+  href?: string;
+  label: ReactNode;
+  fallback: ReactNode;
+}) {
+  const context = useInlineFileCardContext();
+  if (!context?.onOpen || !href) return fallback;
+  const filePath = chatFilePath(href, context.origin);
+  const filename = decode(href.split(/[?#]/, 1)[0].split("/").pop() ?? "");
+  if (
+    !filePath &&
+    (/^(?:[a-z][a-z\d+.-]*:|\/|[?#])/i.test(href) ||
+      (!/\.[a-z\d][a-z\d_-]*$/i.test(filename) && !langForFilename(filename)))
+  ) {
+    return fallback;
+  }
+  return (
+    <ChatFileLink
+      attachment={(filePath && context.files.find((file) => file.url === filePath)) || {
+        filename: filePath?.startsWith("/files/workspace-items/") ? undefined : filename,
+        type: "file",
+        url: filePath,
+        id: filePath ? undefined : `unavailable:${href}`,
+      }}
+      onOpen={context.onOpen}
+      unavailableReference={filePath ? undefined : href}
+      className="text-[var(--primary)] underline decoration-[var(--primary)]/40 underline-offset-2"
+    >
+      {label}
+    </ChatFileLink>
   );
 }
 
@@ -461,14 +559,14 @@ export function InlineFileCard({
   const spec = docIconFor(filename);
   const Icon = spec.Icon;
   return (
-    <button
-      type="button"
-      onClick={ctx?.onOpen ? () => ctx.onOpen?.(attachment) : undefined}
+    <ChatFileLink
+      attachment={attachment}
+      onOpen={ctx?.onOpen}
       className="inline-flex max-w-full items-center gap-1 align-baseline rounded-md px-1 py-0.5 font-medium text-[var(--primary)] underline decoration-[var(--primary)]/40 underline-offset-2 transition-colors hover:bg-[var(--primary)]/5 hover:decoration-[var(--primary)]"
     >
       <Icon className={`h-[14px] w-[14px] shrink-0 ${spec.tint}`} />
       <span className="truncate">{filename}</span>
-    </button>
+    </ChatFileLink>
   );
 }
 
@@ -506,13 +604,13 @@ export function InlineWorkspaceImage({
   );
   if (!ctx?.onOpen) return image;
   return (
-    <button
-      type="button"
-      onClick={() => ctx.onOpen?.(attachment)}
+    <ChatFileLink
+      attachment={attachment}
+      onOpen={ctx.onOpen}
       className="inline-block max-w-full cursor-zoom-in text-left"
-      aria-label={`Open ${attachment.filename || name}`}
+      ariaLabel={`Open ${attachment.filename || name}`}
     >
       {image}
-    </button>
+    </ChatFileLink>
   );
 }

@@ -22,16 +22,23 @@ from functools import wraps
 import json
 import logging
 import re
+import threading
 import time
-from typing import Any
+from typing import Any, Sequence
 import uuid
 
+from deeptutor.core.turn_status import (
+    ACTIVE_TURN_STATUSES,
+    ALL_TURN_STATUSES,
+    TERMINAL_TURN_STATUSES,
+)
 from deeptutor.services.session.protocol import ActiveTurnConflict
 from deeptutor.services.workspace.context import current_workspace_id
 
 from .ask_user_trace import filter_ask_user_events
 from .event_preview import MAX_TRACE_PREVIEW_EVENTS, compact_trace_preview
 from .provider_response_state import redact_private_message_metadata
+from .recovery_events import worker_loss_events
 from .scope import StoreScope
 from .search import bounded_search_excerpt, normalize_search_query
 from .workspace_preferences import upgrade_workspace_preferences
@@ -39,9 +46,6 @@ from .workspace_preferences import upgrade_workspace_preferences
 logger = logging.getLogger(__name__)
 
 _VALID_ID = re.compile(r"^[a-zA-Z0-9_-]+$")
-_ACTIVE_TURN_STATUSES = frozenset({"queued", "running", "waiting_input"})
-_TERMINAL_TURN_STATUSES = frozenset({"completed", "failed", "cancelled"})
-_ALL_TURN_STATUSES = _ACTIVE_TURN_STATUSES | _TERMINAL_TURN_STATUSES
 # The deployed PocketBase messages collection has no parent column. Keep the
 # link inside its JSON metadata until the collection schema can be upgraded.
 _PARENT_MESSAGE_METADATA_KEY = "_parent_message_id"
@@ -173,9 +177,27 @@ class PocketBaseSessionStore:
     def __init__(self) -> None:
         self._closed = False
         self.store_scope: StoreScope | None = None
+        # Preference writes are read-merge-write over one JSON field. PB has no
+        # compare-and-set, so serialize them inside this process (per
+        # user+session). The lock is a threading lock held inside the worker
+        # thread: unlike asyncio.Lock it also serializes two event loops that
+        # share this store, which is how concurrent backfill/turn/detach used
+        # to lose one another's JSON document. Multi-instance deployments
+        # still need a single writer for the legacy backfill.
+        self._prefs_locks: dict[tuple[str, str], threading.Lock] = {}
+        self._prefs_locks_guard = threading.Lock()
         from deeptutor.services.workspace.context import get_workspace_scope
 
         self._workspace_scope = get_workspace_scope()
+
+    def _prefs_lock(self, session_id: str, uid: str) -> threading.Lock:
+        key = (uid, session_id)
+        with self._prefs_locks_guard:
+            lock = self._prefs_locks.get(key)
+            if lock is None:
+                lock = threading.Lock()
+                self._prefs_locks[key] = lock
+        return lock
 
     @_captured_store_context
     async def close(self) -> None:
@@ -451,7 +473,7 @@ class PocketBaseSessionStore:
         return await asyncio.to_thread(_import)
 
     @_captured_store_context
-    async def delete_session(self, session_id: str) -> bool:
+    async def delete_session(self, session_id: str, *, raise_on_error: bool = False) -> bool:
         """Permanently remove a conversation and its stored messages."""
         sid = _validate_id(session_id, "session_id")
         uid = _current_user_id()
@@ -473,6 +495,8 @@ class PocketBaseSessionStore:
         try:
             return await asyncio.to_thread(_do)
         except Exception as exc:
+            if raise_on_error:
+                raise
             logger.warning(f"delete_session failed: {exc}")
             return False
 
@@ -818,38 +842,75 @@ class PocketBaseSessionStore:
 
     @_captured_store_context
     async def update_session_preferences(
-        self, session_id: str, preferences: dict[str, Any]
+        self, session_id: str, preferences: dict[str, Any], *, touch: bool = True
     ) -> bool:
         sid = _validate_id(session_id, "session_id")
+        uid = _current_user_id()
+        lock = self._prefs_lock(sid, uid)
 
-        async def _merge():
-            session = await self.get_session(sid)
-            if session is None:
-                return False
-            merged = upgrade_workspace_preferences(
-                {**session.get("preferences", {}), **(preferences or {})}
-            )
-            uid = _current_user_id()
-
-            def _update():
-                record = _find_session_record(_pb(), sid, uid)
-                if record is None:
-                    return False
-                current = _json_loads(getattr(record, "preferences_json", None), {})
-                if isinstance(current, dict) and _SUMMARY_CURSOR_PREFERENCE_KEY in current:
-                    merged[_SUMMARY_CURSOR_PREFERENCE_KEY] = current[_SUMMARY_CURSOR_PREFERENCE_KEY]
-                _pb().collection("sessions").update(
-                    record.id,
-                    {"preferences_json": merged, "session_updated_at": time.time()},
-                )
-                return True
-
-            return await asyncio.to_thread(_update)
+        def _write() -> bool:
+            # The lock spans the read and the write, and lives in this worker
+            # thread, so it serializes callers from different event loops too.
+            with lock:
+                return self._merge_session_preferences_sync(sid, preferences, uid=uid, touch=touch)
 
         try:
-            return await _merge()
+            return await asyncio.to_thread(_write)
         except Exception as exc:
             logger.warning(f"update_session_preferences failed: {exc}")
+            return False
+
+    def _merge_session_preferences_sync(
+        self,
+        sid: str,
+        preferences: dict[str, Any],
+        *,
+        uid: str,
+        touch: bool,
+        unset: Sequence[str] = (),
+    ) -> bool:
+        record = _find_session_record(_pb(), sid, uid, recycled=False)
+        if record is None:
+            return False
+        current = _json_loads(getattr(record, "preferences_json", None), {})
+        if not isinstance(current, dict):
+            current = {}
+        if any(current.get(key) for key in unset):
+            return False
+        merged = upgrade_workspace_preferences({**current, **(preferences or {})})
+        if _SUMMARY_CURSOR_PREFERENCE_KEY in current:
+            merged[_SUMMARY_CURSOR_PREFERENCE_KEY] = current[_SUMMARY_CURSOR_PREFERENCE_KEY]
+        _pb().collection("sessions").update(
+            record.id,
+            {"preferences_json": merged, "session_updated_at": time.time()}
+            if touch
+            else {"preferences_json": merged},
+        )
+        return True
+
+    @_captured_store_context
+    async def update_session_preferences_if_unset(
+        self,
+        session_id: str,
+        preferences: dict[str, Any],
+        *,
+        unset: Sequence[str],
+        touch: bool = True,
+    ) -> bool:
+        sid = _validate_id(session_id, "session_id")
+        uid = _current_user_id()
+        lock = self._prefs_lock(sid, uid)
+
+        def _write() -> bool:
+            with lock:
+                return self._merge_session_preferences_sync(
+                    sid, preferences, uid=uid, touch=touch, unset=unset
+                )
+
+        try:
+            return await asyncio.to_thread(_write)
+        except Exception as exc:
+            logger.warning(f"update_session_preferences_if_unset failed: {exc}")
             return False
 
     @_captured_store_context
@@ -884,6 +945,7 @@ class PocketBaseSessionStore:
         attachments: list[dict[str, Any]] | None = None,
         metadata: dict[str, Any] | None = None,
         parent_message_id: int | str | None = None,
+        replace_assistant_message_id: int | str | None = None,
     ) -> int | str:
         sid = _validate_id(session_id, "session_id")
         now = time.time()
@@ -892,7 +954,8 @@ class PocketBaseSessionStore:
             stored_metadata[_PARENT_MESSAGE_METADATA_KEY] = str(parent_message_id)
 
         def _add():
-            if _find_session_record(_pb(), sid, _current_user_id()) is None:
+            session_record = _find_session_record(_pb(), sid, _current_user_id())
+            if session_record is None:
                 raise ValueError("Session not found in this workspace")
             payload = {
                 "session_id": sid,
@@ -904,11 +967,21 @@ class PocketBaseSessionStore:
                 "metadata_json": stored_metadata,
                 "msg_created_at": now,
             }
-            record = _pb().collection("messages").create(payload)
-            uid = _current_user_id()
-            session_record = _find_session_record(_pb(), sid, uid)
-            if session_record is not None:
-                _pb().collection("sessions").update(session_record.id, {"session_updated_at": now})
+            messages = _pb().collection("messages")
+            if replace_assistant_message_id is None:
+                record = messages.create(payload)
+            else:
+                mid = _validate_id(str(replace_assistant_message_id), "message_id")
+                previous = messages.get_one(mid)
+                if (
+                    role != "assistant"
+                    or previous.role != "assistant"
+                    or previous.session_id != sid
+                ):
+                    raise ValueError("Previous assistant message no longer exists")
+                # A single record update keeps retries idempotent and thread anchors stable.
+                record = messages.update(mid, payload)
+            _pb().collection("sessions").update(session_record.id, {"session_updated_at": now})
             # Title generation is owned by the turn runtime (LLM-driven
             # after the first user+assistant pair). Until that runs the
             # session keeps the ``New conversation`` sentinel.
@@ -925,12 +998,54 @@ class PocketBaseSessionStore:
             logger.warning(f"add_message failed: {exc}")
             return 0
 
+    def _detach_message_threads_sync(self, session_id: str, message_id: str, uid: str) -> None:
+        from .thread_attribution import BACKFILL_ATTEMPTED_KEY, TUTOR_SOURCE_KEY
+
+        sessions = _pb().collection("sessions")
+        rows = sessions.get_full_list(
+            query_params={"filter": _workspace_filter(f'user_id="{uid}"')}
+        )
+        for row in rows:
+            sid = str(getattr(row, "session_id", ""))
+            if not sid or sid == session_id:
+                continue
+            with self._prefs_lock(sid, uid):
+                # Re-read under the same lock used by preference writes; a
+                # thread moved while the list was loading must keep its anchor.
+                # Recycled threads can be restored later and need the same
+                # detach as active threads when their source is removed.
+                current = _find_session_record(_pb(), sid, uid)
+                if current is None:
+                    continue
+                prefs = _json_loads(getattr(current, "preferences_json", None), {})
+                if not isinstance(prefs, dict):
+                    continue
+                if prefs.get("parent_session_id") != session_id:
+                    continue
+                if str(prefs.get(TUTOR_SOURCE_KEY) or "") != message_id:
+                    continue
+                sessions.update(
+                    current.id,
+                    {
+                        "preferences_json": {
+                            **prefs,
+                            TUTOR_SOURCE_KEY: "",
+                            BACKFILL_ATTEMPTED_KEY: True,
+                        }
+                    },
+                )
+
     @_captured_store_context
     async def delete_message(self, message_id: int | str) -> bool:
         def _delete():
             row = _pb().collection("messages").get_one(_validate_id(str(message_id)))
             if _find_session_record(_pb(), str(row.session_id), _current_user_id()) is None:
                 return False
+            # Detach before deletion: failed preference writes must not leave
+            # a deleted message as the only way to reach its tutor threads.
+            self._detach_message_threads_sync(
+                str(row.session_id), str(message_id), _current_user_id()
+            )
             _pb().collection("messages").delete(str(message_id))
             return True
 
@@ -939,6 +1054,29 @@ class PocketBaseSessionStore:
         except Exception as exc:
             logger.warning(f"delete_message failed: {exc}")
             return False
+
+    @_captured_store_context
+    async def get_message_role(self, session_id: str, message_id: int | str) -> str | None:
+        sid = _validate_id(session_id, "session_id")
+        mid = _validate_id(str(message_id), "message_id")
+
+        def _read() -> str | None:
+            try:
+                record = _pb().collection("messages").get_one(mid)
+            except Exception:
+                return None
+            if str(getattr(record, "session_id", "")) != sid:
+                return None
+            if _find_session_record(_pb(), sid, _current_user_id()) is None:
+                return None
+            role = str(getattr(record, "role", "") or "")
+            return role if role in {"user", "assistant"} else None
+
+        try:
+            return await asyncio.to_thread(_read)
+        except Exception as exc:
+            logger.warning(f"get_message_role failed: {exc}")
+            return None
 
     @_captured_store_context
     async def get_last_message(
@@ -952,17 +1090,20 @@ class PocketBaseSessionStore:
             filter_str += f' && role="{role}"'
 
         def _get():
-            records = (
+            # get_full_list fetches every page, even with perPage=1.
+            page = (
                 _pb()
                 .collection("messages")
-                .get_full_list(
+                .get_list(
+                    1,
+                    1,
                     query_params={
                         "filter": filter_str,
                         "sort": "-msg_created_at",
-                        "perPage": 1,
-                    }
+                    },
                 )
             )
+            records = self._page_items(page)
             return records[0] if records else None
 
         try:
@@ -1205,12 +1346,16 @@ class PocketBaseSessionStore:
 
     @_captured_store_context
     async def get_messages_for_context(
-        self, session_id: str, leaf_message_id: int | None = None
+        self, session_id: str, leaf_message_id: int | str | None = None
     ) -> list[dict[str, Any]]:
-        # leaf_message_id (branch-aware context) is not supported on PocketBase
-        # yet; fall back to the linear, append-only view.
-        _ = leaf_message_id
         messages = await self.get_messages(session_id)
+        if isinstance(leaf_message_id, str):
+            for index, message in enumerate(messages):
+                if message["id"] == leaf_message_id:
+                    messages = messages[: index + 1]
+                    break
+            else:
+                return []
         return [
             {
                 "id": m["id"],
@@ -1276,7 +1421,7 @@ class PocketBaseSessionStore:
             active = [
                 record
                 for record in session_turns
-                if getattr(record, "status", "") in _ACTIVE_TURN_STATUSES
+                if getattr(record, "status", "") in ACTIVE_TURN_STATUSES
             ]
             if active:
                 raise ActiveTurnConflict(
@@ -1362,7 +1507,7 @@ class PocketBaseSessionStore:
             active = [
                 record
                 for record in records
-                if getattr(record, "status", "") in _ACTIVE_TURN_STATUSES
+                if getattr(record, "status", "") in ACTIVE_TURN_STATUSES
             ]
             active.sort(key=lambda record: getattr(record, "turn_updated_at", 0), reverse=True)
             return active[0] if active else None
@@ -1387,7 +1532,7 @@ class PocketBaseSessionStore:
             active = [
                 record
                 for record in records
-                if getattr(record, "status", "") in _ACTIVE_TURN_STATUSES
+                if getattr(record, "status", "") in ACTIVE_TURN_STATUSES
             ]
             active.sort(key=lambda record: getattr(record, "turn_updated_at", 0), reverse=True)
             return active
@@ -1436,7 +1581,7 @@ class PocketBaseSessionStore:
             return [
                 record
                 for record in records
-                if getattr(record, "status", "") in _ACTIVE_TURN_STATUSES
+                if getattr(record, "status", "") in ACTIVE_TURN_STATUSES
             ]
 
         records = await asyncio.to_thread(_list)
@@ -1458,13 +1603,13 @@ class PocketBaseSessionStore:
         failure_code: str = "",
         retryable: bool = False,
     ) -> bool:
-        if status not in _ALL_TURN_STATUSES:
+        if status not in ALL_TURN_STATUSES:
             raise ValueError(f"Unsupported turn status: {status}")
         if await self.get_turn(turn_id) is None:
             return False
         tid = _validate_id(turn_id, "turn_id")
         now = time.time()
-        finished_at = now if status in _TERMINAL_TURN_STATUSES else None
+        finished_at = now if status in TERMINAL_TURN_STATUSES else None
 
         def _update():
             records = (
@@ -1479,7 +1624,7 @@ class PocketBaseSessionStore:
                 return False
             if fencing_token is not None and current_token != int(fencing_token):
                 return False
-            if current_status in _TERMINAL_TURN_STATUSES and current_status != status:
+            if current_status in TERMINAL_TURN_STATUSES and current_status != status:
                 return False
             _pb().collection("turns").update(
                 record.id,
@@ -1498,6 +1643,8 @@ class PocketBaseSessionStore:
         try:
             updated = await asyncio.to_thread(_update)
         except Exception as exc:
+            if status == "failed" and failure_code == "worker_lost":
+                raise
             logger.warning(f"update_turn_status failed: {exc}")
             return False
 
@@ -1733,13 +1880,15 @@ class PocketBaseSessionStore:
     @_captured_store_context
     async def get_turn_events(self, turn_id: str, after_seq: int = 0) -> list[dict[str, Any]]:
         """Retrieve persisted turn events from PocketBase (post-turn replay)."""
-        if await self.get_turn(turn_id) is None:
+        turn = await self.get_turn(turn_id)
+        if turn is None:
             return []
+        worker_lost = turn["status"] == "failed" and turn["failure_code"] == "worker_lost"
         tid = _validate_id(turn_id, "turn_id")
 
         def _get():
             filter_str = f'turn_id="{tid}"'
-            if after_seq > 0:
+            if after_seq > 0 and not worker_lost:
                 filter_str += f" && seq > {after_seq}"
             return (
                 _pb()
@@ -1749,7 +1898,7 @@ class PocketBaseSessionStore:
 
         try:
             records = await asyncio.to_thread(_get)
-            return [
+            events = [
                 {
                     "type": getattr(r, "type", ""),
                     "source": getattr(r, "source", ""),
@@ -1764,8 +1913,32 @@ class PocketBaseSessionStore:
                 for r in records
             ]
         except Exception as exc:
+            if worker_lost:
+                raise
             logger.warning(f"get_turn_events failed: {exc}")
             return []
+        if worker_lost and not any(
+            event["type"] == "done" and event["metadata"].get("error_code") == "worker_lost"
+            for event in events
+        ):
+            terminal = worker_loss_events(turn["session_id"], turn["error"], turn["retryable"])
+            if events and events[-1]["type"] == "error" and events[-1]["source"] == "turn_recovery":
+                terminal = terminal[1:]
+            last_seq = max((event["seq"] for event in events), default=0)
+            for seq, event in enumerate(terminal, start=last_seq + 1):
+                event.update(seq=seq, timestamp=turn["finished_at"])
+            try:
+                persisted = await self.append_events(
+                    turn_id, terminal, fencing_token=turn["fencing_token"]
+                )
+            except Exception as exc:
+                if getattr(exc, "status", None) != 400:
+                    raise
+                persisted = await self.append_events(
+                    turn_id, terminal, fencing_token=turn["fencing_token"]
+                )
+            events.extend(persisted)
+        return [event for event in events if event["seq"] > after_seq]
 
     @_captured_store_context
     async def get_events(self, turn_id: str, after_seq: int = 0) -> list[dict[str, Any]]:

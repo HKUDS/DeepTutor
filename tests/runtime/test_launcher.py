@@ -246,6 +246,44 @@ def test_launcher_completes_update_only_after_restart(tmp_path: Path) -> None:
     assert store.load().status == "succeeded"
 
 
+def test_launcher_fails_update_when_the_restart_never_finishes(tmp_path: Path) -> None:
+    store = UpdateJobStore(update_store_root(tmp_path))
+    pending = store.create(current_version="1.6.1", target_version="1.7.0")
+    store.prepare_handoff(
+        pending.id,
+        home=tmp_path,
+        restart_argv=["start", "--home", str(tmp_path.resolve())],
+    )
+    store.mark_running(pending.id)
+    store.mark_restarting(pending.id)
+
+    assert launcher._fail_restarted_update(tmp_path, "backend exited with code 1") is True
+    job = store.load()
+    assert job.status == "failed"
+    assert job.error == "backend exited with code 1"
+
+
+def test_launcher_failure_hook_ignores_other_homes_and_states(tmp_path: Path) -> None:
+    other = tmp_path / "other"
+    store = UpdateJobStore(update_store_root(tmp_path))
+    pending = store.create(current_version="1.6.1", target_version="1.7.0")
+    store.prepare_handoff(
+        pending.id,
+        home=tmp_path,
+        restart_argv=["start", "--home", str(tmp_path.resolve())],
+    )
+
+    # Still pending: the handoff has not reached the restart phase.
+    assert launcher._fail_restarted_update(tmp_path, "too early") is False
+    assert store.load().status == "handoff"
+
+    store.mark_running(pending.id)
+    store.mark_restarting(pending.id)
+    # A different runtime home must not touch this job.
+    assert launcher._fail_restarted_update(other, "wrong home") is False
+    assert store.load().status == "restarting"
+
+
 def test_packaged_web_cache_refreshes_when_public_settings_change(tmp_path: Path) -> None:
     packaged = tmp_path / "pkg"
     (packaged / ".next").mkdir(parents=True)
@@ -374,7 +412,13 @@ def test_reclaim_requires_same_deployment_and_dead_launcher(tmp_path, monkeypatc
             "from multiprocessing.spawn import spawn_main",
         ]
     resolved_role = "start.frontend" if role == "start.frontend" else "start.backend"
-    monkeypatch.setattr(psutil, "Process", lambda _pid: process)
+    monkeypatch.setattr(
+        psutil,
+        "Process",
+        lambda pid=None: (
+            process if pid is not None else SimpleNamespace(exe=lambda: sys.executable)
+        ),
+    )
     monkeypatch.setattr(launcher, "_is_pid_alive", lambda _pid: False)
 
     def inspect():
@@ -416,7 +460,13 @@ def test_reclaim_rejects_unverified_backend_identity(tmp_path, monkeypatch, faul
         exe=lambda: "/another/python" if fault == "interpreter" else sys.executable,
         cwd=lambda: str(tmp_path / "other") if fault == "cwd" else str(tmp_path),
     )
-    monkeypatch.setattr(psutil, "Process", lambda _pid: process)
+    monkeypatch.setattr(
+        psutil,
+        "Process",
+        lambda pid=None: (
+            process if pid is not None else SimpleNamespace(exe=lambda: sys.executable)
+        ),
+    )
     monkeypatch.setattr(launcher, "_is_pid_alive", lambda _pid: False)
     assert (
         launcher._owned_orphan_started_at(
@@ -424,6 +474,44 @@ def test_reclaim_rejects_unverified_backend_identity(tmp_path, monkeypatch, faul
         )
         is None
     )
+
+
+@pytest.mark.parametrize("identity", ["framework", "foreign", "uninspectable"])
+def test_reclaim_compares_running_interpreters_with_framework_python(
+    tmp_path, monkeypatch, identity
+):
+    import psutil
+
+    # A macOS framework build starts through bin/python3 but runs Python.app.
+    executable = tmp_path / "Python.framework/Resources/Python.app/Contents/MacOS/Python"
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "Python.framework/bin/python3"))
+    child = SimpleNamespace(
+        pid=101,
+        environ=lambda: {
+            launcher.DEEPTUTOR_HOME_ENV: str(tmp_path),
+            launcher.LAUNCHER_PID_ENV: "4242",
+        },
+        create_time=lambda: 123.0,
+        parents=lambda: [],
+        cmdline=lambda: [str(executable), "-m", "uvicorn", "deeptutor.api.main:app"],
+        exe=lambda: str(tmp_path / "other-python") if identity == "foreign" else str(executable),
+        cwd=lambda: str(tmp_path),
+    )
+
+    def current_executable():
+        if identity == "uninspectable":
+            raise psutil.AccessDenied()
+        return str(executable)
+
+    monkeypatch.setattr(
+        psutil,
+        "Process",
+        lambda pid=None: child if pid is not None else SimpleNamespace(exe=current_executable),
+    )
+    monkeypatch.setattr(launcher, "_is_pid_alive", lambda _pid: False)
+    assert launcher._owned_orphan_started_at(
+        101, role="start.backend", runtime_home=tmp_path, frontend_cwd=None
+    ) == (123.0 if identity == "framework" else None)
 
 
 @pytest.mark.parametrize("case", ["owned", "unknown", "mixed", "pid_reused", "still_busy"])
@@ -862,8 +950,8 @@ def test_start_uses_ipv4_loopback_for_frontend_proxy(
     monkeypatch.setattr(launcher, "_wait_for_http", wait_for_http)
     monkeypatch.setattr(
         launcher,
-        "_terminate",
-        lambda process: termination_order.append(process.name) if process else None,
+        "_terminate_all",
+        lambda processes, **_kwargs: termination_order.extend(p.name for p in processes),
     )
 
     def _capture_spawn(_command, *, cwd, env, name):
@@ -964,7 +1052,7 @@ def test_open_frontend_in_browser_is_best_effort(monkeypatch) -> None:
     launcher._open_frontend_in_browser("http://localhost:3782")
 
 
-def test_launch_detached_uses_a_separate_windows_process_group(
+def test_launch_detached_uses_a_hidden_console_and_separate_windows_process_group(
     monkeypatch,
     tmp_path: Path,
 ) -> None:
@@ -982,7 +1070,7 @@ def test_launch_detached_uses_a_separate_windows_process_group(
     monkeypatch.setattr(launcher, "_is_pid_alive", lambda _pid: False)
     monkeypatch.setattr(launcher.sys, "platform", "win32")
     monkeypatch.setattr(launcher.subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200, raising=False)
-    monkeypatch.setattr(launcher.subprocess, "DETACHED_PROCESS", 0x8, raising=False)
+    monkeypatch.setattr(launcher.subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)
     monkeypatch.setattr(launcher.subprocess, "Popen", fake_popen)
     monkeypatch.setattr(launcher, "_log", lambda _message: None)
 
@@ -997,7 +1085,7 @@ def test_launch_detached_uses_a_separate_windows_process_group(
     assert captured["command"][-2:] == ["--dev", "--no-browser"]
     kwargs = captured["kwargs"]
     assert isinstance(kwargs, dict)
-    assert kwargs["creationflags"] == 0x208
+    assert kwargs["creationflags"] == 0x200 | 0x08000000
     assert kwargs["env"][launcher.DETACHED_WORKER_ENV] == "1"
     assert kwargs["env"][launcher.DETACHED_TOKEN_ENV] == state["token"]
     assert captured["log_name"] == str(paths.log)
@@ -1193,6 +1281,8 @@ def test_terminate_warns_when_both_signal_rounds_fail(
     monkeypatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A child no signal reaches must surface every failed round."""
+    monkeypatch.setattr(launcher, "SHUTDOWN_GRACE_SECONDS", 0)
+    monkeypatch.setattr(launcher, "_group_alive", lambda _proc: False)
     child = _StubbornPopen()
     proc = launcher.ManagedProcess(name="backend", process=child, pgid=4242)
     sent: list[int] = []
@@ -1210,13 +1300,15 @@ def test_terminate_warns_when_both_signal_rounds_fail(
     assert sent == [signal.SIGTERM, launcher.KILL_SIGNAL]
     warnings = [record.getMessage() for record in caplog.records]
     assert any("SIGTERM" in message for message in warnings)
-    assert any("SIGKILL" in message for message in warnings)
+    assert any(launcher.KILL_SIGNAL.name in message for message in warnings)
 
 
 def test_terminate_warns_on_sigterm_but_accepts_kill_escalation(
     monkeypatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """The ladder keeps its shape: refused SIGTERM, working SIGKILL, done."""
+    monkeypatch.setattr(launcher, "SHUTDOWN_GRACE_SECONDS", 0)
+    monkeypatch.setattr(launcher, "_group_alive", lambda _proc: False)
     child = _StubbornPopen()
     proc = launcher.ManagedProcess(name="backend", process=child, pgid=4242)
 
@@ -1234,13 +1326,15 @@ def test_terminate_warns_on_sigterm_but_accepts_kill_escalation(
     assert child.exited is True
     warnings = [record.getMessage() for record in caplog.records]
     assert any("SIGTERM" in message for message in warnings)
-    assert not any("SIGKILL" in message for message in warnings)
+    assert not any(launcher.KILL_SIGNAL.name in message for message in warnings)
 
 
 def test_terminate_skips_absent_or_exited_child(
     monkeypatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Nothing to stop means no signal and no warning."""
+    monkeypatch.setattr(launcher, "SHUTDOWN_GRACE_SECONDS", 0)
+    monkeypatch.setattr(launcher, "_group_alive", lambda _proc: False)
     sent: list[int] = []
 
     def fake_send(pid, pgid, sig):
@@ -1348,4 +1442,43 @@ def test_kill_port_listeners_reports_kill_round_failures_per_target(
     assert (456, signal.SIGTERM) in sent
     assert (123, launcher.KILL_SIGNAL) in sent
     assert (456, launcher.KILL_SIGNAL) in sent
-    assert any("SIGKILL" in record.getMessage() for record in caplog.records)
+    assert any(launcher.KILL_SIGNAL.name in record.getMessage() for record in caplog.records)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows venv console inheritance")
+def test_detached_venv_launcher_has_no_console(tmp_path, monkeypatch):
+    import venv
+
+    env_dir = tmp_path / "venv"
+    venv.EnvBuilder(with_pip=False).create(env_dir)
+    modules = tmp_path / "modules"
+    cli = modules / "deeptutor_cli"
+    cli.mkdir(parents=True)
+    (cli / "__init__.py").touch()
+    (cli / "main.py").write_text(
+        "import ctypes\nfrom pathlib import Path\n"
+        "Path('console.txt').write_text(str(bool(ctypes.windll.kernel32.GetConsoleWindow())))\n",
+        encoding="utf-8",
+    )
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "deeptutor_cli").mkdir()
+    (home / "deeptutor_cli" / "__init__.py").write_text("raise RuntimeError('stale source')")
+    monkeypatch.setenv("PYTHONPATH", str(modules))
+    monkeypatch.setattr(launcher.sys, "executable", str(env_dir / "Scripts" / "python.exe"))
+    launcher._launch_detached(home, dev=False, open_browser=False)
+    marker = home / "console.txt"
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        if marker.exists() and marker.stat().st_size:
+            break
+        time.sleep(0.05)
+    # Say which failure this is. A bare ``read_text()`` raised FileNotFoundError
+    # when the detached launcher never got far enough to write, which reads as a
+    # test bug rather than "the child did not start within 15s" — the same
+    # ambiguity that made the Windows job's CI failures hard to triage.
+    assert marker.exists(), (
+        f"detached launcher wrote no console marker within 15s ({marker}); "
+        "it never reached its first write"
+    )
+    assert marker.read_text() == "False"

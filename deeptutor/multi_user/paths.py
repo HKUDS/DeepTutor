@@ -17,6 +17,7 @@ in place by :func:`migrate_legacy_multi_user_tree`.
 from __future__ import annotations
 
 from contextlib import contextmanager
+from contextvars import ContextVar
 import logging
 import os
 from pathlib import Path
@@ -40,6 +41,9 @@ LEGACY_MULTI_USER_ROOT = PROJECT_ROOT / "multi-user"
 USER_SECRETS_DIRNAME = "user-secrets"
 
 _path_services: dict[str, PathService] = {}
+_prepared_paths: ContextVar[tuple[UserScope, PathService] | None] = ContextVar(
+    "prepared_account_paths", default=None
+)
 
 _legacy_migration_lock = threading.Lock()
 _legacy_migration_done = False
@@ -156,6 +160,9 @@ def get_account_path_service() -> PathService:
     user = get_current_user_or_none()
     if user is None:
         return PathService.get_instance()
+    prepared = _prepared_paths.get()
+    if prepared is not None and prepared[0] is user.scope:
+        return prepared[1]
     if user.scope.kind == "user":
         ensure_scope_workspace(user.scope)
     return get_path_service_for_scope(user.scope)
@@ -179,7 +186,7 @@ def _resolve_owner() -> tuple[str, PathService]:
     "give up and assume admin" fallback fails open onto the most privileged
     account there is).
     """
-    from deeptutor.services.partners.scope import is_partner_user_id
+    from deeptutor.core.identities import is_partner_user_id
 
     from .context import get_current_user_or_none
 
@@ -262,14 +269,20 @@ def current_owner_id() -> str:
 
 
 @contextmanager
-def user_context(user: CurrentUser) -> Iterator[None]:
+def user_context(user: CurrentUser, *, prepare_paths: bool = False) -> Iterator[None]:
+    """Bind an account, optionally preparing its directories once for a batch of operations."""
     from deeptutor.services.workspace.context import account_workspace_context
 
     from .context import reset_current_user, set_current_user
 
     token = set_current_user(user)
+    paths_token = None
     try:
         with account_workspace_context(user.scope.root):
+            if prepare_paths:
+                paths_token = _prepared_paths.set((user.scope, get_account_path_service()))
             yield
     finally:
+        if paths_token is not None:
+            _prepared_paths.reset(paths_token)
         reset_current_user(token)

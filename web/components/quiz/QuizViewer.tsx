@@ -33,6 +33,7 @@ import {
   isChoiceQuizQuestion,
   isConceptQuizQuestion,
   isFillInBlankQuizQuestion,
+  normalizeQuizQuestionType,
   resolveChoiceAnswerKey,
   resolveConceptAnswer,
 } from "@/lib/quiz-question-type";
@@ -41,7 +42,14 @@ import {
   startQuizJudge,
   type QuizJudgeHandle,
 } from "@/lib/quiz-judge";
-import { type QuizQuestion } from "@/lib/quiz-types";
+import { numericEquivalent } from "@/lib/numeric-answer";
+import { QUIZ_TYPE_LABEL_KEYS, type QuizQuestion } from "@/lib/quiz-types";
+import {
+  parseQuizVerdict,
+  resolveQuizAssessment,
+  type QuizVerdict,
+} from "@/lib/quiz-verdict";
+import QuizVerdictSummary from "@/components/quiz/QuizVerdictSummary";
 import CategoryMenu from "@/components/space/question-bank/CategoryMenu";
 import {
   addEntryToCategory,
@@ -121,12 +129,21 @@ type JudgmentState = {
   text: string;
   isStreaming: boolean;
   error: string | null;
+  verdict?: QuizVerdict | null;
+};
+
+/** i18n keys for the difficulty badge; unknown values are shown as-is. */
+const DIFFICULTY_LABEL_KEYS: Record<string, string> = {
+  easy: "Easy",
+  medium: "Medium",
+  hard: "Hard",
 };
 
 const EMPTY_JUDGMENT: JudgmentState = {
   text: "",
   isStreaming: false,
   error: null,
+  verdict: null,
 };
 
 type AnswerView = "reference" | "judgment";
@@ -185,7 +202,27 @@ function isAnswerCorrect(question: QuizQuestion, answer: AnswerState): boolean {
     const correctTF = resolveConceptAnswer(correct);
     return userAnswer.toLowerCase() === correctTF;
   }
-  return userAnswer.toLowerCase() === correct.toLowerCase();
+  // Numeric keys also accept other notations ("1.250,50" for "1250.50").
+  return (
+    userAnswer.toLowerCase() === correct.toLowerCase() ||
+    numericEquivalent(userAnswer, correct).correct
+  );
+}
+
+/** Exact matching first; the AI verdict only grades what it cannot. */
+function getAssessment(
+  question: QuizQuestion,
+  answer: AnswerState,
+  verdict: QuizVerdict | null | undefined,
+) {
+  return resolveQuizAssessment({
+    exactCorrect: isAnswerCorrect(question, answer),
+    objective:
+      isMultipleChoice(question) ||
+      isConceptQuizQuestion(question.question_type),
+    hasImages: answer.images.length > 0,
+    verdict,
+  });
 }
 
 export default function QuizViewer({
@@ -205,6 +242,10 @@ export default function QuizViewer({
   const lastReportedSignatureRef = useRef("");
 
   const [entryIds, setEntryIds] = useState<Record<string, number>>({});
+  const entryIdsRef = useRef(entryIds);
+  useEffect(() => {
+    entryIdsRef.current = entryIds;
+  }, [entryIds]);
   const [bookmarked, setBookmarked] = useState<Record<string, boolean>>({});
   // Captured from the notebook entry on lookup so QuizFollowupTabBody
   // can hydrate prior chat history when the follow-up tab opens.
@@ -303,10 +344,11 @@ export default function QuizViewer({
           // Rehydrate the AI judgment so the learner can keep reading
           // it across page refreshes. We only overwrite when local state
           // is still empty so an in-flight judge run isn't clobbered.
+          const storedVerdict = parseQuizVerdict(entry.ai_verdict);
           if (
             questionIndex !== undefined &&
-            entry.ai_judgment &&
-            entry.ai_judgment.length > 0
+            ((entry.ai_judgment && entry.ai_judgment.length > 0) ||
+              storedVerdict)
           ) {
             setJudgments((prev) => {
               const current = prev[questionIndex];
@@ -317,6 +359,7 @@ export default function QuizViewer({
                   text: entry.ai_judgment ?? "",
                   isStreaming: false,
                   error: null,
+                  verdict: storedVerdict,
                 },
               };
             });
@@ -417,6 +460,15 @@ export default function QuizViewer({
     return isAnswerCorrect(q, ans);
   }, [ans, canShowCorrectness, q]);
 
+  // A final AI verdict on an answer exact matching could not accept replaces
+  // the exact-match badge (the verdict summary shows the judged result).
+  const judgedResult = q
+    ? getAssessment(q, ans, judgments[idx]?.verdict).result
+    : undefined;
+
+  // Reported once per set of answers, with the submit-time grade: each post
+  // adds a ``[Quiz Performance]`` chat message, so a verdict that arrives
+  // later is stored through the entry PATCH only (the server keeps it).
   const submittedResults = useMemo(
     () =>
       questions.flatMap((question, questionIdx) => {
@@ -432,7 +484,7 @@ export default function QuizViewer({
             correct_answer: question.correct_answer,
             explanation: question.explanation ?? "",
             difficulty: question.difficulty ?? "",
-            is_correct: isAnswerCorrect(question, answer),
+            ...getAssessment(question, answer, null),
           },
         ];
       }),
@@ -498,7 +550,7 @@ export default function QuizViewer({
           difficulty: question.difficulty ?? "",
           user_answer: getUserAnswer(question, answer),
           user_answer_images: imagePayload,
-          is_correct: isAnswerCorrect(question, answer),
+          ...getAssessment(question, answer, null),
         });
         setEntryIds((prev) => ({ ...prev, [key]: entry.id }));
         setBookmarked((prev) => ({ ...prev, [key]: entry.bookmarked }));
@@ -636,8 +688,9 @@ export default function QuizViewer({
 
     setJudgments((prev) => ({
       ...prev,
-      [idx]: { text: "", isStreaming: true, error: null },
+      [idx]: { text: "", isStreaming: true, error: null, verdict: null },
     }));
+    let verdict: QuizVerdict | null = null;
     setAnswerViews((prev) => ({ ...prev, [idx]: "judgment" }));
 
     // Pass the UI language through; the backend falls back to English for
@@ -671,6 +724,13 @@ export default function QuizViewer({
             };
           });
         },
+        onVerdict: (next) => {
+          verdict = next;
+          setJudgments((prev) => ({
+            ...prev,
+            [idx]: { ...(prev[idx] ?? EMPTY_JUDGMENT), verdict: next },
+          }));
+        },
         onDone: (finalText) => {
           setJudgments((prev) => {
             const current = prev[idx] ?? EMPTY_JUDGMENT;
@@ -687,12 +747,28 @@ export default function QuizViewer({
           // Persist the AI judgment text on the notebook entry so it
           // survives a page refresh. Best-effort — a failed write just
           // means the next reload won't have the judgment cached.
+          // Read the id now: the submit upsert may have landed after the
+          // learner clicked the judge button.
           const key = q ? getQuestionKey(q, idx) : "";
-          const eId = key ? entryIds[key] : undefined;
-          if (eId && finalText.trim().length > 0) {
-            void updateNotebookEntry(eId, { ai_judgment: finalText }).catch(
-              () => {},
-            );
+          const eId = key ? entryIdsRef.current[key] : undefined;
+          if (eId && (finalText.trim().length > 0 || verdict)) {
+            const assessment = q ? getAssessment(q, answer, verdict) : null;
+            void updateNotebookEntry(eId, {
+              ai_judgment: finalText,
+              // A final verdict sends an explicit result so a re-judge
+              // replaces the previous one; the server derives ``resolved``
+              // from it. An unsure verdict is no grade: it keeps the stored
+              // one instead of turning a judged-correct answer into a mistake.
+              ...(verdict ? { ai_verdict: verdict } : {}),
+              ...(verdict?.final && assessment
+                ? {
+                    is_correct: assessment.is_correct,
+                    result:
+                      assessment.result ??
+                      (assessment.is_correct ? "correct" : "incorrect"),
+                  }
+                : {}),
+            }).catch(() => {});
           }
         },
         onError: (message) => {
@@ -708,7 +784,7 @@ export default function QuizViewer({
       },
     );
     judgeHandlesRef.current.set(idx, handle);
-  }, [answers, entryIds, idx, language, q]);
+  }, [answers, idx, language, q]);
 
   const handleStopAiJudge = useCallback(() => {
     judgeHandlesRef.current.get(idx)?.cancel();
@@ -903,22 +979,22 @@ export default function QuizViewer({
                       : "bg-green-50 text-green-600 dark:bg-green-950/30 dark:text-green-400"
                 }`}
               >
-                {q.difficulty}
+                {t(DIFFICULTY_LABEL_KEYS[q.difficulty] ?? q.difficulty)}
               </span>
             )}
             <span className="rounded-md bg-[var(--muted)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--muted-foreground)]">
-              {q.question_type}
+              {t(QUIZ_TYPE_LABEL_KEYS[normalizeQuizQuestionType(q.question_type)])}
             </span>
           </div>
 
           {ans.submitted && (
             <div className="relative flex items-center gap-1">
-              <Tooltip label={currentBookmarked ? t("Remove Bookmark") : t("Bookmark")}>
+              <Tooltip label={currentBookmarked ? t("Unmark question") : t("Mark question")}>
                 <button
                   type="button"
                   onClick={handleToggleBookmark}
                   disabled={!currentEntryId}
-                  aria-label={currentBookmarked ? t("Remove Bookmark") : t("Bookmark")}
+                  aria-label={currentBookmarked ? t("Unmark question") : t("Mark question")}
                   className={`rounded-lg p-1.5 transition-all disabled:opacity-30 ${
                     currentBookmarked
                       ? "scale-110 text-amber-500 dark:text-amber-400"
@@ -1214,7 +1290,7 @@ export default function QuizViewer({
             </button>
           ) : (
             <>
-              {isGradable && isCorrect !== null && (
+              {isGradable && isCorrect !== null && !judgedResult && (
                 <span
                   className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
                     isCorrect
@@ -1354,6 +1430,13 @@ export default function QuizViewer({
                         />
                       )}
                     </div>
+                    {judgment.verdict && !judgment.isStreaming && (
+                      <QuizVerdictSummary
+                        verdict={judgment.verdict}
+                        // Exact matching decided: no contradicting badge.
+                        showResult={judgedResult !== undefined}
+                      />
+                    )}
                     {judgment.error ? (
                       <div className="rounded-md border border-red-200 bg-red-50 px-2 py-1 text-[12px] text-red-700 dark:border-red-950/50 dark:bg-red-950/20 dark:text-red-300">
                         {judgment.error}

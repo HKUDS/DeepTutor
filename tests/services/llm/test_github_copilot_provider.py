@@ -382,8 +382,11 @@ async def test_four_turn_sqlite_history_replays_sdk_reasoning_without_status(
             items = result.provider_specific_fields.get("native_output_items", [])
             if turn >= 2:
                 assert items[0]["type"] == "reasoning"
-                assert "status" in items[0] and items[0]["status"] is None
+                assert "status" not in items[0]
                 assert items[0]["encrypted_content"] == f"opaque-test-reasoning-{turn}"
+                # Keep exercising older SQLite histories even though new SDK
+                # results now omit unset fields before they are persisted.
+                items[0]["status"] = None
             state = normalize_provider_response_state({"responses_output_items": items})
             await store.add_message(
                 session["id"],
@@ -542,7 +545,9 @@ async def test_copilot_normalization_does_not_change_openai_requests(stream):
     def handler(request):
         body = json.loads(request.content)
         bodies.append(body)
-        assert body["input"][:2] == items
+        # Everything is replayed as stored (message id and status included),
+        # except the null status the SDK dump added to the reasoning item.
+        assert body["input"][:2] == [_reasoning_output(1), _message_output(1)]
         return _responses_reply([_message_output(2)], stream)
 
     provider = module.OpenAICompatProvider(
