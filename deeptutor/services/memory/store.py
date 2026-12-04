@@ -16,10 +16,11 @@ from pathlib import Path
 import shutil
 from typing import Literal
 
+from deeptutor.services.file_io import atomic_write_text
 from deeptutor.services.memory import consolidator, paths, trace
 from deeptutor.services.memory.consolidator import ConsolidateResult, OnEvent
-from deeptutor.services.memory.document import Document, parse, serialize
-from deeptutor.services.memory.ops import AddOp, ApplyReport, EditOp
+from deeptutor.services.memory.document import Document, anchor_new_entries, parse, serialize
+from deeptutor.services.memory.ops import AddOp, ApplyReport, EditOp, OpResult
 from deeptutor.services.memory.ops import apply as ops_apply
 from deeptutor.services.memory.paths import L3Slot, Surface
 from deeptutor.services.memory.trace import TraceEvent
@@ -28,7 +29,28 @@ logger = logging.getLogger(__name__)
 
 Layer = Literal["L2", "L3"]
 
-_V1_FILES = ("PROFILE.md", "SUMMARY.md")
+_V1_FILES = ("PROFILE.md", "SOUL.md", "SUMMARY.md")
+
+
+def _normalize_pref_text(text: str) -> str:
+    """Whitespace/case-insensitive key for duplicate-preference detection."""
+    return " ".join(str(text or "").split()).casefold()
+
+
+def _find_duplicate_preference(doc: Document, section: str, text: str):
+    """Return an existing entry in ``section`` whose text matches ``text``.
+
+    Read-only — does not create the section if it is absent.
+    """
+    target = _normalize_pref_text(text)
+    if not target:
+        return None
+    for entry in doc.all_entries():
+        if entry.section == section and _normalize_pref_text(entry.text) == target:
+            return entry
+    return None
+
+
 _NO_MEMORY = (
     "(No memory available — interact with DeepTutor and update from the Memory page to build one.)"
 )
@@ -86,7 +108,7 @@ class MemoryStore:
         """Direct user-driven save from the workbench editor."""
         path = self._path(layer, key)
         async with self._lock_for(path):
-            await asyncio.to_thread(_atomic_write, path, md)
+            await asyncio.to_thread(atomic_write_text, path, anchor_new_entries(md))
 
     async def delete_entry(self, layer: Layer, key: str, entry_id: str) -> bool:
         path = self._path(layer, key)
@@ -96,7 +118,7 @@ class MemoryStore:
             doc = parse(path.read_text(encoding="utf-8"))
             if not doc.remove(entry_id):
                 return False
-            await asyncio.to_thread(_atomic_write, path, serialize(doc))
+            await asyncio.to_thread(atomic_write_text, path, serialize(doc))
             return True
 
     # ── L2 / L3 write (consolidator paths) ────────────────────────────────
@@ -167,7 +189,7 @@ class MemoryStore:
             report = ops_apply(doc, ops)
             if report.accepted and ops:
                 path.parent.mkdir(parents=True, exist_ok=True)
-                await asyncio.to_thread(_atomic_write, path, serialize(doc))
+                await asyncio.to_thread(atomic_write_text, path, serialize(doc))
             return report
 
     async def write_preference(
@@ -191,6 +213,26 @@ class MemoryStore:
             )
             section = "Preferences"
             if op == "add":
+                # Idempotent add: preferences.md is never auto-consolidated
+                # (see update_l3), so an identical bullet added again would
+                # persist forever as a duplicate. Guided-learning turns are
+                # highly tool-driven and long-running, so the model tends to
+                # re-issue the same write_memory across turns (issue #647).
+                # Short-circuit to a no-op that reports the existing entry as
+                # already saved instead of appending a duplicate.
+                duplicate = _find_duplicate_preference(doc, section, text)
+                if duplicate is not None:
+                    return ApplyReport(
+                        accepted=True,
+                        results=[
+                            OpResult(
+                                op=AddOp(section=section, text=text, refs=[trace_id]),
+                                status="applied",
+                                entry_id=duplicate.id,
+                                detail="duplicate",
+                            )
+                        ],
+                    )
                 report = ops_apply(
                     doc,
                     [AddOp(section=section, text=text, refs=[trace_id])],
@@ -209,7 +251,7 @@ class MemoryStore:
                     ],
                 )
             if report.accepted:
-                await asyncio.to_thread(_atomic_write, path, serialize(doc))
+                await asyncio.to_thread(atomic_write_text, path, serialize(doc))
             if reason:
                 # Surface the reason in logs for workbench observability.
                 logger.info("write_memory %s id=%s reason=%s", op, target_id or "new", reason)
@@ -315,6 +357,75 @@ def migrate_v1_if_needed() -> Path | None:
     return backup_dir
 
 
+def migrate_partner_surface_if_needed() -> bool:
+    """Rename the legacy ``tutorbot`` memory surface to ``partner``.
+
+    The partner surface key used to be ``tutorbot`` — so footnote refs read
+    ``tutorbot:<id>`` and the consolidator even wrote "tutorbot" into L2
+    prose. It is now ``partner``. This moves any on-disk artifacts (L2 doc +
+    meta, snapshot dir, trace dir) to the new name, rewrites the ``tutorbot``
+    token to ``partner`` inside the L2 doc/meta (both the ``tutorbot:`` ref
+    prefix and the bare prose word), and renames the per-surface key inside
+    every L3 meta.
+
+    Idempotent: skips any target that already exists; a no-op when nothing
+    tutorbot-shaped lives under the memory root.
+    """
+    import json
+    import re
+
+    root = paths.memory_root()
+    if not root.exists():
+        return False
+
+    moved = False
+
+    l2 = paths.l2_dir()
+    old_md, new_md = l2 / "tutorbot.md", l2 / "partner.md"
+    if old_md.exists() and not new_md.exists():
+        text = old_md.read_text(encoding="utf-8")
+        text = text.replace("tutorbot:", "partner:")  # footnote/inline refs
+        text = re.sub(r"\btutorbot\b", "partner", text)  # bare prose word
+        text = re.sub(r"\bTutorbot\b", "Partner", text)
+        new_md.write_text(text, encoding="utf-8")
+        old_md.unlink()
+        moved = True
+    old_meta, new_meta = l2 / "tutorbot.meta.json", l2 / "partner.meta.json"
+    if old_meta.exists() and not new_meta.exists():
+        text = old_meta.read_text(encoding="utf-8").replace("tutorbot:", "partner:")
+        new_meta.write_text(text, encoding="utf-8")
+        old_meta.unlink()
+        moved = True
+
+    # snapshot/<surface>/ and trace/<surface>/ — plain directory moves
+    # (entity ids carry no surface prefix, so no content rewrite needed).
+    for sub in ("snapshot", "trace"):
+        old_dir, new_dir = root / sub / "tutorbot", root / sub / "partner"
+        if old_dir.is_dir() and not new_dir.exists():
+            shutil.move(str(old_dir), str(new_dir))
+            moved = True
+
+    # L3 metas track seen L2 entry ids per surface — rename that key.
+    l3 = paths.l3_dir()
+    if l3.is_dir():
+        for meta_path in l3.glob("*.meta.json"):
+            try:
+                data = json.loads(meta_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            seen = data.get("seen_l2_entry_ids")
+            if isinstance(seen, dict) and "tutorbot" in seen and "partner" not in seen:
+                seen["partner"] = seen.pop("tutorbot")
+                meta_path.write_text(
+                    json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
+                )
+                moved = True
+
+    if moved:
+        logger.info("migrated legacy 'tutorbot' memory surface to 'partner'")
+    return moved
+
+
 # ── Singleton accessor ────────────────────────────────────────────────────
 
 
@@ -340,10 +451,3 @@ def _default_title(layer: Layer, key: str) -> str:
         "scope": "Knowledge scope",
         "preferences": "Preferences",
     }.get(key, key)
-
-
-def _atomic_write(path: Path, content: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(content, encoding="utf-8")
-    tmp.replace(path)

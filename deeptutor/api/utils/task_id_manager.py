@@ -3,13 +3,18 @@ Task ID Manager - Assigns unique IDs to each background task
 """
 
 from datetime import datetime, timedelta
+import logging
 import threading
 from typing import Optional
 import uuid
 
+logger = logging.getLogger(__name__)
+
 
 class TaskIDManager:
     """Singleton class for managing task IDs"""
+
+    _MAX_COMPLETED_TASKS = 256
 
     _instance: Optional["TaskIDManager"] = None
     _lock = threading.Lock()
@@ -36,6 +41,7 @@ class TaskIDManager:
         Returns:
             Task ID (format: {task_type}_{timestamp}_{uuid})
         """
+        self.cleanup_old_tasks()
         with self._lock:
             # If task already exists, return existing ID
             if task_key in self._task_ids:
@@ -56,11 +62,6 @@ class TaskIDManager:
             }
 
             return task_id
-
-    def get_task_id(self, task_key: str) -> str | None:
-        """Get task ID"""
-        with self._lock:
-            return self._task_ids.get(task_key)
 
     def update_task_status(self, task_id: str, status: str, **kwargs):
         """Update task status"""
@@ -90,10 +91,24 @@ class TaskIDManager:
                             finished_time = datetime.fromisoformat(finished_at)
                             if finished_time < cutoff:
                                 to_remove.append(task_id)
-                        except:
-                            pass
+                        except Exception:
+                            logger.warning("Failed to parse finished_at for task %s", task_id)
 
             for task_id in to_remove:
+                metadata = self._task_metadata.pop(task_id, {})
+                task_key = metadata.get("task_key")
+                if task_key:
+                    self._task_ids.pop(task_key, None)
+
+            completed = sorted(
+                (
+                    (str(metadata.get("finished_at") or ""), task_id)
+                    for task_id, metadata in self._task_metadata.items()
+                    if metadata.get("status") in ["completed", "error", "cancelled"]
+                )
+            )
+            overflow = len(completed) - self._MAX_COMPLETED_TASKS
+            for _, task_id in completed[: max(0, overflow)]:
                 metadata = self._task_metadata.pop(task_id, {})
                 task_key = metadata.get("task_key")
                 if task_key:

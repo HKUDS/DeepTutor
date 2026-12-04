@@ -1,6 +1,6 @@
 """Read/write the per-capability tunables surfaced by the Settings UI.
 
-This is the source of truth for the ``/api/v1/capabilities/settings``
+This is the source of truth for the ``/api/capabilities/settings``
 endpoint. It bridges two on-disk files:
 
 * ``data/user/settings/agents.yaml`` — per-capability LLM params
@@ -22,6 +22,7 @@ constants into settings, capabilities can be added here.
 
 from __future__ import annotations
 
+import copy
 from pathlib import Path
 from typing import Any
 
@@ -44,6 +45,7 @@ _AGENTS_YAML_CAPABILITY_SECTIONS: dict[str, tuple[str, ...]] = {
     "solve": ("capabilities", "solve"),
     "research": ("capabilities", "research"),
     "question": ("capabilities", "question"),
+    "visualize": ("capabilities", "visualize"),
     "co_writer": ("capabilities", "co_writer"),
     "vision_solver": ("plugins", "vision_solver"),
     "math_animator": ("plugins", "math_animator"),
@@ -53,6 +55,10 @@ _SIMPLE_LLM_DEFAULTS: dict[str, dict[str, Any]] = {
     "solve": {"temperature": 0.3, "max_tokens": 8192},
     "research": {"temperature": 0.5, "max_tokens": 16834},
     "question": {"temperature": 0.7, "max_tokens": 4096},
+    # The visualize loop's budget is configurable because a reasoning model can
+    # spend most of it thinking (#1546). 32k leaves room for that; each request
+    # is still capped to the model's output limit (services/llm/output_limits).
+    "visualize": {"temperature": 0.15, "max_tokens": 32768},
     "co_writer": {"temperature": 0.6, "max_tokens": 4096},
     "vision_solver": {"temperature": 0.3, "max_tokens": 12000},
     "math_animator": {"temperature": 0.2, "max_tokens": 16834},
@@ -61,14 +67,24 @@ _SIMPLE_LLM_DEFAULTS: dict[str, dict[str, Any]] = {
 # main.yaml subtrees that capabilities read at runtime (besides LLM params).
 _MAIN_YAML_RUNTIME_DEFAULTS: dict[str, dict[str, Any]] = {
     "solve": {
-        "max_iterations_per_step": 7,
+        # Total LLM-round budget for one solve turn (plan + tool + finish all
+        # count as rounds in the flat agent loop). Higher than chat's default
+        # (each plan step costs several rounds) but kept moderate so a churning
+        # turn finishes naturally instead of running long enough to hit an LLM
+        # timeout — raise it in settings if you want deeper solving.
+        "max_rounds": 12,
         "max_replans": 2,
     },
     "research": {
         "researching": {
             "note_agent_mode": "auto",
-            "tool_timeout": 60,
-            "tool_max_retries": 3,
+            # Must match ``ResearchPipeline``'s own defaults. This table is the
+            # fallback used when a settings payload is written, so a user who
+            # merely opens research settings and saves would otherwise persist
+            # 60/3 and permanently shadow the pipeline's 240/0 — the same shape
+            # of bug as #1316, where a layer below the config silently won.
+            "tool_timeout": 240,
+            "tool_max_retries": 0,
             "paper_search_years_limit": 5,
         },
     },
@@ -80,6 +96,13 @@ _MAIN_YAML_RUNTIME_DEFAULTS: dict[str, dict[str, Any]] = {
                 "max_tokens": 1024,
             },
         },
+    },
+    "math_animator": {
+        # Runtime fallback for one code-repair call in the render-fix loop. It is
+        # deliberately omitted from the Settings DTO until explicitly configured,
+        # because the page PUTs that DTO back verbatim; injecting the default here
+        # would persist 180 on an unrelated save and shadow the loop's own default.
+        "repair_timeout": 180,
     },
 }
 
@@ -169,20 +192,35 @@ def _coerce_bool(raw: Any, default: bool) -> bool:
 
 
 # Only the chat sub-sections actually read by ``AgenticChatPipeline.__init__``.
-# Add a stage here once a real LLM call site starts consuming its max_tokens.
-_CHAT_STAGES_IN_USE: tuple[str, ...] = ("responding", "answer_now")
+_CHAT_STAGES_IN_USE: tuple[str, ...] = (
+    "exploring",
+    "responding",
+)
+
+# Targeting-era chat keys no longer read by the pipeline; dropped on write.
+_CHAT_LEGACY_KEYS: tuple[str, ...] = (
+    "max_iterations",
+    "max_explore_rounds",
+    "max_act_rounds",
+    "max_tool_steps",
+    "targeting",
+    "explore",
+    "act",
+)
 
 
 def _build_chat_block(agents_cfg: dict[str, Any]) -> dict[str, Any]:
     """Read agents.yaml.capabilities.chat into the UI schema with defaults."""
     chat_cfg: dict[str, Any] = _get_at(agents_cfg, ("capabilities", "chat"))
-    merged: dict[str, Any] = {}
-    _deep_merge(merged, DEFAULT_CHAT_PARAMS)
+    # Deep-copy the shipped defaults: ``_deep_merge`` mutates its first argument
+    # in place, so seeding from the module-level ``DEFAULT_CHAT_PARAMS`` would
+    # alias (and then overwrite) its nested stage dicts with the user's values.
+    merged: dict[str, Any] = copy.deepcopy(DEFAULT_CHAT_PARAMS)
     _deep_merge(merged, chat_cfg)
     return {
         "temperature": _coerce_float(merged.get("temperature"), DEFAULT_CHAT_PARAMS["temperature"]),
-        "max_iterations": _coerce_int(
-            merged.get("max_iterations"), DEFAULT_CHAT_PARAMS["max_iterations"], lo=1, hi=100
+        "max_rounds": _coerce_int(
+            merged.get("max_rounds"), DEFAULT_CHAT_PARAMS["max_rounds"], lo=1, hi=50
         ),
         "stage_budgets": {
             stage: _coerce_int(
@@ -211,10 +249,13 @@ def _build_main_runtime_block(main_cfg: dict[str, Any], capability: str) -> dict
         return {}
     if capability == "solve":
         solve_cfg = _get_at(main_cfg, ("capabilities", "solve"))
+        # The pre-flat-loop ``max_iterations_per_step`` key was inert, so a stale
+        # value is intentionally ignored — only the new ``max_rounds`` counts,
+        # otherwise everyone would silently inherit the old (too-low) number.
         return {
-            "max_iterations_per_step": _coerce_int(
-                solve_cfg.get("max_iterations_per_step"),
-                defaults["max_iterations_per_step"],
+            "max_rounds": _coerce_int(
+                solve_cfg.get("max_rounds"),
+                defaults["max_rounds"],
                 lo=1,
                 hi=50,
             ),
@@ -270,6 +311,16 @@ def _build_main_runtime_block(main_cfg: dict[str, Any], capability: str) -> dict
                 },
             },
         }
+    if capability == "math_animator":
+        animator_cfg = _get_at(main_cfg, ("capabilities", "math_animator"))
+        return {
+            "repair_timeout": _coerce_int(
+                animator_cfg.get("repair_timeout"),
+                defaults["repair_timeout"],
+                lo=1,
+                hi=3600,
+            ),
+        }
     return {}
 
 
@@ -282,6 +333,10 @@ def capabilities_settings_dict() -> dict[str, Any]:
     for cap in _AGENTS_YAML_CAPABILITY_SECTIONS:
         block = _build_simple_llm_block(agents_cfg, cap)
         block.update(_build_main_runtime_block(main_cfg, cap))
+        if cap == "math_animator":
+            animator_cfg = _get_at(main_cfg, ("capabilities", "math_animator"))
+            if not isinstance(animator_cfg, dict) or "repair_timeout" not in animator_cfg:
+                block.pop("repair_timeout", None)
         result[cap] = block
     return result
 
@@ -292,13 +347,16 @@ def capabilities_settings_dict() -> dict[str, Any]:
 def _apply_chat_into_agents_yaml(agents_cfg: dict[str, Any], block: dict[str, Any]) -> None:
     current = _get_at(agents_cfg, ("capabilities", "chat"))
     new_chat: dict[str, Any] = dict(current) if isinstance(current, dict) else {}
+    new_chat.pop("answer_now", None)
+    for legacy_key in _CHAT_LEGACY_KEYS:
+        new_chat.pop(legacy_key, None)
     if "temperature" in block:
         new_chat["temperature"] = _coerce_float(
             block.get("temperature"), DEFAULT_CHAT_PARAMS["temperature"]
         )
-    if "max_iterations" in block:
-        new_chat["max_iterations"] = _coerce_int(
-            block.get("max_iterations"), DEFAULT_CHAT_PARAMS["max_iterations"], lo=1, hi=100
+    if "max_rounds" in block:
+        new_chat["max_rounds"] = _coerce_int(
+            block.get("max_rounds"), DEFAULT_CHAT_PARAMS["max_rounds"], lo=1, hi=50
         )
     stage_budgets = block.get("stage_budgets") or {}
     if isinstance(stage_budgets, dict):
@@ -339,10 +397,10 @@ def _apply_main_runtime(
         return
     if capability == "solve":
         solve_section: dict[str, Any] = {}
-        if "max_iterations_per_step" in block:
-            solve_section["max_iterations_per_step"] = _coerce_int(
-                block.get("max_iterations_per_step"),
-                defaults["max_iterations_per_step"],
+        if "max_rounds" in block:
+            solve_section["max_rounds"] = _coerce_int(
+                block.get("max_rounds"),
+                defaults["max_rounds"],
                 lo=1,
                 hi=50,
             )
@@ -381,6 +439,15 @@ def _apply_main_runtime(
                 "max_tokens": _coerce_int(sm.get("max_tokens"), d["tool_summarizer"]["max_tokens"]),
             },
         }
+    if capability == "math_animator" and "repair_timeout" in block:
+        main_payload.setdefault("capabilities", {})["math_animator"] = {
+            "repair_timeout": _coerce_int(
+                block.get("repair_timeout"),
+                defaults["repair_timeout"],
+                lo=1,
+                hi=3600,
+            ),
+        }
 
 
 def save_capabilities_settings(payload: dict[str, Any]) -> dict[str, Any]:
@@ -408,4 +475,52 @@ def save_capabilities_settings(payload: dict[str, Any]) -> dict[str, Any]:
     return capabilities_settings_dict()
 
 
-__all__ = ["capabilities_settings_dict", "save_capabilities_settings"]
+def get_visualize_params() -> dict[str, Any]:
+    """Runtime visualize params, read through the same coerce path as the UI.
+
+    The budget used to be a literal in the capability, so ``agents.yaml`` and
+    the settings page could not move it and a reasoning model that spent most
+    of the budget on chain-of-thought truncated the payload with no recourse
+    (#1546).
+    """
+    return _build_simple_llm_block(_read_agents_yaml(), "visualize")
+
+
+def get_solve_params() -> dict[str, Any]:
+    """Runtime solve params, read through the same coerce path as the UI.
+
+    Combines the two storage locations the solve settings page writes to:
+    ``temperature`` / ``max_tokens`` (agents.yaml) and ``max_rounds`` /
+    ``max_replans`` (main config). This is the single source the deep-solve
+    capability forwards into the chat agent loop, so the settings page actually
+    drives the loop instead of being inert.
+    """
+    agents_cfg = _read_agents_yaml()
+    main_cfg = ConfigManager().load_config()
+    llm = _build_simple_llm_block(agents_cfg, "solve")
+    runtime = _build_main_runtime_block(main_cfg, "solve")
+    return {**llm, **runtime}
+
+
+def get_math_animator_params() -> dict[str, Any]:
+    """Runtime math-animator knobs, read through the same coerce path as the UI.
+
+    Today this is the code-repair overall deadline (#2767): ``run_render`` used to
+    build ``CodeRetryManager`` with a hardcoded 180s timeout that no setting could
+    move, so a long reasoning model repairing a book animation was cancelled
+    mid-edit with no recourse. The pipeline reads this once per render, so an
+    in-flight render keeps the value it started with. The agents read their LLM
+    params (``temperature`` / ``max_tokens``) through their own loader seam, so
+    this getter returns only the runtime knob the render loop reads here.
+    """
+    main_cfg = ConfigManager().load_config()
+    return _build_main_runtime_block(main_cfg, "math_animator")
+
+
+__all__ = [
+    "capabilities_settings_dict",
+    "get_math_animator_params",
+    "get_solve_params",
+    "get_visualize_params",
+    "save_capabilities_settings",
+]

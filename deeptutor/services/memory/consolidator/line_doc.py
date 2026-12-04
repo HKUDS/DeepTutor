@@ -63,8 +63,8 @@ class LineView:
     def render(self, *, with_numbers: bool = True) -> str:
         if with_numbers:
             width = max(2, len(str(len(self.lines))))
-            return "\n".join(f"{l.number:>{width}}: {l.text}" for l in self.lines)
-        return "\n".join(l.text for l in self.lines)
+            return "\n".join(f"{line.number:>{width}}: {line.text}" for line in self.lines)
+        return "\n".join(line.text for line in self.lines)
 
     def line(self, number: int) -> Line | None:
         return self.lines[number - 1] if 1 <= number <= len(self.lines) else None
@@ -169,7 +169,9 @@ def render_view(doc: Document) -> LineView:
 # ── Apply edits ─────────────────────────────────────────────────────────
 
 
-def apply_edits(doc: Document, edits: Iterable[Edit]) -> tuple[Document, EditReport]:
+def apply_edits(
+    doc: Document, edits: Iterable[Edit], *, view: LineView | None = None
+) -> tuple[Document, EditReport]:
     """Apply a batch of edits, in reverse line order, to a fresh copy.
 
     Returns ``(new_doc, report)``. ``new_doc`` is always returned; if
@@ -180,7 +182,9 @@ def apply_edits(doc: Document, edits: Iterable[Edit]) -> tuple[Document, EditRep
     Reverse order avoids line-number drift: removing line 5 does not
     affect the meaning of "line 3" since 3 < 5 and we process 5 first.
     """
-    view = render_view(doc)
+    # Chunked callers retain the view from which all model prompts were built.
+    # Its entry IDs keep later edits anchored after earlier lines are deleted.
+    view = view if view is not None else render_view(doc)
     edit_list = _sort_reverse(list(edits))
     report = EditReport()
 
@@ -448,7 +452,8 @@ _FENCE_RE = re.compile(r"^```[a-zA-Z]*\s*|\s*```$")
 
 def _extract_json(raw: str) -> str | None:
     text = _FENCE_RE.sub("", raw.strip())
-    # Find the outermost {...} or [...].
+    # First {...} or [...] via raw_decode so trailing prose braces cannot
+    # extend the slice past the real JSON value.
     obj_start = text.find("{")
     arr_start = text.find("[")
     if obj_start == -1 and arr_start == -1:
@@ -459,12 +464,11 @@ def _extract_json(raw: str) -> str | None:
         start = obj_start
     else:
         start = min(obj_start, arr_start)
-    end_obj = text.rfind("}")
-    end_arr = text.rfind("]")
-    end = max(end_obj, end_arr)
-    if end <= start:
+    try:
+        _parsed, end = json.JSONDecoder().raw_decode(text[start:])
+    except json.JSONDecodeError:
         return None
-    return text[start : end + 1]
+    return text[start : start + end]
 
 
 __all__ = [

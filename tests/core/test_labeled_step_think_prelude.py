@@ -1,5 +1,5 @@
 """Tests for the pre-label ``<think>...</think>`` prelude handling in
-:func:`deeptutor.core.agentic.labeled_step.run_labeled_step`.
+:func:`deeptutor.runtime.agentic.labeled_step.run_labeled_step`.
 
 Reasoning models (Qwen, Deepseek-R1 via certain proxies, …) sometimes
 emit a literal ``<think>...</think>`` block *before* the protocol label.
@@ -24,9 +24,9 @@ from typing import Any
 
 import pytest
 
-from deeptutor.core.agentic.labeled_step import run_labeled_step
 from deeptutor.core.stream import StreamEventType
-from deeptutor.core.stream_bus import StreamBus
+from deeptutor.runtime.agentic.labeled_step import run_labeled_step
+from deeptutor.runtime.stream_bus import StreamBus
 
 
 def _chunk(content: str | None = None, tool_calls: Any = None) -> SimpleNamespace:
@@ -347,9 +347,9 @@ async def test_prelude_then_tool_call_routes_correctly() -> None:
 
 @pytest.mark.asyncio
 async def test_tool_calls_mid_prelude_close_prelude_synthetically() -> None:
-    """If tool_call deltas arrive while still inside an open ``<think>``
-    prelude, force-resolve to TOOL, flush remaining prelude content into
-    the reasoning sub-trace, and ensure the returned text is clean."""
+    """Tool-call deltas without a formal ``TOOL`` label are not enough to
+    choose the action. The tool calls are still accumulated so the caller can
+    include them in diagnostics, but the step is a missing-label violation."""
     events, result = await _run(
         [
             _chunk("<think>still reasoning"),  # never closes
@@ -357,7 +357,7 @@ async def test_tool_calls_mid_prelude_close_prelude_synthetically() -> None:
         ],
     )
 
-    assert result.label == "TOOL"
+    assert result.label == "UNKNOWN"
     assert result.tool_calls == [{"id": "call_a", "name": "lookup", "arguments": '{"k":1}'}]
     # Even though </think> never arrived, the returned text must not leak
     # the prelude content (clean_thinking_tags strips the synthesized block).
@@ -445,6 +445,40 @@ async def test_reasoning_content_field_streams_to_reasoning_subtrace() -> None:
 
 
 @pytest.mark.asyncio
+async def test_reasoning_content_does_not_imply_action_for_unlabeled_body() -> None:
+    """The dedicated reasoning stream is rendered as a trace, but the formal
+    content stream still needs a protocol label. Unlabeled body text is a
+    missing-label draft, not an implicit ``THINK`` or ``FINISH``."""
+    events, result = await _run(
+        [
+            _reasoning_chunk("private reasoning trace"),
+            _chunk("This reads like a final answer but has no label."),
+        ],
+        implicit_think_label="FINISH",
+    )
+
+    assert result.label == "UNKNOWN"
+    assert result.text == "This reads like a final answer but has no label."
+    assert "private reasoning trace" in "".join(_thinking_texts(events))
+
+
+@pytest.mark.asyncio
+async def test_tool_calls_without_tool_label_stay_unknown() -> None:
+    """Native tool calls are parsed, but they do not override the formal
+    first-line action protocol. The caller should repair the missing label."""
+    events, result = await _run(
+        [
+            _reasoning_chunk("I need a lookup"),
+            _tc_chunk(tc_id="call_1", name="search", arguments='{"q":"x"}'),
+        ]
+    )
+
+    assert result.label == "UNKNOWN"
+    assert result.tool_calls == [{"id": "call_1", "name": "search", "arguments": '{"q":"x"}'}]
+    assert "I need a lookup" in "".join(_thinking_texts(events))
+
+
+@pytest.mark.asyncio
 async def test_reasoning_content_then_inline_think_merge_into_same_subtrace() -> None:
     """Some providers emit *both* a ``reasoning_content`` stream AND inline
     ``<think>...</think>`` in ``content``. Both should land in the same
@@ -463,11 +497,10 @@ async def test_reasoning_content_then_inline_think_merge_into_same_subtrace() ->
 
 
 @pytest.mark.asyncio
-async def test_implicit_think_resolves_when_prelude_has_no_protocol_label() -> None:
-    """A reasoning model that emits ``<think>...</think>`` and *nothing else*
-    that matches the protocol should be accepted as an implicit ``THINK``
-    iteration when the caller opts in. Without this, the loop would treat
-    the iteration as a protocol violation and burn budget on repair."""
+async def test_thinking_trace_without_protocol_label_stays_unknown() -> None:
+    """A reasoning trace is trace data, not an action label. Even when the
+    caller passes the legacy ``implicit_think_label`` argument, the formal
+    content must still provide ``THINK`` / ``FINISH`` / ``TOOL`` / ``PAUSE``."""
     events, result = await _run(
         [
             _chunk("<think>I'm thinking about this carefully</think>"),
@@ -475,20 +508,15 @@ async def test_implicit_think_resolves_when_prelude_has_no_protocol_label() -> N
         implicit_think_label="THINK",
     )
 
-    assert result.label == "THINK"
-    # The full reasoning structure is preserved in the returned text so the
-    # next iteration's assistant context shows the model's native dialect.
-    assert "<think>" in result.text
-    assert "I'm thinking about this carefully" in result.text
-    assert "</think>" in result.text
+    assert result.label == "UNKNOWN"
+    assert result.text == ""
 
 
 @pytest.mark.asyncio
-async def test_implicit_think_resolves_on_probe_overflow_with_unlabeled_tail() -> None:
-    """If a reasoning model emits ``<think>...</think>`` followed by a long
-    body that doesn't include a protocol label, the implicit-THINK opt-in
-    should still resolve to ``THINK`` (rather than ``UNKNOWN``) so the loop
-    can continue with the next iteration."""
+async def test_unlabeled_tail_after_thinking_trace_stays_unknown() -> None:
+    """A long formal body after a thinking trace still needs a first-line
+    protocol label. The parser preserves the draft text for repair context
+    but does not silently convert it to ``THINK``."""
     long_unlabeled_tail = "x" * 200  # well past the 64-char probe window
     events, result = await _run(
         [
@@ -496,10 +524,9 @@ async def test_implicit_think_resolves_on_probe_overflow_with_unlabeled_tail() -
         ],
         implicit_think_label="THINK",
     )
-    assert result.label == "THINK"
-    # Both the prelude and the post-close trailing prose stay in text.
-    assert "<think>" in result.text
-    assert "some reasoning" in result.text
+    assert result.label == "UNKNOWN"
+    assert "<think>" not in result.text
+    assert "some reasoning" not in result.text
     assert long_unlabeled_tail in result.text
 
 
@@ -551,3 +578,117 @@ async def test_prelude_with_long_body_emits_chunks_progressively() -> None:
     # only holds back ~24 trailing chars).
     flushed = "".join(_thinking_texts(events))
     assert flushed.count("x") >= 500 - 24
+
+
+@pytest.mark.asyncio
+async def test_post_label_think_block_routes_to_the_reasoning_trace() -> None:
+    """A ``<think>`` block opened *after* the label is reasoning, not reply.
+
+    The prelude machine only recognises the tag at the head of the probe
+    buffer, so a model that labelled its answer and *then* started thinking
+    had that thinking streamed into the reply as content — and stripped from
+    the returned text afterwards by ``clean_thinking_tags``, so it reached the
+    reader live and was preserved nowhere.
+    """
+    events, result = await _run(
+        [
+            _chunk("FINISH: "),
+            _chunk("答案是 42。"),
+            _chunk("<think>"),
+            _chunk("再检查一遍"),
+            _chunk("</think>"),
+            _chunk("以上。"),
+        ],
+        final_meta={"label": "Final response", "trace_id": "final-1"},
+    )
+
+    content = "".join(e.content for e in events if e.type == StreamEventType.CONTENT)
+    thinking = "".join(e.content for e in events if e.type == StreamEventType.THINKING)
+
+    assert content == "答案是 42。以上。"
+    assert "再检查一遍" in thinking
+    assert "再检查一遍" not in content
+    assert "<think>" not in content
+    # The returned text still has the reasoning stripped for the next round.
+    assert "再检查一遍" not in result.text
+
+
+@pytest.mark.asyncio
+async def test_post_label_think_split_across_chunks_is_not_leaked() -> None:
+    """A tag arriving in pieces must not slip through as content."""
+    events, _ = await _run(
+        [
+            _chunk("FINISH: ok "),
+            _chunk("<thi"),
+            _chunk("nk>hidden</thi"),
+            _chunk("nk> done"),
+        ],
+        final_meta={"label": "Final response", "trace_id": "final-1"},
+    )
+
+    content = "".join(e.content for e in events if e.type == StreamEventType.CONTENT)
+    thinking = "".join(e.content for e in events if e.type == StreamEventType.THINKING)
+
+    assert "hidden" not in content
+    assert "hidden" in thinking
+    assert content.strip() == "ok  done".strip()
+
+
+# ------------------- "all thinking, no answer" -------------------
+#
+# A reasoning model pays for its hidden tokens out of the same ``max_tokens``
+# as its answer, so a long enough deliberation ends the stream before the
+# protocol label. What comes back is ``label=UNKNOWN, text=""`` — byte-for-byte
+# what a model that genuinely said nothing returns, because the scratchpad is
+# stripped on the way out. Only the first is worth asking again with thinking
+# turned down, so the step has to say which it was (#1318).
+
+
+@pytest.mark.asyncio
+async def test_stream_ending_inside_the_prelude_reports_reasoning_only() -> None:
+    """Budget gone mid-``<think>``: no label, no text, but the model did think."""
+    _events, result = await _run([_chunk("<think>Let me work through the "), _chunk("topics")])
+
+    assert result.text == ""
+    assert result.reasoning_only is True
+
+
+@pytest.mark.asyncio
+async def test_reasoning_channel_without_an_answer_reports_reasoning_only() -> None:
+    """Same starvation on providers that stream reasoning out of band."""
+    _events, result = await _run([_reasoning_chunk("planning"), _reasoning_chunk(" more")])
+
+    assert result.text == ""
+    assert result.reasoning_only is True
+
+
+@pytest.mark.asyncio
+async def test_a_genuinely_empty_round_is_not_reasoning_only() -> None:
+    """Nothing to retry at lower effort: the model never spent budget thinking."""
+    _events, result = await _run([_chunk("")])
+
+    assert result.text == ""
+    assert result.reasoning_only is False
+
+
+@pytest.mark.asyncio
+async def test_a_round_that_reached_its_label_is_not_reasoning_only() -> None:
+    """Thinking that finished and answered is the normal path, not a failure."""
+    _events, result = await _run([_chunk("<think>weighing it</think>"), _chunk("FINISH: done")])
+
+    assert result.text.strip() == "done"
+    assert result.reasoning_only is False
+
+
+@pytest.mark.asyncio
+async def test_thinking_that_ends_in_a_tool_call_is_not_reasoning_only() -> None:
+    """The round acted; it just never narrated. Re-asking would repeat the call."""
+    _events, result = await _run(
+        [
+            _reasoning_chunk("which tool?"),
+            _tc_chunk(index=0, tc_id="c1", name="rag", arguments='{"query":"x"}'),
+        ]
+    )
+
+    assert result.tool_calls
+    assert result.reasoning_only is False

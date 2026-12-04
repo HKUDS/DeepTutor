@@ -6,7 +6,11 @@ from pathlib import Path
 import pytest
 
 from deeptutor.services.memory import paths, store
-from deeptutor.services.memory.store import MemoryStore, migrate_v1_if_needed
+from deeptutor.services.memory.store import (
+    MemoryStore,
+    migrate_partner_surface_if_needed,
+    migrate_v1_if_needed,
+)
 from deeptutor.services.memory.trace import TraceEvent
 
 
@@ -76,6 +80,29 @@ def test_delete_entry_removes_from_persisted_doc(tmp_memory: Path) -> None:
     assert doc.all_entries()[0].id == "m_01HZK5ABCDEFGHJKMNPQRSTVWX"
 
 
+def test_hand_written_bullets_survive_the_next_write(tmp_memory: Path) -> None:
+    s = MemoryStore()
+    md = (
+        "# Preferences\n\n"
+        "## Preferences\n"
+        "- Explain with worked examples\n"
+        "- Kept entry <!--m_01HZK4ABCDEFGHJKMNPQRSTVWX-->\n"
+    )
+    _run(s.overwrite_doc("L3", "preferences", md))
+    saved = s.read_raw("L3", "preferences")
+    assert "- Kept entry <!--m_01HZK4ABCDEFGHJKMNPQRSTVWX-->\n" in saved
+
+    report = _run(
+        s.write_preference(
+            op="add", text="Prefers short answers", trace_id="chat:01HZK4AAAAAAAAAAAAAAAAAAAA"
+        )
+    )
+
+    assert report.accepted
+    texts = [entry.text for entry in s.read_doc("L3", "preferences").all_entries()]
+    assert texts == ["Explain with worked examples", "Kept entry", "Prefers short answers"]
+
+
 def test_write_preference_add(tmp_memory: Path) -> None:
     s = MemoryStore()
     report = _run(
@@ -89,6 +116,99 @@ def test_write_preference_add(tmp_memory: Path) -> None:
     doc = s.read_doc("L3", "preferences")
     assert len(doc.all_entries()) == 1
     assert doc.all_entries()[0].text == "prefers concise answers"
+
+
+@pytest.mark.parametrize("op", ["add", "edit"])
+def test_multiline_preference_preserves_saved_doc(tmp_memory: Path, op: str) -> None:
+    s = MemoryStore()
+    initial = _run(
+        s.write_preference(op="add", text="original", trace_id="chat:01HZK4AAAAAAAAAAAAAAAAAAAA")
+    )
+    before = s.read_raw("L3", "preferences")
+
+    report = _run(
+        s.write_preference(
+            op=op,
+            text="first\nsecond",
+            target_id=initial.results[0].entry_id if op == "edit" else None,
+            trace_id="chat:01HZK4BBBBBBBBBBBBBBBBBBBB",
+        )
+    )
+
+    assert not report.accepted
+    assert s.read_raw("L3", "preferences") == before
+    assert [entry.text for entry in s.read_doc("L3", "preferences").all_entries()] == ["original"]
+
+
+@pytest.mark.parametrize(
+    ("op", "field"),
+    [
+        ("add", "text"),
+        ("add", "section"),
+        ("add", "refs"),
+        ("edit", "new_text"),
+        ("edit", "new_refs"),
+    ],
+)
+def test_multiline_batch_preserves_saved_doc(tmp_memory: Path, op: str, field: str) -> None:
+    s = MemoryStore()
+    ref = "chat:01HZK4AAAAAAAAAAAAAAAAAAAA"
+    initial = _run(
+        s.apply_ops_payload(
+            "L2", "chat", [{"op": "add", "section": "Notes", "text": "original", "refs": [ref]}]
+        )
+    )
+    before = s.read_raw("L2", "chat")
+    bad_op = (
+        {"op": "add", "section": "Notes", "text": "valid", "refs": [ref]}
+        if op == "add"
+        else {
+            "op": "edit",
+            "target_id": initial.results[0].entry_id,
+            "new_text": "valid",
+            "new_refs": [ref],
+        }
+    )
+    bad_op[field] = [ref + "\n"] if field in {"refs", "new_refs"} else "first\nsecond"
+
+    report = _run(
+        s.apply_ops_payload(
+            "L2",
+            "chat",
+            [{"op": "add", "section": "Notes", "text": "would be added", "refs": [ref]}, bad_op],
+        )
+    )
+
+    assert not report.accepted
+    assert report.results == []
+    assert s.read_raw("L2", "chat") == before
+
+
+def test_write_preference_add_is_idempotent(tmp_memory: Path) -> None:
+    # Issue #647: re-adding an identical preference (even with different case /
+    # whitespace) must not create a duplicate record, since preferences.md is
+    # never auto-consolidated.
+    s = MemoryStore()
+    first = _run(
+        s.write_preference(
+            op="add",
+            text="prefers concise answers",
+            trace_id="chat:01HZK4AAAAAAAAAAAAAAAAAAAA",
+        )
+    )
+    first_id = first.results[0].entry_id
+    second = _run(
+        s.write_preference(
+            op="add",
+            text="  Prefers   concise   answers ",
+            trace_id="chat:01HZK5BBBBBBBBBBBBBBBBBBBB",
+        )
+    )
+    assert second.accepted
+    assert second.results[0].detail == "duplicate"
+    assert second.results[0].entry_id == first_id  # points at the original
+    doc = s.read_doc("L3", "preferences")
+    assert len(doc.all_entries()) == 1  # no duplicate appended
 
 
 def test_write_preference_edit(tmp_memory: Path) -> None:
@@ -166,6 +286,7 @@ def test_overview_reports_all_layers(tmp_memory: Path) -> None:
 
 def test_migrate_v1_moves_loose_files(tmp_memory: Path) -> None:
     (tmp_memory / "PROFILE.md").write_text("v1 profile content")
+    (tmp_memory / "SOUL.md").write_text("v1 soul content")
     (tmp_memory / "SUMMARY.md").write_text("v1 summary content")
     (tmp_memory / "stray.md").write_text("untracked")
 
@@ -173,9 +294,11 @@ def test_migrate_v1_moves_loose_files(tmp_memory: Path) -> None:
     assert backup is not None
     assert backup.parent == tmp_memory / "backup"
     assert (backup / "PROFILE.md").read_text() == "v1 profile content"
+    assert (backup / "SOUL.md").read_text() == "v1 soul content"
     assert (backup / "SUMMARY.md").read_text() == "v1 summary content"
     assert (backup / "stray.md").read_text() == "untracked"
     assert not (tmp_memory / "PROFILE.md").exists()
+    assert not (tmp_memory / "SOUL.md").exists()
     assert not (tmp_memory / "SUMMARY.md").exists()
 
 
@@ -196,3 +319,57 @@ def test_migrate_v1_preserves_v2_dirs(tmp_memory: Path) -> None:
     assert l2_chat.exists()
     assert l2_chat.read_text() == "# v2 doc\n"
     assert (backup / "PROFILE.md").exists()
+
+
+def test_migrate_partner_surface_renames_artifacts(tmp_memory: Path) -> None:
+    import json
+
+    l2 = tmp_memory / "L2"
+    (l2 / "tutorbot.md").write_text(
+        "# Tutorbot memory\n\n"
+        "## Themes\n"
+        "- Engages with a tutorbot named Frank[^m_01HZK4ABCDEFGHJKMNPQRSTVWX]\n\n"
+        "---\n\n"
+        "[^m_01HZK4ABCDEFGHJKMNPQRSTVWX]: tutorbot:frank:web_s1\n",
+        encoding="utf-8",
+    )
+    (l2 / "tutorbot.meta.json").write_text(
+        json.dumps({"seen_entity_refs": ["tutorbot:frank:web_s1"]}), encoding="utf-8"
+    )
+    (tmp_memory / "snapshot" / "tutorbot").mkdir(parents=True)
+    (tmp_memory / "snapshot" / "tutorbot" / "state.json").write_text("{}", encoding="utf-8")
+    (tmp_memory / "trace" / "tutorbot").mkdir(parents=True, exist_ok=True)
+    (tmp_memory / "L3").mkdir(exist_ok=True)
+    (tmp_memory / "L3" / "profile.meta.json").write_text(
+        json.dumps({"seen_l2_entry_ids": {"tutorbot": ["m_01HZK4ABCDEFGHJKMNPQRSTVWX"]}}),
+        encoding="utf-8",
+    )
+
+    assert migrate_partner_surface_if_needed() is True
+
+    new_md = l2 / "partner.md"
+    assert new_md.exists()
+    assert not (l2 / "tutorbot.md").exists()
+    text = new_md.read_text(encoding="utf-8")
+    # Footnote ref prefix and bare prose word both rewritten.
+    assert "partner:frank:web_s1" in text
+    assert "a partner named Frank" in text
+    assert "tutorbot" not in text.lower()
+
+    meta = json.loads((l2 / "partner.meta.json").read_text(encoding="utf-8"))
+    assert meta["seen_entity_refs"] == ["partner:frank:web_s1"]
+
+    assert (tmp_memory / "snapshot" / "partner").is_dir()
+    assert not (tmp_memory / "snapshot" / "tutorbot").exists()
+    assert (tmp_memory / "trace" / "partner").is_dir()
+
+    l3 = json.loads((tmp_memory / "L3" / "profile.meta.json").read_text(encoding="utf-8"))
+    assert "partner" in l3["seen_l2_entry_ids"]
+    assert "tutorbot" not in l3["seen_l2_entry_ids"]
+
+    # Idempotent: a second run finds nothing tutorbot-shaped.
+    assert migrate_partner_surface_if_needed() is False
+
+
+def test_migrate_partner_surface_noop_when_clean(tmp_memory: Path) -> None:
+    assert migrate_partner_surface_if_needed() is False

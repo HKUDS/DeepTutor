@@ -3,21 +3,20 @@
 import { Check, Pencil, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { type SessionSummary } from "@/lib/session-api";
+import { sessionWorkspaceId, type SessionSummary } from "@/lib/session-api";
 import { normalizeMessageContent, truncateText } from "@/lib/message-content";
+import {
+  deriveSessionMark,
+  sessionKindOf,
+  SessionAvatar,
+} from "@/components/sidebar/SessionAvatar";
+import { useUnreadSessions } from "@/lib/session-unread";
 import {
   formatRelativeTime,
   getDayGroupKey,
   type DayGroupKey,
 } from "@/lib/relative-time";
-
-type SessionRuntimeStatus =
-  | "idle"
-  | "running"
-  | "completed"
-  | "failed"
-  | "cancelled"
-  | "rejected";
+import { isPlaceholderSessionTitle } from "@/lib/session-title";
 
 interface SessionListProps {
   sessions: SessionSummary[];
@@ -27,62 +26,6 @@ interface SessionListProps {
   onSelect: (sessionId: string) => void | Promise<void>;
   onRename: (sessionId: string, title: string) => void | Promise<void>;
   onDelete: (sessionId: string) => void | Promise<void>;
-}
-
-function statusColor(status?: SessionRuntimeStatus): string {
-  switch (status) {
-    case "running":
-      return "bg-blue-500";
-    case "completed":
-      return "bg-emerald-400";
-    case "failed":
-      return "bg-rose-500";
-    case "rejected":
-      return "bg-fuchsia-500";
-    case "cancelled":
-      return "bg-amber-500";
-    default:
-      return "bg-[var(--muted-foreground)]/25";
-  }
-}
-
-function StatusIndicator({ status }: { status?: SessionRuntimeStatus }) {
-  if (!status || status === "idle") return null;
-
-  if (status === "running") {
-    return (
-      <span className="relative ml-1.5 inline-flex shrink-0">
-        <span className="session-pulse absolute inline-flex h-2 w-2 rounded-full bg-blue-400/60" />
-        <span className="relative inline-flex h-2 w-2 rounded-full bg-blue-500" />
-      </span>
-    );
-  }
-
-  if (status === "completed") {
-    return (
-      <span className="ml-1.5 inline-flex h-2 w-2 shrink-0 rounded-full bg-emerald-400/50 ring-1 ring-emerald-400/10" />
-    );
-  }
-
-  if (status === "failed") {
-    return (
-      <span className="ml-1.5 inline-flex h-2 w-2 shrink-0 rounded-full bg-rose-500/80 ring-1 ring-rose-500/20" />
-    );
-  }
-
-  if (status === "rejected") {
-    return (
-      <span className="ml-1.5 inline-flex h-2 w-2 shrink-0 rounded-full bg-fuchsia-500/80 ring-1 ring-fuchsia-500/20" />
-    );
-  }
-
-  if (status === "cancelled") {
-    return (
-      <span className="ml-1.5 inline-flex h-2 w-2 shrink-0 rounded-full bg-amber-500/70 ring-1 ring-amber-500/20" />
-    );
-  }
-
-  return null;
 }
 
 export default function SessionList({
@@ -98,23 +41,23 @@ export default function SessionList({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState("");
 
+  // Reads the set only. `WorkspaceSidebar` owns keeping it current, because
+  // it holds the runtime status map this is derived from and it outlives every
+  // list that renders from it.
+  const unread = useUnreadSessions();
+
   // The sentinel the backend writes when a session is created and not
   // yet renamed by the LLM title generator. We swap it for a localized
   // "New chat" string with a breathing animation so the sidebar shows
   // something "alive" while the title is being generated in the
   // background instead of a literal English sentinel.
-  const isPlaceholderTitle = (raw: string | null | undefined): boolean => {
-    const value = (raw ?? "").trim();
-    return value === "" || value === "New conversation";
-  };
   const placeholderLabel = t("New chat");
 
   // The group-key tokens stay stable; only the translated labels change.
   const groupLabels = useMemo<Record<DayGroupKey, string>>(
     () => ({
       today: t("Today"),
-      yesterday: t("Yesterday"),
-      last_7_days: t("Last 7 days"),
+      this_week: t("Within a week"),
       earlier: t("Earlier"),
     }),
     [t],
@@ -152,11 +95,11 @@ export default function SessionList({
   if (loading) {
     if (compact) {
       return (
-        <div className="ml-5 space-y-1.5 border-l border-[var(--border)]/30 py-1 pl-3">
+        <div className="space-y-1.5 px-2 py-1">
           {[1, 2, 3].map((i) => (
             <div
               key={i}
-              className="h-4 w-3/4 animate-pulse rounded bg-[var(--muted)]/40"
+              className="h-4 w-3/4 animate-pulse rounded bg-muted/40"
             />
           ))}
         </div>
@@ -167,7 +110,7 @@ export default function SessionList({
         {[1, 2, 3].map((i) => (
           <div
             key={i}
-            className="h-10 animate-pulse rounded-md bg-[var(--muted)]/60"
+            className="h-10 animate-pulse rounded-md bg-muted/60"
           />
         ))}
       </div>
@@ -175,123 +118,121 @@ export default function SessionList({
   }
 
   if (sessions.length === 0) {
-    if (compact) return null;
+    if (compact) {
+      return (
+        <div className="px-3 py-4 text-center text-[11px] text-muted-foreground/70">
+          {t("No conversations yet")}
+        </div>
+      );
+    }
     return (
-      <div className="px-3 py-4 text-center text-[11px] text-[var(--muted-foreground)]/70">
+      <div className="px-3 py-4 text-center text-[11px] text-muted-foreground/70">
         {t("No conversations yet")}
       </div>
     );
   }
 
-  /* ---- Compact tree-line style (under Chat nav item) ---- */
+  /* ---- Compact sidebar style (standalone chat history region) ---- */
   if (compact) {
     return (
-      <div className="ml-5 border-l border-[var(--border)]/30 py-1">
-        {grouped.map(([key, items], groupIdx) => (
-          <div key={key}>
-            {groupIdx > 0 && (
-              <div className="my-1 ml-3 mr-2 border-t border-[var(--border)]/20" />
-            )}
-            <div className="px-3 py-0.5 text-[10px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]/40">
-              {groupLabels[key]}
-            </div>
-            {items.map((session) => {
-              const active = activeSessionId === session.session_id;
-              const isEditing = editingId === session.session_id;
-              return (
-                <div
-                  key={session.session_id}
-                  onClick={() => void onSelect(session.session_id)}
+      <div className="py-0.5">
+        {sessions.map((session) => {
+          const active = activeSessionId === session.session_id;
+          const isEditing = editingId === session.session_id;
+          return (
+            <div
+              key={session.session_id}
+              onClick={() => void onSelect(session.session_id)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  void onSelect(session.session_id);
+                }
+              }}
+              role="button"
+              tabIndex={0}
+              className={`group flex items-center gap-2 rounded-lg px-2.5 py-1.5 transition-colors ${
+                active
+                  ? "bg-background/50 text-[var(--foreground)]"
+                  : "text-[var(--foreground)] hover:bg-background/40"
+              }`}
+            >
+              <SessionAvatar
+                sessionId={session.session_id}
+                workspaceId={sessionWorkspaceId(session)}
+                mark={deriveSessionMark(session, undefined, unread)}
+                kind={sessionKindOf(session)}
+                className={
+                  session.status === "running" ? "opacity-100" : "opacity-80"
+                }
+              />
+              {isEditing ? (
+                <input
+                  value={draftTitle}
+                  autoFocus
+                  onChange={(event) => setDraftTitle(event.target.value)}
+                  onBlur={() => void commitEdit()}
                   onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
-                      void onSelect(session.session_id);
+                    if (event.key === "Enter") void commitEdit();
+                    if (event.key === "Escape") {
+                      setEditingId(null);
+                      setDraftTitle("");
                     }
                   }}
-                  role="button"
-                  tabIndex={0}
-                  className={`group flex items-center gap-2 rounded-r-lg py-1 pl-3 pr-2 transition-colors ${
-                    active
-                      ? "bg-[var(--background)]/50 text-[var(--foreground)]"
-                      : "text-[var(--muted-foreground)] hover:bg-[var(--background)]/40 hover:text-[var(--foreground)]"
-                  }`}
+                  onClick={(event) => event.stopPropagation()}
+                  className="min-w-0 flex-1 rounded border border-[var(--border)] bg-[var(--background)] px-1.5 py-px text-[12px] text-[var(--foreground)] outline-none focus:ring-1 focus:ring-primary/40"
+                />
+              ) : isPlaceholderSessionTitle(session.title) ? (
+                <span
+                  className={`dt-breathing-text min-w-0 flex-1 truncate text-[13px] italic text-[var(--foreground)] ${active ? "font-medium" : ""}`}
                 >
-                  <span
-                    className={`block h-1.5 w-1.5 shrink-0 rounded-full ${
-                      active
-                        ? "bg-[var(--foreground)]/60"
-                        : statusColor(session.status)
-                    }`}
-                  />
-                  {isEditing ? (
-                    <input
-                      value={draftTitle}
-                      autoFocus
-                      onChange={(event) => setDraftTitle(event.target.value)}
-                      onBlur={() => void commitEdit()}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter") void commitEdit();
-                        if (event.key === "Escape") {
-                          setEditingId(null);
-                          setDraftTitle("");
-                        }
-                      }}
-                      onClick={(event) => event.stopPropagation()}
-                      className="min-w-0 flex-1 rounded border border-[var(--border)] bg-[var(--background)] px-1.5 py-px text-[12px] text-[var(--foreground)] outline-none focus:ring-1 focus:ring-[var(--primary)]/40"
-                    />
-                  ) : isPlaceholderTitle(session.title) ? (
-                    <span
-                      className={`dt-breathing-text min-w-0 flex-1 truncate text-[13px] italic text-[var(--muted-foreground)] ${active ? "font-medium" : ""}`}
-                    >
-                      {placeholderLabel}
-                    </span>
-                  ) : (
-                    <span
-                      className={`min-w-0 flex-1 truncate text-[13px] ${active ? "font-medium" : ""}`}
-                    >
-                      {session.title}
-                    </span>
-                  )}
-                  <div className="flex shrink-0 items-center gap-px opacity-0 transition-opacity group-hover:opacity-100">
-                    {isEditing ? (
-                      <button
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          void commitEdit();
-                        }}
-                        className="rounded p-0.5 text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                        aria-label={t("Save title")}
-                      >
-                        <Check size={10} />
-                      </button>
-                    ) : (
-                      <button
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          startEdit(session);
-                        }}
-                        className="rounded p-0.5 text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                        aria-label={t("Rename chat")}
-                      >
-                        <Pencil size={10} />
-                      </button>
-                    )}
-                    <button
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        void onDelete(session.session_id);
-                      }}
-                      className="rounded p-0.5 text-[var(--muted-foreground)] hover:text-[var(--destructive)]"
-                      aria-label={t("Delete chat")}
-                    >
-                      <Trash2 size={10} />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        ))}
+                  {placeholderLabel}
+                </span>
+              ) : (
+                <span
+                  className={`min-w-0 flex-1 truncate text-[13px] ${active ? "font-medium" : ""}`}
+                >
+                  {session.title}
+                </span>
+              )}
+              <div className="flex shrink-0 items-center gap-px opacity-0 transition-opacity group-hover:opacity-100">
+                {isEditing ? (
+                  <button
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      void commitEdit();
+                    }}
+                    className="rounded p-0.5 text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                    aria-label={t("Save title")}
+                  >
+                    <Check size={10} />
+                  </button>
+                ) : (
+                  <button
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      startEdit(session);
+                    }}
+                    className="rounded p-0.5 text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                    aria-label={t("Rename chat")}
+                  >
+                    <Pencil size={10} />
+                  </button>
+                )}
+                <button
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    void onDelete(session.session_id);
+                  }}
+                  className="rounded p-0.5 text-[var(--muted-foreground)] hover:text-[var(--destructive)]"
+                  aria-label={t("Delete chat")}
+                >
+                  <Trash2 size={10} />
+                </button>
+              </div>
+            </div>
+          );
+        })}
       </div>
     );
   }
@@ -304,7 +245,7 @@ export default function SessionList({
           <div className="mb-1.5 px-2 text-[11px] font-semibold uppercase tracking-widest text-[var(--muted-foreground)]">
             {groupLabels[key]}
           </div>
-          <div className="divide-y divide-[var(--border)]/45 overflow-hidden rounded-lg border border-[var(--border)]/45 bg-[var(--card)]/50">
+          <div className="divide-y divide-border/45 overflow-hidden rounded-lg border border-border/45 bg-card/50">
             {items.map((session) => {
               const active = activeSessionId === session.session_id;
               const isEditing = editingId === session.session_id;
@@ -322,8 +263,8 @@ export default function SessionList({
                   tabIndex={0}
                   className={`group relative w-full px-3 py-2.5 text-left transition-colors duration-150 ${
                     active
-                      ? "bg-[var(--background)]/70 text-[var(--foreground)]"
-                      : "text-[var(--muted-foreground)] hover:bg-[var(--background)]/50 hover:text-[var(--foreground)]"
+                      ? "bg-background/70 text-[var(--foreground)]"
+                      : "text-[var(--foreground)] hover:bg-background/50"
                   }`}
                 >
                   {active && (
@@ -347,13 +288,13 @@ export default function SessionList({
                             }
                           }}
                           onClick={(event) => event.stopPropagation()}
-                          className="w-full rounded border border-[var(--border)] bg-[var(--background)] px-2 py-0.5 text-[12px] text-[var(--foreground)] outline-none focus:ring-1 focus:ring-[var(--primary)]/40"
+                          className="w-full rounded border border-[var(--border)] bg-[var(--background)] px-2 py-0.5 text-[12px] text-[var(--foreground)] outline-none focus:ring-1 focus:ring-primary/40"
                         />
                       ) : (
                         <div className="flex items-center">
-                          {isPlaceholderTitle(session.title) ? (
+                          {isPlaceholderSessionTitle(session.title) ? (
                             <span
-                              className={`dt-breathing-text line-clamp-1 min-w-0 flex-1 text-[12px] italic leading-snug text-[var(--muted-foreground)] ${
+                              className={`dt-breathing-text line-clamp-1 min-w-0 flex-1 text-[12px] italic leading-snug text-[var(--foreground)] ${
                                 active ? "font-medium" : "font-normal"
                               }`}
                             >
@@ -368,7 +309,6 @@ export default function SessionList({
                               {session.title}
                             </span>
                           )}
-                          <StatusIndicator status={session.status} />
                         </div>
                       )}
                       {!isEditing && (

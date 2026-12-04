@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from deeptutor.agents.base_agent import BaseAgent
+from deeptutor.book.generation_context import BookAgent
 from deeptutor.utils.json_parser import parse_json_response
 
 from ..models import BookProposal, Chapter, ContentType, SourceAnchor, Spine
@@ -24,7 +24,7 @@ def _clip(text: str, limit: int) -> str:
     return text[:limit].rstrip() + "…"
 
 
-class SpineAgent(BaseAgent):
+class SpineAgent(BookAgent):
     """LLM call that designs the chapter tree of a book."""
 
     def __init__(
@@ -33,7 +33,11 @@ class SpineAgent(BaseAgent):
         base_url: str | None = None,
         api_version: str | None = None,
         language: str = "en",
-        binding: str = "openai",
+        # None, not "openai": BaseAgent falls back to the configured
+        # provider only when this is falsy. Hard-coding it forced every
+        # user onto the OpenAI wire format. Matches the pattern in
+        # deeptutor/agents/research/pipeline.py:403.
+        binding: str | None = None,
     ) -> None:
         super().__init__(
             module_name="book",
@@ -163,6 +167,7 @@ class SpineAgent(BaseAgent):
             anchors.append(
                 SourceAnchor(
                     kind=_clip(str(item.get("kind") or "manual"), 32),
+                    kb_name=_clip(str(item.get("kb_name") or ""), 120),
                     ref=_clip(str(item.get("ref") or ""), 200),
                     snippet=_clip(str(item.get("snippet") or ""), 300),
                 )

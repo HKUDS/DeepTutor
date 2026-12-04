@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import base64
 import io
+from random import Random
+import zipfile
 
 from docx import Document as DocxDocument
 from openpyxl import Workbook
+from openpyxl.chart import BarChart, Reference
 from pptx import Presentation
 from pptx.util import Inches
 import pytest
@@ -20,9 +23,18 @@ from deeptutor.utils.document_extractor import (
     EmptyDocumentError,
     UnsupportedDocumentError,
     extract_documents_from_records,
+    extract_epub_spine,
     extract_text_from_bytes,
     extract_text_from_path,
     is_document_extension,
+    normalize_epub_archive,
+)
+from tests.docx_math_fixture import (
+    EXPECTED_CHAIN_PARAGRAPHS,
+    EXPECTED_EQUATION_PARAGRAPHS,
+    _fraction,
+    equation_chain_docx_bytes,
+    native_equation_docx_bytes,
 )
 
 # ---------------------------------------------------------------------------
@@ -66,6 +78,67 @@ def _make_pptx(slides_text: list[list[str]]) -> bytes:
     return buf.getvalue()
 
 
+_CONTAINER_XML = (
+    '<?xml version="1.0"?>'
+    '<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+    '<rootfiles><rootfile full-path="{opf}" media-type="application/oebps-package+xml"/>'
+    "</rootfiles></container>"
+)
+
+
+def _make_epub(
+    chapters: dict[str, str],
+    spine: list[str] | None = None,
+    *,
+    opf_dir: str = "OEBPS",
+    with_container: bool = True,
+    with_opf: bool = True,
+    wrapper: str = "",
+    with_macosx: bool = False,
+) -> bytes:
+    """Build a minimal EPUB in memory.
+
+    ``chapters`` maps member names (relative to ``opf_dir``) to XHTML body
+    markup. ``spine`` is an ordered subset of chapter keys controlling the
+    reading order; it defaults to the dict order.
+
+    ``wrapper`` nests the whole book under one directory and ``with_macosx``
+    adds AppleDouble resource forks — together, what macOS Finder's "Compress"
+    produces.
+    """
+    opf_path = f"{opf_dir}/content.opf"
+    manifest = "".join(
+        f'<item id="ch{i}" href="{name}" media-type="application/xhtml+xml"/>'
+        for i, name in enumerate(chapters)
+    )
+    ids = {name: f"ch{i}" for i, name in enumerate(chapters)}
+    spine_ids = spine if spine is not None else list(chapters)
+    spine_xml = "".join(f'<itemref idref="{ids[name]}"/>' for name in spine_ids)
+    opf = (
+        '<?xml version="1.0"?>'
+        '<package xmlns="http://www.idpf.org/2007/opf" version="3.0">'
+        f"<manifest>{manifest}</manifest><spine>{spine_xml}</spine></package>"
+    )
+    root = f"{wrapper}/" if wrapper else ""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(f"{root}mimetype", "application/epub+zip")
+        if with_container:
+            zf.writestr(f"{root}META-INF/container.xml", _CONTAINER_XML.format(opf=opf_path))
+        if with_opf:
+            zf.writestr(f"{root}{opf_path}", opf)
+        for name, body in chapters.items():
+            zf.writestr(
+                f"{root}{opf_dir}/{name}",
+                f'<html xmlns="http://www.w3.org/1999/xhtml"><body>{body}</body></html>',
+            )
+            if with_macosx:
+                # AppleDouble: the content file's name and extension, binary
+                # resource-fork bytes inside.
+                zf.writestr(f"__MACOSX/{opf_dir}/._{name}", b"\x00\x05\x16\x07" + b"\x00" * 60)
+    return buf.getvalue()
+
+
 # ---------------------------------------------------------------------------
 # is_document_extension
 # ---------------------------------------------------------------------------
@@ -77,11 +150,13 @@ class TestIsDocumentExtension:
         assert is_document_extension("foo.DOCX")
         assert is_document_extension("report.xlsx")
         assert is_document_extension("deck.pptx")
+        assert is_document_extension("book.epub")
 
     def test_text_and_code(self) -> None:
         # Any extension in FileTypeRouter.TEXT_EXTENSIONS should be supported.
         assert is_document_extension("notes.txt")
         assert is_document_extension("readme.md")
+        assert is_document_extension("guide.mdx")
         assert is_document_extension("module.py")
         assert is_document_extension("config.yaml")
         assert is_document_extension("data.json")
@@ -127,8 +202,63 @@ class TestExtractDocx:
         assert "Fallback paragraph" in text
         assert "第二段" in text
 
+    def test_raw_ooxml_fallback_preserves_equation_structure(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def fail_rich_extraction(_data: bytes) -> None:
+            raise ValueError("force raw OOXML fallback")
+
+        monkeypatch.setattr(document_extractor_module, "extract_docx_rich", fail_rich_extraction)
+        monkeypatch.setattr(document_extractor_module, "DocxDocument", None)
+
+        text = extract_text_from_bytes("equations.docx", equation_chain_docx_bytes())
+
+        for paragraph in EXPECTED_CHAIN_PARAGRAPHS:
+            assert paragraph in text
+        assert "Inline before 12 after." not in text
+        assert "Cell power: y2" not in text
+
+    def test_raw_ooxml_math_wins_over_flattened_python_docx_text(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from docx.oxml import OxmlElement
+
+        def fail_rich_extraction(_data: bytes) -> None:
+            raise ValueError("force fallback selection")
+
+        monkeypatch.setattr(document_extractor_module, "extract_docx_rich", fail_rich_extraction)
+
+        doc = DocxDocument()
+        paragraph = doc.add_paragraph("Context " + "word " * 200 + "Equation: ")
+        math = OxmlElement("m:oMath")
+        math.append(_fraction("1", "2"))
+        paragraph._p.append(math)
+        buffer = io.BytesIO()
+        doc.save(buffer)
+
+        text = extract_text_from_bytes("equations.docx", buffer.getvalue())
+
+        assert "Equation: 1/2" in text
+        assert "Equation: 12" not in text
+
 
 class TestExtractXlsx:
+    def test_chartsheet_between_worksheets(self) -> None:
+        workbook = Workbook()
+        scores = workbook.active
+        scores.title = "Scores"
+        scores.append([92])
+        chart = BarChart()
+        chart.add_data(Reference(scores, min_col=1, min_row=1, max_row=1))
+        workbook.create_chartsheet("Chart").add_chart(chart)
+        workbook.create_sheet("Notes").append(["Exam result"])
+        buffer = io.BytesIO()
+        workbook.save(buffer)
+
+        assert extract_text_from_bytes("exam.xlsx", buffer.getvalue()) == (
+            "--- Sheet: Scores ---\n92\n\n--- Sheet: Notes ---\nExam result"
+        )
+
     def test_multiple_sheets(self) -> None:
         data = _make_xlsx(
             {
@@ -171,6 +301,193 @@ class TestExtractPptx:
         assert "--- Slide 1 ---" in text
         assert "Fallback slide" in text
         assert "第二行" in text
+
+
+class TestExtractEpub:
+    def test_follows_spine_reading_order(self) -> None:
+        data = _make_epub(
+            {
+                "chap1.xhtml": "<h1>Chapter One</h1><p>Alpha text.</p>",
+                "chap2.xhtml": "<h1>Chapter Two</h1><p>Beta text.</p>",
+            },
+            spine=["chap2.xhtml", "chap1.xhtml"],
+        )
+
+        text = extract_text_from_bytes("book.epub", data)
+
+        assert text.index("Chapter Two") < text.index("Chapter One")
+        assert "Alpha text." in text
+        assert "Beta text." in text
+
+    def test_inline_markup_keeps_word_boundaries(self) -> None:
+        data = _make_epub({"c.xhtml": "<p>Hello <b>world</b>. <i>Nice</i> day.</p>"})
+
+        text = extract_text_from_bytes("book.epub", data)
+
+        assert "Hello world. Nice day." in text
+
+    def test_minified_table_cells_are_not_glued_together(self) -> None:
+        # Commercially produced EPUBs often ship whitespace-free XHTML. Without
+        # a separator after each cell, "Revenue" / "100" / "Q1" merge into one
+        # unreadable token.
+        data = _make_epub(
+            {"c.xhtml": "<table><tr><td>Revenue</td><td>100</td><td>Q1</td></tr></table>"}
+        )
+
+        text = extract_text_from_bytes("book.epub", data)
+
+        assert "Revenue100Q1" not in text
+        assert "Revenue" in text
+        assert "100" in text
+        assert "Q1" in text
+
+    def test_scripts_and_styles_are_dropped(self) -> None:
+        data = _make_epub(
+            {
+                "c.xhtml": (
+                    "<style>body{color:red}</style><script>var x=1;</script><p>Visible only.</p>"
+                )
+            }
+        )
+
+        text = extract_text_from_bytes("book.epub", data)
+
+        assert "Visible only." in text
+        assert "color:red" not in text
+        assert "var x" not in text
+
+    def test_falls_back_to_archive_order_without_container(self) -> None:
+        data = _make_epub(
+            {"a.xhtml": "<p>First member.</p>", "b.xhtml": "<p>Second member.</p>"},
+            with_container=False,
+        )
+
+        text = extract_text_from_bytes("book.epub", data)
+
+        assert "First member." in text
+        assert "Second member." in text
+
+    def test_falls_back_to_archive_order_without_opf(self) -> None:
+        data = _make_epub({"only.xhtml": "<p>Solo chapter.</p>"}, with_opf=False)
+
+        text = extract_text_from_bytes("book.epub", data)
+
+        assert "Solo chapter." in text
+
+    def test_a_finder_compressed_epub_still_reads_as_the_book_it_is(self) -> None:
+        """macOS "Compress" wraps the book in a folder and adds ``__MACOSX``.
+
+        Both together used to defeat the package lookup: the container was no
+        longer at the archive root, so resolution fell back to matching file
+        extensions, which picked up the AppleDouble forks as chapters. The
+        reader then reported "Could not load this section" on binary members
+        that were never part of the book (#1447).
+        """
+        data = _make_epub(
+            {
+                "index_split_000.xhtml": "<h1>Chapter One</h1><p>Alpha text.</p>",
+                "index_split_001.xhtml": "<h1>Chapter Two</h1><p>Beta text.</p>",
+            },
+            spine=["index_split_001.xhtml", "index_split_000.xhtml"],
+            wrapper="MyBook",
+            with_macosx=True,
+        )
+
+        units, _ = extract_epub_spine(data, "book.epub")
+
+        assert [unit.title for unit in units] == ["Chapter Two", "Chapter One"]
+        assert all("__MACOSX" not in unit.href for unit in units)
+
+    def test_resource_forks_are_not_chapters_even_without_a_package(self) -> None:
+        """The extension-matching fallback must not read AppleDouble bytes."""
+        data = _make_epub(
+            {"a.xhtml": "<p>First member.</p>"},
+            with_container=False,
+            with_macosx=True,
+        )
+
+        units, _ = extract_epub_spine(data, "book.epub")
+
+        assert [unit.href for unit in units] == ["OEBPS/a.xhtml"]
+
+    def test_archive_normalization_preserves_a_root_level_book(self) -> None:
+        data = _make_epub({"a.xhtml": "<p>Readable.</p>"})
+
+        assert normalize_epub_archive(data, "book.epub") is data
+
+    def test_archive_normalization_rejects_a_bad_zip(self) -> None:
+        with pytest.raises(CorruptDocumentError, match="failed to open"):
+            normalize_epub_archive(b"not a zip", "book.epub")
+
+    def test_archive_normalization_repairs_a_finder_package(self) -> None:
+        data = _make_epub(
+            {"a.xhtml": "<p>Readable.</p>"},
+            wrapper="MyBook",
+            with_macosx=True,
+        )
+
+        normalized = normalize_epub_archive(data, "book.epub")
+
+        with zipfile.ZipFile(io.BytesIO(normalized)) as zf:
+            infos = zf.infolist()
+            mimetype = zf.read("mimetype")
+
+        assert [info.filename for info in infos] == [
+            "mimetype",
+            "META-INF/container.xml",
+            "OEBPS/content.opf",
+            "OEBPS/a.xhtml",
+        ]
+        assert infos[0].compress_type == zipfile.ZIP_STORED
+        assert mimetype == b"application/epub+zip"
+
+    def test_malformed_xhtml_uses_tolerant_html_fallback(self) -> None:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("mimetype", "application/epub+zip")
+            zf.writestr("META-INF/container.xml", _CONTAINER_XML.format(opf="OEBPS/content.opf"))
+            zf.writestr(
+                "OEBPS/content.opf",
+                '<?xml version="1.0"?>'
+                '<package xmlns="http://www.idpf.org/2007/opf" version="3.0">'
+                '<manifest><item id="c0" href="bad.xhtml"/>'
+                '<item id="c1" href="good.xhtml"/></manifest>'
+                '<spine><itemref idref="c0"/><itemref idref="c1"/></spine></package>',
+            )
+            zf.writestr("OEBPS/bad.xhtml", "<html><body><p>Broken &nbsp; chapter</p></body></html>")
+            zf.writestr("OEBPS/good.xhtml", "<html><body><p>Readable chapter.</p></body></html>")
+
+        text = extract_text_from_bytes("book.epub", buf.getvalue())
+
+        assert "Readable chapter." in text
+        assert "Broken chapter" in text
+
+    def test_rejects_suspicious_compression_ratio(self) -> None:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("mimetype", "application/epub+zip")
+            zf.writestr("chapter.xhtml", f"<p>{'A' * 1_000_000}</p>")
+
+        with pytest.raises(DocumentTooLargeError, match="compression ratio"):
+            extract_text_from_bytes("book.epub", buf.getvalue())
+
+    def test_rejects_excessive_member_count(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(document_extractor_module, "_EPUB_MAX_MEMBERS", 2)
+        data = _make_epub({"chapter.xhtml": "<p>text</p>"})
+
+        with pytest.raises(DocumentTooLargeError, match="too many archive members"):
+            extract_text_from_bytes("book.epub", data)
+
+    def test_bad_header_raises_corrupt(self) -> None:
+        with pytest.raises(CorruptDocumentError):
+            extract_text_from_bytes("book.epub", b"not a zip at all")
+
+    def test_zip_without_text_raises_empty(self) -> None:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("mimetype", "application/epub+zip")
+        with pytest.raises(EmptyDocumentError):
+            extract_text_from_bytes("book.epub", buf.getvalue())
 
 
 class TestExtractTextLike:
@@ -301,6 +618,66 @@ class TestTruncation:
 
 
 class TestExtractDocumentsFromRecords:
+    def test_pdf_uses_one_image_pass_for_page_markers_and_attachments(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from PIL import Image
+        import pymupdf
+
+        image = io.BytesIO()
+        Image.frombytes("RGB", (100, 100), Random(0).randbytes(30_000)).save(image, format="PNG")
+        with pymupdf.open() as pdf:
+            page = pdf.new_page()
+            page.insert_text((40, 60), "Figure on page one")
+            page.insert_image(pymupdf.Rect(40, 90, 140, 190), stream=image.getvalue())
+            pdf_bytes = pdf.tobytes()
+
+        harvest = document_extractor_module.extract_pdf_images
+        calls = []
+
+        def count_harvest(data: bytes):
+            calls.append(len(data))
+            return harvest(data)
+
+        monkeypatch.setattr(document_extractor_module, "extract_pdf_images", count_harvest)
+        texts, records = extract_documents_from_records(
+            [
+                {
+                    "id": "pdf",
+                    "filename": "figure.pdf",
+                    "base64": base64.b64encode(pdf_bytes).decode(),
+                }
+            ]
+        )
+
+        assert calls == [len(pdf_bytes)]
+        assert "Figure on page one" in texts[0]
+        assert "[图片 1:" in texts[0]
+        assert records[0]["id"] == "pdf-e01"
+        assert records[0]["embedded"] is True
+        assert records[1]["id"] == "pdf"
+
+    def test_native_word_equations_reach_chat_attachment_text(self) -> None:
+        records = [
+            {
+                "type": "file",
+                "filename": "equations.docx",
+                "base64": base64.b64encode(native_equation_docx_bytes()).decode(),
+                "mime_type": (
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                ),
+                "url": "",
+            }
+        ]
+
+        doc_texts, updated = extract_documents_from_records(records)
+
+        assert len(doc_texts) == 1
+        for paragraph in EXPECTED_EQUATION_PARAGRAPHS:
+            assert paragraph in doc_texts[0]
+        assert "Fraction: 12 + 13." not in doc_texts[0]
+        assert updated[0]["extracted_text"] == "\n\n".join(EXPECTED_EQUATION_PARAGRAPHS)
+
     def test_mixed_image_and_doc(self) -> None:
         docx_bytes = _make_docx(["hello there"])
         docx_b64 = base64.b64encode(docx_bytes).decode()
@@ -374,3 +751,75 @@ class TestExtractDocumentsFromRecords:
         # paths end up as an error marker since resulting bytes won't pass magic check
         assert len(doc_texts) == 1
         assert "bad.docx" in doc_texts[0]
+
+    def test_limits_come_from_settings_layer(self, monkeypatch) -> None:
+        """extract_documents_from_records honors the configured policy."""
+        from deeptutor.services.config import runtime_settings as rs
+
+        # Tiny caps prove the configured values flow through (defaults would
+        # accept everything here).
+        def set_limits(max_file: int, max_total: int) -> None:
+            monkeypatch.setattr(
+                rs,
+                "get_chat_attachment_limits",
+                lambda: rs.ChatAttachmentLimits(
+                    max_file_bytes=max_file,
+                    max_total_bytes=max_total,
+                    max_chars_per_doc=100_000,
+                    max_chars_total=100_000,
+                ),
+            )
+
+        def record(name: str, payload: bytes) -> dict:
+            return {
+                "type": "file",
+                "filename": name,
+                "base64": base64.b64encode(payload).decode(),
+                "mime_type": "",
+                "url": "",
+            }
+
+        # Per-file cap: 5 bytes, generous total.
+        set_limits(max_file=5, max_total=1000)
+        doc_texts, updated = extract_documents_from_records(
+            [record("big.txt", b"0123456789"), record("ok.txt", b"hello")]
+        )
+        assert "per-file limit" in doc_texts[0]
+        assert doc_texts[1] == "[File: ok.txt]\nhello"
+        assert updated[1]["extracted_chars"] == 5
+
+        # Per-turn total: 8 bytes — the second 5-byte file blows it.
+        set_limits(max_file=1000, max_total=8)
+        doc_texts, _ = extract_documents_from_records(
+            [record("a.txt", b"hello"), record("b.txt", b"world")]
+        )
+        assert doc_texts[0] == "[File: a.txt]\nhello"
+        assert "quota exceeded" in doc_texts[1]
+
+    def test_char_budget_comes_from_settings_layer(self, monkeypatch) -> None:
+        from deeptutor.services.config import runtime_settings as rs
+
+        monkeypatch.setattr(
+            rs,
+            "get_chat_attachment_limits",
+            lambda: rs.ChatAttachmentLimits(
+                max_file_bytes=10 * 1024 * 1024,
+                max_total_bytes=25 * 1024 * 1024,
+                max_chars_per_doc=100_000,
+                max_chars_total=10,
+            ),
+        )
+        records = [
+            {
+                "type": "file",
+                "filename": "long.txt",
+                "base64": base64.b64encode(b"a" * 40).decode(),
+                "mime_type": "",
+                "url": "",
+            }
+        ]
+        doc_texts, updated = extract_documents_from_records(records)
+        assert "truncated" in doc_texts[0]
+        assert updated[0]["extracted_chars"] <= 10 + len(
+            "... (truncated, 40 chars total; turn quota hit)"
+        )

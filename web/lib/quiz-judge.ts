@@ -1,4 +1,5 @@
 import { wsUrl } from "@/lib/api";
+import { parseQuizVerdict, type QuizVerdict } from "@/lib/quiz-verdict";
 
 export interface QuizJudgeImage {
   /** Base64 of the freshly-picked image (no ``data:`` prefix). */
@@ -18,16 +19,19 @@ export interface QuizJudgeRequest {
   user_answer: string;
   /** Multi-image list — backend builds a multimodal user message from this. */
   user_answer_images: QuizJudgeImage[];
-  language: "zh" | "en";
+  language: string;
 }
 
 export interface QuizJudgeHandle {
   close: () => void;
+  cancel: () => void;
 }
 
 export interface QuizJudgeHandlers {
   onStart?: () => void;
   onChunk: (chunk: string) => void;
+  /** Structured verdict; the server sends it once, right before ``done``. */
+  onVerdict?: (verdict: QuizVerdict) => void;
   onDone: (finalText: string) => void;
   onError: (message: string) => void;
 }
@@ -36,13 +40,27 @@ export function startQuizJudge(
   payload: QuizJudgeRequest,
   handlers: QuizJudgeHandlers,
 ): QuizJudgeHandle {
-  const ws = new WebSocket(wsUrl("/api/v1/question/judge"));
+  const ws = new WebSocket(wsUrl("/ws/questions/judge"));
   let buffer = "";
   let finished = false;
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const clearIdleTimer = () => {
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = undefined;
+  };
+
+  const armIdleTimer = () => {
+    clearIdleTimer();
+    idleTimer = setTimeout(() => {
+      finalize("error", "AI judge timed out. Please try again.");
+    }, 2 * 60_000);
+  };
 
   const finalize = (kind: "done" | "error", message?: string) => {
     if (finished) return;
     finished = true;
+    clearIdleTimer();
     if (kind === "done") {
       handlers.onDone(buffer);
     } else {
@@ -56,6 +74,7 @@ export function startQuizJudge(
   };
 
   ws.onopen = () => {
+    armIdleTimer();
     try {
       ws.send(JSON.stringify(payload));
     } catch (err) {
@@ -64,7 +83,8 @@ export function startQuizJudge(
   };
 
   ws.onmessage = (ev) => {
-    let frame: { type?: string; content?: string };
+    armIdleTimer();
+    let frame: { type?: string; content?: string; verdict?: unknown };
     try {
       frame = JSON.parse(ev.data);
     } catch {
@@ -77,6 +97,11 @@ export function startQuizJudge(
     if (frame.type === "text" && typeof frame.content === "string") {
       buffer += frame.content;
       handlers.onChunk(frame.content);
+      return;
+    }
+    if (frame.type === "verdict") {
+      const verdict = parseQuizVerdict(frame.verdict);
+      if (verdict) handlers.onVerdict?.(verdict);
       return;
     }
     if (frame.type === "done") {
@@ -103,12 +128,14 @@ export function startQuizJudge(
       if (!finished) {
         finished = true;
       }
+      clearIdleTimer();
       try {
         ws.close();
       } catch {
         /* ignore */
       }
     },
+    cancel: () => finalize("error", "AI judgment stopped."),
   };
 }
 

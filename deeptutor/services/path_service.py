@@ -5,6 +5,7 @@ PathService - centralized runtime storage layout for ``data/user``.
 Runtime data is constrained to:
 
 data/user/
+├── .runtime/
 ├── chat_history.db
 ├── logs/
 ├── settings/
@@ -19,13 +20,15 @@ data/user/
         ├── deep_question/
         ├── deep_research/
         ├── math_animator/
-        └── _detached_code_execution/
+        └── _detached_exec/
 """
 
 from pathlib import Path
+import shutil
 from typing import Literal, cast
 
 from deeptutor.runtime.home import PACKAGE_ROOT, get_runtime_data_root
+from deeptutor.utils.secret_files import ensure_private_directory, write_secret_text
 
 AgentModule = Literal[
     "solve",
@@ -33,9 +36,10 @@ AgentModule = Literal[
     "question",
     "research",
     "co-writer",
-    "run_code_workspace",
+    "exec_workspace",
     "logs",
     "math_animator",
+    "video_lesson",
 ]
 
 ChatWorkspaceFeature = Literal[
@@ -44,7 +48,8 @@ ChatWorkspaceFeature = Literal[
     "deep_question",
     "deep_research",
     "math_animator",
-    "_detached_code_execution",
+    "video_lesson",
+    "_detached_exec",
 ]
 
 WorkspaceFeature = Literal[
@@ -53,6 +58,8 @@ WorkspaceFeature = Literal[
     "co-writer",
     "chat",
     "book",
+    "reading",
+    "timed_media",
 ]
 
 
@@ -60,7 +67,7 @@ class PathService:
     """Runtime path manager rooted at a workspace root.
 
     The default root is the historical ``data/`` directory.  The optional
-    multi-user layer instantiates this class with ``multi-user/<uid>/`` so the
+    multi-user layer instantiates this class with ``data/users/<uid>/`` so the
     public API can stay the same while disk writes become scoped per user.
     """
 
@@ -72,8 +79,9 @@ class PathService:
         "question": ("chat", "deep_question"),
         "research": ("chat", "deep_research"),
         "math_animator": ("chat", "math_animator"),
+        "video_lesson": ("chat", "video_lesson"),
         "co-writer": ("co-writer", None),
-        "run_code_workspace": ("chat", "_detached_code_execution"),
+        "exec_workspace": ("chat", "_detached_exec"),
     }
     _PRIVATE_SUFFIXES = {".json", ".sqlite", ".db", ".md", ".yaml", ".yml", ".py", ".log"}
 
@@ -116,13 +124,30 @@ class PathService:
     def get_knowledge_bases_root(self) -> Path:
         return self._workspace_root / "knowledge_bases"
 
+    def get_parse_cache_root(self) -> Path:
+        """Shared, content-addressed document-parse cache.
+
+        Lives under the workspace root (sibling of ``knowledge_bases``) so it is
+        automatically scoped per user/workspace. Both knowledge-base indexing
+        and question extraction draw from this one cache, keyed by
+        ``(source_hash, parser_signature)`` — see ``deeptutor/services/parsing``.
+        """
+        return self._workspace_root / "parse_cache"
+
     def get_chat_history_db(self) -> Path:
         return self._user_data_dir / "chat_history.db"
 
     def get_public_outputs_root(self) -> Path:
         return self._user_data_dir
 
-    def is_public_output_path(self, path: str | Path) -> bool:
+    def resolve_public_output_path(self, path: str | Path) -> Path | None:
+        """Return a safe, public output file below this service's user root.
+
+        Resolving and authorizing the path in one operation gives callers the
+        exact canonical path they may read.  In particular, callers should not
+        validate against one workspace and then reconstruct the file path from
+        a different root.
+        """
         candidate = Path(path)
         if not candidate.is_absolute():
             candidate = (self.get_public_outputs_root() / candidate).resolve()
@@ -133,44 +158,90 @@ class PathService:
         try:
             relative = candidate.relative_to(root)
         except ValueError:
-            return False
+            return None
 
         if not candidate.is_file():
-            return False
-        if candidate.suffix.lower() in self._PRIVATE_SUFFIXES:
-            return False
+            return None
+        # Markdown is a valid generated artifact (for example, an exec tool
+        # may write a report.md). Keep the private-suffix guard for settings,
+        # source, and runtime files, but let the explicit public-output
+        # allowlist below decide whether a .md artifact is readable.
+        if candidate.suffix.lower() in self._PRIVATE_SUFFIXES - {".md"}:
+            return None
 
         parts = relative.parts
         if parts[:3] == ("workspace", "co-writer", "audio"):
-            return True
+            return candidate
+
+        # Content-workspace runtimes write chat outputs beneath their selected
+        # workspace. Partner execution scopes therefore materialize the legacy
+        # chat shapes as ``workspace/outputs/chat/<session>/<turn>/<kind>/...``.
+        if (
+            len(parts) >= 6
+            and parts[:3] == ("workspace", "outputs", "chat")
+            and parts[5] in {"exec", "media", "cli"}
+        ):
+            return candidate
 
         if (
             len(parts) >= 5
             and parts[:3] == ("workspace", "chat", "deep_solve")
             and "artifacts" in parts[4:]
         ):
-            return True
+            return candidate
 
         if (
             len(parts) >= 5
             and parts[:3] == ("workspace", "chat", "math_animator")
             and "artifacts" in parts[4:]
         ):
-            return True
+            return candidate
+
+        # Video lessons publish only their self-contained player page; the
+        # lesson source and build workspace beside it stay private.
+        if (
+            len(parts) == 6
+            and parts[:3] == ("workspace", "chat", "video_lesson")
+            and parts[4] == "artifacts"
+            and parts[5] == "lesson.html"
+        ):
+            return candidate
 
         if len(parts) >= 5 and parts[:2] == ("workspace", "chat") and "code_runs" in parts[3:]:
-            return True
+            return candidate
 
-        if len(parts) >= 4 and parts[:3] == ("workspace", "chat", "_detached_code_execution"):
-            return True
+        # Generated media (imagegen / videogen tools write under <task>/media/).
+        if len(parts) >= 5 and parts[:2] == ("workspace", "chat") and "media" in parts[3:]:
+            return candidate
 
-        return False
+        if len(parts) >= 5 and parts[:3] == ("workspace", "chat", "chat") and parts[4] == "exec":
+            return candidate
+
+        # Files a CLI app produced. One directory per turn shared by every app,
+        # not one per app, so a model can render with one and post-process with
+        # another. Listed explicitly rather than folded into the ``exec`` branch:
+        # what is publicly linkable is worth being able to read off this function.
+        if len(parts) >= 5 and parts[:3] == ("workspace", "chat", "chat") and parts[4] == "cli":
+            return candidate
+
+        if len(parts) >= 4 and parts[:3] == ("workspace", "chat", "_detached_exec"):
+            return candidate
+
+        return None
+
+    def is_public_output_path(self, path: str | Path) -> bool:
+        return self.resolve_public_output_path(path) is not None
 
     def get_workspace_dir(self) -> Path:
         return self._user_data_dir / "workspace"
 
     def get_settings_dir(self) -> Path:
         return self._user_data_dir / "settings"
+
+    def get_runtime_state_dir(self) -> Path:
+        """Private state for active runs, never part of a content workspace."""
+
+        return self._user_data_dir / ".runtime"
 
     def get_settings_file(self, name: str) -> Path:
         if "." not in name:
@@ -206,7 +277,8 @@ class PathService:
             "deep_question",
             "deep_research",
             "math_animator",
-            "_detached_code_execution",
+            "video_lesson",
+            "_detached_exec",
         }:
             return self.get_chat_feature_dir(cast(ChatWorkspaceFeature, feature))
         if feature in {"memory", "notebook", "co-writer", "book"}:
@@ -239,18 +311,63 @@ class PathService:
         return self.get_notebook_dir() / "notebooks_index.json"
 
     def get_memory_dir(self) -> Path:
-        new_dir = self.workspace_root / "memory"
-        old_dir = self.get_workspace_feature_dir("memory")
-        if self.workspace_root == (self.project_root / "data").resolve() and old_dir.exists():
-            new_dir.mkdir(parents=True, exist_ok=True)
-            for f in old_dir.iterdir():
-                if f.is_file() and f.suffix == ".md":
-                    target = new_dir / f.name
-                    if not target.exists():
-                        import shutil
+        return self.workspace_root / "memory"
 
-                        shutil.copy2(f, target)
-        return new_dir
+    def get_learning_journal_dir(self) -> Path:
+        """Soft multi-session learning journal (#740); workspace data, unlike memory."""
+        return self.workspace_root / "learning_journal"
+
+    def get_learning_journal_file(self) -> Path:
+        return self.get_learning_journal_dir() / "journal.json"
+
+    def migrate_legacy_memory_markdown(self) -> bool:
+        """Move the old workspace memory files into the canonical memory root once.
+
+        Older versions stored loose Markdown files in
+        ``data/user/workspace/memory``.  Keeping this migration out of the path
+        getter is important: a read-only path lookup must never recreate files
+        that the v1-to-v2 migration has already archived.
+        """
+        new_dir = self.get_memory_dir()
+        old_dir = self.get_workspace_feature_dir("memory")
+        default_root = (self.project_root / "data").resolve()
+        marker = old_dir / ".migrated-to-data-memory-v2"
+        if self.workspace_root != default_root or marker.exists() or not old_dir.exists():
+            return False
+
+        legacy_files = sorted(
+            path for path in old_dir.iterdir() if path.is_file() and path.suffix == ".md"
+        )
+        if not legacy_files:
+            return False
+
+        ensure_private_directory(new_dir)
+        conflict_dir = new_dir / "backup" / "legacy-workspace"
+        for source in legacy_files:
+            target = new_dir / source.name
+            if not target.exists():
+                shutil.move(str(source), str(target))
+                continue
+            if source.read_bytes() == target.read_bytes():
+                source.unlink()
+                continue
+
+            ensure_private_directory(conflict_dir)
+            conflict = conflict_dir / source.name
+            counter = 1
+            while conflict.exists() and conflict.read_bytes() != source.read_bytes():
+                conflict = conflict_dir / f"{source.stem}-{counter}{source.suffix}"
+                counter += 1
+            if conflict.exists():
+                source.unlink()
+            else:
+                shutil.move(str(source), str(conflict))
+
+        write_secret_text(
+            marker,
+            "Legacy workspace memory was migrated to data/memory.\n",
+        )
+        return True
 
     def get_solve_dir(self) -> Path:
         return self.get_chat_feature_dir("deep_solve")
@@ -333,6 +450,9 @@ class PathService:
     def get_book_page_file(self, book_id: str, page_id: str) -> Path:
         return self.get_book_pages_dir(book_id) / f"{page_id}.json"
 
+    def get_book_learning_captures_file(self, book_id: str) -> Path:
+        return self.get_book_root(book_id) / "learning_captures.json"
+
     def get_book_assets_dir(self, book_id: str) -> Path:
         return self.get_book_root(book_id) / "assets"
 
@@ -343,8 +463,8 @@ class PathService:
         (root / "assets").mkdir(parents=True, exist_ok=True)
         return root
 
-    def get_run_code_workspace_dir(self) -> Path:
-        return self.get_chat_feature_dir("_detached_code_execution")
+    def get_exec_workspace_dir(self) -> Path:
+        return self.get_chat_feature_dir("_detached_exec")
 
     def get_logs_dir(self) -> Path:
         return self.get_user_root() / "logs"
@@ -361,8 +481,7 @@ class PathService:
 
     def ensure_workspace_dir(self) -> Path:
         path = self.get_workspace_dir()
-        path.mkdir(parents=True, exist_ok=True)
-        return path
+        return ensure_private_directory(path)
 
     def ensure_notebook_dir(self) -> Path:
         path = self.get_notebook_dir()
@@ -370,21 +489,25 @@ class PathService:
         return path
 
     def ensure_memory_dir(self) -> Path:
+        self.migrate_legacy_memory_markdown()
         path = self.get_memory_dir()
-        path.mkdir(parents=True, exist_ok=True)
-        return path
+        return ensure_private_directory(path)
 
     def ensure_settings_dir(self) -> Path:
         path = self.get_settings_dir()
-        path.mkdir(parents=True, exist_ok=True)
-        return path
+        return ensure_private_directory(path)
+
+    def ensure_runtime_state_dir(self) -> Path:
+        return ensure_private_directory(self.get_runtime_state_dir())
 
     def ensure_all_directories(self) -> None:
+        ensure_private_directory(self.get_user_root())
         self.ensure_settings_dir()
+        self.ensure_runtime_state_dir()
         self.ensure_workspace_dir()
         self.ensure_memory_dir()
         self.ensure_notebook_dir()
-        self.get_logs_dir().mkdir(parents=True, exist_ok=True)
+        ensure_private_directory(self.get_logs_dir())
         for workspace_feature in cast(tuple[WorkspaceFeature, ...], ("co-writer", "book")):
             self.get_workspace_feature_dir(workspace_feature).mkdir(parents=True, exist_ok=True)
         for chat_feature in cast(
@@ -395,7 +518,8 @@ class PathService:
                 "deep_question",
                 "deep_research",
                 "math_animator",
-                "_detached_code_execution",
+                "video_lesson",
+                "_detached_exec",
             ),
         ):
             self.get_chat_feature_dir(chat_feature).mkdir(parents=True, exist_ok=True)
@@ -405,18 +529,11 @@ class PathService:
 
 
 def get_path_service() -> PathService:
-    try:
-        from deeptutor.multi_user.paths import get_current_path_service
+    from deeptutor.multi_user.paths import get_current_path_service
 
-        return get_current_path_service()
-    except Exception:
-        import logging as _logging
-
-        _logging.getLogger(__name__).warning(
-            "get_path_service() fell back to default instance; multi-user path resolution failed",
-            exc_info=True,
-        )
-        return PathService.get_instance()
+    # Resolution failure is an error, never permission to read the admin's
+    # data. This also prevents an invalid workspace silently falling back.
+    return get_current_path_service()
 
 
 __all__ = [

@@ -24,6 +24,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import Tooltip from "@/shared/ui/Tooltip";
 
 import {
   buildGraph,
@@ -46,6 +47,8 @@ interface ViewState {
 
 interface HoverState {
   node: GraphNode;
+  containerLeft: number;
+  containerTop: number;
 }
 
 const INITIAL_VIEW: ViewState = { scale: 1, tx: 0, ty: 0 };
@@ -173,6 +176,15 @@ export default function MemoryGraph() {
     dragRef.current = null;
   }, []);
 
+  const showNodeHover = useCallback((node: GraphNode) => {
+    const rect = containerRef.current?.getBoundingClientRect();
+    setHover({
+      node,
+      containerLeft: rect?.left ?? 0,
+      containerTop: rect?.top ?? 0,
+    });
+  }, []);
+
   // ── Center / fit the graph to the container on first paint.
   useEffect(() => {
     if (!graph) return;
@@ -243,6 +255,7 @@ export default function MemoryGraph() {
               view={view}
               layerOn={layerOn}
               hover={hover}
+              showNodeHover={showNodeHover}
               setHover={setHover}
               selected={selected}
               setSelected={setSelected}
@@ -269,9 +282,7 @@ export default function MemoryGraph() {
             />
           )}
 
-          {hover && (
-            <HoverCard hover={hover} view={view} containerRef={containerRef} />
-          )}
+          {hover && <HoverCard hover={hover} view={view} />}
         </div>
 
         {graph && !loading && <Legend graph={graph} />}
@@ -301,7 +312,7 @@ function Header({
           {t("Memory")}
         </Link>
         <div className="flex flex-col">
-          <h1 className="text-[16px] font-semibold tracking-tight text-[var(--foreground)]">
+          <h1 className="font-serif text-[16px] font-semibold tracking-tight text-[var(--foreground)]">
             {t("Memory graph")}
           </h1>
           <p className="text-[11.5px] text-[var(--muted-foreground)]">
@@ -333,6 +344,7 @@ interface GraphViewProps {
   view: ViewState;
   layerOn: Record<Layer, boolean>;
   hover: HoverState | null;
+  showNodeHover: (node: GraphNode) => void;
   setHover: Dispatch<SetStateAction<HoverState | null>>;
   selected: string | null;
   setSelected: Dispatch<SetStateAction<string | null>>;
@@ -344,6 +356,7 @@ function GraphView({
   view,
   layerOn,
   hover,
+  showNodeHover,
   setHover,
   selected,
   setSelected,
@@ -630,7 +643,7 @@ function GraphView({
                 isActive={isActive}
                 focused={focused}
                 dim={dim}
-                onEnter={(node) => setHover({ node })}
+                onEnter={showNodeHover}
                 onLeave={(node) =>
                   setHover((cur) => (cur?.node.id === node.id ? null : cur))
                 }
@@ -850,14 +863,16 @@ function IconButton({
   children: React.ReactNode;
 }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      title={title}
-      className="grid h-8 w-8 place-items-center text-[var(--muted-foreground)] transition hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
-    >
-      {children}
-    </button>
+    <Tooltip label={title} side="bottom">
+      <button
+        type="button"
+        onClick={onClick}
+        aria-label={title}
+        className="grid h-8 w-8 place-items-center text-[var(--muted-foreground)] transition hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+      >
+        {children}
+      </button>
+    </Tooltip>
   );
 }
 
@@ -902,24 +917,15 @@ function Legend({ graph }: { graph: MemoryGraph }) {
 
 // ─────────────────────────────────────────────────────── HoverCard
 
-function HoverCard({
-  hover,
-  view,
-  containerRef,
-}: {
-  hover: HoverState;
-  view: ViewState;
-  containerRef: React.RefObject<HTMLDivElement | null>;
-}) {
+function HoverCard({ hover, view }: { hover: HoverState; view: ViewState }) {
   const { t } = useTranslation();
   const { node } = hover;
   // Anchor the tooltip to the *node's* screen position (not the
   // cursor), so we don't have to handle mousemove for every dot. The
   // card is offset down-right of the node so the user can still read
   // the dot underneath the cursor.
-  const rect = containerRef.current?.getBoundingClientRect();
-  const screenX = (rect?.left ?? 0) + node.x * view.scale + view.tx;
-  const screenY = (rect?.top ?? 0) + node.y * view.scale + view.ty;
+  const screenX = hover.containerLeft + node.x * view.scale + view.tx;
+  const screenY = hover.containerTop + node.y * view.scale + view.ty;
   const offset = Math.max(node.r * view.scale + 14, 18);
   const style: CSSProperties = {
     left: screenX + offset,

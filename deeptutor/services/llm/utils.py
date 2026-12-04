@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 import ipaddress
 import os
+from pathlib import Path
 import re
 from urllib.parse import urlparse
 
@@ -22,6 +23,7 @@ CLOUD_DOMAINS = [
     ".googleapis.com",
     ".cohere.ai",
     ".mistral.ai",
+    ".x.ai",
     ".together.ai",
     ".fireworks.ai",
     ".groq.com",
@@ -98,6 +100,43 @@ def is_local_llm_server(base_url: str, allow_private: bool | None = None) -> boo
     return any(port in base_url_lower for port in LOCAL_PORTS)
 
 
+def unreachable_endpoint_hint(base_url: str | None) -> str:
+    """One sentence naming the likely cause of a failed connection, or ``""``.
+
+    "Unable to reach the model provider" is the whole story for a cloud
+    endpoint, and no story at all for a self-hosted one: the two ways a local
+    Ollama / LM Studio / vLLM base URL fails are that nothing is listening on
+    it, or that DeepTutor is in a container where ``localhost`` resolves to the
+    container itself rather than the host running the model. Both are the
+    user's to fix, and neither is guessable from a bare ``ConnectError`` —
+    which is what the traceback in the report showed and all it showed.
+    """
+    if not base_url or not is_local_llm_server(base_url):
+        return ""
+
+    parsed = urlparse(base_url if "://" in base_url else f"http://{base_url}")
+    hostname = (parsed.hostname or "").lower()
+    port = f":{parsed.port}" if parsed.port else ""
+    loopback = hostname in {"localhost", "127.0.0.1", "0.0.0.0"}  # nosec B104
+
+    if loopback and running_in_container():
+        return (
+            f"DeepTutor is running in a container, where {hostname}{port} is the container "
+            "itself — not the machine serving the model. Point the provider's Base URL at "
+            f"host.docker.internal{port} (start the container with "
+            "--add-host=host.docker.internal:host-gateway on Linux)."
+        )
+    return (
+        f"Nothing accepted a connection on {hostname}{port}. Start the local model server "
+        "(for Ollama: `ollama serve`) or correct the Base URL in Settings › Models."
+    )
+
+
+def running_in_container() -> bool:
+    """Whether this process is inside a Docker/Podman container."""
+    return any(Path(marker).exists() for marker in ("/.dockerenv", "/run/.containerenv"))
+
+
 def _needs_v1_suffix(base_url: str) -> bool:
     """Return True when base_url should receive a /v1 suffix."""
     return any(port in base_url for port in V1_SUFFIX_PORTS) and not base_url.endswith("/v1")
@@ -121,7 +160,7 @@ def sanitize_url(base_url: str, model: str = "") -> str:
         base_url = f"http://{base_url}"
 
     url = base_url.rstrip("/")
-    if url and not url.startswith(("http://", "https://")):
+    if url and not url.lower().startswith(("http://", "https://")):
         url = "http://" + url
 
     for suffix in [
@@ -148,19 +187,56 @@ def clean_thinking_tags(
     if not content:
         return ""
 
-    closed_pattern = re.compile(
-        r"`?<\s*(?P<tag>think(?:ing)?)\b[^>]*>`?.*?`?<\s*/\s*(?P=tag)\s*>`?",
+    # Mask Markdown code before recognizing protocol tags. Keep offsets intact
+    # so stripping a real reasoning block can still discard its entire body,
+    # including any code inside that block, without rewriting literal examples.
+    masked = list(content)
+    fenced: list[tuple[int, int]] = []
+    cursor = 0
+    opening_fence = re.compile(r"(?m)^[ \t]{0,3}(`{3,}|~{3,})[^\n]*\n")
+    while opening := opening_fence.search(content, cursor):
+        marker = opening[1]
+        closing = re.compile(
+            rf"(?m)^[ \t]{{0,3}}{re.escape(marker[0])}{{{len(marker)},}}[ \t]*(?:\n|$)"
+        ).search(content, opening.end())
+        end = closing.end() if closing else len(content)
+        fenced.append((opening.start(), end))
+        cursor = end
+
+    inline = re.compile(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)", re.DOTALL)
+    wrapped = re.match(
+        r"\s*`<\s*think(?:ing)?\b[^>]*>`.*?`<\s*/\s*think(?:ing)?\s*>`",
+        content,
         re.DOTALL | re.IGNORECASE,
     )
-    cleaned = re.sub(closed_pattern, "", content)
-    # Streaming providers can surface a final partial block if the request is
-    # interrupted after reasoning has started. Never expose that scratchpad.
-    unclosed_pattern = re.compile(
-        r"`?<\s*think(?:ing)?\b[^>]*>`?.*$",
+    ranges = list(fenced)
+    for match in inline.finditer(content):
+        if any(a <= match.start() < b for a, b in fenced):
+            continue
+        # Some adapters wrap individual protocol markers in backticks. Retain
+        # that legacy leading-block form, while protecting whole inline examples.
+        if (
+            wrapped
+            and match.end() <= wrapped.end()
+            and re.fullmatch(r"`<\s*/?\s*think(?:ing)?\b[^>]*>`", match[0], re.IGNORECASE)
+        ):
+            continue
+        ranges.append(match.span())
+    for start, end in ranges:
+        masked[start:end] = ["\n" if char == "\n" else " " for char in content[start:end]]
+
+    # Either spelling closes a real block. An unclosed scratchpad must begin
+    # a line; mentioning an opening marker in ordinary prose is not reasoning.
+    tags = re.compile(
+        r"`?<\s*think(?:ing)?\b[^>]*>`?.*?`?<\s*/\s*think(?:ing)?\s*>`?"
+        r"|(?:\A|\n)[ \t]*`?<\s*think(?:ing)?\b[^>]*>`?"
+        r"(?!.*?<\s*/\s*think(?:ing)?\s*>).*\Z"
+        r"|`?<\s*/\s*think(?:ing)?\s*>`?",
         re.DOTALL | re.IGNORECASE,
     )
-    cleaned = re.sub(unclosed_pattern, "", cleaned)
-    cleaned = re.sub(r"`?<\s*/\s*think(?:ing)?\s*>`?", "", cleaned, flags=re.IGNORECASE)
+    cleaned = content
+    for match in reversed(list(tags.finditer("".join(masked)))):
+        cleaned = cleaned[: match.start()] + cleaned[match.end() :]
     return cleaned.strip()
 
 
@@ -215,8 +291,14 @@ def _extract_content_field(content: object) -> str:
     if isinstance(content, list):
         parts: list[str] = []
         for part in content:
-            if isinstance(part, Mapping) and "text" in part:
-                parts.append(str(part["text"]))
+            if isinstance(part, Mapping):
+                text = part.get("text")
+                # A delta with no text, or an explicit null, contributes
+                # nothing. ``str(None)`` would inject the word "None" into the
+                # reply, which is what a streamed part with an empty text field
+                # used to produce.
+                if text is not None:
+                    parts.append(str(text))
             elif isinstance(part, str):
                 parts.append(part)
         return "".join(parts)
@@ -316,6 +398,8 @@ def build_auth_headers(api_key: str | None, binding: str | None = None) -> dict[
 __all__ = [
     "sanitize_url",
     "is_local_llm_server",
+    "running_in_container",
+    "unreachable_endpoint_hint",
     "build_chat_url",
     "build_completion_url",
     "build_auth_headers",

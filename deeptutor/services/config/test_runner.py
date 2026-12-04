@@ -10,11 +10,13 @@ from typing import Any
 from uuid import uuid4
 
 from .context_window_detection import detect_context_window
-from .model_catalog import get_model_catalog_service
+from .embedding_endpoint import redact_embedding_endpoint_for_display
+from .model_catalog import get_model_catalog_service, redact_catalog_secrets
 from .provider_runtime import (
     resolve_embedding_runtime_config,
     resolve_llm_runtime_config,
     resolve_search_runtime_config,
+    supported_search_providers_hint,
 )
 
 
@@ -49,6 +51,8 @@ class TestRun:
     events: list[dict[str, Any]] = field(default_factory=list)
     lock: Lock = field(default_factory=Lock)
     cancelled: bool = False
+    # A caller-supplied catalog is a draft, not authorization to apply it.
+    persist_results: bool = True
 
     def emit(self, kind: str, message: str, **extra: Any) -> None:
         payload = {
@@ -79,7 +83,11 @@ class ConfigTestRunner:
         return cls._instance
 
     def start(self, service: str, catalog: dict[str, Any] | None = None) -> TestRun:
-        run = TestRun(id=f"{service}-{uuid4().hex[:10]}", service=service)
+        run = TestRun(
+            id=f"{service}-{uuid4().hex[:10]}",
+            service=service,
+            persist_results=catalog is None,
+        )
         with self._lock:
             self._runs[run.id] = run
         resolved = catalog or get_model_catalog_service().load()
@@ -87,11 +95,23 @@ class ConfigTestRunner:
         thread.start()
         return run
 
-    def get(self, run_id: str) -> TestRun:
-        return self._runs[run_id]
+    def get(self, run_id: str) -> TestRun | None:
+        """Return the run, or ``None`` when the id is unknown or already gone.
 
-    def cancel(self, run_id: str) -> None:
-        self.get(run_id).cancelled = True
+        Runs live in memory only, so a restarted server (or a stale event
+        stream after the page reloaded) hands the API an id it has never
+        seen. Callers decide how to answer that; the lookup itself must not
+        raise.
+        """
+        return self._runs.get(run_id)
+
+    def cancel(self, run_id: str) -> bool:
+        """Mark a run as cancelled; ``False`` when the id is unknown."""
+        run = self._runs.get(run_id)
+        if run is None:
+            return False
+        run.cancelled = True
+        return True
 
     def _run_sync(self, run: TestRun, catalog: dict[str, Any]) -> None:
         try:
@@ -116,15 +136,29 @@ class ConfigTestRunner:
 
             if service == "llm":
                 asyncio.run(self._test_llm(run, catalog))
+            elif service == "task":
+                asyncio.run(self._test_task(run, catalog))
             elif service == "embedding":
                 asyncio.run(self._test_embedding(run, model or {}, catalog))
             elif service == "search":
                 self._test_search(run, catalog)
+            elif service == "tts":
+                asyncio.run(self._test_tts(run, catalog))
+            elif service == "stt":
+                asyncio.run(self._test_stt(run, catalog))
+            elif service == "imagegen":
+                asyncio.run(self._test_imagegen(run, catalog))
+            elif service == "videogen":
+                asyncio.run(self._test_videogen(run, catalog))
             else:
                 raise ValueError(f"Unsupported service: {service}")
             if not run.cancelled and run.status == "running":
                 run.status = "completed"
-                run.emit("completed", f"{service.upper()} test completed successfully.")
+                message = {
+                    "stt": "Speech endpoint responded to a silent connection probe. Recognition quality was not tested.",
+                    "videogen": "Video task submitted. Generation and playback were not verified.",
+                }.get(service, f"{service.upper()} test completed successfully.")
+                run.emit("completed", message)
         except Exception as exc:
             run.status = "failed"
             run.emit("failed", str(exc))
@@ -150,7 +184,7 @@ class ConfigTestRunner:
         model["dimension"] = str(actual_dimension)
         saved = service.save(catalog)
         reset_embedding_client()
-        return saved
+        return redact_catalog_secrets(saved)
 
     @staticmethod
     def _capabilities_from_adapter(adapter: Any, model_name: str) -> dict[str, Any]:
@@ -198,13 +232,12 @@ class ConfigTestRunner:
         }
 
     async def _test_llm(self, run: TestRun, catalog: dict[str, Any]) -> None:
-        from deeptutor.services.llm import clear_llm_config_cache, get_token_limit_kwargs
-        from deeptutor.services.llm import complete as llm_complete
+        from deeptutor.services.llm import get_token_limit_kwargs
         from deeptutor.services.llm.config import LLMConfig
+        from deeptutor.services.llm.factory import complete_with_config
 
-        clear_llm_config_cache()
         run.emit("info", "Loading LLM config from the active catalog selection.")
-        resolved = resolve_llm_runtime_config(catalog=catalog)
+        resolved = resolve_llm_runtime_config(catalog=catalog, service_name=run.service)
         llm_config = LLMConfig(
             model=resolved.model,
             api_key=resolved.api_key,
@@ -215,6 +248,8 @@ class ConfigTestRunner:
             provider_mode=resolved.provider_mode,
             api_version=resolved.api_version,
             extra_headers=resolved.extra_headers,
+            wire_api=resolved.wire_api,
+            api_format=resolved.api_format,
             reasoning_effort=resolved.reasoning_effort,
         )
         run.emit(
@@ -227,7 +262,7 @@ class ConfigTestRunner:
         from .loader import get_agent_params
 
         probe_params = get_agent_params("llm_probe")
-        max_tokens = _coerce_int(probe_params.get("max_tokens"), 1024)
+        max_tokens = _coerce_int(probe_params.get("max_tokens"), 4096)
         temperature = _coerce_float(probe_params.get("temperature"), 0.1)
         token_kwargs: dict[str, Any] = get_token_limit_kwargs(
             llm_config.model, max_tokens=max_tokens
@@ -235,17 +270,11 @@ class ConfigTestRunner:
         run.emit("info", f"Token options: {json.dumps(token_kwargs)}")
         if llm_config.reasoning_effort:
             run.emit("info", f"Reasoning effort: {llm_config.reasoning_effort}")
-        response = await llm_complete(
-            model=llm_config.model,
-            prompt="Say 'OK' and identify the model you are using.",
-            system_prompt="Respond briefly but include your model identity if possible.",
-            binding=llm_config.binding,
-            api_key=llm_config.api_key or "sk-no-key-required",
-            base_url=llm_config.effective_url or llm_config.base_url or "",
-            api_version=llm_config.api_version,
+        response = await complete_with_config(
+            llm_config,
+            prompt="Reply with OK.",
+            system_prompt="This is a connection test. Respond briefly.",
             temperature=temperature,
-            extra_headers=llm_config.extra_headers,
-            reasoning_effort=llm_config.reasoning_effort,
             **token_kwargs,
         )
         snippet = (response or "").strip()
@@ -267,7 +296,11 @@ class ConfigTestRunner:
         )
         run.emit(
             "context_window",
-            (f"Detected context window {detection.context_window} tokens ({detection.source})."),
+            (
+                f"Context capacity unknown; conservative budget {detection.context_window} tokens."
+                if detection.source == "default"
+                else f"Detected context window {detection.context_window} tokens ({detection.source})."
+            ),
             context_window=detection.context_window,
             source=detection.source,
             detail=detection.detail,
@@ -276,6 +309,52 @@ class ConfigTestRunner:
         run.emit(
             "info",
             "Context window detection is available in Settings and was not written automatically.",
+        )
+
+    async def _test_task(self, run: TestRun, catalog: dict[str, Any]) -> None:
+        from deeptutor.services.model_selection.tasks import task_service_configured
+
+        if not task_service_configured(catalog):
+            run.status = "completed"
+            run.emit(
+                "completed",
+                "No global task model is configured; background tasks inherit the main LLM.",
+            )
+            return
+
+        from deeptutor.services.llm.config import get_token_limit_kwargs
+        from deeptutor.services.llm.factory import complete_with_config
+        from deeptutor.services.model_selection.runtime import llm_config_from_resolved
+
+        run.emit("info", "Loading task model config from the active catalog selection.")
+        resolved = resolve_llm_runtime_config(catalog=catalog, service_name="task")
+        llm_config = llm_config_from_resolved(resolved)
+        run.emit(
+            "info",
+            f"Resolved task model `{llm_config.model}` with binding `{llm_config.binding}`.",
+        )
+        run.emit("info", f"Request target: {llm_config.base_url}")
+        # Mirror the production calls (conversation titles, composer starting
+        # points): short prompt, tiny token budget, no context-window probe.
+        run.emit("info", "Generating a title-style probe response (short, bounded).")
+        token_kwargs: dict[str, Any] = get_token_limit_kwargs(llm_config.model, max_tokens=80)
+        response = await complete_with_config(
+            llm_config,
+            prompt=(
+                "Write a title of at most four words for a conversation about: "
+                '"DeepTutor configuration health check".'
+            ),
+            system_prompt="You write very short conversation titles.",
+            **token_kwargs,
+        )
+        snippet = (response or "").strip()
+        run.emit("response", "Received task model response.", snippet=snippet[:400])
+        if not snippet:
+            raise ValueError("Task model returned an empty response.")
+        run.emit(
+            "info",
+            "Task model completion succeeded. Conversation titles and composer "
+            "starting points use this same path at runtime.",
         )
 
     async def _test_embedding(
@@ -313,7 +392,8 @@ class ConfigTestRunner:
         )
         run.emit(
             "info",
-            f"Request target (POSTed exactly as shown in Settings): {config.base_url}",
+            "Request target (POSTed exactly as shown in Settings): "
+            f"{redact_embedding_endpoint_for_display(config.base_url)}",
         )
         run.emit(
             "info",
@@ -353,6 +433,8 @@ class ConfigTestRunner:
             )
         else:
             active_message = f"Active dim {detected_dim}d set from API probe."
+        if not run.persist_results:
+            active_message = f"Detected {detected_dim}d. Model settings have not been changed."
 
         run.emit(
             "capabilities",
@@ -397,49 +479,158 @@ class ConfigTestRunner:
             active_dim_source=active_source,
         )
 
-        # Always persist: the probe runs end-to-end successfully, so the
-        # detected dim is authoritative. ``_persist_embedding_dimension`` also
-        # writes the refreshed ``supported_dimensions`` CSV in the same save.
-        saved_catalog = self._persist_embedding_dimension(catalog, model, detected_dim)
-        run.emit(
-            "catalog",
-            "Saved detected embedding dimension to model_catalog.json.",
-            catalog=saved_catalog,
-        )
+        # Existing live probes may refresh the cached dimensions. A draft probe
+        # must never promote its catalog (including provider/model selection).
+        if run.persist_results:
+            saved_catalog = self._persist_embedding_dimension(catalog, model, detected_dim)
+            run.emit(
+                "catalog",
+                "Saved detected embedding dimension to model_catalog.json.",
+                catalog=saved_catalog,
+            )
+        else:
+            run.emit(
+                "info", "Draft tested. Select the detected dimension in settings before applying."
+            )
 
     def _test_search(self, run: TestRun, catalog: dict[str, Any]) -> None:
-        from deeptutor.services.search import web_search
+        from deeptutor.services.settings.provider_probe import test_search_access
 
         resolved = resolve_search_runtime_config(catalog=catalog)
-        if resolved.provider == "none":
-            run.status = "completed"
-            run.emit("completed", "Search skipped because no active provider is configured.")
-            return
-        if resolved.unsupported_provider:
-            raise ValueError(
-                f"Search provider `{resolved.requested_provider}` is deprecated/unsupported. "
-                "Switch to none/brave/tavily/jina/searxng/duckduckgo/perplexity/serper."
-            )
-        if resolved.missing_credentials:
-            raise ValueError(
-                f"Search provider `{resolved.requested_provider}` requires api_key. "
-                "Set profile.api_key in Settings > Catalog."
-            )
-        provider = resolved.provider
-        run.emit("info", f"Resolved search provider `{provider}`.")
-        if resolved.fallback_reason:
-            run.emit("warning", resolved.fallback_reason)
-        run.emit("info", "Running search query: DeepTutor configuration health check")
-        result = web_search("DeepTutor configuration health check", provider=provider)
+        # Probe the requested engine and draft credentials; ordinary search's
+        # graceful fallbacks must not turn a broken configuration into success.
+        result = test_search_access(
+            resolved.requested_provider,
+            resolved.base_url,
+            resolved.api_key,
+            proxy=resolved.proxy or "",
+            max_results=resolved.max_results,
+        )
         run.emit(
             "response",
             "Search result received.",
-            answer_preview=str(result.get("answer", ""))[:240],
-            citation_count=len(result.get("citations", []) or []),
-            search_result_count=len(result.get("search_results", []) or []),
+            answer_preview=result.answer[:240],
+            citation_count=len(result.citations),
+            search_result_count=len(result.search_results),
         )
-        if not (result.get("answer") or result.get("search_results")):
-            raise ValueError("Search provider returned no answer and no search results.")
+
+    async def _test_tts(self, run: TestRun, catalog: dict[str, Any]) -> None:
+        import base64
+
+        from deeptutor.services.config.provider_runtime import resolve_tts_runtime_config
+        from deeptutor.services.voice import synthesize_speech
+
+        run.emit("info", "Loading TTS config from the active catalog selection.")
+        resolved = resolve_tts_runtime_config(catalog=catalog)
+        run.emit(
+            "info",
+            f"Resolved model `{resolved.model}` (provider `{resolved.provider_name}`, "
+            f"voice `{resolved.voice or '(default)'}`).",
+        )
+        run.emit("info", f"Request target: {resolved.base_url}")
+        sample = "DeepTutor voice check. 这是一段语音合成测试。"
+        run.emit("info", "Synthesizing a short sample clip.")
+        audio, content_type = await synthesize_speech(sample, catalog=catalog)
+        run.emit(
+            "response",
+            f"Received {len(audio)} bytes of {content_type}.",
+            audio_base64=base64.b64encode(audio).decode("ascii"),
+            content_type=content_type,
+            bytes=len(audio),
+        )
+
+    async def _test_stt(self, run: TestRun, catalog: dict[str, Any]) -> None:
+        import io
+        import wave
+
+        from deeptutor.services.config.provider_runtime import resolve_stt_runtime_config
+        from deeptutor.services.voice import transcribe_audio
+
+        run.emit("info", "Loading STT config from the active catalog selection.")
+        resolved = resolve_stt_runtime_config(catalog=catalog)
+        run.emit(
+            "info",
+            f"Resolved model `{resolved.model}` (provider `{resolved.provider_name}`, "
+            f"style `{resolved.request_style}`).",
+        )
+        run.emit("info", f"Request target: {resolved.base_url}")
+
+        # One second of 16 kHz mono silence — a valid WAV that exercises the
+        # full upload + auth + model path. Most providers return empty/near-empty
+        # text; a clean HTTP 200 confirms the connection is configured correctly.
+        buffer = io.BytesIO()
+        with wave.open(buffer, "wb") as wav:
+            wav.setnchannels(1)
+            wav.setsampwidth(2)
+            wav.setframerate(16000)
+            wav.writeframes(b"\x00\x00" * 16000)
+        run.emit("info", "Uploading a 1s silent probe clip to validate the endpoint.")
+        transcript = await transcribe_audio(
+            buffer.getvalue(),
+            catalog=catalog,
+            filename="probe.wav",
+            content_type="audio/wav",
+        )
+        run.emit(
+            "response",
+            "Transcription endpoint responded successfully.",
+            snippet=(transcript or "(empty — expected for a silent clip)")[:200],
+        )
+
+    async def _test_imagegen(self, run: TestRun, catalog: dict[str, Any]) -> None:
+        import base64
+
+        from deeptutor.services.config.provider_runtime import resolve_imagegen_runtime_config
+        from deeptutor.services.imagegen import generate_image
+
+        run.emit("info", "Loading image-generation config from the active catalog selection.")
+        resolved = resolve_imagegen_runtime_config(catalog=catalog)
+        run.emit(
+            "info",
+            f"Resolved model `{resolved.model}` (provider `{resolved.provider_name}`, "
+            f"size `{resolved.size or '(default)'}`).",
+        )
+        run.emit("info", f"Request target: {resolved.base_url}")
+        run.emit("info", "Generating a single test image (this is a billable call).")
+        images = await generate_image(
+            "A small minimalist test icon of a blue book on a white background.",
+            catalog=catalog,
+            n=1,
+        )
+        if not images:
+            raise ValueError("Image provider returned no images.")
+        image_bytes, content_type = images[0]
+        run.emit(
+            "response",
+            f"Received {len(image_bytes)} bytes of {content_type}.",
+            image_base64=base64.b64encode(image_bytes).decode("ascii"),
+            content_type=content_type,
+            bytes=len(image_bytes),
+        )
+
+    async def _test_videogen(self, run: TestRun, catalog: dict[str, Any]) -> None:
+        from deeptutor.services.config.provider_runtime import resolve_videogen_runtime_config
+        from deeptutor.services.videogen import probe_video
+
+        run.emit("info", "Loading video-generation config from the active catalog selection.")
+        resolved = resolve_videogen_runtime_config(catalog=catalog)
+        run.emit(
+            "info",
+            f"Resolved model `{resolved.model}` (provider `{resolved.provider_name}`, "
+            f"adapter `{resolved.adapter}`).",
+        )
+        run.emit("info", f"Request target: {resolved.base_url}")
+        run.emit(
+            "info",
+            "Submitting a probe task to validate endpoint + auth + model. "
+            "The render is not awaited (it is slow and billable).",
+        )
+        task_id = await probe_video("A short test clip of a calm ocean wave.", catalog=catalog)
+        run.emit(
+            "response",
+            "Video task accepted — connection is valid.",
+            task_id=task_id,
+        )
 
 
 def get_config_test_runner() -> ConfigTestRunner:

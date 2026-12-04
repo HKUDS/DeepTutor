@@ -16,8 +16,10 @@ from typing import Any, Literal
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-from deeptutor.api.routers.settings import get_enabled_optional_tools
 from deeptutor.core.tool_protocol import BaseTool, ToolDefinition, ToolPromptHints
+from deeptutor.i18n.metadata_i18n import tool_description_i18n
+from deeptutor.services.config import resolve_search_runtime_config
+from deeptutor.services.settings.interface_settings import get_enabled_optional_tools
 from deeptutor.tools.builtin import (
     BUILTIN_TOOL_TYPES,
     COMING_SOON_TOOL_TYPES,
@@ -60,6 +62,7 @@ class ToolHintsPayload(BaseModel):
 class BuiltinToolPayload(BaseModel):
     name: str
     description: str
+    description_i18n: dict[Literal["en", "zh"], str] = {}
     parameters: list[ToolParameterPayload]
     hints: dict[Literal["en", "zh"], ToolHintsPayload]
     aliases: list[str] = []
@@ -77,6 +80,16 @@ class BuiltinToolPayload(BaseModel):
     # page can render a placeholder card explaining the capability is on
     # the roadmap. The frontend should lock the toggle and show a badge.
     coming_soon: bool = False
+    # The capability that owns this tool (e.g. ``solve`` / ``mastery``), or
+    # ``None`` for a plain system built-in. Owned tools are reused by their
+    # capability on top of the shared built-in surface; the settings UI groups
+    # them under their owner, below the built-in section.
+    capability: str | None = None
+    # Runtime readiness is separate from the saved on/off preference.  A tool
+    # may be enabled in the composer while its backing service still needs
+    # configuration (notably web_search with provider="none").
+    available: bool = True
+    unavailable_reason: str | None = None
 
 
 class ToolsListResponse(BaseModel):
@@ -98,6 +111,24 @@ def _serialise_definition(
         )
         for p in definition.parameters
     ]
+    if not params and isinstance(definition.raw_parameters, dict):
+        properties = definition.raw_parameters.get("properties")
+        required = definition.raw_parameters.get("required")
+        required_names = set(required) if isinstance(required, list) else set()
+        if isinstance(properties, dict):
+            for name, raw in properties.items():
+                schema = raw if isinstance(raw, dict) else {}
+                enum = schema.get("enum")
+                params.append(
+                    ToolParameterPayload(
+                        name=str(name),
+                        type=str(schema.get("type") or "object"),
+                        description=str(schema.get("description") or ""),
+                        required=str(name) in required_names,
+                        default=schema.get("default"),
+                        enum=([str(value) for value in enum] if isinstance(enum, list) else None),
+                    )
+                )
     return definition.name, definition.description, params
 
 
@@ -131,8 +162,10 @@ def _build_tool_payload(
     *,
     enabled_optional: set[str],
     coming_soon: bool = False,
+    capability: str | None = None,
 ) -> BuiltinToolPayload:
     name, description, parameters = _serialise_definition(tool.get_definition())
+    descriptions = tool_description_i18n(name, description)
     toggleable = (not coming_soon) and (name in USER_TOGGLEABLE_TOOL_NAMES)
     if coming_soon:
         enabled = False
@@ -140,9 +173,11 @@ def _build_tool_payload(
         enabled = name in enabled_optional
     else:
         enabled = True
+    available, unavailable_reason = _runtime_availability(name, coming_soon=coming_soon)
     return BuiltinToolPayload(
         name=name,
-        description=description,
+        description=descriptions.get("en") or description,
+        description_i18n=descriptions,
         parameters=parameters,
         hints={
             "en": _serialise_hints(tool.get_prompt_hints(language="en")),
@@ -152,19 +187,50 @@ def _build_tool_payload(
         toggleable=toggleable,
         enabled=enabled,
         coming_soon=coming_soon,
+        capability=capability,
+        available=available,
+        unavailable_reason=unavailable_reason,
     )
+
+
+def _runtime_availability(name: str, *, coming_soon: bool = False) -> tuple[bool, str | None]:
+    if coming_soon:
+        return False, "coming_soon"
+    if name != "web_search":
+        return True, None
+    try:
+        config = resolve_search_runtime_config()
+    except Exception:
+        logger.exception("Failed to resolve web_search runtime availability")
+        return False, "search_configuration_error"
+    if config.provider == "none":
+        return False, "search_provider_not_configured"
+    if config.unsupported_provider or config.deprecated_provider:
+        return False, "search_provider_unsupported"
+    if config.missing_credentials:
+        return False, "search_credentials_missing"
+    return True, None
 
 
 @router.get("", response_model=ToolsListResponse)
 async def list_builtin_tools() -> ToolsListResponse:
     """Return all built-in tools the chat agent can invoke, plus any
     coming-soon placeholders for the settings page."""
+    from deeptutor.capabilities import capability_tool_owners
+
     enabled_optional = set(get_enabled_optional_tools())
+    owners = capability_tool_owners()
     payloads: list[BuiltinToolPayload] = []
     for tool_type in BUILTIN_TOOL_TYPES:
         try:
             instance = tool_type()
-            payloads.append(_build_tool_payload(instance, enabled_optional=enabled_optional))
+            payloads.append(
+                _build_tool_payload(
+                    instance,
+                    enabled_optional=enabled_optional,
+                    capability=owners.get(instance.name),
+                )
+            )
         except Exception:
             logger.exception("Failed to serialise tool %s", tool_type.__name__)
     for tool_type in COMING_SOON_TOOL_TYPES:
@@ -188,6 +254,14 @@ async def list_builtin_tools() -> ToolsListResponse:
             continue
         seen.add(payload.name)
         deduped.append(payload)
+    # Toggleable tools outside the user's admin grant don't exist for them:
+    # hidden here so the settings page and composer match what turn_runtime
+    # will actually allow.
+    from deeptutor.multi_user.tool_access import allowed_optional_tools
+
+    allowed = allowed_optional_tools()
+    if allowed is not None:
+        deduped = [p for p in deduped if not p.toggleable or p.name in allowed]
     return ToolsListResponse(
         tools=deduped,
         enabled_optional_tools=sorted(enabled_optional),

@@ -10,7 +10,7 @@ export type Surface =
   | "quiz"
   | "kb"
   | "book"
-  | "tutorbot"
+  | "partner"
   | "cowriter";
 
 export const SURFACES: Surface[] = [
@@ -19,7 +19,7 @@ export const SURFACES: Surface[] = [
   "quiz",
   "kb",
   "book",
-  "tutorbot",
+  "partner",
   "cowriter",
 ];
 
@@ -241,7 +241,7 @@ export interface RawMemorySnapshot {
 export async function fetchMemorySnapshot(): Promise<RawMemorySnapshot> {
   const l1Promises = SURFACES.map(async (s): Promise<[Surface, L1Entity[]]> => {
     try {
-      const res = await apiFetch(apiUrl(`/api/v1/memory/snapshot/${s}`));
+      const res = await apiFetch(apiUrl(`/api/memory/snapshot/${s}`));
       const data = (await res.json()) as SnapshotResponse;
       return [s, data?.entities ?? []];
     } catch {
@@ -251,7 +251,7 @@ export async function fetchMemorySnapshot(): Promise<RawMemorySnapshot> {
 
   const l2Promises = SURFACES.map(async (s): Promise<[Surface, ParsedDoc]> => {
     try {
-      const res = await apiFetch(apiUrl(`/api/v1/memory/doc/L2/${s}`));
+      const res = await apiFetch(apiUrl(`/api/memory/doc/L2/${s}`));
       const data = (await res.json()) as DocResponse;
       return [s, parseDoc(data?.content ?? "")];
     } catch {
@@ -262,7 +262,7 @@ export async function fetchMemorySnapshot(): Promise<RawMemorySnapshot> {
   const l3Promises = L3_SLOTS.map(
     async (slot): Promise<[L3Slot, ParsedDoc]> => {
       try {
-        const res = await apiFetch(apiUrl(`/api/v1/memory/doc/L3/${slot}`));
+        const res = await apiFetch(apiUrl(`/api/memory/doc/L3/${slot}`));
         const data = (await res.json()) as DocResponse;
         return [slot, parseDoc(data?.content ?? "")];
       } catch {
@@ -416,7 +416,7 @@ export function buildGraph(
   // ── Build L2 + L1 cluster geometry: angular share per surface is
   // proportional to the *combined* L1+L2 count so dense surfaces own
   // a bigger arc and the whole outer ring stays uniformly dense.
-  // Each surface gets a minimum slice so tiny ones (book, tutorbot)
+  // Each surface gets a minimum slice so tiny ones (book, partner)
   // still register visually.
   const minSliceFraction = 0.025; // ≈ 9° floor
   const rawWeights = SURFACES.map(
@@ -751,7 +751,7 @@ export const SURFACE_LABEL: Record<Surface, string> = {
   quiz: "Quiz",
   kb: "Knowledge base",
   book: "Book",
-  tutorbot: "TutorBot",
+  partner: "Partner",
   cowriter: "Co-writer",
 };
 

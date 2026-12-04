@@ -1,10 +1,42 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import {
+  AnimatePresence,
+  m as motion,
+  useAnimationControls,
+  useReducedMotion,
+} from "framer-motion";
+import { pickerFlight, peekPickerOrigin } from "@/lib/picker-origin";
+
+// Ref-count of currently-open PickerShells. While any are open we mark the
+// <body> so global CSS can freeze ambient background animations (the sidebar
+// "running session" pulse / breathing titles). Those repaints were being
+// re-sampled by the modal's `backdrop-blur`, which read as a constant flicker
+// behind the frosted scrim. Freezing them keeps the backdrop rock-steady.
+let openShellCount = 0;
+function acquireBodyFlag() {
+  openShellCount += 1;
+  if (typeof document !== "undefined") {
+    document.body.setAttribute("data-picker-open", "");
+  }
+}
+function releaseBodyFlag() {
+  openShellCount = Math.max(0, openShellCount - 1);
+  if (openShellCount === 0 && typeof document !== "undefined") {
+    document.body.removeAttribute("data-picker-open");
+  }
+}
 
 /**
  * Behavioral wrapper for fullscreen pickers (NotebookRecordPicker,
- * HistorySessionPicker, MemoryPicker, QuestionBankPicker, SkillsPicker,
+ * HistorySessionPicker, MemoryPicker, QuestionBankPicker, PersonaPicker,
  * BookReferencePicker, SaveToNotebookModal, …). Each of those was rolled
  * by hand and skipped the basic dialog-behavior contract — Escape, backdrop
  * click, body scroll lock, focus trap, ARIA roles. This component lifts
@@ -76,6 +108,61 @@ export default function PickerShell({
 }: PickerShellProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
+  const reduceMotion = useReducedMotion();
+  const cardControls = useAnimationControls();
+  const departureRef = useRef({
+    x: 0,
+    y: 8,
+    scaleX: 0.98,
+    scaleY: 0.98,
+  });
+
+  // Capture the trigger's rect at the moment `open` flips true so the card can
+  // expand outward from it. Derived during render (React's documented
+  // adjust-state-on-prop-change pattern) so it is available for the very first
+  // animated frame — an effect would run a frame too late.
+  const [originRect, setOriginRect] = useState<DOMRect | null>(null);
+  const [wasOpen, setWasOpen] = useState(false);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setOriginRect(peekPickerOrigin());
+  }
+
+  useLayoutEffect(() => {
+    const card = dialogRef.current;
+    if (!open || !card) return;
+    // Read the final layout before paint, independently of an interrupted exit.
+    card.style.transform = "none";
+    const target = card.getBoundingClientRect();
+    const from =
+      !reduceMotion && originRect
+        ? pickerFlight(originRect, target)
+        : {
+            x: 0,
+            y: reduceMotion ? 0 : 8,
+            scaleX: reduceMotion ? 1 : 0.98,
+            scaleY: reduceMotion ? 1 : 0.98,
+          };
+    departureRef.current = from;
+    cardControls.set({ ...from, opacity: originRect && !reduceMotion ? 1 : 0 });
+    void cardControls.start(
+      { x: 0, y: 0, scaleX: 1, scaleY: 1, opacity: 1 },
+      {
+        type: "spring",
+        duration: reduceMotion ? 0 : originRect ? 0.48 : 0.24,
+        bounce: originRect ? 0.06 : 0,
+        opacity: { duration: reduceMotion ? 0 : 0.12 },
+      },
+    );
+    return () => cardControls.stop();
+  }, [open, originRect, reduceMotion, cardControls]);
+
+  // Freeze ambient background animations while this shell is open.
+  useEffect(() => {
+    if (!open) return;
+    acquireBodyFlag();
+    return () => releaseBodyFlag();
+  }, [open]);
 
   // Stash the focused element when the picker opens so we can return focus
   // there on close. Reset on every open so reopening returns to the latest
@@ -107,8 +194,12 @@ export default function PickerShell({
       // Prefer an explicit autofocus marker, then the first focusable child.
       const explicit = node.querySelector<HTMLElement>("[data-autofocus]");
       const target =
-        explicit ?? node.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
-      target?.focus();
+        explicit ??
+        node.querySelector<HTMLElement>(
+          'input[type="search"], input[type="text"], input:not([type]), textarea',
+        ) ??
+        node.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+      target?.focus({ preventScroll: true });
     });
     return () => window.cancelAnimationFrame(id);
   }, [open]);
@@ -119,7 +210,12 @@ export default function PickerShell({
   useEffect(() => {
     if (open) return;
     const trigger = previouslyFocusedRef.current;
-    if (trigger && document.contains(trigger)) {
+    const activeDialog = document.activeElement?.closest('[role="dialog"]');
+    if (
+      trigger &&
+      document.contains(trigger) &&
+      (!activeDialog || activeDialog === dialogRef.current)
+    ) {
       trigger.focus();
     }
     previouslyFocusedRef.current = null;
@@ -164,35 +260,88 @@ export default function PickerShell({
     [onClose],
   );
 
-  if (!open) return null;
-
   const alignmentClass =
     align === "center" ? "items-center justify-center" : "items-start";
 
+  // The surface starts at the clicked row's exact bounds. Fade its contents
+  // in after the shell has begun expanding so text never looks stretched.
+  const scrimTransition = { duration: reduceMotion ? 0 : 0.2 };
+  const cardExit = () =>
+    reduceMotion
+      ? { opacity: 0, transition: { duration: 0 } }
+      : {
+          ...departureRef.current,
+          opacity: 0,
+          transition: {
+            duration: originRect ? 0.28 : 0.16,
+            ease: [0.4, 0, 0.2, 1] as const,
+            opacity: { duration: 0.12, delay: originRect ? 0.14 : 0 },
+          },
+        };
+
   return (
-    <div
-      // Backdrop. mousedown rather than click so dragging out of a search
-      // input doesn't dismiss the picker on the eventual mouseup.
-      onMouseDown={handleBackdropMouseDown}
-      className={`fixed inset-0 flex ${backdropClass} ${alignmentClass} ${
-        className ?? ""
-      }`}
-      style={{ zIndex }}
-    >
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={labelledBy}
-        aria-label={labelledBy ? undefined : ariaLabel}
-        onKeyDown={handleKeyDown}
-        // Stop propagation so a click *inside* the dialog never reaches the
-        // backdrop's mousedown handler above. Width/layout decisions stay
-        // with the picker that renders the card inside.
-        onMouseDown={(e) => e.stopPropagation()}
-      >
-        {children}
-      </div>
-    </div>
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          // Backdrop. mousedown rather than click so dragging out of a search
+          // input doesn't dismiss the picker on the eventual mouseup.
+          key="picker-backdrop"
+          onMouseDown={handleBackdropMouseDown}
+          className={`fixed inset-0 flex ${alignmentClass} ${
+            className?.replace(/backdrop-blur-\w+/g, "") ?? ""
+          }`}
+          style={{ zIndex }}
+          initial={false}
+          exit={{ opacity: 1 }}
+        >
+          <motion.div
+            aria-hidden="true"
+            className={`pointer-events-none absolute inset-0 ${backdropClass}`}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={scrimTransition}
+          />
+          <motion.div
+            ref={dialogRef}
+            className="relative rounded-2xl bg-[var(--card)]"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={labelledBy}
+            aria-label={labelledBy ? undefined : ariaLabel}
+            onKeyDown={handleKeyDown}
+            // Stop propagation so a click *inside* the dialog never reaches the
+            // backdrop's mousedown handler above. Width/layout decisions stay
+            // with the picker that renders the card inside.
+            onMouseDown={(e) => e.stopPropagation()}
+            // Own GPU layer keeps the expand transform crisp (no sub-pixel
+            // shimmer) and isolates it from the blurred backdrop's compositing.
+            style={{
+              willChange: "transform, opacity",
+              backfaceVisibility: "hidden",
+            }}
+            initial={{ opacity: 0 }}
+            animate={cardControls}
+            variants={{ depart: cardExit }}
+            exit="depart"
+          >
+            <motion.div
+              initial={{ opacity: originRect && !reduceMotion ? 0 : 1 }}
+              animate={{ opacity: 1 }}
+              exit={{
+                opacity: 0,
+                transition: { duration: reduceMotion ? 0 : 0.08 },
+              }}
+              transition={{
+                duration: reduceMotion ? 0 : 0.18,
+                delay: originRect && !reduceMotion ? 0.1 : 0,
+              }}
+            >
+              {children}
+            </motion.div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

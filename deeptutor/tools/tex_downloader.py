@@ -11,6 +11,7 @@ Version: v1.0
 Based on: TODO.md specification
 """
 
+import logging
 import os
 from pathlib import Path
 import re
@@ -20,6 +21,8 @@ import tempfile
 import zipfile
 
 import requests
+
+logger = logging.getLogger(__name__)
 
 
 class TexDownloadResult:
@@ -138,17 +141,17 @@ class TexDownloader:
     def _is_tar_file(self, file_path: Path) -> bool:
         """Check if file is a tar file"""
         try:
-            with tarfile.open(file_path, "r:*") as tar:
+            with tarfile.open(file_path, "r:*"):
                 return True
-        except:
+        except Exception:
             return False
 
     def _is_zip_file(self, file_path: Path) -> bool:
         """Check if file is a zip file"""
         try:
-            with zipfile.ZipFile(file_path, "r") as zip_file:
+            with zipfile.ZipFile(file_path, "r"):
                 return True
-        except:
+        except Exception:
             return False
 
     def _extract_tar(self, tar_path: Path, extract_dir: Path):
@@ -186,7 +189,8 @@ class TexDownloader:
         3. Tex file containing \\documentclass
         4. Largest tex file
         """
-        tex_files = list(directory.rglob("*.tex"))
+        # Windows globbing also returns uppercase extensions.
+        tex_files = [path for path in directory.rglob("*.tex") if path.name.endswith(".tex")]
 
         if not tex_files:
             return None
@@ -203,7 +207,8 @@ class TexDownloader:
                 content = tex_file.read_text(encoding="utf-8", errors="ignore")
                 if r"\documentclass" in content:
                     return tex_file
-            except:
+            except Exception:
+                logger.warning("Failed to read tex file %s", tex_file)
                 continue
 
         # 3. Return largest tex file

@@ -2,12 +2,86 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Feature-page standards. Queries measure usable content after the sidebar
+   and gutters, so the same cards behave consistently in both route groups. */
+.dt-page-container {
+  container: feature-page / inline-size;
+}
+
+.dt-page-icon {
+  /* Revealed per UI layout; see features/ui-layout/modern/modern.css. */
+  display: none;
+}
+
+.dt-page-title {
+  font-size: 27px;
+  /* A UI layout token: see features/ui-layout/{classic,modern}. */
+  font-family: var(--dt-page-title-font, theme("fontFamily.sans"));
+}
+
+.dt-page-action,
+[data-page-actions] > button,
+[data-page-actions] > a,
+[data-page-actions] > div > button,
+[data-page-actions] > div > a {
+  min-height: 44px;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.dt-page-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.dt-page-grid > * {
+  min-width: 0;
+}
+
+@container feature-page (min-width: 520px) {
+  .dt-page-grid-2,
+  .dt-page-grid-3,
+  .dt-page-grid-4,
+  .dt-page-grid-5 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container feature-page (min-width: 640px) {
+  .dt-page-title { font-size: 30px; }
+  .dt-page-header {
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: space-between;
+  }
+  .dt-page-action,
+  [data-page-actions] > button,
+  [data-page-actions] > a,
+  [data-page-actions] > div > button,
+  [data-page-actions] > div > a { min-height: 36px; }
+}
+
+@container feature-page (min-width: 800px) {
+  .dt-page-grid-3,
+  .dt-page-grid-5,
+  .dt-page-grid-board {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container feature-page (min-width: 1040px) {
+  .dt-page-grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .dt-page-grid-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+
 @layer base {
   /* ────────────────────────────────────────────────────────────────────────
-     Theme palettes — four families that intentionally pair on two axes:
-       • Cream (:root) and Dark (.dark)  → warm family, terracotta accent
-       • Snow (.theme-snow) and Glass (.theme-glass) → cool family,
-         blue and purple accents respectively
+     Theme palettes — four families:
+       • Default (.theme-snow) → pure-white neutral greys, blue accent
+       • Cream (:root) and Dark (.dark) → warm family, terracotta accent
+       • Glass (.theme-glass) → translucent purple on near-black
      Tokens that every theme must publish:
        --background, --foreground, --card / --popover (+ their -foreground),
        --primary (+ -foreground), --secondary, --muted (+ -foreground),
@@ -43,6 +117,17 @@
     --input: #e6decc;
     --ring: #b0501e;
     --overlay: rgba(28, 24, 22, 0.42);
+    --success: #237a4b;
+    --success-foreground: #14532d;
+    --success-surface: #ecf8f0;
+    --warning: #a15c00;
+    --warning-foreground: #713f12;
+    --warning-surface: #fff7df;
+    --info: #2563eb;
+    --info-foreground: #1e3a8a;
+    --info-surface: #eff6ff;
+    --surface-raised: #ffffff;
+    --shadow-raised: 0 16px 40px rgba(69, 49, 31, 0.12);
   }
 
   /* Dark — warm near-black, same terracotta family as Cream. */
@@ -68,41 +153,56 @@
     --input: #3a3634;
     --ring: #d4734b;
     --overlay: rgba(0, 0, 0, 0.6);
+    --success: #5fd08a;
+    --success-foreground: #bbf7d0;
+    --success-surface: #173424;
+    --warning: #f2b84b;
+    --warning-foreground: #fde68a;
+    --warning-surface: #3a2c16;
+    --info: #7ba7ff;
+    --info-foreground: #bfdbfe;
+    --info-surface: #172641;
+    --surface-raised: #2a2826;
+    --shadow-raised: 0 16px 44px rgba(0, 0, 0, 0.32);
   }
 
-  /* Snow — near-white cool canvas, the cool-family counterpart to Cream.
-     Bg reads as off-white; the blue tint only surfaces on filled blocks
-     and against the royal-blue primary. Saturation kept very low so it
-     doesn't read as "baby blue paper". */
+  /* Default — pure-white neutral canvas (theme id "snow" kept for stored
+     preferences). No tint anywhere: flat #fff bg, plain grey surfaces and
+     borders. The only chroma is the blue primary on interactive accents,
+     in the spirit of Codex/ChatGPT chrome. */
   .theme-snow {
     color-scheme: light;
-    --background: #f9fbfd;
-    --foreground: #0e1a2e;
+    --background: #ffffff;
+    --foreground: #0d0d0d;
     --card: #ffffff;
-    --card-foreground: #0e1a2e;
+    --card-foreground: #0d0d0d;
     --popover: #ffffff;
-    --popover-foreground: #0e1a2e;
-    --primary: #1d4ed8;
+    --popover-foreground: #0d0d0d;
+    --primary: #2563eb;
     --primary-foreground: #ffffff;
-    --secondary: #ebf0f4;
-    --secondary-foreground: #0e1a2e;
-    --muted: #e5ebf1;
-    --muted-foreground: #4d5d77;
-    --accent: #dbe3eb;
-    --accent-foreground: #0e1a2e;
-    --destructive: #c7281f;
+    --secondary: #f7f7f7;
+    --secondary-foreground: #0d0d0d;
+    --muted: #f2f2f2;
+    --muted-foreground: #6e6e6e;
+    --accent: #ececec;
+    --accent-foreground: #0d0d0d;
+    --destructive: #d92d20;
     --destructive-foreground: #ffffff;
-    --border: #cdd9e4;
-    --input: #cdd9e4;
-    --ring: #1d4ed8;
-    --overlay: rgba(15, 23, 42, 0.42);
-  }
-
-  .theme-snow body {
-    /* Very gentle top-to-bottom cool shift — almost imperceptible,
-       kept just enough to avoid the "flat paper" feel of a single wash. */
-    background: linear-gradient(180deg, #fbfcfe 0%, #eef3f8 100%);
-    background-attachment: fixed;
+    --border: #e5e5e5;
+    --input: #e5e5e5;
+    --ring: #2563eb;
+    --overlay: rgba(0, 0, 0, 0.4);
+    --success: #16794b;
+    --success-foreground: #14532d;
+    --success-surface: #ecfdf3;
+    --warning: #a15c00;
+    --warning-foreground: #713f12;
+    --warning-surface: #fffaeb;
+    --info: #2563eb;
+    --info-foreground: #1e3a8a;
+    --info-surface: #eff6ff;
+    --surface-raised: #ffffff;
+    --shadow-raised: 0 16px 40px rgba(13, 13, 13, 0.12);
   }
 
   /* Glass — translucent purple panels on near-black. Slightly brighter
@@ -123,10 +223,23 @@
     --muted-foreground: #b5b5c7;
     --accent: rgba(255, 255, 255, 0.12);
     --accent-foreground: #ffffff;
+    --destructive: #f07178;
+    --destructive-foreground: #ffffff;
     --border: rgba(255, 255, 255, 0.12);
     --input: rgba(255, 255, 255, 0.06);
     --ring: #a855f7;
     --overlay: rgba(0, 0, 0, 0.55);
+    --success: #68dfa0;
+    --success-foreground: #bbf7d0;
+    --success-surface: rgba(34, 197, 94, 0.14);
+    --warning: #f7c65a;
+    --warning-foreground: #fde68a;
+    --warning-surface: rgba(245, 158, 11, 0.16);
+    --info: #9ab7ff;
+    --info-foreground: #dbeafe;
+    --info-surface: rgba(59, 130, 246, 0.16);
+    --surface-raised: rgba(35, 32, 51, 0.96);
+    --shadow-raised: 0 18px 48px rgba(0, 0, 0, 0.42);
   }
 
   .theme-glass body {
@@ -160,6 +273,34 @@
     transform: translateY(-1px);
   }
 
+  /* Collection folder tints (Immersive Reading). These are user-picked
+     category colours rather than theme accents, so they sit outside the
+     palettes: one set for light canvases, a softer one for dark ones. */
+  :root {
+    --folder-default: #a8a29e;
+    --folder-blue: #4f86f7;
+    --folder-teal: #1fb5a8;
+    --folder-green: #43b05c;
+    --folder-amber: #eaa221;
+    --folder-orange: #f07b3f;
+    --folder-rose: #e8577a;
+    --folder-violet: #8e6cf0;
+    --folder-slate: #6b7a90;
+  }
+
+  .dark,
+  .theme-glass {
+    --folder-default: #8a847f;
+    --folder-blue: #5b8def;
+    --folder-teal: #2aa79c;
+    --folder-green: #4aa35f;
+    --folder-amber: #d69a2d;
+    --folder-orange: #dd7a45;
+    --folder-rose: #d65f7f;
+    --folder-violet: #8b72e6;
+    --folder-slate: #74839a;
+  }
+
   * {
     @apply border-[color:var(--border)];
     scrollbar-width: thin;
@@ -174,6 +315,9 @@
 
   html {
     -webkit-font-smoothing: antialiased;
+    --motion-fast: 120ms;
+    --motion-base: 180ms;
+    --motion-slow: 240ms;
   }
 
   html[data-scroll-behavior="smooth"] {
@@ -196,6 +340,22 @@
   summary::-webkit-details-marker {
     display: none;
   }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      scroll-behavior: auto !important;
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
 }
 
 @layer components {
@@ -205,6 +365,23 @@
 
   .muted-chip {
     @apply rounded-full bg-[var(--muted)] px-3 py-1 text-xs text-[var(--muted-foreground)];
+  }
+
+  .surface-raised {
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-raised);
+  }
+
+  /* Native selects in Settings are drawn with `appearance-none` so they match
+     our inputs, which also removes the platform disclosure arrow — leaving a
+     control that reads as a read-only text box. This paints the arrow back
+     with a theme-neutral stroke that holds up on all four palettes. */
+  .dt-select {
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23909090' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>");
+    background-repeat: no-repeat;
+    background-position: right 0.7rem center;
+    background-size: 14px 14px;
+    padding-right: 2.15rem;
   }
 }
 
@@ -238,9 +415,153 @@
   background: var(--muted-foreground);
 }
 
+/* ─── Streaming surfaces ───
+   Every scroll container that wraps an LLM-streaming surface (chat,
+   trace card, quiz follow-up, book chat, …) opts into this contract
+   by carrying ``data-chat-scroll-root="true"``.
+
+   ``overflow-anchor: none``
+     Disables the browser's automatic scroll anchoring. Anchoring tries
+     to keep an in-viewport element fixed in screen space when content
+     above it grows; for a chat surface this fights ``useChatAutoScroll``
+     every time a code block / KaTeX block / dynamic viewer mounts and
+     reflows the message list. Without this rule the page visibly jitters
+     during fast streams.
+
+   ``scroll-behavior: auto``
+     The hook intentionally never animates ``scrollTop``. If a global
+     ``scroll-behavior: smooth`` ever lands (theme, base reset, browser
+     experiment), a smooth animation racing against the next-frame pin
+     reintroduces the exact stutter this rule is here to prevent. */
+[data-chat-scroll-root="true"] {
+  overflow-anchor: none;
+  scroll-behavior: auto;
+}
+
 /* ─── Prose: base ─── */
 .prose {
-  @apply font-serif text-[15px];
+  @apply font-serif text-[16px];
+}
+
+/* ─── Prose: language-aware CJK stacks ───
+   The shared serif/sans stacks in tailwind.config.js intentionally lead with
+   Simplified Chinese faces so `zh` replies never hit an arbitrary browser
+   default. That same ordering serves every other CJK language badly: a
+   Japanese reply on Windows renders in SimSun (Simplified glyph forms, kana
+   from a Chinese face) because SimSun answers before any Japanese font is
+   reached. Assistant messages set `lang` from the reply language (see
+   `lib/content-lang.ts` + `AssistantResponse`), and these rules list the
+   region-correct faces FIRST while keeping the Simplified Chinese ones as
+   trailing fallbacks for machines without the regional fonts. `zh` and `en`
+   match no rule here and keep the default stacks — do not reorder the shared
+   stacks to fix this, Chinese text would pick up Japanese glyph forms. */
+.prose:lang(ja),
+.font-serif:lang(ja) {
+  font-family:
+    var(--font-serif),
+    'Hiragino Mincho ProN',
+    'Yu Mincho',
+    'Noto Serif JP',
+    'Source Han Serif JP',
+    'MS Mincho',
+    'Songti SC',
+    'STSong',
+    'Noto Serif SC',
+    'Source Han Serif SC',
+    'SimSun',
+    Georgia,
+    serif;
+}
+
+.prose:lang(ja) :is(h1, h2, h3, h4, h5, h6),
+.font-sans:lang(ja) {
+  font-family:
+    var(--font-sans),
+    'Hiragino Sans',
+    'Yu Gothic',
+    'Noto Sans JP',
+    'Source Han Sans JP',
+    'Meiryo',
+    'PingFang SC',
+    'Hiragino Sans GB',
+    'Microsoft YaHei',
+    'Noto Sans SC',
+    'Source Han Sans SC',
+    system-ui,
+    sans-serif;
+}
+
+.prose:lang(ko),
+.font-serif:lang(ko) {
+  font-family:
+    var(--font-serif),
+    'Nanum Myeongjo',
+    'Batang',
+    'Noto Serif KR',
+    'Source Han Serif KR',
+    'Songti SC',
+    'STSong',
+    'Noto Serif SC',
+    'Source Han Serif SC',
+    'SimSun',
+    Georgia,
+    serif;
+}
+
+.prose:lang(ko) :is(h1, h2, h3, h4, h5, h6),
+.font-sans:lang(ko) {
+  font-family:
+    var(--font-sans),
+    'Nanum Gothic',
+    'Malgun Gothic',
+    'Apple SD Gothic Neo',
+    'Noto Sans KR',
+    'Source Han Sans KR',
+    'PingFang SC',
+    'Hiragino Sans GB',
+    'Microsoft YaHei',
+    'Noto Sans SC',
+    'Source Han Sans SC',
+    system-ui,
+    sans-serif;
+}
+
+.prose:lang(zh-Hant),
+.prose:lang(zh-TW),
+.font-serif:lang(zh-Hant),
+.font-serif:lang(zh-TW) {
+  font-family:
+    var(--font-serif),
+    'Songti TC',
+    'Noto Serif TC',
+    'Source Han Serif TC',
+    'PMingLiU',
+    'Songti SC',
+    'STSong',
+    'Noto Serif SC',
+    'Source Han Serif SC',
+    'SimSun',
+    Georgia,
+    serif;
+}
+
+.prose:lang(zh-Hant) :is(h1, h2, h3, h4, h5, h6),
+.prose:lang(zh-TW) :is(h1, h2, h3, h4, h5, h6),
+.font-sans:lang(zh-Hant),
+.font-sans:lang(zh-TW) {
+  font-family:
+    var(--font-sans),
+    'PingFang TC',
+    'Microsoft JhengHei',
+    'Noto Sans TC',
+    'Source Han Sans TC',
+    'PingFang SC',
+    'Hiragino Sans GB',
+    'Microsoft YaHei',
+    'Noto Sans SC',
+    'Source Han Sans SC',
+    system-ui,
+    sans-serif;
 }
 
 .prose pre {
@@ -568,8 +889,45 @@
   }
 }
 
+/* Keep transform free for Reading toolbar hover and press motion. */
+@keyframes dt-reading-button-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 .animate-fade-in {
   animation: fade-in 0.35s ease-out forwards;
+}
+
+/* Picker chrome: a soft scrim fade + a small spring-in for the card, so
+   modal pickers feel placed rather than popped. */
+@keyframes dt-overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.animate-overlay-in {
+  animation: dt-overlay-in 160ms ease-out;
+}
+@keyframes dt-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.animate-pop-in {
+  animation: dt-pop-in 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Streaming "breathing" label — used above the trace panel to surface that
@@ -589,25 +947,137 @@
   animation: dt-breathing 1.8s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
 
-/* Icon-only stretch/contract on top of the opacity breathing. Slightly
-   different period (2.4s vs 1.8s) so the scale and opacity cycles drift
-   in and out of phase, giving the mark a hand-drawn, "alive" feel rather
-   than a single mechanical pulse. */
-@keyframes dt-mark-pulse {
-  0%,
-  100% {
-    transform: scale(0.9);
+/* Whoever a turn was handed to, in the orb's place. A partner's face or an
+   agent's mark on a soft tile; while they work a hairline ring breathes out
+   from it — the orb's "still going" in their shape. */
+.dt-answerer-mark {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+}
+.dt-answerer-mark[data-kind="subagent"] { border-radius: 6px; }
+.dt-answerer-tile {
+  display: inline-flex;
+  width: 100%;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  border-radius: inherit;
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--foreground) 7%, transparent);
+}
+.dt-answerer-mark.is-working::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: inherit;
+  border: 1.5px solid color-mix(in srgb, var(--primary) 55%, transparent);
+  animation: dt-answerer-ring 1.8s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  pointer-events: none;
+}
+.dt-answerer-mark[data-kind="subagent"].is-working::after { border-radius: 8px; }
+@keyframes dt-answerer-ring {
+  0%, 100% { opacity: 0.25; transform: scale(0.94); }
+  50% { opacity: 1; transform: scale(1.04); }
+}
+.dt-answerer-name {
+  margin-right: -4px;
+  color: var(--foreground);
+  font-weight: 600;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dt-answerer-mark.is-working::after { animation: none; opacity: 0.7; }
+}
+
+/* Trace detail, opening.
+   Entry only, deliberately. A height transition would need the body mounted
+   while collapsed, and a long transcript has dozens of collapsed rows — that
+   is a lot of markdown kept alive to animate something nobody is looking at.
+   Fading the body in on mount costs nothing and reads as an unfold; closing
+   is instant, which is what a reader wants after deciding they are done. */
+@keyframes dt-detail-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
   }
-  50% {
-    transform: scale(1.08);
+  to {
+    opacity: 1;
+    transform: none;
   }
 }
 
-.dt-mark-pulse {
-  animation: dt-mark-pulse 2.4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-  transform-origin: center;
-  transform-box: fill-box;
-  will-change: transform;
+.dt-detail-in {
+  animation: dt-detail-in 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Trace-row status dot, running state.
+   Wider swing than the status header's own breathing (`dt-breathing-text`
+   fades 0.45→1): a 5px dot has far less area to signal with than a line of
+   text, so it needs the extra contrast to read as "this step is live" from
+   across the column. Scale and opacity share one period here — at this size
+   the out-of-phase drift the header uses just looks unsteady. */
+@keyframes dt-dot-live {
+  0%,
+  100% {
+    opacity: 0.3;
+    transform: scale(0.75);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.3);
+  }
+}
+
+.dt-dot-live {
+  animation: dt-dot-live 1.25s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  will-change: opacity, transform;
+}
+
+/* ─── Turn navigator: arrival flash ───
+   After the rail scrolls an earlier question back into view, the bubble
+   has to identify itself — the transcript looks the same everywhere and
+   a silent scroll leaves the user hunting for what moved. A ring blooms
+   and decays once (no loop, no layout shift: `box-shadow` only, so the
+   surrounding messages never reflow). Driven by `jumpToTurn`, which adds
+   the class and strips it after the animation. */
+@keyframes turn-flash {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 42%, transparent);
+  }
+  35% {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 32%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 7px transparent;
+  }
+}
+
+.turn-flash {
+  animation: turn-flash 1.3s cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .turn-flash {
+    animation-duration: 0.01ms;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 30%, transparent);
+  }
+}
+
+/* While a fullscreen picker/modal is open, freeze ambient background
+   animations (live status dots, breathing labels). They live behind the
+   modal's frosted `backdrop-filter`; their per-frame repaints were being
+   re-sampled by the blur, reading as a constant shimmer behind the scrim.
+   `paused` holds them at their current frame (no jump) and they resume on
+   close.
+
+   Canvas-backed marks cannot be reached this way — `ActivityOrb` reads the
+   same `data-picker-open` flag in JS and passes `paused` to its rAF loop. */
+body[data-picker-open] .dt-dot-live,
+body[data-picker-open] .dt-breathing-text {
+  animation-play-state: paused !important;
 }
 
 /* Capability menu pop-up — the dropdown blooms out of the chip itself
@@ -630,21 +1100,62 @@
   will-change: opacity, transform;
 }
 
-/* Session status pulse */
-@keyframes session-pulse {
-  0%,
-  100% {
+/* Composer rail — the resource group's chips folding into and out of their
+   group anchor. Each chip carries its own inline animation-delay, in render
+   order on the way in and in reverse on the way out, so folding reads as the
+   row collecting itself back into the anchor rather than as four chips
+   blinking off together.
+
+   `both` fill is what makes the stagger visible at all: without it a chip
+   would sit at its natural, fully visible state through its delay and then
+   animate from there. Kept as keyframes rather than transitions because the
+   chips animate on mount, which a transition cannot do. */
+@keyframes dt-rail-chip-in {
+  from {
     opacity: 0;
-    transform: scale(1);
+    transform: translateX(-6px) scale(0.96);
   }
-  50% {
+  to {
     opacity: 1;
-    transform: scale(2.2);
+    transform: translateX(0) scale(1);
   }
 }
 
-.session-pulse {
-  animation: session-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+@keyframes dt-rail-chip-out {
+  from {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(-6px) scale(0.96);
+  }
+}
+
+.dt-rail-chip-in,
+.dt-rail-chip-out {
+  animation-duration: 220ms;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  animation-fill-mode: both;
+}
+
+.dt-rail-chip-in {
+  animation-name: dt-rail-chip-in;
+}
+
+.dt-rail-chip-out {
+  animation-name: dt-rail-chip-out;
+  /* On its way out the chip is no longer a target. */
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* The global override shortens the duration but leaves the delays, which
+     would still walk the chips in one at a time. */
+  .dt-rail-chip-in,
+  .dt-rail-chip-out {
+    animation-delay: 0ms !important;
+  }
 }
 
 /* ----- Chat shell ↔ file preview drawer ---------------------------------
@@ -652,9 +1163,36 @@
    timing here MUST match FilePreviewDrawer's transform transition so the
    slide-in and the squeeze animate as one motion. Stays a no-op below
    the lg breakpoint, where the drawer overlays instead. */
+:root {
+  /* The side panels' slide and the chat column's squeeze are one motion:
+     they share this duration and curve, or the panel edge drifts off the
+     column edge mid-flight. */
+  --viewer-dur: 300ms;
+  --viewer-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  /* Gap around the viewer panel once it floats as an inset sheet (md+). */
+  --viewer-inset: 0px;
+}
+@media (min-width: 768px) {
+  :root {
+    --viewer-inset: 8px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --viewer-dur: 0ms;
+  }
+}
 .chat-preview-shell {
-  transition: padding-right 220ms ease-out;
+  transition:
+    padding-right var(--viewer-dur) var(--viewer-ease),
+    padding-left 240ms cubic-bezier(0.32, 0.72, 0, 1);
+  padding-left: 0;
   padding-right: 0;
+}
+/* While the viewer is being drag-resized, kill the squeeze transition so the
+   chat column tracks the panel edge frame-for-frame instead of lagging. */
+:root[data-viewer-resizing="true"] .chat-preview-shell {
+  transition: none;
 }
 @media (min-width: 1024px) {
   /* The wider composer-side preview drawer (pre-send attachment peek)
@@ -664,50 +1202,277 @@
   }
   /* Viewer panel (tabbed file/web preview, opened from message attachments
      or assistant links) is next-widest. Wins over the activity panel when
-     both are open. */
+     both are open. Width is user-resizable, so the squeeze tracks the
+     ``--viewer-width`` var the panel writes (falls back to 520px). */
   .chat-preview-shell[data-preview-open="false"][data-viewer-open="true"] {
-    padding-right: min(620px, 92vw);
-  }
-  /* Activity panel — floating cards on the right. Smaller squeeze so the
-     chat column doesn't get crushed when only the activity is open. */
-  .chat-preview-shell[data-preview-open="false"][data-viewer-open="false"][data-activity-open="true"] {
-    padding-right: min(320px, 92vw);
+    padding-right: calc(
+      min(var(--viewer-width, 520px), 92vw) + var(--viewer-inset)
+    );
   }
 }
 
-/* Sidebar tooltip */
-.dt-tooltip-wrapper {
-  @apply relative inline-flex;
+/* ----- Session viewer panel ----------------------------------------------
+   A full-screen sheet on phones; from md up an inset, rounded sheet that
+   floats a hair off the window edge. Closed, it parks just past the right
+   edge and turns hidden once the slide finishes — so its shadow never
+   bleeds back on screen and its contents drop out of the tab order. The
+   shadow is constant rather than toggled, so nothing pops at either end. */
+.dt-viewer-panel {
+  transform: translateX(calc(100% + var(--viewer-inset)));
+  visibility: hidden;
+  transition:
+    transform var(--viewer-dur) var(--viewer-ease),
+    visibility 0s linear var(--viewer-dur);
 }
-
-.dt-tooltip-content {
-  @apply absolute z-50 rounded-lg bg-[var(--popover)] px-3 py-1.5 text-xs shadow-md text-[var(--popover-foreground)] pointer-events-none;
-  animation: dt-tooltip-fade-in 150ms ease-out;
+/* The glass card is translucent. Give the overlay an opaque base so
+   conversation text cannot show through its header and activity list. */
+.theme-glass .dt-viewer-panel {
+  background-color: var(--background);
 }
-
-.dt-tooltip-label {
-  @apply font-medium truncate;
+.dt-viewer-panel[data-open="true"] {
+  transform: translateX(0);
+  visibility: visible;
+  transition:
+    transform var(--viewer-dur) var(--viewer-ease),
+    visibility 0s;
 }
-
-.dt-tooltip-desc {
-  @apply mt-0.5 text-[11px] text-[var(--muted-foreground)] truncate;
-}
-
-.dt-tooltip-content[data-side="right"] {
-  @apply left-full top-1/2 -translate-y-1/2 ml-2 max-w-[200px];
-}
-
-.dt-tooltip-content[data-side="bottom"] {
-  @apply bottom-[-40px] left-1/2 -translate-x-1/2 max-w-[180px];
-}
-
-@keyframes dt-tooltip-fade-in {
-  from {
-    opacity: 0;
+@media (min-width: 768px) {
+  .dt-viewer-panel {
+    top: var(--viewer-inset);
+    right: var(--viewer-inset);
+    bottom: var(--viewer-inset);
+    height: auto;
+    overflow: hidden;
+    border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+    border-radius: 16px;
+    /* md–lg: the sheet overlays the conversation, so it needs real lift. */
+    box-shadow:
+      0 1px 2px color-mix(in srgb, var(--foreground) 4%, transparent),
+      0 16px 40px -16px color-mix(in srgb, var(--foreground) 18%, transparent);
   }
-  to {
-    opacity: 1;
+}
+@media (min-width: 1024px) {
+  /* Docked beside the squeezed column it overlaps nothing — a whisper of
+     depth is enough to separate it from the page. */
+  .dt-viewer-panel {
+    box-shadow:
+      0 1px 2px color-mix(in srgb, var(--foreground) 3%, transparent),
+      0 6px 20px -12px color-mix(in srgb, var(--foreground) 10%, transparent);
   }
+}
+
+/* ----- Reading media source browser -------------------------------------
+   Watching shares the conversation renderer and owns its responsive video surface. */
+.dt-watching-shell {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 30;
+  width: 100%;
+  display: flex;
+  transform: translateX(-100%);
+  transition:
+    transform 240ms cubic-bezier(0.32, 0.72, 0, 1),
+    visibility 240ms;
+  visibility: hidden;
+}
+.dt-watching-shell[data-watching-open="true"] {
+  transform: translateX(0);
+  visibility: visible;
+}
+.dt-watching-shell > * {
+  flex: 1;
+  min-width: 0;
+}
+@media (min-width: 1024px) {
+  .dt-watching-shell {
+    width: 64%;
+  }
+  .chat-preview-shell[data-watching-open="true"] {
+    padding-left: 64%;
+  }
+}
+
+/* pdf.js text layer. Flattened from pdfjs-dist's own stylesheet (which uses
+   nested CSS this build's PostCSS pipeline does not compile) and scoped to the
+   class pdf.js itself sets. The spans are transparent and sit exactly over the
+   rendered glyphs — that alignment is what makes text selection in the reader
+   land on the words the user is pointing at. */
+.textLayer {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  opacity: 1;
+  line-height: 1;
+  text-align: initial;
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: CanvasText;
+  z-index: 0;
+  --min-font-size: 1;
+  --text-scale-factor: calc(
+    var(--total-scale-factor, 1) * var(--min-font-size)
+  );
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+.textLayer span,
+.textLayer br {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  user-select: text;
+}
+.textLayer > :not(.markedContent),
+.textLayer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  --scale-x: 1;
+  --rotate: 0deg;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x))
+    scale(var(--min-font-size-inv));
+}
+.textLayer .markedContent {
+  display: contents;
+}
+.textLayer ::selection {
+  /* The glyphs are transparent, so the selection tint IS the affordance. */
+  background: rgb(59 130 246 / 0.32);
+}
+
+/* Highlight painted by `reader_goto`: pulses to catch the eye, then SETTLES at
+   a still-visible tint rather than fading away.
+   It persists until the next jump replaces it, because the question it answers
+   — "which words is the assistant citing?" — is one the reader asks while
+   reading the answer, not in the two seconds after the page moved. A highlight
+   that vanished on a timer was simply missed. */
+.dt-reader-flash {
+  background: rgb(96 165 250 / 0.3);
+  animation: dt-reader-flash 1.5s ease-out forwards;
+  mix-blend-mode: multiply;
+}
+@keyframes dt-reader-flash {
+  0%,
+  22% {
+    background: rgb(96 165 250 / 0.62);
+    box-shadow: 0 0 0 3px rgb(96 165 250 / 0.55);
+  }
+  100% {
+    background: rgb(96 165 250 / 0.3);
+    box-shadow: 0 0 0 1px rgb(96 165 250 / 0.28);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dt-reader-flash {
+    animation: none;
+    box-shadow: 0 0 0 1px rgb(96 165 250 / 0.28);
+  }
+}
+
+/* Citation chips in assistant prose. Styled by href prefix so the reading
+   feature adds no props to the shared Markdown renderer. */
+a[href^="#dt-locator-"] {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  padding: 0 4px;
+  font-family: var(--font-geist-mono, ui-monospace), monospace;
+  font-size: 0.78em;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--primary);
+  text-decoration: none;
+  vertical-align: baseline;
+  transition:
+    background 120ms ease-out,
+    color 120ms ease-out;
+}
+a[href^="#dt-locator-"]:hover {
+  background: color-mix(in srgb, var(--primary) 22%, transparent);
+}
+
+/* Slimmer scrollbars inside the reader so the document, not the chrome,
+   holds the eye.
+
+   Deliberately NO `scroll-behavior: smooth` here. It would turn every
+   `scrollTop` assignment into an animation, and programmatic smooth scrolling
+   is silently a no-op in some embedded browsers — which would make citation
+   jumps do nothing at all. A jump should also be instant on its merits: easing
+   through 400 pages to reach a citation is slow and disorienting. The motion in
+   this feature belongs to the pane sliding in and to the highlight pulse. */
+.reading-v2[data-reading-workspace][data-learning="true"] {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  width: 100%;
+  height: 100dvh;
+}
+
+.dt-reader-scroll {
+  scrollbar-width: thin;
+}
+.dt-reader-scroll::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+.dt-reader-scroll::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--foreground) 18%, transparent);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+.dt-reader-scroll::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--foreground) 30%, transparent);
+  background-clip: content-box;
+}
+.dt-reader-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Recogito Text Annotator's required overlay styles, scoped to the Reader.
+   The package's global stylesheet also changes html/body overscroll and every
+   selection in the app, so importing it would leak reader behaviour into chat.
+   Source: @recogito/text-annotator 4.2.5 (BSD-3-Clause). */
+.dt-reader-scroll .r6o-annotatable {
+  position: relative;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.dt-reader-scroll .r6o-annotatable.no-focus-outline {
+  outline: none;
+}
+
+.dt-reader-scroll .r6o-annotatable .r6o-span-highlight-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  mix-blend-mode: multiply;
+}
+
+.dt-reader-scroll .r6o-annotatable .r6o-span-highlight-layer.hidden {
+  display: none;
+}
+
+.dt-reader-scroll .r6o-annotatable .r6o-span-highlight-layer .r6o-annotation {
+  position: absolute;
+  display: block;
+  box-sizing: content-box;
+  border-style: solid;
+  border-width: 0;
+}
+
+.dt-reader-scroll .r6o-annotatable .hovered * {
+  cursor: pointer;
 }
 
 /* ─── Reduced motion ──────────────────────────────────────────────────────
@@ -726,10 +1491,234 @@
     scroll-behavior: auto !important;
   }
 
+  .dt-detail-in,
+  .dt-dot-live,
   .dt-breathing-text,
-  .dt-mark-pulse,
-  .session-pulse,
   .animate-spin {
     animation: none !important;
+  }
+}
+
+/* Watching switches panes on small screens without unmounting playback or chat. */
+.watching-mobile-tabs {
+  display: none;
+}
+@media (max-width: 1023px) {
+  .watching-mobile-tabs {
+    display: flex;
+    height: 44px;
+    gap: 8px;
+    padding: 4px 12px;
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 40;
+    background: var(--background);
+    border-bottom: 1px solid var(--border);
+  }
+  .watching-mobile-tabs button {
+    flex: 1;
+    border-radius: 8px;
+  }
+  .watching-mobile-tabs button[aria-pressed="true"] {
+    background: var(--muted);
+    font-weight: 600;
+  }
+  .watching-surface .dt-watching-shell {
+    top: 44px;
+  }
+  .watching-surface[data-mobile-view="chat"] .dt-watching-shell {
+    visibility: hidden;
+    pointer-events: none;
+  }
+  [data-watching-workspace="true"] > .chat-preview-shell {
+    padding-top: 44px;
+  }
+  .watching-surface[data-mobile-view="video"] ~ .chat-preview-shell {
+    visibility: hidden;
+    pointer-events: none;
+  }
+}
+
+/* Native provider browsing stays above the mounted learning workspace. */
+.watching-browser {
+  position: absolute;
+  inset: 0;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  background: var(--background);
+}
+.watching-browser-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 13px;
+}
+.watching-browser-button:hover,
+.watching-browser-button[aria-pressed='true'] {
+  background: var(--muted);
+}
+.watching-browser-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.watching-video-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 24px 20px;
+}
+.watching-video-card {
+  text-align: left;
+  min-width: 0;
+  border-radius: 12px;
+}
+.watching-video-card:hover h2 {
+  text-decoration: underline;
+}
+.watching-browser-empty {
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  color: var(--muted-foreground);
+  text-align: center;
+}
+.watching-browse-toggle {
+  position: absolute;
+  right: 12px;
+  top: 8px;
+  z-index: 44;
+  background: var(--background);
+}
+.watching-account-error {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  right: 12px;
+  z-index: 46;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--background);
+}
+.watching-surface[data-browsing] ~ .chat-preview-shell {
+  visibility: hidden;
+  pointer-events: none;
+}
+@media (max-width: 1023px) {
+  .watching-browse-toggle {
+    top: 48px;
+  }
+}
+@media (max-width: 520px) {
+  .watching-video-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.watching-surface .dt-watching-shell { top: 48px; }
+[data-watching-workspace="true"] > .chat-preview-shell { padding-top: 48px; }
+@media (max-width: 1023px) {
+  .watching-surface .dt-watching-shell { top: 92px; }
+  [data-watching-workspace="true"] > .chat-preview-shell { padding-top: 92px; }
+}
+.watching-surface[data-browsing] .dt-watching-shell,
+.watching-surface[data-browsing] .watching-mobile-tabs {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* Learning typography is opt-in. Absolute baseline sizes avoid compounded scaling
+   in nested content. No preferences are attached to the document font size. */
+.learning-text {
+  font-size: calc(var(--learning-text-base, 16px) * var(--learning-font-scale, 1)) !important;
+  line-height: var(--learning-line-height, 1.75) !important;
+}
+.learning-text p,
+.learning-text li,
+.learning-text blockquote,
+.learning-text table {
+  line-height: var(--learning-line-height, 1.75);
+}
+.learning-text table {
+  font-size: calc(14px * var(--learning-font-scale, 1));
+}
+.learning-text h1 {
+  font-size: calc(24px * var(--learning-font-scale, 1));
+  line-height: calc(32px * var(--learning-font-scale, 1) * var(--learning-line-height, 1.75) / 1.75);
+}
+.learning-text h2 {
+  font-size: calc(20px * var(--learning-font-scale, 1));
+  line-height: calc(28px * var(--learning-font-scale, 1) * var(--learning-line-height, 1.75) / 1.75);
+}
+.learning-text h3 {
+  font-size: calc(18px * var(--learning-font-scale, 1));
+  line-height: calc(28px * var(--learning-font-scale, 1) * var(--learning-line-height, 1.75) / 1.75);
+}
+.learning-text h4 {
+  font-size: calc(16px * var(--learning-font-scale, 1));
+  line-height: calc(24px * var(--learning-font-scale, 1) * var(--learning-line-height, 1.75) / 1.75);
+}
+.learning-text h5,
+.learning-text h6 {
+  font-size: calc(14px * var(--learning-font-scale, 1));
+  line-height: calc(20px * var(--learning-font-scale, 1) * var(--learning-line-height, 1.75) / 1.75);
+}
+.learning-text .md-code-block,
+.learning-text .learning-text-excluded {
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+/* ThemeScript stamps the root before hydration. Keep the viewport and sidebar
+   aligned with the Windows title bar tint and give the main area a rounded
+   card edge on desktop viewports. */
+@media (min-width: 768px) {
+  html[data-desktop-frame="windows"] {
+    --dt-desktop-shell-bg: var(--secondary);
+    --dt-desktop-card-border: rgba(0, 0, 0, 0.06);
+    --dt-desktop-card-shadow: -1px -1px 6px rgba(0, 0, 0, 0.025);
+  }
+
+  html[data-desktop-frame="windows"].theme-snow {
+    --dt-desktop-shell-bg: #f7f7f8;
+  }
+
+  html[data-desktop-frame="windows"].dark {
+    --dt-desktop-shell-bg: #171719;
+    --dt-desktop-card-border: rgba(255, 255, 255, 0.08);
+    --dt-desktop-card-shadow: none;
+  }
+
+  html[data-desktop-frame="windows"].theme-glass {
+    --dt-desktop-shell-bg: #0e0d1a;
+    --dt-desktop-card-border: rgba(255, 255, 255, 0.1);
+    --dt-desktop-card-shadow: none;
+  }
+
+  html[data-desktop-frame="windows"]:not(.theme-glass),
+  html[data-desktop-frame="windows"]:not(.theme-glass) body,
+  html[data-desktop-frame="windows"] [data-desktop-shell] {
+    background: var(--dt-desktop-shell-bg);
+  }
+
+  html[data-desktop-frame="windows"] [data-desktop-sidebar],
+  html[data-desktop-frame="windows"] [data-desktop-sidebar] > *,
+  html[data-desktop-frame="windows"] [data-desktop-sidebar] aside {
+    background: transparent;
+    border-right-width: 0;
+  }
+
+  html[data-desktop-frame="windows"] [data-desktop-main] {
+    background: var(--background);
+    border-top-left-radius: 16px;
+    border-top: 1px solid var(--dt-desktop-card-border);
+    border-left: 1px solid var(--dt-desktop-card-border);
+    box-shadow: var(--dt-desktop-card-shadow);
   }
 }

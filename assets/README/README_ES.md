@@ -1,14 +1,23 @@
 <div align="center">
 
-<img src="../../assets/logo.png" alt="DeepTutor" width="140" style="border-radius: 15px;">
+<p align="center"><img src="../../assets/figs/logo/color-full.png" alt="DeepTutor" width="480"></p>
+<h1 align="center">DeepTutor: Tutoría Personalizada de Por Vida</h1>
 
-# DeepTutor: Tutoría Personalizada Nativa para Agentes
+<p align="center">
+<a href="https://www.star-history.com/hkuds/deeptutor"><picture><source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=HKUDS/DeepTutor&amp;type=trending&amp;theme=dark" /><source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/badge?repo=HKUDS/DeepTutor&amp;type=trending" /><img alt="Repositorio destacado del día en GitHub" src="https://api.star-history.com/badge?repo=HKUDS/DeepTutor&amp;type=trending" height="55" /></picture></a>&#32;<a href="https://trendshift.io/repositories/17099"><img src="https://trendshift.io/api/badge/trendshift/repositories/17099/daily" alt="HKUDS/DeepTutor | Trendshift" width="250" height="55"></a>&#32;<a href="https://www.star-history.com/hkuds/deeptutor"><picture><source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=HKUDS/DeepTutor&amp;theme=dark"><source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/badge?repo=HKUDS/DeepTutor"><img alt="Clasificación del historial de estrellas" src="https://api.star-history.com/badge?repo=HKUDS/DeepTutor" width="185" height="55"></picture></a>
+</p>
 
-<a href="https://trendshift.io/repositories/17099" target="_blank"><img src="https://trendshift.io/api/badge/repositories/17099" alt="HKUDS%2FDeepTutor | Trendshift" style="width: 250px; height: 55px;" width="250" height="55"/></a>
+<p align="center">
+  <a href="https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-MacOS-Apple-Silicon.dmg"><img alt="Descargar para macOS (Apple Silicon)" src="../../assets/figs/badges/download-macos-apple-silicon.svg" height="32"></a>&nbsp;
+  <a href="https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-MacOS-Intel.dmg"><img alt="Descargar para macOS (Intel)" src="../../assets/figs/badges/download-macos-intel.svg" height="32"></a>&nbsp;
+  <a href="https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-Windows-Setup.exe"><img alt="Descargar para Windows (x64)" src="../../assets/figs/badges/download-windows.svg" height="32"></a>&nbsp;
+  <a href="https://deeptutor.info" target="_blank"><img alt="Documentación — deeptutor.info" src="../../assets/figs/badges/docs.svg" height="32"></a>
+</p>
 
 <p align="center">
   <a href="../../README.md"><img alt="English" height="40" src="https://img.shields.io/badge/English-CDCFD4"></a>&nbsp;
   <a href="README_CN.md"><img alt="简体中文" height="40" src="https://img.shields.io/badge/简体中文-CDCFD4"></a>&nbsp;
+  <a href="README_TW.md"><img alt="繁體中文" height="40" src="https://img.shields.io/badge/繁體中文-CDCFD4"></a>&nbsp;
   <a href="README_JA.md"><img alt="日本語" height="40" src="https://img.shields.io/badge/日本語-CDCFD4"></a>&nbsp;
   <a href="README_ES.md"><img alt="Español" height="40" src="https://img.shields.io/badge/Español-BCDCF7"></a>&nbsp;
   <a href="README_FR.md"><img alt="Français" height="40" src="https://img.shields.io/badge/Français-CDCFD4"></a>&nbsp;
@@ -20,796 +29,812 @@
   <a href="README_PL.md"><img alt="Polski" height="40" src="https://img.shields.io/badge/Polski-CDCFD4"></a>
 </p>
 
-[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/downloads/)
-[![Next.js 16](https://img.shields.io/badge/Next.js-16-000000?style=flat-square&logo=next.js&logoColor=white)](https://nextjs.org/)
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](../../LICENSE)
-[![GitHub release](https://img.shields.io/github/v/release/HKUDS/DeepTutor?style=flat-square&color=brightgreen)](https://github.com/HKUDS/DeepTutor/releases)
-[![arXiv](https://img.shields.io/badge/arXiv-2604.26962-b31b1b?style=flat-square&logo=arxiv&logoColor=white)](https://arxiv.org/abs/2604.26962)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](../../LICENSE) [![GitHub release](https://img.shields.io/github/v/release/HKUDS/DeepTutor?style=flat-square&color=brightgreen)](https://github.com/HKUDS/DeepTutor/releases) [![arXiv](https://img.shields.io/badge/arXiv-2604.26962-b31b1b?style=flat-square&logo=arxiv&logoColor=white)](https://arxiv.org/abs/2604.26962) [![Discord](https://img.shields.io/badge/Discord-Community-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/eRsjPgMU4t) [![Feishu](https://img.shields.io/badge/Feishu-Group-00D4AA?style=flat-square&logo=feishu&logoColor=white)](../../assets/figs/community/feishu-group.png) [![WeChat](https://img.shields.io/badge/WeChat-Group-07C160?style=flat-square&logo=wechat&logoColor=white)](https://ucn26x8r4a7l.feishu.cn/wiki/DmEJwWEowimznCkcdeycLGhunCg?from=from_copylink)
 
-[![Discord](https://img.shields.io/badge/Discord-Community-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/eRsjPgMU4t)
-[![Feishu](https://img.shields.io/badge/Feishu-Group-00D4AA?style=flat-square&logo=feishu&logoColor=white)](../../Communication.md)
-[![WeChat](https://img.shields.io/badge/WeChat-Group-07C160?style=flat-square&logo=wechat&logoColor=white)](https://github.com/HKUDS/DeepTutor/issues/78)
-
-[Características](#key-features) · [Primeros pasos](#get-started) · [Explorar](#explore-deeptutor) · [TutorBot](#tutorbot) · [CLI](#deeptutor-cli) · [Multiusuario](#multi-user) · [Comunidad](#community)
+[Características](#-características-principales) · [Comenzar](#-comenzar) · [Explorar](#-explorar-deeptutor) · [CLI](#️-deeptutor-cli--interfaz-nativa-de-agentes) · [Ecosistema](#-ecosistema--eduhub-y-la-comunidad-de-skills) · [Comunidad](#-comunidad)
 
 </div>
 
 ---
 
-> 🤝 **¡Damos la bienvenida a todo tipo de contribuciones!** Consulta nuestra [Guía de contribución](../../CONTRIBUTING.md) para conocer la estrategia de ramas, los estándares de código y cómo empezar.
->
-> 🗺️ **La hoja de ruta** está disponible públicamente en [`HKUDS/DeepTutor#498`](https://github.com/HKUDS/DeepTutor/issues/498) — comenta para votar elementos o proponer nuevos.
+> 🤝 **¡Buscamos nuevos mantenedores!** Consulta la [Guía de Contribución](../../CONTRIBUTING.md#join-the-team) para conocer las funciones, los requisitos y cómo postularte.
 
-### 📦 Lanzamientos
+<div align="center">
+<img src="../../assets/figs/web-dev/overview.png" alt="Inicio de DeepTutor y navegación del espacio de trabajo" width="900">
+</div>
 
-> **[2026.5.21]** [v1.4.0-beta](https://github.com/HKUDS/DeepTutor/releases/tag/v1.4.0-beta) — Panel de trabajo Memory de tres capas (L1/L2/L3), todas las capacidades de chat reconstruidas sobre un único motor agente, RAG exclusivo con LlamaIndex y una superficie unificada de Settings + Capabilities.
+### Patrocinadores y Socios
 
-> **[2026.5.10]** [v1.3.10](https://github.com/HKUDS/DeepTutor/releases/tag/v1.3.10) — Corrección de CORS en Docker remoto, `DISABLE_SSL_VERIFY` para proveedores SDK, citas en bloques de código más seguras y complemento Matrix E2EE opcional.
+#### Patrocinadores
 
-> **[2026.5.9]** [v1.3.9](https://github.com/HKUDS/DeepTutor/releases/tag/v1.3.9) — TutorBot con soporte de Zulip y NVIDIA NIM, enrutamiento de modelos de razonamiento más seguro, `deeptutor start`, tooltips en la barra lateral y paridad del almacén de sesiones.
+<table>
+  <tr>
+    <td width="240" align="center" valign="middle">
+      <a href="https://modelgo.ai/?utm_source=deeptutor&amp;utm_medium=sponsorship&amp;utm_content=readme&amp;campaign_id=deeptutor&amp;ad_group_id=readme">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="../../assets/figs/partners/modelgo-dark.svg">
+          <source media="(prefers-color-scheme: light)" srcset="../../assets/figs/partners/modelgo.svg">
+          <img src="../../assets/figs/partners/modelgo.svg" alt="ModelGo" height="38">
+        </picture>
+      </a>
+    </td>
+    <td valign="middle">ModelGo es una plataforma de API de IA que ofrece acceso unificado a modelos principales, incluidos Claude, GPT, Gemini y DeepSeek (40% de descuento en v4.1 Flash). <a href="https://modelgo.ai/?utm_source=deeptutor&amp;utm_medium=sponsorship&amp;utm_content=readme&amp;campaign_id=deeptutor&amp;ad_group_id=readme">Regístrate</a> y recibe hasta $25 de bonificación al recargar.</td>
+  </tr>
+</table>
 
-> **[2026.5.8]** [v1.3.8](https://github.com/HKUDS/DeepTutor/releases/tag/v1.3.8) — Despliegues multiusuario opcionales con espacios de trabajo aislados por usuario, concesión de permisos de administrador, rutas de autenticación y acceso en tiempo de ejecución con ámbito.
+#### Socios
 
-<details>
-<summary><b>Lanzamientos anteriores (más de 2 semanas)</b></summary>
+<p align="center">
+  <a href="https://modelscope.cn/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../../assets/figs/partners/modelscope-dark.png">
+      <source media="(prefers-color-scheme: light)" srcset="../../assets/figs/partners/modelscope.png">
+      <img src="../../assets/figs/partners/modelscope.png" alt="ModelScope" height="26">
+    </picture>
+  </a>
+  &nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://www.siliconflow.cn/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../../assets/figs/partners/siliconflow-dark.svg">
+      <source media="(prefers-color-scheme: light)" srcset="../../assets/figs/partners/siliconflow.svg">
+      <img src="../../assets/figs/partners/siliconflow.svg" alt="SiliconFlow" height="26">
+    </picture>
+  </a>
+</p>
 
-> **[2026.5.4]** [v1.3.7](https://github.com/HKUDS/DeepTutor/releases/tag/v1.3.7) — Correcciones de modelos de razonamiento/proveedores, historial de índice de Knowledge visible y edición más segura de plantillas y vaciado en Co-Writer.
-
-> **[2026.5.3]** [v1.3.6](https://github.com/HKUDS/DeepTutor/releases/tag/v1.3.6) — Selección de modelos basada en catálogo para chat y TutorBot, reindexado RAG más seguro, correcciones de límites de tokens en OpenAI Responses y validación del editor de Skills.
-
-> **[2026.5.2]** [v1.3.5](https://github.com/HKUDS/DeepTutor/releases/tag/v1.3.5) — Configuración de inicio local más fluida, consultas RAG más seguras, autenticación de embeddings locales más clara y mejoras visuales del modo oscuro en Settings.
-
-> **[2026.5.1]** [v1.3.4](https://github.com/HKUDS/DeepTutor/releases/tag/v1.3.4) — Persistencia del chat en páginas de libro y flujos de reconstrucción, referencias de chat a libro, manejo mejorado de idioma/razonamiento y extracción de documentos RAG más robusta.
-
-> **[2026.4.30]** [v1.3.3](https://github.com/HKUDS/DeepTutor/releases/tag/v1.3.3) — Soporte de embeddings NVIDIA NIM + Gemini, contexto unificado de Space para historial de chat/skills/memoria, instantáneas de sesión y resiliencia en reindexado RAG.
-
-> **[2026.4.29]** [v1.3.2](https://github.com/HKUDS/DeepTutor/releases/tag/v1.3.2) — URLs de endpoints de embedding transparentes, resiliencia en reindexado RAG para vectores persistidos inválidos, limpieza de memoria para salida de modelos de razonamiento y corrección del tiempo de ejecución de Deep Solve.
-
-> **[2026.4.28]** [v1.3.1](https://github.com/HKUDS/DeepTutor/releases/tag/v1.3.1) — Estabilidad: enrutamiento RAG y validación de embeddings más seguros, persistencia Docker, entrada compatible con IME, robustez en Windows/GBK.
-
-> **[2026.4.27]** [v1.3.0](https://github.com/HKUDS/DeepTutor/releases/tag/v1.3.0) — Índices de KB versionados con flujo de reindexado, espacio de trabajo de Knowledge reconstruido, autodescubrimiento de embeddings con nuevos adaptadores y centro Space.
-
-> **[2026.4.25]** [v1.2.5](https://github.com/HKUDS/DeepTutor/releases/tag/v1.2.5) — Adjuntos de chat persistentes con cajón de vista previa, pipelines de capacidades con soporte de adjuntos y exportación Markdown de TutorBot.
-
-> **[2026.4.25]** [v1.2.4](https://github.com/HKUDS/DeepTutor/releases/tag/v1.2.4) — Adjuntos de texto/código/SVG, Setup Tour de un comando, exportación Markdown del chat e interfaz compacta de gestión de KB.
-
-> **[2026.4.24]** [v1.2.3](https://github.com/HKUDS/DeepTutor/releases/tag/v1.2.3) — Adjuntos de documentos (PDF/DOCX/XLSX/PPTX), visualización de bloques de razonamiento, editor de plantillas Soul y guardado en notebook desde Co-Writer.
-
-> **[2026.4.22]** [v1.2.2](https://github.com/HKUDS/DeepTutor/releases/tag/v1.2.2) — Sistema de Skills creados por el usuario, rendimiento mejorado en la entrada del chat, inicio automático de TutorBot, interfaz de la Biblioteca de libros y pantalla completa en visualización.
-
-> **[2026.4.21]** [v1.2.1](https://github.com/HKUDS/DeepTutor/releases/tag/v1.2.1) — Límites de tokens por etapa, Regenerar respuesta en todos los puntos de entrada y correcciones de compatibilidad con RAG y Gemma.
-
-> **[2026.4.20]** [v1.2.0](https://github.com/HKUDS/DeepTutor/releases/tag/v1.2.0) — Compilador de «libros vivos» Book Engine, Co-Writer multidocumento, visualizaciones HTML interactivas y mención @ en el banco de preguntas.
-
-> **[2026.4.18]** [v1.1.2](https://github.com/HKUDS/DeepTutor/releases/tag/v1.1.2) — Pestaña Channels basada en esquema, consolidación del pipeline RAG en uno solo y prompts de chat externalizados.
-
-> **[2026.4.17]** [v1.1.1](https://github.com/HKUDS/DeepTutor/releases/tag/v1.1.1) — «Responder ahora» universal, sincronización de desplazamiento en Co-Writer, panel de configuración unificado y botón Stop de streaming.
-
-> **[2026.4.15]** [v1.1.0](https://github.com/HKUDS/DeepTutor/releases/tag/v1.1.0) — Revisión de bloques de matemáticas LaTeX, sonda de diagnóstico LLM y guía para Docker y LLM local.
-
-> **[2026.4.14]** [v1.1.0-beta](https://github.com/HKUDS/DeepTutor/releases/tag/v1.1.0-beta) — Sesiones con URL favorita, tema Snow, heartbeat y reconexión automática de WebSocket y revisión del registro de embeddings.
-
-> **[2026.4.13]** [v1.0.3](https://github.com/HKUDS/DeepTutor/releases/tag/v1.0.3) — Cuaderno de preguntas con marcadores y categorías, Mermaid en Visualize, detección de incompatibilidad de embeddings, compatibilidad con Qwen/vLLM, soporte para LM Studio y llama.cpp y tema Glass.
-
-> **[2026.4.11]** [v1.0.2](https://github.com/HKUDS/DeepTutor/releases/tag/v1.0.2) — Consolidación de búsqueda con fallback de SearXNG, corrección del cambio de proveedor y correcciones de fugas de recursos en el frontend.
-
-> **[2026.4.10]** [v1.0.1](https://github.com/HKUDS/DeepTutor/releases/tag/v1.0.1) — Capacidad Visualize (Chart.js/SVG), prevención de duplicados en quiz y soporte para o4-mini.
-
-> **[2026.4.10]** [v1.0.0-beta.4](https://github.com/HKUDS/DeepTutor/releases/tag/v1.0.0-beta.4) — Seguimiento del progreso de embeddings con reintento por límite de tasa, correcciones de dependencias multiplataforma y corrección de validación MIME.
-
-> **[2026.4.8]** [v1.0.0-beta.3](https://github.com/HKUDS/DeepTutor/releases/tag/v1.0.0-beta.3) — SDK nativo de OpenAI/Anthropic (eliminación de litellm), soporte del animador matemático en Windows, análisis robusto de JSON e i18n completo en chino.
-
-> **[2026.4.7]** [v1.0.0-beta.2](https://github.com/HKUDS/DeepTutor/releases/tag/v1.0.0-beta.2) — Recarga en caliente de configuración, salida anidada de MinerU, corrección de WebSocket y Python 3.11+ como mínimo.
-
-> **[2026.4.4]** [v1.0.0-beta.1](https://github.com/HKUDS/DeepTutor/releases/tag/v1.0.0-beta.1) — Reescritura de arquitectura nativa para agentes (~200k líneas): modelo de plugins Tools + Capabilities, CLI y SDK, TutorBot, Co-Writer, Aprendizaje Guiado y memoria persistente.
-
-> **[2026.1.23]** [v0.6.0](https://github.com/HKUDS/DeepTutor/releases/tag/v0.6.0) — Persistencia de sesiones, carga incremental de documentos, importación flexible de pipeline RAG y localización completa al chino.
-
-> **[2026.1.18]** [v0.5.2](https://github.com/HKUDS/DeepTutor/releases/tag/v0.5.2) — Soporte de Docling para RAG-Anything, optimización del sistema de logging y correcciones de errores.
-
-> **[2026.1.15]** [v0.5.0](https://github.com/HKUDS/DeepTutor/releases/tag/v0.5.0) — Configuración unificada de servicios, selección de pipeline RAG por base de conocimiento, renovación de generación de preguntas y personalización de la barra lateral.
-
-> **[2026.1.9]** [v0.4.0](https://github.com/HKUDS/DeepTutor/releases/tag/v0.4.0) — Soporte multi-proveedor para LLM y embeddings, nueva página de inicio, desacoplamiento del módulo RAG y refactorización de variables de entorno.
-
-> **[2026.1.5]** [v0.3.0](https://github.com/HKUDS/DeepTutor/releases/tag/v0.3.0) — Arquitectura unificada PromptManager, CI/CD con GitHub Actions e imágenes Docker preconstruidas en GHCR.
-
-> **[2026.1.2]** [v0.2.0](https://github.com/HKUDS/DeepTutor/releases/tag/v0.2.0) — Despliegue Docker, actualización a Next.js 16 y React 19, refuerzo de seguridad en WebSocket y correcciones de vulnerabilidades críticas.
-
-</details>
+<p align="center">
+  <a href="#políticas-de-patrocinadores-y-socios">¿Por qué veo esto?</a>
+</p>
 
 ### 📰 Noticias
 
-> **[2026.4.19]** 🎉 ¡Hemos alcanzado 20k estrellas en 111 días! Gracias por el increíble apoyo — estamos comprometidos con la iteración continua hacia una tutoría verdaderamente personalizada e inteligente para todos.
+- **2026-10-28** 🚀 ¡**DeepTutor v1.7.0** ya está aquí! Una apariencia renovada, una navegación más fluida y herramientas de aprendizaje que funcionan mejor juntas.
+- **2026-05-22** 🌐 Sitio de documentación oficial disponible en [**deeptutor.info**](https://deeptutor.info/) — guías, referencias y recorridos por las capacidades en un solo lugar.
+- **2026-04-10** 📄 Nuestro artículo ya está en arXiv — lee el [preprint](https://arxiv.org/abs/2604.26962) para conocer el diseño y las ideas detrás de DeepTutor.
+- **2026-01-01** 🎊 ¡Feliz Año Nuevo! Únete a nuestro [Discord](https://discord.gg/eRsjPgMU4t), [WeChat](https://github.com/HKUDS/DeepTutor/issues/78) o [Discussions](https://github.com/HKUDS/DeepTutor/discussions) — demos forma a DeepTutor juntos.
+- **2025-12-29** 🎓 ¡DeepTutor se ha lanzado oficialmente!
 
-> **[2026.4.10]** 📄 ¡Nuestro artículo ya está en arXiv! Lee el [preprint](https://arxiv.org/abs/2604.26962) para conocer más sobre el diseño e ideas detrás de DeepTutor.
+## ✨ Características Principales
 
-> **[2026.4.4]** ¡Mucho tiempo sin vernos! ✨ DeepTutor v1.0.0 ya está aquí — una evolución nativa para agentes con una reescritura completa de arquitectura, TutorBot y cambio de modo flexible bajo la licencia Apache-2.0. ¡Comienza un nuevo capítulo y nuestra historia continúa!
+DeepTutor es un espacio de trabajo de aprendizaje nativo de agentes que conecta tutoría, investigación, creación y práctica en un sistema extensible.
 
-> **[2026.2.6]** 🚀 ¡Hemos alcanzado 10k estrellas en solo 39 días! ¡Un enorme agradecimiento a nuestra increíble comunidad por el apoyo!
-
-> **[2026.1.1]** ¡Feliz Año Nuevo! Únete a nuestro [Discord](https://discord.gg/eRsjPgMU4t), [WeChat](https://github.com/HKUDS/DeepTutor/issues/78) o [Discusiones](https://github.com/HKUDS/DeepTutor/discussions) — ¡construyamos juntos el futuro de DeepTutor!
-
-> **[2025.12.29]** ¡DeepTutor se lanza oficialmente!
-
-
-<a id="key-features"></a>
-## ✨ Características clave
-
-**Superficies de trabajo**
-
-- Chat — Chat, Solve, Quiz, Research y Visualize comparten una misma sesión, base de conocimiento e historial de citas, por lo que puedes escalar a mitad de conversación sin perder contexto.
-- Co-Writer — espacio de trabajo Markdown con vista dividida donde cualquier selección puede reescribirse, expandirse o acortarse, opcionalmente fundamentada en tu KB o la web. Los borradores se guardan directamente en notebooks.
-- Book Engine — un pipeline multiagente compila tus materiales en «libros vivos» interactivos con 13 tipos de bloques: quizzes, tarjetas flash, líneas de tiempo, grafos de conceptos, un visor GeoGebra integrado, animaciones y más. Las páginas llevan huella digital del KB para detectar desviaciones.
-
-**Tu biblioteca**
-
-- Knowledge Bases — colecciones versionadas listas para RAG, de extremo a extremo sobre LlamaIndex. Cada (re)indexación es rastreada, comparable y reversible.
-- Space — una biblioteca personal de revisión que agrupa historial de chat, notebooks, banco de preguntas y skills creados por el usuario (`SKILL.md`) que cambian la personalidad de DeepTutor.
-- Memoria de tres capas — trazas L1 de solo adición, hechos L2 curados por superficie con citas y síntesis L3 entre superficies. Un panel de trabajo inspeccionable y un grafo de memoria te permiten auditar *por qué* DeepTutor sabe lo que sabe.
-
-**Extensibilidad y control**
-
-- Herramientas componibles — RAG, búsqueda web, ejecución de código, razonamiento, lluvia de ideas, búsqueda de artículos, análisis de GeoGebra y ayudantes de chat (`ask_user`, `web_fetch`, `write_note`, `list_notebook`, `github_query`). Los servidores MCP se conectan junto a las herramientas integradas.
-- TutorBots personales — tutores persistentes y autónomos, cada uno con su propio espacio de trabajo, soul, skills y canales (Telegram, Discord, Slack, Matrix, Zulip, …). Construidos sobre [nanobot](https://github.com/HKUDS/nanobot).
-- Settings unificados — un panel de borrador / Apply para apariencia, modelos, embeddings, búsqueda, capacidades, memoria, servidores MCP y herramientas, con seguimiento compartido del costo por llamada.
-- CLI nativa para agentes — cada capacidad, KB, sesión y TutorBot está a un comando de distancia; salida enriquecida para humanos, JSON estructurado para agentes. Entrega el [`SKILL.md`](../../SKILL.md) a cualquier LLM con acceso a herramientas y podrá operar DeepTutor de forma autónoma.
-- Autenticación opcional — desactivada por defecto; actívala para despliegues multiusuario con bcrypt + JWT, un panel de administración y un sidecar opcional de PocketBase / OAuth.
+- **Un runtime, muchos modos de aprendizaje** — Chat, Quiz, Research, Visualize, Solve, Mastery Path, Reading y otros comparten el contexto de sesión sin dejar de ofrecer flujos de trabajo diseñados para cada propósito.
+- **Un espacio de trabajo de aprendizaje conectado** — Inicio, Aprendizaje y Recursos conectan Chat, Books, Reading, Practice, Task Board, Calendar y el Cuaderno de aprendizaje con materiales, progreso y contexto de aprendizaje compartidos.
+- **Conocimiento y lectura fundamentados** — Crea bibliotecas con versiones mediante LlamaIndex, PageIndex, GraphRAG o LightRAG, conecta fuentes de conocimiento externas y aprende junto a documentos, vídeo y audio con citas vinculadas a las fuentes.
+- **Partners y subagentes** — Consulta agentes en vivo como Claude Code, Codex y Grok CLI, importa conversaciones anteriores o ejecuta Partners persistentes con su propia memoria, recursos y canales de IM.
+- **Memoria inspeccionable** — Las trazas L1, los hechos L2 y la síntesis L3 hacen que la personalización sea visible y editable, con enlaces a la evidencia que puedes auditar en el Memory Graph.
+- **Extensible por diseño** — Añade personas, skills integradas o de la comunidad, servicios MCP, aplicaciones CLI y modelos de generación mediante un único runtime nativo de agentes.
 
 ---
 
-<a id="get-started"></a>
-## 🚀 Primeros pasos
+## 🚀 Comenzar
 
-DeepTutor ahora tiene cuatro rutas de instalación paralelas. Todas utilizan el mismo esquema de configuración en tiempo de ejecución:
+Elige la ruta de instalación que se adapte a cómo quieres usar DeepTutor. Las instalaciones desde la terminal comparten un mismo hogar de ejecución: la configuración privada se guarda en `data/user/settings/` bajo el directorio de inicio, o bajo `DEEPTUTOR_HOME` / `deeptutor start --home` cuando se establece explícitamente. Después de iniciar la aplicación, configura un proveedor y un modelo en **Settings → Providers** y **Language models**.
 
-- Los ajustes se guardan en `data/user/settings/` bajo tu espacio de trabajo actual, o bajo `DEEPTUTOR_HOME` / `deeptutor start --home` cuando eliges uno explícitamente.
-- `model_catalog.json` almacena perfiles de proveedores de modelos, URLs base, claves API, modelos activos, configuración de embeddings y configuración de búsqueda.
-- `system.json` almacena puertos de inicio, base pública de la API, CORS, TLS y opciones de adjuntos.
-- `auth.json` almacena el interruptor de autenticación opcional y el hash de credenciales de arranque.
-- `integrations.json` almacena sidecars opcionales como PocketBase.
-- El `.env` en la raíz del proyecto ya no se usa como archivo de configuración de la aplicación.
+### Deja que tu agente lo configure por ti
 
-Para la aplicación local completa, el orden recomendado es **elegir un espacio de trabajo → instalar → `deeptutor init` → `deeptutor start`**. `deeptutor start` puede completar los archivos predeterminados faltantes como red de seguridad, pero la configuración normal del primer inicio debe realizarse mediante `deeptutor init` para que los puertos y la configuración de modelos sean explícitos antes de que arranque la aplicación web.
+Copia este prompt en un agente con acceso a la terminal de tu instalación de DeepTutor, como Codex o Claude Code:
 
-### Opción 1 — Instalar DeepTutor
-
-Úsala cuando quieras la aplicación web local completa y la CLI sin clonar el repositorio.
-
-```bash
-mkdir -p my-deeptutor
-cd my-deeptutor
-pip install -U deeptutor
-deeptutor init
-deeptutor start
-```
-
-> 🧪 **¿Probando la beta v1.4.0?** PyPI normaliza `1.4.0-beta` a `1.4.0b0`, así que `pip install -U deeptutor` permanecerá en la versión estable más reciente. Activa la versión preliminar con:
->
-> ```bash
-> pip install --pre -U deeptutor      # última versión preliminar
-> pip install -U deeptutor==1.4.0b0   # fijar exactamente a v1.4.0-beta
-> ```
-
-`deeptutor init` escribe la configuración en `data/user/settings/` en el directorio donde lo ejecutas. Solicita:
-
-- Puerto del backend, por defecto `8001`
-- Puerto del frontend, por defecto `3782`
-- Proveedor LLM, URL base, clave API y nombre del modelo
-- Proveedor de embeddings opcional para Knowledge Base / RAG
-
-Después de `deeptutor start`, abre la URL del frontend que se imprime en el terminal. Con los puertos predeterminados, esa URL es [http://127.0.0.1:3782](http://127.0.0.1:3782). Si cambiaste `frontend_port` durante `deeptutor init` o editaste `data/user/settings/system.json` posteriormente, usa el puerto configurado.
-
-Mantén abierto el terminal de `deeptutor start`. Presiona `Ctrl+C` en ese terminal para detener el backend y el frontend.
-
-Notas:
-
-- `deeptutor start` inicia el backend FastAPI y el frontend Next.js empaquetado juntos.
-- La aplicación web empaquetada no requiere `git clone` ni `npm install`, pero sí necesita un tiempo de ejecución local de Node.js 20+ para ejecutar el servidor standalone de Next.js.
-- Si omites deliberadamente `deeptutor init` para una prueba rápida, la aplicación arranca con puertos seguros por defecto y configuración de modelos vacía; configura los modelos después en **Settings → Models**.
-
-### Opción 2 — Instalar desde el código fuente
-
-Úsala cuando estés desarrollando DeepTutor o quieras ejecutarlo directamente desde un checkout.
-Usa Python 3.11+ y Node.js 22 LTS para la mejor coincidencia con CI y Docker.
-
-**1. Clonar el repositorio**
-
-```bash
-git clone https://github.com/HKUDS/DeepTutor.git
-cd DeepTutor
-```
-
-**2. Crear un entorno Python**
-
-macOS / Linux con `venv`:
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
-```
-
-Windows PowerShell con `venv`:
-
-```powershell
-py -3.11 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-```
-
-Conda / Miniconda:
-
-```bash
-conda create -n deeptutor python=3.11
-conda activate deeptutor
-python -m pip install --upgrade pip
-```
-
-**3. Instalar el paquete local y las dependencias del frontend**
-
-```bash
-python -m pip install -e .
-cd web
-npm ci --legacy-peer-deps
-cd ..
-```
-
-Si cambias intencionalmente las dependencias del frontend, usa `npm install --legacy-peer-deps` para actualizar `web/package-lock.json` y luego confirma tanto `web/package.json` como `web/package-lock.json`.
-
-**4. Configurar e iniciar**
-
-```bash
-deeptutor init
-deeptutor start
-```
-
-Las instalaciones desde código fuente usan el directorio local `web/` para el frontend y lo inician en modo de desarrollo Next.js. Mantén abierto el terminal de `deeptutor start` mientras usas la aplicación.
-
-Si `deeptutor start` reporta un frontend existente que no responde, detén el PID indicado en el mensaje. Si no hay ningún proceso Next.js en ejecución, elimina los archivos de bloqueo obsoletos y vuelve a iniciar:
-
-```bash
-rm -f web/.next/dev/lock web/.next/lock
-deeptutor start
-```
-
-Extras útiles para desarrolladores:
-
-```bash
-pip install -e ".[dev]"             # herramientas de tests/lint
-pip install -e ".[tutorbot]"        # motor TutorBot + SDKs de canales
-pip install -e ".[matrix]"          # canal Matrix sin E2EE/libolm
-pip install -e ".[matrix-e2e]"      # E2EE Matrix; requiere libolm
-pip install -e ".[math-animator]"   # complemento Manim; requiere LaTeX/ffmpeg/librerías del sistema
-```
-
-### Opción 3 — Docker
-
-Úsala cuando quieras la aplicación web completa en un contenedor. Las imágenes se publican en GitHub Container Registry:
-
-- `ghcr.io/hkuds/deeptutor:latest` — versión estable
-- `ghcr.io/hkuds/deeptutor:pre` — versión preliminar, cuando esté disponible
-
-```bash
-docker pull ghcr.io/hkuds/deeptutor:latest
-docker run --rm --name deeptutor \
-  -p 127.0.0.1:3782:3782 \
-  -p 127.0.0.1:8001:8001 \
-  -v deeptutor-data:/app/data \
-  ghcr.io/hkuds/deeptutor:latest
-```
-
-Luego abre [http://127.0.0.1:3782](http://127.0.0.1:3782). La configuración, claves API, logs, archivos del espacio de trabajo, memoria y bases de conocimiento se almacenan en el volumen `deeptutor-data` bajo `/app/data`.
-
-El contenedor crea `/app/data/user/settings/*.json` automáticamente en el primer inicio. Puedes configurar los proveedores de modelos directamente en la página de Settings web sin preparar archivos JSON locales manualmente.
-
-Para usar puertos de host diferentes, cambia el lado izquierdo de los mapeos `-p`. Por ejemplo, `-p 127.0.0.1:8088:3782` hace que la interfaz web esté disponible en `http://127.0.0.1:8088` mientras el contenedor sigue escuchando en `3782`.
-
-#### Conexión a Ollama u otros servicios del host
-
-Dentro de un contenedor Docker, `localhost` hace referencia al propio contenedor, no a tu máquina host. Si ejecutas Ollama, LM Studio, llama.cpp, vLLM u otro servicio de modelos en el host, usa uno de estos enfoques.
-
-Opción A — puerta de enlace del host, recomendada para ejecuciones Docker normales:
-
-```bash
-docker run --rm --name deeptutor \
-  -p 127.0.0.1:3782:3782 \
-  -p 127.0.0.1:8001:8001 \
-  --add-host=host.docker.internal:host-gateway \
-  -v deeptutor-data:/app/data \
-  ghcr.io/hkuds/deeptutor:latest
-```
-
-Luego en **DeepTutor Settings → Models**, establece la URL base del proveedor en `host.docker.internal`:
-
-- Endpoint LLM de Ollama: `http://host.docker.internal:11434/v1`
-- Endpoint de embeddings de Ollama: `http://host.docker.internal:11434/api/embed`
-- LM Studio: `http://host.docker.internal:1234/v1`
-- llama.cpp: `http://host.docker.internal:8080/v1`
-
-En Docker Desktop para macOS/Windows, `host.docker.internal` suele estar disponible incluso sin `--add-host`. En Linux, el indicador `--add-host=host.docker.internal:host-gateway` es la forma portable de crear ese nombre de host en Docker Engine moderno.
-
-Opción B — red del host, solo Linux:
-
-```bash
-docker run --network=host \
-  -v deeptutor-data:/app/data \
-  ghcr.io/hkuds/deeptutor:latest
-```
-
-No se necesita mapeo `-p` en el modo de red del host. El contenedor comparte directamente la red del host, así que abre [http://127.0.0.1:3782](http://127.0.0.1:3782) por defecto, o el `frontend_port` configurado en `/app/data/user/settings/system.json`.
-
-Para ejecutar en segundo plano, añade `-d` y sigue los logs por nombre:
-
-```bash
-docker run -d --name deeptutor \
-  -p 127.0.0.1:3782:3782 \
-  -p 127.0.0.1:8001:8001 \
-  -v deeptutor-data:/app/data \
-  ghcr.io/hkuds/deeptutor:latest
-docker logs -f deeptutor
-```
-
-Para detener una ejecución Docker en primer plano, presiona `Ctrl+C`. Si usaste el contenedor desacoplado con nombre, ejecuta `docker stop deeptutor`. Antes de iniciar otro contenedor con el mismo nombre, elimina el detenido con `docker rm deeptutor`; el volumen `deeptutor-data` conserva tu configuración y espacio de trabajo.
-
-### Opción 4 — Solo CLI
-
-Úsala cuando no necesites la interfaz web. El paquete solo-CLI se instala desde un checkout de código fuente local en lugar de PyPI.
-
-```bash
-git clone https://github.com/HKUDS/DeepTutor.git
-cd DeepTutor
-
-python3 -m venv .venv-cli
-source .venv-cli/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -e ./packaging/deeptutor-cli
-deeptutor init --cli
-deeptutor chat
-```
-
-Windows PowerShell:
-
-```powershell
-py -3.11 -m venv .venv-cli
-.\.venv-cli\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-python -m pip install -e ./packaging/deeptutor-cli
-deeptutor init --cli
-deeptutor chat
-```
-
-`deeptutor init --cli` usa el mismo esquema `data/user/settings/` que la aplicación completa, pero cambia el comportamiento del asistente:
-
-- Omite las solicitudes de puertos de backend/frontend porque el uso solo-CLI no inicia la aplicación web.
-- Aún escribe los archivos `system.json`, `auth.json`, `integrations.json`, `model_catalog.json`, `main.yaml` y `agents.yaml` predeterminados.
-- Aún solicita el proveedor y modelo LLM activo.
-- Pregunta si configurar embeddings, pero la respuesta predeterminada es `No`; elige `Sí` si planeas usar `deeptutor kb ...` o herramientas RAG.
-
-Comandos CLI comunes:
-
-```bash
-deeptutor chat
-deeptutor chat --capability deep_solve --tool rag --kb my-kb
-deeptutor run chat "Explica la transformada de Fourier"
-deeptutor run deep_solve "Resuelve x^2 = 4" --tool rag --kb my-kb
-deeptutor kb create my-kb --doc textbook.pdf
-deeptutor kb list
-deeptutor memory show
-deeptutor config show
-```
-
-La instalación local de `deeptutor-cli` no incluye activos web ni dependencias del servidor. Conserva el checkout del código fuente ya que la instalación editable apunta a él.
-
-### Referencia de configuración
-
-La página de Settings web es el editor recomendado, pero los archivos son JSON/YAML simples y pueden gestionarse directamente:
-
-| Archivo | Propósito |
-|:---|:---|
-| `data/user/settings/model_catalog.json` | Perfiles de proveedores LLM, embeddings y búsqueda; claves API; modelos activos |
-| `data/user/settings/system.json` | Puertos de backend/frontend, base pública de la API, CORS, verificación SSL, directorio de adjuntos |
-| `data/user/settings/auth.json` | Interruptor de autenticación opcional, nombre de usuario, hash de contraseña, configuración de tokens/cookies |
-| `data/user/settings/integrations.json` | Configuración de integración de PocketBase y sidecars opcionales |
-| `data/user/settings/interface.json` | Preferencias de idioma/tema/barra lateral de la interfaz |
-| `data/user/settings/main.yaml` | Valores predeterminados de comportamiento en tiempo de ejecución e inyección de rutas |
-| `data/user/settings/agents.yaml` | Configuración de temperatura y tokens de capacidades/herramientas |
-
-La configuración mínima de modelos puede realizarse en el navegador: abre **Settings → Models**, añade un perfil LLM, establece la URL base / clave API / nombre del modelo y guarda.
-
-<a id="explore-deeptutor"></a>
-## 📖 Explorar DeepTutor
-
-<div align="center">
-<img src="../../assets/figs/deeptutor-architecture.png" alt="DeepTutor Architecture" width="800">
-</div>
-
-La refactorización de v1.4.0-beta reorganiza DeepTutor alrededor de **cinco superficies principales** — Chat, Co-Writer, Book, Knowledge, Space — más una **Memory de tres capas** que subyace a todas ellas y un panel de trabajo unificado de **Settings** que expone cada ajuste. Las capacidades (Solve / Quiz / Research / Visualize) y las herramientas (RAG, web, código, razonamiento, lluvia de ideas, búsqueda de artículos, `ask_user`, `web_fetch`, `write_note`, `list_notebook`, `github_query`) se componen libremente sobre ellas.
-
-### 💬 Chat — Espacio de trabajo inteligente unificado
-
-<div align="center">
-<img src="../../assets/figs/dt-chat.png" alt="Chat Workspace" width="800">
-</div>
-
-Un hilo, cinco modos, cualquier herramienta. El selector de capacidades está en el compositor; la misma sesión, base de conocimiento, adjuntos y referencias viajan contigo entre modos — cambia de una pregunta casual a resolución multiagente, a un quiz, a un informe de investigación completo, sin perder contexto.
-
-| Modo | Qué hace | Construido sobre |
-|:---|:---|:---|
-| **Chat** | Conversación flexible con cualquier herramienta; elige entre RAG, búsqueda web, ejecución de código, razonamiento profundo, lluvia de ideas, búsqueda de artículos, análisis de GeoGebra. | RAG respaldado por LlamaIndex + registro de herramientas |
-| **Solve** | Plan → investigar → resolver → verificar en múltiples pasos, con citas precisas de fuentes. | Motor agente (`deep_solve`) |
-| **Quiz** | Generación de preguntas autovalidadas fundamentadas en tu KB; genera un compositor de chat de seguimiento por pregunta. | Motor agente (`deep_question`) |
-| **Research** | Descompone un tema en subtemas, despacha agentes paralelos a través de RAG / web / arXiv y produce un informe citado con revisiones iterativas en modo de adición. | `pipeline.py` reconstruido (~45% más pequeño, citas + informes iterativos preservados) |
-| **Visualize** | Genera diagramas SVG, gráficos Chart.js, grafos Mermaid, páginas HTML interactivas **o** videos/storyboards Manim — el analizador elige el `render_type` correcto. | Pipeline Visualize (Animator integrado) |
-
-**Nuevas herramientas de chat** lanzadas con la refactorización: `ask_user` (hace una pregunta de aclaración estructurada a mitad de turno), `web_fetch` (incorpora una URL específica al contexto), `write_note` / `list_notebook` (guarda y lista registros de notebook desde la superficie de chat) y `github_query` (consultas de issues / PR / repositorios). Las herramientas permanecen **desacopladas de los flujos de trabajo** — cada modo te permite activar o desactivar herramientas por turno.
-
-Una sesión también lleva un **inventario acumulado de fuentes** entre turnos, por lo que las citas de RAG / web anteriores permanecen reutilizables más tarde en la misma conversación.
-
-### ✍️ Co-Writer — Espacio de trabajo de escritura AI multidocumento
-
-<div align="center">
-<img src="../../assets/figs/dt-cowriter.png" alt="Co-Writer" width="800">
-</div>
-
-Co-Writer es un banco de trabajo Markdown con vista dividida (editor sin formato a la izquierda, vista previa en vivo a la derecha) para notas, informes, tutoriales y borradores asistidos por IA. Cada documento vive en su propio espacio de trabajo con guardado automático, Markdown descargable y **Guardar en Notebook** con un clic.
-
-Selecciona cualquier texto y elige **Reescribir**, **Expandir** o **Acortar** — cada acción se ejecuta como una edición de agente rastreada que opcionalmente puede extraer de una base de conocimiento o la web.
-
-### 📖 Book Engine — «Libros vivos» interactivos
-
-<div align="center">
-<img src="../../assets/figs/dt-book.png" alt="Book Engine" width="800">
-</div>
-
-Dale a DeepTutor un tema, apúntalo a tu base de conocimiento y produce un libro estructurado e interactivo — no una exportación estática, sino un documento vivo que puedes leer, hacerte preguntas sobre él y discutir en contexto.
-
-Detrás de escena, un pipeline multiagente maneja el trabajo pesado: proponer un esquema, recuperar fuentes relevantes de tu KB, sintetizar un árbol de capítulos, planificar cada página y compilar cada bloque. Tú mantienes el control — revisa la propuesta, reordena capítulos y chatea junto a cualquier página.
-
-Las páginas se ensamblan a partir de 13 tipos de bloques — texto, llamada, quiz, tarjetas flash, código, figura, inmersión profunda, animación, demo interactiva (ahora incluyendo un **visor GeoGebra**), línea de tiempo, grafo de conceptos, sección y nota de usuario.
-
-### 📚 Knowledge Bases — Bibliotecas de documentos listas para RAG
-
-<div align="center">
-<img src="../../assets/figs/dt-kb.png" alt="Knowledge Bases" width="800">
-</div>
-
-Un espacio de trabajo dedicado para las colecciones de documentos que impulsan RAG. Cada base de conocimiento tiene cuatro pestañas:
-
-- **Files** — Explora las fuentes subidas, previsualiza PDFs en línea y consulta el tamaño/estado por archivo.
-- **Add documents** — Añade PDFs, archivos Office (DOCX / XLSX / PPTX), Markdown, texto plano y una amplia variedad de tipos de archivos de código/datos. Los documentos se enrutan automáticamente al extractor apropiado.
-- **Index versions** — Cada (re)indexación es una versión rastreada. Vuelve a un índice anterior, compara modelos de embeddings o inspecciona estadísticas de chunking sin perder la compilación anterior.
-- **Settings** — Elige el proveedor/modelo de embeddings, los parámetros de chunking y el reranker para la KB.
-
-La indexación está construida sobre **LlamaIndex** de extremo a extremo, con reindexado seguro ante fallos, detección de incompatibilidad de embeddings y manejo resiliente de vectores persistidos corruptos.
-
-### 🌐 Space — Tu biblioteca personal de aprendizaje
-
-<div align="center">
-<img src="../../assets/figs/dt-space.png" alt="Space" width="800">
-</div>
-
-Space es la contraparte de **lectura / revisión** de las superficies activas. Donde Chat / Co-Writer / Book son donde *produces*, Space es donde vive todo lo que produces, con búsqueda y reproducción.
-
-- **Chat History** — Cada conversación en todos los modos, con renombrado de título, eliminación y reanudación.
-- **Notebooks** — Guarda salidas de Chat, Research y Co-Writer en notebooks categorizados y codificados por color.
-- **Question Bank** — Cada pregunta de quiz generada automáticamente, marcable con favorito y mencionable con @ en el chat.
-- **Skills** — Archivos `SKILL.md` creados por el usuario que definen personas de enseñanza (nombre, descripción, disparadores, cuerpo). Cuando está activo, un skill se inyecta en el prompt del sistema del chat.
-
-### 🧠 Memory — Arquitectura de tres capas
-
-<div align="center">
-<img src="../../assets/figs/dt-memory.png" alt="Memory Workbench" width="800">
-</div>
-
-La memoria de DeepTutor es ahora un **pipeline de tres capas** con un panel de trabajo inspeccionable en `/memory`. El modelo de dos archivos v1 `SUMMARY.md` / `PROFILE.md` ha desaparecido; todo se migra al nuevo esquema en el primer inicio.
-
-| Capa | Rol | Almacenamiento |
-|:---|:---|:---|
-| **L1 · Espejo del espacio de trabajo** (EN VIVO) | Traza de solo adición de cada interacción, por superficie, por día. El registro sin pérdidas de lo que realmente sucedió. | `trace/<surface>/<YYYY-MM-DD>.jsonl` |
-| **L2 · Resúmenes por superficie** (CURADO) | Hechos específicos de la superficie extraídos por el consolidador. Cada hecho lleva citas de notas a pie de página de regreso a las trazas L1. | `L2/<surface>.md` |
-| **L3 · Conocimiento entre superficies** (SÍNTESIS) | Síntesis entre superficies: tu `profile`, línea de tiempo `recent`, `scope` del conocimiento y `preferences`. Afirmaciones matizadas, cada una respaldada por evidencia L2. | `L3/<recent\|profile\|scope\|preferences>.md` |
-
-Siete superficies alimentan el pipeline: **chat, notebook, quiz, kb, book, tutorbot, cowriter**. El consolidador está impulsado por LLM y se ejecuta de forma asíncrona — puedes dispararlo desde el panel de trabajo y ver la propagación L1 → L2 → L3.
-
-<div align="center">
-<img src="../../assets/figs/dt-memgraph.png" alt="Memory Graph" width="800">
-</div>
-
-El **Memory Graph** (`/memory/graph`) renderiza las tres capas a la vez: síntesis L3 en el centro, hechos L2 en el anillo intermedio, trazas L1 en el exterior, agrupadas por superficie. Pasa el cursor sobre cualquier nodo para una vista previa en línea; haz clic para bloquear el resaltado y rastrear las referencias L3 → L2 → L1 hacia adentro.
-
-### ⚙️ Settings — Centro de control unificado
-
-<div align="center">
-<img src="../../assets/figs/dt-settings.png" alt="Settings" width="800">
-</div>
-
-La superficie de ajustes se unificó en v1.4 y se dividió por ámbito, con un modelo de borrador / **Apply** para que los cambios sean atómicos y puedan revertirse antes de guardar:
-
-- **Appearance** — Idioma de la interfaz y tema (Cream, Snow, Dark, Glass).
-- **Status** — Sonda de salud en vivo para LLM, embeddings, búsqueda y backends de almacenamiento.
-- **LLM**, **Embedding**, **Search** — Catálogo de proveedores, URLs base, claves API y selección de modelos activos.
-- **Capabilities** — Ajustables por capacidad para Chat, Solve, Quiz, Research, Visualize y Co-Writer. Respaldados por un envoltorio unificado `emit_capability_result` y un `UsageTracker` compartido que muestra el costo por llamada.
-- **Memory** — Activa/desactiva ejecuciones del consolidador, configura la cadencia y el presupuesto, y accede al panel de trabajo de memoria.
-- **MCP servers** — Registra servidores externos de Model Context Protocol; sus herramientas se muestran junto a las herramientas integradas.
-- **Tools** — Inspecciona cada herramienta integrada, sus parámetros, estado (habilitado / próximamente) y estado de i18n.
-
----
-
-<a id="tutorbot"></a>
-### 🦞 TutorBot — Tutores de IA persistentes y autónomos
-
-<div align="center">
-<img src="../../assets/figs/tutorbot-architecture.png" alt="TutorBot Architecture" width="800">
-</div>
-
-TutorBot no es un chatbot — es un **agente persistente de múltiples instancias** construido sobre [nanobot](https://github.com/HKUDS/nanobot). Cada TutorBot ejecuta su propio bucle de agente con espacio de trabajo, memoria y personalidad independientes.
-
-<div align="center">
-<img src="../../assets/figs/dt-tutorbot.png" alt="TutorBot Agents" width="800">
-</div>
-
-- **Plantillas Soul** — Define la personalidad, el tono y la filosofía de enseñanza de tu tutor mediante archivos Soul editables.
-- **Espacio de trabajo independiente** — Cada bot tiene su propio directorio con memoria, sesiones, skills y configuración separados.
-- **Latido proactivo** — Los bots no solo responden — toman la iniciativa. El sistema de Heartbeat integrado permite revisiones de estudio recurrentes, recordatorios de repaso y tareas programadas.
-- **Acceso completo a herramientas** — Cada bot accede al conjunto de herramientas completo de DeepTutor: recuperación RAG, ejecución de código, búsqueda web, búsqueda de artículos académicos, razonamiento profundo y lluvia de ideas.
-- **Aprendizaje de Skills** — Enseña a tu bot nuevas habilidades añadiendo archivos de skills a su espacio de trabajo.
-- **Presencia multicanal** — Conecta bots a Telegram, Discord, Slack, Feishu, WeChat Work, DingTalk, Matrix, QQ, WhatsApp, Email y más.
-- **Equipos y subagentes** — Genera subagentes en segundo plano u orquesta equipos de múltiples agentes dentro de un solo bot.
-
-```bash
-deeptutor bot create math-tutor --persona "Profesor de matemáticas socrático que usa preguntas de sondeo"
-deeptutor bot create writing-coach --persona "Mentor de escritura paciente y orientado a los detalles"
-deeptutor bot list                  # Ver todos tus tutores activos
-```
-
----
-
-<a id="deeptutor-cli"></a>
-### ⌨️ DeepTutor CLI — Interfaz nativa para agentes
-
-<div align="center">
-<img src="../../assets/figs/cli-architecture.png" alt="DeepTutor CLI Architecture" width="800">
-</div>
-
-DeepTutor es completamente nativo para CLI. Cada capacidad, base de conocimiento, sesión, memoria y TutorBot está a un comando de distancia — sin necesidad de navegador. La CLI sirve tanto a humanos (con renderizado enriquecido en terminal) como a agentes de IA (con salida JSON estructurada).
-
-**Ejecución en un solo paso** — Ejecuta cualquier capacidad directamente desde el terminal:
-
-```bash
-deeptutor run chat "Explica la transformada de Fourier" -t rag --kb textbook
-deeptutor run deep_solve "Demuestra que √2 es irracional" -t reason
-deeptutor run deep_question "Álgebra lineal" --config num_questions=5
-deeptutor run deep_research "Mecanismos de atención en transformers"
-deeptutor run visualize "Dibuja la arquitectura de un transformer"
-```
-
-**REPL interactivo** — Una sesión de chat persistente con cambio de modo en vivo:
-
-```bash
-deeptutor chat --capability deep_solve --kb my-kb
-# Dentro del REPL: /cap, /tool, /kb, /history, /notebook, /config para cambiar al instante
-```
-
-**Ciclo de vida de la base de conocimiento**:
-
-```bash
-deeptutor kb create my-kb --doc textbook.pdf       # Crear desde documento
-deeptutor kb add my-kb --docs-dir ./papers/         # Añadir carpeta de artículos
-deeptutor kb search my-kb "descenso de gradiente"   # Buscar directamente
-deeptutor kb set-default my-kb                      # Establecer como KB predeterminada
-```
-
-**Modo de salida dual**:
-
-```bash
-deeptutor run chat "Resume el capítulo 3" -f rich    # Salida formateada y coloreada
-deeptutor run chat "Resume el capítulo 3" -f json    # Eventos JSON delimitados por líneas
-```
-
-**Continuidad de sesión**:
-
-```bash
-deeptutor session list                              # Listar todas las sesiones
-deeptutor session open <id>                         # Reanudar en REPL
+```text
+Help me configure my existing DeepTutor installation: https://github.com/HKUDS/DeepTutor.
+First read SKILL.md and docs-for-dev/AGENT_SETUP.md in the matching checkout (or in that repository if no local source is available).
+Identify the installation, version, running instance, account, and runtime home. Reuse my environment and preserve existing files, settings, and pending drafts.
+Help me connect a provider and select a chat model; configure embedding, search, and other services only as needed. Ask for missing model choices or credential sources; do not ask me to paste API keys into chat or print them.
+Follow the guide and the installed CLI's --help to configure and verify this same instance. Finish with what changed, actual check results, and any remaining steps.
 ```
 
 <details>
-<summary><b>Referencia completa de comandos CLI</b></summary>
+<summary><b>Escritorio — macOS y Windows (vista previa)</b></summary>
 
-**Nivel superior**
+**Open DeepTutor** incluye Python, Node.js y el espacio de trabajo de aprendizaje completo, por lo que no necesitas una terminal ni instalar runtimes por separado. Descarga las compilaciones de escritorio publicadas desde la [última versión de GitHub](https://github.com/HKUDS/DeepTutor/releases/latest) y elige el instalador correspondiente a tu equipo en la tabla siguiente.
 
-| Comando | Descripción |
-|:---|:---|
-| `deeptutor run <capability> <message>` | Ejecutar cualquier capacidad en un solo turno (`chat`, `deep_solve`, `deep_question`, `deep_research`, `math_animator`, `visualize`) |
-| `deeptutor chat` | REPL interactivo con `--capability`, `--tool`, `--kb`, `--language` opcionales |
-| `deeptutor serve` | Iniciar el servidor de API de DeepTutor |
+Para las vistas previas de desarrollo, abre una ejecución correcta del [workflow Desktop Release](https://github.com/HKUDS/DeepTutor/actions/workflows/desktop-release.yml?query=branch%3Adev) y descarga el **Artifact** correspondiente. Estas vistas previas requieren iniciar sesión en GitHub y caducan a los siete días; las descargas de versiones publicadas no.
 
-**`deeptutor bot`**
+| Tu equipo | Destino de descarga | Instalador |
+| --- | --- | --- |
+| **Mac con Apple Silicon** | `macos-arm64` | Abre el DMG y arrastra **Open DeepTutor** a **Applications**. |
+| **Mac con Intel** | `macos-x64` | Abre el DMG y arrastra **Open DeepTutor** a **Applications**. |
+| **Windows x64** | `windows-x64` | Ejecuta el Setup `.exe`, o extrae el ZIP portátil e inicia `Open DeepTutor.exe`. |
+| **Linux x64** | `linux-x64` | Ejecuta el `.AppImage` o instala el paquete `.deb`. |
 
-| Comando | Descripción |
-|:---|:---|
-| `deeptutor bot list` | Listar todas las instancias de TutorBot |
-| `deeptutor bot create <id>` | Crear e iniciar un nuevo bot (`--name`, `--persona`, `--model`) |
-| `deeptutor bot start <id>` | Iniciar un bot |
-| `deeptutor bot stop <id>` | Detener un bot |
-
-**`deeptutor kb`**
-
-| Comando | Descripción |
-|:---|:---|
-| `deeptutor kb list` | Listar todas las bases de conocimiento |
-| `deeptutor kb info <name>` | Mostrar detalles de la base de conocimiento |
-| `deeptutor kb create <name>` | Crear desde documentos (`--doc`, `--docs-dir`) |
-| `deeptutor kb add <name>` | Añadir documentos incrementalmente |
-| `deeptutor kb search <name> <query>` | Buscar en una base de conocimiento |
-| `deeptutor kb set-default <name>` | Establecer como KB predeterminada |
-| `deeptutor kb delete <name>` | Eliminar una base de conocimiento (`--force`) |
-
-**`deeptutor memory`**
-
-| Comando | Descripción |
-|:---|:---|
-| `deeptutor memory show [file]` | Ver memoria (`summary`, `profile` o `all`) |
-| `deeptutor memory clear [file]` | Borrar memoria (`--force`) |
-
-**`deeptutor session`**
-
-| Comando | Descripción |
-|:---|:---|
-| `deeptutor session list` | Listar sesiones (`--limit`) |
-| `deeptutor session show <id>` | Ver mensajes de la sesión |
-| `deeptutor session open <id>` | Reanudar sesión en REPL |
-| `deeptutor session rename <id>` | Renombrar una sesión (`--title`) |
-| `deeptutor session delete <id>` | Eliminar una sesión |
-
-**`deeptutor notebook`**
-
-| Comando | Descripción |
-|:---|:---|
-| `deeptutor notebook list` | Listar notebooks |
-| `deeptutor notebook create <name>` | Crear un notebook (`--description`) |
-| `deeptutor notebook show <id>` | Ver registros del notebook |
-| `deeptutor notebook add-md <id> <path>` | Importar markdown como registro |
-| `deeptutor notebook replace-md <id> <rec> <path>` | Reemplazar un registro markdown |
-| `deeptutor notebook remove-record <id> <rec>` | Eliminar un registro |
-
-**`deeptutor book`**
-
-| Comando | Descripción |
-|:---|:---|
-| `deeptutor book list` | Listar todos los libros en el espacio de trabajo |
-| `deeptutor book health <book_id>` | Verificar la deriva del KB y la salud del libro |
-| `deeptutor book refresh-fingerprints <book_id>` | Actualizar huellas digitales del KB y borrar páginas obsoletas |
-
-**`deeptutor config` / `plugin` / `provider`**
-
-| Comando | Descripción |
-|:---|:---|
-| `deeptutor config show` | Imprimir resumen de la configuración actual |
-| `deeptutor plugin list` | Listar herramientas y capacidades registradas |
-| `deeptutor plugin info <name>` | Mostrar detalles de herramienta o capacidad |
-| `deeptutor provider login <provider>` | Autenticación del proveedor |
+Las compilaciones de vista previa para Windows no están firmadas y pueden mostrar una advertencia de SmartScreen. Consulta la [guía de escritorio](../../apps/desktop/README.md) para obtener información sobre firma, datos locales y compilaciones desde el código fuente.
 
 </details>
 
----
+<details>
+<summary><b>Docker — La forma más rápida de probar la aplicación completa</b></summary>
 
-<a id="multi-user"></a>
-### 👥 Multiusuario — Despliegues compartidos con espacios de trabajo por usuario
-
-<div align="center">
-<img src="../../assets/figs/dt-multi-user.png" alt="Multi-User" width="800">
-</div>
-
-Activa la autenticación y DeepTutor se convierte en un despliegue multitenant con **espacios de trabajo aislados por usuario** y **recursos curados por el administrador**. La primera persona en registrarse se convierte en el administrador y configura modelos, claves API y bases de conocimiento en nombre de todos los demás.
-
-**Inicio rápido (5 pasos):**
+Ejecuta la aplicación Web completa sin instalar Python ni Node.js:
 
 ```bash
-# 1. Habilita la autenticación en data/user/settings/auth.json:
-#    {"enabled": true, "token_expire_hours": 24, "cookie_secure": false}
-
-# 2. Reinicia el stack web.
-deeptutor start
-
-# 3. Abre http://localhost:3782/register y crea la primera cuenta.
-#    El primer registro es el único público; ese usuario se convierte en admin
-#    y el endpoint /register se cierra automáticamente después.
-
-# 4. Como admin, navega a /admin/users → "Add user" para aprovisionar compañeros.
-
-# 5. Para cada usuario, haz clic en el icono de deslizador → asigna perfiles LLM,
-#    bases de conocimiento y skills. Guardar.
+docker run --rm --name deeptutor \
+  -p 127.0.0.1:3782:3782 \
+  -v deeptutor-data:/app/data \
+  ghcr.io/hkuds/deeptutor:latest
 ```
 
-**Lo que ve el administrador:**
+Abre [http://127.0.0.1:3782](http://127.0.0.1:3782). El volumen con nombre conserva la configuración y los datos locales; la aplicación Web solo necesita el puerto `3782`. Consulta la [guía de Docker](https://docs.deeptutor.info/get-started/docker/) para espacios de trabajo del host, servicios de modelos locales, proxies inversos y despliegue en producción.
 
-- **Página completa de Settings** en `/settings` — gestiona proveedores LLM / embeddings / búsqueda, claves API, catálogos de modelos y "Apply" en tiempo de ejecución.
-- **Gestión de usuarios** en `/admin/users` — crear, promover, degradar y eliminar cuentas.
-- **Editor de concesiones** — para cada usuario no administrador, elige los perfiles de modelos, bases de conocimiento y skills que pueden usar. Las concesiones llevan **solo IDs lógicos**; las claves API nunca cruzan el límite de concesión.
-- **Registro de auditoría** — cada cambio de concesión se añade a `multi-user/_system/audit/usage.jsonl`.
+</details>
 
-**Lo que obtienen los usuarios ordinarios:**
+<details>
+<summary><b>PyPI — Aplicación Web completa y CLI</b></summary>
 
-- **Espacio de trabajo aislado** bajo `multi-user/<uid>/` — su propio historial de chat (`chat_history.db`), memoria, notebooks y bases de conocimiento personales.
-- **Acceso de solo lectura** a las bases de conocimiento y skills asignados por el admin.
-- **Página de Settings redactada** — solo tema, idioma y un resumen de los modelos concedidos.
-- **LLM con ámbito** — los turnos de chat se enrutan a través del modelo asignado por el admin.
+Usa **Python 3.11–3.14** y **Node.js 20.9+**. En la versión modular 1.7.0, `deeptutor[full]` instala la aplicación Web y la CLI; `deeptutor` sin extras instala el chat básico y el SDK.
 
-**Esquema del espacio de trabajo:**
-
-```
-multi-user/
-├── _system/
-│   ├── auth/users.json          # Credenciales hasheadas, roles
-│   ├── auth/auth_secret         # Secreto de firma JWT (autogenerado)
-│   ├── grants/<uid>.json        # Concesiones de recursos por usuario (gestionadas por admin)
-│   └── audit/usage.jsonl        # Registro de auditoría
-└── <uid>/
-    ├── user/
-    │   ├── chat_history.db
-    │   ├── settings/interface.json
-    │   └── workspace/{chat,co-writer,book,...}
-    ├── memory/{SUMMARY.md,PROFILE.md}
-    └── knowledge_bases/...
+```bash
+mkdir -p my-deeptutor && cd my-deeptutor
+python -m pip install -U "deeptutor[full]"
+deeptutor init     # ports + LLM provider + optional embedding/search
+deeptutor start    # starts backend + frontend
 ```
 
-**Referencia de configuración:**
+Abre la URL que aparece en la terminal, por defecto [http://127.0.0.1:3782](http://127.0.0.1:3782). Pulsa `Ctrl+C` para detener ambos servicios.
 
-| Ajuste | Requerido | Descripción |
-|:---|:---|:---|
-| `data/user/settings/auth.json: enabled` | Sí | Establece `true` para habilitar la autenticación multiusuario. Predeterminado `false` (modo mono-usuario). |
-| `multi-user/_system/auth/auth_secret` | Recomendado | Secreto de firma JWT. Se genera automáticamente en el primer inicio autenticado si falta. |
-| `data/user/settings/auth.json: token_expire_hours` | No | Tiempo de vida del JWT; predeterminado `24`. |
-| `data/user/settings/auth.json: username/password_hash` | No | Credencial de arranque opcional para un solo usuario sin cabeza. |
-| `data/user/settings/system.json` | No | `deeptutor start` deriva las banderas de autenticación del frontend desde la configuración en tiempo de ejecución. |
+**Actualización desde 1.6.15 o una versión anterior:** detén DeepTutor, haz una copia de seguridad del hogar de ejecución y desinstala el paquete antiguo `deeptutor-cli` antes de instalar la nueva familia. Conserva el mismo `DEEPTUTOR_HOME` y después ejecuta `python -m pip check` y `deeptutor module list`. Consulta la [guía de PyPI y migración](https://docs.deeptutor.info/get-started/pypi/) para ver los comandos exactos de actualización.
 
-> ⚠️ **El modo PocketBase (`integrations.pocketbase_url` configurado) es solo para un único usuario.** Los despliegues multiusuario deben mantener `integrations.pocketbase_url` en blanco y usar el backend predeterminado JSON/SQLite.
+</details>
 
-> ⚠️ **Recomendación de proceso único.** La promoción del primer usuario a administrador está protegida por un `threading.Lock` en proceso. Los despliegues con múltiples trabajadores deben aprovisionar el primer administrador sin conexión o respaldar el almacén de usuarios con un sistema externo.
+<details>
+<summary><b>Código fuente — Dev actual y colaboradores</b></summary>
 
-<a id="community"></a>
-## 🌐 Comunidad y ecosistema
+Usa **Python 3.11–3.14** y **Node.js 22 LTS** para coincidir con CI y Docker.
 
-DeepTutor está construido sobre los hombros de proyectos de código abierto excepcionales:
+```bash
+git clone --branch dev https://github.com/HKUDS/DeepTutor.git
+cd DeepTutor
+python3 -m venv .venv && source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements/full.txt
+python -m pip install -e . --no-deps
+( cd web && npm ci --legacy-peer-deps )
+deeptutor init
+deeptutor start --dev
+```
 
-| Proyecto | Rol en DeepTutor |
-|:---|:---|
-| [**nanobot**](https://github.com/HKUDS/nanobot) | Motor de agente ultraligero que impulsa TutorBot |
-| [**LlamaIndex**](https://github.com/run-llama/llama_index) | Pipeline RAG y columna vertebral de indexación de documentos |
-| [**ManimCat**](https://github.com/Wing900/ManimCat) | Generación de animaciones matemáticas impulsada por IA para Math Animator |
+Usa `deeptutor start` sin `--dev` para una compilación de producción. Las dependencias opcionales se instalan desde la raíz del repositorio, por ejemplo `python scripts/install_extras.py dev,partners,math-animator`. Consulta la [guía de instalación desde el código fuente](https://docs.deeptutor.info/get-started/from-source/) para Conda, extras y solución de problemas, o la [guía de configuración para agentes](../../docs-for-dev/AGENT_SETUP.md) para permitir que un agente con acceso a la terminal realice y verifique la configuración.
 
-**Del ecosistema HKUDS:**
+</details>
 
-| [⚡ LightRAG](https://github.com/HKUDS/LightRAG) | [🤖 AutoAgent](https://github.com/HKUDS/AutoAgent) | [🔬 AI-Researcher](https://github.com/HKUDS/AI-Researcher) | [🧬 nanobot](https://github.com/HKUDS/nanobot) |
-|:---:|:---:|:---:|:---:|
-| RAG Simple y Rápido | Framework de Agentes Sin Código | Investigación Automatizada | Agente de IA Ultraligero |
+<details>
+<summary><b>CLI — Uso desde la terminal y por agentes</b></summary>
 
+Para una instalación mínima desde la terminal, usa el wheel básico; no se necesitan Node.js ni el frontend Web:
 
-## 🤝 Contribuciones
+```bash
+mkdir -p my-deeptutor && cd my-deeptutor
+python -m pip install -U deeptutor
+deeptutor init --cli
+deeptutor chat
+```
+
+El núcleo incluye Chat, Ask Questions, la CLI y el SDK; las demás capacidades y comandos de gestión requieren sus módulos de funciones correspondientes. Para la instalación actual desde el código fuente de `dev` y las dependencias opcionales, consulta la [guía de solo CLI](https://docs.deeptutor.info/get-started/cli-only/). La [referencia de la CLI](#️-deeptutor-cli--interfaz-nativa-de-agentes) más abajo describe las ejecuciones puntuales y la salida legible por máquinas.
+
+</details>
+
+**Espacios de trabajo y configuración avanzada:** consulta [Espacios de trabajo de contenido](../../docs-for-dev/workspaces.md), [Persistencia de datos locales](../../docs-for-dev/DATA_STORAGE.md), [Contenedorización y despliegue con sandbox](../../docs-for-dev/CONTAINERIZATION.md), [Referencia de configuración](https://docs.deeptutor.info/get-started/pypi/#config-files-under-datausersettings) y [Solución de problemas](https://docs.deeptutor.info/get-started/troubleshooting/).
+
+## 📖 Explorar DeepTutor
+
+Empieza con un **espacio de trabajo** para cada materia o proyecto. Inicio, Aprendizaje y Recursos cambian con el espacio de trabajo activo; Partners y Personalización permanecen disponibles en todos los espacios de trabajo.
+
+| Área | Ámbito | Qué contiene |
+| --- | --- | --- |
+| **Inicio** | Espacio de trabajo | Chat, Task Board, Calendar y Cuaderno de aprendizaje |
+| **Aprendizaje** | Espacio de trabajo | Books, Mastery Path, Immersive Reading y Practice |
+| **Recursos** | Espacio de trabajo | Historial de chat, Favoritos, Diario de aprendizaje, Banco de preguntas y Centro de Conocimiento |
+| **Partners** | Cuenta | Compañeros persistentes, Partner Groups, acceso a recursos y canales de IM |
+| **Personalización** | Cuenta | Mis Agentes, Personas, Skills, Servicios MCP, Aplicaciones CLI, Memory y Settings |
+
+<details>
+<summary><b>🏗️ Arquitectura del sistema</b></summary>
 
 <div align="center">
-
-Esperamos que DeepTutor sea un regalo para la comunidad. 🎁
-
-<a href="https://github.com/HKUDS/DeepTutor/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=HKUDS/DeepTutor&max=999" alt="Contributors" />
-</a>
-
+<img src="../../assets/figs/system/system-architecture.svg" alt="Arquitectura del sistema DeepTutor" width="900">
 </div>
 
-Consulta [CONTRIBUTING.md](../../CONTRIBUTING.md) para obtener pautas sobre cómo configurar tu entorno de desarrollo, estándares de código y flujo de trabajo de pull requests.
+</details>
 
-## ⭐ Historial de estrellas
+<details>
+<summary><b>🏠 Inicio — Conversaciones, tareas, notas y calendario</b></summary>
+
+Inicio es donde comienza el trabajo diario: habla con el tutor, organiza las próximas acciones y desarrolla tus propias notas en el espacio de trabajo actual. Calendar ofrece una vista de toda la cuenta sin perder el espacio de trabajo de origen de los eventos de estudio.
+
+<details>
+<summary><b>💬 Chat — El bucle de agente que realmente usas</b></summary>
+
+Chat es la capacidad predeterminada y el lugar donde comienza la mayor parte del trabajo. Un único hilo puede conversar normalmente, llamar herramientas, fundamentarse en bases de conocimiento seleccionadas, leer adjuntos, generar imágenes, consultar subagentes, escribir registros de notebook y continuar con el mismo contexto entre turnos.
+
+<div align="center">
+<img src="../../assets/figs/web-dev/chat.png" alt="Espacio de trabajo de chat DeepTutor" width="900">
+</div>
+
+El tutor llama a herramientas según las necesite y puede detenerse para hacer preguntas aclaratorias. **Personalizar página**, en la esquina superior derecha, permite elegir los modos visibles y los controles de Skills, MCP, Partners, Preferencias y entrada de voz. En **Prompts iniciales**, añade, edita o elimina los títulos y prompts de Explicar, Resolver, Practicar, Planificar e Investigar. Guardar aplica las preferencias de tu cuenta; Cancelar descarta los cambios y Restaurar valores predeterminados recupera las opciones originales.
+
+<div align="center">
+<img src="../../assets/figs/system/chat-agent-loop.svg" alt="Bucle de agente de chat DeepTutor" width="900">
+</div>
+
+Las herramientas activables por el usuario son `brainstorm`, `web_search`, `paper_search`, `zotero_search`, `reason` y `geogebra_analysis` — más `imagegen` y `videogen` una vez que configures el modelo de generación correspondiente. Las herramientas contextuales como `rag`, `kb_files`, `knowledge_frontier`, `read_source`, `read_memory`, `write_memory`, `read_skill`, `load_tools`, `exec`, `web_fetch`, `ask_user`, `list_favorites`, `save_favorite`, `write_note`, `search_notes`, `question_bank`, `github`, `consult_subagent`, `workspace_list`, `workspace_read`, `workspace_search`, `workspace_present` y `workspace_export` se montan automáticamente cuando el turno tiene el contexto adecuado.
+
+El contexto es de dos tipos: el **contexto de sesión persistente** (capacidad, espacio de trabajo o curso, herramientas, bases de conocimiento, persona, modelo y esfuerzo de razonamiento compatible, y estado de Reading / Mastery) se conserva entre turnos; las **referencias** (archivos, historial de chat, libros, secciones de lectura, cuadernos, entradas seleccionadas del banco de preguntas, agentes importados) proceden del menú `+` y se aplican a un solo turno por defecto, o a todos los turnos cuando se fijan. El botón de voz solo transcribe el mensaje actual.
+
+**Límites de salida ocupados solo por razonamiento.** El bucle de agente compartido reintenta una vez cuando el razonamiento interno agota el presupuesto de salida sin producir una respuesta ni una acción de herramienta. La estrategia predeterminada `prompt` mantiene el mismo presupuesto. Para detenerse inmediatamente, establece `strategy: stop` dentro de `capabilities.chat.reasoning_budget_recovery` en el archivo `settings/agents.yaml` del runtime. Un presupuesto explícitamente mayor puede ayudar a los modelos que necesitan más espacio, a cambio de una posible mayor latencia y consumo:
+
+```yaml
+capabilities:
+  chat:
+    responding:
+      max_tokens: 8000
+    reasoning_budget_recovery:
+      strategy: increase_output_budget
+      max_tokens: 16000
+```
+
+El límite de recuperación debe superar el límite normal de salida y ser como máximo 131072; elige un valor compatible con tu modelo. Solo se aplica a una llamada de recuperación, conserva los límites existentes de rondas y tiempos de espera de solicitudes y no modifica el esfuerzo de razonamiento. La traza registra la política, los límites anteriores y nuevos, los presupuestos efectivos por llamada y el consumo acumulado. El truncamiento de respuestas visibles mantiene su continuación habitual. Con el runtime experimental `typescript-native`, las políticas explícitas `stop` o `increase_output_budget` seleccionan el host de efectos compartido de Python con el planificador de TypeScript antes de iniciar el turno; el resultado indica ese motivo de compatibilidad.
+
+El constructor de historial de Python también aplica su plan de historial después de la condensación. Si un intercambio completo conservado sigue superando ese presupuesto, el turno se detiene con `history_budget_exceeded` antes de generar la respuesta. Los mensajes guardados y los pares de llamadas a herramientas y resultados permanecen intactos; inicia una conversación nueva o acorta el intercambio anterior demasiado extenso para continuar. Este presupuesto de historial es independiente de la capacidad total de la ventana de contexto del modelo.
+
+Con el perfil completo, Inicio mantiene **Chat**, **Ask Questions**, **Quiz**, **Visualize** y **Video Lesson** a un clic; **Research** para informes con citas y **Solve** para razonamiento desarrollado se encuentran en *Más capacidades*. Selecciona texto en una respuesta para abrir **Little Tutor**, un hilo centrado en la barra lateral que permanece anidado bajo la conversación de origen. Con al menos tres mensajes enviados, el margen izquierdo muestra una marca para cada pregunta cuando hay espacio; pasa el cursor para obtener una vista previa, haz clic para volver a ella o usa **Alt/Option + ↑/↓** para desplazarte entre preguntas.
+
+</details>
+
+<details>
+<summary><b>✅ Task Board y Calendar — Organiza el aprendizaje diario</b></summary>
+
+**Task Board** sigue las tareas de estudio en To do, In progress y Done, con notas, controles de movimiento mediante arrastrar y soltar o accesibles desde el teclado, y un archivo desde el que puedes restaurarlas. Las tareas permanecen en el espacio de trabajo actual y no requieren configurar ningún modelo.
+
+**Calendar** reúne sesiones de estudio personales, eventos recurrentes y recordatorios, con exportación `.ics` para Apple Calendar, Google Calendar, Outlook y Thunderbird. Las superposiciones del espacio de trabajo, como fechas de vencimiento de tareas y repasos, permanecen conectadas a su espacio de trabajo de origen.
+
+</details>
+
+<details>
+<summary><b>✍️ Cuaderno de Aprendizaje — Páginas, fuentes y Dito</b></summary>
+
+<div align="center">
+<img src="../../assets/figs/web-dev/co-writer.png" alt="Páginas del Cuaderno de aprendizaje" width="900">
+</div>
+
+El Cuaderno de aprendizaje, antes Co-Writer, organiza tus propios escritos en páginas, subpáginas y bloques dentro del espacio de trabajo activo. Importa documentos Word, organiza un árbol de páginas e inserta registros originales de Favoritos como evidencia. Las páginas mantienen visible su estado de guardado y se exportan a Markdown o Word; el contenido interactivo se convierte en estático en Word.
+
+**Exportar tarjetas flash a Anki.** Las páginas del cuaderno pueden incluir Flash Cards. En una página que las tenga, abre el menú de la página y elige **Export flashcards (Anki)**. En la cola de repaso del cuaderno, elige **Export all for Anki**. En Anki, usa **File → Import** y selecciona el archivo `.txt` descargado. Las tarjetas se añaden a un mazo llamado `DeepTutor::<note title>` con los campos de anverso y reverso, las etiquetas y las expresiones matemáticas intactos. Volver a importar el mismo archivo actualiza las tarjetas existentes en lugar de duplicarlas. El calendario de repaso propio de DeepTutor no se incluye.
+
+<div align="center">
+<img src="../../assets/figs/web-dev/notebook-detail.png" alt="Editor de bloques del Cuaderno de aprendizaje y Dito" width="900">
+</div>
+
+Comenta un pasaje o bloque con **Dito**: pídele una explicación, un ejemplo, una reescritura o una pregunta de práctica. Las conversaciones permanecen vinculadas a la página y línea correspondientes. Revisa los cambios propuestos antes de aceptarlos, o inserta una respuesta debajo de la línea y sigue trabajando. Favoritos conserva los registros de las fuentes; el cuaderno es donde construyes tu propia comprensión.
+
+</details>
+
+</details>
+
+<details>
+<summary><b>🎓 Aprendizaje — Libros, rutas, lectura y práctica</b></summary>
+
+Aprendizaje es el área de estudio del espacio de trabajo actual. Crea una actividad desde **Aprendizaje → Nuevo aprendizaje** y vuelve a abrirla desde **Todo el aprendizaje** con su progreso, sus conversaciones y el contexto de las fuentes intactos.
+
+<div align="center">
+<img src="../../assets/figs/web-dev/learning.png" alt="Actividades de aprendizaje en el espacio de trabajo actual" width="900">
+</div>
+
+| Actividad | Para qué usarla | Qué conservas |
+| --- | --- | --- |
+| **Book** | Crear un libro interactivo y estructurado a partir de fuentes seleccionadas | Capítulos editables, bloques tipados, progreso de lectura y Page Chat |
+| **Mastery Path** | Dividir un objetivo de aprendizaje en temas y estudio guiado | Un mapa de puntos de conocimiento, conversaciones por tema y evidencia de dominio |
+| **Immersive Reading** | Trabajar junto a un documento, página web, vídeo o fuente de audio | Conversaciones vinculadas a la fuente, citas verificadas, destacados, notas y progreso |
+| **Practice** | Repasar preguntas recopiladas o importadas | Respuestas, errores, valoraciones de recuerdo y la próxima fecha de repaso |
+
+<details>
+<summary><b>📖 Book — Libros vivos de tus materiales</b></summary>
+
+<div align="center">
+<img src="../../assets/figs/web-dev/books.png" alt="Biblioteca de libros DeepTutor" width="900">
+</div>
+
+Book convierte las fuentes seleccionadas en un **libro vivo** interactivo — no un PDF estático, sino un entorno de lectura construido a partir de bloques tipados. Un libro puede comenzar desde bases de conocimiento, Favoritos, bancos de preguntas o historial de chat; el flujo de creación propone un esquema de capítulos antes de que se genere el contenido, así revisas la estructura en lugar de aceptar una salida de un solo intento sin verla antes.
+
+Si introduces solo un tema, Book usa el conocimiento general del modelo configurado. Para incluir información actual de la web, pide primero a Chat que investigue el tema con Web Search y luego selecciona esa conversación como fuente al crear el libro. Book no ejecuta Web Search ni Web Fetch automáticamente cuando introduces un tema.
+
+<p align="center">
+<img src="../../assets/figs/web-dev/book-quiz.png" alt="Bloque de quiz en Book" width="31%">
+&nbsp;
+<img src="../../assets/figs/web-dev/book-detail.png" alt="Esquema y capítulos de Book" width="31%">
+&nbsp;
+<img src="../../assets/figs/web-dev/book-widget.png" alt="Bloque de widget interactivo en Book" width="31%">
+</p>
+
+Cada capítulo se compila en bloques tipados editables — texto, callouts, quizzes, tarjetas flash, líneas de tiempo, código, figuras, HTML interactivo, animaciones, gráficos de conceptos, profundizaciones y notas de usuario — con su propio Page Chat. Revisa y deshaz las ediciones de capítulos o secciones; inserta, mueve, regenera, reescribe o cambia bloques; los pasajes seleccionados entran en una bandeja de capturas de aprendizaje. El progreso, los marcadores, los intentos de quiz, las capturas y Page Chat se mantienen privados para cada lector incluso cuando un libro del administrador se comparte en modo de solo lectura o edición colaborativa; la eliminación de libros compartidos sigue siendo exclusiva del administrador. Cualquier libro se exporta a Markdown, las compilaciones largas se pausan y reanudan, `deeptutor book health` señala divergencias en las fuentes y `deeptutor book refresh-fingerprints` actualiza la referencia de las fuentes.
+
+</details>
+
+</details>
+
+<details>
+<summary><b>🗂️ Recursos — Materiales y registros de aprendizaje guardados</b></summary>
+
+Recursos es la biblioteca reutilizable del espacio de trabajo actual. Conserva aquí el material original, los resultados guardados y los registros de aprendizaje para poder adjuntarlos a nuevas conversaciones y actividades sin mezclar proyectos.
+
+<details>
+<summary><b>📚 Centro de Conocimiento — Bibliotecas RAG multi-motor</b></summary>
+
+<div align="center">
+<img src="../../assets/figs/web-dev/knowledge.png" alt="Centro de Conocimiento DeepTutor" width="900">
+</div>
+
+Las bases de conocimiento son las colecciones de documentos detrás del RAG — fundamentan los turnos de Chat, las ediciones del Cuaderno de aprendizaje, la generación de Book y las conversaciones de Partner. Lo que las distingue es la **elección de motores de recuperación**: **LlamaIndex** (el predeterminado, vector híbrido + BM25 con reranking opcional mediante cross-encoder e índices FAISS exact-flat o HNSW), **PageIndex** (recuperación por razonamiento con citas a nivel de página, hospedado o autoalojado OSS), **GraphRAG** y **LightRAG** (recuperación por grafo de conocimiento), **LightRAG Server** (recuperación delegada a una instancia externa de LightRAG a la que te conectas por HTTP), **WeKnora** (recuperación desde una base de conocimiento de tu despliegue autoalojado, sin índice local ni copia de documentos), **Tencent IMA** (una biblioteca que curas en IMA — consultada, explorada y con escritura de vuelta a través de su OpenAPI), **MarginNote 4** (tus datos de estudio de MN4 — documentos, extractos, tarjetas de mapa mental y los enlaces entre ellos — enviados por el Add-on de la app y navegados con herramientas dedicadas), **Kiwix** (un archivo ZIM consultable servido por HTTP sin indexación local), o un vault **Obsidian** vinculado que el tutor lee y escribe en el lugar. Cada KB está vinculada a un motor.
+
+<div align="center">
+<img src="../../assets/figs/web-dev/knowledge-create.png" alt="Crear una base de conocimiento" width="900">
+</div>
+
+¿Estás migrando una biblioteca existente de Obsidian, Hermes o Markdown? Consulta la [guía de migración de conocimiento](../../docs-for-dev/KNOWLEDGE_MIGRATION.md) para conocer las rutas de vault conectado y copia indexada.
+
+Al crear una KB, puedes **crear nueva** (subir e indexar documentos), **vincular existente** (reutilizar un índice en su ubicación) o **conectar Kiwix** (buscar bajo demanda en un archivo ZIM servido). Elige su espacio de trabajo de almacenamiento al crearla; una KB existente puede trasladarse entre espacios de trabajo tras una vista previa, conservando las asignaciones y las referencias guardadas. Una KB también puede rastrear **repositorios de GitHub** (repositorio, rama y patrón glob) o **URLs de sitios de documentación** (con límites de profundidad de rastreo y número de páginas, resincronizadas cada 24 h por defecto); la sincronización compara hashes para detectar contenido añadido, modificado y eliminado, de modo que la documentación que sigues se mantiene actualizada sin volver a subirla, y las **carpetas vinculadas** recogen archivos locales nuevos o modificados al sincronizar. La reindexación escribe un nuevo directorio `version-N` plano y conserva los anteriores, de modo que un índice funcional nunca se destruye a mitad de la reconstrucción. Un solo documento puede eliminarse incluso de una base en estado de **error** — descartando un archivo que no se pudo analizar sin necesidad de borrar y reconstruir todo. El análisis de documentos — Text-only, MinerU, Docling, Tika, markitdown, PyMuPDF4LLM o LiteParse — y un modelo opcional de descripción de imágenes se eligen en **Settings → Knowledge & documents**, con descargas de modelos locales desactivadas por defecto. Docling también puede ejecutarse en modo **remoto** contra un servidor Docling Serve (sin necesidad de instalación local ni modelos), configurado en esa página (`mode=remote`, una URL base de servidor y una clave API opcional) o las variables de entorno `DOCLING_MODE` / `DOCLING_API_BASE_URL` / `DOCLING_API_TOKEN`. Tika es solo remoto y apunta al servidor Apache Tika configurado en esa página. La CLI refleja el ciclo de vida con `list/info/create/connect-kiwix/add/search/eval/eval-diff/set-default/delete`, comandos para añadir o eliminar fuentes, `list-sources` y `sync`.
+
+El motor LightRAG integrado se instala con `pip install 'deeptutor[rag-lightrag]'`. Ese extra contiene el SDK de LightRAG compatible pero no instala MinerU. Elige MinerU de forma independiente en Document Parsing y configura su modo en la nube o instala su CLI local vigente cuando se desee un análisis estructurado. MinerU acepta PDF, imágenes rasterizadas comunes, DOCX, PPTX y XLSX; el comando heredado `magic-pdf` sigue limitado a PDF. Text-only y los demás motores de análisis no requieren MinerU.
+
+Las consultas nativas de LightRAG y la indexación incremental requieren la configuración de embeddings registrada por el índice publicado, incluyendo el modelo, la dimensión y la identidad del endpoint. Si cambia, restaura la configuración original o reconstruye con el embedding actual; los índices sin una identidad de embeddings registrada requieren una reconstrucción. Las vistas de detalle de la base de conocimiento y de versión de índice muestran orientación de recuperación, mientras los archivos permanecen disponibles para visualización y descarga.
+
+Las respuestas HTTP de embeddings compatibles con OpenAI que incluyen índices de vector explícitos se restauran al orden de entrada. Los índices repetidos, ausentes o no válidos se rechazan antes de que los vectores lleguen a la indexación; las respuestas de proxy sin índices conservan el orden posicional. Si una pasarela devolvía anteriormente vectores indexados en un orden distinto, reconstruye los índices afectados para sustituir sus antiguas asociaciones entre texto y vector. Los archivos de índice existentes se conservan.
+
+**Evaluar una base de conocimiento.** Con varios motores disponibles, «¿cuál recupera mejor aquí?» es una pregunta empírica, y `deeptutor kb eval` permite responderla. Escribe un conjunto de preguntas y respuestas (un objeto JSON por línea: una `query` y los pasajes `gold` que debería devolver una recuperación ideal), y evalúa la KB con `deeptutor kb eval <name> --dataset qa.jsonl --top-k 5 [--mode hybrid] [--save baseline.json]`. Cada caso se recupera por la misma ruta que usa un turno de chat; sus citas ordenadas se comparan con los pasajes de referencia mediante coincidencia exacta de texto o solapamiento léxico (los umbrales se ajustan con `--min-ratio`; no se evalúa la equivalencia semántica), y la ejecución informa de **Recall@k / Precision@k / nDCG@k / MRR / MAP / Hit@k**. Las métricas son funciones puras sobre la clasificación; ningún modelo juzga la salida. Compara informes guardados con `deeptutor kb eval-diff baseline.json candidate.json` para ver los cambios por métrica y por caso. Usa `--rewrite off` o `--rewrite standalone` en `kb eval` para comparar consultas originales y reescritas; los informes conservan la procedencia de la reescritura. Los casos cuya búsqueda falla (por un índice ausente o credenciales incorrectas) no reciben puntuación y se informan por separado, en lugar de reducir las medias. PageIndex usa el razonamiento para recuperar y no devuelve fragmentos ordenados, por lo que se excluye.
+
+```jsonl
+{"query": "Why do transformers scale attention?", "gold": ["Scaling keeps the dot products from growing with the dimension."]}
+```
+
+</details>
+
+<details>
+<summary><b>🗃️ Historial, Favoritos, Diario y Banco de preguntas</b></summary>
+
+<div align="center">
+<img src="../../assets/figs/web-dev/resources.png" alt="Recursos del espacio de trabajo activo" width="900">
+</div>
+
+**Historial de chat** vuelve a abrir conversaciones con su contexto de aprendizaje original. **Favoritos** conserva conversaciones y resultados originales útiles en colecciones movibles con exportación a Markdown, listos para insertar en un Cuaderno de aprendizaje. El **Diario de aprendizaje** registra la misión actual, el traspaso de la sesión y los registros de aprendizaje confirmados. El **Banco de preguntas** organiza preguntas, respuestas, explicaciones y errores; selecciona un conjunto para **Aprendizaje → Practice** a fin de repasar las áreas débiles y programar la repetición.
+
+</details>
+
+</details>
+
+<details>
+<summary><b>🤝 Partners — Compañeros persistentes en todos los espacios de trabajo</b></summary>
+
+Los Partners pertenecen a la cuenta y no a un espacio de trabajo de una materia. Cada compañero conserva su propia identidad, instrucciones, política de modelo, relaciones y canales, mientras usa una biblioteca privada o los recursos de un espacio de trabajo existente.
+
+<div align="center">
+<img src="../../assets/figs/web-dev/partners.png" alt="Espacio de trabajo de partners DeepTutor" width="900">
+</div>
+
+<details>
+<summary><b>Identidad, recursos del espacio de trabajo, grupos y canales</b></summary>
+
+Cada mensaje entrante de la Web o de IM se convierte en un turno normal de `ChatOrchestrator` — un Partner es «un chat que tiene personalidad y número de teléfono». Su `SOUL.md`, la selección de modelo, la política de herramientas y la biblioteca siguen siendo editables después de su creación. Un espacio de trabajo privado de Partner copia las bases de conocimiento, skills y colecciones de Favoritos asignadas; un espacio de trabajo vinculado comparte sus archivos y recursos actuales. Soul, las conversaciones y la memoria de relación permanecen separados en ambos modos.
+
+<div align="center">
+<img src="../../assets/figs/system/partners-architecture.png" alt="Arquitectura de partners DeepTutor" width="900">
+</div>
+
+**Partner Groups** reúne dos o más Partners en una conversación compartida con puestos diferenciados, modos seleccionables de debate y memoria compartida, e historial duradero. Los usuarios autenticados conservan sesiones privadas de Partner y memoria de relación incluso cuando se comparte un compañero.
+
+<div align="center">
+<img src="../../assets/figs/web-dev/partners-channels.png" alt="Configuración de canales IM por partner" width="900">
+</div>
+
+Los canales impulsados por esquema conectan a los compañeros con Feishu, Telegram, Slack, Discord, DingTalk, QQ/NapCat, WeCom, WhatsApp, Zulip, Mattermost, Matrix, Mochat y Microsoft Teams, según los extras instalados y las credenciales. La configuración desde el navegador admite incorporación mediante QR para determinados canales. Un Partner también puede conectarse mediante **Personalización → Mis Agentes** y consultarse desde un turno normal de Chat.
+
+</details>
+
+</details>
+
+<details>
+<summary><b>🧭 Personalización — Comportamiento y conexiones reutilizables</b></summary>
+
+Personalización acompaña a la cuenta entre espacios de trabajo. Elige cómo debe comportarse el tutor y qué agentes, skills, servicios, aplicaciones y recuerdos puede reutilizar; las selecciones del espacio de trabajo y de la conversación pueden restringir aún más ese acceso.
+
+<div align="center">
+<img src="../../assets/figs/web-dev/personalization.png" alt="Personalización de la cuenta: agentes, personas, skills y conexiones" width="900">
+</div>
+
+<details>
+<summary><b>🧑‍🚀 Mis Agentes — Consulta agentes en vivo e importa historial</b></summary>
+
+<div align="center">
+<img src="../../assets/figs/web-dev/agents.png" alt="Espacio de trabajo de Mis Agentes DeepTutor" width="900">
+</div>
+
+**Conecta un agente en vivo** — Claude Code, Codex, Grok CLI, Antigravity, Kimi, opencode, MiMo Code, Hermes Agent, OpenClaw, DeepSeek Harness, un agente ACP configurado o un Partner — y consúltalo desde un turno de Chat. DeepTutor ejecuta el agente seleccionado y transmite su trabajo al panel de Activity mediante `consult_subagent`; el chip Agent o `@` mantiene la conexión vinculada a la sesión. Los entornos locales usan su propia autenticación, directorio de trabajo y almacenamiento de sesiones.
+
+**Importa conversaciones anteriores** de ChatGPT, Claude Code y Codex como referencias buscables y reanudables. ChatGPT usa una exportación oficial `conversations.json`; el historial de Claude se selecciona por proyecto o directorio de trabajo, y el de Codex por fecha. Haz referencia a una conversación importada mediante `+` → Mis Agentes sin convertirla en la voz propia de DeepTutor.
+
+</details>
+
+<details>
+<summary><b>🎭 Personas, Skills, Servicios MCP y Aplicaciones CLI</b></summary>
+
+**Personas** reutiliza una voz, un estilo de enseñanza o una política de respuestas, y también puede servir de base para el alma de un Partner. **Skills** empaqueta flujos de trabajo repetibles como guías `SKILL.md`, con bibliotecas compartidas por la cuenta y locales al espacio de trabajo. **Importar desde EduHub** explora skills de la comunidad y las instala mediante una puerta de seguridad (consulta [Ecosistema](#-ecosistema--eduhub-y-la-comunidad-de-skills)).
+
+<div align="center">
+<img src="../../assets/figs/web-dev/skills.png" alt="Biblioteca de skills de Personalización" width="900">
+</div>
+
+**Servicios MCP** autoriza herramientas externas, mientras que **Aplicaciones CLI** expone programas instalados del catálogo [CLI-Anything](https://github.com/HKUDS/CLI-Anything) mediante el sandbox de ejecución. Las asignaciones del espacio de trabajo y los permisos de usuario determinan qué recursos puede usar cada turno.
+
+</details>
+
+<details>
+<summary><b>🧠 Memory — Personalización inspeccionable</b></summary>
+
+<div align="center">
+<img src="../../assets/figs/web-dev/memory.png" alt="Vista general de Memory DeepTutor" width="900">
+</div>
+
+Memory es un sistema de tres capas respaldado por archivos que puedes leer, curar y auditar — deliberadamente *no* un almacén de vectores oculto. **L1** es el espejo del espacio de trabajo más un rastro de eventos de solo adición (`trace/<surface>/<date>.jsonl`); **L2** son hechos curados por superficie (`L2/<surface>.md`) con referencias a entidades L1; **L3** es síntesis entre superficies (`L3/<profile|recent|scope|preferences>.md`) que registra las superficies L2 que contribuyeron a ella.
+
+<div align="center">
+<img src="../../assets/figs/web-dev/memory-graph.png" alt="Gráfico de memoria DeepTutor" width="900">
+</div>
+
+El Memory Graph muestra toda la pirámide — síntesis L3 en el centro, L2 en el anillo intermedio, trazas L1 en el exterior — con aristas de evidencia L2 → L1 exactas y enlaces de L3 → superficies contribuyentes. La memoria se rastrea en las superficies `chat`, `notebook`, `quiz`, `kb`, `book`, partner y `cowriter`; los presupuestos de Actualización / Auditoría / Deduplicación del consolidador se ajustan en **Settings → Memory**.
+
+</details>
+
+<details>
+<summary><b>⚙️ Settings — Un panel de control</b></summary>
+
+<div align="center">
+<img src="../../assets/figs/web-dev/settings.png" alt="Navegación de configuración" width="900">
+</div>
+
+Settings es el panel de control operativo y se abre en **General**, donde se configuran el idioma de la interfaz y el de salida del modelo. Su navegador con búsqueda enlaza páginas independientes: **Personal** incluye Espacios de trabajo, Migración de datos, Apariencia y Estadísticas de uso; **Aprendizaje y conversación** incluye puntos de partida, adjuntos, Video Learning, controles de alumnos y tutores, Progreso de aprendizaje y Memory; **Modelos y servicios** incluye Proveedores, Modelos de lenguaje, Modelos de tarea, Embedding, Search, Voz y Generación multimodal; **Funciones e integraciones** incluye herramientas, parámetros de capacidades, Partners y agentes, y Conocimiento y documentos. **Sistema** reúne Red, Estado de ejecución y Acerca de; **Chats archivados** permite buscar, restaurar o eliminar permanentemente conversaciones archivadas. Estado de ejecución contiene la salud del backend, la memoria residente y la matriz de **Preparación**, que clasifica bloqueos, advertencias y sugerencias de las capacidades. Espacios de trabajo mantiene separados los archivos de cada tema y el estado de aprendizaje, con migración y exportación verificadas en Migración de datos. Un **proveedor** guarda la dirección y la credencial de un fabricante para reutilizarlas con sus modelos de servicio; las páginas de modelos seleccionan proveedores guardados y configuran nombres y capacidades de modelo. Los **modelos de tarea** fijan un modelo pequeño y rápido para el trabajo automático — desde nombrar conversaciones y escribir puntos de partida hasta reparaciones de Math Animator y Video Lesson — y recurren al predeterminado activo cuando se dejan vacíos. Voz agrupa síntesis y transcripción de voz; Generación multimodal reúne modelos de imagen y vídeo. Partners y agentes configura entornos de agentes locales y una pasarela remota de Hermes.
+
+**Vietnamita:** en **Settings → General**, elige **Tiếng Việt** para **Idioma de la interfaz** y selecciona **Aplicar cambios**. **Idioma de salida del modelo** es independiente: elige **Tiếng Việt** allí para recibir respuestas en vietnamita, o conserva otro idioma de respuesta mientras usas la interfaz en vietnamita. La calidad de las respuestas depende de la compatibilidad con el vietnamita del modelo seleccionado.
+
+**Embeddings de NVIDIA NIM:** selecciona **NVIDIA NIM** en **Settings → Embedding** para recuperar texto con `nvidia/nemotron-3.5-embed-8b`. El endpoint predeterminado es `https://integrate.api.nvidia.com/v1/embeddings`; un endpoint completo personalizado se utiliza tal como se introduce. La indexación envía `input_type=passage`, la recuperación envía `input_type=query` y las comprobaciones de conexión usan passage por defecto. El modelo alojado utiliza 4096 dimensiones por defecto y admite una dimensión configurada entre 1 y 4096. Esta integración solo admite texto; los embeddings de imágenes y las opciones específicas de modelos autoalojados quedan fuera de su alcance. Los perfiles existentes compatibles con OpenAI conservan su comportamiento anterior; selecciona la integración NIM y vuelve a indexar si cambias una base de conocimiento existente. Consulta el [contrato de la API de NVIDIA](https://docs.api.nvidia.com/nim/reference/nvidia-nemotron-3_5-embed-8b-infer).
+
+**Voz de Xiaomi MiMo.** Añade un proveedor Xiaomi MiMo con `https://api.xiaomimimo.com/v1` y su clave API; después añade `mimo-v2.5-tts` en Settings → Voz. Elige una voz predefinida como `mimo_default`, `冰糖` o `苏打`, usa salida `wav` o `pcm16` y escúchala antes de aplicar los cambios. Las instrucciones de voz controlan el estilo y la velocidad del habla. Este adaptador solo admite voces predefinidas; el diseño y la clonación de voces requieren modelos separados y no son compatibles. Si un modelo de voz anterior de MiMo estaba configurado mediante el adaptador genérico compatible con OpenAI, vuelve a crear su entrada de voz usando el proveedor Xiaomi MiMo para que utilice el protocolo chat-completions. Consulta la [guía oficial de voz de MiMo](https://mimo.mi.com/docs/zh-CN/quick-start/usage-guide/audio/speech-synthesis-v2.5).
+
+**Voz de MiniMax** — en Settings → Voz, elige MiniMax para texto a voz y selecciona `speech-2.8-hd`. Configura una clave API de MiniMax y selecciona explícitamente una voz del sistema o introduce un ID de voz personalizado. La base de API predeterminada es `https://api.minimax.io/v1`; para la región de China usa `https://api.minimaxi.com/v1`. La lectura en voz alta y las previsualizaciones de voz usan el endpoint nativo de voz, con salida MP3, WAV, FLAC o PCM, y controles de frecuencia de muestreo, velocidad e idioma. Consulta la [API de voz de MiniMax](https://platform.minimax.io/docs/api-reference/speech-t2a-http) para conocer los IDs de voz y la disponibilidad por cuenta.
+
+
+**Lectura del texto seleccionado:** selecciona una palabra o un pasaje en Chat, Mastery Path o Reading y pulsa **Leer en voz alta** en la barra de herramientas cercana. Pulsa **Detener** para cancelar la síntesis o la reproducción. Solo se lee la selección, con el proveedor TTS activo y la voz configurada en **Settings → Voz**, sin enviar un turno de chat. Seleccionar texto por sí solo nunca inicia la reproducción. Se requiere un servicio de voz operativo; esta función no instala ni selecciona uno por ti.
+
+**Video Learning** en Settings → Aprendizaje y conversación configura los subtítulos de YouTube y el acceso a Invidious para Reading. Para usar Invidious, establece el origen de su API de backend gestionado por el administrador (por ejemplo `http://127.0.0.1:3000`) y su origen público accesible desde el navegador, prueba la conexión, selecciona Invidious y guarda. **Browse Invidious** en el diálogo de Reading para añadir material permite buscar vídeos y acceder a las suscripciones y listas de reproducción conectadas. La reproducción de YouTube usa el reproductor oficial con privacidad mejorada; la falta de subtítulos se indica y limita la evidencia disponible para el tutor, sin bloquear la reproducción nativa. En un checkout de código fuente, ejecuta `python scripts/install_extras.py video-learning` para el cargador predeterminado de subtítulos de YouTube. Los enlaces existentes de Watching se migran a Reading conservando el historial de conversaciones, las transcripciones compatibles, las notas y el progreso; las nuevas notas con marcas de tiempo son anotaciones de Reading. Bilibili usa su propia ruta de reproducción y subtítulos.
+
+<div align="center">
+<img src="../../assets/figs/web-dev/appearance.png" alt="Configuración de apariencia de DeepTutor y temas" width="900">
+</div>
+
+La mayoría de las secciones usan un flujo de borrador y aplicación, de modo que puedes probar un proveedor antes de confirmarlo. También puedes simplemente pedirlo en Chat: el asistente lee la configuración actual, aplica un cambio y te dice si necesita un reinicio o una reindexación — probando un modelo nuevo antes de confirmarlo, de modo que no puede cambiarse a sí mismo hacia algo inalcanzable. Las claves API nunca pasan por el modelo, que en su lugar abre el formulario correspondiente para ti. Se incluyen cuatro temas — Default, Cream, Dark y Glass. Los archivos `.env` de la raíz del proyecto se ignoran intencionadamente; la configuración de runtime vive bajo `data/user/settings/*.json` a menos que `DEEPTUTOR_HOME` o `deeptutor start --home` apunten la aplicación a otro lugar.
+
+**OpenAI Codex OAuth (experimental).** Añadir **OpenAI Codex** en Settings → Proveedores abre un inicio de sesión en el navegador que se ejecuta contra tu propio plan de ChatGPT, de modo que no se necesita `OPENAI_API_KEY`. Los tokens viven solo en `data/system/user-secrets/<owner>/private/openai-codex/` — en el despliegue multicontenedor con Compose, fuera de cualquier árbol al que el sandbox de ejecución pueda acceder — y DeepTutor nunca lee ni modifica tu inicio de sesión de la CLI `~/.codex`. La lista de modelos proviene del catálogo en vivo de esa cuenta; iniciar sesión publica el perfil, pero este solo se convierte en el modelo activo cuando todavía no hay ningún LLM configurado. Como un token autoriza el plan de una sola persona, el perfil no se puede compartir a través de permisos de usuario — cada cuenta inicia sesión por sí misma, incluidos los usuarios comunes: su tarjeta de inicio de sesión se encuentra en Proveedores, y los modelos, el catálogo y el cierre de sesión resultantes permanecen privados para esa cuenta.
+
+En el inicio de sesión y **Actualizar modelos**, DeepTutor lee la última versión estable de `@openai/codex` desde el registro oficial de npm y la usa como `client_version` de la solicitud del catálogo. Esto es solo metadatos: no instala, descarga ni actualiza la CLI de Codex, y la solicitud a npm no lleva credenciales OAuth. El descubrimiento tiene un plazo de tres segundos y un límite de respuesta de 64 KiB. Si falla, DeepTutor usa la última versión correcta para esa cuenta, o su valor de reserva integrado cuando no hay ninguna en caché. Solo un catálogo en vivo analizado correctamente guarda una versión nueva; los validadores nunca se reutilizan entre versiones ni entre generaciones de credenciales. Un rechazo de versión o una estructura de catálogo incompatible permite un reintento con la versión anterior; los fallos de autenticación, límite de tasa y TLS no se reintentan como problemas de versión. Una actualización manual fallida informa de un error en lugar de presentar un catálogo antiguo en caché como actualizado.
+
+El historial de versiones correctas sobrevive a la renovación de tokens de la misma cuenta y a los errores de autenticación del catálogo, sin volver a hacer utilizables los datos de modelo invalidados ni las ETags. Cerrar sesión borra la caché local de esa cuenta, incluido el historial de versiones. Las lecturas de estado ordinarias y la inferencia no consultan npm. Las nuevas entradas del catálogo no reemplazan un modelo que ya has seleccionado ni reinician las sesiones de aprendizaje; aparecer en el catálogo no establece compatibilidad total del protocolo de inferencia. No hay un actualizador de versiones en segundo plano ni una configuración de versión para el usuario.
+
+Los despliegues locales predeterminados de Docker y Podman usan redes de loopback separadas y necesitan un puente temporal durante el inicio de sesión. Sigue la [guía del puente temporal local de OAuth de Codex](../../docs-for-dev/CONTAINERIZATION.md#temporary-local-codex-oauth-bridge) para conocer los comandos exactos de Docker, Compose, Podman y desmontaje.
+
+Para un despliegue remoto, el `localhost` del navegador y el `localhost` del servidor son máquinas diferentes, de modo que un proxy inverso ordinario por sí solo no puede llevar la devolución de llamada localhost del navegador hasta el servidor. Usa un túnel SSH como puente de devolución de llamada. El túnel llega hasta el puerto Web ya publicado; Next.js reescribe únicamente la ruta exacta de devolución de llamada hacia el broker público de devolución de llamada, y el broker valida `state` antes de enrutar hacia la operación OAuth original. El listener de devolución de llamada permanece en el loopback del backend, los puertos `1455` y `1457` no se publican, y esta ruta admite la red bridge predeterminada de Docker.
+
+```bash
+ssh -N -L 1455:127.0.0.1:3782 <ssh-user>@<server-host>
+```
+
+Si DeepTutor informa del puerto de devolución de llamada de reserva `1457`, usa:
+
+```bash
+ssh -N -L 1457:127.0.0.1:3782 <ssh-user>@<server-host>
+```
+
+Ejecuta solo el comando que coincide con el puerto de devolución de llamada real; nunca ejecutes ambos. `3782` es solo el puerto Web de ejemplo: es el puerto de frontend/contenedor configurado, indicado como `callback_forward_port`. Ese valor no garantiza que el mismo puerto esté escuchando en el `127.0.0.1` del host SSH. Si Docker o Podman publican un puerto de host diferente, o un proxy inverso escucha en un puerto distinto, reemplaza solo el puerto de destino del lado derecho (`3782` arriba) por el puerto Web que realmente escucha en el `127.0.0.1` del host SSH; conserva el puerto de devolución de llamada del lado izquierdo como `1455` o `1457`. `<server-host>` es el host SSH cuyo loopback posee ese puerto en escucha. Si la URL del navegador nombra un proxy inverso o balanceador de carga, reemplázala por el host frontend SSH correcto.
+
+La CLI imprime el comando del túnel y luego intenta abrir el navegador de inmediato. En un despliegue remoto, mantén abierta la página de autorización sin completarla, establece el túnel impreso en otra terminal, y solo entonces continúa la autorización.
+
+La detección de topología remota tiene un límite de localhost. Si la propia Web se alcanza a través de un reenvío de localhost de SSH o del IDE, el navegador no puede saber que el servidor es remoto. Para la operación Web actual, deja su página de autorización sin terminar, lee `redirect_uri` en la URL de autorización de esa operación para identificar el puerto de devolución de llamada `1455` o `1457`, y crea el segundo túnel desde ese puerto local hasta el puerto Web real. Como alternativa, cancela esa operación Web e inicia una nueva con la CLI; la salida de la CLI pertenece a la nueva operación y no debe usarse para la operación Web existente. Los errores de cuota y los fallos de catálogo se informan tal cual y nunca recurren a un proveedor de pago. Esta ruta de compatibilidad es experimental: la interfaz upstream puede cambiar.
+
+</details>
+
+</details>
+
+### 🛠️ Administración y despliegues compartidos
+
+Las cinco áreas anteriores describen el espacio de trabajo orientado al estudiante. Los siguientes controles de despliegue son para administradores que alojan DeepTutor para varios usuarios.
+
+<details>
+<summary><b>👥 Multiusuario — Despliegues compartidos</b> · autenticación opcional, espacios de trabajo aislados por usuario</summary>
+
+La autenticación está **desactivada por defecto** — DeepTutor funciona en modo monousuario. Actívala y un árbol `data/` aloja un espacio de trabajo de administrador, espacios de trabajo aislados por usuario y espacios de trabajo de partner en paralelo:
+
+```text
+data/
+├── user/                    # Admin workspace + global settings
+├── users/<uid>/             # Per-user scope: chat history, memory, notebooks, KBs
+├── partners/<id>/workspace/ # Partner (synthetic-user) scope
+├── cli-apps/                # Installed CLI apps, mounted read-only into the sandbox
+└── system/                  # auth · grants · audit · user-secrets/<owner> (OAuth tokens)
+```
+
+El **primer usuario registrado se convierte en administrador** y controla los catálogos de modelos, las credenciales de proveedor, las bases de conocimiento compartidas, las skills, los libros compartidos canónicos y los permisos por usuario. Para los usuarios locales creados por el administrador se elige Standard, Learner o Custom. Learner bloquea las capacidades de aprendizaje y la política de materiales, añade un perfil adaptativo y admite credenciales de dispositivo revocables con caducidad y límites diarios; los tutores autorizados pueden ver informes, aprobar materiales y restablecer credenciales. Los demás usuarios obtienen espacios de trabajo aislados y acceso con alcance a modelos, KB, skills, Partners y libros compartidos sin recibir claves API en bruto. Si `auth.json` ya contiene un `username` + `password_hash`, esa cuenta *es* el administrador: `/register` permanece cerrado y las cuentas creadas desde `/admin/users` siempre tienen `role=user` hasta que las asciendas.
+
+**Activarla:** activa la autenticación en `data/user/settings/auth.json`, reinicia `deeptutor start`, registra al primer administrador en `/register`, luego añade usuarios desde `/admin/users` y asigna modelos, KB, skills, Partners, política de herramientas/MCP/aplicaciones CLI y acceso de ejecución de código mediante permisos; configura los libros compartidos en el panel **Book access** de cada usuario.
+
+Para orígenes privados/públicos divididos, establece `auth.private_login_hosts` (o `AUTH_PRIVATE_LOGIN_HOSTS`) en los hosts de frontend privados que pueden mostrar el inicio de sesión con contraseña y el registro. El frontend reenvía el `Host` HTTP entrante al backend como su afirmación de host de frontend. Conserva el `Host` del navegador a través de tu proxy inverso y haz que la entrada pública rechace las solicitudes que nombren un host privado; no expongas un puerto de Next.js sin procesar que acepte valores de `Host` arbitrarios. El `Host` HTTP puede ser falsificado por un cliente directo, por lo que la autorización de host privado depende de ese límite de entrada. El backend acepta afirmaciones de host de frontend solo desde loopback por defecto. Si el frontend Web se conecta desde otro contenedor u host, establece `AUTH_TRUSTED_FRONTEND_PROXY_IPS` con la dirección IP exacta de ese proxy de frontend en el proceso del backend (separadas por comas si hay más de una). Esto sustituye los valores predeterminados; incluye `127.0.0.1,::1` si también necesitas conexiones locales del frontend. Mantén la API del backend privada para el proxy de frontend y no incluyas redes de clientes generales en esta lista. Cuando `private_login_hosts` no está vacío, un usuario autenticado en un origen privado puede abrir **Perfil → Inicio de sesión público de dispositivo** y crear un enlace de emparejamiento de corta duración vinculado al host para un origen público HTTPS. La página pública `/handoff` intercambia el código de un solo uso por un ticket JWE igualmente breve en un cuerpo POST, consume el ticket una vez y recibe la cookie de sesión HttpOnly normal.
+
+> PocketBase sigue siendo una integración monousuario — mantén `integrations.pocketbase_url` en blanco para despliegues multiusuario a menos que hayas conectado un almacén de usuarios externo.
+
+</details>
+
+## ⌨️ DeepTutor CLI — Interfaz Nativa de Agentes
+
+Un binario `deeptutor`, dos formas de entrar: un **REPL** interactivo para quienes viven en la terminal, y **JSON** estructurado para otros agentes que manejan DeepTutor como herramienta. Las mismas capacidades, herramientas y bases de conocimiento en ambos casos.
+
+<details>
+<summary><b>Manejarlo tú mismo</b></summary>
+
+`deeptutor chat` abre un REPL interactivo y selecciona un modo con `--capability`; `deeptutor run <capability> "<message>"` recibe esa capacidad como primer argumento posicional y sale después de un turno. Ambos aceptan `--tool`, `--kb`, `--config` y `--workspace` para seleccionar un espacio de trabajo registrado.
+
+```bash
+deeptutor chat                                              # interactive REPL
+deeptutor chat --capability deep_solve --kb my-kb
+deeptutor run chat "Explain the Fourier transform" --kb textbook
+deeptutor run chat "Find recent work beyond this material" --kb textbook
+deeptutor run deep_research "Survey 2026 papers on RAG" \
+  --config mode=report --config depth=standard
+```
+
+`--kb` aporta contexto para las herramientas automáticas RAG y Knowledge Frontier; Frontier necesita tanto el módulo knowledge como research. `--tool` selecciona las herramientas activables por el usuario. Los módulos habilitados también proporcionan comandos de KB, sesiones, partners, skills, cuadernos, memoria y configuración.
+
+</details>
+
+<details>
+<summary><b>Dejar que un agente lo maneje</b></summary>
+
+DeepTutor está construido para ser *operado por otro agente*. Añade `--format json` a cualquier `run` y cada turno transmite **NDJSON — un evento por línea** (`content`, `tool_call`, `tool_result`, `done`, …), cada línea etiquetada con su `session_id`. Las ejecuciones no necesitan una terminal interactiva: una pausa `ask_user` sin TTY se resuelve automáticamente con una respuesta vacía en lugar de bloquearse.
+
+```bash
+# One shot, machine-readable
+deeptutor run deep_solve "Find d/dx[sin(x^2)]" --tool reason --format json
+
+# Chain turns in one stateful session — capture the id, reuse it
+SID=$(deeptutor run deep_research "Survey 2026 papers on RAG" \
+  --config mode=report --config depth=standard --format json \
+  | jq -r 'select(.type=="done").session_id')
+deeptutor run deep_question "Quiz me on that survey" --session "$SID" --format json
+```
+
+El repositorio incluye un [`SKILL.md`](../../SKILL.md) en la raíz — un documento compacto de traspaso para la CLI. Pide a tu agente que lo lea explícitamente; su [guía de configuración para agentes](../../docs-for-dev/AGENT_SETUP.md) abarca la instalación y la configuración. También puedes envolver `deeptutor run` como herramienta en un bucle LangChain / AutoGen. Recetas completas: [Agent Handoff](https://deeptutor.info/docs/cli/agent-handoff/).
+
+</details>
+
+<details>
+<summary><b>Revisión visual opcional para animaciones de Manim</b></summary>
+
+Establece `enable_visual_review=true` para inspeccionar los fotogramas renderizados en busca de solapamientos y problemas de legibilidad y encuadre, y después incorpora los problemas detectados al bucle existente de reparación de código:
+
+```bash
+deeptutor run math_animator "Animate a sine wave" --config enable_visual_review=true
+deeptutor run visualize "Animate a sine wave" \
+  --config render_mode=manim_video --config enable_visual_review=true
+```
+
+La opción está establecida en `false` por defecto. También funciona con `output_mode=image` para `math_animator` y `render_mode=manim_image` para `visualize`. Otros visualizadores, incluido el bucle general `auto`, la ignoran. Las dependencias opcionales de Manim siguen siendo necesarias.
+
+Para turnos del SDK, pasa `config={"enable_visual_review": True}` en el `TurnRequest` enviado a `DeepTutorApp.start_turn()`. Los clientes de la API usan el mismo objeto `config` con `true` de JSON. Para bloques de animación de libros, establece `params={"enable_visual_review": True}` en el `Block` de animación.
+
+La revisión añade llamadas al modelo de visión y puede añadir llamadas de reparación y nuevos renderizados, lo que aumenta el coste y la latencia. Usa el límite existente de cuatro reintentos, con un tiempo de espera de 120 segundos para la revisión y de 180 segundos para la reparación. Si no hay fotogramas disponibles o el modelo de revisión configurado no puede inspeccionar imágenes, la revisión se omite con un resumen. Una revisión fallida después de todos los reintentos devuelve el mejor renderizado disponible y su resultado de revisión fallido; un tiempo de espera de revisión sigue la ruta existente de error/reintento de renderizado. Los resultados de la capacidad exponen `render.visual_review`; los bloques de libro conservan los mismos datos de revisión en `metadata.visual_review` (`null` cuando no se ejecutó la revisión).
+
+</details>
+
+<details>
+<summary><b>Referencia de comandos</b></summary>
+
+La tabla abarca la instalación completa y los complementos opcionales; los comandos y las capacidades requieren que sus módulos estén habilitados. El núcleo proporciona `chat` y `ask_questions`.
+
+| Comando | Descripción |
+|:---|:---|
+| `deeptutor init [--non-interactive] [--home PATH]` | Ejecutar el asistente de configuración o crear los valores predeterminados que falten sin preguntas |
+| `deeptutor doctor [--online]` | Comprobar si el runtime está listo para iniciar una sesión; `--online` también sondea el proveedor de modelo configurado y `--format json` imprime el informe |
+| `deeptutor start [--home PATH] [--dev] [--detach] [--no-browser]` | Iniciar backend + frontend juntos; opcionalmente separar el proceso o impedir que se abra el navegador |
+| `deeptutor stop [--home PATH]` | Detener un launcher iniciado con `--detach` |
+| `deeptutor serve [--port PORT]` | Iniciar solo el backend FastAPI |
+| `deeptutor module list/install/uninstall/enable/disable` | Inspeccionar módulos y modificarlos con DeepTutor detenido; los checkouts de código fuente permiten habilitarlos y deshabilitarlos |
+| `deeptutor workspace show/set/reset` | Inspeccionar, seleccionar o restaurar el Espacio de Trabajo de Contenido por usuario |
+| `deeptutor run <capability> <message>` | Ejecutar un único turno de capacidad (`chat`, `ask_questions`, `deep_solve`, `deep_question`, `deep_research`, `visualize`, `math_animator`, `video_lesson`, `mastery_path`, `immersive_reading`, `audio_overview`); añade `--format json` para salida NDJSON |
+| `deeptutor chat` | REPL interactivo con controles de capacidad, herramienta, KB, notebook e historial |
+| `deeptutor partner list/create/start/stop` | Gestionar partners conectados por IM |
+| `deeptutor kb list/info/create/connect-kiwix/add/search/eval/eval-diff/set-default/delete/list-sources/sync` | Gestionar bases de conocimiento, conectar archivos Kiwix, evaluar y comparar ejecuciones de recuperación, y sincronizar fuentes registradas de GitHub/web (con comandos para añadir o eliminar fuentes) |
+| `deeptutor skill search/install/list/remove/login/logout/publish/update` | Gestionar skills, instalar desde hubs y publicar las propias (`eduhub:<slug>` por defecto, consulta Ecosistema) |
+| `deeptutor memory show/clear` | Inspeccionar documentos de memoria L2/L3 o borrar la memoria L1/toda la memoria |
+| `deeptutor session list/show/open/rename/delete` | Gestionar sesiones compartidas |
+| `deeptutor notebook list/create/show/add-md/replace-md/remove-record` | Gestionar cuadernos desde archivos Markdown |
+| `deeptutor book list/health/refresh-fingerprints` | Inspeccionar libros y actualizar huellas dactilares de fuentes |
+| `deeptutor plugin list/info/state/search/show/install/approve/enable/disable/rollback/uninstall` | Inspeccionar herramientas y capacidades; gestionar paquetes de plugins revisados y sus aprobaciones de permisos |
+| `deeptutor config show [--home PATH]` | Mostrar la configuración de runtime resuelta con las credenciales ocultas |
+| `deeptutor config providers` | Listar los proveedores de configuración compatibles y sus valores predeterminados como JSON |
+| `deeptutor config apply FILE [--check] [--home PATH]` | Aplicar JSON de configuración sin preguntas o validarlo sin escribir la configuración |
+| `deeptutor provider login <provider>` | Autenticación del proveedor (inicio de sesión OAuth de `openai-codex`; inicio de sesión de dispositivo de GitHub de `github-copilot`; `codebuddy` valida la autenticación del SDK de CodeBuddy e inicia sesión cuando es necesario) |
+
+Las credenciales de GitHub Copilot pertenecen al propietario que ha iniciado sesión en DeepTutor y solo se guardan en
+`<runtime-home>/data/system/user-secrets/<owner-id>/private/github-copilot/credentials.v1.json`,
+fuera de los espacios de trabajo del sandbox. Los partners de la CLI y del administrador usan las credenciales del administrador;
+los demás usuarios inician sesión por separado, y los perfiles de Copilot no se pueden compartir mediante permisos de modelos.
+Nunca se importan archivos de tokens externos de nanobot/Copilot: después de actualizar, vuelve a ejecutar
+`deeptutor provider login github-copilot`.
+
+El inicio de sesión valida la inferencia con un modelo descubierto en ese momento; `init` valida el modelo
+seleccionado y aborta si falla, sin guardar el borrador de configuración. La autenticación correcta en GitHub
+no demuestra por sí sola el acceso a los modelos de Copilot (el inicio de sesión guardado se conserva
+si la validación falla). Las solicitudes de runtime usan el endpoint de API devuelto por el intercambio de tokens,
+incluidas las renovaciones, y respetan los metadatos de endpoints Responses/Chat Completions de cada modelo.
+
+La compatibilidad de Responses específica de Copilot se aplica al enviar la solicitud, sin reescribir el historial guardado.
+
+</details>
+
+<details>
+<summary><b>Distribución de solo CLI</b></summary>
+
+El wheel básico proporciona la CLI y el SDK; `deeptutor-cli` es un metapaquete de compatibilidad. El código fuente expone todos los módulos incluidos en el repositorio, así que instala sus dependencias Python y omite la configuración del frontend para usar la CLI:
+
+```bash
+python -m pip install -r requirements/full.txt
+python -m pip install -e . --no-deps
+```
+
+Para una instalación mínima, usa el wheel básico. Las distribuciones opcionales aportan herramientas, capacidades, rutas API, servicios en segundo plano y navegación. Los módulos comparten un entorno Python y deben coincidir con la versión del núcleo. `deeptutor[full]` selecciona los módulos habituales de la aplicación durante la instalación; después puedes eliminar funciones individuales.
+
+Detén DeepTutor (`Ctrl+C` en su terminal) y utiliza el mismo entorno Python y `DEEPTUTOR_HOME`:
+
+```bash
+deeptutor module list                       # installed / enabled / ready
+deeptutor module disable research           # hide and deactivate; keep code
+deeptutor module enable research            # restore it and required modules
+
+# Package installations only; source checkouts use enable / disable:
+deeptutor module install solve              # install the matching module and dependencies
+deeptutor module uninstall solve --dry-run  # inspect the plan and dependency blockers
+deeptutor module uninstall solve            # remove only this module's distribution
+deeptutor chat                              # restart the CLI; use start for an installed Web app
+```
+
+Ejemplos: `solve`, `research`, `questions`, `knowledge`, `parsing`, `reading`, `mastery`, `books`, `memory`, `notebook` y `partners`. Los módulos dependientes bloquean la eliminación; el núcleo no se puede eliminar mediante el comando de módulos. Deshabilitar o desinstalar conserva la configuración, las conversaciones, las bases de conocimiento y los archivos generados. También se conservan las dependencias compartidas de terceros.
+
+**En el navegador:** **Settings → Estado de ejecución → Módulos** muestra el estado de los módulos y los comandos de terminal correspondientes. Los cambios de paquetes requieren que el entorno esté detenido y se realizan en la CLI. **Chat → Personalizar página** y **Aprendizaje → Nueva actividad de aprendizaje → Personalizar página** cambian inmediatamente las preferencias personales de esas páginas; ocultar una entrada no desinstala su módulo ni revoca el acceso.
+
+La familia de paquetes 1.7.0 utiliza versiones coincidentes en los wheels del núcleo y de las funciones. Para instalar wheels locales, pasa `--wheelhouse /path/to/wheels` a `module install`. Consulta [instalación de módulos y desarrollo desde código fuente](../../docs-for-dev/MODULES.md) para construir los wheels y conocer los detalles de despliegue.
+
+</details>
+
+### Plugin de agente
+
+Codex puede instalar [`plugins/deeptutor`](../../plugins/deeptutor) desde el [mercado de plugins](../../.agents/plugins/marketplace.json). El plugin incluye la [skill de la CLI](../../SKILL.md) como `deeptutor-cli` y añade
+`deeptutor-setup` (basada en [AGENT_SETUP.md](../../docs-for-dev/AGENT_SETUP.md)) y `deeptutor-knowledge-bases`.
+
+## 🧩 Ecosistema — EduHub y la Comunidad de Skills
+
+Las skills de DeepTutor usan el formato abierto **Agent-Skills** — una carpeta con una guía `SKILL.md` (frontmatter YAML + Markdown) y archivos de referencia opcionales. No hay nada específico de DeepTutor en ello, así que cualquier registro que hable el formato se convierte en una fuente para tu biblioteca. DeepTutor incluye **[EduHub](https://eduhub.deeptutor.info/)** — nuestro propio registro de skills centrado en la educación — conectado como hub predeterminado.
+
+<details>
+<summary><b>EduHub — El ecosistema de skills de DeepTutor</b></summary>
+
+[**EduHub**](https://eduhub.deeptutor.info/) es el hub comunitario que DeepTutor lanzó para compartir skills de agentes orientadas a la enseñanza — tutores socráticos, creadores de tarjetas flash, retroalimentación de ensayos, esquemas de exámenes, explicadores de conceptos y más. Está integrado en DeepTutor, así que no hay nada que configurar: un slug simple o un prefijo `eduhub:` se resuelve a él.
+
+**Encontrar e instalar** — en el navegador, abre **Personalización → Skills → Importar desde EduHub** para explorar el catálogo y descargar una skill directamente en tu biblioteca. Desde la terminal:
+
+```bash
+deeptutor skill search "socratic tutor"               # search EduHub (the default hub)
+deeptutor skill install socratic-tutor                # fetch → verify → register
+deeptutor skill install eduhub:socratic-tutor@1.2.0   # pin a hub and a version
+deeptutor skill list                                  # local skills with their hub provenance
+```
+
+**Publicar las tuyas** — empaqueta un `SKILL.md` y compártelo con la comunidad:
+
+```bash
+deeptutor skill login                                 # browser sign-in to EduHub
+deeptutor skill publish ./my-skill                    # interactive: pick a track + tags, then upload
+deeptutor skill update                                # roll back or release a new version
+```
+
+EduHub también es un registro independiente compatible con ClawHub, así que los agentes que no son DeepTutor (Claude Code, Codex, …) pueden usarlo directamente a través de la CLI `eduhub` — `npx eduhub install socratic-tutor`.
+
+</details>
+
+<details>
+<summary><b>La puerta de seguridad de importación</b></summary>
+
+Sea cual sea la fuente, cada importación pasa por la **misma puerta de seguridad** antes de que nada toque tu espacio de trabajo:
+
+- el **veredicto de seguridad** del registro se comprueba primero — los paquetes marcados se rechazan a menos que pases `--allow-unverified`;
+- los archivos se extraen de forma defensiva con comprobaciones de recorrido de rutas, número de entradas, tamaño, relación de compresión, sufijos y enlaces simbólicos; se eliminan los bits ejecutables, pero se siguen permitiendo los archivos sin extensión;
+- el frontmatter se normaliza al esquema de DeepTutor y `always:` se **elimina**, de modo que una skill descargada nunca puede imponerse en todos los prompts del sistema;
+- la procedencia — hub, versión, veredicto y hora de instalación — se escribe en `.hub-lock.json` para auditorías y actualizaciones.
+
+En despliegues multiusuario, las importaciones desde el navegador llegan a la capa de skills del usuario autenticado, mientras que las instalaciones desde la CLI y la consola de administración se dirigen al espacio de trabajo del propietario/administrador; las skills del administrador permanecen ocultas y son de solo lectura para los usuarios comunes hasta que se les conceda acceso.
+
+</details>
+
+<details>
+<summary><b>También compatible con ClawHub</b></summary>
+
+Como DeepTutor habla el formato abierto Agent-Skills, **[ClawHub](https://clawhub.ai/)** también funciona como fuente de primera clase — está integrado junto con EduHub. Selecciónalo con el prefijo del hub:
+
+```bash
+deeptutor skill search "git release notes" --hub clawhub
+deeptutor skill install clawhub:git-release-notes@1.0.1
+deeptutor skill install clawhub:udiedrichsen/stock-analysis
+```
+
+Cuando varios publicadores comparten el mismo slug, la búsqueda muestra cada publicador y una referencia de instalación completamente calificada (`clawhub:<ownerHandle>/<slug>`).
+
+Añade más registros en `data/user/settings/skill_hubs.json`: una entrada `type: "clawhub"` apunta a cualquier API HTTP compatible (tanto EduHub como ClawHub lo hablan), `type: "command"` envuelve cualquier CLI de obtención que proporcione un registro, y `"default"` elige el hub usado para slugs simples. Todos ellos pasan por la misma puerta de importación.
+
+</details>
+
+## Políticas de Patrocinadores y Socios
+
+Esperamos que DeepTutor pueda iterar de forma independiente, libre y eficiente, y nuestros patrocinadores lo hacen posible. Damos la bienvenida al patrocinio en cualquier forma y ofrecemos a los patrocinadores toda la visibilidad o apoyo que esté a nuestro alcance. También damos la bienvenida a socios de código abierto. Mediante la colaboración y el diálogo con la comunidad de código abierto, esperamos seguir encontrando direcciones valiosas para iterar y trabajar juntos para construir un ecosistema valioso. El contenido proporcionado por patrocinadores o socios siempre está claramente etiquetado como tal.
+
+## 🌐 Comunidad
+
+### 🔗 Mantenedores
+
+<table>
+  <tr>
+    <td align="center"><a href="https://github.com/pancacake"><img src="https://avatars.githubusercontent.com/u/150592536?v=4&s=80" width="80" height="80" alt="Bingxi Zhao"><br><strong>Bingxi Zhao</strong></a></td>
+    <td align="center"><a href="https://github.com/TyrionH-is-coding"><img src="https://avatars.githubusercontent.com/u/275607548?v=4&s=80" width="80" height="80" alt="Xingyu Hou"><br><strong>Xingyu Hou</strong></a></td>
+    <td align="center"><a href="https://github.com/zzhtx258"><img src="https://avatars.githubusercontent.com/u/175302980?v=4&s=80" width="80" height="80" alt="Jiahao Zhang"><br><strong>Jiahao Zhang</strong></a></td>
+    <td align="center"><a href="https://github.com/ZQR1101"><img src="https://avatars.githubusercontent.com/u/278034003?v=4&s=80" width="80" height="80" alt="ZQR1101"><br><strong>ZQR1101</strong></a></td>
+    <td align="center"><a href="https://github.com/zszz3"><img src="https://avatars.githubusercontent.com/u/91608029?v=4&s=80" width="80" height="80" alt="zszz3"><br><strong>zszz3</strong></a></td>
+    <td align="center"><a href="https://github.com/AleFlyX"><img src="https://avatars.githubusercontent.com/u/167876494?v=4&s=80" width="80" height="80" alt="AleFlyX"><br><strong>AleFlyX</strong></a></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="https://github.com/Qiuner"><img src="https://avatars.githubusercontent.com/u/149919158?v=4&s=80" width="80" height="80" alt="Qiuner"><br><strong>Qiuner</strong></a></td>
+    <td align="center"><a href="https://github.com/OrdoAbChao7"><img src="https://avatars.githubusercontent.com/u/58732249?v=4&s=80" width="80" height="80" alt="OrdoAbChao7"><br><strong>OrdoAbChao7</strong></a></td>
+    <td align="center"><a href="https://github.com/JinhangHE126"><img src="https://avatars.githubusercontent.com/u/92627816?v=4&s=80" width="80" height="80" alt="JinhangHE126"><br><strong>JinhangHE126</strong></a></td>
+    <td align="center"><a href="https://github.com/panghufattiger996-maker"><img src="https://avatars.githubusercontent.com/u/273328597?v=4&s=80" width="80" height="80" alt="panghufattiger996-maker"><br><strong>panghufattiger996-maker</strong></a></td>
+    <td align="center"><a href="https://github.com/LIziak112"><img src="https://avatars.githubusercontent.com/u/129184753?v=4&s=80" width="80" height="80" alt="LIziak112"><br><strong>LIziak112</strong></a></td>
+    <td align="center"><a href="https://github.com/Frant1cc"><img src="https://avatars.githubusercontent.com/u/159453313?v=4&s=80" width="80" height="80" alt="Frant1cc"><br><strong>Frant1cc</strong></a></td>
+  </tr>
+</table>
+
+### 📮 Contacto
+
+DeepTutor es un proyecto de código abierto dirigido por [Bingxi Zhao](https://github.com/pancacake) dentro del grupo [HKUDS](https://github.com/HKUDS), y evoluciona de **forma completamente abierta**, construido junto con la comunidad. Hasta ahora, **NO** tenemos productos en línea de pago de ningún tipo. No dudes en escribirnos a **bingxizhao39@gmail.com** para conversar, proponer ideas o colaborar.
+
+### 🙏 Agradecimientos
+
+Un agradecimiento de corazón a [**Chao Huang**](https://sites.google.com/view/chaoh), director del Data Intelligence Lab @ HKU, y a nuestros compañeros de HKUDS por su cálido apoyo — especialmente [**Jiahao Zhang**](https://github.com/zzhtx258), [**Zirui Guo**](https://github.com/LarFii) y [**Xubin Ren**](https://github.com/Re-bin). También estamos profundamente agradecidos a la **comunidad de código abierto**: tus estrellas, issues, pull requests y debates dan forma a DeepTutor cada día.
+
+DeepTutor también se apoya en los hombros de destacados proyectos de código abierto que nos dieron herramientas e inspiración:
+
+| Proyecto | Rol / Inspiración |
+|:---|:---|
+| [**LlamaIndex**](https://github.com/run-llama/llama_index) | Columna vertebral del pipeline RAG y la indexación de documentos |
+| [**nanobot**](https://github.com/HKUDS/nanobot) | Motor de agente ultraligero que impulsó el TutorBot original *(HKUDS)* |
+| [**LightRAG**](https://github.com/HKUDS/LightRAG) | RAG simple y rápido *(HKUDS)* |
+| [**AutoAgent**](https://github.com/HKUDS/AutoAgent) | Marco de agentes sin código *(HKUDS)* |
+| [**AI-Researcher**](https://github.com/HKUDS/AI-Researcher) | Pipeline de investigación automatizada *(HKUDS)* |
+| [**OpenClaw**](https://github.com/openclaw/openclaw) | Pasarela de agentes abierta y ecosistema de skills detrás de ClawHub |
+| [**Codex**](https://github.com/openai/codex) | CLI de codificación nativa de agentes que inspiró nuestro flujo de trabajo de la CLI |
+| [**Claude Code**](https://github.com/anthropics/claude-code) | CLI de codificación agéntica que inspiró el bucle de agentes de DeepTutor |
+| [**ManimCat**](https://github.com/Wing900/ManimCat) | Generación de animaciones matemáticas impulsada por IA para Math Animator |
+
+### 🗺️ Roadmap y contribuciones
+
+Queremos que DeepTutor siga evolucionando y mejorando — y que finalmente se convierta en un regalo que devolvamos a la comunidad de código abierto. Nuestro [**roadmap**](https://github.com/HKUDS/DeepTutor/issues/498) se actualiza continuamente; vota por sus elementos o propone otros nuevos. Si quieres contribuir, consulta la [**Guía de Contribución**](../../CONTRIBUTING.md) para conocer la estrategia de ramas, los estándares de código y cómo empezar.
 
 <div align="center">
 
-<a href="https://www.star-history.com/#HKUDS/DeepTutor&type=timeline&legend=top-left">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=HKUDS/DeepTutor&type=timeline&theme=dark&legend=top-left" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=HKUDS/DeepTutor&type=timeline&legend=top-left" />
-    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=HKUDS/DeepTutor&type=timeline&legend=top-left" />
-  </picture>
+Esperamos que DeepTutor se convierta en un regalo para la comunidad. 🎁
+
+Consulta la [lista de colaboradores de la rama de desarrollo](../../CONTRIBUTORS.md) para ver las contribuciones integradas recientemente.
+
+<a href="https://github.com/HKUDS/DeepTutor/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=HKUDS/DeepTutor&max=999" alt="Contribuidores" />
 </a>
 
 </div>
@@ -819,23 +844,17 @@ Consulta [CONTRIBUTING.md](../../CONTRIBUTING.md) para obtener pautas sobre cóm
   <picture>
    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=HKUDS/DeepTutor&theme=dark" />
    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/badge?repo=HKUDS/DeepTutor" />
-   <img alt="Star History Rank" src="https://api.star-history.com/badge?repo=HKUDS/DeepTutor" />
+   <img alt="Clasificación del historial de estrellas" src="https://api.star-history.com/badge?repo=HKUDS/DeepTutor" />
   </picture>
  </a>
 </p>
 
 <div align="center">
 
-**[Data Intelligence Lab @ HKU](https://github.com/HKUDS)**
-
-[⭐ Danos una estrella](https://github.com/HKUDS/DeepTutor/stargazers) · [🐛 Reportar un error](https://github.com/HKUDS/DeepTutor/issues) · [💬 Discusiones](https://github.com/HKUDS/DeepTutor/discussions)
-
----
-
 Licenciado bajo [Apache License 2.0](../../LICENSE).
 
 <p>
-  <img src="https://visitor-badge.laobi.icu/badge?page_id=HKUDS.DeepTutor&style=for-the-badge&color=00d4ff" alt="Views">
+  <img src="https://visitor-badge.laobi.icu/badge?page_id=HKUDS.DeepTutor&style=for-the-badge&color=00d4ff" alt="Visitas">
 </p>
 
 </div>

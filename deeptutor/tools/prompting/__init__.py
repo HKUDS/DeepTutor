@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -48,6 +50,17 @@ def _normalize_language(language: str) -> str:
     return normalized
 
 
+@lru_cache(maxsize=256)
+def _read_hint_data(path: Path, mtime_ns: int, size: int) -> dict[str, Any]:
+    """Bounded cache of static assets, invalidated by each file's revision.
+
+    Never expose this dictionary to callers: each load constructs fresh hint
+    objects, so one tool's mutations cannot change another turn's prompt.
+    """
+    with path.open(encoding="utf-8") as file:
+        return yaml.safe_load(file) or {}
+
+
 def load_prompt_hints(tool_name: str, language: str = "en") -> ToolPromptHints:
     """Load per-tool prompt hints from YAML with zh/en fallback."""
     normalized_language = _normalize_language(language)
@@ -59,8 +72,8 @@ def load_prompt_hints(tool_name: str, language: str = "en") -> ToolPromptHints:
     for path in candidates:
         if not path.is_file():
             continue
-        with open(path, encoding="utf-8") as file:
-            data = yaml.safe_load(file) or {}
+        revision = path.stat()
+        data = _read_hint_data(path, revision.st_mtime_ns, revision.st_size)
         aliases = [
             ToolAlias(
                 name=str(item.get("name", "")).strip(),
@@ -199,4 +212,31 @@ class ToolPromptComposer:
         return "\n\n".join(sections)
 
 
-__all__ = ["ToolPromptComposer", "load_prompt_hints"]
+def compose_prompt_text(
+    hints: list[ToolHintEntry],
+    *,
+    format: str = "list",
+    language: str = "en",
+    **opts: Any,
+) -> str:
+    """Render *hints* in the named format.
+
+    Lives here rather than on a registry so every registry — the process-wide
+    one and any scoped view over it — renders a tool list identically instead
+    of each owning a copy of the format dispatch.
+    """
+    composer = ToolPromptComposer(language=language)
+    if format == "list":
+        return composer.format_list(hints)
+    if format == "list_with_usage":
+        return composer.format_list_with_usage(hints)
+    if format == "table":
+        return composer.format_table(hints, control_actions=opts.get("control_actions"))
+    if format == "aliases":
+        return composer.format_aliases(hints)
+    if format == "phased":
+        return composer.format_phased(hints)
+    raise ValueError(f"Unsupported prompt format: {format}")
+
+
+__all__ = ["ToolPromptComposer", "compose_prompt_text", "load_prompt_hints"]
