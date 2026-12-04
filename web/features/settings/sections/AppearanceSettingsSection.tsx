@@ -93,7 +93,7 @@ export default function AppearanceSettingsPage() {
               kept for stored preferences) → warm-light Cream → warm-dark
               Dark → cool-dark Glass → Nocturne (Dark's surface plus the
               solar grade, not a light/dark variant). */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
             {(
               [
                 { id: "system", label: t("System") },
