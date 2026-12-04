@@ -16,6 +16,7 @@ from deeptutor.learning.models import (
     InteractionStatus,
     KnowledgePoint,
     KnowledgeType,
+    LearnerProfile,
     LearningModule,
     LearningProgress,
     PendingQuestion,
@@ -85,6 +86,82 @@ def test_settlement_delivery_requires_fresh_quiz_preparation_receipt(case, tmp_p
         assert capability.settlement_recovery(context) is None
     else:
         assert recovery is None
+
+
+def test_settlement_delivery_survives_settlement_phase_non_evidence_writes(
+    tmp_path, monkeypatch
+):
+    """Issue #2860: writes made during the settlement phase itself.
+
+    The tutor re-prepares the lesson at the end of exploration, then during
+    the settlement rounds records the delivered explanation
+    (``mastery_note_explained``) and a learner profile update — each a benign
+    write that increments ``progress.version`` without touching the prepared
+    evidence. Recovery must survive successive version bumps, or a valid turn
+    is discarded as ``capability_incomplete`` after the repair already
+    succeeded.
+    """
+    _use_store_root(monkeypatch, tmp_path)
+    progress = _progress_with_objective()
+    progress.lesson_evidence["kp-1"] = {"id": "ev-1"}
+    store = LearningStore()
+    store.save(progress)
+    context, capability = _context(), MasteryLoopCapability()
+    capability.augment_kwargs("mastery_quiz", {}, context)
+    prepared = capability.augment_kwargs("mastery_prepare_lesson", {}, context)
+    prepared["_bind_lesson_objective"]("kp-1")
+    evidence_id = str(store.load("path-1").lesson_evidence["kp-1"]["id"])
+
+    def note_explained(tx):
+        tx.touch()
+        tx.progress.explained_objectives["kp-1"] = {
+            "summary": "explained",
+            "coverage": "partial",
+        }
+
+    def record_profile(tx):
+        tx.touch()
+        if tx.progress.learner_profile is None:
+            tx.progress.learner_profile = LearnerProfile()
+        tx.progress.learner_profile.preferences = "slower steps"
+
+    store.mutate("path-1", note_explained)
+    store.mutate("path-1", record_profile)
+    progress = store.load("path-1")
+    receipt_version = progress.version
+    assert receipt_version >= 2
+    assert progress.lesson_evidence["kp-1"]["id"] == evidence_id
+
+    recovery = capability.settlement_recovery(context)
+    assert recovery is not None and recovery[1] == ("mastery_quiz",)
+
+
+def test_settlement_recovery_rejection_is_logged(caplog, tmp_path, monkeypatch):
+    """A rejected receipt must leave a visible trace (#2860).
+
+    Silence was how the aborted recovery stayed undiagnosable: the turn just
+    ended in ``capability_incomplete`` with nothing on record about why.
+    """
+    import logging
+
+    _use_store_root(monkeypatch, tmp_path)
+    LearningStore().save(_progress_with_objective())
+    context, capability = _context(), MasteryLoopCapability()
+    capability.augment_kwargs("mastery_quiz", {}, context)
+    prepared = capability.augment_kwargs("mastery_prepare_lesson", {}, context)
+    prepared["_bind_lesson_objective"]("kp-1")
+    # Replace the prepared evidence: a genuine source conflict.
+    store = LearningStore()
+    store.mutate(
+        "path-1",
+        lambda tx: (
+            tx.touch(),
+            tx.progress.lesson_evidence.update({"kp-1": {"id": "ev-replaced"}}),
+        ),
+    )
+    with caplog.at_level(logging.INFO, logger="deeptutor.capabilities.mastery.loop"):
+        assert capability.settlement_recovery(context) is None
+    assert any("settlement recovery" in record.getMessage().lower() for record in caplog.records)
 
 
 @pytest.mark.parametrize(

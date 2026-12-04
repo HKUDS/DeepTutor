@@ -334,18 +334,49 @@ class MasteryLoopCapability:
         if receipt["path_id"] != path_id or any(
             receipt[key] != binding.get(key) for key in ("path_id", "kp_id", "policy_id")
         ):
+            logger.warning(
+                "Settlement recovery receipt rejected: the lesson binding changed "
+                "(receipt path/kp/policy %s/%s/%s, live %s).",
+                receipt["path_id"],
+                receipt["kp_id"],
+                receipt["policy_id"],
+                binding,
+            )
             return None
         progress = LearningStore().load(path_id)
         if progress is None or next_objective(progress).knowledge_point_id != receipt["policy_id"]:
+            logger.warning(
+                "Settlement recovery receipt rejected: the path is gone or the "
+                "current objective advanced past %s.",
+                receipt["policy_id"],
+            )
             return None
         evidence_id = str(receipt.get("lesson_evidence_id") or "")
         if evidence_id:
+            # Only a replaced prepared packet is a real conflict. The receipt is
+            # bound to the evidence itself, so benign settlement-phase writes
+            # (mastery_note_explained, mastery_profile) that merely bump the
+            # version cannot abort an already-successful repair (#2860).
             current_evidence_id = str(
                 (progress.lesson_evidence.get(receipt["kp_id"]) or {}).get("id") or ""
             )
             if current_evidence_id != evidence_id:
+                logger.warning(
+                    "Settlement recovery receipt rejected: the prepared lesson "
+                    "evidence for %s was replaced (receipt %s, live %s).",
+                    receipt["kp_id"],
+                    evidence_id,
+                    current_evidence_id,
+                )
                 return None
         elif progress.version != receipt["revision"]:
+            logger.warning(
+                "Settlement recovery receipt rejected: the prepared lesson carried "
+                "no stored evidence id and the path version moved (receipt %s, "
+                "live %s).",
+                receipt["revision"],
+                progress.version,
+            )
             return None
         state["quiz_recovery_used"] = True
         return (
