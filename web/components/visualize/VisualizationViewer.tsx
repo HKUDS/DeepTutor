@@ -122,13 +122,16 @@ function ChartJsRenderer({ config }: { config: string }) {
 }
 
 /**
- * The widget canvas follows the app's resolved palette: Dark and Glass are
- * dark canvases, everything else is light. Re-preparing on a resolved-theme
- * change rewrites the srcdoc, which reloads the widget — the whole app just
- * re-themed, so that is the expected moment to re-render it (#2600).
+ * The widget canvas follows the app's resolved palette: Dark, Nocturne and
+ * Glass are dark canvases, everything else is light. Re-preparing on a
+ * resolved-theme change rewrites the srcdoc, which reloads the widget — the
+ * whole app just re-themed, so that is the expected moment to re-render it
+ * (#2600).
  */
 function colorSchemeForTheme(theme: Theme): WidgetColorScheme {
-  return theme === "dark" || theme === "glass" ? "dark" : "light";
+  return theme === "dark" || theme === "glass" || theme === "nocturne"
+    ? "dark"
+    : "light";
 }
 
 function HtmlRenderer({ html }: { html: string }) {

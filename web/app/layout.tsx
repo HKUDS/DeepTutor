@@ -7,6 +7,7 @@ import ThemeScript from "@/components/ThemeScript";
 import ToastViewport from "@/components/common/ToastViewport";
 import MotionProvider from "@/components/common/MotionProvider";
 import SettingsReturnTracker from "@/components/settings/SettingsReturnTracker";
+import CircadianLayer from "@/components/theme/CircadianLayer";
 import { WorkspaceNavigation } from "@/components/workspaces/WorkspaceNavigation";
 import { AppShellProvider } from "@/context/AppShellContext";
 import { I18nClientBridge } from "@/i18n/I18nClientBridge";
@@ -69,6 +70,7 @@ export default function RootLayout({
           </MotionProvider>
           <ToastViewport />
         </AppShellProvider>
+        <CircadianLayer />
       </body>
     </html>
   );

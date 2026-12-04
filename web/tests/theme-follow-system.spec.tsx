@@ -136,6 +136,21 @@ describe("system theme follows the OS", () => {
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe("system");
   });
 
+  it("paints Nocturne as one dark surface without a light variant", () => {
+    installColorScheme(false);
+
+    setTheme("nocturne");
+
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe("nocturne");
+    expect(
+      document.documentElement.classList.contains("theme-nocturne"),
+    ).toBe(true);
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    expect(document.documentElement.classList.contains("theme-snow")).toBe(
+      false,
+    );
+  });
+
   it("reloads a stored system preference without rewriting the resolved palette", () => {
     const media = installColorScheme(false);
     localStorage.setItem(THEME_STORAGE_KEY, "system");
@@ -182,6 +197,22 @@ describe("theme script before hydration", () => {
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe("glass");
     expect(document.documentElement.classList.contains("theme-glass")).toBe(true);
     expect(document.documentElement.classList.contains("dark")).toBe(true);
+  });
+
+  it("paints a stored Nocturne preference before hydration", () => {
+    installColorScheme(false);
+    localStorage.setItem(THEME_STORAGE_KEY, "nocturne");
+
+    runThemeScript();
+
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe("nocturne");
+    expect(
+      document.documentElement.classList.contains("theme-nocturne"),
+    ).toBe(true);
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    expect(document.documentElement.classList.contains("theme-snow")).toBe(
+      false,
+    );
   });
 
   it.each([

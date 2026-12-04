@@ -20,6 +20,7 @@ const THEMES: readonly ThemePreference[] = [
   "dark",
   "glass",
   "snow",
+  "nocturne",
 ];
 
 function asTheme(value: unknown): ThemePreference | null {

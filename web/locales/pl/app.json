@@ -6943,5 +6943,10 @@
   "One API key, every model.": "Jeden klucz API, każdy model.",
   "Sponsor": "Sponsor",
   "Get ModelGo Key": "Uzyskaj klucz ModelGo",
-  "Configure in Settings": "Skonfiguruj w ustawieniach"
+  "Configure in Settings": "Skonfiguruj w ustawieniach",
+  "Nocturne": "Nocturne",
+  "Nocturne stays on one dark surface and follows the sun: cool at dawn, neutral at noon, warm at night. It changes with your local time — there is no light or dark switch inside it.": "Nocturne stays on one dark surface and follows the sun: cool at dawn, neutral at noon, warm at night. It changes with your local time — there is no light or dark switch inside it.",
+  "Show password": "Show password",
+  "Hide password": "Hide password",
+  "Caps Lock is on.": "Caps Lock is on."
 }
