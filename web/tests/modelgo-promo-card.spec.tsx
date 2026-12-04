@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   MODELGO_SIDEBAR_DISMISS_KEY,
@@ -34,6 +35,10 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+});
+
+it("keeps the promo out of the server HTML until hydration", () => {
+  expect(renderToString(<ModelGoPromoCard />)).toBe("");
 });
 
 it("shows the ModelGo promo card once and never reappears after dismissal", () => {
