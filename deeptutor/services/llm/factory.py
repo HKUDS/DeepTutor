@@ -22,9 +22,20 @@ from deeptutor.services.provider_registry import (
 from .capabilities import supports_response_format, supports_vision
 from .config import LLMConfig, get_llm_config
 from .error_mapping import map_error
+from .failover import (
+    call_with_failover,
+    chain_configured,
+    chain_from_config,
+    current_owner,
+)
 from .multimodal import prepare_multimodal_messages
 from .provider_core.base import LLMProvider
-from .provider_factory import build_isolated_provider, get_runtime_provider
+from .provider_factory import (
+    acquire_runtime_provider,
+    build_isolated_provider,
+    get_runtime_provider,
+)
+from .types import StreamOutcome
 from .utils import is_local_llm_server
 
 DEFAULT_MAX_RETRIES = settings.retry.max_retries
@@ -361,7 +372,6 @@ async def _complete_with_resolved_config(
     provider: LLMProvider | None = None,
 ) -> str:
     """Execute one completion from an already resolved configuration."""
-    provider = provider or get_runtime_provider(config)
     capability_binding = _capability_binding(config, provider_spec)
     request_messages = _build_messages(prompt, system_prompt, messages)
     request_messages = _apply_inline_image_data(
@@ -373,6 +383,11 @@ async def _complete_with_resolved_config(
         image_filename=str(image_filename or "image.png"),
     )
     retry_delays = _build_retry_delays(max_retries, retry_delay, exponential_backoff)
+    if chain_configured():
+        # Waiting out the full 8x5s->120s schedule on a dead primary is exactly
+        # the ten-minute silence in #2693: with a fallback available, one
+        # attempt per candidate and then move on.
+        retry_delays = retry_delays[:1]
     extra_kwargs = _sanitize_call_kwargs(
         binding=capability_binding, model=config.model, kwargs=kwargs
     )
@@ -382,15 +397,35 @@ async def _complete_with_resolved_config(
         else allow_image_fallback
     )
 
-    try:
-        response = await provider.chat_with_retry(
-            messages=request_messages,
-            model=config.model,
-            reasoning_effort=config.reasoning_effort,
-            retry_delays=retry_delays,
-            allow_image_fallback=image_fallback_enabled,
-            **extra_kwargs,
+    async def _attempt(active_config: LLMConfig) -> Any:
+        # Explicit-config callers own their isolated provider's lifecycle.
+        lease = (
+            contextlib.nullcontext(provider)
+            if provider is not None
+            else acquire_runtime_provider(active_config)
         )
+        with lease as active_provider:
+            return await active_provider.chat_with_retry(
+                messages=request_messages,
+                model=active_config.model,
+                reasoning_effort=active_config.reasoning_effort,
+                retry_delays=retry_delays,
+                allow_image_fallback=image_fallback_enabled,
+                **extra_kwargs,
+            )
+
+    try:
+        if provider is None and chain_configured():
+            # A declared chain turns this one-shot call into an ordered attempt
+            # list starting from the config the caller resolved (which may be a
+            # task model, not the catalog's active LLM) (#2693 P2).
+            response = await call_with_failover(
+                lambda candidate: _attempt(candidate.config),
+                owner_id=current_owner(),
+                candidates=chain_from_config(config),
+            )
+        else:
+            response = await _attempt(config)
     except Exception as exc:
         raise map_error(exc, provider=config.provider_name) from exc
 
@@ -398,6 +433,12 @@ async def _complete_with_resolved_config(
         raise map_error(
             RuntimeError(response.content or "LLM request failed"), provider=config.provider_name
         )
+    # Provider adapters keep hidden reasoning in ``reasoning_content``.  A
+    # few gateways duplicate that field into ``content`` when no visible
+    # answer is present; never let that duplicate become user-facing text.
+    if response.content and response.reasoning_content:
+        if response.content == response.reasoning_content:
+            return ""
     return response.content or ""
 
 
@@ -522,8 +563,15 @@ async def stream(
     retry_delay: float = DEFAULT_RETRY_DELAY,
     exponential_backoff: bool = DEFAULT_EXPONENTIAL_BACKOFF,
     allow_image_fallback: bool | None = None,
+    outcome: StreamOutcome | None = None,
     **kwargs: Any,
 ) -> AsyncGenerator[str, None]:
+    """Stream a completion as text chunks.
+
+    ``outcome``, when given, is filled with the provider's terminal reason and
+    usage once the stream ends. A caller that parses the streamed text needs it
+    to tell a complete response from one cut off at ``max_tokens`` (#1545).
+    """
     caller_extra_headers = kwargs.pop("extra_headers", None)
     reasoning_effort = kwargs.pop("reasoning_effort", None)
     image_data = kwargs.pop("image_data", None)
@@ -545,7 +593,6 @@ async def stream(
         extra_headers=caller_extra_headers,
         reasoning_effort=reasoning_effort,
     )
-    provider = get_runtime_provider(config)
     capability_binding = _capability_binding(config, provider_spec)
     request_messages = _build_messages(prompt, system_prompt, messages)
     request_messages = _apply_inline_image_data(
@@ -557,6 +604,11 @@ async def stream(
         image_filename=str(image_filename or "image.png"),
     )
     retry_delays = _build_retry_delays(max_retries, retry_delay, exponential_backoff)
+    if chain_configured():
+        # Waiting out the full 8x5s->120s schedule on a dead primary is exactly
+        # the ten-minute silence in #2693: with a fallback available, one
+        # attempt per candidate and then move on.
+        retry_delays = retry_delays[:1]
     extra_kwargs = _sanitize_call_kwargs(
         binding=capability_binding, model=config.model, kwargs=kwargs
     )
@@ -593,25 +645,47 @@ async def stream(
         await queue.put(chunk)
 
     async def _runner() -> None:
-        nonlocal in_think_block
+        nonlocal saw_output, in_think_block
+
+        async def _attempt(active_config: LLMConfig) -> Any:
+            # The worker owns the lease, including cancellation by the reader.
+            with acquire_runtime_provider(active_config) as provider:
+                return await provider.chat_stream_with_retry(
+                    messages=request_messages,
+                    model=active_config.model,
+                    reasoning_effort=active_config.reasoning_effort,
+                    on_content_delta=_on_content_delta,
+                    on_reasoning_delta=_on_reasoning_delta,
+                    retry_delays=retry_delays,
+                    allow_image_fallback=image_fallback_enabled,
+                    **extra_kwargs,
+                )
+
         try:
-            response = await provider.chat_stream_with_retry(
-                messages=request_messages,
-                model=config.model,
-                reasoning_effort=config.reasoning_effort,
-                on_content_delta=_on_content_delta,
-                on_reasoning_delta=_on_reasoning_delta,
-                retry_delays=retry_delays,
-                allow_image_fallback=image_fallback_enabled,
-                **extra_kwargs,
-            )
+            if chain_configured():
+                # Switching is only safe before any delta escaped; the attempt
+                # raises `partial_response=True` after output, which is not
+                # switchable, so this cannot splice two answers (#2693 P2).
+                response = await call_with_failover(
+                    lambda candidate: _attempt(candidate.config),
+                    owner_id=current_owner(),
+                    candidates=chain_from_config(config),
+                )
+            else:
+                response = await _attempt(config)
+            if outcome is not None:
+                outcome.finish_reason = str(response.finish_reason or "")
+                outcome.usage = dict(response.usage or {})
             if in_think_block:
                 in_think_block = False
                 await queue.put("</think>")
             # Some providers synthesize a final response only after the stream.
-            # Do not replay reasoning_content as user-visible answer text.
+            # Do not replay reasoning_content as user-visible answer text, and
+            # never surface an error-shaped response's operator message as if
+            # the model had written it: that case is raised below instead.
             if (
-                not saw_content
+                response.finish_reason != "error"
+                and not saw_content
                 and response.content
                 and response.content != response.reasoning_content
             ):
@@ -709,10 +783,20 @@ async def fetch_models(
     api_key: str | None = None,
     api_format: str = "auto",
 ) -> list[str]:
+    if canonical_provider_name(binding) == "github_copilot":
+        from deeptutor.services.github_copilot_auth import list_github_copilot_models
+
+        return await list_github_copilot_models()
+
     if canonical_provider_name(binding) == "codebuddy":
         from .provider_core.codebuddy_models import fetch_codebuddy_models
 
         return await fetch_codebuddy_models(api_key)
+
+    if canonical_provider_name(binding) == "claude_code":
+        from .provider_core.claude_code_provider import fetch_claude_code_models
+
+        return await fetch_claude_code_models()
 
     if is_local_llm_server(base_url):
         from . import local_provider

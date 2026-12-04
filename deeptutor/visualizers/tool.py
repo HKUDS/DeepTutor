@@ -134,9 +134,9 @@ class SubmitVisualizationTool(BaseTool):
         context.metadata[VISUALIZATION_RESULT_KEY] = envelope.model_dump(mode="json")
         return ToolResult(
             content=(
-                f"Visualization accepted as {visualizer_id}. The canvas payload is committed. "
-                "Finish without repeating the payload."
+                f"Visualization accepted as {visualizer_id}. The canvas payload is committed."
             ),
+            terminate_turn=True,
             metadata={
                 "visualizer": visualizer_id,
                 "schema_version": envelope.schema_version,

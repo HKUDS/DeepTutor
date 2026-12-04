@@ -166,6 +166,52 @@ def test_a_lesson_resolves_by_id_name_fragment_or_number(store, reference, expec
     assert module is not None and module["module_id"] == expected
 
 
+def test_a_lesson_number_resolves_against_zero_based_order() -> None:
+    # Production assigns ``order`` 0-based (topic_generation uses
+    # ``order=len(modules)``; service/outline_revision use ``enumerate`` from 0),
+    # while a learner's "lesson N" is 1-based. The order-equality lookup must
+    # account for that, or "lesson 1" lands on the second lesson. Uses a literal
+    # topic shaped like the stored one, with 0-based order.
+    topic = {
+        "modules": [
+            {"module_id": "m1", "name": "Descriptive statistics", "order": 0},
+            {"module_id": "m2", "name": "Sampling distributions", "order": 1},
+            {"module_id": "m3", "name": "Hypothesis testing", "order": 2},
+        ]
+    }
+
+    assert navigation.resolve_module(topic, "lesson 1")["module_id"] == "m1"
+    assert navigation.resolve_module(topic, "1")["module_id"] == "m1"
+    assert navigation.resolve_module(topic, "第一课")["module_id"] == "m1"
+    assert navigation.resolve_module(topic, "lesson 3")["module_id"] == "m3"
+
+
+def test_a_name_fragment_resolves_to_the_most_specific_module() -> None:
+    # When one module name is a substring of another, a phrase that contains
+    # the longer name must resolve to the longer (more specific) module, not to
+    # whichever shorter match comes first in iteration order. Otherwise the
+    # hand-off card advertises the wrong lesson.
+    topic = {
+        "modules": [
+            {"module_id": "m1", "name": "Limits", "order": 0},
+            {"module_id": "m2", "name": "Limits and Continuity", "order": 1},
+        ]
+    }
+
+    assert navigation.resolve_module(topic, "Limits and Continuity chapter")["module_id"] == "m2"
+
+    # And in the other direction: a bare fragment resolves to the tightest
+    # containing name rather than a longer one that merely contains it too.
+    topic2 = {
+        "modules": [
+            {"module_id": "a", "name": "Introduction to Limits", "order": 0},
+            {"module_id": "b", "name": "Limits", "order": 1},
+        ]
+    }
+
+    assert navigation.resolve_module(topic2, "limit")["module_id"] == "b"
+
+
 def test_an_unknown_lesson_resolves_to_nothing(store):
     _create_topic()
     topic = navigation.find_topic("stats_101")
@@ -327,3 +373,46 @@ async def test_an_invented_lesson_is_refused_with_the_real_outline(store):
     assert result.success is False
     assert "Descriptive statistics" in result.content
     assert "Sampling distributions" in result.content
+
+
+@pytest.mark.asyncio
+async def test_new_session_refuses_to_restart_the_topic_it_is_already_teaching(store):
+    """The review session's own opening turn used to answer with a start card.
+
+    `mastery_new_session` stays mounted inside a mastery session so the tutor
+    can send the learner to another topic, but its hand-off instruction says
+    the mastery tutor picks the topic up "on the other side" — false when this
+    window already is that side. The model followed it, the learner clicked,
+    the draft route opened one more conversation on the same topic, and the
+    banner in the new one offered the same card again (#1412). The churned
+    conversations carry no study context, which is where the replies with no
+    question card come from (#1411).
+    """
+    _create_topic()
+
+    result = await MasteryNewSessionTool().execute(
+        path_id="stats_101",
+        opening_message="Review lesson 1 with me",
+        _tutoring_path_id="stats_101",
+    )
+
+    assert result.success is False
+    assert "already the study session" in result.content
+
+
+@pytest.mark.asyncio
+async def test_new_session_still_hands_off_to_a_different_topic_mid_course(store):
+    """Sending the learner to another topic is the tool working as intended."""
+    _create_topic()
+    _create_topic("ml_path", "Machine Learning")
+
+    payload = _payload(
+        await MasteryNewSessionTool().execute(
+            path_id="ml_path",
+            opening_message="Start me on machine learning",
+            _tutoring_path_id="stats_101",
+        )
+    )
+
+    assert payload["kind"] == "new"
+    assert payload["path_id"] == "ml_path"

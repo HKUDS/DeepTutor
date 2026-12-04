@@ -11,6 +11,7 @@ import yaml
 
 from deeptutor.runtime.home import PACKAGE_ROOT
 from deeptutor.services.config import parse_language
+from deeptutor.services.prompt.shared import clear_shared_cache, expand_shared
 
 
 class PromptManager:
@@ -32,6 +33,7 @@ class PromptManager:
         "question",
         "co_writer",
         "math_animator",
+        "video_lesson",
         "book",
         "notebook",
         "visualize",
@@ -116,10 +118,13 @@ class PromptManager:
                 if prompt_file and prompt_file.exists():
                     try:
                         with open(prompt_file, encoding="utf-8") as f:
-                            return yaml.safe_load(f) or {}
+                            data = yaml.safe_load(f) or {}
                     except Exception as e:
                         print(f"Warning: Failed to load {prompt_file}: {e}")
                         continue
+                    # Outside the try: a broken {{shared:...}} marker is a bug
+                    # in the pack and must not silently load another language.
+                    return expand_shared(data, lang)
 
         print(f"Warning: No prompt file found for {module_name}/{agent_name}")
         return {}
@@ -228,6 +233,9 @@ class PromptManager:
                 del self._cache[key]
         else:
             self._cache.clear()
+        # Packs are cached with their fragments already expanded; a cleared
+        # pack must also pick up edits to fragments/*.yaml.
+        clear_shared_cache()
 
     def reload_prompts(
         self,
@@ -242,6 +250,7 @@ class PromptManager:
 
         if cache_key in self._cache:
             del self._cache[cache_key]
+        clear_shared_cache()
 
         return self.load_prompts(module_name, agent_name, language, subdirectory)
 

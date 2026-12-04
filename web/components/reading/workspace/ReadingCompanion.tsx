@@ -23,16 +23,10 @@
 import dynamic from "next/dynamic";
 import {
   BookmarkPlus,
-  ChevronDown,
-  ChevronLeft,
   Download,
-  Highlighter,
-  History,
   Link2,
   ListOrdered,
-  MoreHorizontal,
   PanelRight,
-  X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -43,7 +37,6 @@ import SessionViewerPanel, {
   type SessionViewerPanelHandle,
 } from "@/components/chat/home/SessionViewerPanel";
 import { ChatViewerBridges } from "@/components/chat/home/ChatViewerBridges";
-import Tooltip from "@/components/common/Tooltip";
 import {
   type MessageAttachment,
   useChatStateAdapter,
@@ -52,50 +45,51 @@ import { useChatAutoScroll } from "@/hooks/useChatAutoScroll";
 import { useMeasuredHeight } from "@/hooks/useMeasuredHeight";
 import { useResearchOutlineContinuation } from "@/hooks/useResearchOutlineContinuation";
 import { buildChatOutline, scrollToChatTurn } from "@/lib/chat-outline";
-import { downloadChatMarkdown } from "@/lib/chat-export";
+import { copyText } from "@/lib/clipboard";
 import { buildConversationNotebookSave } from "@/lib/conversation-notebook-save";
 import { setReadingViewport } from "@/lib/reading-turn-state";
-import { workspaceActionNeedsConfiguration } from "@/lib/workspace-mode";
 import {
   fetchReadingAskHint,
-  fetchReadingOpeners,
   type ReadingConversation,
   type ReadingLibraryMaterial,
 } from "@/lib/reading-workspace-api";
-import { ConversationMenu } from "./dialogs";
+import { READER_ASK_EVENT } from "@/components/reading/reading-actions-context";
+import {
+  focusReadingComposer,
+  useReadingActions,
+  type ReadingActionCard,
+} from "@/components/reading/reading-actions-context";
+import { ReadingActionCards } from "./ReadingActionCards";
 import { ReadingComposer } from "./ReadingComposer";
-import { CompanionWelcome, MenuItem } from "./WorkspaceChrome";
+import { CompanionWelcome } from "./WorkspaceChrome";
+import {
+  useWorkspaceMenuSection,
+  type WorkspaceMenuItem,
+} from "@/components/reading/workspace-menu-context";
 
 const SaveToNotebookModal = dynamic(
   () => import("@/components/notebook/SaveToNotebookModal"),
   { ssr: false },
 );
 
-/** Which face the header's overflow menu is showing. */
-type MenuView = "actions" | "turns";
+const COMPOSER_FADE =
+  "linear-gradient(to bottom, #000 calc(100% - 32px), transparent)";
 
 export function ReadingCompanion({
   workspaceId,
   material,
-  conversations,
   activeConversation,
   linkedSessionIds,
   activeLocator,
   selection,
   onClearSelection,
   onOpenLinker,
-  onSelectConversation,
-  onNewConversation,
-  onRenameConversation,
-  onDeleteConversation,
-  onQuickPrompt,
   prefillInputRef,
-  onClose,
+  head,
 }: {
   workspaceId: string;
   /** The material currently open in the reader, if any. */
   material: ReadingLibraryMaterial | null;
-  conversations: ReadingConversation[];
   activeConversation: ReadingConversation | null;
   /** Conversations pinned as extra context for every turn. */
   linkedSessionIds: string[];
@@ -104,31 +98,28 @@ export function ReadingCompanion({
   selection: { quote: string; locator: number } | null;
   onClearSelection: () => void;
   onOpenLinker: () => void;
-  onSelectConversation: (sessionId: string) => void | Promise<void>;
-  onNewConversation: () => void;
-  onRenameConversation: (conversation: ReadingConversation) => void;
-  onDeleteConversation: (conversation: ReadingConversation) => void;
-  /** Send a guided one-click prompt without touching the composer's text. */
-  onQuickPrompt: (prompt: string) => void;
   prefillInputRef: React.MutableRefObject<((text: string) => void) | null>;
-  onClose: () => void;
+  /** The sheet's own header, with the companion's controls. */
+  head?: React.ReactNode;
 }) {
   const { t } = useTranslation();
   const {
     state,
     submitUserReply,
     regenerateLastMessage,
+    resendLastMessage,
     deleteTurn,
     editMessage,
+    discardFailedSubmission,
+    retryFailedSubmission,
     switchBranch,
     loadMessageTrace,
     releaseMessageTrace,
   } = useChatStateAdapter();
   const confirmResearchOutline = useResearchOutlineContinuation();
 
-  const [showSessions, setShowSessions] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [menuView, setMenuView] = useState<MenuView>("actions");
+  const readingActions = useReadingActions();
+  const [turnsOpen, setTurnsOpen] = useState(false);
   const [showSaveModal, setShowSaveModal] = useState(false);
   const [viewerOpen, setViewerOpen] = useState(false);
   const viewerPanelRef = useRef<SessionViewerPanelHandle | null>(null);
@@ -144,21 +135,39 @@ export function ReadingCompanion({
     [],
   );
 
-  const closeMenu = useCallback(() => {
-    setMenuOpen(false);
-    setMenuView("actions");
-  }, []);
+  const closeTurns = useCallback(() => setTurnsOpen(false), []);
 
-  const handleWelcomeAction = useCallback(
-    (prompt: string) => {
-      if (workspaceActionNeedsConfiguration(state.activeCapability)) {
-        prefillInputRef.current?.(prompt);
+  // The list closes on a click-away catcher; Escape has to be wired
+  // separately, or a keyboard user who opened it has no way back out.
+  useEffect(() => {
+    if (!turnsOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      closeTurns();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [closeTurns, turnsOpen]);
+
+  // "Ask a follow-up" on a card: the passage it answered becomes the quoted
+  // context of the next question, exactly as "Ask about this" does from the
+  // document. A card with no passage (a quiz on the page) just focuses the box.
+  const followUpCard = useCallback(
+    (card: ReadingActionCard) => {
+      if (card.quote) {
+        window.dispatchEvent(
+          new CustomEvent(READER_ASK_EVENT, {
+            detail: { quote: card.quote, locator: card.locator },
+          }),
+        );
         return;
       }
-      onQuickPrompt(prompt);
+      focusReadingComposer();
     },
-    [onQuickPrompt, prefillInputRef, state.activeCapability],
+    [],
   );
+  const hasCards = Boolean(readingActions?.cards.length);
 
   /* ── Transcript scrolling ────────────────────────────────────────────
      The pin-to-bottom hook /chat uses. The companion used to be a bare
@@ -250,26 +259,7 @@ export function ReadingCompanion({
     workspaceId,
   ]);
 
-  /* ── What an empty conversation offers ───────────────────────────────
-     Only fetched while there is nothing to show, and only re-fetched when
-     the material or the page changes: these open a conversation, they do
-     not follow one. */
-  const [openers, setOpeners] = useState<string[]>([]);
   const hasMessages = messageCount > 0;
-  useEffect(() => {
-    if (!workspaceId || hasMessages) return;
-    const controller = new AbortController();
-    let cancelled = false;
-    void fetchReadingOpeners(workspaceId, activeLocator, {
-      signal: controller.signal,
-    }).then((lines) => {
-      if (!cancelled) setOpeners(lines);
-    });
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, [activeLocator, hasMessages, workspaceId]);
 
   /* ── Session-level actions, the same three /chat puts in its header ── */
   const { modalMessages: chatSaveMessages, payload: chatSavePayload } =
@@ -296,202 +286,122 @@ export function ReadingCompanion({
     [state.messages],
   );
 
-  const copyAssistantMessage = useCallback(async (content: string) => {
-    await navigator.clipboard.writeText(content);
-  }, []);
+  const downloadMarkdown = useCallback(async () => {
+    if (!state.messages.length) return;
+    const { downloadChatMarkdown } = await import("@/lib/chat-export");
+    downloadChatMarkdown(state.messages, {
+      title:
+        activeConversation?.title ||
+        material?.title ||
+        t("Reading conversation"),
+    });
+  }, [activeConversation?.title, material?.title, state.messages, t]);
+
+  // Handed to the workspace's single ⋯. Only the question list stays here: it
+  // is a long, scrolling list, and it belongs over the conversation it jumps
+  // through rather than under the top bar's corner.
+  const menuItems = useMemo<WorkspaceMenuItem[]>(() => {
+    const items: WorkspaceMenuItem[] = [
+      {
+        key: "save",
+        icon: BookmarkPlus,
+        label: t("Save to Notebook"),
+        disabled: !chatSavePayload,
+        onSelect: () => setShowSaveModal(true),
+      },
+      {
+        key: "markdown",
+        icon: Download,
+        label: t("Download Markdown"),
+        disabled: !hasMessages,
+        onSelect: downloadMarkdown,
+      },
+      {
+        key: "activity",
+        icon: PanelRight,
+        label: t("Activity"),
+        onSelect: () => setViewerOpen(true),
+      },
+      {
+        key: "link",
+        icon: Link2,
+        label: t("Link earlier reading conversations"),
+        // A link is stored on the conversation, so there has to be one.
+        hint: !activeConversation
+          ? t("Send a message first, then link earlier reading conversations")
+          : linkedSessionIds.length
+            ? t("Using {{count}} linked conversations as context", {
+                count: linkedSessionIds.length,
+              })
+            : undefined,
+        disabled: !activeConversation,
+        onSelect: onOpenLinker,
+      },
+    ];
+    if (chatOutline.length > 1) {
+      items.push({
+        key: "turns",
+        icon: ListOrdered,
+        label: t("Jump to a question"),
+        onSelect: () => setTurnsOpen(true),
+      });
+    }
+    return items;
+  }, [
+    activeConversation,
+    chatOutline.length,
+    chatSavePayload,
+    downloadMarkdown,
+    hasMessages,
+    linkedSessionIds.length,
+    onOpenLinker,
+    t,
+  ]);
+  useWorkspaceMenuSection("conversation", menuItems);
+
+  const copyAssistantMessage = useCallback(
+    (content: string) => copyText(content),
+    [],
+  );
 
   return (
-    <aside className="absolute inset-y-0 right-0 z-30 flex w-[min(420px,100%)] min-h-0 min-w-0 flex-col bg-[var(--card)] shadow-[-18px_0_42px_rgba(0,0,0,.12)] dark:bg-[var(--background)] xl:static xl:w-auto xl:shadow-none">
-      <div className="relative flex h-11 shrink-0 items-center gap-2.5 border-b border-[var(--border)] px-4 dark:border-[var(--border)]">
-        <div className="min-w-0 flex-1">
-          <p className="font-serif text-[13px] font-semibold leading-tight text-[var(--foreground)]">
-            {t("Reading companion")}
-          </p>
-          {/* A material's own title, not a label: upper-casing it would
-              rewrite a book name and destroy a CJK one. */}
-          <p className="truncate text-[10.5px] text-[var(--muted-foreground)]">
-            {material?.title || t("Grounded in your materials")}
-          </p>
-        </div>
-        <div className="flex shrink-0 items-center gap-0.5">
-          <Tooltip
-            label={
-              activeConversation
-                ? t("Link earlier reading conversations")
-                : t(
-                    "Send a message first, then link earlier reading conversations",
-                  )
-            }
-          >
-            <button
-              type="button"
-              onClick={onOpenLinker}
-              disabled={!activeConversation}
-              aria-label={t("Link earlier reading conversations")}
-              className={`relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-[background-color,color,transform] duration-150 active:scale-90 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent ${
-                linkedSessionIds.length
-                  ? "bg-[var(--primary)]/10 text-[var(--primary)]"
-                  : "text-[var(--muted-foreground)] hover:bg-[var(--muted)]/55 hover:text-[var(--foreground)]"
-              }`}
-            >
-              <Link2 size={14} strokeWidth={1.7} />
-              {linkedSessionIds.length > 0 && (
-                <span className="absolute right-0.5 top-0.5 flex size-[13px] items-center justify-center rounded-full bg-[var(--primary)] text-[8px] font-semibold leading-none text-[var(--primary-foreground)]">
-                  {linkedSessionIds.length}
-                </span>
-              )}
-            </button>
-          </Tooltip>
-          <Tooltip label={t("Reading conversations")} suppressed={showSessions}>
-            <button
-              type="button"
-              onClick={() => setShowSessions((current) => !current)}
-              aria-label={t("Reading conversations")}
-              aria-expanded={showSessions}
-              className={`inline-flex h-8 items-center gap-1 rounded-lg px-2 text-[10px] font-medium transition-[background-color,color,transform] duration-150 active:scale-95 ${
-                showSessions
-                  ? "bg-[var(--primary)]/10 text-[var(--primary)]"
-                  : "text-[var(--muted-foreground)] hover:bg-[var(--muted)]/55 hover:text-[var(--foreground)]"
-              }`}
-            >
-              <History size={13} strokeWidth={1.7} />
-              <ChevronDown
-                size={10}
-                className={`transition-transform duration-150 ${showSessions ? "rotate-180" : ""}`}
-              />
-            </button>
-          </Tooltip>
-          <Tooltip label={t("Conversation actions")} suppressed={menuOpen}>
-            <button
-              type="button"
-              onClick={() => (menuOpen ? closeMenu() : setMenuOpen(true))}
-              aria-label={t("Conversation actions")}
-              aria-expanded={menuOpen}
-              className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-[background-color,color,transform] duration-150 active:scale-90 ${
-                menuOpen
-                  ? "bg-[var(--primary)]/10 text-[var(--primary)]"
-                  : "text-[var(--muted-foreground)] hover:bg-[var(--muted)]/55 hover:text-[var(--foreground)]"
-              }`}
-            >
-              <MoreHorizontal size={14} strokeWidth={1.7} />
-            </button>
-          </Tooltip>
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--muted-foreground)] transition-[background-color,color,transform] duration-150 hover:bg-[var(--muted)]/55 hover:text-[var(--foreground)] active:scale-90 xl:hidden"
-          aria-label={t("Close reading companion")}
-        >
-          <X size={14} strokeWidth={1.7} />
-        </button>
-
-        {menuOpen && (
-          <>
-            {/* Click-away is a full-viewport catcher rather than a blur
-                handler: the items are buttons, and blur fires before their
-                click lands. */}
-            <div className="fixed inset-0 z-40" onClick={closeMenu} />
-            <div className="absolute right-2 top-10 z-50 w-60 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-1.5 text-[11px] shadow-[0_20px_50px_rgba(0,0,0,.18)] dark:border-[var(--border)] dark:bg-[var(--popover)]">
-              {menuView === "actions" ? (
-                <>
-                  <MenuItem
-                    icon={BookmarkPlus}
-                    label={t("Save to Notebook")}
-                    onClick={() => {
-                      closeMenu();
-                      if (chatSavePayload) setShowSaveModal(true);
-                    }}
-                  />
-                  <MenuItem
-                    icon={Download}
-                    label={t("Download Markdown")}
-                    onClick={() => {
-                      closeMenu();
-                      if (!state.messages.length) return;
-                      downloadChatMarkdown(state.messages, {
-                        title:
-                          activeConversation?.title ||
-                          material?.title ||
-                          t("Reading conversation"),
-                      });
-                    }}
-                  />
-                  <MenuItem
-                    icon={PanelRight}
-                    label={t("Activity")}
-                    onClick={() => {
-                      closeMenu();
-                      setViewerOpen(true);
-                    }}
-                  />
-                  {chatOutline.length > 1 && (
-                    <MenuItem
-                      icon={ListOrdered}
-                      label={t("Jump to a question")}
-                      onClick={() => setMenuView("turns")}
-                    />
-                  )}
-                </>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setMenuView("actions")}
-                    className="flex w-full items-center gap-1.5 rounded-md px-2.5 py-2 text-left text-[10px] font-medium uppercase tracking-wide text-[var(--muted-foreground)] transition hover:bg-[var(--muted)]"
-                  >
-                    <ChevronLeft size={11} />
-                    {t("Jump to a question")}
-                  </button>
-                  <div className="max-h-64 overflow-y-auto">
-                    {chatOutline.map((entry) => (
-                      <button
-                        key={entry.key}
-                        type="button"
-                        onClick={() => {
-                          closeMenu();
-                          jumpToTurn(entry.key);
-                        }}
-                        className="flex w-full items-start gap-2 rounded-md px-2.5 py-2 text-left transition hover:bg-[var(--muted)]"
-                      >
-                        <span className="mt-[1px] shrink-0 text-[9px] tabular-nums text-[var(--muted-foreground)]">
-                          {entry.ordinal}
-                        </span>
-                        <span className="line-clamp-2 min-w-0 flex-1 text-[10.5px] leading-relaxed text-[var(--foreground)]">
-                          {entry.title}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
+    <aside className="dt-reading-companion absolute inset-y-0 right-0 z-30 flex w-[min(420px,100%)] min-h-0 min-w-0 flex-col bg-[var(--card)] shadow-[-18px_0_42px_rgba(0,0,0,.12)] dark:bg-[var(--background)] xl:static xl:row-span-2 xl:row-start-1 xl:w-auto xl:shadow-none xl:[grid-column:-2/-1]">
+      {head}
+      {/* Its own header on its own sheet: what the companion is doing and
+          its three controls sit with it, not across the page in the bar.
+          The question list opens here, over the conversation it jumps
+          through; saving, exporting and linking stay in the workspace ⋯. */}
+      {turnsOpen && (
+        <div className="relative z-50 h-0">
+          <div className="fixed inset-0" onClick={closeTurns} />
+          <div className="absolute right-2 top-2 w-60 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-1.5 text-[12px] shadow-[0_20px_50px_rgba(0,0,0,.18)] dark:border-[var(--border)] dark:bg-[var(--popover)]">
+            <p className="flex w-full items-center gap-1.5 px-2.5 py-2 text-[10px] font-medium uppercase tracking-wide text-[var(--muted-foreground)]">
+              <ListOrdered size={11} />
+              {t("Jump to a question")}
+            </p>
+            <div className="max-h-64 overflow-y-auto">
+              {chatOutline.map((entry) => (
+                <button
+                  key={entry.key}
+                  type="button"
+                  onClick={() => {
+                    closeTurns();
+                    jumpToTurn(entry.key);
+                  }}
+                  className="flex w-full items-start gap-2 rounded-md px-2.5 py-2 text-left transition hover:bg-[var(--muted)]"
+                >
+                  <span className="mt-[1px] shrink-0 text-[9px] tabular-nums text-[var(--muted-foreground)]">
+                    {entry.ordinal}
+                  </span>
+                  <span className="line-clamp-2 min-w-0 flex-1 text-[10.5px] leading-relaxed text-[var(--foreground)]">
+                    {entry.title}
+                  </span>
+                </button>
+              ))}
             </div>
-          </>
-        )}
-
-        {showSessions && (
-          <ConversationMenu
-            conversations={conversations}
-            activeSessionId={state.sessionId}
-            onSelect={async (sessionId) => {
-              setShowSessions(false);
-              await onSelectConversation(sessionId);
-            }}
-            onNew={() => {
-              setShowSessions(false);
-              onNewConversation();
-            }}
-            onRename={(row) => {
-              setShowSessions(false);
-              onRenameConversation(row);
-            }}
-            onDelete={(row) => {
-              setShowSessions(false);
-              onDeleteConversation(row);
-            }}
-          />
-        )}
-      </div>
+          </div>
+        </div>
+      )}
 
       <div
         ref={messagesContainerRef}
@@ -499,31 +409,17 @@ export function ReadingCompanion({
         // without it the browser's own scroll anchoring fights the pin every
         // time a code block or KaTeX span reflows.
         data-chat-scroll-root="true"
-        onScroll={() => {
-          const container = messagesContainerRef.current;
-          if (!container) return;
-          const distanceFromBottom =
-            container.scrollHeight -
-            container.scrollTop -
-            container.clientHeight;
-          // Arm-only while streaming: the exported handler decides "did the
-          // user move?" by distance-from-bottom alone, a fine proxy in a
-          // 960px column but not in this 380px one — a single paragraph
-          // reflowing mid-answer can clear 80px with no user intent at all,
-          // and using that to RELEASE the pin mid-turn used to kill it
-          // halfway through a reply. Confirming the user scrolled back near
-          // the bottom is safe either way, though — that's a real "let me
-          // keep following" signal regardless of column width — so only that
-          // direction runs unconditionally; releasing on distance alone
-          // waits for the turn to finish (a gesture already releases it
-          // instantly and unconditionally, inside the hook itself).
-          if (distanceFromBottom < 80) {
-            shouldAutoScrollRef.current = true;
-          } else if (!state.isStreaming) {
-            handleMessagesScroll();
-          }
+        // The shared gesture-aware heuristic, unconditionally — the same
+        // handler /chat uses.
+        onScroll={handleMessagesScroll}
+        // No rule above the composer: the last lines fade out instead, so the
+        // composer floats over the conversation as it does on /chat. The
+        // bottom padding keeps that fade over empty space, not the last line.
+        className="min-h-0 flex-1 overflow-y-auto px-4 pb-10 pt-4 [scrollbar-gutter:stable]"
+        style={{
+          WebkitMaskImage: COMPOSER_FADE,
+          maskImage: COMPOSER_FADE,
         }}
-        className="min-h-0 flex-1 overflow-y-auto px-4 py-4 [scrollbar-gutter:stable]"
       >
         {state.messages.length ? (
           <ChatMessageList
@@ -533,9 +429,13 @@ export function ReadingCompanion({
             language={state.language}
             onCopyAssistantMessage={copyAssistantMessage}
             onRegenerateMessage={regenerateLastMessage}
+            canResendLastTurn={state.lastTurnFailed}
+            onResendLastTurn={resendLastMessage}
             onDeleteTurn={deleteTurn}
             selectedBranches={state.selectedBranches}
             onEditMessage={editMessage}
+            onDiscardFailedSubmission={discardFailedSubmission}
+            onRetryFailedSubmission={retryFailedSubmission}
             onSwitchBranch={switchBranch}
             onSubmitUserReply={submitUserReply}
             onConfirmOutline={confirmResearchOutline}
@@ -552,43 +452,25 @@ export function ReadingCompanion({
             }}
             showModeBadge={false}
           />
-        ) : (
-          <CompanionWelcome
-            title={material?.title ?? ""}
-            onAction={handleWelcomeAction}
-            suggestions={openers}
-          />
+        ) : hasCards ? null : (
+          <CompanionWelcome hasMaterial={Boolean(material)} />
         )}
+        <ReadingActionCards
+          selection={selection}
+          sessionId={state.sessionId}
+          onFollowUp={followUpCard}
+        />
         <div ref={messagesEndRef} className="h-px" />
       </div>
 
       <div
         ref={composerBoxRef}
-        className="shrink-0 border-t border-[var(--border)] bg-[var(--card)] pt-3 dark:border-[var(--border)] dark:bg-[var(--secondary)]"
+        data-reading-composer=""
+        className="shrink-0 pt-1"
       >
-        {selection && (
-          <div className="mx-4 mb-2 flex items-start gap-2 rounded-xl border border-[var(--border)] bg-[var(--card)] px-2.5 py-2 dark:border-[var(--border)] dark:bg-[var(--card)]">
-            <Highlighter
-              size={12}
-              className="mt-0.5 shrink-0 text-[var(--primary)]"
-            />
-            <p className="line-clamp-2 min-w-0 flex-1 text-[10.5px] leading-relaxed text-[var(--muted-foreground)]">
-              {selection.quote}
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                onClearSelection();
-                setReadingViewport({ selection: "" });
-              }}
-            >
-              <X size={10} />
-            </button>
-          </div>
-        )}
         {!!linkedSessionIds.length && (
-          <div className="mx-4 mb-2 flex items-center gap-1.5 text-[10px] text-[var(--muted-foreground)]">
-            <Link2 size={10} />
+          <div className="mx-4 mb-2 flex items-center gap-1.5 text-[11px] text-[var(--muted-foreground)]">
+            <Link2 size={11} />
             {t("Using {{count}} linked conversations as context", {
               count: linkedSessionIds.length,
             })}
@@ -601,6 +483,10 @@ export function ReadingCompanion({
           placeholderCompletion={askHint}
           selection={selection}
           onSent={onClearSelection}
+          onRemoveSelection={() => {
+            onClearSelection();
+            setReadingViewport({ selection: "" });
+          }}
           linkedSessionIds={linkedSessionIds}
           prefillInputRef={prefillInputRef}
         />

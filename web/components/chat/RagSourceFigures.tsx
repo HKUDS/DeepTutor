@@ -3,67 +3,54 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
+import { useBinarySource } from "@/components/chat/preview/previewers/useBinarySource";
 import type { MessageAttachment } from "@/features/chat/ChatStateAdapter";
 import type { StreamEvent } from "@/features/chat/model/protocol";
-import { apiUrl } from "@/lib/api";
-import {
-  collectRagSourceFigures,
-  type RagSourceFigure,
-} from "@/lib/rag-source-figures";
 
-function attachmentForFigure(figure: RagSourceFigure): MessageAttachment {
-  const pathName = figure.image_url.split("?")[0]?.split("/").pop() || "figure";
-  const filename = decodeURIComponent(pathName);
-  return {
-    type: "image",
-    filename,
-    url: figure.image_url,
-    mime_type: figure.mime_type || "image/png",
-    title: figure.title || filename,
-    caption: figure.image_description,
-  };
+type Figure = { url: string; label: string };
+
+export function ragSourceFigures(events: StreamEvent[]): Figure[] {
+  const figures = new Map<string, Figure>();
+  for (const event of events) {
+    if (event.type !== "sources" || !Array.isArray(event.metadata.sources)) continue;
+    for (const row of event.metadata.sources) {
+      if (row?.type !== "rag" || typeof row.kb_name !== "string" ||
+          typeof row.visual_asset_id !== "string" || !/^[a-f0-9]{64}$/.test(row.visual_asset_id) ||
+          typeof row.visual_asset_url !== "string") continue;
+      const path = `/api/knowledge-bases/${encodeURIComponent(row.kb_name)}/visual-assets/${row.visual_asset_id}`;
+      const url = row.visual_asset_url;
+      if (url !== path && !url.startsWith(path + "?dt_workspace=")) continue;
+      const label = [row.caption, row.title, row.source].find(v => typeof v === "string" && v.trim()) || "";
+      if (!figures.has(url)) figures.set(url, { url, label });
+    }
+  }
+  return [...figures.values()];
 }
 
-export function RagSourceFigures({
-  events,
-  onOpen,
-}: {
-  events?: StreamEvent[];
-  onOpen?: (attachment: MessageAttachment) => void;
-}) {
-  const { t } = useTranslation();
-  const figures = useMemo(() => collectRagSourceFigures(events), [events]);
-  if (!figures.length) return null;
+type OnOpen = (attachment: MessageAttachment) => void;
 
-  return (
-    <div className="mt-3 flex flex-wrap gap-2">
-      {figures.map((figure) => {
-        const src = apiUrl(figure.image_url);
-        const label =
-          figure.title ||
-          figure.image_description ||
-          t("Retrieved figure");
-        const attachment = attachmentForFigure(figure);
-        return (
-          <button
-            key={figure.image_url}
-            type="button"
-            onClick={onOpen ? () => onOpen(attachment) : undefined}
-            className="group max-w-[200px] overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--card)] text-left shadow-sm transition hover:border-[var(--foreground)]/30"
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={src}
-              alt={label}
-              loading="lazy"
-              className="block h-[120px] w-full bg-[var(--background)] object-contain"
-            />
-            <span className="block truncate px-2 py-1 text-[11px] text-[var(--muted-foreground)]">
-              {label}
-            </span>
-          </button>
-        );
-      })}
-    </div>
-  );
+function FigureCard({ figure, onOpen }: { figure: Figure; onOpen?: OnOpen }) {
+  const { t } = useTranslation();
+  const state = useBinarySource(figure.url, "image/png");
+  if (state.kind !== "ready" || !state.objectUrl) return null;
+  const label = figure.label || t("Retrieved figure");
+  const content = <>
+    {/* eslint-disable-next-line @next/next/no-img-element */}
+    <img src={state.objectUrl} alt={label} className="h-28 w-full object-contain" />
+    <span className="block truncate px-2 py-1 text-xs">{label}</span>
+  </>;
+  const className = "max-w-48 overflow-hidden rounded-lg border border-[var(--border)] text-left";
+  return onOpen
+    ? <button type="button" className={className} onClick={() => onOpen({
+        type: "image", title: label, filename: label, url: figure.url,
+      })}>{content}</button>
+    : <figure className={className}>{content}</figure>;
+}
+
+export function RagSourceFigures({ events, onOpen }: { events?: StreamEvent[]; onOpen?: OnOpen }) {
+  const figures = useMemo(() => ragSourceFigures(events || []), [events]);
+  if (!figures.length) return null;
+  return <div className="mt-2 flex flex-wrap gap-2">
+    {figures.map(figure => <FigureCard key={figure.url} figure={figure} onOpen={onOpen} />)}
+  </div>;
 }

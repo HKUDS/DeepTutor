@@ -16,6 +16,21 @@ import { toolResultPayload } from "@/lib/tool-event";
 export const REPLY_NOT_DELIVERED =
   "This question is no longer active, so your answer could not be sent. Send a new message to continue.";
 
+/**
+ * Shown when a composer's reply was refused and re-sent as a new message.
+ *
+ * The composers used to raise {@link REPLY_NOT_DELIVERED} instead and stop,
+ * which discarded what the user had typed — while telling them to do the one
+ * thing the composer was refusing to do. They now fall through to an ordinary
+ * message, so the honest report is that the text went somewhere, just not to
+ * the question.
+ *
+ * The card keeps {@link REPLY_NOT_DELIVERED}: its own Submit really has
+ * nowhere to send an answer, and it has no composer to fall through to.
+ */
+export const REPLY_SENT_AS_NEW_MESSAGE =
+  "That question is no longer waiting for an answer, so this was sent as a new message.";
+
 type MessageWithEvents = {
   events?: StreamEvent[];
 };
@@ -68,7 +83,7 @@ function pendingCards(
   events: StreamEvent[] | undefined,
   turnId: string | null | undefined,
   includeMastery: boolean,
-): number {
+): Set<string> {
   const pending = new Set<string>();
   let anonymousCount = 0;
 
@@ -106,7 +121,7 @@ function pendingCards(
     }
   }
 
-  return pending.size;
+  return pending;
 }
 
 /**
@@ -120,7 +135,7 @@ export function hasPendingAskUser(
   events: StreamEvent[] | undefined,
   turnId?: string | null,
 ): boolean {
-  return pendingCards(events, turnId, false) > 0;
+  return pendingCards(events, turnId, false).size > 0;
 }
 
 export function hasPendingAskUserInMessages(
@@ -128,6 +143,16 @@ export function hasPendingAskUserInMessages(
   turnId?: string | null,
 ): boolean {
   return messages.some((message) => hasPendingAskUser(message.events, turnId));
+}
+
+/** Distinguish retries from a later question with the same answer (#1648). */
+export function pendingAskUserKeyInMessages(
+  messages: MessageWithEvents[],
+  turnId?: string | null,
+): string {
+  return JSON.stringify(messages
+    .map((message) => [...pendingCards(message.events, turnId, false)])
+    .filter((keys) => keys.length > 0));
 }
 
 /**
@@ -142,5 +167,5 @@ export function hasPendingUserCard(
   events: StreamEvent[] | undefined,
   turnId?: string | null,
 ): boolean {
-  return pendingCards(events, turnId, true) > 0;
+  return pendingCards(events, turnId, true).size > 0;
 }

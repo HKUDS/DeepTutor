@@ -1,5 +1,17 @@
 "use client";
 
+import { COMMAND_CONFIRMATION_FAILED } from "@/features/chat/transport/command-delivery";
+
+import { useChatPartnerChoice } from "@/features/chat/controllers/useChatPartnerChoice";
+import { ResourceReuseContext, useResourceReusePolicy } from "@/components/chat/home/ResourceReuse";
+import { retainedKnowledgeBases } from "@/lib/resource-reuse";
+import { knowledgeBaseRef } from "@/lib/knowledge-helpers";
+import { navigateTask, scopedUrl } from "@/lib/workspace-scope";
+import { watchingRoute } from "@/lib/learning-routes";
+
+import { useChatWorkspaces } from "@/hooks/useChatWorkspaces";
+import { useComposerResources } from "@/hooks/useComposerResources";
+import { useActiveWorkspaceId } from "@/hooks/useActiveWorkspaceId";
 import dynamic from "next/dynamic";
 import {
   type KeyboardEvent,
@@ -8,14 +20,17 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { useChatRouteSession } from "@/features/chat/controllers/useChatRouteSession";
+import { waitForReplyLanguageSave } from "@/features/chat/controllers/reply-language-save";
 
 import {
-  GraduationCap,
+  AlertCircle,
   NotebookPen,
   PenLine,
-  type LucideIcon,
+  RotateCcw,
+  X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { SelectedRecord } from "@/lib/notebook-selection-types";
@@ -29,16 +44,13 @@ import {
   SESSION_LOAD_TIMEOUT_MS,
   shouldSurfaceLoadFailure,
 } from "@/lib/session-load";
+import { PageCustomizeButton } from "@/components/customization/PageCustomizeButton";
 import StarterSuggestions from "@/components/chat/home/StarterSuggestions";
-// Imported eagerly so the drawer shell is always mounted off-screen —
-// clicking a chip becomes a single CSS class flip, no chunk fetch + double
-// render. The heavy renderers inside still load lazily.
-import FilePreviewDrawer from "@/components/chat/preview/FilePreviewDrawer";
-import { buildSessionActivity } from "@/components/chat/home/SessionActivityPanel";
-import Tooltip from "@/components/common/Tooltip";
+import { buildSessionActivity } from "@/lib/session-activity";
+import Tooltip from "@/shared/ui/Tooltip";
 import SessionViewerPanel, {
   type SessionViewerPanelHandle,
-} from "@/components/chat/home/SessionViewerPanel";
+} from "@/components/chat/home/LazySessionViewerPanel";
 import {
   QuizFollowupProvider,
   useQuizFollowupController,
@@ -47,20 +59,30 @@ import {
   GeogebraTabProvider,
   useGeogebraTabOpener,
 } from "@/context/GeogebraTabContext";
-import { BookmarkPlus, Download, PanelRight } from "lucide-react";
+import { Archive, PanelRight } from "lucide-react";
+import ChatSessionMenu from "@/features/chat/components/ChatSessionMenu";
+import HeaderActionButton from "@/features/chat/components/HeaderActionButton";
+import { ChatLocation } from "@/features/chat/components/ChatLocation";
+import { CrumbRename } from "@/components/layout/LocationCrumbs";
+import { PageBarSlot, usePageBarOffers } from "@/components/layout/PageChrome";
+import { useSessionOrganization } from "@/hooks/useSessionOrganization";
+import { SHORTCUTS, matchesShortcut } from "@/lib/shortcuts";
+import { sessionRoute } from "@/lib/mastery-session";
 import {
   useChatStateAdapter,
   type MessageAttachment,
   type MessageRequestSnapshot,
 } from "@/features/chat/ChatStateAdapter";
 import { useAppShell } from "@/context/AppShellContext";
-
 import {
-  WATCHING_ASK_EVENT,
-  WatchingPane,
-} from "@/components/watching/WatchingPane";
+  readStoredResponseLanguage,
+  subscribeResponseLanguage,
+} from "@/context/app-shell-storage";
+import { RESPONSE_LANGUAGE_OPTIONS } from "@/features/settings/store/response-language-options";
+
 import type { FilePreviewSource } from "@/components/chat/preview/previewerFor";
 import type { LLMSelection, StreamEvent } from "@/features/chat/model/protocol";
+import { selectAttachmentProcessing } from "@/features/chat/selectors/attachment-processing";
 import {
   extractBase64FromDataUrl,
   readFileAsDataUrl,
@@ -68,6 +90,7 @@ import {
 import {
   fileToPendingAttachment,
   selectAttachmentFiles,
+  toOutgoingAttachment,
   type PendingAttachment,
 } from "@/features/chat/controllers/pending-attachments";
 import { readChatLaunchIntent } from "@/lib/chat-launch-intent";
@@ -75,18 +98,23 @@ import { useAttachmentLimits } from "@/lib/attachment-limits";
 import {
   hasPendingAskUser,
   hasPendingUserCard,
-  REPLY_NOT_DELIVERED,
+  REPLY_SENT_AS_NEW_MESSAGE,
 } from "@/lib/ask-user-state";
 import { notify } from "@/lib/notifications";
+import { copyText } from "@/lib/clipboard";
+import { CAPABILITY_LABEL } from "@/lib/capability-routes";
 import { useChatAutoScroll } from "@/hooks/useChatAutoScroll";
 import { useContextBudget } from "@/hooks/useContextBudget";
 import { useMeasuredHeight } from "@/hooks/useMeasuredHeight";
+import { useSessionThreads } from "@/hooks/useSessionThreads";
 import { useSetupSync } from "@/hooks/useSetupSync";
-import { listCourses, type StudyCourse } from "@/lib/courses-api";
 import { consumePendingPrompt } from "@/lib/pending-prompt";
 import {
+  deleteSession,
   fetchSessionAskHint,
   updateSessionOrganization,
+  type SessionDetail,
+  type SessionSummary,
 } from "@/lib/session-api";
 import {
   DEFAULT_QUIZ_CONFIG,
@@ -132,12 +160,35 @@ import {
   selectedReadingsToPayload,
   type SelectedReadingReference,
 } from "@/lib/reading-references";
+import { normalizeSelectedText, textFromDomSelection } from "@/lib/selection-text";
 import {
-  normalizeSelectedText,
-  textFromDomSelection,
-  type SelectionTutorContext,
-} from "@/lib/selection-tutor";
+  isQuoteAttachment,
+  quoteAttachment,
+  quoteText,
+  type QuotePendingAttachment,
+} from "@/lib/quote-attachments";
+import {
+  InlineAnswersProvider,
+  inlineAnswerKey,
+  type InlineAnswer,
+} from "@/features/chat/inline-answers/context";
+import {
+  answerAttachment,
+  readAnswerAttachment,
+  type AnswerAttachmentPayload,
+} from "@/features/chat/inline-answers/answer-attachment";
+import "@/features/chat/inline-answers/inline-answers.css";
+import type { SideChatResponder } from "@/lib/side-chat";
+import QueuedMessages from "@/features/chat/components/QueuedMessages";
+import SelectionActions, {
+  type SelectionAnchor,
+} from "@/features/chat/components/SelectionActions";
 import { shouldReturnToChatAfterResearch } from "@/lib/deep-research-report";
+
+const FilePreviewDrawer = dynamic(
+  () => import("@/components/chat/preview/FilePreviewDrawer"),
+  { ssr: false },
+);
 
 const NotebookRecordPicker = dynamic(
   () => import("@/components/notebook/NotebookRecordPicker"),
@@ -215,8 +266,11 @@ const ResearchConfigPanel = dynamic(
 /* ------------------------------------------------------------------ */
 
 interface KnowledgeBase {
+  id?: string;
   name: string;
   is_default?: boolean;
+  available?: boolean;
+  status?: string;
   metadata?: {
     /** Connected-source kind, e.g. "obsidian" | "subagent". */
     type?: string;
@@ -233,6 +287,16 @@ interface KnowledgeBase {
 /*  Helpers                                                           */
 /* ------------------------------------------------------------------ */
 
+/** Capabilities whose config card must be confirmed before sending. */
+const CONFIG_REQUIRED_CAPABILITIES = new Set([
+  "deep_question",
+  "visualize",
+  "deep_research",
+]);
+
+function capabilityRequiresConfig(value: string | null | undefined): boolean {
+  return CONFIG_REQUIRED_CAPABILITIES.has(value || "");
+}
 
 /* ------------------------------------------------------------------ */
 /*  Chat page                                                         */
@@ -240,11 +304,30 @@ interface KnowledgeBase {
 
 export default function ChatWorkspace() {
   const { router, sessionId: sessionIdParam } = useChatRouteSession();
+  const requestedWorkspaceId = useActiveWorkspaceId() || null;
   const { t } = useTranslation();
+  const storedResponseLanguage = useSyncExternalStore(
+    subscribeResponseLanguage,
+    readStoredResponseLanguage,
+    () => "en" as const,
+  );
+  useEffect(() => {
+    function showDesktopFileNotice(event: Event) {
+      if (!(event instanceof CustomEvent)) return;
+      const message: unknown = event.detail?.message;
+      const tone: unknown = event.detail?.tone;
+      if (typeof message === "string" && (tone === "success" || tone === "error")) {
+        notify(message, { tone });
+      }
+    }
+    window.addEventListener("deeptutor:desktop-file-notice", showDesktopFileNotice);
+    return () => window.removeEventListener("deeptutor:desktop-file-notice", showDesktopFileNotice);
+  }, []);
   const {
     capabilities,
     visibleCapabilities,
     isLoading: isCapabilityCatalogLoading,
+    error: capabilityCatalogError,
   } = useCapabilityCatalog();
   const { setActiveSessionId, language: appLanguage } = useAppShell();
 
@@ -253,13 +336,23 @@ export default function ChatWorkspace() {
     setTools,
     setCapability,
     setKBs,
+    initializeKBs,
     setLLMSelection,
     setPersonaSelection,
+    setAnswerBy,
+    setResourceSelection,
+    setCreateTarget,
+    setReplyLanguageOverride,
     sendMessage,
+    queueMessage,
+    withdrawQueuedMessage,
     cancelStreamingTurn,
     submitUserReply,
     regenerateLastMessage,
+    resendLastMessage,
     deleteTurn,
+    discardFailedSubmission,
+    retryFailedSubmission,
     editMessage,
     switchBranch,
     newSession,
@@ -268,13 +361,44 @@ export default function ChatWorkspace() {
     loadMessageTrace,
     releaseMessageTrace,
     renameSessionTitle,
-    setCourseId,
+    configureSession,
   } = useChatStateAdapter();
 
+  const entrySessionId = useRef(state.sessionId);
+  const [replyLanguageSavingKey, setReplyLanguageSavingKey] = useState<string | null>(null);
+  const replyLanguageSaveRef = useRef<{ key: string; pending: Promise<void> } | null>(null);
+  const handleReplyLanguageChange = useCallback((value: string) => {
+    const language = value || null;
+    const key = state.sessionKey;
+    const pending = setReplyLanguageOverride(language);
+    replyLanguageSaveRef.current = { key, pending };
+    setReplyLanguageSavingKey(key);
+    void pending
+      .catch((error: unknown) => {
+        notify(error instanceof Error ? error.message : t("Action failed"));
+      })
+      .finally(() => {
+        if (replyLanguageSaveRef.current?.pending === pending) {
+          replyLanguageSaveRef.current = null;
+          setReplyLanguageSavingKey(null);
+        }
+      });
+  }, [setReplyLanguageOverride, state.sessionKey, t]);
+
+  const resourceReuse = useResourceReusePolicy(state.sessionKey || "draft", state.messages[0]?.id);
   const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBase[]>([]);
   const [knowledgeBasesLoaded, setKnowledgeBasesLoaded] = useState(false);
+  const [knowledgeBasesFailed, setKnowledgeBasesFailed] = useState(false);
+  const [knowledgeBasesWorkspace, setKnowledgeBasesWorkspace] = useState<string | null>(null);
+  const knowledgeBasesRequest = useRef(0);
   const availableKbNames = useMemo(
-    () => new Set(knowledgeBases.map((kb) => kb.name)),
+    () => new Set(knowledgeBases.map(knowledgeBaseRef)),
+    [knowledgeBases],
+  );
+  // Sent-message reference chips show the readable KB name; the snapshot
+  // stores the qualified ref, so the label is resolved through this map.
+  const kbDisplayNames = useMemo(
+    () => Object.fromEntries(knowledgeBases.map((kb) => [knowledgeBaseRef(kb), kb.name])),
     [knowledgeBases],
   );
   // A connected agent to preselect once it loads, from `?agent=<name>` on the
@@ -289,27 +413,19 @@ export default function ChatWorkspace() {
         ? null
         : new URLSearchParams(window.location.search).get("agent");
   }
-  // Which course this conversation belongs to. Lives in chat state (not a
-  // one-shot ref) because the binding is now visible and changeable in the
-  // composer for the whole life of the conversation, not only on the turn that
-  // created it: a `?course=` link seeds it, the pill edits it, and the server's
-  // session preferences are the truth whenever an existing session is opened.
-  const courseId = state.courseId;
-  const [courses, setCourses] = useState<StudyCourse[]>([]);
-  // The course this conversation was *launched* into, and whether its defaults
-  // have been applied. A course declares the mode and persona its conversations
-  // start in; applying them to an existing transcript would silently rewrite
-  // how an ongoing conversation behaves, so they only ever seed a fresh one.
-  const launchCourseRef = useRef<string | null>(null);
+  // Which workspace's files this conversation shares. The list is shared with
+  // the sidebar groups and the settings page through one hook, so a workspace
+  // created or renamed elsewhere shows up here without a reload.
+  const { workspaces } = useChatWorkspaces();
+  // What the composer's skill / MCP pickers may offer, clipped to what this
+  // conversation's workspace already allows.
+  const resourceCatalog = useComposerResources(state.workspaceId, workspaces);
+  const [draftTaskSelections, setDraftTaskSelections] = useState<Record<string, string[]>>({});
+  const draftTaskIds = useMemo(
+    () => draftTaskSelections[state.sessionKey] ?? [],
+    [draftTaskSelections, state.sessionKey],
+  );
   const launchIntentAppliedRef = useRef(false);
-  const courseDefaultsAppliedRef = useRef(false);
-  useEffect(() => {
-    void listCourses()
-      .then(setCourses)
-      // No courses to offer is a legitimate answer, and the pill degrades to
-      // an empty menu with a link to make one.
-      .catch(() => setCourses([]));
-  }, []);
   const agentPreselectDoneRef = useRef(false);
   const {
     options: llmOptions,
@@ -331,6 +447,7 @@ export default function ChatWorkspace() {
   const [previewSource, setPreviewSource] = useState<FilePreviewSource | null>(
     null,
   );
+  const [previewDrawerOpened, setPreviewDrawerOpened] = useState(false);
   // Right-side panels — Activity (floating cards) and Viewer (full sidebar
   // with tabs for file previews + web pages). Each independently togglable
   // and persisted across reloads.
@@ -341,13 +458,13 @@ export default function ChatWorkspace() {
   // Single right-side panel: the Activity/Viewer. Its home view is the
   // session activity; files and web pages open as tabs alongside it.
   const [viewerPanelOpen, setViewerPanelOpen] = useState(false);
-  const [selectionTutorPrompt, setSelectionTutorPrompt] = useState<{
+  // A passage selected in a reply, and where its actions float. The message
+  // it came from rides along: it is what files a Little Tutor thread under
+  // the message that prompted it.
+  const [selectedPassage, setSelectedPassage] = useState<{
     text: string;
-    sourceMessageId: number;
-    sourceMessageText: string;
-    sourceMessageRole: SelectionTutorContext["sourceMessageRole"];
-    left: number;
-    top: number;
+    anchor: SelectionAnchor;
+    messageId: number | string | null;
   } | null>(null);
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -382,8 +499,8 @@ export default function ChatWorkspace() {
    * Force the panel open on its Activity home. Used by the send-gate when the
    * user tries to send while the active capability still needs its config
    * confirmed — the config card lives on the Activity home, so we open the
-   * panel and switch to it. Also used by the capability-switch auto-open
-   * effect below.
+   * panel and switch to it. Also used when the user picks a capability that
+   * needs configuration (see `handleSelectCapability`).
    */
   const viewerPanelRef = useRef<SessionViewerPanelHandle | null>(null);
   const ensureActivityPanelOpen = useCallback(() => {
@@ -531,6 +648,7 @@ export default function ChatWorkspace() {
   // mount; ``ChatMessageList`` reads it via ``handlePrefillComposer`` so an
   // ``AskUserOptions`` chip click can drop text into the composer textarea.
   const prefillInputRef = useRef<((text: string) => void) | null>(null);
+  const focusComposerRef = useRef<(() => void) | null>(null);
   const handlePrefillComposer = useCallback((text: string) => {
     prefillInputRef.current?.(text);
   }, []);
@@ -545,9 +663,7 @@ export default function ChatWorkspace() {
   // ref and drop the message silently — the user arrives from Settings at an
   // empty box with no idea the button did anything.
   useEffect(() => {
-    // Two producers: the Settings hub writes the unscoped slot, and a Course
-    // Study hand-off to chat writes the "chat" one.
-    const pending = consumePendingPrompt() || consumePendingPrompt("chat");
+    const pending = consumePendingPrompt();
     if (!pending) return;
     let attempts = 0;
     let timer: ReturnType<typeof setTimeout>;
@@ -575,28 +691,6 @@ export default function ChatWorkspace() {
     return () => window.removeEventListener("dt:visualize-prompt", onVizPrompt);
   }, [handlePrefillComposer]);
 
-  useEffect(() => {
-    const onWatchingAsk = (event: Event) => {
-      const detail = (
-        event as CustomEvent<{ timeSeconds?: number; text?: string }>
-      ).detail;
-      const text = (detail?.text || "").trim();
-      if (!text) return;
-      const total = Math.max(0, Math.floor(Number(detail?.timeSeconds) || 0));
-      const hours = Math.floor(total / 3600);
-      const minutes = Math.floor((total % 3600) / 60);
-      const seconds = total % 60;
-      const timestamp = hours
-        ? `${hours}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`
-        : `${minutes}:${String(seconds).padStart(2, "0")}`;
-      handlePrefillComposer(
-        `> [${timestamp}] ${text}\n\n${t("Explain this part of the video")}: `,
-      );
-    };
-    window.addEventListener(WATCHING_ASK_EVENT, onWatchingAsk);
-    return () => window.removeEventListener(WATCHING_ASK_EVENT, onWatchingAsk);
-  }, [handlePrefillComposer, t]);
-
   const activeCap = useMemo(
     () =>
       capabilities.find(
@@ -604,11 +698,39 @@ export default function ChatWorkspace() {
       ) ?? getChatCapability(state.activeCapability),
     [capabilities, state.activeCapability],
   );
+  // Saved conversations can outlive the capability that created them. Once
+  // the catalog is available, resume those conversations with ordinary chat.
+  useEffect(() => {
+    if (
+      !sessionIdParam ||
+      state.sessionId !== sessionIdParam ||
+      state.isStreaming ||
+      isCapabilityCatalogLoading ||
+      capabilityCatalogError ||
+      !state.activeCapability
+    ) return;
+    if (!capabilities.some((capability) => capability.value === state.activeCapability)) {
+      setCapability(null);
+    }
+  }, [
+    capabilities,
+    capabilityCatalogError,
+    isCapabilityCatalogLoading,
+    sessionIdParam,
+    setCapability,
+    state.activeCapability,
+    state.isStreaming,
+    state.sessionId,
+  ]);
   const isQuizMode = activeCap.value === "deep_question";
   const isVisualizeMode = activeCap.value === "visualize";
   const isResearchMode = activeCap.value === "deep_research";
-  const isWatchingMode = activeCap.value === "immersive_watching";
-  const capabilityNeedsConfig = isQuizMode || isVisualizeMode || isResearchMode;
+  useEffect(() => {
+    if (sessionIdParam && state.sessionId === sessionIdParam && state.activeCapability === "immersive_watching") {
+      router.replace(watchingRoute(sessionIdParam, state.workspaceId || ""), { scroll: false });
+    }
+  }, [state.activeCapability, state.sessionId, state.workspaceId, sessionIdParam, router]);
+  const capabilityNeedsConfig = capabilityRequiresConfig(activeCap.value);
   const returnedResearchTurnRef = useRef<string | null>(null);
 
   // Deep Research is a one-shot workflow: once its confirmed-outline turn
@@ -673,30 +795,15 @@ export default function ChatWorkspace() {
     setCapabilityConfigConfirmed(true);
   }, []);
 
-  /**
-   * Auto-open the right-side Activity panel when the user switches into a
-   * capability that requires manual configuration (Quiz / Animator /
-   * Visualize / Research). We only fire on the transition from "doesn't
-   * need config" → "needs config" so we don't fight the user if they
-   * close the panel themselves while still in a config-needing mode.
-   *
-   * Tracking via a ref (instead of deps) avoids re-firing whenever the
-   * panel toggles — the open-state flip should be one-shot per cap
-   * transition.
-   */
-  const lastCapabilityNeedsConfigRef = useRef(capabilityNeedsConfig);
-  useEffect(() => {
-    const prev = lastCapabilityNeedsConfigRef.current;
-    lastCapabilityNeedsConfigRef.current = capabilityNeedsConfig;
-    if (!prev && capabilityNeedsConfig) {
-      ensureActivityPanelOpen();
-    }
-  }, [capabilityNeedsConfig, ensureActivityPanelOpen]);
   // Adopt UI preferences the assistant changed mid-conversation: the browser
   // otherwise keeps serving its own cached language/theme and the user is told
   // "done" while nothing visibly changes.
   useSetupSync(state.messages);
   const hasMessages = state.messages.length > 0;
+  const attachmentProcessing = useMemo(
+    () => selectAttachmentProcessing(state.messages, state.isStreaming),
+    [state.isStreaming, state.messages],
+  );
   // A line the user might type next, written by the task model against the
   // conversation's own tail — general prediction, not a question to ask,
   // unlike the mastery/reading composers' hint. Empty conversations already
@@ -772,6 +879,9 @@ export default function ChatWorkspace() {
   const [sessionTitleDraft, setSessionTitleDraft] =
     useState(displaySessionTitle);
   const [sessionTitleEditing, setSessionTitleEditing] = useState(false);
+  // In the page bar the title is the conversation crumb (it switches); in
+  // place it is the old click-to-rename heading.
+  const titleInBar = usePageBarOffers("instance");
   const [sessionTitleSaving, setSessionTitleSaving] = useState(false);
   const [sessionTitleError, setSessionTitleError] = useState<string | null>(
     null,
@@ -794,6 +904,151 @@ export default function ChatWorkspace() {
     setSessionTitleDraft(displaySessionTitle);
     setSessionTitleEditing(true);
   }, [canRenameSession, displaySessionTitle]);
+
+  // The header's "⋯" acts on the open conversation the way its sidebar row
+  // does; both read and write the same organization and hear each other
+  // through the session-change event.
+  const sessionStoreId = state.workspaceId ?? "";
+  const { row: sessionOrganization, apply: applySessionOrganization } =
+    useSessionOrganization(state.sessionId, sessionStoreId);
+  const sessionArchived = Boolean(sessionOrganization?.preferences?.archived);
+  const restoreArchivedSession = useCallback(() => {
+    const sid = state.sessionId;
+    if (!sid) return;
+    void updateSessionOrganization(sid, { archived: false }, sessionStoreId)
+      .then(applySessionOrganization)
+      .catch(() => notify(t("Couldn't update this chat"), { tone: "error" }));
+  }, [applySessionOrganization, sessionStoreId, state.sessionId, t]);
+  const handleSessionMoved = useCallback(
+    (row: SessionDetail) => {
+      const destination = row.preferences?.workspace_id || null;
+      applySessionOrganization({ ...row, content_workspace_id: destination || "" });
+      configureSession({ workspaceId: destination }, state.sessionKey);
+      navigateTask(
+        sessionRoute({
+          ...row,
+          message_count: row.messages?.length ?? 0,
+          last_message: "",
+          content_workspace_id: destination || "",
+        }),
+        router.push,
+      );
+    },
+    [applySessionOrganization, configureSession, router, state.sessionKey],
+  );
+  const startNewChat = useCallback(() => {
+    newSession({ workspaceId: state.workspaceId });
+    navigateTask("/chat", router.push);
+  }, [newSession, router, state.workspaceId]);
+  const handleSessionDeleted = useCallback(() => {
+    cancelStreamingTurn();
+    newSession({ workspaceId: state.workspaceId });
+    navigateTask("/chat", router.push);
+  }, [cancelStreamingTurn, newSession, router, state.workspaceId]);
+
+  // What a side chat opened from the viewer is about: this
+  // conversation up to the tip of the branch on screen. Optimistic rows have
+  // negative ids and are not on the server yet, so the tip is the last
+  // persisted one; none yet means nothing to talk about.
+  const viewerConversation = useMemo(() => {
+    if (!state.sessionId) return null;
+    for (let index = state.messages.length - 1; index >= 0; index -= 1) {
+      const id = state.messages[index]?.id;
+      if (typeof id === "number" && id > 0) {
+        return { title: displaySessionTitle, leafMessageId: id, language: state.language };
+      }
+    }
+    return null;
+  }, [displaySessionTitle, state.language, state.messages, state.sessionId]);
+
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (!matchesShortcut(event, SHORTCUTS.sideChat)) return;
+      event.preventDefault();
+      viewerPanelRef.current?.openSideChatTab();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // Little Tutor threads filed under this conversation's messages. The hook
+  // refreshes on session-list changes, so a thread's first turn shows up under
+  // its message without a reload.
+  const { threads, byMessageId: threadsByMessageId } = useSessionThreads(
+    state.sessionId,
+    state.workspaceId,
+  );
+
+  const openMessageThread = useCallback((thread: SessionSummary) => {
+    viewerPanelRef.current?.openSideChatThread(thread);
+  }, []);
+
+  const deleteMessageThread = useCallback(
+    async (thread: SessionSummary) => {
+      try {
+        await deleteSession(thread.session_id, state.workspaceId || undefined);
+        viewerPanelRef.current?.closeSideChatThread(thread.session_id);
+      } catch (error) {
+        notify(
+          error instanceof Error
+            ? error.message
+            : t("The tutor thread could not be deleted."),
+          { tone: "error" },
+        );
+        throw error;
+      }
+    },
+    [state.workspaceId, t],
+  );
+
+  /** Remove a thread from this message without deleting the conversation. */
+  const detachMessageThread = useCallback(
+    async (thread: SessionSummary) => {
+      try {
+        await updateSessionOrganization(
+          thread.session_id,
+          { tutor_source_message_id: null },
+          state.workspaceId || undefined,
+        );
+        // The tab showing this thread may still hold the old anchor; left
+        // alone, its next send would file the thread back under the message
+        // the learner just detached. A tab already moved by a newer selection
+        // keeps that anchor.
+        viewerPanelRef.current?.clearSideChatSource(
+          thread.session_id,
+          thread.preferences?.tutor_source_message_id ?? null,
+        );
+      } catch (error) {
+        notify(
+          error instanceof Error
+            ? error.message
+            : t("The tutor thread could not be detached."),
+          { tone: "error" },
+        );
+        throw error;
+      }
+    },
+    [state.workspaceId, t],
+  );
+  /** Delete a turn and release any side-chat tab the server detached from it. */
+  const handleDeleteTurn = useCallback(
+    async (messageId: number) => {
+      const { detachedThreadIds, deletedMessageIds } = await deleteTurn(messageId);
+      for (const threadSessionId of detachedThreadIds) {
+        // A turn delete removes a user row and its assistant row. Only forget
+        // a tab still filed under one of those rows: a learner may already
+        // have selected a newer passage, and that pending anchor must survive.
+        for (const deletedMessageId of deletedMessageIds) {
+          viewerPanelRef.current?.clearSideChatSource(
+            threadSessionId,
+            deletedMessageId,
+          );
+        }
+      }
+    },
+    [deleteTurn],
+  );
+
   const cancelSessionTitleEdit = useCallback(() => {
     skipTitleCommitRef.current = true;
     setSessionTitleDraft(displaySessionTitle);
@@ -998,18 +1253,17 @@ export default function ChatWorkspace() {
     return () => cancelAnimationFrame(frame);
   }, [awaitingUserCard, scrollToBottom, shouldAutoScrollRef]);
 
-  const copyAssistantMessage = useCallback(async (content: string) => {
-    if (!content.trim()) return;
-    try {
-      await navigator.clipboard.writeText(content);
-    } catch (error) {
-      console.error("Failed to copy assistant message:", error);
-    }
-  }, []);
+  // Deliberately does not catch. `CopyActionButton` renders 已复制 off this
+  // promise resolving, so swallowing the failure here is what made the button
+  // announce a success that never happened — to screen readers included.
+  const copyAssistantMessage = useCallback(
+    (content: string) => copyText(content),
+    [],
+  );
   /* ---- URL-driven session loading ---- */
 
   const navigateToHome = useCallback(() => {
-    router.replace("/chat", { scroll: false });
+    router.replace(scopedUrl("/chat"), { scroll: false });
   }, [router]);
 
   /** Abort in-flight load + navigate home. */
@@ -1115,7 +1369,7 @@ export default function ChatWorkspace() {
     if (sessionIdParam) {
       startSessionLoad(sessionIdParam);
     } else {
-      newSession();
+      newSession({ workspaceId: requestedWorkspaceId });
     }
     return () => {
       initialLoadRef.current = false;
@@ -1123,6 +1377,15 @@ export default function ChatWorkspace() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // When URL param changes (sidebar navigation), load the corresponding session
+  const prevWorkspaceParam = useRef(requestedWorkspaceId);
+  useEffect(() => {
+    if (prevWorkspaceParam.current === requestedWorkspaceId) return;
+    prevWorkspaceParam.current = requestedWorkspaceId;
+    if (!sessionIdParam && state.workspaceId !== requestedWorkspaceId) {
+      newSession({ workspaceId: requestedWorkspaceId });
+    }
+  }, [requestedWorkspaceId, sessionIdParam, newSession, state.workspaceId]);
+
   const prevSessionIdParam = useRef(sessionIdParam);
   useEffect(() => {
     if (sessionIdParam === prevSessionIdParam.current) return;
@@ -1138,18 +1401,24 @@ export default function ChatWorkspace() {
       }
       startSessionLoad(sessionIdParam);
     } else {
-      newSession();
+      newSession({ workspaceId: requestedWorkspaceId });
       setSessionLoading(false);
       setSessionLoadFailed(false);
     }
-  }, [sessionIdParam, startSessionLoad, newSession, state.sessionId]);
+  }, [sessionIdParam, startSessionLoad, newSession, state.sessionId, requestedWorkspaceId]);
 
   // When a new session_id is assigned by the server, update the URL
   useEffect(() => {
-    if (state.sessionId && !sessionIdParam) {
-      router.replace(`/chat/${state.sessionId}`, { scroll: false });
+    if (
+      state.sessionId &&
+      !sessionIdParam &&
+      state.sessionId !== entrySessionId.current
+    ) {
+      router.replace(scopedUrl(`/chat/${encodeURIComponent(state.sessionId)}`, state.workspaceId || ""), {
+        scroll: false,
+      });
     }
-  }, [state.sessionId, sessionIdParam, router]);
+  }, [state.sessionId, state.workspaceId, sessionIdParam, router]);
 
   useEffect(() => {
     setActiveSessionId(state.sessionId || sessionIdParam || null);
@@ -1157,16 +1426,23 @@ export default function ChatWorkspace() {
 
   const refreshKnowledgeBases = useCallback(
     async (options?: { force?: boolean }) => {
+      const request = ++knowledgeBasesRequest.current;
+      setKnowledgeBasesLoaded(false);
+      setKnowledgeBasesFailed(false);
       try {
         const list = await listKnowledgeBases({ force: options?.force });
+        if (request !== knowledgeBasesRequest.current) return;
         setKnowledgeBases(list);
+        setKnowledgeBasesWorkspace(requestedWorkspaceId);
         setKnowledgeBasesLoaded(true);
       } catch {
+        if (request !== knowledgeBasesRequest.current) return;
         setKnowledgeBasesLoaded(false);
+        setKnowledgeBasesFailed(true);
         setKnowledgeBases([]);
       }
     },
-    [],
+    [requestedWorkspaceId],
   );
 
   /* Load KBs.
@@ -1183,15 +1459,30 @@ export default function ChatWorkspace() {
     void refreshKnowledgeBases();
   }, [refreshKnowledgeBases]);
 
+  useEffect(() => {
+    if (!knowledgeBasesLoaded || sessionIdParam || state.sessionId ||
+        state.knowledgeBasesInitialized || state.workspaceId !== requestedWorkspaceId ||
+        knowledgeBasesWorkspace !== requestedWorkspaceId) return;
+    const candidates = knowledgeBases.filter((kb) => kb.available !== false &&
+      kb.metadata?.type !== "subagent");
+    const selected = candidates.length === 1 && candidates[0].is_default &&
+      candidates[0].status === "ready" ? [knowledgeBaseRef(candidates[0])] : [];
+    initializeKBs(state.sessionKey, state.workspaceId, selected);
+  }, [knowledgeBases, knowledgeBasesLoaded, knowledgeBasesWorkspace, requestedWorkspaceId,
+    sessionIdParam, state.sessionId, state.sessionKey, state.workspaceId,
+    state.knowledgeBasesInitialized, initializeKBs]);
+
   // A physical KB delete does not cascade into persisted session preferences.
   // Reconcile only after a successful fetch: an empty result then means every
   // KB was deleted, while a failed request must keep the existing selection.
   useEffect(() => {
-    if (!knowledgeBasesLoaded) return;
+    if (!knowledgeBasesLoaded || knowledgeBasesWorkspace !== requestedWorkspaceId ||
+        state.workspaceId !== requestedWorkspaceId) return;
     const selected = state.knowledgeBases;
     const pruned = selected.filter((name) => availableKbNames.has(name));
     if (pruned.length !== selected.length) setKBs(pruned);
-  }, [availableKbNames, knowledgeBasesLoaded, state.knowledgeBases, setKBs]);
+  }, [availableKbNames, knowledgeBasesLoaded, knowledgeBasesWorkspace, requestedWorkspaceId,
+    state.workspaceId, state.knowledgeBases, setKBs]);
 
   const refreshUserEnabledTools = useCallback(
     async (options?: { force?: boolean }) => {
@@ -1242,13 +1533,6 @@ export default function ChatWorkspace() {
   useEffect(() => {
     if (typeof window === "undefined" || launchIntentAppliedRef.current) return;
     const intent = readChatLaunchIntent(window.location.search);
-    const launchCourse = new URLSearchParams(window.location.search)
-      .get("course")
-      ?.trim();
-    if (launchCourse) {
-      setCourseId(launchCourse);
-      launchCourseRef.current = launchCourse;
-    }
     // Capability identity is backend-owned. Do not resolve a deep link against
     // the temporary chat-only fallback while the catalog request is in flight.
     if (intent.capability !== null && isCapabilityCatalogLoading) return;
@@ -1262,46 +1546,6 @@ export default function ChatWorkspace() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isCapabilityCatalogLoading]);
-
-  /* What a conversation inherits from the course it opens in: its mode, its
-     persona, and its material.
-
-     The server has always been willing to supply these (`_apply_course_defaults`
-     in turn_runtime) — but only for a payload that omits the fields, and this
-     composer always sends all three, so the branch never ran for anyone using
-     the app. Doing it here instead also puts the inheritance where the learner
-     can see it: the mode chip and the knowledge-base selection visibly become
-     the course's before they type, and stay theirs to override.
-
-     Applied once, and only to a conversation launched into the course with
-     nothing said yet: an explicit `?capability=` is the learner being specific
-     and outranks the course, and a transcript already underway keeps whatever
-     it has been running as. */
-  useEffect(() => {
-    if (courseDefaultsAppliedRef.current) return;
-    const launched = launchCourseRef.current;
-    if (!launched || !courses.length || hasMessages) return;
-    const course = courses.find((item) => item.id === launched);
-    if (!course) return;
-    courseDefaultsAppliedRef.current = true;
-    const explicitCapability = readChatLaunchIntent(
-      window.location.search,
-    ).capability;
-    if (explicitCapability === null && course.default_capability) {
-      handleSelectCapability(course.default_capability);
-    }
-    if (course.default_persona) setPersonaSelection(course.default_persona);
-    // The course's own reading is what a conversation inside it should be able
-    // to search. Only seeds an untouched selection — never clears one the
-    // learner already made.
-    const courseKbs = course.resources
-      .filter((resource) => resource.kind === "knowledge_base")
-      .map((resource) => resource.ref_id);
-    if (courseKbs.length && state.knowledgeBases.length === 0) {
-      setKBs(courseKbs);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [courses, hasMessages]);
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
@@ -1344,26 +1588,6 @@ export default function ChatWorkspace() {
 
   /* ---- handlers ---- */
 
-  /* Changing the course from the composer. An existing conversation is moved
-     right away rather than at the next turn: the sidebar groups by this, so a
-     move the learner made but never "confirmed" by typing would look like it
-     did not take. A conversation with no session yet has nothing to write to —
-     its binding rides along with the first turn's `_course_id`. */
-  const handleSelectCourse = useCallback(
-    (nextCourseId: string) => {
-      setCourseId(nextCourseId);
-      const sid = state.sessionId;
-      if (!sid) return;
-      void updateSessionOrganization(sid, {
-        course_id: nextCourseId,
-      }).catch(() => {
-        // The turn's own `_course_id` still carries the change, so a failed
-        // eager write costs the sidebar an immediate regroup, nothing more.
-      });
-    },
-    [setCourseId, state.sessionId],
-  );
-
   const handleSelectCapability = useCallback(
     (value: string) => {
       const cap =
@@ -1371,6 +1595,13 @@ export default function ChatWorkspace() {
         capabilities[0] ??
         getChatCapability("");
       setCapability(cap.value || null);
+      // Picking a capability that needs configuration (Quiz / Visualize /
+      // Research) brings up its config card. Only this explicit switch does
+      // it: a session that loads or reloads already in such a mode keeps the
+      // panel as the user left it instead of covering the conversation.
+      if (capabilityRequiresConfig(cap.value) && !capabilityNeedsConfig) {
+        ensureActivityPanelOpen();
+      }
       // Per-capability tool selection now derives from the user's saved
       // settings (/settings#tools) intersected with the capability's
       // allow-list.
@@ -1384,8 +1615,21 @@ export default function ChatWorkspace() {
       // the new capability has its own form that needs explicit confirm.
       setCapabilityConfigConfirmed(false);
       setCapMenuOpen(false);
+      // Create mode only makes sense on the plain chat loop (`cap.value`
+      // empty); any other mode drops it. Picking Create itself goes through
+      // `setCreateTarget` → the tray's `onChange`, which calls back here
+      // with `""` — a no-op for this guard.
+      if (cap.value) setCreateTarget(null);
     },
-    [capabilities, setCapability, setTools, userEnabledTools],
+    [
+      capabilities,
+      capabilityNeedsConfig,
+      ensureActivityPanelOpen,
+      setCapability,
+      setTools,
+      setCreateTarget,
+      userEnabledTools,
+    ],
   );
 
   const fileToAttachment = fileToPendingAttachment;
@@ -1445,10 +1689,55 @@ export default function ChatWorkspace() {
     setAttachments((prev) => prev.filter((_, i) => i !== index));
   }, []);
 
+  // Answers attached from an inline card. Sent messages win until the learner
+  // attaches a fresher answer to the next draft.
+  const inlineAnswers = useMemo(() => {
+    const attached = new Map<string, InlineAnswer>();
+    for (const message of state.messages) {
+      for (const attachment of message.attachments ?? []) {
+        const payload = readAnswerAttachment(attachment);
+        if (!payload) continue;
+        attached.set(inlineAnswerKey(payload.question_id, payload.source_message_id), {
+          ...payload,
+          messageId: message.id,
+        });
+      }
+    }
+    for (const attachment of attachments) {
+      const payload = readAnswerAttachment(attachment);
+      if (!payload) continue;
+      attached.set(inlineAnswerKey(payload.question_id, payload.source_message_id), {
+        ...payload,
+        messageId: undefined,
+      });
+    }
+    return attached;
+  }, [state.messages, attachments]);
+
+  const attachInlineAnswer = useCallback((payload: AnswerAttachmentPayload) => {
+    setAttachments((prev) => {
+      const key = inlineAnswerKey(payload.question_id, payload.source_message_id);
+      const kept = prev.filter((attachment) => {
+        const existing = readAnswerAttachment(attachment);
+        return (
+          !existing ||
+          inlineAnswerKey(existing.question_id, existing.source_message_id) !== key
+        );
+      });
+      return [...kept, answerAttachment(payload)];
+    });
+  }, []);
+
+  const inlineAnswersValue = useMemo(
+    () => ({ attached: inlineAnswers, attach: attachInlineAnswer }),
+    [inlineAnswers, attachInlineAnswer],
+  );
+
   const handlePreviewPendingAttachment = useCallback(
     (index: number) => {
       const a = attachments[index];
       if (!a) return;
+      setPreviewDrawerOpened(true);
       setPreviewSource({
         filename: a.filename,
         mimeType: a.mimeType,
@@ -1597,81 +1886,102 @@ export default function ChatWorkspace() {
       selection.isCollapsed ||
       !selection.rangeCount
     ) {
-      setSelectionTutorPrompt(null);
+      setSelectedPassage(null);
       return;
     }
     const range = selection.getRangeAt(0);
     if (!container.contains(range.commonAncestorContainer)) {
-      setSelectionTutorPrompt(null);
+      setSelectedPassage(null);
       return;
     }
     const text = textFromDomSelection(selection);
-    if (text.length < 2) {
-      setSelectionTutorPrompt(null);
+    // Only text inside a message: not the trace chrome around it.
+    const inMessage = (node: Node | null) =>
+      Boolean(
+        (node instanceof HTMLElement ? node : node?.parentElement)?.closest(
+          "[data-chat-message-id]",
+        ),
+      );
+    if (text.length < 2 || !inMessage(selection.anchorNode) || !inMessage(selection.focusNode)) {
+      setSelectedPassage(null);
       return;
     }
-
-    const messageElementForNode = (node: Node | null): HTMLElement | null => {
-      const element =
-        node instanceof HTMLElement ? node : (node?.parentElement ?? null);
-      return element?.closest<HTMLElement>("[data-chat-message-id]") ?? null;
-    };
-    const anchorMessage = messageElementForNode(selection.anchorNode);
-    const focusMessage = messageElementForNode(selection.focusNode);
-    if (!anchorMessage || anchorMessage !== focusMessage) {
-      setSelectionTutorPrompt(null);
-      return;
-    }
-    const sourceMessageId = Number(anchorMessage.dataset.chatMessageId);
-    const sourceMessage = state.messages.find(
-      (message) => message.id === sourceMessageId,
-    );
-    if (!Number.isInteger(sourceMessageId) || !sourceMessage) {
-      setSelectionTutorPrompt(null);
-      return;
-    }
-
     const rects = range.getClientRects();
     const rect =
       rects.length > 0
         ? rects[rects.length - 1]
         : range.getBoundingClientRect();
-    const buttonWidth = 118;
-    const buttonHeight = 38;
-    const left = Math.max(
-      12,
-      Math.min(rect.right - buttonWidth, window.innerWidth - buttonWidth - 12),
-    );
-    const below = rect.bottom + 8;
-    const top =
-      below + buttonHeight <= window.innerHeight - 12
-        ? below
-        : Math.max(12, rect.top - buttonHeight - 8);
-    setSelectionTutorPrompt({
+    // The selection may span messages; the anchor is where the learner
+    // started, so that is the message the follow-up is filed under.
+    const anchorElement =
+      selection.anchorNode instanceof HTMLElement
+        ? selection.anchorNode
+        : selection.anchorNode?.parentElement;
+    const rawMessageId =
+      anchorElement
+        ?.closest("[data-chat-message-id]")
+        ?.getAttribute("data-chat-message-id") ?? "";
+    const messageId = /^-?\d+$/.test(rawMessageId)
+      ? Number(rawMessageId) > 0
+        ? Number(rawMessageId)
+        : null
+      : rawMessageId || null;
+    setSelectedPassage({
       text,
-      sourceMessageId,
-      sourceMessageText: sourceMessage.content,
-      sourceMessageRole: sourceMessage.role,
-      left,
-      top,
+      anchor: { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom },
+      messageId,
     });
-  }, [messagesContainerRef, state.messages]);
+  }, [messagesContainerRef]);
 
-  const openSelectionTutor = useCallback(() => {
-    if (!selectionTutorPrompt) return;
-    viewerPanelRef.current?.openSelectionTutorTab(
-      {
-        selectedText: selectionTutorPrompt.text,
-        parentSessionId: state.sessionId,
-        sourceMessageId: selectionTutorPrompt.sourceMessageId,
-        sourceMessageText: selectionTutorPrompt.sourceMessageText,
-        sourceMessageRole: selectionTutorPrompt.sourceMessageRole,
-      },
-      state.language,
-    );
-    setSelectionTutorPrompt(null);
+  const dismissSelectedPassage = useCallback(() => {
+    setSelectedPassage(null);
     window.getSelection()?.removeAllRanges();
-  }, [selectionTutorPrompt, state.language, state.sessionId]);
+  }, []);
+
+  // The actions follow the selection: they go when it is cleared from
+  // anywhere (a click outside the transcript never reaches the handler
+  // above), and move with it when the transcript scrolls.
+  const passageShown = selectedPassage !== null;
+  useEffect(() => {
+    if (!passageShown) return;
+    const onSelectionChange = () => {
+      if (window.getSelection()?.isCollapsed ?? true) setSelectedPassage(null);
+    };
+    document.addEventListener("selectionchange", onSelectionChange);
+    window.addEventListener("scroll", handleMessagesSelection, true);
+    return () => {
+      document.removeEventListener("selectionchange", onSelectionChange);
+      window.removeEventListener("scroll", handleMessagesSelection, true);
+    };
+  }, [passageShown, handleMessagesSelection]);
+
+  // "Add to chat": the passage rides the next message as a quote.
+  const addSelectedPassageToChat = useCallback(() => {
+    const quote = selectedPassage ? quoteAttachment(selectedPassage.text) : null;
+    if (quote) {
+      setAttachments((prev) =>
+        prev.some((item) => isQuoteAttachment(item) && item.text === quote.text)
+          ? prev
+          : [...prev, quote],
+      );
+      focusComposerRef.current?.();
+    }
+    dismissSelectedPassage();
+  }, [dismissSelectedPassage, selectedPassage]);
+
+  const askAboutSelectedPassage = useCallback(
+    (responder: SideChatResponder) => {
+      if (selectedPassage) {
+        viewerPanelRef.current?.openSideChatTab({
+          responder,
+          quote: selectedPassage.text,
+          sourceMessageId: selectedPassage.messageId,
+        });
+      }
+      dismissSelectedPassage();
+    },
+    [dismissSelectedPassage, selectedPassage],
+  );
 
   const handleMessagesCopy = useCallback(
     (event: React.ClipboardEvent<HTMLDivElement>) => {
@@ -1747,7 +2057,7 @@ export default function ChatWorkspace() {
     () =>
       new Set(
         knowledgeBases
-          .filter((kb) => kb.metadata?.type === "subagent")
+          .filter((kb) => kb.metadata?.type === "subagent" && kb.metadata?.agent_kind !== "partner")
           .map((kb) => kb.name),
       ),
     [knowledgeBases],
@@ -1759,26 +2069,90 @@ export default function ChatWorkspace() {
   // How many times DeepTutor may consult the selected agent this turn. Seeded
   // from the configured default; the composer's stepper overrides it per turn.
   const [subagentBudget, setSubagentBudget] = useState<number | null>(null);
+  const { selectedPartner, selectedPartnerGroup, setChoice: setPartnerChoice } =
+    useChatPartnerChoice(state, resourceReuse.policy);
+  // Who answers instead of DeepTutor. The conversation holds it, so a
+  // hand-over lasts until the learner takes it back, survives the draft
+  // becoming a session, and never follows them to another chat.
+  const answerBy = selectedPartner || selectedPartnerGroup ? null : state.answerBy;
+
   useEffect(() => {
     void getSubagentSettings()
       .then((settings) => setSubagentBudget(settings.consult_budget))
       .catch(() => undefined);
   }, []);
 
+  // A finished turn taken back into the composer. What is sent next is a new
+  // attempt at that turn — a sibling under the same parent, so the earlier
+  // attempt stays as a version to switch back to — sent with whatever the
+  // composer holds now, edits and all.
+  const [retryingTurn, setRetryingTurn] = useState<{
+    sessionKey: string;
+    parentMessageId: number | null;
+  } | null>(null);
+  const retrying =
+    retryingTurn?.sessionKey === state.sessionKey ? retryingTurn : null;
+  const handleRetryTurn = useCallback(
+    (user: {
+      content: string;
+      parentMessageId?: number | null;
+      attachments?: { type?: string; base64?: string; extracted_text?: string }[];
+    }) => {
+      setRetryingTurn({
+        sessionKey: state.sessionKey,
+        parentMessageId: user.parentMessageId ?? null,
+      });
+      // Quotes are text and come back with it; files have to be added again.
+      const quotes = (user.attachments ?? [])
+        .filter(isQuoteAttachment)
+        .map((item) => quoteAttachment(quoteText(item)))
+        .filter((item): item is QuotePendingAttachment => item !== null);
+      setAttachments((prev) => [
+        ...prev.filter((item) => !isQuoteAttachment(item)),
+        ...quotes,
+      ]);
+      prefillInputRef.current?.(user.content);
+      focusComposerRef.current?.();
+    },
+    [state.sessionKey],
+  );
+
   const handleSend = useCallback(
     async (content: string) => {
+      // An existing session saves its selector before the next turn starts.
+      // The composer may be used immediately after changing the dropdown.
+      if (!(await waitForReplyLanguageSave(
+        replyLanguageSaveRef.current?.key === state.sessionKey
+          ? replyLanguageSaveRef.current.pending
+          : null,
+        content,
+        (draft) => prefillInputRef.current?.(draft),
+      ))) return;
+      if (!state.sessionId && !state.knowledgeBasesInitialized) {
+        prefillInputRef.current?.(content);
+        if (knowledgeBasesFailed) void refreshKnowledgeBases();
+        notify(t(knowledgeBasesFailed ? "guidedLearning.loadKbFailed" : "Loading..."), { tone: "error" });
+        return;
+      }
       // A turn paused on a question: what the user typed is their answer, not
       // a new message. Routing it here means the card is one way to answer,
       // not the only one — and a card that never rendered no longer strands
       // the learner with a turn they can only cancel.
       if (awaitingUserReplyRef.current) {
-        if (content.trim()) {
-          const sent = await submitUserReply({ text: content });
-          // The composer already cleared what they typed, so a silent drop
-          // would look like the assistant simply never replied.
-          if (!sent) notify(t(REPLY_NOT_DELIVERED), { tone: "error" });
+        if (!content.trim()) return;
+        try {
+          if (await submitUserReply({ text: content })) return;
+        } catch {
+          notify(t(COMMAND_CONFIRMATION_FAILED), { tone: "error" });
+          prefillInputRef.current?.(content);
+          return;
         }
-        return;
+        // Refused: the turn that asked is gone. Do NOT stop here. The
+        // composer has already cleared the box, so returning discarded what
+        // they typed — while the error told them to "send a new message",
+        // which is exactly what this branch was preventing them from doing.
+        // Fall through and send it as one.
+        notify(t(REPLY_SENT_AS_NEW_MESSAGE));
       }
       if (
         (!content &&
@@ -1788,8 +2162,7 @@ export default function ChatWorkspace() {
           !selectedNotebookRecords.length &&
           !selectedHistorySessions.length &&
           !selectedQuestionEntries.length &&
-          !selectedMemoryFiles.length) ||
-        state.isStreaming
+          !selectedMemoryFiles.length)
       )
         return;
 
@@ -1823,12 +2196,7 @@ export default function ChatWorkspace() {
         return;
       }
 
-      let extraAttachments = attachments.map((a) => ({
-        type: a.type,
-        filename: a.filename,
-        base64: a.base64,
-        mime_type: a.mimeType,
-      }));
+      let extraAttachments = attachments.map(toOutgoingAttachment);
       let config: Record<string, unknown> | undefined;
 
       if (isQuizMode) {
@@ -1858,12 +2226,16 @@ export default function ChatWorkspace() {
       if (selectedAgent && subagentBudget) {
         config = { ...(config ?? {}), subagent_consult_budget: subagentBudget };
       }
-      // Sent on every turn, including empty to mean "not in a course". The
-      // server treats the key's presence as explicit and writes it to the
-      // session's preferences, so the pill's state and the conversation's real
-      // binding can never drift apart — and detaching actually detaches.
-      config = { ...(config ?? {}), _course_id: courseId };
+      if (selectedPartner) config = { ...(config ?? {}), consult_partner_id: selectedPartner, answer_by: "" };
+      if (selectedPartnerGroup) config = { ...(config ?? {}), partner_discussion_group_id: selectedPartnerGroup, answer_by: "" };
+      config = { ...(config ?? {}),
+        _resource_reuse: resourceReuse.policy,
+        _persistent_knowledge_bases: retainedKnowledgeBases(state.knowledgeBases, agentNameSet, resourceReuse.policy),
+      };
 
+      if (!state.sessionId && draftTaskIds.length) {
+        config = { ...(config ?? {}), linked_task_ids: draftTaskIds };
+      }
       const memoryPayload = [...memoryReferencesPayload];
       const messageContent =
         content ||
@@ -1882,7 +2254,7 @@ export default function ChatWorkspace() {
       // Persona is NOT passed per-call here: it is a session-level
       // preference (state.personaSelection) that sendMessage resolves and
       // sends with every turn.
-      sendMessage(
+      const send: Parameters<typeof sendMessage> = [
         messageContent,
         extraAttachments,
         config,
@@ -1891,25 +2263,60 @@ export default function ChatWorkspace() {
         {
           bookReferences: bookReferencesPayload,
           readingReferences: readingReferencesPayload,
+          ...(retrying && !state.isStreaming
+            ? { parentMessageId: retrying.parentMessageId }
+            : {}),
         },
         questionNotebookReferencesPayload,
         undefined,
         memoryPayload,
-      );
+      ];
+      if (state.isStreaming) {
+        // Sent while a turn runs: it waits its turn. Plain words can steer
+        // the running turn at its next step; anything carrying attachments,
+        // references or another mode is a turn of its own.
+        const plainWords =
+          Boolean(content.trim()) &&
+          extraAttachments.length === 0 &&
+          !selectedBookReferences.length &&
+          !selectedReadingReferences.length &&
+          !selectedNotebookRecords.length &&
+          !selectedHistorySessions.length &&
+          !selectedAgentSessions.length &&
+          !selectedQuestionEntries.length &&
+          !selectedMemoryFiles.length &&
+          !isQuizMode &&
+          !isVisualizeMode &&
+          !isResearchMode &&
+          !selectedPartner &&
+          !selectedPartnerGroup;
+        queueMessage(messageContent, send, plainWords);
+      } else {
+        sendMessage(...send);
+        setRetryingTurn(null);
+      }
+      setKBs(retainedKnowledgeBases(state.knowledgeBases, agentNameSet, resourceReuse.policy));
+      if (!resourceReuse.policy.persona) setPersonaSelection("");
+      setResourceSelection({skills: resourceReuse.policy.skills ? state.resourceSelection.skills : [], mcp: resourceReuse.policy.mcp ? state.resourceSelection.mcp : []});
       shouldAutoScrollRef.current = true;
-      setAttachments([]);
-      setSelectedBookReferences([]);
-      setSelectedReadingReferences([]);
-      setSelectedNotebookRecords([]);
-      setSelectedHistorySessions([]);
-      setSelectedAgentSessions([]);
-      setSelectedQuestionEntries([]);
-      setSelectedMemoryFiles([]);
+      if ((selectedPartner && !resourceReuse.policy.partner) ||
+          (selectedPartnerGroup && !resourceReuse.policy.partner_group)) setPartnerChoice(null);
+      // A quote belongs to the message it was sent with, whatever the policy.
+      setAttachments((prev) =>
+        resourceReuse.policy.attachments ? prev.filter((a) => !isQuoteAttachment(a)) : [],
+      );
+      if (!resourceReuse.policy.books) setSelectedBookReferences([]);
+      if (!resourceReuse.policy.reading) setSelectedReadingReferences([]);
+      if (!resourceReuse.policy.notebooks) setSelectedNotebookRecords([]);
+      if (!resourceReuse.policy.chat_history) setSelectedHistorySessions([]);
+      if (!resourceReuse.policy.my_agents) setSelectedAgentSessions([]);
+      if (!resourceReuse.policy.question_bank) setSelectedQuestionEntries([]);
+      if (!resourceReuse.policy.memory) setSelectedMemoryFiles([]);
     },
     [
+      draftTaskIds, state.sessionId, resourceReuse, state.knowledgeBases, state.resourceSelection, agentNameSet, setKBs, setPersonaSelection, setResourceSelection,
       attachments,
       bookReferencesPayload,
-      courseId,
       readingReferencesPayload,
       historyReferencesPayload,
       isQuizMode,
@@ -1932,9 +2339,18 @@ export default function ChatWorkspace() {
       selectedNotebookRecords.length,
       selectedQuestionEntries.length,
       sendMessage,
+      queueMessage,
+      retrying,
       shouldAutoScrollRef,
       state.isStreaming,
+      state.sessionKey,
+      state.knowledgeBasesInitialized,
+      knowledgeBasesFailed,
+      refreshKnowledgeBases,
       subagentBudget,
+      selectedPartnerGroup,
+      selectedPartner,
+      setPartnerChoice,
       submitUserReply,
       t,
       visualizeConfig,
@@ -1992,7 +2408,7 @@ export default function ChatWorkspace() {
   // and ``masteryAnswer`` tells the backend which question it settles so the
   // engine has the answer committed before the tutor reads anything.
   const answerMasteryQuestion = useCallback(
-    (answer: { questionId: string; text: string }) => {
+    (answer: { questionId: string; text: string; answers?: Array<{ questionId: string; text: string }> }) => {
       const text = answer.text.trim();
       // One live turn per path: submitting into a running one is refused, and
       // ``false`` reopens the card rather than surfacing that refusal.
@@ -2004,7 +2420,11 @@ export default function ChatWorkspace() {
         undefined,
         undefined,
         {
-          masteryAnswer: { question_id: answer.questionId, text },
+          masteryAnswer: {
+            question_id: answer.questionId,
+            text,
+            ...(answer.answers ? { answers: Object.fromEntries(answer.answers.map((item) => [item.questionId, item.text])) } : {}),
+          },
         },
       );
       shouldAutoScrollRef.current = true;
@@ -2038,11 +2458,15 @@ export default function ChatWorkspace() {
     regenerateLastMessage();
   }, [regenerateLastMessage]);
 
+  const handleResendMessage = useCallback(() => {
+    resendLastMessage();
+  }, [resendLastMessage]);
+
   const handleToggleKB = useCallback(
     (name: string) => {
       const current = state.knowledgeBases;
       const providerOf = (kbName: string) => {
-        const kb = knowledgeBases.find((item) => item.name === kbName);
+        const kb = knowledgeBases.find((item) => knowledgeBaseRef(item) === kbName);
         return kb?.metadata?.rag_provider || kb?.statistics?.rag_provider || "";
       };
       const selectingOss = providerOf(name) === "pageindex-oss";
@@ -2069,7 +2493,7 @@ export default function ChatWorkspace() {
   const agentOptions = useMemo(
     () =>
       knowledgeBases
-        .filter((kb) => kb.metadata?.type === "subagent")
+        .filter((kb) => kb.metadata?.type === "subagent" && kb.metadata?.agent_kind !== "partner")
         .map((kb) => ({ name: kb.name, kind: kb.metadata?.agent_kind })),
     [knowledgeBases],
   );
@@ -2087,6 +2511,21 @@ export default function ChatWorkspace() {
     },
     [setKBs, state.knowledgeBases, agentNameSet],
   );
+  // Asking someone and handing the turn to someone exclude each other, and
+  // so do the three ways of asking: one helper per turn.
+  const handleSelectPartnerGroup = useCallback((id: string | null) => {
+    setPartnerChoice(id ? `group:${id}` : null);
+    if (id) { handleSelectAgent(null); setAnswerBy(null); }
+  }, [handleSelectAgent, setAnswerBy, setPartnerChoice]);
+  const handleSelectPartner = useCallback((id: string | null) => {
+    setPartnerChoice(id ? `partner:${id}` : null);
+    if (id) { handleSelectAgent(null); setAnswerBy(null); }
+  }, [handleSelectAgent, setAnswerBy, setPartnerChoice]);
+  const handleAnswerBy = useCallback((value: string | null) => {
+    setAnswerBy(value);
+    if (value) { setPartnerChoice(null); handleSelectAgent(null); }
+  }, [handleSelectAgent, setAnswerBy, setPartnerChoice]);
+
   // Honor `?agent=<name>` once its connection KB has loaded: preselect it so a
   // partner opened from the partner list starts the chat already targeting it.
   useEffect(() => {
@@ -2165,12 +2604,15 @@ export default function ChatWorkspace() {
 
   const handleCloseNotebookPicker = useCallback(() => {
     setShowNotebookPicker(false);
+    setSpaceMenuOpen(true);
   }, []);
   const handleCloseBookPicker = useCallback(() => {
     setShowBookPicker(false);
+    setSpaceMenuOpen(true);
   }, []);
   const handleCloseReadingPicker = useCallback(() => {
     setShowReadingPicker(false);
+    setSpaceMenuOpen(true);
   }, []);
   const handleApplyBookReferences = useCallback(
     (references: SelectedBookReference[]) => {
@@ -2192,6 +2634,7 @@ export default function ChatWorkspace() {
   );
   const handleCloseHistoryPicker = useCallback(() => {
     setShowHistoryPicker(false);
+    setSpaceMenuOpen(true);
   }, []);
   const handleApplyHistorySessions = useCallback(
     (sessions: SelectedHistorySession[]) => {
@@ -2201,6 +2644,7 @@ export default function ChatWorkspace() {
   );
   const handleCloseAgentsPicker = useCallback(() => {
     setShowAgentsPicker(false);
+    setSpaceMenuOpen(true);
   }, []);
   const handleApplyAgentSessions = useCallback(
     (sessions: SelectedHistorySession[]) => {
@@ -2210,6 +2654,7 @@ export default function ChatWorkspace() {
   );
   const handleCloseQuestionBankPicker = useCallback(() => {
     setShowQuestionBankPicker(false);
+    setSpaceMenuOpen(true);
   }, []);
   const handleApplyQuestionEntries = useCallback(
     (entries: SelectedQuestionEntry[]) => {
@@ -2219,6 +2664,7 @@ export default function ChatWorkspace() {
   );
   const handleCloseMemoryPicker = useCallback(() => {
     setShowMemoryPicker(false);
+    setSpaceMenuOpen(true);
   }, []);
   const handleApplyMemoryFiles = useCallback((files: SpaceMemoryFile[]) => {
     setSelectedMemoryFiles(files);
@@ -2238,6 +2684,7 @@ export default function ChatWorkspace() {
   }, [state.messages]);
 
   return (
+    <ResourceReuseContext.Provider value={resourceReuse}>
     <QuizFollowupProvider>
       <GeogebraTabProvider>
         <QuizFollowupBridge viewerPanelRef={viewerPanelRef} />
@@ -2247,19 +2694,6 @@ export default function ChatWorkspace() {
           viewerPanelRef={viewerPanelRef}
         />
         <div className="relative h-full overflow-hidden">
-          {/* The video panel slides in from the left and the chat column shrinks to
-            make room. Rendered as a sibling with its own transform rather than
-            wrapping the chat, so switching modes never remounts the chat tree —
-            a remount would refetch every piece of session metadata and stall the
-            UI for seconds (the regression behind the slow session-open bug). */}
-          <div
-            data-watching-open={isWatchingMode ? "true" : "false"}
-            className="dt-watching-shell"
-          >
-            {isWatchingMode && (
-              <WatchingPane onClose={() => setCapability("")} />
-            )}
-          </div>
           <div
             // When the preview drawer is open AND the viewport is wide enough,
             // push the chat content to the left by the drawer's width so the two
@@ -2270,42 +2704,70 @@ export default function ChatWorkspace() {
             // hand-tune it without fighting Tailwind's arbitrary-value parser.
             data-preview-open={previewSource ? "true" : "false"}
             data-viewer-open={viewerPanelOpen ? "true" : "false"}
-            data-watching-open={isWatchingMode ? "true" : "false"}
             className="chat-preview-shell flex h-full flex-col overflow-hidden bg-[var(--background)]"
           >
-            <div className="mx-auto flex w-full max-w-[960px] flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-6 pt-3 pb-0">
-              <div className="group/title min-w-0 flex flex-1 items-center gap-2">
-                {sessionTitleEditing ? (
-                  <input
-                    ref={titleInputRef}
-                    value={sessionTitleDraft}
-                    onChange={(event) =>
-                      setSessionTitleDraft(event.target.value)
-                    }
-                    onBlur={() => void commitSessionTitleEdit()}
-                    onKeyDown={handleSessionTitleKeyDown}
-                    disabled={sessionTitleSaving}
-                    aria-label={t("Session title")}
-                    className="min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-1.5 font-serif text-[17px] font-semibold tracking-[-0.01em] text-[var(--foreground)] shadow-sm outline-none transition focus:border-[var(--ring)] focus:ring-2 focus:ring-[var(--ring)]/20 disabled:opacity-60"
-                    maxLength={100}
-                  />
+            {/* 「聊天 / this conversation」 and the conversation's actions go
+                up into the page bar; without one (phones, the classic layout)
+                they stay in this row, which is then all that is left of it. */}
+            <div className="dt-chat-head mx-auto flex w-full max-w-[960px] flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-6 pt-3 pb-0">
+              <PageBarSlot name="instance" className="group/title min-w-0 flex flex-1 items-center gap-2">
+                {titleInBar ? (
+                  sessionTitleEditing ? (
+                    <CrumbRename
+                      value={sessionTitleDraft}
+                      onChange={setSessionTitleDraft}
+                      onCommit={() => void commitSessionTitleEdit()}
+                      onCancel={cancelSessionTitleEdit}
+                      disabled={sessionTitleSaving}
+                      label={t("Session title")}
+                    />
+                  ) : (
+                    <ChatLocation
+                      sessionId={state.sessionId}
+                      title={displaySessionTitle}
+                      placeholder={!canRenameSession}
+                      onRename={canRenameSession ? startSessionTitleEdit : undefined}
+                      onNewChat={startNewChat}
+                    />
+                  )
                 ) : (
-                  <button
-                    type="button"
-                    onClick={startSessionTitleEdit}
-                    disabled={!canRenameSession}
-                    title={
-                      canRenameSession
-                        ? t("Click to rename session")
-                        : t("Start a conversation to rename")
-                    }
-                    className="inline-flex min-w-0 max-w-full items-center gap-2 rounded-xl px-2 py-1 text-left font-serif text-[17px] font-semibold tracking-[-0.01em] text-[var(--foreground)] transition hover:bg-[var(--muted)]/55 disabled:cursor-default disabled:hover:bg-transparent"
-                  >
-                    <span className="truncate">{displaySessionTitle}</span>
-                    {canRenameSession ? (
-                      <PenLine className="h-3.5 w-3.5 shrink-0 text-[var(--muted-foreground)] opacity-0 transition-opacity group-hover/title:opacity-100" />
-                    ) : null}
-                  </button>
+                  <>
+                    {sessionTitleEditing ? (
+                      <input
+                        ref={titleInputRef}
+                        value={sessionTitleDraft}
+                        onChange={(event) =>
+                          setSessionTitleDraft(event.target.value)
+                        }
+                        onBlur={() => void commitSessionTitleEdit()}
+                        onKeyDown={handleSessionTitleKeyDown}
+                        disabled={sessionTitleSaving}
+                        aria-label={t("Session title")}
+                        className="dt-chat-title min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-1.5 font-serif text-[17px] font-semibold tracking-[-0.01em] text-[var(--foreground)] shadow-sm outline-none transition focus:border-[var(--ring)] focus:ring-2 focus:ring-[var(--ring)]/20 disabled:opacity-60"
+                        maxLength={100}
+                      />
+                    ) : (
+                      <Tooltip
+                        className="min-w-0 max-w-full"
+                        label={canRenameSession
+                          ? t("Click to rename session")
+                          : t("Start a conversation to rename")}
+                        side="bottom"
+                      >
+                        <button
+                          type="button"
+                          onClick={startSessionTitleEdit}
+                          disabled={!canRenameSession}
+                          className="dt-chat-title inline-flex min-w-0 max-w-full items-center gap-2 rounded-xl px-2 py-1 text-left font-serif text-[17px] font-semibold tracking-[-0.01em] text-[var(--foreground)] transition hover:bg-[var(--muted)]/55 disabled:cursor-default disabled:hover:bg-transparent"
+                        >
+                          <span className="truncate">{displaySessionTitle}</span>
+                          {canRenameSession ? (
+                            <PenLine className="h-3.5 w-3.5 shrink-0 text-[var(--muted-foreground)] opacity-0 transition-opacity group-hover/title:opacity-100" />
+                          ) : null}
+                        </button>
+                      </Tooltip>
+                    )}
+                  </>
                 )}
                 {sessionTitleSaving ? (
                   <span className="shrink-0 text-xs text-[var(--muted-foreground)]">
@@ -2317,21 +2779,25 @@ export default function ChatWorkspace() {
                     {sessionTitleError}
                   </span>
                 ) : null}
-              </div>
-              <div className="flex shrink-0 items-center gap-0.5">
-                <HeaderActionButton
-                  onClick={() => setShowSaveModal(true)}
-                  disabled={!chatSavePayload}
-                  icon={BookmarkPlus}
-                  label={t("Save to Notebook")}
-                />
-                <HeaderActionButton
-                  onClick={handleDownloadMarkdown}
-                  disabled={!state.messages.length}
-                  icon={Download}
-                  label={t("Download Markdown")}
-                  title={t("Download chat history as Markdown")}
-                />
+                {sessionArchived ? (
+                  // Archiving from the header leaves the conversation open;
+                  // this is where it says so, and the way back.
+                  <span className="inline-flex shrink-0 items-center gap-1.5 text-[12px] text-[var(--muted-foreground)]">
+                    <Archive size={12} strokeWidth={1.8} aria-hidden="true" />
+                    {t("Archived")}
+                    <span aria-hidden="true">·</span>
+                    <button
+                      type="button"
+                      onClick={restoreArchivedSession}
+                      className="rounded font-medium text-[var(--foreground)] underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+                    >
+                      {t("Restore")}
+                    </button>
+                  </span>
+                ) : null}
+              </PageBarSlot>
+              <PageBarSlot name="actions" className="flex shrink-0 items-center gap-0.5">
+                <PageCustomizeButton page="chat" capabilities={visibleCapabilities} compact />
                 <HeaderActionButton
                   onClick={() => viewerPanelRef.current?.openMarkdownNoteTab()}
                   icon={NotebookPen}
@@ -2345,7 +2811,23 @@ export default function ChatWorkspace() {
                   label={t("Activity")}
                   title={t("Session activity, attachments & previews")}
                 />
-              </div>
+                <ChatSessionMenu
+                  sessionId={state.sessionId}
+                  workspaceId={sessionStoreId}
+                  row={sessionOrganization}
+                  title={displaySessionTitle}
+                  workspaces={workspaces}
+                  live={state.isStreaming}
+                  canSave={Boolean(chatSavePayload)}
+                  onSave={() => setShowSaveModal(true)}
+                  canExport={state.messages.length > 0}
+                  onExport={handleDownloadMarkdown}
+                  onRename={startSessionTitleEdit}
+                  onOrganized={applySessionOrganization}
+                  onMoved={handleSessionMoved}
+                  onDeleted={handleSessionDeleted}
+                />
+              </PageBarSlot>
             </div>
             <div className="flex w-full flex-1 min-h-0 flex-col">
               {sessionLoading || sessionLoadFailed ? (
@@ -2359,14 +2841,16 @@ export default function ChatWorkspace() {
                   </div>
                 </div>
               ) : !hasMessages ? (
-                <div className="flex w-full flex-1 min-h-0 items-end justify-center pb-14 animate-fade-in px-6">
+                // Clipped rather than pushed under the header when a short
+                // window leaves the greeting no room.
+                <div className="flex w-full flex-1 min-h-0 items-end justify-center overflow-hidden pb-14 animate-fade-in px-6">
                   <div className="w-full max-w-[960px] flex items-center justify-center gap-4">
                     <img
-                      src="/logo_black.png"
+                      src="/brand/black-logo.png"
                       alt="DeepTutor"
                       width={40}
                       height={40}
-                      className="h-10 w-10 select-none"
+                      className="h-10 w-10 select-none dark:invert"
                       draggable={false}
                     />
                     <h1 className="font-serif text-[40px] font-medium leading-[1.1] tracking-[-0.015em] text-[var(--foreground)]">
@@ -2383,10 +2867,7 @@ export default function ChatWorkspace() {
                   <div
                     ref={messagesContainerRef}
                     data-chat-scroll-root="true"
-                    onScroll={() => {
-                      setSelectionTutorPrompt(null);
-                      handleMessagesScroll();
-                    }}
+                    onScroll={handleMessagesScroll}
                     onClick={handleMessagesClick}
                     onCopy={handleMessagesCopy}
                     onMouseUp={handleMessagesSelection}
@@ -2422,22 +2903,36 @@ export default function ChatWorkspace() {
                       data-chat-column="true"
                       className="mx-auto w-full max-w-[960px] space-y-9 px-6"
                     >
-                      <ChatMessageList
+                      <InlineAnswersProvider value={inlineAnswersValue}>
+                        <ChatMessageList
                         messages={state.messages}
                         isStreaming={state.isStreaming}
                         sessionId={state.sessionId}
                         language={state.language}
                         onCopyAssistantMessage={copyAssistantMessage}
                         onRegenerateMessage={handleRegenerateMessage}
+                        canResendLastTurn={state.lastTurnFailed}
+                        onResendLastTurn={handleResendMessage}
+                        onRetryTurn={handleRetryTurn}
                         onConfirmOutline={handleConfirmOutline}
                         onPreviewAttachment={handlePreviewMessageAttachment}
-                        onDeleteTurn={deleteTurn}
+                        onOpenConsultation={(events) => {
+                          const meta = events[0]?.metadata ?? {};
+                          const key = String(meta.turn_id || meta.call_id || meta.trace_id || "");
+                          if (key) viewerPanelRef.current?.openSubagentTab(
+                            key, String(meta.subagent_name || t("Subagent")), events, true,
+                          );
+                        }}
+                        onDeleteTurn={handleDeleteTurn}
+                        onDiscardFailedSubmission={discardFailedSubmission}
+                        onRetryFailedSubmission={retryFailedSubmission}
                         selectedBranches={state.selectedBranches}
                         onEditMessage={editMessage}
                         onSwitchBranch={switchBranch}
                         onSubmitUserReply={submitUserReply}
                         onAnswerMasteryQuestion={answerMasteryQuestion}
                         onSkipMasteryQuestion={skipMasteryQuestion}
+                        onChallengeMasteryQuestion={(questionId) => handleSend(t('Please review assessment {{questionId}} against its original source evidence. If it is unsupported, invalidate it and recompute learning state. Do not grant mastery merely because I challenged it.', { questionId }))}
                         onLoadMessageTrace={(messageId) =>
                           state.sessionId
                             ? loadMessageTrace(state.sessionId, messageId)
@@ -2451,28 +2946,30 @@ export default function ChatWorkspace() {
                         availableKbNames={
                           knowledgeBasesLoaded ? availableKbNames : undefined
                         }
-                      />
+                        kbDisplayNames={
+                          knowledgeBasesLoaded ? kbDisplayNames : undefined
+                        }
+                        threadsByMessageId={threadsByMessageId}
+                        onOpenThread={openMessageThread}
+                        onDeleteThread={deleteMessageThread}
+                        onDetachThread={detachMessageThread}
+                        />
+                      </InlineAnswersProvider>
                       <div
                         ref={messagesEndRef}
                         className="h-px w-full shrink-0"
                       />
                     </div>
                   </div>
-                  {selectionTutorPrompt ? (
-                    <button
-                      type="button"
-                      onPointerDown={(event) => event.preventDefault()}
-                      onClick={openSelectionTutor}
-                      aria-label={t("Ask Little Tutor")}
-                      className="fixed z-[45] inline-flex h-[38px] items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--foreground)] px-3 text-[12px] font-medium text-[var(--background)] shadow-lg transition-transform hover:-translate-y-0.5"
-                      style={{
-                        left: selectionTutorPrompt.left,
-                        top: selectionTutorPrompt.top,
-                      }}
-                    >
-                      <GraduationCap size={15} strokeWidth={1.8} />
-                      {t("Ask Little Tutor")}
-                    </button>
+                  {selectedPassage ? (
+                    <SelectionActions
+                      text={selectedPassage.text}
+                      anchor={selectedPassage.anchor}
+                      agents={agentOptions}
+                      onAddToChat={addSelectedPassageToChat}
+                      onAsk={askAboutSelectedPassage}
+                      onDismiss={dismissSelectedPassage}
+                    />
                   ) : null}
                   <TurnNavigator
                     entries={chatOutline}
@@ -2483,7 +2980,56 @@ export default function ChatWorkspace() {
                 </div>
               )}
 
+              {/* Submission failure banner (#1594): the server never received
+                 the message, so the error belongs next to the composer — not
+                 rendered as an assistant reply — with the message's text kept
+                 above, marked unsent, and retryable. */}
+              {state.submissionFailed ? (
+                <div
+                  role="alert"
+                  data-submission-error="true"
+                  className="mx-auto w-full max-w-[960px] px-6 pb-1"
+                >
+                  <div className="flex w-full items-center gap-2 rounded-xl border border-[var(--destructive)]/30 bg-[var(--destructive)]/5 px-3 py-2">
+                    <AlertCircle
+                      className="h-4 w-4 shrink-0 text-[var(--destructive)]"
+                      aria-hidden="true"
+                    />
+                    <span className="min-w-0 flex-1 text-[12px] leading-[1.5] text-[var(--foreground)]">
+                      {state.submissionNoLlmAccess
+                        ? t(
+                            "Your account doesn't have {{model}} assigned yet. Please contact your administrator to get access.",
+                            { model: t(CAPABILITY_LABEL.llm) },
+                          )
+                        : null}
+                      {state.submissionNoLlmAccess &&
+                        (state.submissionNotSaved || state.submissionNeedsReview) ? " " : null}
+                      {state.submissionNotSaved
+                        ? t("This unsent message could not be saved in your browser. Copy it before leaving this page.")
+                        : state.submissionNeedsReview
+                        ? t("Message text was saved, but its attachments or settings could not be restored. Copy it and send again.")
+                        : state.submissionNoLlmAccess
+                        ? null
+                        // An admission rejection carries the server's own
+                        // reason (#2637): show it rather than claiming a
+                        // network failure the server never reported.
+                        : state.submissionErrorMessage ||
+                          t("Couldn't reach the server. Please check your connection and retry.")}
+                    </span>
+                    {!state.submissionNeedsReview ? (
+                      <button
+                        type="button"
+                        onClick={handleResendMessage}
+                        className="shrink-0 rounded-md px-2 py-1 text-[11.5px] font-medium text-[var(--foreground)] hover:bg-[var(--muted)]"
+                      >
+                        {t("Resend")}
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
               <ChatComposer
+                customizable
                 composerRef={composerRef}
                 capMenuRef={capMenuRef}
                 capBtnRef={capBtnRef}
@@ -2492,20 +3038,23 @@ export default function ChatWorkspace() {
                 dragCounter={dragCounter}
                 dragging={dragging}
                 capMenuOpen={capMenuOpen}
-                courses={courses}
-                courseId={courseId}
-                // onSelectCourse intentionally omitted: hides the CoursePill
-                // entry point while courseId keeps flowing to the backend for
-                // conversations already bound (e.g. via a course deep link).
+                workspaceId={state.workspaceId || ""}
                 spaceMenuOpen={spaceMenuOpen}
                 hasMessages={hasMessages}
                 attachments={attachments}
                 attachmentError={attachmentError}
+                attachmentProcessing={attachmentProcessing}
                 activeCap={activeCap}
                 knowledgeBases={kbOptions}
                 connectedAgents={agentOptions}
-                selectedAgent={selectedAgent}
-                onSelectAgent={handleSelectAgent}
+                selectedAgent={selectedPartnerGroup || selectedPartner ? null : selectedAgent}
+                onSelectAgent={(name) => { if (name) { setPartnerChoice(null); setAnswerBy(null); } handleSelectAgent(name); }}
+        selectedPartnerGroup={selectedPartnerGroup}
+        onSelectPartnerGroup={handleSelectPartnerGroup}
+        answerBy={answerBy}
+        onAnswerByChange={handleAnswerBy}
+        selectedPartner={selectedPartner}
+        onSelectPartner={handleSelectPartner}
                 subagentBudget={subagentBudget}
                 onSubagentBudgetChange={setSubagentBudget}
                 llmOptions={llmOptions}
@@ -2537,6 +3086,10 @@ export default function ChatWorkspace() {
                 onSetSpaceMenuOpen={setSpaceMenuOpen}
                 onToggleKB={handleToggleKB}
                 onSelectLLM={setLLMSelection}
+                taskSessionId={state.sessionId}
+                draftTaskIds={draftTaskIds}
+                onDraftTaskIdsChange={ids => setDraftTaskSelections(value => ({ ...value, [state.sessionKey]: ids }))}
+                onTasksLinked={ensureActivityPanelOpen}
                 onSelectNotebookPicker={handleSelectNotebookPicker}
                 onSelectBookPicker={handleSelectBookPicker}
                 onSelectReadingPicker={handleSelectReadingPicker}
@@ -2550,6 +3103,18 @@ export default function ChatWorkspace() {
                 onPersonaSelectionChange={setPersonaSelection}
                 personaSelectorOpen={personaSelectorOpen}
                 onPersonaSelectorOpenChange={setPersonaSelectorOpen}
+                replyLanguageOverride={state.replyLanguageOverride}
+                replyLanguageOptions={RESPONSE_LANGUAGE_OPTIONS}
+                replyLanguageDefaultLabel={RESPONSE_LANGUAGE_OPTIONS.find(
+                  (option) => option.value === storedResponseLanguage,
+                )?.label ?? "English"}
+                replyLanguageDisabled={replyLanguageSavingKey === state.sessionKey || state.isStreaming}
+                onReplyLanguageChange={handleReplyLanguageChange}
+                resourceCatalog={resourceCatalog}
+                resourceSelection={state.resourceSelection}
+                onResourceSelectionChange={setResourceSelection}
+                createTarget={state.createTarget}
+                onCreateTargetChange={setCreateTarget}
                 onToggleMemoryFile={handleToggleMemoryFile}
                 onSend={handleSend}
                 awaitingUserReply={awaitingUserReply}
@@ -2570,18 +3135,52 @@ export default function ChatWorkspace() {
                 onSelectCapability={handleSelectCapability}
                 onCancelStreaming={cancelStreamingTurn}
                 prefillInputRef={prefillInputRef}
+                focusInputRef={focusComposerRef}
+                queueWhileStreaming
+                inputHeader={
+                  retrying ? (
+                    <div className="flex items-center gap-2 px-4 pt-3 text-[12.5px]">
+                      <RotateCcw
+                        size={13}
+                        strokeWidth={1.8}
+                        aria-hidden="true"
+                        className="shrink-0 text-[var(--muted-foreground)]"
+                      />
+                      <span className="shrink-0 font-medium text-[var(--foreground)]">
+                        {t("Retrying this turn")}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-[var(--muted-foreground)]">
+                        {t("The earlier attempt stays as a version you can switch back to.")}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={t("Cancel retry")}
+                        onClick={() => setRetryingTurn(null)}
+                        className="-mr-1 inline-flex size-5 shrink-0 items-center justify-center rounded-md text-[var(--muted-foreground)] transition hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  ) : undefined
+                }
+                inputFooter={
+                  <QueuedMessages
+                    messages={state.queuedMessages}
+                    isStreaming={state.isStreaming}
+                    onWithdraw={withdrawQueuedMessage}
+                  />
+                }
                 inputPlaceholder={askHint || undefined}
                 inputPlaceholderCompletion={askHint}
               />
-              {/* Starter chips sit between the composer and the spacer, so they
-                ride up with the composer on the empty screen and disappear the
-                moment the conversation has a first message. Clicking one sends
-                it through the normal send path: this page is already a draft
-                session when it has no messages, so that both creates the
-                session and starts it on the topic. */}
+              {/* Starters sit between the composer and the spacer, so they ride
+                up with the composer on the empty screen and disappear the
+                moment the conversation has a first message. Picking one only
+                writes it into the composer: sending stays the learner's. */}
               {!hasMessages ? (
                 <StarterSuggestions
-                  onPick={(prompt) => void handleSend(prompt)}
+                  workspaceId={state.workspaceId || ""}
+                  onPick={handlePrefillComposer}
                   disabled={state.isStreaming}
                 />
               ) : null}
@@ -2623,6 +3222,7 @@ export default function ChatWorkspace() {
             />
             <QuestionBankPicker
               open={showQuestionBankPicker}
+              initialSelected={selectedQuestionEntries}
               onClose={handleCloseQuestionBankPicker}
               onApply={handleApplyQuestionEntries}
             />
@@ -2638,15 +3238,28 @@ export default function ChatWorkspace() {
               messages={chatSaveMessages}
               onClose={handleCloseSaveModal}
             />
-            <FilePreviewDrawer
-              open={previewSource !== null}
-              source={previewSource}
-              onClose={handleClosePreview}
-            />
+            {/* Mount off-screen once a pending file can be previewed. Keep the
+                shell mounted after first use so it can slide out on close. */}
+            {attachments.length > 0 || previewDrawerOpened ? (
+              <FilePreviewDrawer
+                open={previewSource !== null}
+                source={previewSource}
+                onClose={handleClosePreview}
+              />
+            ) : null}
             <SessionViewerPanel
+              taskDraftIds={draftTaskIds}
+              onTaskDraftChange={ids => setDraftTaskSelections(value => ({ ...value, [state.sessionKey]: ids }))}
               ref={viewerPanelRef}
               open={viewerPanelOpen && previewSource === null}
               sessionId={state.sessionId}
+              sessionKey={state.sessionKey}
+              reboundFromKey={state.boundFromKey ?? null}
+              conversation={viewerConversation}
+              workspaceId={sessionStoreId}
+              threads={threads}
+              resourceCatalog={resourceCatalog}
+              agents={agentOptions}
               activity={sessionActivity}
               configSection={capabilityConfigSection}
               onClose={() => setViewerOpen(false)}
@@ -2656,6 +3269,7 @@ export default function ChatWorkspace() {
         </div>
       </GeogebraTabProvider>
     </QuizFollowupProvider>
+    </ResourceReuseContext.Provider>
   );
 }
 
@@ -2743,47 +3357,4 @@ function SubagentTabWatcher({
     }
   }, [messages, viewerPanelRef]);
   return null;
-}
-
-/**
- * Header action button that auto-collapses to icon-only when the chat
- * column gets squeezed (Viewer panel open, narrow viewport, etc.). The
- * label stays as the button's `title` so hovering an icon still reveals
- * what it does. Optional `active` flag paints the button with a primary
- * tint, used by the panel-toggle buttons to surface their on/off state.
- */
-// Claude-style icon-only header action: bare 16px glyph, function revealed
-// by an instant tooltip; active state gets a primary tint.
-function HeaderActionButton({
-  onClick,
-  disabled,
-  active,
-  icon: Icon,
-  label,
-  title,
-}: {
-  onClick: () => void;
-  disabled?: boolean;
-  active?: boolean;
-  icon: LucideIcon;
-  label: string;
-  title?: string;
-}) {
-  return (
-    <Tooltip label={title ?? label} side="bottom">
-      <button
-        onClick={onClick}
-        disabled={disabled}
-        aria-label={label}
-        aria-pressed={active}
-        className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-[background-color,color,transform] duration-150 active:scale-90 disabled:cursor-not-allowed disabled:opacity-40 ${
-          active
-            ? "bg-[var(--primary)]/10 text-[var(--primary)]"
-            : "text-[var(--muted-foreground)] hover:bg-[var(--muted)]/55 hover:text-[var(--foreground)] disabled:hover:bg-transparent disabled:hover:text-[var(--muted-foreground)]"
-        }`}
-      >
-        <Icon size={16} strokeWidth={1.7} className="shrink-0" />
-      </button>
-    </Tooltip>
-  );
 }

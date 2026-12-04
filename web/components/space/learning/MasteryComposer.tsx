@@ -6,10 +6,11 @@
  *
  * A mastery session is a chat session, so the learner gets the whole
  * composer: attachments, `@`-space references, the knowledge picker, the
- * model selector, dictation. Two of those controls are session-scoped
- * rather than per-turn — the knowledge bases in play and the pinned model —
- * so both are driven straight off the session state instead of a second
- * copy inside the composer.
+ * model selector, dictation, and the Skills/MCP narrowing Chat uses. Those
+ * last controls are session-scoped rather than per-turn — knowledge bases,
+ * the pinned model, and the resource selection — so they are driven
+ * straight off the session state instead of a second copy inside the
+ * composer.
  *
  * What it does NOT get is the action menu. This screen runs one loop — the
  * tutor — and it used to open on "Chat" instead, which reached the same tutor
@@ -18,7 +19,8 @@
  * one. The action is now the screen itself.
  */
 
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
+import { COMMAND_CONFIRMATION_FAILED } from "@/features/chat/transport/command-delivery";
 import { useTranslation } from "react-i18next";
 
 import StandaloneComposer, {
@@ -26,9 +28,14 @@ import StandaloneComposer, {
 } from "@/components/chat/home/StandaloneComposer";
 import { MASTERY_CAPABILITY_VALUE } from "@/features/capabilities/presentation";
 import { useChatStateAdapter } from "@/features/chat/ChatStateAdapter";
+import { useChatWorkspaces } from "@/hooks/useChatWorkspaces";
+import { useComposerResources } from "@/hooks/useComposerResources";
 import { useContextBudget } from "@/hooks/useContextBudget";
 import { useWorkspaceChatActions } from "@/hooks/useWorkspaceChatActions";
-import { hasPendingAskUser, REPLY_NOT_DELIVERED } from "@/lib/ask-user-state";
+import {
+  hasPendingAskUser,
+  REPLY_SENT_AS_NEW_MESSAGE,
+} from "@/lib/ask-user-state";
 import { notify } from "@/lib/notifications";
 
 export function MasteryComposer({
@@ -53,11 +60,20 @@ export function MasteryComposer({
     setKBs,
     setLLMSelection,
     setPersonaSelection,
+    setResourceSelection,
   } = useChatStateAdapter();
+  // A mastery session is a chat session in a workspace, so the same skills and
+  // MCP servers are on offer here. Without the catalog the composer had no
+  // Skills entry at all, and a learner whose workspace allows a skill could
+  // only reach it by opening the chat page instead (#1534).
+  const { workspaces } = useChatWorkspaces();
+  const resourceCatalog = useComposerResources(state.workspaceId, workspaces);
   // Pins the turn to the tutor loop; returns no capabilities to offer.
   useWorkspaceChatActions({ pinnedCapability: MASTERY_CAPABILITY_VALUE });
   const contextBudget = useContextBudget(state.messages);
   const { t } = useTranslation();
+  const fallbackInputRef = useRef<((text: string) => void) | null>(null);
+  const replyInputRef = prefillInputRef ?? fallbackInputRef;
 
   // A turn paused on an ask_user card is still "streaming", but typing an
   // answer is exactly how it moves forward — the composer stays live.
@@ -74,38 +90,45 @@ export function MasteryComposer({
   const handleSubmit = useCallback(
     (submission: StandaloneComposerSubmission) => {
       if (disabled) return;
-      // A turn paused on a question: what the user typed is their answer,
-      // not a new message. See page.tsx's handleSend for the same routing.
-      if (awaitingUserReply) {
-        if (submission.content.trim()) {
-          void submitUserReply({ text: submission.content }).then((sent) => {
-            // The composer already cleared what they typed, so a silent drop
-            // would look like the tutor simply never replied.
-            if (!sent) notify(t(REPLY_NOT_DELIVERED), { tone: "error" });
-          });
-        }
+      const sendAsNewMessage = () =>
+        sendMessage(
+          submission.content,
+          submission.attachments,
+          // How many times the tutor may consult the selected agent this turn.
+          // Absent when no agent is picked, which is the ordinary case.
+          submission.subagentBudget
+            ? {
+                ...(submission.config ?? {}),
+                subagent_consult_budget: submission.subagentBudget,
+              }
+            : submission.config,
+          submission.notebookReferences,
+          submission.historyReferences,
+          { bookReferences: submission.bookReferences },
+          submission.questionNotebookReferences,
+          submission.persona ?? undefined,
+          submission.memoryReferences,
+        );
+
+      // A turn paused on a question: what the learner typed is their answer,
+      // not a new message. See ChatWorkspace's handleSend for the same routing
+      // — including the fall-through, which is the part that matters: the
+      // composer has already cleared the box, so stopping on a refusal
+      // discarded what they wrote.
+      if (awaitingUserReply && submission.content.trim()) {
+        void submitUserReply({ text: submission.content }).then((sent) => {
+          if (sent) return;
+          notify(t(REPLY_SENT_AS_NEW_MESSAGE));
+          sendAsNewMessage();
+        }).catch(() => {
+          notify(t(COMMAND_CONFIRMATION_FAILED), { tone: "error" });
+          replyInputRef.current?.(submission.content);
+        });
         return;
       }
-      sendMessage(
-        submission.content,
-        submission.attachments,
-        // How many times the tutor may consult the selected agent this turn.
-        // Absent when no agent is picked, which is the ordinary case.
-        submission.subagentBudget
-          ? {
-              ...(submission.config ?? {}),
-              subagent_consult_budget: submission.subagentBudget,
-            }
-          : submission.config,
-        submission.notebookReferences,
-        submission.historyReferences,
-        { bookReferences: submission.bookReferences },
-        submission.questionNotebookReferences,
-        submission.persona ?? undefined,
-        submission.memoryReferences,
-      );
+      sendAsNewMessage();
     },
-    [awaitingUserReply, disabled, sendMessage, submitUserReply, t],
+    [awaitingUserReply, disabled, sendMessage, submitUserReply, replyInputRef, t],
   );
 
   return (
@@ -120,6 +143,9 @@ export function MasteryComposer({
       onLLMSelectionChange={setLLMSelection}
       personaSelection={state.personaSelection}
       onPersonaSelectionChange={setPersonaSelection}
+      resourceCatalog={resourceCatalog}
+      resourceSelection={state.resourceSelection}
+      onResourceSelectionChange={setResourceSelection}
       onSubmit={handleSubmit}
       onCancelStreaming={cancelStreamingTurn}
       // The suggested question *is* the placeholder once there is one: naming
@@ -127,7 +153,7 @@ export function MasteryComposer({
       // question shows the learner a way in.
       inputPlaceholder={askHint || placeholder}
       inputPlaceholderCompletion={askHint}
-      prefillInputRef={prefillInputRef}
+      prefillInputRef={replyInputRef}
       // A tutoring transcript fills a window faster than a chat one — a topic's
       // materials, the map, and the whole history of questions all ride along —
       // so the reading belongs here at least as much as on the chat page.

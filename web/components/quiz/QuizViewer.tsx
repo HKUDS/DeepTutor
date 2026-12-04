@@ -33,6 +33,7 @@ import {
   isChoiceQuizQuestion,
   isConceptQuizQuestion,
   isFillInBlankQuizQuestion,
+  normalizeQuizQuestionType,
   resolveChoiceAnswerKey,
   resolveConceptAnswer,
 } from "@/lib/quiz-question-type";
@@ -41,7 +42,14 @@ import {
   startQuizJudge,
   type QuizJudgeHandle,
 } from "@/lib/quiz-judge";
-import { type QuizQuestion } from "@/lib/quiz-types";
+import { numericEquivalent } from "@/lib/numeric-answer";
+import { QUIZ_TYPE_LABEL_KEYS, type QuizQuestion } from "@/lib/quiz-types";
+import {
+  parseQuizVerdict,
+  resolveQuizAssessment,
+  type QuizVerdict,
+} from "@/lib/quiz-verdict";
+import QuizVerdictSummary from "@/components/quiz/QuizVerdictSummary";
 import CategoryMenu from "@/components/space/question-bank/CategoryMenu";
 import {
   addEntryToCategory,
@@ -54,6 +62,9 @@ import {
 } from "@/lib/notebook-api";
 import { recordQuizResults } from "@/lib/session-api";
 import { apiUrl } from "@/lib/api";
+import Tooltip from "@/shared/ui/Tooltip";
+
+import { randomUuid } from "@/lib/random-uuid";
 
 /** Resolve a possibly-relative AttachmentStore URL to an absolute one so
  *  ``<img src>`` works regardless of the API/frontend port pairing. */
@@ -111,22 +122,28 @@ const EMPTY_ANSWER: AnswerState = {
 };
 
 function makeAnswerImageId(): string {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-    return crypto.randomUUID().replaceAll("-", "").slice(0, 12);
-  }
-  return Math.random().toString(36).slice(2, 14);
+  return randomUuid().replaceAll("-", "").slice(0, 12);
 }
 
 type JudgmentState = {
   text: string;
   isStreaming: boolean;
   error: string | null;
+  verdict?: QuizVerdict | null;
+};
+
+/** i18n keys for the difficulty badge; unknown values are shown as-is. */
+const DIFFICULTY_LABEL_KEYS: Record<string, string> = {
+  easy: "Easy",
+  medium: "Medium",
+  hard: "Hard",
 };
 
 const EMPTY_JUDGMENT: JudgmentState = {
   text: "",
   isStreaming: false,
   error: null,
+  verdict: null,
 };
 
 type AnswerView = "reference" | "judgment";
@@ -185,7 +202,27 @@ function isAnswerCorrect(question: QuizQuestion, answer: AnswerState): boolean {
     const correctTF = resolveConceptAnswer(correct);
     return userAnswer.toLowerCase() === correctTF;
   }
-  return userAnswer.toLowerCase() === correct.toLowerCase();
+  // Numeric keys also accept other notations ("1.250,50" for "1250.50").
+  return (
+    userAnswer.toLowerCase() === correct.toLowerCase() ||
+    numericEquivalent(userAnswer, correct).correct
+  );
+}
+
+/** Exact matching first; the AI verdict only grades what it cannot. */
+function getAssessment(
+  question: QuizQuestion,
+  answer: AnswerState,
+  verdict: QuizVerdict | null | undefined,
+) {
+  return resolveQuizAssessment({
+    exactCorrect: isAnswerCorrect(question, answer),
+    objective:
+      isMultipleChoice(question) ||
+      isConceptQuizQuestion(question.question_type),
+    hasImages: answer.images.length > 0,
+    verdict,
+  });
 }
 
 export default function QuizViewer({
@@ -205,6 +242,10 @@ export default function QuizViewer({
   const lastReportedSignatureRef = useRef("");
 
   const [entryIds, setEntryIds] = useState<Record<string, number>>({});
+  const entryIdsRef = useRef(entryIds);
+  useEffect(() => {
+    entryIdsRef.current = entryIds;
+  }, [entryIds]);
   const [bookmarked, setBookmarked] = useState<Record<string, boolean>>({});
   // Captured from the notebook entry on lookup so QuizFollowupTabBody
   // can hydrate prior chat history when the follow-up tab opens.
@@ -303,10 +344,11 @@ export default function QuizViewer({
           // Rehydrate the AI judgment so the learner can keep reading
           // it across page refreshes. We only overwrite when local state
           // is still empty so an in-flight judge run isn't clobbered.
+          const storedVerdict = parseQuizVerdict(entry.ai_verdict);
           if (
             questionIndex !== undefined &&
-            entry.ai_judgment &&
-            entry.ai_judgment.length > 0
+            ((entry.ai_judgment && entry.ai_judgment.length > 0) ||
+              storedVerdict)
           ) {
             setJudgments((prev) => {
               const current = prev[questionIndex];
@@ -317,6 +359,7 @@ export default function QuizViewer({
                   text: entry.ai_judgment ?? "",
                   isStreaming: false,
                   error: null,
+                  verdict: storedVerdict,
                 },
               };
             });
@@ -417,6 +460,15 @@ export default function QuizViewer({
     return isAnswerCorrect(q, ans);
   }, [ans, canShowCorrectness, q]);
 
+  // A final AI verdict on an answer exact matching could not accept replaces
+  // the exact-match badge (the verdict summary shows the judged result).
+  const judgedResult = q
+    ? getAssessment(q, ans, judgments[idx]?.verdict).result
+    : undefined;
+
+  // Reported once per set of answers, with the submit-time grade: each post
+  // adds a ``[Quiz Performance]`` chat message, so a verdict that arrives
+  // later is stored through the entry PATCH only (the server keeps it).
   const submittedResults = useMemo(
     () =>
       questions.flatMap((question, questionIdx) => {
@@ -432,7 +484,7 @@ export default function QuizViewer({
             correct_answer: question.correct_answer,
             explanation: question.explanation ?? "",
             difficulty: question.difficulty ?? "",
-            is_correct: isAnswerCorrect(question, answer),
+            ...getAssessment(question, answer, null),
           },
         ];
       }),
@@ -498,7 +550,7 @@ export default function QuizViewer({
           difficulty: question.difficulty ?? "",
           user_answer: getUserAnswer(question, answer),
           user_answer_images: imagePayload,
-          is_correct: isAnswerCorrect(question, answer),
+          ...getAssessment(question, answer, null),
         });
         setEntryIds((prev) => ({ ...prev, [key]: entry.id }));
         setBookmarked((prev) => ({ ...prev, [key]: entry.bookmarked }));
@@ -636,11 +688,15 @@ export default function QuizViewer({
 
     setJudgments((prev) => ({
       ...prev,
-      [idx]: { text: "", isStreaming: true, error: null },
+      [idx]: { text: "", isStreaming: true, error: null, verdict: null },
     }));
+    let verdict: QuizVerdict | null = null;
     setAnswerViews((prev) => ({ ...prev, [idx]: "judgment" }));
 
-    const judgeLanguage: "zh" | "en" = language === "zh" ? "zh" : "en";
+    // Pass the UI language through; the backend falls back to English for
+    // any language it has no judge prompt for. Collapsing to "en" here
+    // meant a Ukrainian quiz was always graded in English.
+    const judgeLanguage = language;
 
     const handle = startQuizJudge(
       {
@@ -668,6 +724,13 @@ export default function QuizViewer({
             };
           });
         },
+        onVerdict: (next) => {
+          verdict = next;
+          setJudgments((prev) => ({
+            ...prev,
+            [idx]: { ...(prev[idx] ?? EMPTY_JUDGMENT), verdict: next },
+          }));
+        },
         onDone: (finalText) => {
           setJudgments((prev) => {
             const current = prev[idx] ?? EMPTY_JUDGMENT;
@@ -684,12 +747,28 @@ export default function QuizViewer({
           // Persist the AI judgment text on the notebook entry so it
           // survives a page refresh. Best-effort — a failed write just
           // means the next reload won't have the judgment cached.
+          // Read the id now: the submit upsert may have landed after the
+          // learner clicked the judge button.
           const key = q ? getQuestionKey(q, idx) : "";
-          const eId = key ? entryIds[key] : undefined;
-          if (eId && finalText.trim().length > 0) {
-            void updateNotebookEntry(eId, { ai_judgment: finalText }).catch(
-              () => {},
-            );
+          const eId = key ? entryIdsRef.current[key] : undefined;
+          if (eId && (finalText.trim().length > 0 || verdict)) {
+            const assessment = q ? getAssessment(q, answer, verdict) : null;
+            void updateNotebookEntry(eId, {
+              ai_judgment: finalText,
+              // A final verdict sends an explicit result so a re-judge
+              // replaces the previous one; the server derives ``resolved``
+              // from it. An unsure verdict is no grade: it keeps the stored
+              // one instead of turning a judged-correct answer into a mistake.
+              ...(verdict ? { ai_verdict: verdict } : {}),
+              ...(verdict?.final && assessment
+                ? {
+                    is_correct: assessment.is_correct,
+                    result:
+                      assessment.result ??
+                      (assessment.is_correct ? "correct" : "incorrect"),
+                  }
+                : {}),
+            }).catch(() => {});
           }
         },
         onError: (message) => {
@@ -705,7 +784,7 @@ export default function QuizViewer({
       },
     );
     judgeHandlesRef.current.set(idx, handle);
-  }, [answers, entryIds, idx, language, q]);
+  }, [answers, idx, language, q]);
 
   const handleStopAiJudge = useCallback(() => {
     judgeHandlesRef.current.get(idx)?.cancel();
@@ -778,16 +857,17 @@ export default function QuizViewer({
       className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)]"
     >
       <div className="flex items-center gap-2 border-b border-[var(--border)] px-3 py-2">
-        <button
-          type="button"
-          onClick={() => setIdx((value) => Math.max(0, value - 1))}
-          disabled={idx === 0}
-          title={t("Previous")}
-          aria-label={t("Previous")}
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--muted)]/60 text-[var(--foreground)] shadow-sm transition-colors hover:border-[var(--primary)] hover:bg-[var(--primary)]/10 hover:text-[var(--primary)] disabled:cursor-not-allowed disabled:border-[var(--border)] disabled:bg-transparent disabled:text-[var(--muted-foreground)] disabled:opacity-40 disabled:hover:bg-transparent"
-        >
-          <ChevronLeft size={18} strokeWidth={2.5} />
-        </button>
+        <Tooltip label={t("Previous")}>
+          <button
+            type="button"
+            onClick={() => setIdx((value) => Math.max(0, value - 1))}
+            disabled={idx === 0}
+            aria-label={t("Previous")}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--muted)]/60 text-[var(--foreground)] shadow-sm transition-colors hover:border-[var(--primary)] hover:bg-[var(--primary)]/10 hover:text-[var(--primary)] disabled:cursor-not-allowed disabled:border-[var(--border)] disabled:bg-transparent disabled:text-[var(--muted-foreground)] disabled:opacity-40 disabled:hover:bg-transparent"
+          >
+            <ChevronLeft size={18} strokeWidth={2.5} />
+          </button>
+        </Tooltip>
         <span className="text-[11px] font-semibold text-[var(--muted-foreground)]">
           {completedCount}/{total}
         </span>
@@ -864,16 +944,17 @@ export default function QuizViewer({
             );
           })}
         </div>
-        <button
-          type="button"
-          onClick={() => setIdx((value) => Math.min(total - 1, value + 1))}
-          disabled={idx === total - 1}
-          title={t("Next")}
-          aria-label={t("Next")}
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--muted)]/60 text-[var(--foreground)] shadow-sm transition-colors hover:border-[var(--primary)] hover:bg-[var(--primary)]/10 hover:text-[var(--primary)] disabled:cursor-not-allowed disabled:border-[var(--border)] disabled:bg-transparent disabled:text-[var(--muted-foreground)] disabled:opacity-40 disabled:hover:bg-transparent"
-        >
-          <ChevronRight size={18} strokeWidth={2.5} />
-        </button>
+        <Tooltip label={t("Next")}>
+          <button
+            type="button"
+            onClick={() => setIdx((value) => Math.min(total - 1, value + 1))}
+            disabled={idx === total - 1}
+            aria-label={t("Next")}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--muted)]/60 text-[var(--foreground)] shadow-sm transition-colors hover:border-[var(--primary)] hover:bg-[var(--primary)]/10 hover:text-[var(--primary)] disabled:cursor-not-allowed disabled:border-[var(--border)] disabled:bg-transparent disabled:text-[var(--muted-foreground)] disabled:opacity-40 disabled:hover:bg-transparent"
+          >
+            <ChevronRight size={18} strokeWidth={2.5} />
+          </button>
+        </Tooltip>
       </div>
       <div className="h-0.5 bg-[var(--muted)]">
         <div
@@ -898,57 +979,62 @@ export default function QuizViewer({
                       : "bg-green-50 text-green-600 dark:bg-green-950/30 dark:text-green-400"
                 }`}
               >
-                {q.difficulty}
+                {t(DIFFICULTY_LABEL_KEYS[q.difficulty] ?? q.difficulty)}
               </span>
             )}
             <span className="rounded-md bg-[var(--muted)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--muted-foreground)]">
-              {q.question_type}
+              {t(QUIZ_TYPE_LABEL_KEYS[normalizeQuizQuestionType(q.question_type)])}
             </span>
           </div>
 
           {ans.submitted && (
             <div className="relative flex items-center gap-1">
-              <button
-                onClick={handleToggleBookmark}
-                disabled={!currentEntryId}
-                title={currentBookmarked ? t("Remove Bookmark") : t("Bookmark")}
-                className={`rounded-lg p-1.5 transition-all disabled:opacity-30 ${
-                  currentBookmarked
-                    ? "scale-110 text-amber-500 dark:text-amber-400"
-                    : "text-[var(--muted-foreground)] hover:text-amber-500 dark:hover:text-amber-400"
-                }`}
-              >
-                <Bookmark
-                  size={18}
-                  strokeWidth={currentBookmarked ? 2.5 : 1.8}
-                  fill={currentBookmarked ? "currentColor" : "none"}
-                />
-              </button>
+              <Tooltip label={currentBookmarked ? t("Unmark question") : t("Mark question")}>
+                <button
+                  type="button"
+                  onClick={handleToggleBookmark}
+                  disabled={!currentEntryId}
+                  aria-label={currentBookmarked ? t("Unmark question") : t("Mark question")}
+                  className={`rounded-lg p-1.5 transition-all disabled:opacity-30 ${
+                    currentBookmarked
+                      ? "scale-110 text-amber-500 dark:text-amber-400"
+                      : "text-[var(--muted-foreground)] hover:text-amber-500 dark:hover:text-amber-400"
+                  }`}
+                >
+                  <Bookmark
+                    size={18}
+                    strokeWidth={currentBookmarked ? 2.5 : 1.8}
+                    fill={currentBookmarked ? "currentColor" : "none"}
+                  />
+                </button>
+              </Tooltip>
               <CategoryMenu
                 categories={categories}
                 disabled={!currentEntryId}
                 onPick={handleAddToCategory}
                 onCreate={handleCreateAndAdd}
               />
-              <button
-                onClick={handleOpenFollowup}
-                title={t("Follow-up Chat")}
-                className="ml-1 inline-flex items-center gap-1 rounded-lg border border-[var(--primary)]/60 bg-[var(--primary)]/10 px-2 py-1 text-[12px] font-medium text-[var(--primary)] transition-colors hover:bg-[var(--primary)]/15"
-              >
-                <MessageSquarePlus size={13} />
-                {t("Follow-up")}
-                {(() => {
-                  const tcount =
-                    followupThreads[questionKey]?.messages.filter(
-                      (m) => m.role !== "system",
-                    ).length ?? 0;
-                  return tcount > 0 ? (
-                    <span className="rounded-full bg-[var(--primary)]/25 px-1.5 py-0 text-[10px]">
-                      {tcount}
-                    </span>
-                  ) : null;
-                })()}
-              </button>
+              <Tooltip label={t("Follow-up Chat")}>
+                <button
+                  type="button"
+                  onClick={handleOpenFollowup}
+                  className="ml-1 inline-flex items-center gap-1 rounded-lg border border-[var(--primary)]/60 bg-[var(--primary)]/10 px-2 py-1 text-[12px] font-medium text-[var(--primary)] transition-colors hover:bg-[var(--primary)]/15"
+                >
+                  <MessageSquarePlus size={13} />
+                  {t("Follow-up")}
+                  {(() => {
+                    const tcount =
+                      followupThreads[questionKey]?.messages.filter(
+                        (m) => m.role !== "system",
+                      ).length ?? 0;
+                    return tcount > 0 ? (
+                      <span className="rounded-full bg-[var(--primary)]/25 px-1.5 py-0 text-[10px]">
+                        {tcount}
+                      </span>
+                    ) : null;
+                  })()}
+                </button>
+              </Tooltip>
             </div>
           )}
         </div>
@@ -1152,14 +1238,18 @@ export default function QuizViewer({
                         {image.filename}
                       </div>
                       {!ans.submitted && (
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveImage(image.id)}
-                          title={t("Remove image")}
-                          className="absolute right-1 top-1 inline-flex h-5 w-5 items-center justify-center rounded-full bg-black/55 text-white opacity-0 transition-opacity group-hover:opacity-100"
-                        >
-                          <X size={11} />
-                        </button>
+                        <span className="absolute right-1 top-1 opacity-0 transition-opacity group-hover:opacity-100">
+                          <Tooltip label={t("Remove image")}>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveImage(image.id)}
+                              aria-label={t("Remove image")}
+                              className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-black/55 text-white"
+                            >
+                              <X size={11} />
+                            </button>
+                          </Tooltip>
+                        </span>
                       )}
                     </div>
                   );
@@ -1200,7 +1290,7 @@ export default function QuizViewer({
             </button>
           ) : (
             <>
-              {isGradable && isCorrect !== null && (
+              {isGradable && isCorrect !== null && !judgedResult && (
                 <span
                   className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
                     isCorrect
@@ -1296,18 +1386,19 @@ export default function QuizViewer({
                         <Loader2 size={10} className="animate-spin" />
                       )}
                     </button>
-                    <button
-                      type="button"
-                      onClick={toggleCollapsed}
-                      aria-label={collapsed ? t("Expand") : t("Collapse")}
-                      title={collapsed ? t("Expand") : t("Collapse")}
-                      className="ml-auto inline-flex h-5 w-5 items-center justify-center rounded-md text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
-                    >
-                      <ChevronDown
-                        size={13}
-                        className={`transition-transform ${collapsed ? "-rotate-90" : ""}`}
-                      />
-                    </button>
+                    <Tooltip label={collapsed ? t("Expand") : t("Collapse")}>
+                      <button
+                        type="button"
+                        onClick={toggleCollapsed}
+                        aria-label={collapsed ? t("Expand") : t("Collapse")}
+                        className="ml-auto inline-flex h-5 w-5 items-center justify-center rounded-md text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+                      >
+                        <ChevronDown
+                          size={13}
+                          className={`transition-transform ${collapsed ? "-rotate-90" : ""}`}
+                        />
+                      </button>
+                    </Tooltip>
                   </div>
                 ) : (
                   <button
@@ -1339,6 +1430,13 @@ export default function QuizViewer({
                         />
                       )}
                     </div>
+                    {judgment.verdict && !judgment.isStreaming && (
+                      <QuizVerdictSummary
+                        verdict={judgment.verdict}
+                        // Exact matching decided: no contradicting badge.
+                        showResult={judgedResult !== undefined}
+                      />
+                    )}
                     {judgment.error ? (
                       <div className="rounded-md border border-red-200 bg-red-50 px-2 py-1 text-[12px] text-red-700 dark:border-red-950/50 dark:bg-red-950/20 dark:text-red-300">
                         {judgment.error}

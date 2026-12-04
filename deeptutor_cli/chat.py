@@ -30,6 +30,7 @@ from .common import (
 @dataclass
 class ChatState:
     session_id: str | None = None
+    workspace_id: str | None = None
     capability: str = "chat"
     tools: list[str] = field(default_factory=list)
     knowledge_bases: list[str] = field(default_factory=list)
@@ -44,6 +45,9 @@ def register(app: typer.Typer) -> None:
     def chat(
         ctx: typer.Context,
         session: str | None = typer.Option(None, "--session", help="Resume an existing session."),
+        workspace: str | None = typer.Option(
+            None, "--workspace", help="Registered workspace id; omit for default."
+        ),
         tool: list[str] = typer.Option([], "--tool", "-t", help="Pre-enable tool(s)."),
         capability: str = typer.Option("chat", "--capability", "-c", help="Initial capability."),
         kb: list[str] = typer.Option([], "--kb", help="Pre-attach knowledge base(s)."),
@@ -67,6 +71,7 @@ def register(app: typer.Typer) -> None:
 
         state = ChatState(
             session_id=session,
+            workspace_id=workspace,
             capability=capability,
             tools=list(tool),
             knowledge_bases=list(kb),
@@ -79,7 +84,11 @@ def register(app: typer.Typer) -> None:
 
 
 async def _chat_repl(state: ChatState) -> None:
-    client = DeepTutorApp()
+    client = (
+        DeepTutorApp(workspace_id=state.workspace_id)
+        if state.workspace_id is not None
+        else DeepTutorApp()
+    )
     cron_service = None
     try:
         from deeptutor.services.cron import get_cron_service
@@ -151,6 +160,7 @@ async def _chat_repl(state: ChatState) -> None:
                         session_id=state.session_id,
                         capability=state.capability,
                         fmt="rich",
+                        language=state.language,
                     )
                     if result is not None:
                         session, _turn = result
@@ -232,7 +242,12 @@ def _apply_command(raw: str, state: ChatState) -> bool:
         if parts[1] == "clear":
             state.notebook_references = []
         elif parts[1] == "add" and len(parts) >= 3:
-            state.notebook_references.extend(_parse_notebook_refs([parts[2]]))
+            try:
+                refs = _parse_notebook_refs([parts[2]])
+            except typer.BadParameter as exc:
+                console.print(f"[yellow]{exc}[/]")
+                return True
+            state.notebook_references.extend(refs)
         _print_state(state)
         return True
     if command == "/show":

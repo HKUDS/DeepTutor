@@ -1,4 +1,8 @@
+import { invalidateClientCache } from "./client-cache";
+import { resetChatWorkspacesCache } from "./chat-workspaces-cache";
+import { browserStorage } from "@/shared/storage";
 import { apiFetch, apiUrl, setRuntimeAuthEnabled } from "@/lib/api";
+import { updateRecoveryPrincipal } from "@/lib/recovery-principal";
 
 // Auth state is resolved at runtime from the backend (`/api/auth/status`),
 // not from a build-time/env constant: the browser bundle never sees
@@ -33,13 +37,40 @@ export interface AuthStatus {
 }
 
 const AUTH_STATUS_CACHE_MS = 5_000;
+const AUTH_BOUNDARY_KEY = "deeptutor.authBoundary";
+let authGeneration = 0;
+let boundaryListenerInstalled = false;
 let authStatusRequest: Promise<AuthStatus | null> | null = null;
 let cachedAuthStatus: { value: AuthStatus | null; expiresAt: number } | null =
   null;
 
 export function invalidateAuthStatusCache(): void {
+  // Workspace names are account-scoped. A login, logout or cross-tab auth
+  // boundary must not let the next mount paint the previous account's rows.
+  resetChatWorkspacesCache();
+  invalidateClientCache("navigation:");
+  authGeneration += 1;
   authStatusRequest = null;
   cachedAuthStatus = null;
+  updateRecoveryPrincipal(null);
+}
+
+function broadcastAuthBoundary(): void {
+  // Notify other tabs to re-check the server, never convey/trust a principal
+  // through shared browser storage. No private recovery records are deleted.
+  if (typeof window === "undefined") return;
+  try { browserStorage.writeRaw("local", AUTH_BOUNDARY_KEY, `${Date.now()}:${Math.random()}`); }
+  catch { /* Storage may be unavailable; this tab still fails closed. */ }
+}
+
+function listenForAuthBoundary(): void {
+  if (boundaryListenerInstalled || typeof window === "undefined") return;
+  boundaryListenerInstalled = true;
+  window.addEventListener("storage", (event) => {
+    if (event.key !== AUTH_BOUNDARY_KEY) return;
+    invalidateAuthStatusCache();
+    void fetchAuthStatus();
+  });
 }
 
 /**
@@ -47,24 +78,28 @@ export function invalidateAuthStatusCache(): void {
  * Returns null on network error so callers can decide how to handle it.
  */
 export function fetchAuthStatus(): Promise<AuthStatus | null> {
+  listenForAuthBoundary();
   if (cachedAuthStatus && cachedAuthStatus.expiresAt > Date.now()) {
     return Promise.resolve(cachedAuthStatus.value);
   }
   if (!authStatusRequest) {
-    authStatusRequest = (async () => {
+    const generation = authGeneration;
+    const request = (async () => {
       try {
         const res = await apiFetch(apiUrl("/api/auth/status"));
         if (!res.ok) return null;
         const status: AuthStatus = await res.json();
         // Record the real auth state so apiFetch's in-session 401 → /login redirect
         // fires only when auth is actually enabled.
-        setRuntimeAuthEnabled(Boolean(status.enabled));
         return status;
       } catch {
         return null;
       }
     })()
       .then((status) => {
+        if (generation !== authGeneration) return null;
+        if (status !== null) setRuntimeAuthEnabled(Boolean(status.enabled));
+        updateRecoveryPrincipal(status);
         cachedAuthStatus = {
           value: status,
           // Retry unavailable backends quickly; stable answers can be shared
@@ -74,8 +109,9 @@ export function fetchAuthStatus(): Promise<AuthStatus | null> {
         return status;
       })
       .finally(() => {
-        authStatusRequest = null;
+        if (authStatusRequest === request) authStatusRequest = null;
       });
+    authStatusRequest = request;
   }
   return authStatusRequest;
 }
@@ -86,7 +122,7 @@ export function fetchAuthStatus(): Promise<AuthStatus | null> {
 export async function login(
   username: string,
   password: string,
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; mustChangePassword?: boolean }> {
   try {
     const res = await apiFetch(apiUrl("/api/auth/login"), {
       method: "POST",
@@ -98,8 +134,12 @@ export async function login(
     });
 
     if (res.ok) {
+      const data = (await res.json().catch(() => ({}))) as {
+        must_change_password?: boolean;
+      };
       invalidateAuthStatusCache();
-      return { ok: true };
+      broadcastAuthBoundary();
+      return { ok: true, mustChangePassword: Boolean(data.must_change_password) };
     }
 
     const data = await res.json().catch(() => ({}));
@@ -149,6 +189,7 @@ export async function register(
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
       invalidateAuthStatusCache();
+      broadcastAuthBoundary();
       return { ok: true, role: data.role, is_first_user: data.is_first_user };
     }
     return { ok: false, error: extractDetail(data.detail) };
@@ -175,6 +216,7 @@ export async function checkIsFirstUser(): Promise<boolean> {
  * POST to the logout endpoint to clear the session cookie.
  */
 export async function logout(): Promise<void> {
+  invalidateAuthStatusCache();
   try {
     await apiFetch(apiUrl("/api/auth/logout"), {
       method: "POST",
@@ -183,5 +225,6 @@ export async function logout(): Promise<void> {
     // Ignore — we'll redirect regardless
   } finally {
     invalidateAuthStatusCache();
+    broadcastAuthBoundary();
   }
 }

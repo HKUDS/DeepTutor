@@ -8,6 +8,7 @@ that is exactly where the guarantee now is.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -80,6 +81,8 @@ def test_examining_belongs_to_study_and_review():
         "mastery_grade",
         "mastery_assess",
         "mastery_skip_question",
+        "mastery_repair_question",
+        "mastery_defer_objective",
     ):
         assert owning_modes(tool) == (STUDY, REVIEW), tool
         assert not tool_is_allowed(tool, OUTLINE)
@@ -170,25 +173,42 @@ async def test_review_refuses_a_knowledge_point_that_is_not_mastered_yet(path_id
 
 
 @pytest.mark.asyncio
-async def test_review_may_re_examine_something_already_mastered_even_when_not_due(path_id):
+async def test_review_may_re_examine_something_already_mastered_even_when_not_due(
+    path_id, monkeypatch
+):
     """A due date is a reminder, not a permission — asking to go back over
     something you have mastered is always allowed."""
+    from deeptutor.learning import semantic_assessment
+
+    learner_answer = "A noise schedule controls the variance added at each forward diffusion step."
+
+    async def judge(_config, items):
+        assert all(item["answer"] == learner_answer for item in items)
+        return {
+            item["question_id"]: semantic_assessment.Verdict(
+                result="correct", confidence=0.99, feedback="The explanation meets the objective."
+            )
+            for item in items
+        }
+
+    monkeypatch.setattr(semantic_assessment, "judge_answers", judge)
     await _build(path_id)
     kp = f"{path_id}_m0_kp0"
     passed = await MasteryAssessTool().execute(
         _mastery_path_id=path_id,
         _mastery_session_mode=STUDY,
         knowledge_point_id=kp,
-        passed=True,
+        _learner_message=learner_answer,
         explanation="解释得很清楚。",
     )
+    assert passed.success, passed.content
     assert json.loads(passed.content)["mastered"] is True
 
     again = await MasteryAssessTool().execute(
         _mastery_path_id=path_id,
         _mastery_session_mode=REVIEW,
         knowledge_point_id=kp,
-        passed=True,
+        _learner_message=learner_answer,
         explanation="复习时又讲了一遍。",
     )
     assert again.success is True
@@ -397,16 +417,18 @@ async def test_a_built_goal_reports_its_identity_too(path_id):
 def _pack(language: str) -> dict:
     import yaml
 
-    return yaml.safe_load(
-        open(f"deeptutor/capabilities/mastery/prompts/{language}/mastery_loop.yaml")
-    )
+    prompts = Path(__file__).resolve().parents[2] / "capabilities" / "mastery" / "prompts"
+    return yaml.safe_load((prompts / language / "mastery_loop.yaml").read_text(encoding="utf-8"))
 
 
-def test_study_never_offers_to_do_the_reviewing_itself():
+def test_study_never_offers_to_do_the_reviewing_itself(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The sentence this guards taught the tutor that due reviews are study's
     to handle, so "I want to review" was answered by quizzing a due item
     without leaving study — the learner asked for a mode and got a workaround.
     """
+    monkeypatch.chdir(tmp_path)
     for language in ("zh", "en"):
         study = _pack(language)["session"]["study"]
         assert "mastery_status" in study
@@ -416,7 +438,10 @@ def test_study_never_offers_to_do_the_reviewing_itself():
         assert "review" in study
 
 
-def test_naming_an_activity_is_documented_as_a_mode_request():
+def test_naming_an_activity_is_documented_as_a_mode_request(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
     for language in ("zh", "en"):
         playbook = _pack(language)["playbook"]
         assert "mastery_mode" in playbook
@@ -424,9 +449,12 @@ def test_naming_an_activity_is_documented_as_a_mode_request():
         assert marker in playbook, language
 
 
-def test_the_outline_metaphor_is_gone_from_learner_facing_copy():
+def test_the_outline_metaphor_is_gone_from_learner_facing_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """'Map' was a metaphor the product does not use anywhere the learner can
     see; the word is 'outline'."""
+    monkeypatch.chdir(tmp_path)
     for language in ("zh", "en"):
         pack = _pack(language)
         blob = "\n".join(

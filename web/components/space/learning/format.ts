@@ -1,5 +1,10 @@
 /** Shared presentation helpers for the Mastery Path dashboard. */
 
+import i18n from "i18next";
+
+import { normalizeLanguage } from "@/i18n/languages";
+import { formatDate, getLocale } from "@/lib/datetime";
+
 /** The `t` from `useTranslation()`, narrowed to what these helpers need. */
 export type Translate = (key: string) => string;
 
@@ -58,14 +63,19 @@ export function formatRelative(epochSeconds: number, zh: boolean): string {
           ? [Math.round(abs / HOUR), "hour"]
           : [Math.round(abs / DAY), "day"];
 
-  return new Intl.RelativeTimeFormat(zh ? "zh-CN" : "en", {
+  return new Intl.RelativeTimeFormat(getLocale(dateLanguage(zh)), {
     numeric: "auto",
   }).format(past ? -value : value, unit);
 }
 
+// Follow the active interface language (preserving zh-tw and every other locale).
+function dateLanguage(_zh: boolean) {
+  return normalizeLanguage(i18n.language);
+}
+
 /** Calendar form, for when "in 3 days" is not precise enough. */
 export function formatAbsolute(epochSeconds: number, zh: boolean): string {
-  return new Date(epochSeconds * 1000).toLocaleString(zh ? "zh-CN" : "en", {
+  return formatDate(new Date(epochSeconds * 1000), dateLanguage(zh), {
     month: "short",
     day: "numeric",
     hour: "2-digit",

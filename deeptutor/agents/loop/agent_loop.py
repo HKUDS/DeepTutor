@@ -5,33 +5,40 @@ One chat turn = ONE agent loop over a single growing conversation:
 * each round is one LLM call; its text streams to the user as a ``content``
   block, and its tool calls are dispatched with their ``role=tool`` results
   appended back into the conversation;
-* a round that DOES call tools is "narration" by default — its text is a
-  preamble to the tool work — and the loop continues; modes that intentionally
-  combine learner-facing prose with a tool call mark that prose answer-visible;
-* a round that calls NO tools is the ``finish``: its text IS the final
-  user-facing answer and the loop ends (the model deciding it is done; a
-  first round without tool calls is the "no exploration needed" fast path);
+* every round's text is part of the answer, in the order it was written. A
+  round that DOES call tools has written *commentary* — what it is about to do
+  and why — and the loop continues; the reader keeps that text, with the tool
+  work rendered inline beneath it, the way a terminal agent reads;
+* a round that calls NO tools is the ``finish``: its text closes the answer and
+  the loop ends (the model deciding it is done; a first round without tool
+  calls is the "no exploration needed" fast path);
 * if the exploration budget runs out while work is still in protocol, a
   small bounded settlement phase keeps tools available for already-started
-  follow-up (including user input); one final tool-less round is forced only
-  after that settlement allowance is exhausted.
+  follow-up (including user input); one final forced-finish round follows only
+  after that settlement allowance is exhausted. It still sends the turn's tool
+  schemas so the request keeps its cached prefix, but tells the model to stop
+  calling tools and never dispatches a tool call it returns anyway.
 
 ``ask_user`` pauses the turn for a reply and resumes in-protocol; an
 unresolved pause (or a terminator tool) halts the turn.
 
-There is no separate respond pass and no text destination has to be guessed
-mid-stream: every round's text streams to the user as it is generated, and a
-``call_role`` (``narration`` vs ``finish``) emitted when the round completes
-tells the frontend how to render that round's text.
+There is no separate respond pass and no text destination has to be guessed:
+every round's text streams to the user as it is generated and stays there. The
+``call_status`` marker a completed round emits describes its phase —
+``call_role`` (``narration`` = more work follows, ``finish`` = terminal) says
+where the turn is. ``answer_visible`` remains true for compatibility; published
+answer text is never retracted by a finish check.
 """
 
 from __future__ import annotations
 
 import asyncio
 from contextlib import suppress
-from dataclasses import dataclass, field
+import dataclasses
 import json
 import logging
+import os
+from time import monotonic
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
@@ -39,31 +46,62 @@ from deeptutor.agents._shared.capability_result import emit_capability_result
 from deeptutor.agents.loop.ask_user_drafts import AskUserDraftEmitter
 from deeptutor.agents.loop.context_budget import LLMRequestSnapshot
 from deeptutor.agents.loop.dsml_tool_calls import DSMLStreamFilter, extract_dsml_tool_calls
+from deeptutor.agents.loop.loop_state import (
+    AgentLoopState,
+    LLMCallResult,
+    LoopOutcome,
+    _assistant_round_message,
+    _join_answer_parts,
+    _provider_response_state,
+    _reasoning_budget_exhausted,
+)
+from deeptutor.agents.loop.prompt_blocks import TOOL_MANIFEST_SNAPSHOT
+from deeptutor.agents.loop.provider_visibility import (
+    annotate_provider_failure,
+    provider_label,
+    retry_notice,
+    unavailable_message,
+)
 from deeptutor.core.context import UnifiedContext
 from deeptutor.core.trace import build_trace_metadata, merge_trace_metadata, new_call_id
-from deeptutor.runtime.agentic.messages import assistant_message_with_tool_calls
+from deeptutor.runtime.agentic.messages import (
+    image_content_hashes,
+    with_transient_model_messages,
+)
+from deeptutor.runtime.agentic.prompt_caching import apply_gateway_prompt_caching
 from deeptutor.runtime.agentic.think_stream import InlineThinkFilter
 from deeptutor.runtime.agentic.tool_call_stream import ToolCallAccumulator
 from deeptutor.runtime.agentic.tool_dispatch import DispatchOutcome
 from deeptutor.runtime.agentic.usage import message_content_chars, record_streamed_usage
 from deeptutor.runtime.stream_bus import StreamBus
 from deeptutor.services.llm import (
+    LLMError,
     LLMProviderTransportError,
+    LLMReasoningBudgetExhausted,
     clean_thinking_tags,
     supports_streaming,
 )
+from deeptutor.services.llm import finish_was_truncated as _finish_was_truncated
 from deeptutor.services.llm.capabilities import threads_session_id
-from deeptutor.services.llm.multimodal import should_degrade_to_text, strip_image_parts_inplace
+from deeptutor.services.llm.image_replay import deduplicate_user_images
+from deeptutor.services.llm.multimodal import (
+    has_image_parts,
+    should_degrade_to_text,
+    strip_image_parts_inplace,
+)
 from deeptutor.services.llm.request_compat import (
+    is_forced_tool_choice_unsupported,
     is_image_input_unsupported,
+    is_reasoning_effort_tools_incompatible,
     is_stream_options_unsupported,
     is_tool_schema_unsupported,
     is_transient_transport_error,
     logged_error_text,
+    without_reasoning_effort,
 )
-from deeptutor.services.session.provider_response_state import (
-    normalize_provider_response_state,
-)
+from deeptutor.services.llm.usage_frame import usage_breakdown
+from deeptutor.services.llm.utils import unreachable_endpoint_hint
+from deeptutor.services.model_selection.fallbacks import fallback_count
 
 if TYPE_CHECKING:  # pragma: no cover
     from deeptutor.agents.loop.pipeline import AgenticLoopPipeline
@@ -75,107 +113,83 @@ logger = logging.getLogger(__name__)
 LOOP_STAGE = "responding"
 # Settlement is deliberately small but large enough for the longest built-in
 # interaction boundary: register state -> ask/resume -> record result -> reply.
-# A single additional tool-less hard finish follows if all of these rounds
-# still request tools, making the total upper bound ``exploration + 4``.
+# A single additional hard finish (tools still sent, never dispatched) follows
+# if all of these rounds still request tools. A receipt-backed capability delivery can use that final
+# round instead, with a restricted tool surface: the bound stays exploration + 4.
 MAX_SETTLEMENT_ROUNDS = 3
-_TRUNCATED_FINISH_REASONS = frozenset({"length", "max_tokens", "max_output_tokens"})
+# Reasoning-only completions can recur when a model rewrites its plan instead
+# of acting. Give it a stronger directive on the second miss, then use the
+# forced finish instead of spending the full exploration budget on the same
+# failure.
+MAX_REASONING_ONLY_RECOVERIES = 2
+# The forced finish keeps the turn's tools in the request (see
+# ``_forced_finish``). A tool call it returns anyway is not run; the model gets
+# one repair round, then the turn ends with the fallback answer.
+MAX_FORCED_FINISH_ATTEMPTS = 2
+# Internal markers capabilities put on messages to find them again (Mastery's
+# packet and its pages, runtime snapshots). They never go on the wire.
+_REQUEST_ONLY_KEYS = frozenset({"_context_snapshot", "_lesson_packet", "_lesson_pages"})
 # The SDK already retries failures that happen before response headers. These
 # short outer retries also cover SSE connections that fail before yielding any
 # user-visible output. Once output is visible, replay is unsafe because it can
 # duplicate prose or tool calls.
 _PROVIDER_RETRY_DELAYS = (0.5, 1.5)
+_STREAM_IDLE_TIMEOUT_SECONDS = 90.0
 
 
-def _finish_was_truncated(reason: str | None) -> bool:
-    """Return whether a provider ended generation because output hit a cap."""
-    return str(reason or "").strip().lower() in _TRUNCATED_FINISH_REASONS
+async def _bounded_stream_chunks(stream: Any):
+    """#1421: a connected provider that never produces a chunk must settle."""
+    iterator = stream.__aiter__()
+    while True:
+        try:
+            yield await asyncio.wait_for(iterator.__anext__(), _STREAM_IDLE_TIMEOUT_SECONDS)
+        except StopAsyncIteration:
+            return
+        except TimeoutError:
+            raise LLMProviderTransportError("The model provider stream timed out.") from None
 
 
-def _join_answer_parts(parts: list[str], final_text: str) -> str:
-    """Build the canonical answer returned by RESULT across continuations."""
-    return "".join([*parts, final_text])
+def _append_directive_to_parts(parts: list[Any], instruction: str) -> list[Any]:
+    """Extend a multimodal user message with a text directive, keeping its parts.
 
+    The trailing user message can carry content parts: a chat PDF's embedded
+    images arrive as ``image_url`` blocks beside the text that references them.
+    Text is appended to the message's own text part (the parts-list analogue of
+    the plain-string branch in :meth:`AgentLoop._append_loop_instruction`), and
+    a message holding nothing but images gets a text part of its own.
 
-@dataclass(slots=True)
-class AgentLoopState:
-    """Turn-level counters shared across the loop's rounds."""
-
-    rounds: int = 0
-    exploration_rounds: int = 0
-    settlement_rounds: int = 0
-    tool_steps: int = 0
-    sources: list[dict[str, Any]] = field(default_factory=list)
-
-
-@dataclass(slots=True)
-class LLMCallResult:
-    text: str
-    visible_text: str = ""
-    response_output_items: list[dict[str, Any]] = field(default_factory=list)
-    reasoning_content: str = ""
-    tool_calls: list[dict[str, Any]] = field(default_factory=list)
-    # Anthropic's signed thinking blocks, replayed verbatim on the next round.
-    thinking_blocks: list[dict[str, Any]] = field(default_factory=list)
-    finish_reason: str = ""
-    # This round's ``call_status`` metadata, set whether or not the round was
-    # buffered. A streamed round needs it to publish a correction when its
-    # finish is later rejected; the ``deferred_*`` pair below is set only while
-    # the text is still withheld.
-    completion_metadata: dict[str, Any] | None = None
-    deferred_chunk_metadata: dict[str, Any] | None = None
-    deferred_completion_metadata: dict[str, Any] | None = None
-
-
-@dataclass(slots=True)
-class LoopOutcome:
-    """Result of running the turn's loop.
-
-    ``final_text`` is the user-facing answer (the finish round's text, or a
-    terminator tool's content). ``completed`` is False only when the turn
-    halted on an unresolved ``ask_user`` pause — the pending question is then
-    the turn's final artefact.
+    Only the directive is added. Rebuilding the message as a string instead
+    would fold every ``data:...;base64,`` payload into prompt text and send the
+    image bytes to the provider as language tokens on the next round.
     """
-
-    final_text: str = ""
-    completed: bool = False
-    provider_response_state: dict[str, Any] | None = None
-
-
-def _provider_response_state(
-    response_output_items: list[dict[str, Any]],
-    reasoning_content: str,
-    thinking_blocks: list[dict[str, Any]] | None = None,
-) -> dict[str, Any] | None:
-    state: dict[str, Any] = {}
-    if response_output_items:
-        state["responses_output_items"] = response_output_items
-    if reasoning_content:
-        state["reasoning_content"] = reasoning_content
-    if thinking_blocks:
-        state["thinking_blocks"] = thinking_blocks
-    return normalize_provider_response_state(state)
+    updated = list(parts)
+    for index in range(len(updated) - 1, -1, -1):
+        part = updated[index]
+        if isinstance(part, dict) and isinstance(part.get("text"), str):
+            prior = part["text"].rstrip()
+            merged = f"{prior}\n\n{instruction}" if prior else instruction
+            updated[index] = {**part, "text": merged}
+            return updated
+    updated.append({"type": "text", "text": instruction})
+    return updated
 
 
-def _assistant_round_message(result: LLMCallResult) -> dict[str, Any]:
-    message: dict[str, Any] = {"role": "assistant", "content": result.text}
-    state = _provider_response_state(
-        result.response_output_items,
-        result.reasoning_content,
-        result.thinking_blocks,
-    )
-    if state is not None:
-        message["_provider_response_state"] = state
-    if result.thinking_blocks:
-        # Replayed on the message itself as well as in the private state: the
-        # provider reads this field directly when the round is still in this
-        # turn's working set, and rebuilds it from the state for history.
-        message["thinking_blocks"] = result.thinking_blocks
-    if result.reasoning_content:
-        # Some chat-completions reasoning models require this field on the
-        # immediately following round. Historical turns rebuild it from the
-        # private provider state instead.
-        message["reasoning_content"] = result.reasoning_content
-    return message
+def _reasoning_item_text(item: dict[str, Any]) -> str:
+    """Extract display-safe text from a Responses reasoning output item."""
+    parts: list[str] = []
+    for block in item.get("content") or []:
+        if not isinstance(block, dict):
+            continue
+        text = block.get("text")
+        if text:
+            parts.append(str(text))
+    for summary in item.get("summary") or []:
+        if not isinstance(summary, dict):
+            continue
+        text = summary.get("text")
+        if text:
+            parts.append(str(text))
+    return "".join(parts)
 
 
 class AgentLoop:
@@ -202,6 +216,18 @@ class AgentLoop:
         # the declared parameter types to decode string-marked containers.
         self._tool_schema_catalog = tool_schemas
         self._last_request: LLMRequestSnapshot | None = None
+        self._request_tools: list[dict[str, Any]] | None = tool_schemas
+        # Set when the provider refused native schemas this turn. Recorded on
+        # the model turn so the next turn keeps the text manifest snapshot.
+        self._tool_schemas_rejected = False
+        self._drop_reasoning_effort_with_tools = False
+        # #1611: retrieved pixels belong to this turn's requests, never to
+        # durable history. Both loop engines share the same ordering/budget.
+        self._transient_model_messages: list[dict[str, Any]] = []
+        context.extension("source_visual_evidence")["image_hashes"] = []
+        self._request_fingerprint = (context.runtime.previous_model_turn or {}).get(
+            "request_fingerprint"
+        )
         self.source = pipeline.event_source
         self.stage = pipeline.event_stage
 
@@ -231,11 +257,45 @@ class AgentLoop:
                 kb_seed=seed_block,
                 include_tool_manifest=bool(self.tool_schemas),
             )
-            outcome = await self._run_loop(
-                messages=messages,
-                state=state,
-                checkpoint_boundary=len(messages),
-            )
+            try:
+                engine = os.getenv("DEEPTUTOR_CHAT_ENGINE", "python").strip().lower()
+                if engine == "typescript-native":
+                    engine = "typescript"  # Provider admitted to the compatibility path.
+                if engine not in {"python", "typescript"}:
+                    raise ValueError("DEEPTUTOR_CHAT_ENGINE must be python or typescript")
+                outcome = await self._run_loop(
+                    messages=messages,
+                    state=state,
+                    checkpoint_boundary=len(messages),
+                    scheduler=engine,
+                )
+                if outcome.final_text and (
+                    messages[-1].get("role") != "assistant" or not messages[-1].get("content")
+                ):
+                    # Terminator tools and capability overrides can produce the
+                    # visible answer without a final model message.
+                    messages.append({"role": "assistant", "content": outcome.final_text})
+            finally:
+                from deeptutor.services.session.model_history import (
+                    complete_tool_results,
+                    normalize_model_turn,
+                )
+
+                # Keep the prepared input (including attachments and briefings)
+                # and every model/tool message, independently of display repair.
+                self.context.runtime.model_turn = normalize_model_turn(
+                    {
+                        "version": 1,
+                        "messages": complete_tool_results(
+                            messages[self.pipeline._model_turn_start :]
+                        ),
+                        "system": messages[0]["content"],
+                        "tools": self._request_tools,
+                        "route": {"provider": self.pipeline.binding, "model": self.pipeline.model},
+                        "request_fingerprint": self._request_fingerprint,
+                        **({"tool_schemas_rejected": True} if self._tool_schemas_rejected else {}),
+                    }
+                )
         if outcome.provider_response_state is not None:
             self.context.runtime.provider_response_state = outcome.provider_response_state
 
@@ -250,10 +310,14 @@ class AgentLoop:
             "response": outcome.final_text,
             "completed": outcome.completed,
             "engine": "agent_loop",
+            "scheduler": engine,
             "rounds": state.rounds,
             "settlement_rounds": state.settlement_rounds,
             "tool_steps": state.tool_steps,
         }
+        if os.getenv("DEEPTUTOR_CHAT_ENGINE") == "typescript-native":
+            payload["execution_runtime"] = "python-effects"
+            payload["compatibility_reason"] = self.pipeline._native_compatibility_reason()
         if self._last_request is not None:
             budget = self.pipeline.measure_context_budget(self._last_request)
             if budget is not None:
@@ -278,299 +342,22 @@ class AgentLoop:
         messages: list[dict[str, Any]],
         state: AgentLoopState,
         checkpoint_boundary: int,
+        scheduler: str = "python",
     ) -> LoopOutcome:
-        """Run rounds of one LLM call + tool dispatch over *messages*.
+        from deeptutor.agents.loop.loop_host import run_loop_with_host
 
-        A round with tool calls keeps its assistant message (text + tool
-        calls) and the ``role=tool`` results in-conversation, then continues.
-        A round with no tool calls is the finish: its text — already streamed
-        to the user — is the answer, and the loop ends.
-        """
-        explore_label = self.pipeline._t("labels.exploring", default="Exploring")
-        settlement_label = self.pipeline._t("labels.final_response", default="Final response")
-        exploration_budget = max(1, self.pipeline.effective_max_rounds(self.context))
-        settlement_started = False
-        nudged_empty_finish = False
-        finish_redirect_used = False
-        continued_answer_parts: list[str] = []
-        while True:
-            settling = state.exploration_rounds >= exploration_budget
-            if settling:
-                if state.settlement_rounds >= MAX_SETTLEMENT_ROUNDS:
-                    # A model may ignore the settlement directive and keep
-                    # requesting tools. One tool-less call is the absolute
-                    # stop, so malformed/empty tool cycles cannot run forever.
-                    return await self._forced_finish(
-                        messages,
-                        state,
-                        continued_answer_parts=continued_answer_parts,
-                    )
-                if not settlement_started:
-                    await self._begin_settlement(messages)
-                    settlement_started = True
-            try:
-                result = await self._call_llm(
-                    messages=messages,
-                    label=settlement_label if settling else explore_label,
-                    call_kind="agent_loop_round",
-                    trace_role="response" if settling else "explore",
-                    max_tokens=self.pipeline.loop_max_tokens,
-                    tool_schemas=self.tool_schemas,
-                    defer_visible_output=self.pipeline._capability_buffers_visible_output(
-                        self.context
-                    ),
-                    tool_choice=(self.pipeline.initial_tool_choice if state.rounds == 0 else None),
-                )
-            except Exception as exc:
-                # A mid-loop LLM failure (timeout / transient network) must not
-                # discard a turn that already gathered useful work. Salvage it
-                # with a forced finish; only a failure on the very first round
-                # (nothing gathered yet) propagates as before. Once a failed
-                # stream emitted output, however, replay is unsafe: a second
-                # completion would mix new prose with the visible partial one.
-                if state.rounds == 0 or (
-                    isinstance(exc, LLMProviderTransportError) and exc.partial_response
-                ):
-                    raise
-                logger.warning(
-                    "agent loop round failed after %d round(s); forcing finish: %s",
-                    state.rounds,
-                    exc,
-                )
-                return await self._forced_finish(
-                    messages,
-                    state,
-                    reason="error",
-                    continued_answer_parts=continued_answer_parts,
-                )
-            state.rounds += 1
-            if settling:
-                state.settlement_rounds += 1
-            else:
-                state.exploration_rounds += 1
-            if not result.tool_calls:
-                final_text = self._clean(result.text)
-                if _finish_was_truncated(result.finish_reason):
-                    # ``length`` is an incomplete generation, not the model's
-                    # decision to finish. Keep its visible prefix in protocol
-                    # and ask for a continuation. The ordinary exploration /
-                    # settlement counters still apply, so repeated truncation
-                    # has the same hard upper bound as repeated tool calls.
-                    await self._release_deferred_output(result)
-                    await self.stream.progress(
-                        self.pipeline._t(
-                            "notices.output_truncated",
-                            default=(
-                                "The model output reached its token limit; asked it to continue."
-                            ),
-                        ),
-                        source=self.source,
-                        stage=self.stage,
-                        metadata={"trace_kind": "warning"},
-                    )
-                    if result.visible_text:
-                        continued_answer_parts.append(result.visible_text)
-                    if result.text:
-                        messages.append(_assistant_round_message(result))
-                    if result.visible_text:
-                        instruction = self.pipeline._t(
-                            "loop.continue_truncated",
-                            default=(
-                                "Your previous response stopped at the token limit. "
-                                "Continue from where it ended without repeating it, "
-                                "and complete the user-facing answer."
-                            ),
-                        )
-                    else:
-                        # Nothing visible was produced: the whole budget went to
-                        # reasoning. "Continue from where it ended" is then the
-                        # wrong instruction — there is no visible end to continue
-                        # from, and a model that reasoned itself out of budget
-                        # once will do it again on the same prompt. This is the
-                        # shape a reasoning model falls into when it keeps
-                        # revising a plan it had already settled: rounds burn,
-                        # nothing reaches the reader, and the turn looks stuck.
-                        instruction = self.pipeline._t(
-                            "loop.continue_truncated_reasoning",
-                            default=(
-                                "Your previous round spent its entire output budget "
-                                "on internal reasoning and hit the token limit "
-                                "before writing anything — so there is nothing to "
-                                "continue from, and reasoning it through again will "
-                                "end the same way. Act now instead: make the tool "
-                                "call, or write the answer with the judgement you "
-                                "already have. Good enough is required; optimal is "
-                                "not. Do not redesign or second-guess what you had "
-                                "already settled on."
-                            ),
-                        )
-                    self._append_loop_instruction(messages, instruction)
-                    continue
-                if not final_text and not nudged_empty_finish:
-                    # The round produced only internal reasoning (e.g. the
-                    # whole reply inside <think>) — the model planned but
-                    # never acted. Keep its raw text in-conversation (the
-                    # plan/script lives there) and nudge it once to act
-                    # instead of falling back to an empty answer.
-                    nudged_empty_finish = True
-                    await self.stream.progress(
-                        self.pipeline._t(
-                            "notices.empty_finish_nudged",
-                            default=(
-                                "The round produced only internal reasoning; "
-                                "asked the model to continue."
-                            ),
-                        ),
-                        source=self.source,
-                        stage=self.stage,
-                        metadata={"trace_kind": "warning"},
-                    )
-                    if result.text:
-                        messages.append(_assistant_round_message(result))
-                    self._append_loop_instruction(
-                        messages,
-                        self.pipeline._t(
-                            "loop.finish_empty_nudge",
-                            default=(
-                                "Your previous round produced only internal "
-                                "reasoning — no tool call and no user-facing "
-                                "answer. Continue now: either call the tools "
-                                "to execute your plan, or write the final "
-                                "user-facing answer directly."
-                            ),
-                        ),
-                    )
-                    continue
-                finish_redirect = self.pipeline._capability_finish_instruction(
-                    self.context, final_text
-                )
-                if finish_redirect:
-                    await self._discard_deferred_output(result)
-                    if not finish_redirect_used:
-                        finish_redirect_used = True
-                        if result.text:
-                            messages.append(_assistant_round_message(result))
-                        self._append_loop_instruction(messages, finish_redirect)
-                        continue
-                    await self.stream.progress(
-                        self.pipeline._t(
-                            "notices.capability_finish_rejected",
-                            default=(
-                                "The model did not complete the required interactive step. "
-                                "Please retry the turn."
-                            ),
-                        ),
-                        source=self.source,
-                        stage=self.stage,
-                        metadata={"trace_kind": "warning"},
-                    )
-                    return LoopOutcome(final_text="", completed=False)
-                final_override = self.pipeline._capability_final_text_override(
-                    self.context, final_text
-                )
-                if final_override is not None:
-                    await self._discard_deferred_output(result)
-                    if not self.context.capability_output.answer_published:
-                        await self.pipeline._emit_protocol_fallback_final_response(
-                            self.stream, final_override
-                        )
-                        self.context.capability_output.answer_published = True
-                    return await self._finalize_finish(
-                        final_override,
-                        continued_answer_parts=continued_answer_parts,
-                        allow_empty=True,
-                    )
-                await self._release_deferred_output(result)
-                # Finish: the text streamed live this round IS the answer.
-                return await self._finalize_finish(
-                    final_text,
-                    visible_text=result.visible_text,
-                    continued_answer_parts=continued_answer_parts,
-                    provider_response_state=_provider_response_state(
-                        result.response_output_items,
-                        result.reasoning_content,
-                        result.thinking_blocks,
-                    ),
-                )
-
-            tool_names = tuple(str(call.get("name") or "") for call in result.tool_calls)
-            output_policy = self.pipeline._capability_tool_round_output_policy(
-                self.context,
-                self._clean(result.text),
-                tool_names,
-            )
-            if output_policy == "discard":
-                await self._discard_deferred_output(result)
-            else:
-                if output_policy == "publish" and result.deferred_completion_metadata is not None:
-                    result.deferred_completion_metadata["answer_visible"] = True
-                await self._release_deferred_output(result)
-            assistant = assistant_message_with_tool_calls(
-                result.text,
-                result.tool_calls,
-                reasoning_content=result.reasoning_content or None,
-                thinking_blocks=result.thinking_blocks or None,
-            )
-            provider_state = _provider_response_state(
-                result.response_output_items,
-                result.reasoning_content,
-                result.thinking_blocks,
-            )
-            if provider_state is not None:
-                assistant["_provider_response_state"] = provider_state
-            messages.append(assistant)
-            dispatch = await self.pipeline._dispatch_tool_calls(
-                tool_calls=result.tool_calls,
-                context=self.context,
-                stream=self.stream,
-                iteration_index=state.tool_steps,
-                stage=self.stage,
-            )
-            state.tool_steps += 1
-            state.sources.extend(dispatch.sources)
-            messages.extend(dispatch.tool_messages)
-
-            if dispatch.pause:
-                resumed = await self.pipeline._await_user_reply_and_resolve(
-                    context=self.context,
-                    stream=self.stream,
-                    dispatch=dispatch,
-                )
-                if not resumed:
-                    # The pending question is already the turn's final
-                    # artefact (or the user abandoned the turn) — stop.
-                    return LoopOutcome(final_text="", completed=False)
-                # The user's answers were substituted into the matching
-                # ``role=tool`` message; the next round sees them in-protocol.
-                continue
-
-            checkpoint_boundary = self._fold_context_checkpoint(
-                messages=messages,
-                dispatch=dispatch,
-                checkpoint_boundary=checkpoint_boundary,
-            )
-
-            final_override = self.pipeline._capability_final_text_override(self.context, "")
-            if final_override is not None:
-                if not self.context.capability_output.answer_published:
-                    await self.pipeline._emit_protocol_fallback_final_response(
-                        self.stream, final_override
-                    )
-                    self.context.capability_output.answer_published = True
-                return await self._finalize_finish(
-                    final_override,
-                    continued_answer_parts=continued_answer_parts,
-                    allow_empty=True,
-                )
-
-            if dispatch.terminate:
-                payload = dispatch.terminate_payload or {}
-                await self.pipeline._emit_terminator_final_response(self.stream, payload)
-                terminal_text = str(payload.get("content") or "")
-                return LoopOutcome(
-                    final_text=_join_answer_parts(continued_answer_parts, terminal_text),
-                    completed=True,
-                )
+        return await run_loop_with_host(
+            self,
+            messages=messages,
+            state=state,
+            checkpoint_boundary=checkpoint_boundary,
+            scheduler=scheduler,
+            config={
+                "explorationBudget": max(1, self.pipeline.effective_max_rounds(self.context)),
+                "settlementBudget": MAX_SETTLEMENT_ROUNDS,
+                "emptyRecoveryBudget": MAX_REASONING_ONLY_RECOVERIES,
+            },
+        )
 
     async def _begin_settlement(self, messages: list[dict[str, Any]]) -> None:
         """Enter the bounded post-budget phase without dropping tool state."""
@@ -595,7 +382,11 @@ class AgentLoop:
     def _append_loop_instruction(messages: list[dict[str, Any]], instruction: str) -> None:
         """Append a loop directive without creating consecutive user roles."""
         if messages and messages[-1].get("role") == "user":
-            prior = str(messages[-1].get("content") or "").rstrip()
+            content = messages[-1].get("content")
+            if isinstance(content, list):
+                messages[-1]["content"] = _append_directive_to_parts(content, instruction)
+                return
+            prior = str(content or "").rstrip()
             messages[-1]["content"] = f"{prior}\n\n{instruction}" if prior else instruction
             return
         messages.append({"role": "user", "content": instruction})
@@ -607,7 +398,7 @@ class AgentLoop:
         dispatch: DispatchOutcome,
         checkpoint_boundary: int,
     ) -> int:
-        summary = _last_context_checkpoint_summary(dispatch)
+        summary, state = _last_context_checkpoint(dispatch)
         if not summary:
             return checkpoint_boundary
         prefix = messages[:checkpoint_boundary]
@@ -617,8 +408,65 @@ class AgentLoop:
                 "content": f"[Context checkpoint]\n{summary}",
             }
         )
+        boundary = len(prefix)
+        if state:
+            # State sits past the boundary, so the next fold replaces it rather
+            # than leaving a stale copy beside every summary.
+            prefix.append({"role": "system", "content": state})
         messages[:] = prefix
-        return len(messages)
+        return boundary
+
+    def _forced_finish_tool_schemas(self) -> list[dict[str, Any]] | None:
+        """The tool list the last round actually sent, for the forced finish.
+
+        ``self.tool_schemas`` is live: the deferred loader appends to it after
+        a round is sent, so reading it here could add tools the previous
+        request never had and change the prefix this round is meant to reuse.
+        The request snapshot is the copy taken when that round went out. No
+        tools when the last round had none (text-manifest mode, or a provider
+        that rejected the schemas and the turn fell back to prose).
+        """
+        if not self._request_tools or self._last_request is None:
+            return None
+        return list(self._last_request.tool_schemas) or None
+
+    def _skipped_tool_round_message(self, result: LLMCallResult) -> dict[str, Any]:
+        """History entry for a forced-finish round whose tool calls were not run.
+
+        It carries the round's text and reasoning but no ``tool_calls``, and
+        drops native Responses items when they hold a ``function_call``: they
+        are replayed verbatim, and a call without its output is rejected. An
+        empty text block next to thinking blocks is rejected too (Anthropic),
+        so a round that only called a tool leaves a short note instead.
+        """
+        text = result.text
+        if not text.strip():
+            text = self.pipeline._t(
+                "loop.finish_tool_call_skipped",
+                default="(Tool call not run: the turn must finish now.)",
+            )
+        items = result.response_output_items
+        if any(isinstance(item, dict) and item.get("type") == "function_call" for item in items):
+            items = []
+        return _assistant_round_message(
+            dataclasses.replace(result, text=text, response_output_items=items, tool_calls=[])
+        )
+
+    async def _reject_capability_finish(self) -> LoopOutcome:
+        """Fail a turn whose required interaction could not be completed."""
+        await self.stream.progress(
+            self.pipeline._t(
+                "notices.capability_finish_rejected",
+                default=(
+                    "The model did not complete the required interactive step. "
+                    "Please retry the turn."
+                ),
+            ),
+            source=self.source,
+            stage=self.stage,
+            metadata={"trace_kind": "warning"},
+        )
+        return LoopOutcome(final_text="", completed=False)
 
     async def _forced_finish(
         self,
@@ -626,12 +474,28 @@ class AgentLoop:
         state: AgentLoopState,
         *,
         reason: str = "budget",
+        error: str = "",
         continued_answer_parts: list[str] | None = None,
+        max_tokens: int | None = None,
     ) -> LoopOutcome:
+        output_budget = max_tokens or self.pipeline.loop_max_tokens
+        # A tool-free salvage reply cannot satisfy an outstanding interaction.
+        # Empty text asks capabilities about state, without inventing prose to
+        # validate or giving the model another chance to claim completion.
+        if self.pipeline._capability_finish_instruction(self.context, ""):
+            outcome = await self._reject_capability_finish()
+            outcome.final_text = _join_answer_parts(continued_answer_parts or [], "")
+            return outcome
         if reason == "error":
+            # The caller has the exception and logs it; without it here the
+            # reader is told a step failed and never which one or why — the
+            # same silence ``tool_error_message_factory`` was built to end.
             notice = self.pipeline._t(
                 "notices.loop_error_finish",
-                default="A step failed; answering with what has been gathered.",
+                error=error,
+                default=f"A step failed ({error}); answering with what has been gathered."
+                if error
+                else "A step failed; answering with what has been gathered.",
             )
         else:
             notice = self.pipeline._t(
@@ -645,34 +509,116 @@ class AgentLoop:
             metadata={"trace_kind": "warning"},
         )
         self._append_loop_instruction(messages, self.pipeline._finish_exhausted_instruction())
-        try:
-            result = await self._call_llm(
-                messages=messages,
-                label=self.pipeline._t("labels.final_response", default="Final response"),
-                call_kind="llm_final_response",
-                trace_role="response",
-                max_tokens=self.pipeline.loop_max_tokens,
-                tool_schemas=None,  # tools disabled so the model must finish
+        # The tools stay in the request, byte for byte what the last round
+        # sent, so this round starts with the same prefix as the rest of the
+        # turn: prompt caches key on tools, then system, then messages, and
+        # dropping the tools here re-sends the whole history uncached.
+        # ``tool_choice`` stays "auto"; "none" was measured on DeepSeek to
+        # cache exactly like a request with no tools. The instruction above
+        # tells the model to stop, and a call it makes anyway is not run.
+        finish_tools = self._forced_finish_tool_schemas()
+        result: LLMCallResult | None = None
+        for attempt in range(1, MAX_FORCED_FINISH_ATTEMPTS + 1):
+            try:
+                result = await self._call_llm(
+                    messages=messages,
+                    label=self.pipeline._t("labels.final_response", default="Final response"),
+                    call_kind="llm_final_response",
+                    trace_role="response",
+                    max_tokens=output_budget,
+                    tool_schemas=finish_tools,
+                    dispatch_tool_calls=False,
+                    annotate_failure=False,
+                )
+            except LLMError:
+                # Preserve structured provider/config errors (400/401/429,
+                # transport, budget, etc.). Turning a rejected salvage request
+                # into a completed empty-answer notice hides the provider's
+                # error detail, suppresses retry UI, and persists the fallback
+                # string into conversation history.
+                raise
+            except Exception as exc:
+                from openai import APIError
+
+                from deeptutor.core.capability_protocol import CapabilityPrerequisiteError
+
+                if isinstance(exc, (CapabilityPrerequisiteError, APIError)):
+                    raise
+                # The salvage call itself failed (e.g. the provider is still
+                # returning unusable data). Don't bubble up and lose the turn —
+                # emit the graceful fallback answer instead.
+                logger.warning("forced-finish LLM call failed: %s", exc)
+                return await self._finalize_finish(
+                    "",
+                    continued_answer_parts=continued_answer_parts,
+                )
+            if not result.tool_calls:
+                break
+            # Not dispatched, so the round goes into the history as text only:
+            # an assistant tool call without its result would be rejected on
+            # the next request.
+            logger.warning(
+                "forced-finish round returned %d tool call(s) (attempt %d/%d); not executed",
+                len(result.tool_calls),
+                attempt,
+                MAX_FORCED_FINISH_ATTEMPTS,
             )
-        except LLMProviderTransportError:
-            # Preserve the structured retryable error. Treating an unavailable
-            # provider as a successful empty answer hides the real failure and
-            # prevents callers from offering an accurate retry action.
-            raise
-        except Exception as exc:
-            # The salvage call itself failed (e.g. the provider is still
-            # returning unusable data). Don't bubble up and lose the turn —
-            # emit the graceful fallback answer instead.
-            logger.warning("forced-finish LLM call failed: %s", exc)
+            messages.append(self._skipped_tool_round_message(result))
+            if attempt < MAX_FORCED_FINISH_ATTEMPTS:
+                self._append_loop_instruction(
+                    messages,
+                    self.pipeline._t(
+                        "loop.finish_tool_call_repair",
+                        default=(
+                            "That tool call was not run: no tools run once the "
+                            "round budget is spent. Do not call tools. Answer now "
+                            "in plain text with what you have, noting briefly "
+                            "what remains uncertain."
+                        ),
+                    ),
+                )
+        # One forced finish is one loop round, however many repair calls it took.
+        state.rounds += 1
+        if result is None or result.tool_calls:
             return await self._finalize_finish(
                 "",
                 continued_answer_parts=continued_answer_parts,
             )
-        state.rounds += 1
+        # Two readings of one scene, at different precisions. The budget
+        # check fires only when this round demonstrably hit its cap — that is
+        # a configuration the user can act on (lower the effort, split the
+        # task), so it is worth failing the turn with the counters that prove
+        # it. Everything else that reasoned without answering is a softer
+        # miss: the turn still ends, but it says which kind of empty it was
+        # rather than reporting an opaque model failure.
+        if _reasoning_budget_exhausted(result, output_budget):
+            message = self.pipeline._t(
+                "notices.reasoning_budget_exhausted",
+                default=(
+                    "The model exhausted its output budget on internal reasoning "
+                    "without producing an answer or tool action. Please retry, "
+                    "lower reasoning effort, or split the task into smaller steps."
+                ),
+            )
+            raise LLMReasoningBudgetExhausted(
+                message,
+                diagnostics={
+                    "rounds": state.rounds,
+                    "reasoning_chars": result.reasoning_chars,
+                    "completion_tokens": result.usage.get("completion_tokens"),
+                    "reasoning_tokens": result.usage.get("reasoning_tokens"),
+                    "requested_max_tokens": output_budget,
+                },
+            )
+        reasoning_without_answer = bool(result.reasoning_content) or bool(
+            result.text.strip() and not self._clean(result.text)
+        )
+        messages.append(_assistant_round_message(result))
         return await self._finalize_finish(
             result.text,
             visible_text=result.visible_text,
             continued_answer_parts=continued_answer_parts,
+            empty_response_kind=("reasoning_only" if reasoning_without_answer else None),
             provider_response_state=_provider_response_state(
                 result.response_output_items,
                 result.reasoning_content,
@@ -687,6 +633,7 @@ class AgentLoop:
         visible_text: str | None = None,
         continued_answer_parts: list[str] | None = None,
         allow_empty: bool = False,
+        empty_response_kind: str | None = None,
         provider_response_state: dict[str, Any] | None = None,
     ) -> LoopOutcome:
         cleaned_text = self._clean(raw_text)
@@ -700,13 +647,22 @@ class AgentLoop:
         if not final_text and not allow_empty:
             # The finish round produced no usable text; nothing streamed to
             # the user, so emit a fallback answer here.
-            final_text = self.pipeline._t(
-                "notices.empty_final_response",
-                default=(
-                    "I could not produce a useful response from the model "
-                    "output. Please try again or narrow the request."
-                ),
-            )
+            if empty_response_kind == "reasoning_only":
+                final_text = self.pipeline._t(
+                    "notices.reasoning_only_final_response",
+                    default=(
+                        "The model produced internal reasoning but no usable "
+                        "answer. Please try again or narrow the request."
+                    ),
+                )
+            else:
+                final_text = self.pipeline._t(
+                    "notices.empty_final_response",
+                    default=(
+                        "I could not produce a useful response from the model "
+                        "output. Please try again or narrow the request."
+                    ),
+                )
             await self.pipeline._emit_protocol_fallback_final_response(self.stream, final_text)
         return LoopOutcome(
             final_text=final_text,
@@ -734,36 +690,171 @@ class AgentLoop:
         result.deferred_completion_metadata = None
 
     async def _discard_deferred_output(self, result: LLMCallResult) -> None:
-        """Take a rejected round's prose back out of the answer.
-
-        Two shapes reach here. A *buffered* round is simply never published:
-        closing its trace as ``narration`` is the whole retraction. A round
-        that already **streamed** — the ordinary case now that only protocol
-        capabilities buffer — was published optimistically and closed as
-        ``finish``, so its retraction has to be a correction: the same
-        ``call_id``, re-marked ``narration``, which is what moves that text out
-        of the answer and into the collapsed trace on the reader's side.
-
-        Emitting nothing in that second case was what left rejected prose
-        sitting in the answer as though it had been accepted.
-        """
-        metadata = result.deferred_completion_metadata or result.completion_metadata
-        if metadata is not None:
-            metadata = dict(metadata)
+        """Discard only unpublished protocol payloads, never public answer text."""
+        if result.deferred_completion_metadata is not None:
+            metadata = dict(result.deferred_completion_metadata)
             metadata["call_role"] = "narration"
-            metadata.pop("answer_visible", None)
-            metadata["finish_rejected"] = True
-            await self.stream.progress(
-                "",
-                source=self.source,
-                stage=self.stage,
-                metadata=metadata,
-            )
-        result.completion_metadata = None
+            await self.stream.progress("", source=self.source, stage=self.stage, metadata=metadata)
         result.deferred_chunk_metadata = None
         result.deferred_completion_metadata = None
 
     # ---- LLM call ----------------------------------------------------------
+
+    def _apply_prompt_caching(self, kwargs: dict[str, Any]) -> None:
+        """Attach Anthropic-style ``cache_control`` breakpoints to the request.
+
+        See :mod:`deeptutor.runtime.agentic.prompt_caching`. The chat loop also
+        marks the end of the stable history: its transient per-turn context
+        message sits just before the learner's message and is never persisted,
+        so the next turn's prefix only matches up to the last durable message.
+        """
+        apply_gateway_prompt_caching(kwargs, self.pipeline.binding, stable_history_end=True)
+
+    def _attach_retry_observer(self, *, stage: str, trace_meta: dict[str, Any]) -> None:
+        """Make the provider's own retry sleeps visible on the stream.
+
+        The provider retries transient status codes on the configured schedule
+        (5s → 120s per attempt by default). Those waits are invisible to the
+        user, which is how a 502 turns into ten minutes of silence (#2693).
+        """
+        provider = getattr(self.client, "_provider", None)
+        if provider is None or not hasattr(provider, "retry_observer"):
+            return
+        alternatives = fallback_count()
+
+        async def observe(*, attempt: int, total: int, delay: float, detail: str) -> None:
+            provider_name, model = provider_label(self.pipeline)
+            await self.stream.progress(
+                retry_notice(
+                    self.pipeline._t,
+                    provider=provider_name,
+                    model=model,
+                    attempt=attempt,
+                    total=total,
+                ),
+                source=self.source,
+                stage=stage,
+                metadata=merge_trace_metadata(
+                    trace_meta,
+                    {
+                        "trace_kind": "warning",
+                        "error_code": "provider_retry",
+                        "provider": provider_name,
+                        "retry_attempt": attempt,
+                        "retry_total": total,
+                        "retry_delay_s": delay,
+                        "fallbacks_configured": alternatives,
+                    },
+                ),
+            )
+
+        provider.retry_observer = observe
+
+    async def _advance_fallback_chain(
+        self, exc: Exception, *, stage: str, trace_meta: dict[str, Any]
+    ) -> Any:
+        """Move the client to the next healthy candidate, announcing the switch.
+
+        Returns the new candidate, or ``None`` when this client has no chain or
+        no candidate is left; the caller then retries the same provider.
+        """
+        record = getattr(self.client, "record_failure", None)
+        advance = getattr(self.client, "advance", None)
+        if not (callable(record) and callable(advance)):
+            return None
+        reason = record(exc)
+        candidate = advance()
+        if candidate is None:
+            return None
+        await self.stream.progress(
+            self.pipeline._t(
+                "notices.provider_switched",
+                default=(
+                    "The primary model provider failed ({reason}); continuing this "
+                    "turn on {provider}."
+                ),
+                provider=candidate.label,
+                reason=reason,
+            ),
+            source=self.source,
+            stage=stage,
+            metadata=merge_trace_metadata(
+                trace_meta,
+                {
+                    "trace_kind": "warning",
+                    "error_code": "provider_failover",
+                    "provider": candidate.label,
+                    "failover_reason": reason,
+                    "fallbacks_configured": fallback_count(),
+                },
+            ),
+        )
+        return candidate
+
+    def _project_request(
+        self,
+        messages: list[dict[str, Any]],
+        lesson_messages: list[dict[str, Any]],
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """``(request_messages, wire_messages)`` for one model call."""
+        request_messages = with_transient_model_messages(messages, self._transient_model_messages)
+        # Current tool pixels take precedence over cached lesson pages. Neither
+        # belongs in the durable dialogue; the hook runs again on forced finish.
+        if lesson_messages and not has_image_parts(self._transient_model_messages):
+            request_messages = [*request_messages, *lesson_messages]
+        project = getattr(self.pipeline, "project_model_request", None)
+        if project is not None:
+            request_messages = project(request_messages)
+        projected_messages = deduplicate_user_images(
+            [
+                {key: value for key, value in message.items() if key not in _REQUEST_ONLY_KEYS}
+                for message in request_messages
+            ]
+        )
+        return request_messages, projected_messages
+
+    def _restore_tool_manifest(self, messages: list[dict[str, Any]]) -> bool:
+        """Put the text tool manifest back after a provider rejected schemas.
+
+        A native request adds no ``[Runtime context: tools]`` snapshot of its
+        own (one may still be in replayed history, possibly retracted), so the
+        schema-less retry could show the model no current tool list, and DSML
+        tool calls could never be written. Nothing is added when the latest
+        ``tools`` snapshot already matches. Added to the canonical ``messages``
+        it is persisted with the turn like any snapshot. The next turn replays
+        it; it stays current only while the previous turn on the same route
+        recorded a rejection (``_tool_schemas_rejected_last_turn``), otherwise
+        ``_build_loop_messages`` retracts it.
+
+        Placement: on the first round the learner's message is still the last
+        message and the provider has not accepted it yet, so the snapshot goes
+        just before it — where ``_build_loop_messages`` puts every snapshot —
+        and the learner's words stay the last thing the model reads. The
+        rejected request created no cache entry, so the cached prefix (system +
+        history) is the same either way. On a later round the earlier rounds
+        were already sent and may be cached; the snapshot is appended after
+        them rather than rewriting that prefix (and never inside a tool batch).
+        """
+        snapshot = self.pipeline._tool_manifest_snapshot(self.enabled_tools)
+        if not snapshot:
+            return False
+        latest = None
+        for message in messages:
+            if message.get("_context_snapshot") == TOOL_MANIFEST_SNAPSHOT:
+                latest = message.get("content")
+        if latest == snapshot:
+            return False
+        row = {"role": "user", "content": snapshot, "_context_snapshot": TOOL_MANIFEST_SNAPSHOT}
+        last = messages[-1] if messages else {}
+        if (
+            last.get("role") == "user"
+            and "_context_snapshot" not in last
+            and len(messages) - 1 >= self.pipeline._model_turn_start
+        ):
+            messages.insert(len(messages) - 1, row)
+        else:
+            messages.append(row)
+        return True
 
     async def _call_llm(
         self,
@@ -776,10 +867,20 @@ class AgentLoop:
         tool_schemas: list[dict[str, Any]] | None = None,
         defer_visible_output: bool = False,
         tool_choice: str | None = None,
+        dispatch_tool_calls: bool = True,
+        annotate_failure: bool = True,
     ) -> LLMCallResult:
-        await self.pipeline._guard_context_window(messages, self.stream)
+        prepare = getattr(self.pipeline, "prepare_model_request", None)
+        lesson_messages = await prepare(self.context, self.stream, messages) if prepare else []
+        request_messages, projected_messages = self._project_request(messages, lesson_messages)
+        await self.pipeline._guard_context_window(
+            projected_messages, self.stream, tool_schemas=tool_schemas
+        )
         stage = self.stage
         call_id = new_call_id(f"{self.source}-{stage}")
+        # Runtime-only invocation identity: reviewed mutations can require a
+        # subsequent model call, rather than trust an LLM-supplied argument.
+        self.context.extension("agent_loop")["model_call_id"] = call_id
         trace_meta = build_trace_metadata(
             call_id=call_id,
             phase=stage,
@@ -798,18 +899,32 @@ class AgentLoop:
                 {"trace_kind": "call_status", "call_state": "running"},
             ),
         )
+        # Provider-level retries sleep for seconds to minutes and emit nothing on
+        # their own; without this the turn looks frozen (#2693 P0).
+        self._attach_retry_observer(stage=stage, trace_meta=trace_meta)
 
         kwargs: dict[str, Any] = {
             "model": self.pipeline.model,
-            "messages": messages,
+            "messages": projected_messages,
             "stream": True,
             **self.pipeline._completion_kwargs(max_tokens=max_tokens),
         }
-        if threads_session_id(self.pipeline.binding):
+        wire_api = getattr(
+            getattr(self.pipeline, "_client_config", None),
+            "wire_api",
+            None,
+        ) or getattr(getattr(self.pipeline, "llm_config", None), "wire_api", None)
+        if threads_session_id(self.pipeline.binding, wire_api=wire_api) or getattr(
+            self.client, "_threads_session_id", False
+        ):
             kwargs["deeptutor_session_id"] = self.context.session_id
         if self.pipeline.usage is not None:
             kwargs["stream_options"] = {"include_usage": True}
         if tool_schemas:
+            if self._drop_reasoning_effort_with_tools:
+                trimmed = without_reasoning_effort(kwargs)
+                if trimmed is not None:
+                    kwargs = trimmed
             kwargs["tools"] = tool_schemas
             available_tools = {
                 str((schema.get("function") or {}).get("name") or "")
@@ -825,20 +940,42 @@ class AgentLoop:
                 else "auto"
             )
         forced_tool_choice = isinstance(kwargs.get("tool_choice"), dict)
+        self._request_tools = tool_schemas
+        from deeptutor.services.llm.request_cache import compare_requests, fingerprint_request
+
+        fingerprint = fingerprint_request(
+            kwargs["messages"],
+            kwargs.get("tools"),
+            {
+                "provider": self.pipeline.binding,
+                "model": self.pipeline.model,
+                "base_url": getattr(self.pipeline.llm_config, "base_url", None),
+                "wire_api": getattr(self.pipeline.llm_config, "wire_api", None),
+            },
+        )
+        request_cache = compare_requests(self._request_fingerprint, fingerprint)
+        self._request_fingerprint = fingerprint
+        trace_meta = merge_trace_metadata(trace_meta, {"request_cache": request_cache})
         # What this request actually carried, pinned now: the loop keeps
         # appending to ``messages`` and the deferred loader keeps appending to
         # ``tool_schemas``, so the turn's context budget is read off the last
         # snapshot rather than off the lists' end state.
         #
-        # The forced-finish round deliberately ships no ``tools`` so the model
-        # must answer. That absence is a loop mechanic, not a turn that ran
-        # without tools, so the last non-empty schema list stands — otherwise a
-        # turn that spent eight rounds calling tools would report zero tokens
+        # The forced-finish round ships the same ``tools`` as the round before
+        # it, so it carries its own list. A round that goes out without tools
+        # after earlier ones had them (the provider rejected the schemas and
+        # the turn fell back to prose) keeps the last non-empty list: that
+        # absence is a fallback, not a turn that ran without tools, and a turn
+        # that spent eight rounds calling tools should not report zero tokens
         # for the schemas that sat in its window the whole time.
         carried = list(tool_schemas or [])
         if not carried and self._last_request is not None:
             carried = self._last_request.tool_schemas
-        self._last_request = LLMRequestSnapshot(messages=list(messages), tool_schemas=carried)
+        self._last_request = LLMRequestSnapshot(
+            messages=list(kwargs["messages"]), tool_schemas=carried
+        )
+
+        self._apply_prompt_caching(kwargs)
 
         chunk_meta = merge_trace_metadata(trace_meta, {"trace_kind": "llm_chunk"})
 
@@ -849,16 +986,23 @@ class AgentLoop:
             usage_seen: Any = None
             text_parts: list[str] = []
             reasoning_parts: list[str] = []
+            # Whether the provider sent ``reasoning_content`` at all, even as
+            # an empty string. A thinking model that skips reasoning on a tool
+            # round still declares the field; that round must go back with
+            # ``""`` or the next request of the turn is rejected (#2976).
+            reasoning_declared = False
             response_output_items: list[dict[str, Any]] = []
             thinking_blocks: list[dict[str, Any]] = []
             tool_acc = ToolCallAccumulator()
             # ``ask_user``'s arguments are the card the reader is waiting on,
             # so they are previewed as they stream. Deferred rounds are the
             # one exception: their whole output is withheld until the
-            # capability has ruled on it, and a card is output.
+            # capability has ruled on it, and a card is output. A round whose
+            # calls will not be dispatched (the forced finish) previews none:
+            # that card could never be answered.
             ask_user_drafts = (
                 None
-                if defer_visible_output
+                if defer_visible_output or not dispatch_tool_calls
                 else AskUserDraftEmitter(
                     stream=self.stream,
                     source=self.source,
@@ -867,46 +1011,131 @@ class AgentLoop:
                 )
             )
             output_chars = 0
+            reasoning_chars = 0
+            content_chars = 0
+            tool_call_chars = 0
+            call_started_at = monotonic()
+            last_reasoning_progress_at = call_started_at
+            action_started = False
             finish_reason = ""
+            reasoning_progress_task: asyncio.Task[None] | None = None
             think_filter = InlineThinkFilter()
             # DeepSeek's Anthropic-compatible endpoint can interleave
             # user-facing prose and DSML calls in one content stream.
             dsml_filter = DSMLStreamFilter()
-            answer_content_emitted = False
             visible_text_parts: list[str] = []
             output_emitted = False
 
             async def _emit_segments(segments: list[tuple[str, str]]) -> None:
-                nonlocal answer_content_emitted, output_emitted
+                nonlocal action_started, content_chars, output_emitted
+                nonlocal reasoning_chars
                 for kind, segment in segments:
                     if kind == "thinking":
                         # Reasoning goes to the trace on every round shape.
                         # A forced tool round used to skip this whole function,
                         # which discarded the model's own inline ``<think>``
                         # block along with the prose it was written around.
+                        reasoning_chars += len(segment)
                         output_emitted = True
+                        await _ensure_reasoning_progress_task()
                         await self.stream.thinking(
                             segment, source=self.source, stage=stage, metadata=chunk_meta
                         )
+                        await _maybe_emit_reasoning_progress()
                         continue
-                    if forced_tool_choice:
-                        # This round exists to produce a call, so its prose is
-                        # not an answer and must not reach the reader — but
-                        # that is a rule about *content*, not about reasoning.
-                        continue
+                    if segment.strip():
+                        action_started = True
+                        content_chars += len(segment)
                     output_emitted = True
                     visible_text_parts.append(segment)
-                    if segment.strip():
-                        answer_content_emitted = True
                     if not defer_visible_output:
                         await self.stream.content(
                             segment, source=self.source, stage=stage, metadata=chunk_meta
                         )
 
+            async def _maybe_emit_reasoning_progress() -> None:
+                nonlocal last_reasoning_progress_at
+                if action_started or reasoning_chars <= 0:
+                    return
+                now = monotonic()
+                if now - last_reasoning_progress_at < 15.0:
+                    return
+                last_reasoning_progress_at = now
+                await self.stream.progress(
+                    self.pipeline._t(
+                        "notices.reasoning_progress",
+                        default=(
+                            "The model is still reasoning; it has not produced an "
+                            "answer or tool action yet."
+                        ),
+                    ),
+                    source=self.source,
+                    stage=stage,
+                    metadata=merge_trace_metadata(
+                        trace_meta,
+                        {
+                            "trace_kind": "reasoning_progress",
+                            "reasoning_chars": reasoning_chars,
+                            "elapsed_s": round(now - call_started_at, 1),
+                        },
+                    ),
+                )
+
+            async def _reasoning_progress_loop() -> None:
+                """Keep progress visible while a provider is between chunks."""
+                while True:
+                    await asyncio.sleep(15.0)
+                    if action_started or reasoning_chars <= 0:
+                        return
+                    await _maybe_emit_reasoning_progress()
+
+            async def _ensure_reasoning_progress_task() -> None:
+                nonlocal reasoning_progress_task
+                if reasoning_progress_task is None or reasoning_progress_task.done():
+                    reasoning_progress_task = asyncio.create_task(_reasoning_progress_loop())
+
+            async def _stop_reasoning_progress_task() -> None:
+                nonlocal reasoning_progress_task
+                task = reasoning_progress_task
+                reasoning_progress_task = None
+                if task is None or task.done():
+                    return
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
+
             response_stream = None
             try:
-                response_stream = await self._create_response_stream(kwargs, trace_meta, stage)
-                async for chunk in response_stream:
+                sent_content = [message.get("content") for message in kwargs["messages"]]
+                sent_had_images = has_image_parts(kwargs["messages"])
+                # The loop owns retries. Bound both connection setup and idle
+                # reads so cold-start failures cannot park a durable turn.
+                response_stream = await asyncio.wait_for(
+                    self._create_response_stream(
+                        kwargs, trace_meta, stage, request_source=(messages, lesson_messages)
+                    ),
+                    _STREAM_IDLE_TIMEOUT_SECONDS,
+                )
+                # A declared vision capability is not evidence of delivered
+                # pixels when the provider actually falls back to text.
+                self.context.extension("source_visual_evidence")["image_hashes"] = (
+                    image_content_hashes(kwargs["messages"])
+                )
+                # Retain an actual provider fallback for later rounds. The
+                # request-only image deduplication must never overwrite history.
+                if sent_had_images and not has_image_parts(kwargs["messages"]):
+                    # Degrade all canonical copies too, including duplicates
+                    # replaced only on the wire. Otherwise the next round would
+                    # retry images the provider has already rejected.
+                    strip_image_parts_inplace(messages)
+                    strip_image_parts_inplace(self._transient_model_messages)
+                else:
+                    for original, accepted, sent in zip(
+                        request_messages, kwargs["messages"], sent_content
+                    ):
+                        if "content" in accepted and accepted["content"] is not sent:
+                            original["content"] = accepted["content"]
+                async for chunk in _bounded_stream_chunks(response_stream):
                     usage = getattr(chunk, "usage", None)
                     if usage is not None:
                         usage_seen = usage
@@ -924,6 +1153,8 @@ class AgentLoop:
                         # handled below. Both end at the same emitter.
                         preview = provider_fields.get("tool_args_preview")
                         if isinstance(preview, dict) and ask_user_drafts is not None:
+                            if str(preview.get("arguments") or ""):
+                                action_started = True
                             await ask_user_drafts.observe(
                                 call_id=str(preview.get("id") or ""),
                                 tool_name=str(preview.get("name") or ""),
@@ -942,22 +1173,65 @@ class AgentLoop:
                             response_output_items = [
                                 dict(item) for item in native_items if isinstance(item, dict)
                             ]
+                        provider_reasoning = provider_fields.get("reasoning_content")
+                        if (
+                            not reasoning_parts
+                            and isinstance(provider_reasoning, str)
+                            and provider_reasoning
+                        ):
+                            reasoning_parts.append(provider_reasoning)
+                            reasoning_chars += len(provider_reasoning)
+                            output_chars += len(provider_reasoning)
+                            output_emitted = True
+                            await _ensure_reasoning_progress_task()
+                            await self.stream.thinking(
+                                provider_reasoning,
+                                source=self.source,
+                                stage=stage,
+                                metadata=chunk_meta,
+                            )
+                            await _maybe_emit_reasoning_progress()
+                        if not reasoning_parts:
+                            for item in native_items or []:
+                                if not isinstance(item, dict) or item.get("type") != "reasoning":
+                                    continue
+                                item_reasoning = _reasoning_item_text(item)
+                                if not item_reasoning:
+                                    continue
+                                reasoning_parts.append(item_reasoning)
+                                reasoning_chars += len(item_reasoning)
+                                output_chars += len(item_reasoning)
+                                output_emitted = True
+                                await _ensure_reasoning_progress_task()
+                                await self.stream.thinking(
+                                    item_reasoning,
+                                    source=self.source,
+                                    stage=stage,
+                                    metadata=chunk_meta,
+                                )
+                                await _maybe_emit_reasoning_progress()
                     delta = getattr(choice, "delta", None)
                     if delta is None:
                         continue
 
-                    reasoning_text = getattr(delta, "reasoning_content", None) or getattr(
+                    declared_reasoning = getattr(delta, "reasoning_content", None)
+                    if isinstance(declared_reasoning, str):
+                        reasoning_declared = True
+                    reasoning_text = declared_reasoning or getattr(
                         delta,
                         "reasoning",
                         None,
                     )
                     if reasoning_text:
                         reasoning_parts.append(reasoning_text)
+                        reasoning_chars += len(reasoning_text)
                         output_chars += len(reasoning_text)
                         output_emitted = True
+                        await _ensure_reasoning_progress_task()
                         await self.stream.thinking(
                             reasoning_text, source=self.source, stage=stage, metadata=chunk_meta
                         )
+                        await _maybe_emit_reasoning_progress()
 
                     content = getattr(delta, "content", None)
                     if content:
@@ -971,19 +1245,73 @@ class AgentLoop:
                             await _emit_segments(think_filter.feed(visible_content))
 
                     for tc_delta in getattr(delta, "tool_calls", None) or []:
-                        output_chars += tool_acc.feed(tc_delta)
+                        fed_chars = tool_acc.feed(tc_delta)
+                        tool_call_chars += fed_chars
+                        output_chars += fed_chars
+                        if fed_chars:
+                            action_started = True
                         if ask_user_drafts is not None:
                             index = int(getattr(tc_delta, "index", 0) or 0)
-                            part = tool_acc.part_at(index)
+                            part = tool_acc.last_part()
                             if part is not None:
                                 await ask_user_drafts.observe(
-                                    call_id=str(part.get("id") or f"call_{index}"),
+                                    call_id=str(
+                                        part.get("id")
+                                        or tool_acc.last_preview_id()
+                                        or f"call_{index}"
+                                    ),
                                     tool_name=str(part.get("name") or ""),
                                     arguments=str(part.get("arguments") or ""),
                                 )
+            except asyncio.CancelledError:
+                if text_parts or reasoning_parts:
+                    messages.append(
+                        _assistant_round_message(
+                            LLMCallResult(
+                                text="".join(text_parts),
+                                reasoning_content="".join(reasoning_parts),
+                                thinking_blocks=thinking_blocks,
+                            )
+                        )
+                    )
+                raise
             except Exception as exc:
                 if not is_transient_transport_error(exc):
-                    raise
+                    if text_parts or reasoning_parts:
+                        messages.append(
+                            _assistant_round_message(
+                                LLMCallResult(
+                                    text="".join(text_parts),
+                                    reasoning_content="".join(reasoning_parts),
+                                    thinking_blocks=thinking_blocks,
+                                )
+                            )
+                        )
+                    # A 401/429/5xx is not retried on the same provider, but with
+                    # a chain it can still run elsewhere. Still gated on "nothing
+                    # emitted": a partial answer is never replayed (#2693 P1).
+                    if not output_emitted:
+                        switched = await self._advance_fallback_chain(
+                            exc, stage=stage, trace_meta=trace_meta
+                        )
+                        if switched is not None:
+                            attempt += 1
+                            continue
+                    # Otherwise it must not reach the user as the SDK's bare
+                    # "Error code: 502" (#2693 P0). The forced-finish salvage
+                    # call opts out: #2825 makes it re-raise the provider's own
+                    # exception so callers keep the structured detail.
+                    if not annotate_failure:
+                        raise
+                    failed_provider, failed_model = provider_label(self.pipeline)
+                    annotated = annotate_provider_failure(
+                        exc,
+                        self.pipeline._t,
+                        provider=failed_provider,
+                        model=failed_model,
+                        fallbacks=fallback_count(),
+                    )
+                    raise annotated from exc
                 can_retry = not output_emitted and attempt < len(_PROVIDER_RETRY_DELAYS)
                 if can_retry:
                     logger.warning(
@@ -992,26 +1320,52 @@ class AgentLoop:
                         len(_PROVIDER_RETRY_DELAYS) + 1,
                         exc,
                     )
-                    await self.stream.progress(
-                        self.pipeline._t(
-                            "notices.provider_retry",
-                            default="The model provider connection was interrupted; retrying.",
-                        ),
-                        source=self.source,
-                        stage=stage,
-                        metadata=merge_trace_metadata(
-                            trace_meta,
-                            {
-                                "trace_kind": "warning",
-                                "error_code": "provider_transport",
-                                "retry_attempt": attempt + 1,
-                            },
-                        ),
+                    # With a configured chain, spend this retry on the next
+                    # candidate instead of the provider that just failed. Only
+                    # here: nothing was emitted, so a replay is safe (#2693 P1).
+                    switched = await self._advance_fallback_chain(
+                        exc, stage=stage, trace_meta=trace_meta
                     )
+                    provider, model = provider_label(self.pipeline)
+                    if switched is None:
+                        await self.stream.progress(
+                            retry_notice(
+                                self.pipeline._t,
+                                provider=provider,
+                                model=model,
+                                attempt=attempt + 1,
+                                total=len(_PROVIDER_RETRY_DELAYS) + 1,
+                            ),
+                            source=self.source,
+                            stage=stage,
+                            metadata=merge_trace_metadata(
+                                trace_meta,
+                                {
+                                    "trace_kind": "warning",
+                                    "error_code": "provider_transport",
+                                    "provider": provider,
+                                    "retry_attempt": attempt + 1,
+                                },
+                            ),
+                        )
                     await asyncio.sleep(_PROVIDER_RETRY_DELAYS[attempt])
                     continue
 
                 partial_response = output_emitted
+                provider, model = provider_label(self.pipeline)
+                # Read-only: P0 reports how many alternatives exist, it does not
+                # use them. Cheap and only on the failure path.
+                alternatives = fallback_count()
+                if text_parts or reasoning_parts:
+                    messages.append(
+                        _assistant_round_message(
+                            LLMCallResult(
+                                text="".join(text_parts),
+                                reasoning_content="".join(reasoning_parts),
+                                thinking_blocks=thinking_blocks,
+                            )
+                        )
+                    )
                 await self.stream.progress(
                     "",
                     source=self.source,
@@ -1022,28 +1376,45 @@ class AgentLoop:
                             "trace_kind": "call_status",
                             "call_state": "failed",
                             "error_code": "provider_transport",
+                            "provider": provider,
+                            "attempts": attempt + 1,
+                            "fallbacks_configured": alternatives,
                             "retryable": True,
                             "partial_response": partial_response,
                         },
                     ),
                 )
-                message = self.pipeline._t(
-                    (
-                        "notices.provider_stream_interrupted"
-                        if partial_response
-                        else "notices.provider_unavailable"
-                    ),
-                    default=(
-                        "The model provider interrupted this response. Please retry."
-                        if partial_response
-                        else "Unable to reach the model provider. Please retry."
-                    ),
-                )
+                if partial_response:
+                    message = self.pipeline._t(
+                        "notices.provider_stream_interrupted",
+                        default="The model provider interrupted this response. Please retry.",
+                        provider=provider,
+                        model=model,
+                    )
+                else:
+                    message = unavailable_message(
+                        self.pipeline._t,
+                        provider=provider,
+                        model=model,
+                        attempts=attempt + 1,
+                        fallbacks=alternatives,
+                    )
+                if not partial_response:
+                    # "Please retry" is the whole story for a cloud endpoint and
+                    # none of it for a self-hosted one, where the connection was
+                    # refused because nothing is listening — or because the
+                    # container's own ``localhost`` is not the host running
+                    # Ollama. Say which, instead of leaving the reader a bare
+                    # ``ConnectError`` in the server log.
+                    hint = unreachable_endpoint_hint(self.pipeline.base_url)
+                    if hint:
+                        message = f"{message} {hint}"
                 raise LLMProviderTransportError(
                     message,
                     partial_response=partial_response,
                 ) from exc
             finally:
+                await _stop_reasoning_progress_task()
                 close = getattr(response_stream, "close", None)
                 if callable(close):
                     with suppress(Exception):
@@ -1055,6 +1426,7 @@ class AgentLoop:
             await _emit_segments(think_filter.feed(dsml_tail))
         await _emit_segments(think_filter.flush())
         text = "".join(text_parts)
+        usage_details = usage_breakdown(usage_seen)
         record_streamed_usage(
             self.pipeline.usage,
             usage_seen,
@@ -1126,34 +1498,82 @@ class AgentLoop:
             )
 
         truncated_round = call_kind == "agent_loop_round" and _finish_was_truncated(finish_reason)
+        visible_text = "".join(visible_text_parts)
+        reasoning_budget_exhausted = bool(
+            call_kind == "agent_loop_round"
+            and not tool_calls
+            and not visible_text.strip()
+            and (
+                reasoning_chars > 0
+                or bool(reasoning_parts)
+                or any(
+                    isinstance(item, dict) and item.get("type") == "reasoning"
+                    for item in response_output_items
+                )
+            )
+            and str(finish_reason or "").strip().lower() != "content_filter"
+            and (
+                truncated_round
+                or (usage_details.get("completion_tokens", 0) >= max(1, int(max_tokens)))
+            )
+        )
         completion_metadata: dict[str, Any] = {
             "trace_kind": "call_status",
             "call_state": "complete",
-            # A round with tool calls is narration; a tool-less round is the
-            # finish whose text is the user-facing answer. Token-truncated
-            # output remains visible but is not terminal: the loop continues.
+            # ``call_role`` states this round's PHASE, not whether its text is
+            # shown: ``narration`` is mid-turn commentary (more work follows),
+            # ``finish`` is the terminal round. Token-truncated output is
+            # visible but not terminal, so it stays ``narration``.
             "call_role": "narration" if tool_calls or truncated_round else "finish",
+            # Every round's prose belongs to the answer, in the order it was
+            # written. Commentary written before a tool call is what the reader
+            # is told while the work happens, not an internal preamble to hide,
+            # and a capability finish check must never retract it.
+            "answer_visible": True,
+            "finish_reason": finish_reason or "stop",
+            "requested_max_tokens": int(max_tokens),
+            "usage_reported": bool(usage_details),
+            "output_chars": output_chars,
+            "reasoning_chars": reasoning_chars,
+            "content_chars": content_chars,
+            "tool_call_chars": tool_call_chars,
+            "tool_call_count": len(tool_calls),
         }
-        mastery_tool_round = bool(tool_calls) and bool(self.context.metadata.get("mastery_mode"))
-        if (dsml_calls or truncated_round or mastery_tool_round) and answer_content_emitted:
-            # DSML providers may intentionally combine tutor feedback and an
-            # ask_user/tool call in the same round. Preserve only that cleaned
-            # surrounding prose in the answer surfaces. Truncated rounds also
-            # keep their partial answer visible while retaining a truthful
-            # non-terminal ``narration`` role. Mastery rounds likewise combine
-            # learner-facing teaching with state/quiz tools; that teaching is
-            # answer content, not an internal tool preamble.
-            completion_metadata["answer_visible"] = True
+        for key in ("prompt_tokens", "completion_tokens", "total_tokens", "reasoning_tokens"):
+            completion_metadata[key] = usage_details.get(key, "unavailable")
+        if reasoning_budget_exhausted:
+            completion_metadata["reasoning_budget_exhausted"] = True
+        log_line = (
+            "agent_loop_round_complete model=%s call_id=%s finish_reason=%s "
+            "requested_max_tokens=%d usage_reported=%s prompt_tokens=%s "
+            "completion_tokens=%s reasoning_tokens=%s output_chars=%d "
+            "reasoning_chars=%d content_chars=%d tool_call_chars=%d tool_call_count=%d"
+        )
+        log_args = (
+            self.pipeline.model,
+            call_id,
+            finish_reason or "stop",
+            int(max_tokens),
+            bool(usage_details),
+            usage_details.get("prompt_tokens", "unavailable"),
+            usage_details.get("completion_tokens", "unavailable"),
+            usage_details.get("reasoning_tokens", "unavailable"),
+            output_chars,
+            reasoning_chars,
+            content_chars,
+            tool_call_chars,
+            len(tool_calls),
+        )
+        if (
+            truncated_round
+            or reasoning_budget_exhausted
+            or (not tool_calls and not visible_text.strip())
+        ):
+            logger.warning(log_line, *log_args)
+        else:
+            logger.info(log_line, *log_args)
 
         completion_event_metadata = merge_trace_metadata(trace_meta, completion_metadata)
-        if forced_tool_choice and not tool_calls and text:
-            # Some compatibility providers accept ``tool_choice`` but ignore
-            # it. Do not lose their answer merely because it was buffered.
-            fallback_dsml = DSMLStreamFilter()
-            fallback_filter = InlineThinkFilter()
-            visible = fallback_dsml.feed(text) + fallback_dsml.flush()
-            await _emit_segments(fallback_filter.feed(visible) + fallback_filter.flush())
-
         if not defer_visible_output:
             await self.stream.progress(
                 "",
@@ -1163,11 +1583,17 @@ class AgentLoop:
             )
         return LLMCallResult(
             text=text,
-            visible_text="".join(visible_text_parts),
+            visible_text=visible_text,
             response_output_items=response_output_items,
             reasoning_content="".join(reasoning_parts),
+            reasoning_declared=reasoning_declared,
             tool_calls=tool_calls,
             thinking_blocks=thinking_blocks,
+            usage=usage_details,
+            output_chars=output_chars,
+            reasoning_chars=reasoning_chars,
+            content_chars=content_chars,
+            tool_call_chars=tool_call_chars,
             finish_reason=finish_reason,
             completion_metadata=completion_event_metadata,
             deferred_chunk_metadata=chunk_meta if defer_visible_output else None,
@@ -1195,6 +1621,8 @@ class AgentLoop:
         kwargs: dict[str, Any],
         trace_meta: dict[str, Any],
         stage: str,
+        *,
+        request_source: tuple[list[dict[str, Any]], list[dict[str, Any]]] | None = None,
     ) -> Any:
         if kwargs.get("stream") and not supports_streaming(
             self.pipeline.binding, self.pipeline.model
@@ -1207,6 +1635,33 @@ class AgentLoop:
         try:
             return await self.client.chat.completions.create(**kwargs)
         except Exception as exc:
+            if (
+                kwargs.get("tools")
+                and kwargs.get("tool_choice") != "auto"
+                and is_forced_tool_choice_unsupported(exc)
+            ):
+                # Some thinking models reject a forced choice while supporting
+                # the schemas themselves. Keep the tool surface and its cache.
+                retry_kwargs = {**kwargs, "tool_choice": "auto"}
+                return await self._create_response_stream(
+                    retry_kwargs, trace_meta, stage, request_source=request_source
+                )
+            if kwargs.get("tools") and is_reasoning_effort_tools_incompatible(exc):
+                # Some endpoints reject ``reasoning_effort`` together with
+                # ``tools`` even though native tool calling works without it
+                # (#2439). Drop ``reasoning_effort`` first so tools stay intact.
+                retry_kwargs = without_reasoning_effort(kwargs)
+                if retry_kwargs is not None:
+                    self._drop_reasoning_effort_with_tools = True
+                    logger.warning(
+                        "provider rejected tools with reasoning_effort for model=%s; "
+                        "retrying without reasoning_effort while keeping tools. error=%s",
+                        kwargs.get("model"),
+                        logged_error_text(exc),
+                    )
+                    return await self._create_response_stream(
+                        retry_kwargs, trace_meta, stage, request_source=request_source
+                    )
             if kwargs.get("tools") and is_tool_schema_unsupported(exc):
                 # Capture the provider's raw rejection body. Without it there is
                 # no way to tell *which* parameter/shape a new model family
@@ -1235,6 +1690,19 @@ class AgentLoop:
                 retry_kwargs.pop("tools", None)
                 retry_kwargs.pop("tool_choice", None)
                 self.tool_schemas = None
+                self._request_tools = None
+                self._tool_schemas_rejected = True
+                if request_source is not None:
+                    # Re-project even when an earlier attempt already restored
+                    # the manifest: ``kwargs`` still holds the native messages.
+                    self._restore_tool_manifest(request_source[0])
+                    _, retry_kwargs["messages"] = self._project_request(*request_source)
+                    if self._last_request is not None:
+                        self._last_request = LLMRequestSnapshot(
+                            messages=list(retry_kwargs["messages"]),
+                            tool_schemas=self._last_request.tool_schemas,
+                        )
+                    self._apply_prompt_caching(retry_kwargs)
                 return await self.client.chat.completions.create(**retry_kwargs)
             if "stream_options" in kwargs and is_stream_options_unsupported(exc):
                 retry_kwargs = dict(kwargs)
@@ -1295,8 +1763,13 @@ async def _single_chunk_stream(response: Any) -> Any:
     )
 
 
-def _last_context_checkpoint_summary(dispatch: DispatchOutcome) -> str:
-    summary = ""
+def _last_context_checkpoint(dispatch: DispatchOutcome) -> tuple[str, str]:
+    """``(summary, state)`` of the round's last checkpoint.
+
+    ``summary`` is history the fold keeps; ``state`` is the optional current
+    state that replaces the previous fold's copy instead of stacking with it.
+    """
+    summary, state = "", ""
     for tool_message in dispatch.tool_messages:
         tool_call_id = str(tool_message.get("tool_call_id") or "")
         metadata = dispatch.tool_metadata_by_id.get(tool_call_id) or {}
@@ -1306,7 +1779,8 @@ def _last_context_checkpoint_summary(dispatch: DispatchOutcome) -> str:
         candidate = str(checkpoint.get("summary") or "").strip()
         if candidate:
             summary = candidate
-    return summary
+            state = str(checkpoint.get("state") or "").strip()
+    return summary, state
 
 
 __all__ = [

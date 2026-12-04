@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from .builtin import bundled_visualizers, core_visualizers
+from .builtin import GENERAL_VISUALIZER_RULES, bundled_visualizers, core_visualizers
 from .protocol import VisualizerPlugin, manifest_public_dict
 from .store import VisualizerStore, VisualizerStoreError
 
@@ -80,6 +80,7 @@ class VisualizerRegistry:
         ]
 
     def set_enabled(self, visualizer_id: str, enabled: bool) -> None:
+        visualizer_id = str(visualizer_id or "").strip().lower()
         plugin = self._catalog.get(visualizer_id)
         if plugin is None or plugin.manifest.id not in self._installed:
             raise VisualizerStoreError(f"visualizer is not installed: {visualizer_id}")
@@ -87,6 +88,7 @@ class VisualizerRegistry:
         self.reload()
 
     def install_bundled(self, visualizer_id: str) -> None:
+        visualizer_id = str(visualizer_id or "").strip().lower()
         plugin = self._catalog.get(visualizer_id)
         if plugin is None or plugin.origin != "bundled":
             raise VisualizerStoreError(f"bundled visualizer not found: {visualizer_id}")
@@ -94,6 +96,7 @@ class VisualizerRegistry:
         self.reload()
 
     def uninstall(self, visualizer_id: str) -> None:
+        visualizer_id = str(visualizer_id or "").strip().lower()
         plugin = self._catalog.get(visualizer_id)
         if plugin is None:
             raise VisualizerStoreError(f"visualizer not found: {visualizer_id}")
@@ -130,6 +133,10 @@ class VisualizerRegistry:
                 raise VisualizerStoreError(f"visualizer is unavailable: {requested}")
             plugins = [selected]
         blocks: list[str] = []
+        if any(plugin.origin != "user" for plugin in plugins):
+            # Stated once rather than repeated inside every built-in type's
+            # Rules, so the catalog does not carry N copies of the same text.
+            blocks.append(f"General rules for every built-in type:\n{GENERAL_VISUALIZER_RULES}")
         for plugin in plugins:
             manifest = plugin.manifest
             schema = ""

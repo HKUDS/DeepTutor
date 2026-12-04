@@ -12,7 +12,7 @@ import json_repair
 from loguru import logger
 
 from deeptutor.services.llm.provider_core.base import LLMResponse, ToolCallRequest
-from deeptutor.services.llm.usage_frame import token_counts
+from deeptutor.services.llm.usage_frame import usage_breakdown
 
 FINISH_REASON_MAP = {
     "completed": "stop",
@@ -53,7 +53,7 @@ def _dump_model(value: Any) -> Any:
     if isinstance(value, dict):
         return value
     dump = getattr(value, "model_dump", None)
-    return dump() if callable(dump) else vars(value)
+    return dump(by_alias=True, exclude_none=True) if callable(dump) else vars(value)
 
 
 def _citation_from_annotation(annotation: Any) -> dict[str, str] | None:
@@ -84,8 +84,43 @@ def _citations_from_content_blocks(blocks: Any) -> list[dict[str, str]]:
     return citations
 
 
-def map_finish_reason(status: str | None) -> str:
-    return FINISH_REASON_MAP.get(status or "completed", "stop")
+def map_finish_reason(
+    status: str | None,
+    incomplete_reason: str | None = None,
+) -> str:
+    """Map a Responses terminal status to the chat-completions vocabulary.
+
+    ``response.incomplete`` is not always a token-limit event: DeepSeek also
+    uses it for content filtering.  The nested reason is therefore part of the
+    mapping instead of treating every incomplete response as ``length``.
+    """
+    normalized_status = str(status or "completed").strip().lower()
+    normalized_reason = str(incomplete_reason or "").strip().lower()
+    if normalized_status == "incomplete":
+        if normalized_reason == "content_filter":
+            return "content_filter"
+        return "length"
+    return FINISH_REASON_MAP.get(normalized_status, "stop")
+
+
+def _response_field(response: Any, key: str) -> Any:
+    if isinstance(response, dict):
+        return response.get(key)
+    return getattr(response, key, None)
+
+
+def _incomplete_reason(response: Any) -> str | None:
+    details = _response_field(response, "incomplete_details")
+    reason = _response_field(details, "reason")
+    return str(reason) if reason is not None else None
+
+
+def _response_usage(response: Any) -> dict[str, int]:
+    return usage_breakdown(
+        _response_field(response, "usage"),
+        prompt="input_tokens",
+        completion="output_tokens",
+    )
 
 
 @dataclass(slots=True)
@@ -331,6 +366,7 @@ async def consume_sse(
     tool_calls: list[ToolCallRequest] = []
     tool_call_buffers = _ToolCallBuffers()
     finish_reason = "stop"
+    terminal_received = False
     seen_web_search_items: set[str] = set()
 
     async for event in iter_sse(response):
@@ -401,20 +437,29 @@ async def consume_sse(
                         arguments=(buf.arguments if buf else "") or item.get("arguments") or "{}",
                     )
                 )
-        elif event_type == "response.completed":
-            status = (event.get("response") or {}).get("status")
-            finish_reason = map_finish_reason(status)
+        elif event_type in {"response.completed", "response.incomplete"}:
+            terminal_received = True
+            # The documented shape nests the terminal payload under
+            # ``response``; a few gateways flatten it onto the event itself.
+            response = event.get("response") or event
+            status = _response_field(response, "status") or (
+                "incomplete" if event_type == "response.incomplete" else "completed"
+            )
+            finish_reason = map_finish_reason(status, _incomplete_reason(response))
+            usage = _response_usage(response)
+            if usage and on_provider_event:
+                on_provider_event("usage", usage)
         elif event_type in {"error", "response.failed"}:
             raise RuntimeError(f"Response failed: {_response_error_detail(event)[:500]}")
 
+    if not terminal_received:
+        raise RuntimeError("Responses stream ended without a terminal response event")
     return content, tool_calls, finish_reason
 
 
 def parse_response_output(response: Any) -> LLMResponse:
     """Parse an SDK Response object into LLMResponse."""
-    if not isinstance(response, dict):
-        dump = getattr(response, "model_dump", None)
-        response = dump() if callable(dump) else vars(response)
+    response = _dump_model(response)
 
     output = response.get("output") or []
     content_parts: list[str] = []
@@ -474,9 +519,12 @@ def parse_response_output(response: Any) -> LLMResponse:
             )
 
     # The Responses API names its counters input_/output_tokens.
-    usage = token_counts(response.get("usage"), prompt="input_tokens", completion="output_tokens")
+    usage = _response_usage(response)
 
-    finish_reason = map_finish_reason(response.get("status"))
+    finish_reason = map_finish_reason(
+        response.get("status"),
+        _incomplete_reason(response),
+    )
     if not any(item.get("type") == "reasoning" for item in native_output_items):
         # Preserve the established metadata contract for ordinary native web
         # search responses. Message/function-call items only need verbatim
@@ -512,6 +560,7 @@ async def consume_sdk_stream(
     tool_calls: list[ToolCallRequest] = []
     tool_call_buffers = _ToolCallBuffers()
     finish_reason = "stop"
+    terminal_received = False
     usage: dict[str, int] = {}
     reasoning_content: str | None = None
     seen_web_search_items: set[str] = set()
@@ -597,15 +646,73 @@ async def consume_sdk_stream(
             reasoning_content = (reasoning_content or "") + delta_text
             if on_reasoning_delta and delta_text:
                 await on_reasoning_delta(delta_text)
-        elif event_type == "response.completed":
-            response = getattr(event, "response", None)
-            status = getattr(response, "status", None) if response is not None else None
-            usage_obj = getattr(response, "usage", None) if response is not None else None
-            finish_reason = map_finish_reason(status)
+        elif event_type in {"response.completed", "response.incomplete"}:
+            if getattr(event, "recovered", False):
+                from deeptutor.services.llm.exceptions import LLMOperationPaused
+
+                recovered = parse_response_output(getattr(event, "response"))
+                final_content = recovered.content or ""
+                final_reasoning = recovered.reasoning_content or ""
+                final_calls = {call.id: call for call in recovered.tool_calls}
+                if (
+                    not final_content.startswith(content)
+                    or not final_reasoning.startswith(reasoning_content or "")
+                    or any(final_calls.get(call.id) != call for call in tool_calls)
+                ):
+                    raise LLMOperationPaused("retrieved output does not match the observed prefix")
+                items = _response_field(getattr(event, "response"), "output") or []
+                raw_calls = {
+                    _response_field(item, "call_id"): item
+                    for item in items
+                    if _response_field(item, "type") == "function_call"
+                }
+                for buf in tool_call_buffers._by_identity.values():
+                    item = raw_calls.get(buf.call_id)
+                    if (
+                        item is None
+                        or _response_field(item, "name") != buf.name
+                        or not str(_response_field(item, "arguments") or "").startswith(
+                            buf.arguments
+                        )
+                    ):
+                        raise LLMOperationPaused("retrieved tool identity or arguments changed")
+                if on_content_delta and final_content[len(content) :]:
+                    await on_content_delta(final_content[len(content) :])
+                if on_reasoning_delta and final_reasoning[len(reasoning_content or "") :]:
+                    await on_reasoning_delta(final_reasoning[len(reasoning_content or "") :])
+                content, reasoning_content, tool_calls = (
+                    final_content,
+                    final_reasoning or None,
+                    recovered.tool_calls,
+                )
+                if on_provider_event:
+                    for item in items:
+                        payload = _dump_model(item)
+                        if (
+                            isinstance(payload, dict)
+                            and payload.get("type") in _REPLAYABLE_OUTPUT_ITEM_TYPES
+                        ):
+                            on_provider_event("output_item", payload)
+            terminal_received = True
+            response = getattr(event, "response", None) or event
+            status = _response_field(response, "status")
+            usage_obj = _response_field(response, "usage")
+            if status is None and event_type == "response.incomplete":
+                status = "incomplete"
+            finish_reason = map_finish_reason(status, _incomplete_reason(response))
             usage = (
-                token_counts(usage_obj, prompt="input_tokens", completion="output_tokens") or usage
+                usage_breakdown(
+                    usage_obj,
+                    prompt="input_tokens",
+                    completion="output_tokens",
+                )
+                or usage
             )
+            if usage and on_provider_event:
+                on_provider_event("usage", usage)
         elif event_type in {"error", "response.failed"}:
             raise RuntimeError(f"Response failed: {_response_error_detail(event)[:500]}")
 
+    if not terminal_received:
+        raise RuntimeError("Responses stream ended without a terminal response event")
     return content, tool_calls, finish_reason, usage, reasoning_content

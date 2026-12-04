@@ -38,6 +38,10 @@ _LLM_ROUND_CALL_KINDS = frozenset({"agent_loop_round", "llm_final_response"})
 def _utf8_aware_terminal_input(stream: TextIO) -> Iterator[None]:
     """Make canonical-mode erase treat UTF-8 input as complete characters."""
 
+    if sys.platform == "win32":
+        yield
+        return
+
     try:
         import termios
     except ImportError:
@@ -153,9 +157,12 @@ async def regenerate_and_render(
     session_id: str,
     capability: str = "chat",
     fmt: str = "rich",
+    language: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]] | None:
     try:
-        session, turn = await app.regenerate_last_turn(session_id)
+        session, turn = await app.regenerate_last_turn(
+            session_id, overrides={"language": language} if language else None
+        )
     except RuntimeError as exc:
         reason = str(exc)
         if reason == "regenerate_busy":
@@ -190,12 +197,14 @@ async def stream_turn_as_json(*, app: DeepTutorApp, turn_id: str) -> None:
     "(empty reply)" as the tool result and must proceed on its own.
     """
     async for item in app.stream_turn(turn_id):
-        # One event per line: rich wraps long lines at terminal width and
-        # interprets ``[...]`` as markup, both of which corrupt NDJSON.
+        # One event per line: rich wraps long lines at terminal width,
+        # interprets ``[...]`` as markup and ``:name:`` as emoji codes, all of
+        # which corrupt NDJSON.
         console.print(
             json.dumps(item, ensure_ascii=False),
             soft_wrap=True,
             markup=False,
+            emoji=False,
             highlight=False,
         )
         if _ask_user_payload(item) is not None:
@@ -432,7 +441,7 @@ class TurnStreamRenderer:
         if call_state == "complete":
             call_role = str(metadata.get("call_role") or "")
             if call_role in {"narration", "finish"}:
-                if call_role == "narration" and metadata.get("answer_visible") is True:
+                if call_role == "narration":
                     call_role = "finish"
                 self._settle_round(str(metadata.get("call_id") or ""), role=call_role)
                 return
@@ -855,8 +864,17 @@ def build_turn_request(
 
 
 def maybe_run(coro):  # noqa: ANN001
+    async def run_and_close():
+        from deeptutor.app.container import close_application_container
+
+        try:
+            return await coro
+        finally:
+            # Release turns, subprocesses and module leases on the owning loop.
+            await close_application_container()
+
     try:
-        return asyncio.run(coro)
+        return asyncio.run(run_and_close())
     except KeyboardInterrupt:
         console.print("\n[dim]Interrupted.[/]")
         return None
@@ -871,11 +889,11 @@ def print_session_table(sessions: list[dict[str, Any]]) -> None:
     table.add_column("Messages", justify="right")
     for session in sessions:
         table.add_row(
-            str(session.get("id", "")),
-            str(session.get("title", "")),
-            str(session.get("capability", "") or "chat"),
-            str(session.get("status", "")),
-            str(session.get("message_count", 0)),
+            Text(str(session.get("id", ""))),
+            Text(str(session.get("title", ""))),
+            Text(str(session.get("capability", "") or "chat")),
+            Text(str(session.get("status", ""))),
+            Text(str(session.get("message_count", 0))),
         )
     console.print(table)
 
@@ -888,10 +906,10 @@ def print_notebook_table(notebooks: list[dict[str, Any]]) -> None:
     table.add_column("Description")
     for notebook in notebooks:
         table.add_row(
-            str(notebook.get("id", "")),
-            str(notebook.get("name", "")),
-            str(notebook.get("record_count", 0)),
-            str(notebook.get("description", "")),
+            Text(str(notebook.get("id", ""))),
+            Text(str(notebook.get("name", ""))),
+            Text(str(notebook.get("record_count", 0))),
+            Text(str(notebook.get("description", ""))),
         )
     console.print(table)
 

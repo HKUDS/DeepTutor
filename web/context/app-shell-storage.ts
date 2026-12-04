@@ -1,8 +1,93 @@
 "use client";
 
-import { browserStorage } from "@/shared/storage";
+import type { ResponseLanguage } from "@/i18n/languages";
 
-export type AppLanguage = "en" | "zh";
+import { browserStorage } from "@/shared/storage";
+import { activeWorkspaceId } from "@/lib/workspace-scope";
+import {
+  normalizeLanguage as normalizeAppLanguage,
+  type AppLanguage,
+} from "@/i18n/languages";
+
+export type { AppLanguage } from "@/i18n/languages";
+
+export type { ResponseLanguage } from "@/i18n/languages";
+
+const SUPPORTED_RESPONSE_LANGUAGE_CODES: readonly ResponseLanguage[] = [
+  "en",
+  "zh",
+  "zh-tw",
+  "ja",
+  "ko",
+  "es",
+  "fr",
+  "de",
+  "ru",
+  "pt",
+  "it",
+  "ar",
+  "pl",
+  "uk",
+  "ms",
+  "vi",
+  "tr",
+  "hi",
+  "hu",
+  "fa",
+];
+
+export function isResponseLanguage(value: unknown): value is ResponseLanguage {
+  return typeof value === "string" &&
+    (SUPPORTED_RESPONSE_LANGUAGE_CODES as readonly string[]).includes(value);
+}
+
+const RESPONSE_LANGUAGE_ALIASES: Record<string, ResponseLanguage> = {
+  "simplified chinese": "zh",
+  "traditional chinese": "zh-tw",
+  "简体中文": "zh",
+  "繁體中文": "zh-tw",
+  "中文": "zh",
+  chinese: "zh",
+  japanese: "ja",
+  "日本語": "ja",
+  korean: "ko",
+  "한국어": "ko",
+  spanish: "es",
+  "español": "es",
+  espanol: "es",
+  french: "fr",
+  "français": "fr",
+  francais: "fr",
+  german: "de",
+  deutsch: "de",
+  russian: "ru",
+  "русский": "ru",
+  portuguese: "pt",
+  "português": "pt",
+  turkish: "tr",
+  "türkçe": "tr",
+  italian: "it",
+  italiano: "it",
+  arabic: "ar",
+  polish: "pl",
+  polski: "pl",
+  ukrainian: "uk",
+  "українська": "uk",
+  malay: "ms",
+  "bahasa melayu": "ms",
+  vietnamese: "vi",
+  "tiếng việt": "vi",
+  "tieng viet": "vi",
+  hindi: "hi",
+  "हिन्दी": "hi",
+  "हिंदी": "hi",
+  "zh-cn": "zh",
+  hungarian: "hu",
+  magyar: "hu",
+  persian: "fa",
+  farsi: "fa",
+  "فارسی": "fa",
+};
 
 export const ACTIVE_SESSION_STORAGE_KEY = "deeptutor.activeSessionId.tab";
 export const LANGUAGE_STORAGE_KEY = "deeptutor-language";
@@ -70,16 +155,33 @@ export const CODE_BLOCK_SETTINGS_EVENT = "deeptutor:code-block-settings";
 export function normalizeLanguage(
   value: string | null | undefined,
 ): AppLanguage {
-  return value === "zh" ? "zh" : "en";
+  return normalizeAppLanguage(value);
 }
 
 export function resolveResponseLanguage(
   value: string | null | undefined,
   legacyLanguage: string | null | undefined = "en",
-): AppLanguage {
-  return value === "zh" || value === "en"
-    ? value
-    : normalizeLanguage(legacyLanguage);
+): ResponseLanguage {
+  const code = value?.trim().toLowerCase().replaceAll("_", "-");
+  if (
+    code === "zh-tw" ||
+    code === "zh-hk" ||
+    code === "zh-mo" ||
+    code?.startsWith("zh-hant")
+  ) {
+    return "zh-tw";
+  }
+  if ((SUPPORTED_RESPONSE_LANGUAGE_CODES as readonly string[]).includes(code ?? "")) {
+    return code as ResponseLanguage;
+  }
+  if (code && code in RESPONSE_LANGUAGE_ALIASES) {
+    return RESPONSE_LANGUAGE_ALIASES[code];
+  }
+  const base = code?.split("-", 1)[0];
+  if ((SUPPORTED_RESPONSE_LANGUAGE_CODES as readonly string[]).includes(base ?? "")) {
+    return base as ResponseLanguage;
+  }
+  return normalizeLanguage(legacyLanguage);
 }
 
 export function readStoredLanguage(): AppLanguage {
@@ -123,7 +225,26 @@ export function writeStoredLanguage(language: AppLanguage): void {
   }
 }
 
-export function readStoredResponseLanguage(): AppLanguage {
+/** Whether this browser has ever recorded a model-output-language choice.
+ *
+ * The mirror of {@link hasStoredLanguage}, and needed for the same reason but
+ * on the other key. The two languages were split later than the interface one,
+ * so a browser that predates the split has `deeptutor-language` and no
+ * `deeptutor-response-language` — and gating adoption of the server's value on
+ * `hasStoredLanguage` alone locks such a browser out of ever picking one up.
+ */
+export function hasStoredResponseLanguage(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return (
+      browserStorage.readRaw("local", RESPONSE_LANGUAGE_STORAGE_KEY) !== null
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function readStoredResponseLanguage(): ResponseLanguage {
   if (typeof window === "undefined") return "en";
   try {
     return resolveResponseLanguage(
@@ -135,7 +256,26 @@ export function readStoredResponseLanguage(): AppLanguage {
   }
 }
 
-export function writeStoredResponseLanguage(language: AppLanguage): void {
+export function effectiveResponseLanguage(
+  fallbackLanguage?: string | null,
+): ResponseLanguage {
+  if (hasStoredResponseLanguage() || hasStoredLanguage()) {
+    return readStoredResponseLanguage();
+  }
+  return resolveResponseLanguage(fallbackLanguage, "en");
+}
+
+export function subscribeResponseLanguage(onChange: () => void): () => void {
+  if (typeof window === "undefined") return () => undefined;
+  window.addEventListener(RESPONSE_LANGUAGE_EVENT, onChange);
+  window.addEventListener("storage", onChange);
+  return () => {
+    window.removeEventListener(RESPONSE_LANGUAGE_EVENT, onChange);
+    window.removeEventListener("storage", onChange);
+  };
+}
+
+export function writeStoredResponseLanguage(language: ResponseLanguage): void {
   if (typeof window === "undefined") return;
   try {
     browserStorage.writeRaw("local", RESPONSE_LANGUAGE_STORAGE_KEY, language);
@@ -152,7 +292,7 @@ export function writeStoredResponseLanguage(language: AppLanguage): void {
 export function readStoredActiveSessionId(): string | null {
   if (typeof window === "undefined") return null;
   try {
-    return browserStorage.readRaw("session", ACTIVE_SESSION_STORAGE_KEY);
+    return browserStorage.readRaw("session", `${ACTIVE_SESSION_STORAGE_KEY}:${activeWorkspaceId()}`);
   } catch {
     return null;
   }
@@ -162,9 +302,9 @@ export function writeStoredActiveSessionId(sessionId: string | null): void {
   if (typeof window === "undefined") return;
   try {
     if (sessionId) {
-      browserStorage.writeRaw("session", ACTIVE_SESSION_STORAGE_KEY, sessionId);
+      browserStorage.writeRaw("session", `${ACTIVE_SESSION_STORAGE_KEY}:${activeWorkspaceId()}`, sessionId);
     } else {
-      browserStorage.removeRaw("session", ACTIVE_SESSION_STORAGE_KEY);
+      browserStorage.removeRaw("session", `${ACTIVE_SESSION_STORAGE_KEY}:${activeWorkspaceId()}`);
     }
     window.dispatchEvent(
       new CustomEvent(ACTIVE_SESSION_EVENT, {

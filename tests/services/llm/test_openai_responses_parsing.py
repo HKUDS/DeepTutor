@@ -65,6 +65,7 @@ async def test_sse_arguments_can_be_correlated_by_item_id() -> None:
         ]
     )
 
+    response._events.append({"type": "response.completed"})
     _, tool_calls, _ = await consume_sse(response)  # type: ignore[arg-type]
 
     assert len(tool_calls) == 1
@@ -96,11 +97,48 @@ async def test_sdk_arguments_can_be_correlated_by_item_id() -> None:
         SimpleNamespace(type="response.output_item.done", item=function_call),
     ]
 
+    events.append(SimpleNamespace(type="response.completed"))
     _, tool_calls, _, _, _ = await consume_sdk_stream(_sdk_events(events))
 
     assert len(tool_calls) == 1
     assert tool_calls[0].id == "call_1|fc_1"
     assert tool_calls[0].arguments == {"topic": "geometry"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("async_value", [None, False, True])
+async def test_sdk_stream_emits_wire_aliases_for_replay(async_value) -> None:
+    responses = pytest.importorskip("openai.types.responses")
+    reasoning = responses.ResponseReasoningItem(
+        id="rs_fixture", type="reasoning", summary=[], encrypted_content="opaque"
+    )
+    call = responses.ResponseFunctionToolCall(
+        id="fc_fixture",
+        type="function_call",
+        call_id="call_fixture",
+        name="fixture_read",
+        arguments='{"async_":true}',
+        **{"async": async_value},
+    )
+    events = [
+        SimpleNamespace(type="response.output_item.done", item=item) for item in [reasoning, call]
+    ]
+    events.append(SimpleNamespace(type="response.completed"))
+    captured = []
+    _, calls, _, _, _ = await consume_sdk_stream(
+        _sdk_events(events),
+        on_provider_event=lambda kind, payload: captured.append((kind, payload)),
+    )
+    items = [payload for kind, payload in captured if kind == "output_item"]
+    assert items[0]["encrypted_content"] == "opaque"
+    assert "async_" not in items[1]
+    assert "namespace" not in items[1]
+    assert calls[0].id == "call_fixture|fc_fixture"
+    assert calls[0].arguments == {"async_": True}
+    if async_value is None:
+        assert "async" not in items[1]
+    else:
+        assert items[1]["async"] is async_value
 
 
 @pytest.mark.asyncio
@@ -127,6 +165,7 @@ async def test_sdk_preserves_deepseek_reasoning_text_for_next_tool_round() -> No
         SimpleNamespace(type="response.output_item.done", item=function_call),
     ]
     provider_events: list[tuple[str, dict]] = []
+    events.append(SimpleNamespace(type="response.completed"))
 
     _, tool_calls, _, _, reasoning = await consume_sdk_stream(
         _sdk_events(events),
@@ -139,6 +178,121 @@ async def test_sdk_preserves_deepseek_reasoning_text_for_next_tool_round() -> No
         ("output_item", vars(reasoning_item)),
         ("output_item", vars(function_call)),
     ]
+
+
+@pytest.mark.asyncio
+async def test_sdk_incomplete_maps_to_length_and_keeps_reasoning_usage() -> None:
+    events = [
+        SimpleNamespace(type="response.reasoning_text.delta", delta="thinking only"),
+        SimpleNamespace(
+            type="response.incomplete",
+            response=SimpleNamespace(
+                status="incomplete",
+                incomplete_details=SimpleNamespace(reason="max_output_tokens"),
+                usage=SimpleNamespace(
+                    input_tokens=100,
+                    output_tokens=8000,
+                    output_tokens_details=SimpleNamespace(reasoning_tokens=8000),
+                ),
+            ),
+        ),
+    ]
+
+    content, tool_calls, finish_reason, usage, reasoning = await consume_sdk_stream(
+        _sdk_events(events)
+    )
+
+    assert content == ""
+    assert tool_calls == []
+    assert finish_reason == "length"
+    assert usage == {
+        "prompt_tokens": 100,
+        "completion_tokens": 8000,
+        "total_tokens": 8100,
+        "reasoning_tokens": 8000,
+    }
+    assert reasoning == "thinking only"
+
+
+@pytest.mark.asyncio
+async def test_sse_incomplete_maps_to_length_and_reports_usage() -> None:
+    provider_events: list[tuple[str, dict]] = []
+    response = _SSEFixture(
+        [
+            {
+                "type": "response.incomplete",
+                "response": {
+                    "status": "incomplete",
+                    "incomplete_details": {"reason": "max_output_tokens"},
+                    "usage": {
+                        "input_tokens": 4,
+                        "output_tokens": 9,
+                        "output_tokens_details": {"reasoning_tokens": 9},
+                    },
+                },
+            }
+        ]
+    )
+
+    _content, _tool_calls, finish_reason = await consume_sse(
+        response,
+        on_provider_event=lambda kind, payload: provider_events.append((kind, payload)),
+    )
+
+    assert finish_reason == "length"
+    assert provider_events == [
+        (
+            "usage",
+            {
+                "prompt_tokens": 4,
+                "completion_tokens": 9,
+                "total_tokens": 13,
+                "reasoning_tokens": 9,
+            },
+        )
+    ]
+
+
+def test_incomplete_content_filter_is_not_treated_as_token_truncation() -> None:
+    result = parse_response_output(
+        {
+            "status": "incomplete",
+            "incomplete_details": {"reason": "content_filter"},
+            "output": [],
+        }
+    )
+
+    assert result.finish_reason == "content_filter"
+
+
+def test_nonstream_incomplete_maps_usage_and_reasoning_tokens() -> None:
+    result = parse_response_output(
+        {
+            "status": "incomplete",
+            "incomplete_details": {"reason": "max_output_tokens"},
+            "output": [
+                {
+                    "type": "reasoning",
+                    "id": "rs_1",
+                    "summary": [{"type": "summary_text", "text": "thinking"}],
+                }
+            ],
+            "usage": {
+                "input_tokens": 100,
+                "output_tokens": 8000,
+                "output_tokens_details": {"reasoning_tokens": 8000},
+            },
+        }
+    )
+
+    assert result.finish_reason == "length"
+    assert result.usage == {
+        "prompt_tokens": 100,
+        "completion_tokens": 8000,
+        "total_tokens": 8100,
+        "reasoning_tokens": 8000,
+    }
+    assert result.reasoning_content == "thinking"
 
 
 def test_nonstream_response_preserves_deepseek_reasoning_text_and_native_items() -> None:
@@ -174,6 +328,23 @@ def test_nonstream_response_preserves_deepseek_reasoning_text_and_native_items()
 
 
 @pytest.mark.asyncio
+async def test_sdk_failed_terminal_event_is_not_misreported_as_stop() -> None:
+    with pytest.raises(RuntimeError, match="Response failed"):
+        await consume_sdk_stream(
+            _sdk_events(
+                [
+                    SimpleNamespace(
+                        type="response.failed",
+                        response=SimpleNamespace(
+                            error=SimpleNamespace(message="provider rejected the request")
+                        ),
+                    )
+                ]
+            )
+        )
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("consumer", ["sse", "sdk"])
 async def test_argument_deltas_are_preserved_without_a_done_event(consumer: str) -> None:
     """Cover delta accumulation independently from the final replacement event."""
@@ -196,6 +367,7 @@ async def test_argument_deltas_are_preserved_without_a_done_event(consumer: str)
             "delta": '"calculus"}',
         },
         {"type": "response.output_item.done", "item": item},
+        {"type": "response.completed"},
     ]
 
     if consumer == "sse":
@@ -279,6 +451,7 @@ async def test_a_call_without_an_item_id_does_not_inherit_another_calls_identity
         },
     ]
 
+    events.append({"type": "response.completed"})
     _, tool_calls, _ = await consume_sse(_SSEFixture(events))
 
     assert [(call.name, call.arguments) for call in tool_calls] == [
@@ -323,6 +496,7 @@ async def test_sse_reports_arguments_as_they_stream() -> None:
         ]
     )
     seen: list[tuple[str, str, str]] = []
+    response._events.append({"type": "response.completed"})
 
     async def _on_tool_args_delta(call_id: str, name: str, arguments: str) -> None:
         seen.append((call_id, name, arguments))
@@ -367,6 +541,7 @@ async def test_sdk_stream_reports_arguments_as_they_stream() -> None:
         ),
     ]
     seen: list[str] = []
+    events.append(SimpleNamespace(type="response.completed"))
 
     async def _on_tool_args_delta(call_id: str, name: str, arguments: str) -> None:
         seen.append(arguments)
@@ -392,6 +567,7 @@ async def test_unnamed_call_is_not_previewed() -> None:
         ]
     )
     seen: list[str] = []
+    response._events.append({"type": "response.completed"})
 
     async def _on_tool_args_delta(call_id: str, name: str, arguments: str) -> None:
         seen.append(arguments)

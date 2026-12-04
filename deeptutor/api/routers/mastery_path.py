@@ -11,7 +11,7 @@ import time
 import uuid
 
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 from pydantic import ValidationError as PydanticValidationError
 
 from deeptutor.learning import policy as learning_policy
@@ -23,14 +23,22 @@ from deeptutor.learning.models import (
     LearningProgress,
     MasteryInteraction,
     MasteryTopic,
+    ReadingLearningRecords,
+    ReviewStrategyTemplate,
     TopicMetadata,
     TopicSource,
     TopicSourceKind,
+)
+from deeptutor.learning.objective_relations import (
+    ObjectiveRelationError,
+    RelationRefs,
+    normalize_refs,
 )
 from deeptutor.learning.service import LearningService
 from deeptutor.learning.storage import LearningStore
 from deeptutor.learning.topic_generation import MAX_MODULE_LIMIT
 from deeptutor.services.settings.interface_settings import get_response_language
+from deeptutor.services.workspace.knowledge import knowledge_base_ref_available
 from deeptutor.utils.json_parser import parse_json_response
 
 router = APIRouter()
@@ -47,6 +55,12 @@ def get_learning_service() -> LearningService:
     # Create a fresh store + service per request to avoid object-level race conditions.
     store = LearningStore()
     return LearningService(store)
+
+
+def _turn_application_service():
+    from deeptutor.app.container import get_application_container
+
+    return get_application_container().turns
 
 
 def _validate_book_id(book_id: str) -> None:
@@ -93,34 +107,45 @@ def _validate_runnable_modules(modules: list[LearningModule], *, status_code: in
 
 
 async def _cancel_active_learning_turn(book_id: str) -> None:
-    from deeptutor.services.session import get_turn_runtime_manager
-
     learning_store = LearningStore()
-    runtime = get_turn_runtime_manager()
+    turns = _turn_application_service()
     lease = await asyncio.to_thread(learning_store.get_path_lease, book_id)
     if lease is not None:
         if lease.session_id == "__path_api__":
             # Another administrative mutation owns the path. The caller's
             # acquisition attempt will return a deterministic HTTP 409.
             return
-        await runtime.cancel_turn(lease.turn_id)
-        # ``cancel_turn`` can finalize a restart orphan without an in-memory
-        # task, so its normal runtime ``finally`` cannot release the lease.
-        await asyncio.to_thread(
-            learning_store.release_path_lease,
-            book_id,
-            turn_id=lease.turn_id,
-        )
+        if await turns.cancel_turn_and_wait(lease.turn_id):
+            # ``cancel_turn`` can finalize a restart orphan without an
+            # in-memory task, so its normal runtime ``finally`` cannot release
+            # the mastery path lease.
+            await asyncio.to_thread(
+                learning_store.release_path_lease,
+                book_id,
+                turn_id=lease.turn_id,
+            )
+        else:
+            raise HTTPException(
+                status_code=409,
+                detail="Active learning turn could not be stopped before changing this path",
+            )
         return
 
     # Compatibility for turns started before explicit path leases existed.
     session_ids = await asyncio.to_thread(learning_store.list_session_ids, book_id)
     if book_id not in session_ids:
         session_ids.append(book_id)
+    from deeptutor.services.session import get_session_store
+
+    session_store = get_session_store()
     for session_id in session_ids:
-        for turn in await runtime.store.list_active_turns(session_id):
+        for turn in await session_store.list_active_turns(session_id):
             if str(turn.get("capability") or "") == "mastery_path":
-                await runtime.cancel_turn(turn["id"])
+                if not await turns.cancel_turn_and_wait(turn["id"]):
+                    raise HTTPException(
+                        status_code=409,
+                        detail="Active learning turn could not be stopped before changing this path",
+                    )
 
 
 @asynccontextmanager
@@ -160,14 +185,61 @@ async def _exclusive_path_mutation(book_id: str):
 # ── Request models ───────────────────────────────────────────────────────────
 
 
+class KnowledgePointInput(BaseModel):
+    id: str | None = None
+    client_ref: str = ""
+    name: str = Field(..., min_length=1, max_length=200)
+    type: KnowledgeType = KnowledgeType.CONCEPT
+    module_id: str = ""
+    prerequisite_ids: list[str] = Field(default_factory=list)
+    prerequisite_refs: list[str] = Field(default_factory=list)
+    topic_source_ids: list[str] = Field(default_factory=list)
+    topic_source_refs: list[str] = Field(default_factory=list)
+
+
+class ModuleInput(BaseModel):
+    id: str | None = None
+    name: str = Field(..., min_length=1, max_length=200)
+    order: int | None = None
+    objective: str = Field(default="", max_length=300)
+    pass_threshold: float = 0.7
+    knowledge_points: list[KnowledgePointInput] = Field(default_factory=list)
+
+
 class InitModulesRequest(BaseModel):
-    modules: list[dict]  # list of LearningModule-compatible dicts
+    modules: list[ModuleInput]
 
 
 class RenamePathRequest(BaseModel):
     """An empty name is a valid request: it restores the derived display name."""
 
     name: str = ""
+
+
+class ReviewSettingsRequest(BaseModel):
+    """A per-path recall target; higher values schedule shorter intervals."""
+
+    desired_retention: float = Field(..., ge=0.7, le=0.99, allow_inf_nan=False)
+
+
+class ReviewStrategyRequest(BaseModel):
+    """Create/edit a custom review strategy: per-round intervals per type."""
+
+    name: str = Field(..., min_length=1, max_length=120)
+    description: str = Field(default="", max_length=500)
+    #: Optional recall target applied when the strategy is bound to a path.
+    desired_retention: float | None = Field(default=None, ge=0.7, le=0.99, allow_inf_nan=False)
+    intervals: dict[KnowledgeType, list[StrictInt]]
+
+
+class DuplicateReviewStrategyRequest(BaseModel):
+    name: str = Field(default="", max_length=120)
+
+
+class PathReviewStrategyRequest(BaseModel):
+    """Bind a path to a strategy; an empty template_id restores the default."""
+
+    template_id: str = ""
 
 
 class ChapterImport(BaseModel):
@@ -181,6 +253,7 @@ class ImportFromBookRequest(BaseModel):
 
 class TopicSourceRequest(BaseModel):
     id: str = ""
+    client_ref: str = ""
     kind: TopicSourceKind
     source_id: str = ""
     label: str = Field(..., min_length=1, max_length=200)
@@ -211,11 +284,11 @@ class ConfirmTopicRequest(GenerateTopicDraftRequest):
     # The region ceiling is the generator's, not a second opinion: a route
     # over a fourteen-document library legitimately has more than eight, and
     # this used to reject the very draft the server had just produced.
-    modules: list[dict] = Field(default_factory=list, max_length=MAX_MODULE_LIMIT)
+    modules: list[ModuleInput] = Field(default_factory=list, max_length=MAX_MODULE_LIMIT)
 
 
 class EditTopicMapRequest(BaseModel):
-    modules: list[dict] = Field(..., min_length=1, max_length=MAX_MODULE_LIMIT)
+    modules: list[ModuleInput] = Field(..., min_length=1, max_length=MAX_MODULE_LIMIT)
 
 
 class LearnerOverrideRequest(BaseModel):
@@ -239,7 +312,51 @@ def _topic_sources(items: list[TopicSourceRequest]) -> list[TopicSource]:
     ]
 
 
-def _review_queue(progress) -> list[dict]:
+def _topic_source_aliases(
+    items: list[TopicSourceRequest], sources: list[TopicSource]
+) -> dict[str, str]:
+    aliases: dict[str, str] = {}
+    for item, source in zip(items, sources, strict=True):
+        alias = item.client_ref.strip()
+        if alias:
+            if alias in aliases and aliases[alias] != source.id:
+                raise ObjectiveRelationError(f"Source reference {alias!r} is ambiguous")
+            aliases[alias] = source.id
+    return aliases
+
+
+def _module_payloads(modules: list[ModuleInput]) -> list[dict]:
+    return [module.model_dump(mode="json") for module in modules]
+
+
+def _relation_refs(
+    inputs: list[ModuleInput], modules: list[LearningModule]
+) -> dict[str, RelationRefs]:
+    refs: dict[str, RelationRefs] = {}
+    for input_module, module in zip(inputs, modules, strict=True):
+        for input_point, point in zip(
+            input_module.knowledge_points, module.knowledge_points, strict=True
+        ):
+            refs[point.id] = RelationRefs(
+                client_ref=input_point.client_ref.strip(),
+                prerequisite_refs=normalize_refs(
+                    [*input_point.prerequisite_refs, *input_point.prerequisite_ids],
+                    label="prerequisite",
+                ),
+                topic_source_refs=normalize_refs(
+                    [*input_point.topic_source_refs, *input_point.topic_source_ids],
+                    label="topic source",
+                ),
+            )
+    return refs
+
+
+def _review_queue(progress, *, now: float | None = None) -> list[dict]:
+    from deeptutor.learning.review_strategy import scheduler_for_progress
+    from deeptutor.learning.scheduler import review_sort_key
+
+    moment = time.time() if now is None else now
+    scheduler = scheduler_for_progress(progress)
     names = {kp.id: kp.name for module in progress.modules for kp in module.knowledge_points}
     return [
         {
@@ -249,10 +366,41 @@ def _review_queue(progress) -> list[dict]:
             "knowledge_type": task.knowledge_type.value,
             "due_at": task.due_at,
             "priority": task.priority,
-            "due": task.due_at <= time.time(),
+            "due": task.due_at <= moment,
+            "forgetting_risk": round(task.forgetting_risk, 3),
+            "reason": task.reason,
+            "evidence_source": task.evidence_source,
+            "evidence_id": task.evidence_id,
+            "stability": round(task.state.stability, 3),
+            "retrievability": round(scheduler.retrievability(task.state, now=moment), 3),
+            "desired_retention": task.state.desired_retention,
+            "lapse_count": task.state.lapse_count,
+            "recent_failure": bool(
+                task.state.consecutive_wrong
+                or any(
+                    error.knowledge_point_id == task.knowledge_point_id
+                    and error.status in ("active", "retrying")
+                    for error in progress.error_records
+                )
+            ),
         }
-        for task in sorted(progress.review_queue, key=lambda item: item.due_at)
+        for task in sorted(
+            learning_policy.reviewable_tasks(progress),
+            key=lambda item: review_sort_key(item, now=moment),
+        )
     ]
+
+
+def _read_projection(progress, *, now: float | None = None):
+    """Build a fresh queue for reads without persisting hydration or time drift."""
+    from deeptutor.learning.review_strategy import scheduler_for_progress
+
+    projected = progress.model_copy(deep=True)
+    moment = time.time() if now is None else now
+    projected.review_queue = scheduler_for_progress(projected).build_review_queue(
+        projected, now=moment
+    )
+    return projected
 
 
 def _next_step_payload(store: LearningStore, path_id: str, progress) -> dict:
@@ -272,6 +420,27 @@ def _next_step_from_interaction(
     ).to_dict()
 
 
+def _review_settings_payload(progress: LearningProgress) -> dict:
+    binding = progress.review_strategy
+    strategy = None
+    if binding is not None:
+        strategy = {
+            "template_id": binding.template_id,
+            "name": binding.name,
+            "builtin": binding.builtin,
+            "desired_retention": binding.desired_retention,
+            "intervals": {
+                knowledge_type.value: list(rounds)
+                for knowledge_type, rounds in binding.intervals.items()
+            },
+        }
+    return {
+        "desired_retention": progress.desired_retention,
+        "scope": "path",
+        "strategy": strategy,
+    }
+
+
 def _topic_payload_from_snapshot(
     progress: LearningProgress,
     topic: MasteryTopic,
@@ -279,15 +448,33 @@ def _topic_payload_from_snapshot(
     active_interaction: MasteryInteraction | None,
 ) -> dict:
     path_id = progress.book_id
+    moment = time.time()
+    projected = _read_projection(progress, now=moment)
+    # A stored source says what the learner chose, not that its knowledge base
+    # still exists. Override the flag for this response only; the snapshot is
+    # never rewritten.
+    sources = []
+    for source in topic.sources:
+        payload = source.model_dump(mode="json")
+        if source.kind is TopicSourceKind.KNOWLEDGE_BASE:
+            payload["available"] = knowledge_base_ref_available(source.source_id)
+        elif source.kind is TopicSourceKind.FILE and source.metadata.get("kb_name"):
+            payload["available"] = knowledge_base_ref_available(str(source.metadata["kb_name"]))
+        sources.append(payload)
     return {
         "path_id": path_id,
         "name": learning_policy.path_display_name(progress),
         "metadata": topic.metadata.model_dump(mode="json"),
-        "sources": [source.model_dump(mode="json") for source in topic.sources],
+        "sources": sources,
         "path_revision": progress.version,
-        "next": _next_step_from_interaction(progress, active_interaction),
-        "map": learning_policy.map_summary(progress),
-        "reviews": _review_queue(progress),
+        "next": learning_policy.next_objective(
+            projected,
+            now=moment,
+            pending_session_id=active_interaction.session_id if active_interaction else "",
+        ).to_dict(),
+        "map": learning_policy.map_summary(projected, now=moment),
+        "reviews": _review_queue(projected, now=moment),
+        "review_settings": _review_settings_payload(progress),
         # Who this goal is for. Null until intake has happened, which is also
         # what the dashboard renders as "not asked yet".
         "learner_profile": (
@@ -363,6 +550,14 @@ async def list_topic_index():
     }
 
 
+@router.get("/reading/records", response_model=ReadingLearningRecords)
+async def list_reading_learning_records() -> ReadingLearningRecords:
+    """Reading progress and extension activity for the current account."""
+
+    store = LearningStore()
+    return await asyncio.to_thread(store.list_reading_records)
+
+
 @router.post("/topics/draft")
 async def generate_topic_route(body: GenerateTopicDraftRequest):
     from deeptutor.learning.topic_generation import TopicGenerationError, generate_topic_draft
@@ -412,11 +607,15 @@ async def create_topic(body: ConfirmTopicRequest):
     if body.modules:
         try:
             modules = materialize_modules(
-                path_id, body.modules, strict=True, module_limit=MAX_MODULE_LIMIT
+                path_id,
+                _module_payloads(body.modules),
+                strict=True,
+                module_limit=MAX_MODULE_LIMIT,
             )
         except TopicGenerationError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     sources = _topic_sources(body.sources)
+    source_aliases = _topic_source_aliases(body.sources, sources)
     store = LearningStore()
     metadata = TopicMetadata(
         path_id=path_id,
@@ -436,14 +635,20 @@ async def create_topic(body: ConfirmTopicRequest):
             body.goal,
             source_labels=[source.label for source in sources],
         ) or _provisional_name(body.goal)
-    progress = await asyncio.to_thread(
-        LearningService(store).create_topic,
-        path_id,
-        name=resolved_name,
-        modules=modules,
-        metadata=metadata,
-        sources=sources,
-    )
+    service = LearningService(store)
+    try:
+        progress = await asyncio.to_thread(
+            service.create_topic,
+            path_id,
+            name=resolved_name,
+            modules=modules,
+            metadata=metadata,
+            sources=sources,
+            relation_refs=_relation_refs(body.modules, modules),
+            source_aliases=source_aliases,
+        )
+    except ObjectiveRelationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     payload = await asyncio.to_thread(_topic_payload, store, path_id)
     payload["path_revision"] = progress.version
     return payload
@@ -452,6 +657,237 @@ async def create_topic(body: ConfirmTopicRequest):
 @router.get("/topics/{path_id}")
 async def get_topic(path_id: str):
     _validate_book_id(path_id)
+    return await asyncio.to_thread(_topic_payload, LearningStore(), path_id)
+
+
+@router.get("/topics/{path_id}/review-settings")
+async def get_review_settings(path_id: str):
+    _validate_book_id(path_id)
+    progress = await asyncio.to_thread(LearningStore().load, path_id)
+    if progress is None:
+        raise HTTPException(status_code=404, detail="Mastery topic not found")
+    return _review_settings_payload(progress)
+
+
+@router.put("/topics/{path_id}/review-settings")
+async def update_review_settings(path_id: str, body: ReviewSettingsRequest):
+    _validate_book_id(path_id)
+    if not await asyncio.to_thread(LearningStore().exists, path_id):
+        raise HTTPException(status_code=404, detail="Mastery topic not found")
+    async with _exclusive_path_mutation(path_id):
+        store = LearningStore()
+
+        def update(tx):
+            from deeptutor.learning.review_strategy import scheduler_for_progress
+
+            if tx.progress.desired_retention == body.desired_retention and all(
+                state.desired_retention == body.desired_retention
+                for state in tx.progress.repetition_states.values()
+            ):
+                return
+            scheduler_for_progress(tx.progress).set_desired_retention(
+                tx.progress, body.desired_retention
+            )
+            tx.touch()
+            tx.emit(
+                "review.settings_changed",
+                {"desired_retention": tx.progress.desired_retention},
+            )
+
+        try:
+            await asyncio.to_thread(store.mutate, path_id, update)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Mastery topic not found") from exc
+    return await asyncio.to_thread(_topic_payload, LearningStore(), path_id)
+
+
+# ── Review strategy templates (#1908) ─────────────────────────────────────────
+
+
+def _strategy_payload(template: ReviewStrategyTemplate) -> dict:
+    return template.model_dump(mode="json")
+
+
+def _resolve_review_strategy(
+    store: LearningStore, template_id: str
+) -> ReviewStrategyTemplate | None:
+    """Find a strategy by id: preset templates in code, custom ones in the store."""
+    from deeptutor.learning.review_strategy import builtin_templates
+
+    builtin = builtin_templates().get(template_id)
+    if builtin is not None:
+        return builtin
+    try:
+        return store.get_review_strategy(template_id)
+    except ValueError:
+        # Ids that cannot be a stored template are simply unknown ones.
+        return None
+
+
+def _build_custom_template(
+    body: ReviewStrategyRequest, *, template_id: str
+) -> ReviewStrategyTemplate:
+    try:
+        return ReviewStrategyTemplate(
+            template_id=template_id,
+            name=body.name,
+            description=body.description,
+            desired_retention=body.desired_retention,
+            intervals=body.intervals,
+        )
+    except PydanticValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc.errors())) from exc
+
+
+@router.get("/review-strategies")
+async def list_review_strategies():
+    """Every strategy the learner can bind: presets first, then their own."""
+    from deeptutor.learning.review_strategy import BUILTIN_TEMPLATE_IDS, builtin_templates
+
+    store = LearningStore()
+    presets = builtin_templates()
+    customs = await asyncio.to_thread(store.list_review_strategies)
+    strategies = [presets[template_id] for template_id in BUILTIN_TEMPLATE_IDS]
+    strategies.extend(customs)
+    return {"strategies": [_strategy_payload(template) for template in strategies]}
+
+
+@router.post("/review-strategies", status_code=201)
+async def create_review_strategy(body: ReviewStrategyRequest):
+    store = LearningStore()
+    template = _build_custom_template(body, template_id=f"custom-{uuid.uuid4().hex[:12]}")
+    try:
+        saved = await asyncio.to_thread(store.save_review_strategy, template)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return _strategy_payload(saved)
+
+
+@router.get("/review-strategies/{template_id}")
+async def get_review_strategy(template_id: str):
+    template = await asyncio.to_thread(_resolve_review_strategy, LearningStore(), template_id)
+    if template is None:
+        raise HTTPException(status_code=404, detail="Review strategy not found")
+    return _strategy_payload(template)
+
+
+@router.put("/review-strategies/{template_id}")
+async def update_review_strategy(template_id: str, body: ReviewStrategyRequest):
+    from deeptutor.learning.review_strategy import BUILTIN_TEMPLATE_IDS
+
+    if template_id in BUILTIN_TEMPLATE_IDS:
+        raise HTTPException(status_code=403, detail="Built-in preset strategies cannot be edited")
+    store = LearningStore()
+
+    def _load_existing() -> ReviewStrategyTemplate | None:
+        try:
+            return store.get_review_strategy(template_id)
+        except ValueError:
+            return None
+
+    existing = await asyncio.to_thread(_load_existing)
+    if existing is None:
+        raise HTTPException(status_code=404, detail="Review strategy not found")
+    replacement = _build_custom_template(body, template_id=template_id)
+    replacement.created_at = existing.created_at
+    try:
+        saved = await asyncio.to_thread(store.save_review_strategy, replacement)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return _strategy_payload(saved)
+
+
+@router.post("/review-strategies/{template_id}/duplicate", status_code=201)
+async def duplicate_review_strategy(template_id: str, body: DuplicateReviewStrategyRequest):
+    source = await asyncio.to_thread(_resolve_review_strategy, LearningStore(), template_id)
+    if source is None:
+        raise HTTPException(status_code=404, detail="Review strategy not found")
+    copy = ReviewStrategyTemplate(
+        template_id=f"custom-{uuid.uuid4().hex[:12]}",
+        name=body.name.strip() or f"{source.name} (copy)",
+        description=source.description,
+        desired_retention=source.desired_retention,
+        intervals=source.intervals,
+    )
+    saved = await asyncio.to_thread(LearningStore().save_review_strategy, copy)
+    return _strategy_payload(saved)
+
+
+@router.delete("/review-strategies/{template_id}")
+async def delete_review_strategy(template_id: str):
+    from deeptutor.learning.review_strategy import BUILTIN_TEMPLATE_IDS
+
+    if template_id in BUILTIN_TEMPLATE_IDS:
+        raise HTTPException(status_code=403, detail="Built-in preset strategies cannot be deleted")
+
+    def _delete() -> bool:
+        try:
+            return LearningStore().delete_review_strategy(template_id)
+        except ValueError:
+            return False
+
+    if not await asyncio.to_thread(_delete):
+        raise HTTPException(status_code=404, detail="Review strategy not found")
+    return {"deleted": True}
+
+
+@router.put("/topics/{path_id}/review-strategy")
+async def update_path_review_strategy(path_id: str, body: PathReviewStrategyRequest):
+    """Bind which strategy a mastery path schedules with.
+
+    The binding snapshots the template's intervals onto the path, so later
+    edits to the template do not rewrite existing schedules. A strategy that
+    carries a recall target applies it. Every bind or switch replays durable
+    evidence under the new interval snapshot; unbinding keeps the learner's
+    current target.
+    """
+    _validate_book_id(path_id)
+    store = LearningStore()
+    if not await asyncio.to_thread(store.exists, path_id):
+        raise HTTPException(status_code=404, detail="Mastery topic not found")
+    template: ReviewStrategyTemplate | None = None
+    if body.template_id:
+        template = await asyncio.to_thread(_resolve_review_strategy, store, body.template_id)
+        if template is None:
+            raise HTTPException(status_code=404, detail="Review strategy not found")
+    async with _exclusive_path_mutation(path_id):
+        store = LearningStore()
+
+        def update(tx):
+            from deeptutor.learning.review_strategy import scheduler_for_progress
+
+            retention = template.desired_retention if template is not None else None
+            current = tx.progress.review_strategy
+            replacement = (
+                template.as_binding(bound_at=current.bound_at if current is not None else None)
+                if template is not None
+                else None
+            )
+            if current == replacement and (
+                retention is None or retention == tx.progress.desired_retention
+            ):
+                return
+            if template is None:
+                tx.progress.review_strategy = None
+            else:
+                tx.progress.review_strategy = replacement
+                retention = template.desired_retention
+            if retention is not None:
+                tx.progress.desired_retention = retention
+            scheduler_for_progress(tx.progress).rebuild_from_evidence(tx.progress)
+            tx.touch()
+            tx.emit(
+                "review.strategy_changed",
+                {
+                    "template_id": template.template_id if template is not None else "",
+                    "name": template.name if template is not None else "",
+                },
+            )
+
+        try:
+            await asyncio.to_thread(store.mutate, path_id, update)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Mastery topic not found") from exc
     return await asyncio.to_thread(_topic_payload, LearningStore(), path_id)
 
 
@@ -475,20 +911,27 @@ async def edit_topic_map(path_id: str, body: EditTopicMapRequest):
         try:
             modules = materialize_modules(
                 path_id,
-                body.modules,
+                _module_payloads(body.modules),
                 strict=True,
                 existing_module_ids=existing_module_ids,
                 existing_objective_ids=existing_objective_ids,
+                existing_objective_counts={
+                    module.id: len(module.knowledge_points) for module in progress.modules
+                },
                 module_limit=MAX_MODULE_LIMIT,
             )
         except TopicGenerationError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        await asyncio.to_thread(
-            LearningService(store).replace_modules_for_path,
-            path_id,
-            modules,
-            event_type="topic.map_edited",
-        )
+        try:
+            await asyncio.to_thread(
+                LearningService(store).replace_modules_for_path,
+                path_id,
+                modules,
+                event_type="topic.map_edited",
+                relation_refs=_relation_refs(body.modules, modules),
+            )
+        except ObjectiveRelationError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     return await asyncio.to_thread(_topic_payload, LearningStore(), path_id)
 
 
@@ -736,12 +1179,14 @@ async def get_progress_map(book_id: str):
     _validate_book_id(book_id)
     service = get_learning_service()
     progress = service.get_or_create(book_id)
+    moment = time.time()
+    progress = _read_projection(progress, now=moment)
     return {
         "book_id": book_id,
         "name": learning_policy.path_display_name(progress),
         "path_revision": progress.version,
-        "next": _next_step_payload(service.store, book_id, progress),
-        "map": learning_policy.map_summary(progress),
+        "next": learning_policy.next_objective(progress, now=moment).to_dict(),
+        "map": learning_policy.map_summary(progress, now=moment),
     }
 
 
@@ -754,7 +1199,9 @@ async def get_progress_board(book_id: str):
     _validate_book_id(book_id)
     service = get_learning_service()
     progress = service.get_or_create(book_id)
-    summary = learning_policy.map_summary(progress)
+    moment = time.time()
+    progress = _read_projection(progress, now=moment)
+    summary = learning_policy.map_summary(progress, now=moment)
 
     due_by_kp = {task.knowledge_point_id: task.due_at for task in progress.review_queue}
 
@@ -806,10 +1253,14 @@ async def get_objective_report(book_id: str, kp_id: str):
     """
     _validate_book_id(book_id)
     store = LearningStore()
-    progress = await asyncio.to_thread(store.load, book_id)
+    progress, evidence, evidence_count = await asyncio.to_thread(
+        store.load_with_learning_evidence, book_id, kp_id, limit=20
+    )
     if progress is None:
         raise HTTPException(status_code=404, detail="Progress not found")
-    report = learning_policy.objective_report(progress, kp_id)
+    moment = time.time()
+    progress = _read_projection(progress, now=moment)
+    report = learning_policy.objective_report(progress, kp_id, now=moment)
     if report is None:
         raise HTTPException(status_code=404, detail="Objective not found")
 
@@ -822,6 +1273,8 @@ async def get_objective_report(book_id: str, kp_id: str):
     }
     for attempt in report["attempts"]:
         attempt["prompt"] = prompts.get(attempt["question_id"], "")
+    report["evidence"] = [item.model_dump(mode="json") for item in evidence]
+    report["evidence_count"] = evidence_count
     return {"book_id": book_id, "path_revision": progress.version, "objective": report}
 
 
@@ -858,7 +1311,7 @@ async def get_progress_sessions(book_id: str):
 @router.post("/progress/{book_id}/init-modules")
 async def init_modules(book_id: str, body: InitModulesRequest):
     _validate_book_id(book_id)
-    modules = _parse_modules(body.modules)
+    modules = _parse_modules(_module_payloads(body.modules))
     _validate_runnable_modules(modules)
     async with _exclusive_path_mutation(book_id):
         service = get_learning_service()
