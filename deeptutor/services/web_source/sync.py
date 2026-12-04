@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import logging
@@ -136,7 +137,7 @@ async def sync_source(
         try:
             from deeptutor.knowledge.add_documents import remove_raw_document
 
-            remove_raw_document(kb_dir, target)
+            await asyncio.to_thread(remove_raw_document, kb_dir, target)
             removed_count += 1
         except Exception as exc:
             logger.warning("Failed to remove %s: %s", fname, exc)
