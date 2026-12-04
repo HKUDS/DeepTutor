@@ -7,36 +7,17 @@ import time
 from typing import Any
 
 from deeptutor.agents._shared.capability_result import emit_capability_result
-from deeptutor.core.agentic.usage import UsageTracker
-from deeptutor.core.capability_protocol import BaseCapability, CapabilityManifest
+from deeptutor.core.capability_protocol import TurnCapability
 from deeptutor.core.context import UnifiedContext
-from deeptutor.core.stream_bus import StreamBus
 from deeptutor.core.trace import build_trace_metadata, merge_trace_metadata, new_call_id
 from deeptutor.i18n import StatusI18n
-from deeptutor.runtime.request_contracts import get_capability_request_schema
+from deeptutor.runtime.agentic.usage import UsageTracker
+from deeptutor.runtime.bootstrap.builtin_capabilities import builtin_capability_manifest
+from deeptutor.runtime.stream_bus import StreamBus
 
 
-class MathAnimatorCapability(BaseCapability):
-    manifest = CapabilityManifest(
-        name="math_animator",
-        description="Generate math animations or storyboard images with Manim.",
-        stages=[
-            "concept_analysis",
-            "concept_design",
-            "code_generation",
-            "code_retry",
-            "summary",
-            "render_output",
-        ],
-        tools_used=[],
-        cli_aliases=["animate"],
-        request_schema=get_capability_request_schema("math_animator"),
-        config_defaults={
-            "output_mode": "video",
-            "quality": "medium",
-            "style_hint": "",
-        },
-    )
+class MathAnimatorCapability(TurnCapability):
+    manifest = builtin_capability_manifest("math_animator")
 
     async def run(self, context: UnifiedContext, stream: StreamBus) -> None:
         if importlib.util.find_spec("manim") is None:
@@ -54,13 +35,18 @@ class MathAnimatorCapability(BaseCapability):
         llm_config = get_llm_config()
         request_config = validate_math_animator_request_config(context.config_overrides)
         usage = UsageTracker(model=getattr(llm_config, "model", None))
-        i18n = StatusI18n(self.name, context.language, module="math_animator")
+        i18n = StatusI18n(self.name, context.status_language, module="math_animator")
+        workspace = context.runtime.workspace
         pipeline = MathAnimatorPipeline(
             api_key=llm_config.api_key,
             base_url=llm_config.base_url,
             api_version=llm_config.api_version,
             language=context.language,
+            enable_visual_review=request_config.enable_visual_review,
             trace_callback=self._build_trace_bridge(stream, i18n=i18n),
+            workspace_output_dir=workspace.output_dir if workspace else None,
+            workspace_root=workspace.root if workspace else None,
+            workspace_id=workspace.workspace_id if workspace else "",
         )
 
         timings: dict[str, float] = {}
@@ -198,6 +184,13 @@ class MathAnimatorCapability(BaseCapability):
             )
         timings["render_output"] = 0.0
         visual_review = getattr(render_result, "visual_review", None)
+        workspace_items = list(getattr(render_result, "workspace_items", []) or [])
+        if workspace_items:
+            await stream.sources(
+                [{"type": "workspace_item", **item} for item in workspace_items],
+                source=self.name,
+                stage="render_output",
+            )
 
         await emit_capability_result(
             stream,
@@ -210,6 +203,7 @@ class MathAnimatorCapability(BaseCapability):
                 },
                 "output_mode": request_config.output_mode,
                 "artifacts": [artifact.model_dump() for artifact in render_result.artifacts],
+                "workspace_items": workspace_items,
                 "timings": timings,
                 "render": {
                     "quality": request_config.quality,

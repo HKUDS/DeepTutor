@@ -14,11 +14,13 @@ import {
 } from "../lib/reading-display-preferences";
 
 const reader = readFileSync("components/reading/TextUnitView.tsx", "utf8");
+const controls = readFileSync("components/reading/ReaderDisplayControls.tsx", "utf8");
+const preferenceStore = readFileSync("lib/reading-display-preferences.ts", "utf8");
 const en = readFileSync("locales/en/app.json", "utf8");
 const zh = readFileSync("locales/zh/app.json", "utf8");
 
 test("text reader exposes persistent display preferences", () => {
-  assert.match(reader, /dt\.reader\.textPreferences/);
+  assert.match(preferenceStore, /dt\.reader\.textPreferences/);
   assert.deepEqual(
     [DEFAULT_FONT_SIZE, MIN_FONT_SIZE, MAX_FONT_SIZE],
     [17, 12, 28],
@@ -27,7 +29,8 @@ test("text reader exposes persistent display preferences", () => {
     [DEFAULT_LINE_WIDTH, MIN_LINE_WIDTH, MAX_LINE_WIDTH],
     [84, 48, 104],
   );
-  assert.match(reader, /window\.localStorage\.setItem/);
+  assert.match(preferenceStore, /browserStorage\.writeRaw\(\s*"local"/);
+  assert.match(reader, /saveReaderDisplayPreferences\(merged\)/);
 });
 
 test("reset includes typography and theme preferences", () => {
@@ -36,6 +39,7 @@ test("reset includes typography and theme preferences", () => {
     lineWidth: 84,
     serif: true,
     readerTheme: "auto",
+    spreadMode: "none",
   });
   assert.match(
     reader,
@@ -50,8 +54,15 @@ test("stored preferences are bounded and malformed values fall back", () => {
       lineWidth: 3,
       serif: false,
       readerTheme: "night",
+      spreadMode: "auto",
     }),
-    { fontSize: 28, lineWidth: 48, serif: false, readerTheme: "night" },
+    {
+      fontSize: 28,
+      lineWidth: 48,
+      serif: false,
+      readerTheme: "night",
+      spreadMode: "auto",
+    },
   );
   assert.deepEqual(
     normaliseReaderDisplayPreferences({ readerTheme: "invalid" }),
@@ -60,6 +71,7 @@ test("stored preferences are bounded and malformed values fall back", () => {
       lineWidth: 84,
       serif: true,
       readerTheme: "auto",
+      spreadMode: "none",
     },
   );
 });
@@ -70,6 +82,7 @@ test("keyboard zoom is handled only while the reader is active", () => {
     modifier: true,
     readerHovered: false,
     readerFocused: false,
+    editableTarget: false,
   };
   assert.equal(readerDisplayShortcut(input), null);
   assert.equal(
@@ -95,15 +108,54 @@ test("keyboard zoom is handled only while the reader is active", () => {
 
 test("reader display copy is translated", () => {
   for (const key of [
-    "Smaller text",
-    "Larger text",
+    "Smaller text ({{percent}}%)",
+    "Larger text ({{percent}}%)",
     "Reset reading display",
     "Use sans-serif font",
     "Use serif font",
-    "Change line width",
+    "Change line width ({{width}} characters)",
     "Change reading theme",
+    "Switch to two-page spread",
+    "Switch to single-page view",
   ]) {
-    assert.match(en, new RegExp(`"${key}": "`));
-    assert.match(zh, new RegExp(`"${key}": "[^"]+"`));
+    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    assert.match(en, new RegExp(`"${escaped}": "`));
+    assert.match(zh, new RegExp(`"${escaped}": "[^"]+"`));
   }
+});
+
+test("the reader's state is spoken by the control that changes it", () => {
+  const view = controls;
+
+  // The size and width used to sit in silent spans beside their buttons —
+  // visible to a sighted reader, announced to nobody, and reading like debug
+  // output. Carrying them in the label means pressing a control says what it
+  // did, so the readouts had somewhere to go.
+  assert.match(view, /Smaller text \(\{\{percent\}\}%\)/);
+  assert.match(view, /Change line width \(\{\{width\}\} characters\)/);
+  assert.doesNotMatch(view, /font-mono/);
+
+  // And both translations have to keep the interpolation, or the label reads
+  // out the literal placeholder.
+  for (const bundle of [en, zh]) {
+    assert.match(bundle, /"Smaller text \(\{\{percent\}\}%\)": "[^"]*\{\{percent\}\}/);
+    assert.match(
+      bundle,
+      /"Change line width \(\{\{width\}\} characters\)": "[^"]*\{\{width\}\}/,
+    );
+  }
+});
+
+test("the reader states its position once", () => {
+  const pane = readFileSync("components/reading/ReaderPane.tsx", "utf8");
+  const view = reader;
+
+  // The header owns it, because it is the only line present in every render
+  // mode — a scrolled PDF has no pager to read it off. The paged text view
+  // therefore keeps the arrows and drops the sentence, which used to repeat
+  // the header's own count 44px underneath it in different words.
+  assert.match(pane, /\{\{unit\}\} \{\{n\}\} \/ \{\{total\}\}/);
+  assert.doesNotMatch(view, /of \{\{total\}\}/);
+  assert.match(view, /Previous \{\{unit\}\}/);
+  assert.match(view, /Next \{\{unit\}\}/);
 });

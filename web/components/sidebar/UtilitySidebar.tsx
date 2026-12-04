@@ -1,22 +1,23 @@
 "use client";
 
+import { activeWorkspaceId, navigateTask } from "@/lib/workspace-scope";
+import { sessionWorkspaceId } from "@/lib/session-api";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
-import { SidebarShell } from "@/components/sidebar/SidebarShell";
+import { LayoutSidebarShell } from "@/features/ui-layout/slots";
 import { LogoutButton } from "@/components/auth/LogoutButton";
 import { AdminLink } from "@/components/auth/AdminLink";
 import { ProfileLink } from "@/components/auth/ProfileLink";
 import { useAppShell } from "@/context/AppShellContext";
 import {
   deleteSession,
-  listSessions,
+  listAllSessions,
   updateSessionOrganization,
   updateSessionTitle,
   type SessionOrganizationPatch,
   type SessionSummary,
 } from "@/lib/session-api";
-import { listCourses, type StudyCourse } from "@/lib/courses-api";
 import {
   fetchReadingCollectionIndex,
   type ReadingCollectionLabel,
@@ -26,13 +27,13 @@ import {
   type MasteryTopicLabel,
 } from "@/lib/learning-api";
 import { sessionRoute } from "@/lib/mastery-session";
+import { subscribeSessionChanges } from "@/lib/session-events";
 
 export default function UtilitySidebar() {
   const { t } = useTranslation();
   const router = useRouter();
   const { activeSessionId, setActiveSessionId } = useAppShell();
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
-  const [courses, setCourses] = useState<StudyCourse[]>([]);
   const [masteryTopics, setMasteryTopics] = useState<MasteryTopicLabel[]>([]);
   const [readingCollections, setReadingCollections] = useState<
     ReadingCollectionLabel[]
@@ -46,15 +47,13 @@ export default function UtilitySidebar() {
     }
     try {
       // Labels only name a heading, so losing them costs grouping, not the list.
-      const [nextSessions, nextCourses, nextTopics, nextCollections] =
+      const [nextSessions, nextTopics, nextCollections] =
         await Promise.all([
-          listSessions(50, 0, { force: true }),
-          listCourses({ force: true }),
+          listAllSessions({ force: true }),
           fetchMasteryTopicIndex().catch(() => [] as MasteryTopicLabel[]),
-          fetchReadingCollectionIndex(),
+          fetchReadingCollectionIndex().catch(() => [] as ReadingCollectionLabel[]),
         ]);
       setSessions(nextSessions);
-      setCourses(nextCourses);
       setMasteryTopics(nextTopics);
       setReadingCollections(nextCollections);
       hasLoadedSessionsRef.current = true;
@@ -69,19 +68,28 @@ export default function UtilitySidebar() {
     void refreshSessions();
   }, [refreshSessions]);
 
+  // A conversation can be archived, restored or deleted from a route the
+  // sidebar knows nothing about — Settings › Archive being the reason this
+  // exists. Without it the list keeps hiding a conversation that was just
+  // restored two panes away.
+  useEffect(
+    () => subscribeSessionChanges(() => void refreshSessions()),
+    [refreshSessions],
+  );
+
   // A study conversation opens on its own path — see ``sessionRoute``.
   const handleSelectSession = useCallback(
     async (sessionId: string) => {
       setActiveSessionId(sessionId);
       const session = sessions.find((item) => item.session_id === sessionId);
-      router.push(session ? sessionRoute(session) : `/home/${sessionId}`);
+      navigateTask(session ? sessionRoute(session) : `/chat/${sessionId}`, router.push);
     },
     [router, sessions, setActiveSessionId],
   );
 
   const handleRenameSession = useCallback(
     async (sessionId: string, title: string) => {
-      const updated = await updateSessionTitle(sessionId, title);
+      const updated = await updateSessionTitle(sessionId, title, sessionWorkspaceId(sessions.find(item => item.session_id === sessionId)));
       setSessions((prev) =>
         prev.map((session) =>
           session.session_id === sessionId
@@ -94,13 +102,13 @@ export default function UtilitySidebar() {
         ),
       );
     },
-    [],
+    [sessions],
   );
 
   const handleDeleteSession = useCallback(
     async (sessionId: string) => {
-      if (!window.confirm(t("Delete this chat history?"))) return;
-      await deleteSession(sessionId);
+      if (!window.confirm(t("Permanently delete this chat and its tutor threads? This cannot be undone."))) return;
+      await deleteSession(sessionId, sessionWorkspaceId(sessions.find(item => item.session_id === sessionId)));
       setSessions((prev) =>
         prev.filter((session) => session.session_id !== sessionId),
       );
@@ -108,32 +116,32 @@ export default function UtilitySidebar() {
         setActiveSessionId(null);
       }
     },
-    [activeSessionId, setActiveSessionId, t],
+    [activeSessionId, setActiveSessionId, t, sessions],
   );
 
   const handleOrganizeSession = useCallback(
     async (sessionId: string, patch: SessionOrganizationPatch) => {
-      const updated = await updateSessionOrganization(sessionId, patch);
+      const updated = await updateSessionOrganization(sessionId, patch, sessionWorkspaceId(sessions.find(item => item.session_id === sessionId)));
+      // A conversation moved to another workspace has left this list.
+      const movedAway = "workspace_id" in patch &&
+        (updated.preferences?.workspace_id || "") !== activeWorkspaceId();
       setSessions((previous) =>
-        previous.map((session) =>
-          session.session_id === sessionId
-            ? {
-                ...session,
-                updated_at: updated.updated_at,
-                preferences: updated.preferences,
-              }
-            : session,
-        ),
+        movedAway
+          ? previous.filter((session) => session.session_id !== sessionId)
+          : previous.map((session) =>
+              session.session_id === sessionId
+                ? { ...session, updated_at: updated.updated_at, preferences: updated.preferences }
+                : session,
+            ),
       );
     },
-    [],
+    [sessions],
   );
 
   return (
-    <SidebarShell
+    <LayoutSidebarShell
       showSessions
       sessions={sessions}
-      courses={courses}
       masteryTopics={masteryTopics}
       readingCollections={readingCollections}
       activeSessionId={activeSessionId}

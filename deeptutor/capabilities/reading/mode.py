@@ -4,7 +4,7 @@ There is no bespoke pipeline: the standard agentic chat loop IS the reader. This
 capability only marks the turn and runs that pipeline. Everything specific to
 reading is contributed by the loop capability
 (:class:`deeptutor.capabilities.reading.capability.ReadingCapability`), which
-mounts the five reading tools, binds the open material server-side, injects the
+mounts the reading tools, binds the open material server-side, injects the
 reading playbook and runs the deterministic locate pre-pass.
 
 The split matters for a practical reason: the *mode* is what the user picks in
@@ -21,38 +21,34 @@ claims) are engine calls behind tools.
 
 from __future__ import annotations
 
+from typing import cast
+
 from deeptutor.agents.chat.agentic_pipeline import AgenticChatPipeline
 from deeptutor.capabilities.reading.capability import (
     MATERIAL_ID_KEY,
     MODE_KEY,
     resolve_material_id,
 )
-from deeptutor.capabilities.reading.tools import READING_TOOL_NAMES
-from deeptutor.core.capability_protocol import BaseCapability, CapabilityManifest
+from deeptutor.core.capability_protocol import (
+    StreamBusProtocol,
+    TurnCapability,
+)
 from deeptutor.core.context import UnifiedContext
-from deeptutor.core.stream_bus import StreamBus
+from deeptutor.runtime.bootstrap.builtin_capabilities import builtin_capability_manifest
+from deeptutor.runtime.stream_bus import StreamBus
 
 
-class ImmersiveReadingCapability(BaseCapability):
-    manifest = CapabilityManifest(
-        name="immersive_reading",
-        description=(
-            "Read a document alongside the assistant, which cites the exact "
-            "page or section behind every claim."
-        ),
-        stages=["responding"],
-        tools_used=[*READING_TOOL_NAMES, "web_search", "code_execution", "reason"],
-        cli_aliases=["reading", "read"],
-    )
+class ImmersiveReadingCapability(TurnCapability):
+    manifest = builtin_capability_manifest("immersive_reading")
 
-    async def run(self, context: UnifiedContext, stream: StreamBus) -> None:
+    async def run(self, context: UnifiedContext, stream: StreamBusProtocol) -> None:
         # Normalised so the flag and the id can never disagree: the loop
         # capability keys off the id alone, and a turn with no document open is
         # deliberately just a normal chat turn.
         material_id = resolve_material_id(context)
         context.metadata[MATERIAL_ID_KEY] = material_id
         context.metadata[MODE_KEY] = True
-        await AgenticChatPipeline(language=context.language).run(context, stream)
+        await AgenticChatPipeline(language=context.language).run(context, cast(StreamBus, stream))
 
 
 __all__ = ["ImmersiveReadingCapability"]

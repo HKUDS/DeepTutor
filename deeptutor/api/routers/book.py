@@ -18,19 +18,20 @@ from fastapi import APIRouter, HTTPException, Query, Response, WebSocket, WebSoc
 from pydantic import BaseModel, Field
 
 from deeptutor.api.utils.http_headers import content_disposition
-from deeptutor.book import (
+from deeptutor.book import progress as progress_ops
+from deeptutor.book.authoring import BookEdit
+from deeptutor.book.errors import BookPausedError
+from deeptutor.book.export import export_filename, render_book_markdown
+from deeptutor.book.models import (
     BlockType,
     BookProposal,
+    ContentType,
+    LearningCapture,
+    LearningCaptureStatus,
     Spine,
-    get_book_engine,
 )
-from deeptutor.book import progress as progress_ops
-from deeptutor.book.estimate import chapter_basis
-from deeptutor.book.export import export_filename, render_book_markdown
-from deeptutor.book.models import ContentType, LearningCapture, LearningCaptureStatus
 from deeptutor.book.storage import get_book_storage
 from deeptutor.book.streaming import SOURCE as BOOK_SOURCE
-from deeptutor.core.stream_bus import StreamBus
 from deeptutor.multi_user.audit import log_admin_action, log_usage
 from deeptutor.multi_user.book_access import (
     ResolvedBook,
@@ -40,9 +41,26 @@ from deeptutor.multi_user.book_access import (
 )
 from deeptutor.multi_user.context import get_current_user
 from deeptutor.multi_user.identity import remove_book_permission_overrides
+from deeptutor.runtime.stream_bus import StreamBus
 
 router = APIRouter()
+ws_router = APIRouter()
 logger = logging.getLogger(__name__)
+
+
+def get_book_engine():
+    """Resolve the large compilation engine only when a book route uses it."""
+
+    from deeptutor.book.engine import get_book_engine as resolve
+
+    return resolve()
+
+
+def _book_paused_http(exc: BookPausedError) -> HTTPException:
+    return HTTPException(
+        status_code=409,
+        detail={"code": "book_paused", "message": str(exc)},
+    )
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -51,6 +69,7 @@ logger = logging.getLogger(__name__)
 
 
 class CreateBookRequest(BaseModel):
+    source_refs: list[dict[str, Any]] = Field(default_factory=list, max_length=32)
     user_intent: str = Field(default="")
     chat_session_id: str = Field(default="")
     chat_selections: list[dict[str, Any]] = Field(default_factory=list)
@@ -73,6 +92,7 @@ class ConfirmSpineRequest(BaseModel):
     book_id: str
     spine: dict[str, Any] | None = None
     auto_compile: bool = True
+    block_types: list[str] | None = None
     expected_revision: int | None = Field(default=None, ge=1)
 
 
@@ -134,6 +154,27 @@ class DeepDiveRequest(BaseModel):
     expected_revision: int | None = Field(default=None, ge=1)
 
 
+class AddChapterRequest(BaseModel):
+    title: str = Field(default="", max_length=500)
+    position: int | None = None
+    content_type: str = "theory"
+    learning_objectives: list[str] = Field(default_factory=list)
+    summary: str = ""
+    expected_revision: int | None = Field(default=None, ge=1)
+
+
+class UpdateChapterRequest(BaseModel):
+    title: str | None = Field(default=None, max_length=500)
+    summary: str | None = None
+    learning_objectives: list[str] | None = None
+    expected_revision: int | None = Field(default=None, ge=1)
+
+
+class MoveChapterRequest(BaseModel):
+    new_position: int
+    expected_revision: int | None = Field(default=None, ge=1)
+
+
 class QuizAttemptRequest(BaseModel):
     book_id: str
     page_id: str
@@ -143,6 +184,7 @@ class QuizAttemptRequest(BaseModel):
     # ``None`` = revealed but not graded (a written answer the reader skipped
     # self-assessing). Distinct from ``False``, which means they got it wrong.
     is_correct: bool | None = None
+    submission_id: str = Field(default="", max_length=200)
 
 
 def _focus_check_question(
@@ -160,6 +202,30 @@ def _focus_check_question(
     if requested_id:
         return requested_id, {}
     return None
+
+
+def _verified_choice_grade(question: dict[str, Any], user_answer: str) -> bool | None:
+    """A linked Book answer is trusted only when the stored key can grade it."""
+    question_type = str(question.get("question_type") or "").strip().lower().replace(" ", "_")
+    if question_type not in {"choice", "multiple_choice", "multiple-choice", "mcq"}:
+        return None
+    options = question.get("options")
+    if not isinstance(options, dict):
+        return None
+    answer = user_answer.strip().upper()
+    keys = {str(key).strip().upper(): str(label).strip() for key, label in options.items()}
+    correct_text = str(question.get("correct_answer") or "").strip()
+    correct = correct_text.upper()
+    if correct not in keys:
+        matching = [
+            key for key, label in keys.items() if label.casefold() == correct_text.casefold()
+        ]
+        if len(matching) != 1:
+            return None
+        correct = matching[0]
+    if answer not in keys:
+        return None
+    return answer == correct
 
 
 class UpdateBlockRequest(BaseModel):
@@ -192,10 +258,16 @@ class PageChatSessionRequest(BaseModel):
 class RebuildBookRequest(BaseModel):
     book_id: str
     auto_compile: bool = True
+    block_types: list[str] | None = None
     expected_revision: int | None = Field(default=None, ge=1)
 
 
 class ResumeBookRequest(BaseModel):
+    book_id: str
+    expected_revision: int | None = Field(default=None, ge=1)
+
+
+class PauseBookRequest(BaseModel):
     book_id: str
     expected_revision: int | None = Field(default=None, ge=1)
 
@@ -241,6 +313,23 @@ def _resolve_book_or_404(
 def _book_payload(book: Any, resolved: ResolvedBook) -> dict[str, Any]:
     data = book.model_dump(mode="json")
     data.update(resolved.capabilities())
+    # Books created before ``Book.sources`` existed still have their inputs
+    # snapshot on disk. Read it so a reopened book shows the notes it was
+    # actually built from instead of an empty source list (#2762).
+    if not data.get("sources"):
+        # Deferred on purpose: importing ``book.engine`` at module scope pulls
+        # the book agents into every API process at startup, which the cold
+        # import boundary forbids (tests/runtime/test_api_import_memory_boundary.py).
+        from deeptutor.book.engine import source_summaries
+
+        try:
+            inputs = resolved.engine.storage.load_inputs(book.id)
+        except Exception:  # noqa: BLE001 - a payload must never fail on this
+            inputs = None
+        if inputs is not None:
+            data["sources"] = [
+                source.model_dump(mode="json") for source in source_summaries(inputs)
+            ]
     if resolved.is_shared:
         metadata = dict(data.get("metadata") or {})
         metadata["page_chat_sessions"] = resolved.learning.load_page_chat_sessions(book.id)
@@ -255,19 +344,30 @@ def _claim_content_mutation(
     action: str,
     *,
     extra: dict[str, Any] | None = None,
+    strict: bool = True,
 ) -> int:
     """Reserve the next canonical revision before a content mutation.
 
     Shared editors must prove which snapshot they edited. Personal books and
     admin operations stay backward compatible, but still advance the token so
     a later shared editor detects the intervening change.
+
+    ``strict=False`` is for *generation commands* — compile this chapter,
+    pause, resume. Those overwrite nobody's writing: a chapter shell fills
+    itself in, and two readers both asking for it is not a conflict (the
+    engine coalesces them onto one run). Guarding them was actively harmful,
+    because generation advances the revision itself: ``confirm_spine`` claims
+    a token and then queues the compile that the very next request has to
+    match, so the first chapter of every book failed with a conflict against
+    its own predecessor. They still claim a revision — a later shared edit
+    should know the book moved — they just do not refuse a stale one.
     """
 
     book = resolved.engine.load_book(book_id)
     if book is None:
         raise HTTPException(status_code=404, detail="Book not found")
     current = max(1, int(book.revision or 1))
-    if resolved.is_shared and expected_revision is None:
+    if strict and resolved.is_shared and expected_revision is None:
         raise HTTPException(
             status_code=409,
             detail={
@@ -276,12 +376,19 @@ def _claim_content_mutation(
                 "current_revision": current,
             },
         )
-    if expected_revision is not None and expected_revision != current:
+    if strict and expected_revision is not None and expected_revision != current:
         raise HTTPException(
             status_code=409,
             detail={
                 "code": "book_revision_conflict",
-                "message": "The book was updated by another collaborator.",
+                # A personal book has no collaborators, so blaming one was a
+                # lie the reader could not act on. Same guard, honest cause:
+                # their view is simply behind the book.
+                "message": (
+                    "The book was updated by another collaborator."
+                    if resolved.is_shared
+                    else "This book changed since your last action — reloading the latest version."
+                ),
                 "expected_revision": expected_revision,
                 "current_revision": current,
             },
@@ -307,6 +414,43 @@ def _claim_content_mutation(
     elif get_current_user().is_admin:
         log_admin_action("book_edit", summary=summary)
     return book.revision
+
+
+def _normalize_block_types(values: list[str]) -> list[str]:
+    normalized = [BlockType.SECTION.value]
+    seen = {BlockType.SECTION}
+    for value in values:
+        try:
+            block_type = BlockType(value.strip().lower())
+        except ValueError:
+            continue
+        if block_type in seen:
+            continue
+        seen.add(block_type)
+        normalized.append(block_type.value)
+    return normalized
+
+
+def _persist_requested_block_types(
+    resolved: ResolvedBook,
+    book_id: str,
+    requested: list[str] | None,
+) -> None:
+    if requested is None:
+        return
+
+    book = resolved.engine.load_book(book_id)
+    if book is None:
+        raise HTTPException(status_code=404, detail="Book not found")
+    metadata = dict(book.metadata or {})
+    if requested:
+        metadata["block_types"] = _normalize_block_types(requested)
+    else:
+        metadata.pop("block_types", None)
+    book.metadata = metadata
+    book.updated_at = time.time()
+    storage = getattr(resolved.engine, "storage", None) or get_book_storage()
+    storage.save_book(book)
 
 
 def _normalize_capture_text(value: str) -> str:
@@ -399,7 +543,7 @@ def _derive_capture_title_values(
                 chapter_title = chapter.title
                 break
 
-    base_locator = f"/book/{book_id}/pages/{page_id}"
+    base_locator = f"/books/{book_id}/pages/{page_id}"
     source_locator = f"{base_locator}/block/{block_id}" if block_id else base_locator
     return book.title, chapter_title, source_locator
 
@@ -449,12 +593,12 @@ def _capture_payload(capture: LearningCapture) -> dict[str, object]:
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-@router.get("/health")
+@router.get("/books/health")
 async def health_check() -> dict[str, str]:
     return {"status": "healthy", "service": "book"}
 
 
-@router.get("/estimate-basis")
+@router.get("/books/estimate-basis")
 async def estimate_basis(depth: str = "standard") -> dict[str, Any]:
     """Per-chapter generation cost, keyed by content type.
 
@@ -463,7 +607,27 @@ async def estimate_basis(depth: str = "standard") -> dict[str, Any]:
     and stays honest, because the numbers come from the same templates the
     architect plans from.
     """
+    from deeptutor.book.estimate import chapter_basis
+
     return {"depth": depth, "basis": chapter_basis(depth)}
+
+
+@router.get("/books/block-types")
+async def block_types() -> dict[str, list[dict[str, str | bool]]]:
+    from deeptutor.book.agents.page_planner import (
+        PLANNABLE_BLOCK_TYPES,
+        PLANNER_DEFAULT_BLOCK_TYPES,
+    )
+
+    return {
+        "block_types": [
+            {
+                "value": block_type.value,
+                "planner_default": block_type in PLANNER_DEFAULT_BLOCK_TYPES,
+            }
+            for block_type in sorted(PLANNABLE_BLOCK_TYPES, key=lambda item: item.value)
+        ]
+    }
 
 
 @router.get("/books")
@@ -663,7 +827,16 @@ async def get_page(book_id: str, page_id: str) -> dict[str, Any]:
     page = engine.load_page(book_id, page_id)
     if page is None:
         raise HTTPException(status_code=404, detail="Page not found")
-    return {"page": page.model_dump(mode="json")}
+    book = engine.load_book(book_id)
+    overview = engine.generation_overview(book) if book is not None else None
+    return {
+        "page": page.model_dump(mode="json"),
+        "generation": (
+            {key: overview[key] for key in ("working", "interrupted", "started_at")}
+            if overview is not None
+            else None
+        ),
+    }
 
 
 @router.delete("/books/{book_id}")
@@ -693,6 +866,7 @@ async def create_book(req: CreateBookRequest) -> dict[str, Any]:
     try:
         book, proposal = await engine.create_book(
             user_intent=req.user_intent,
+            source_refs=req.source_refs,
             chat_session_id=req.chat_session_id,
             chat_selections=req.chat_selections,
             notebook_refs=req.notebook_refs,
@@ -760,6 +934,7 @@ async def confirm_spine(req: ConfirmSpineRequest) -> dict[str, Any]:
             edited = Spine.model_validate(req.spine)
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"Invalid spine: {exc}")
+    _persist_requested_block_types(resolved, req.book_id, req.block_types)
     try:
         pages = await engine.confirm_spine(
             book_id=req.book_id,
@@ -785,9 +960,13 @@ async def compile_page(req: CompilePageRequest) -> dict[str, Any]:
         req.expected_revision,
         "compile_page",
         extra={"page_id": req.page_id, "force": req.force},
+        # Generation command, not an edit — see `_claim_content_mutation`.
+        strict=False,
     )
     try:
         page = await engine.compile_page(book_id=req.book_id, page_id=req.page_id, force=req.force)
+    except BookPausedError as exc:
+        raise _book_paused_http(exc)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
     except Exception as exc:  # noqa: BLE001
@@ -814,6 +993,8 @@ async def regenerate_block(req: RegenerateBlockRequest) -> dict[str, Any]:
             block_id=req.block_id,
             params_override=req.params_override,
         )
+    except BookPausedError as exc:
+        raise _book_paused_http(exc)
     except Exception as exc:  # noqa: BLE001
         logger.error(f"regenerate_block failed: {exc}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(exc))
@@ -857,6 +1038,8 @@ async def insert_block(req: InsertBlockRequest) -> dict[str, Any]:
             position=req.position,
             compile_now=req.compile_now,
         )
+    except BookPausedError as exc:
+        raise _book_paused_http(exc)
     except Exception as exc:  # noqa: BLE001
         logger.error(f"insert_block failed: {exc}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(exc))
@@ -924,12 +1107,149 @@ async def change_block_type(req: ChangeBlockTypeRequest) -> dict[str, Any]:
             new_type=new_type,
             params_override=req.params_override,
         )
+    except BookPausedError as exc:
+        raise _book_paused_http(exc)
     except Exception as exc:  # noqa: BLE001
         logger.error(f"change_block_type failed: {exc}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(exc))
     if block is None:
         raise HTTPException(status_code=404, detail="Block not found")
     return {"block": block.model_dump(mode="json"), "book_revision": revision}
+
+
+def _preflight_chapter_mutation(
+    resolved: ResolvedBook,
+    book_id: str,
+    chapter_id: str | None = None,
+    *,
+    deleting: bool = False,
+) -> None:
+    try:
+        exists = resolved.engine.check_chapter_mutation(book_id, chapter_id, deleting=deleting)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if not exists:
+        raise HTTPException(status_code=404, detail="Chapter or book spine not found")
+
+
+@router.post("/books/{book_id}/chapters")
+async def add_chapter(book_id: str, req: AddChapterRequest) -> dict[str, Any]:
+    """Append an empty chapter shell after generation, without recompiling."""
+    if not req.title.strip():
+        raise HTTPException(status_code=400, detail="title is required")
+    resolved = _resolve_book_or_404(book_id, edit=True)
+    engine = resolved.engine
+    _preflight_chapter_mutation(resolved, book_id)
+    revision = _claim_content_mutation(
+        resolved,
+        book_id,
+        req.expected_revision,
+        "add_chapter",
+        extra={"title": req.title.strip(), "position": req.position},
+    )
+    content_type = _coerce_content_type(req.content_type)
+    try:
+        chapter = await engine.add_chapter(
+            book_id=book_id,
+            title=req.title.strip(),
+            position=req.position,
+            content_type=content_type,
+            learning_objectives=req.learning_objectives,
+            summary=req.summary,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.error(f"add_chapter failed: {exc}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(exc))
+    if chapter is None:
+        raise HTTPException(status_code=404, detail="Book spine not found")
+    return {"chapter": chapter.model_dump(mode="json"), "book_revision": revision}
+
+
+@router.patch("/books/{book_id}/chapters/{chapter_id}")
+async def update_chapter(
+    book_id: str, chapter_id: str, req: UpdateChapterRequest
+) -> dict[str, Any]:
+    """Rename a chapter (and carry the title onto its pages) without recompiling."""
+    if req.title is not None and not req.title.strip():
+        raise HTTPException(status_code=400, detail="title cannot be empty")
+    resolved = _resolve_book_or_404(book_id, edit=True)
+    engine = resolved.engine
+    _preflight_chapter_mutation(resolved, book_id, chapter_id)
+    revision = _claim_content_mutation(
+        resolved,
+        book_id,
+        req.expected_revision,
+        "rename_chapter",
+        extra={"chapter_id": chapter_id},
+    )
+    try:
+        chapter = await engine.rename_chapter(
+            book_id=book_id,
+            chapter_id=chapter_id,
+            title=req.title.strip() if req.title is not None else None,
+            summary=req.summary,
+            learning_objectives=req.learning_objectives,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.error(f"rename_chapter failed: {exc}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(exc))
+    if chapter is None:
+        raise HTTPException(status_code=404, detail="Chapter not found")
+    return {"chapter": chapter.model_dump(mode="json"), "book_revision": revision}
+
+
+@router.delete("/books/{book_id}/chapters/{chapter_id}")
+async def delete_chapter(
+    book_id: str,
+    chapter_id: str,
+    expected_revision: int | None = Query(default=None, ge=1),
+) -> dict[str, Any]:
+    """Delete a chapter and only its pages; other compiled pages are untouched."""
+    resolved = _resolve_book_or_404(book_id, edit=True)
+    engine = resolved.engine
+    _preflight_chapter_mutation(resolved, book_id, chapter_id, deleting=True)
+    revision = _claim_content_mutation(
+        resolved,
+        book_id,
+        expected_revision,
+        "delete_chapter",
+        extra={"chapter_id": chapter_id},
+    )
+    try:
+        ok = await engine.delete_chapter(book_id=book_id, chapter_id=chapter_id)
+    except Exception as exc:  # noqa: BLE001
+        logger.error(f"delete_chapter failed: {exc}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(exc))
+    if not ok:
+        raise HTTPException(status_code=404, detail="Chapter not found")
+    return {"ok": True, "book_revision": revision}
+
+
+@router.post("/books/{book_id}/chapters/{chapter_id}/move")
+async def move_chapter(book_id: str, chapter_id: str, req: MoveChapterRequest) -> dict[str, Any]:
+    """Reorder a chapter and carry the new order onto its pages."""
+    resolved = _resolve_book_or_404(book_id, edit=True)
+    engine = resolved.engine
+    _preflight_chapter_mutation(resolved, book_id, chapter_id)
+    revision = _claim_content_mutation(
+        resolved,
+        book_id,
+        req.expected_revision,
+        "move_chapter",
+        extra={"chapter_id": chapter_id, "new_position": req.new_position},
+    )
+    try:
+        ok = await engine.move_chapter(
+            book_id=book_id,
+            chapter_id=chapter_id,
+            new_position=req.new_position,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.error(f"move_chapter failed: {exc}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(exc))
+    if not ok:
+        raise HTTPException(status_code=404, detail="Chapter not found")
+    return {"ok": True, "book_revision": revision}
 
 
 @router.post("/books/deep-dive")
@@ -952,6 +1272,8 @@ async def deep_dive(req: DeepDiveRequest) -> dict[str, Any]:
             block_id=req.block_id,
             content_type=content_type,
         )
+    except BookPausedError as exc:
+        raise _book_paused_http(exc)
     except Exception as exc:  # noqa: BLE001
         logger.error(f"deep_dive failed: {exc}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(exc))
@@ -974,22 +1296,31 @@ async def quiz_attempt(req: QuizAttemptRequest) -> dict[str, Any]:
         else []
     )
     resolved_question = _focus_check_question(questions, req.question_id, req.block_id)
-    progress = progress_ops.record_attempt(
-        resolved.load_progress(req.book_id),
-        page_id=req.page_id,
-        block_id=req.block_id,
-        question_id=req.question_id,
-        user_answer=req.user_answer,
-        is_correct=req.is_correct,
-        page_to_chapter={
-            page.id: page.chapter_id
-            for page in resolved.engine.list_pages(req.book_id)
-            if page.chapter_id
-        },
-    )
-    resolved.learning.save_progress(progress)
+    current_progress = resolved.load_progress(req.book_id)
+    previous_attempts = len(current_progress.quiz_attempts)
+    try:
+        progress = progress_ops.record_attempt(
+            current_progress,
+            page_id=req.page_id,
+            block_id=req.block_id,
+            question_id=req.question_id,
+            user_answer=req.user_answer,
+            is_correct=req.is_correct,
+            page_to_chapter={
+                page.id: page.chapter_id
+                for page in resolved.engine.list_pages(req.book_id)
+                if page.chapter_id
+            },
+            submission_id=req.submission_id.strip(),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if len(progress.quiz_attempts) != previous_attempts:
+        resolved.learning.save_progress(progress)
     if req.is_correct is not None and resolved_question is not None and book is not None:
         question_id, question = resolved_question
+        verified_grade = _verified_choice_grade(question, req.user_answer)
+        trusted_linkage = verified_grade is not None and verified_grade == req.is_correct
         try:
             from deeptutor.services.session import get_sqlite_session_store
 
@@ -997,47 +1328,74 @@ async def quiz_attempt(req: QuizAttemptRequest) -> dict[str, Any]:
             metadata = book.metadata if isinstance(book.metadata, dict) else {}
             page_sessions = metadata.get("page_chat_sessions")
             session_id = str(
-                (page_sessions.get(req.page_id) if isinstance(page_sessions, dict) else "")
-                or book.chat_session_id
-                or ""
+                (page_sessions.get(req.page_id) if isinstance(page_sessions, dict) else "") or ""
             ).strip()
-            # Notebook entries belong to real conversations. Creating a hidden
-            # ``book_<id>`` chat solely to satisfy the FK polluted history and
-            # made a Book Focus Check look like Immersive Reading. If the page
-            # has no conversation yet, progress still persists and the optional
-            # review sync waits for a later attempt after chat exists.
-            if session_id and await store.get_session(session_id) is not None:
-                await store.upsert_notebook_entries(
-                    session_id,
-                    [
-                        {
-                            "turn_id": req.block_id,
-                            "question_id": question_id,
-                            "question": str(
-                                question.get("question") or block.title or "Focus check"
-                            ),
-                            "question_type": str(question.get("question_type") or ""),
-                            "options": question.get("options") or {},
-                            "correct_answer": str(question.get("correct_answer") or ""),
-                            "explanation": str(question.get("explanation") or ""),
-                            "difficulty": str(question.get("difficulty") or ""),
-                            "user_answer": req.user_answer,
-                            "is_correct": bool(req.is_correct),
-                            "source": "book",
-                            "material_id": req.book_id,
-                            "material_title": book.title,
-                            "section_id": req.page_id,
-                            "section_title": page.title if page is not None else "",
-                        }
-                    ],
+            has_session = bool(session_id and await store.get_session(session_id) is not None)
+            from deeptutor.learning.assessment import (
+                AssessmentRecord,
+                is_correct_to_result,
+                record_assessment,
+            )
+
+            matching_attempts = [
+                attempt
+                for attempt in progress.quiz_attempts
+                if attempt.block_id == req.block_id and attempt.question_id == req.question_id
+            ]
+            latest_attempt = next(
+                (
+                    attempt
+                    for attempt in matching_attempts
+                    if req.submission_id and attempt.submission_id == req.submission_id
+                ),
+                matching_attempts[-1],
+            )
+            attempt_count = matching_attempts.index(latest_attempt) + 1
+            await record_assessment(
+                AssessmentRecord(
+                    session_id=session_id if has_session else "",
+                    origin_type="conversation" if has_session else "document_analysis",
+                    origin_ref=session_id if has_session else f"book:{req.book_id}",
+                    turn_id=req.block_id,
+                    question_id=question_id,
+                    question=str(question.get("question") or block.title or "Focus check"),
+                    question_type=str(question.get("question_type") or ""),
+                    options=question.get("options") or {},
+                    correct_answer=str(question.get("correct_answer") or ""),
+                    explanation=str(question.get("explanation") or ""),
+                    difficulty=str(question.get("difficulty") or ""),
+                    user_answer=req.user_answer,
+                    is_correct=bool(req.is_correct),
+                    result=is_correct_to_result(bool(req.is_correct)),
+                    source="book",
+                    assessment_type="focus_check",
+                    material_id=req.book_id,
+                    material_title=book.title,
+                    section_id=req.page_id,
+                    section_title=page.title if page is not None else "",
+                    mastery_path_id=(
+                        str(question.get("mastery_path_id") or "") if trusted_linkage else ""
+                    ),
+                    knowledge_point_id=(
+                        str(question.get("knowledge_point_id") or "") if trusted_linkage else ""
+                    ),
+                    attempt_count=attempt_count,
+                    attempt_id=(
+                        f"book:{req.book_id}:{req.block_id}:{question_id}:"
+                        f"{latest_attempt.submission_id or f'{latest_attempt.timestamp:.9f}'}"
+                    ),
                 )
-        except Exception:
+            )
+        except Exception as exc:
             logger.warning(
                 "Failed to sync Focus-Check %s to question bank for book %s",
                 req.question_id,
                 req.book_id,
                 exc_info=True,
             )
+            raise HTTPException(
+                status_code=500, detail="Failed to save Focus-Check evidence"
+            ) from exc
     return {"progress": progress.model_dump(mode="json")}
 
 
@@ -1150,6 +1508,16 @@ async def refresh_fingerprints(
     """
     resolved = _resolve_book_or_404(book_id, edit=True)
     engine = resolved.engine
+    # Run the engine's refusal gate before claiming the canonical revision:
+    # the claim bumps book.revision, so a refusal discovered only afterwards
+    # would strand the client's expected_revision on a version its own failed
+    # attempt advanced — and the force retry would 409 forever.
+    try:
+        book_exists = engine.check_refresh_kb_fingerprints(book_id, force=force)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if not book_exists:
+        raise HTTPException(status_code=404, detail="Book not found")
     revision = _claim_content_mutation(
         resolved,
         book_id,
@@ -1160,6 +1528,8 @@ async def refresh_fingerprints(
     try:
         result = engine.refresh_kb_fingerprints(book_id, force=force)
     except ValueError as exc:
+        # Only reachable when a concurrent drift mark lands between the
+        # preflight and this call; degrade to the same 409.
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if result is None:
         raise HTTPException(status_code=404, detail="Book not found")
@@ -1183,6 +1553,8 @@ async def supplement(req: SupplementRequest) -> dict[str, Any]:
             page_id=req.page_id,
             topic=req.topic,
         )
+    except BookPausedError as exc:
+        raise _book_paused_http(exc)
     except Exception as exc:  # noqa: BLE001
         logger.error(f"supplement failed: {exc}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(exc))
@@ -1212,6 +1584,16 @@ async def set_page_chat_session(req: PageChatSessionRequest) -> dict[str, Any]:
         )
     if book is None:
         raise HTTPException(status_code=404, detail="Book or page not found")
+    from deeptutor.book.chat_sessions import tag_book_chat_session
+    from deeptutor.services.session import get_session_store
+
+    # The conversation names its book too, so the sidebar can file it there.
+    await tag_book_chat_session(
+        get_session_store(),
+        book_id=req.book_id,
+        page_id=req.page_id,
+        session_id=req.session_id.strip(),
+    )
     return {"book": _book_payload(book, resolved)}
 
 
@@ -1225,6 +1607,7 @@ async def resume_book(req: ResumeBookRequest) -> dict[str, Any]:
         req.book_id,
         req.expected_revision,
         "resume",
+        strict=False,
     )
     try:
         pages = await engine.resume_book(book_id=req.book_id)
@@ -1232,6 +1615,28 @@ async def resume_book(req: ResumeBookRequest) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail=str(exc))
     except Exception as exc:  # noqa: BLE001
         logger.error(f"resume_book failed: {exc}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(exc))
+    return {"pages": [p.model_dump(mode="json") for p in pages], "book_revision": revision}
+
+
+@router.post("/books/pause")
+async def pause_book(req: PauseBookRequest) -> dict[str, Any]:
+    """Persist a manual pause, cancel in-flight work, and keep completed output."""
+    resolved = _resolve_book_or_404(req.book_id, edit=True)
+    engine = resolved.engine
+    revision = _claim_content_mutation(
+        resolved,
+        req.book_id,
+        req.expected_revision,
+        "pause",
+        strict=False,
+    )
+    try:
+        pages = await engine.pause_book(book_id=req.book_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except Exception as exc:  # noqa: BLE001
+        logger.error(f"pause_book failed: {exc}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(exc))
     return {"pages": [p.model_dump(mode="json") for p in pages], "book_revision": revision}
 
@@ -1246,6 +1651,7 @@ async def rebuild_book(req: RebuildBookRequest) -> dict[str, Any]:
         req.expected_revision,
         "rebuild",
     )
+    _persist_requested_block_types(resolved, req.book_id, req.block_types)
     try:
         pages = await engine.rebuild_book(book_id=req.book_id, auto_compile=req.auto_compile)
     except ValueError as exc:
@@ -1268,6 +1674,8 @@ def _serialize_event(event) -> dict[str, Any]:
         "stage": event.stage,
         "content": event.content,
         "metadata": event.metadata or {},
+        "seq": event.seq,
+        "timestamp": event.timestamp,
     }
 
 
@@ -1287,15 +1695,15 @@ class _SocketFanout:
         self._send = send
         self._tasks: dict[int, asyncio.Task[None]] = {}
 
-    def attach(self, bus: StreamBus) -> None:
+    def attach(self, bus: StreamBus, *, after_seq: int = 0) -> None:
         key = id(bus)
         existing = self._tasks.get(key)
         if existing is not None and not existing.done():
             return
-        self._tasks[key] = asyncio.create_task(self._forward(bus))
+        self._tasks[key] = asyncio.create_task(self._forward(bus, after_seq=after_seq))
 
-    async def _forward(self, bus: StreamBus) -> None:
-        async for event in bus.subscribe():
+    async def _forward(self, bus: StreamBus, *, after_seq: int) -> None:
+        async for event in bus.subscribe(after_seq=after_seq):
             if event.source != BOOK_SOURCE:
                 continue
             await self._send(_serialize_event(event))
@@ -1311,7 +1719,7 @@ class _SocketFanout:
         self._tasks.clear()
 
 
-@router.websocket("/ws")
+@ws_router.websocket("/books")
 async def book_websocket(ws: WebSocket) -> None:
     """Streaming endpoint.
 
@@ -1385,14 +1793,44 @@ async def book_websocket(ws: WebSocket) -> None:
                 except HTTPException:
                     await send({"type": "error", "content": f"Book not found: {book_id}"})
                     continue
-                fanout.attach(get_book_bus(book_id))
 
+            activity = None
             try:
+                from deeptutor.services.workspace.activity import acquire_activity
+                from deeptutor.services.workspace.context import (
+                    current_workspace_id,
+                    resolve_workspace_scope,
+                )
+                from deeptutor.services.workspace.models import WorkspaceError
+
+                activity = acquire_activity()
+                if (
+                    msg_type != "subscribe"
+                    and resolve_workspace_scope(current_workspace_id()).archived
+                ):
+                    raise WorkspaceError("Restore this workspace before changing its data.")
                 if msg_type == "subscribe":
                     if not book_id:
                         await send({"type": "error", "content": "subscribe requires book_id"})
                     else:
-                        await send({"type": "subscribed", "book_id": book_id})
+                        bus = get_book_bus(book_id)
+                        try:
+                            requested_cursor = max(0, int(data.get("after_seq") or 0))
+                        except (TypeError, ValueError):
+                            requested_cursor = 0
+                        reset_cursor = requested_cursor > bus.latest_seq
+                        effective_cursor = 0 if reset_cursor else requested_cursor
+                        # Acknowledge the effective cursor before replay starts,
+                        # so the client can reset stale local state first.
+                        await send(
+                            {
+                                "type": "subscribed",
+                                "book_id": book_id,
+                                "latest_seq": bus.latest_seq,
+                                "reset": reset_cursor,
+                            }
+                        )
+                        fanout.attach(bus, after_seq=effective_cursor)
 
                 elif msg_type == "create":
                     if not can_create_book():
@@ -1401,6 +1839,7 @@ async def book_websocket(ws: WebSocket) -> None:
                     engine = get_book_engine()
                     book, proposal = await engine.create_book(
                         user_intent=str(data.get("user_intent") or ""),
+                        source_refs=data.get("source_refs") or [],
                         chat_session_id=str(data.get("chat_session_id") or ""),
                         chat_selections=data.get("chat_selections") or [],
                         notebook_refs=data.get("notebook_refs") or [],
@@ -1415,7 +1854,8 @@ async def book_websocket(ws: WebSocket) -> None:
                         stream=creation_bus,
                     )
                     # From here on this book has a stream of its own.
-                    fanout.attach(get_book_bus(book.id))
+                    created_bus = get_book_bus(book.id)
+                    fanout.attach(created_bus, after_seq=created_bus.latest_seq)
                     await send(
                         {
                             "type": "create_result",
@@ -1428,6 +1868,8 @@ async def book_websocket(ws: WebSocket) -> None:
                     if resolved is None or not resolved.can_edit:
                         raise ValueError("Book not found")
                     engine = resolved.engine
+                    action_bus = get_book_bus(book_id)
+                    fanout.attach(action_bus, after_seq=action_bus.latest_seq)
                     revision = _claim_content_mutation(
                         resolved,
                         book_id,
@@ -1454,6 +1896,8 @@ async def book_websocket(ws: WebSocket) -> None:
                     if resolved is None or not resolved.can_edit:
                         raise ValueError("Book not found")
                     engine = resolved.engine
+                    action_bus = get_book_bus(book_id)
+                    fanout.attach(action_bus, after_seq=action_bus.latest_seq)
                     revision = _claim_content_mutation(
                         resolved,
                         book_id,
@@ -1480,12 +1924,15 @@ async def book_websocket(ws: WebSocket) -> None:
                     if resolved is None or not resolved.can_edit:
                         raise ValueError("Book not found")
                     engine = resolved.engine
+                    action_bus = get_book_bus(book_id)
+                    fanout.attach(action_bus, after_seq=action_bus.latest_seq)
                     revision = _claim_content_mutation(
                         resolved,
                         book_id,
                         data.get("expected_revision"),
                         "compile_page",
                         extra={"page_id": str(data.get("page_id") or "")},
+                        strict=False,
                     )
                     page = await engine.compile_page(
                         book_id=book_id,
@@ -1504,6 +1951,8 @@ async def book_websocket(ws: WebSocket) -> None:
                     if resolved is None or not resolved.can_edit:
                         raise ValueError("Book not found")
                     engine = resolved.engine
+                    action_bus = get_book_bus(book_id)
+                    fanout.attach(action_bus, after_seq=action_bus.latest_seq)
                     revision = _claim_content_mutation(
                         resolved,
                         book_id,
@@ -1531,6 +1980,15 @@ async def book_websocket(ws: WebSocket) -> None:
                 else:
                     await send({"type": "error", "content": f"Unknown message type: {msg_type}"})
 
+            except BookPausedError as exc:
+                await send(
+                    {
+                        "type": "error",
+                        "content": str(exc),
+                        "status": 409,
+                        "code": "book_paused",
+                    }
+                )
             except HTTPException as exc:
                 detail = exc.detail
                 payload: dict[str, Any] = {
@@ -1550,6 +2008,9 @@ async def book_websocket(ws: WebSocket) -> None:
             except Exception as exc:
                 logger.error(f"book ws action {msg_type} failed: {exc}", exc_info=True)
                 await send({"type": "error", "content": str(exc)})
+            finally:
+                if activity is not None:
+                    activity.close()
 
     except WebSocketDisconnect:
         pass
@@ -1568,3 +2029,58 @@ async def book_websocket(ws: WebSocket) -> None:
                 reset_current_user(user_token)
             except Exception:
                 logger.debug("Could not reset Book WebSocket user context", exc_info=True)
+
+
+# Book authoring is deliberately proposal-only until an authenticated UI apply.
+class ApplyBookEditRequest(BaseModel):
+    expected_revision: int = Field(ge=1)
+
+
+@router.post("/books/{book_id}/edits/preview")
+async def preview_book_edit(book_id: str, req: BookEdit) -> dict[str, Any]:
+    from deeptutor.book.authoring import preview_edit
+
+    resolved = _resolve_book_or_404(book_id, edit=True)
+    try:
+        return preview_edit(resolved.engine.storage, book_id, req)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.get("/books/{book_id}/edits")
+async def get_book_edits(book_id: str, page_id: str | None = None) -> dict[str, Any]:
+    from deeptutor.book.authoring import list_edits
+
+    resolved = _resolve_book_or_404(book_id, edit=True)
+    try:
+        return {"edits": list_edits(resolved.engine.storage, book_id, page_id)}
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/books/{book_id}/edits/{edit_id}/apply")
+async def apply_book_edit(book_id: str, edit_id: str, req: ApplyBookEditRequest) -> dict[str, Any]:
+    from deeptutor.book.authoring import apply_edit
+
+    resolved = _resolve_book_or_404(book_id, edit=True)
+    try:
+        result = apply_edit(resolved.engine.storage, book_id, edit_id, req.expected_revision)
+        log_admin_action("book.edit.apply", summary={"book_id": book_id, "edit_id": edit_id})
+        return result
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/books/{book_id}/edits/{edit_id}/undo")
+async def undo_book_edit(book_id: str, edit_id: str, req: ApplyBookEditRequest) -> dict[str, Any]:
+    from deeptutor.book.authoring import apply_edit
+
+    resolved = _resolve_book_or_404(book_id, edit=True)
+    try:
+        result = apply_edit(
+            resolved.engine.storage, book_id, edit_id, req.expected_revision, undo=True
+        )
+        log_admin_action("book.edit.undo", summary={"book_id": book_id, "edit_id": edit_id})
+        return result
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc

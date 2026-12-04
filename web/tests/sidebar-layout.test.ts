@@ -11,27 +11,27 @@ import {
   type SidebarNavLayout,
 } from "../lib/sidebar-layout";
 
-const DEFAULTS = ["/home", "/partners", "/agents", "/book", "/space"];
+const DEFAULTS = ["/chat", "/partners", "/agents", "/learning/books", "/space"];
 
-test("an empty layout is the shipped order, uncustomized", () => {
-  const resolved = resolveNavLayout(DEFAULTS, null);
+test("an unsaved layout uses the shipped collapsed defaults", () => {
+  const resolved = resolveNavLayout(DEFAULTS, null, ["/agents"]);
   assert.deepEqual(resolved.order, DEFAULTS);
-  assert.deepEqual(resolved.visible, DEFAULTS);
-  assert.deepEqual(resolved.collapsed, []);
+  assert.deepEqual(resolved.visible, DEFAULTS.filter((href) => href !== "/agents"));
+  assert.deepEqual(resolved.collapsed, ["/agents"]);
   assert.equal(resolved.customized, false);
 });
 
 test("a saved order wins over the shipped one", () => {
   const resolved = resolveNavLayout(DEFAULTS, {
-    order: ["/space", "/home", "/partners", "/agents", "/book"],
+    order: ["/space", "/chat", "/partners", "/agents", "/learning/books"],
     collapsed: [],
   });
   assert.deepEqual(resolved.visible, [
     "/space",
-    "/home",
+    "/chat",
     "/partners",
     "/agents",
-    "/book",
+    "/learning/books",
   ]);
   assert.equal(resolved.customized, true);
 });
@@ -40,49 +40,49 @@ test("a feature shipped later lands next to the neighbour it follows", () => {
   // The arrangement was saved before /reading existed and moved /space to the
   // top; /reading must arrive after /book (its default predecessor), not at
   // the bottom of whatever the user happened to arrange.
-  const defaults = ["/home", "/partners", "/book", "/reading", "/space"];
+  const defaults = ["/chat", "/partners", "/learning/books", "/learning/reading", "/space"];
   const resolved = resolveNavLayout(defaults, {
-    order: ["/space", "/home", "/partners", "/book"],
+    order: ["/space", "/chat", "/partners", "/learning/books"],
     collapsed: [],
   });
   assert.deepEqual(resolved.visible, [
     "/space",
-    "/home",
+    "/chat",
     "/partners",
-    "/book",
-    "/reading",
+    "/learning/books",
+    "/learning/reading",
   ]);
 });
 
 test("a first feature shipped later lands at the top", () => {
-  const resolved = resolveNavLayout(["/new", "/home", "/space"], {
-    order: ["/space", "/home"],
+  const resolved = resolveNavLayout(["/new", "/chat", "/space"], {
+    order: ["/space", "/chat"],
     collapsed: [],
   });
-  assert.deepEqual(resolved.visible, ["/new", "/space", "/home"]);
+  assert.deepEqual(resolved.visible, ["/new", "/space", "/chat"]);
 });
 
 test("features that no longer exist and duplicates are dropped", () => {
   const resolved = resolveNavLayout(DEFAULTS, {
-    order: ["/gone", "/space", "/space", "/home"],
-    collapsed: ["/gone", "/book"],
+    order: ["/gone", "/space", "/space", "/chat"],
+    collapsed: ["/gone", "/learning/books"],
   });
   assert.deepEqual(resolved.visible, [
     "/space",
-    "/home",
+    "/chat",
     "/partners",
     "/agents",
   ]);
-  assert.deepEqual(resolved.collapsed, ["/book"]);
+  assert.deepEqual(resolved.collapsed, ["/learning/books"]);
 });
 
 test("the resolved order feeds the next edit even before a first drag", () => {
   // A saved layout starts empty, so the first fold or drag has to work from
   // the resolved order rather than from the stored one.
   const { order, collapsed } = resolveNavLayout(DEFAULTS, null);
-  const folded = setNavCollapsed({ order, collapsed }, "/book", true);
+  const folded = setNavCollapsed({ order, collapsed }, "/learning/books", true);
   assert.deepEqual(resolveNavLayout(DEFAULTS, folded).visible, [
-    "/home",
+    "/chat",
     "/partners",
     "/agents",
     "/space",
@@ -90,11 +90,11 @@ test("the resolved order feeds the next edit even before a first drag", () => {
   const dragged = reorderNavSection(
     folded,
     resolveNavLayout(DEFAULTS, folded).visible,
-    ["/space", "/home", "/partners", "/agents"],
+    ["/space", "/chat", "/partners", "/agents"],
   );
   assert.deepEqual(resolveNavLayout(DEFAULTS, dragged).visible, [
     "/space",
-    "/home",
+    "/chat",
     "/partners",
     "/agents",
   ]);
@@ -104,9 +104,9 @@ test("folding a feature keeps its slot for when it comes back", () => {
   let layout: SidebarNavLayout = { order: [...DEFAULTS], collapsed: [] };
   layout = setNavCollapsed(layout, "/agents", true);
   assert.deepEqual(resolveNavLayout(DEFAULTS, layout).visible, [
-    "/home",
+    "/chat",
     "/partners",
-    "/book",
+    "/learning/books",
     "/space",
   ]);
   assert.deepEqual(resolveNavLayout(DEFAULTS, layout).collapsed, ["/agents"]);
@@ -123,18 +123,18 @@ test("dragging the visible list leaves folded features pinned", () => {
   const { visible } = resolveNavLayout(DEFAULTS, layout);
   const next = reorderNavSection(layout, visible, moveItem(visible, 3, 0));
   const after = resolveNavLayout(DEFAULTS, next);
-  assert.deepEqual(after.visible, ["/space", "/home", "/partners", "/book"]);
+  assert.deepEqual(after.visible, ["/space", "/chat", "/partners", "/learning/books"]);
   // Unfolding still returns /agents to the third slot it has always held.
   assert.deepEqual(
     resolveNavLayout(DEFAULTS, setNavCollapsed(next, "/agents", false)).visible,
-    ["/space", "/home", "/agents", "/partners", "/book"],
+    ["/space", "/chat", "/agents", "/partners", "/learning/books"],
   );
 });
 
 test("reordering a section rejects a mismatched section", () => {
   const layout: SidebarNavLayout = { order: [...DEFAULTS], collapsed: [] };
   assert.deepEqual(
-    reorderNavSection(layout, DEFAULTS, ["/home", "/space"]),
+    reorderNavSection(layout, DEFAULTS, ["/chat", "/space"]),
     layout,
   );
 });
@@ -214,4 +214,12 @@ test("a first drag adopts the rows it saw", () => {
     applyManualOrder(rows("a", "b"), idOf, merged),
     rows("b", "a"),
   );
+});
+
+
+test("a deliberately saved empty collapsed list overrides new defaults", () => {
+  const resolved = resolveNavLayout(DEFAULTS, { order: DEFAULTS, collapsed: [] }, ["/agents"]);
+  assert.deepEqual(resolved.visible, DEFAULTS);
+  assert.deepEqual(resolved.collapsed, []);
+  assert.equal(resolved.customized, true);
 });

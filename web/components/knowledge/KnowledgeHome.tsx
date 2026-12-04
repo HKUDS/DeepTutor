@@ -1,8 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { FeaturePage, PageHeader, pageActionClass, pageGridClass } from '@/components/layout/FeaturePage'
+import { knowledgeBaseRef } from "@/lib/knowledge-helpers";
+import { useMemo, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  BookOpen,
   Check,
   ChevronRight,
   Cloud,
@@ -25,7 +28,7 @@ import {
   type ProviderConnectionStatus,
   type KnowledgeBase,
 } from "@/lib/knowledge-helpers";
-import type { RagProviderSummary } from "@/lib/knowledge-api";
+import type { RagProviderSummary } from "@/features/knowledge/model/types";
 import { knowledgeEngineGroup } from "@/lib/knowledge-engine-group";
 import KnowledgeEngineIcon, {
   knowledgeSourceIconId,
@@ -38,7 +41,7 @@ interface KnowledgeHomeProps {
   providers: RagProviderSummary[];
   onOpenKb: (name: string) => void;
   onOpenEngine: (id: string) => void;
-  onOpenSource: (id: "obsidian" | "marginnote4") => void;
+  onOpenSource: (id: "obsidian" | "marginnote4" | "kiwix") => void;
   onCreate: () => void;
   activeSection: KnowledgeHomeSection;
   onSectionChange: (section: KnowledgeHomeSection) => void;
@@ -48,7 +51,7 @@ function EngineStatusBadge({ status }: { status: ProviderConnectionStatus }) {
   const { t } = useTranslation();
   if (status === "ready") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300">
+      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[12px] font-medium text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300">
         <Check className="h-3 w-3" />
         {t("Ready")}
       </span>
@@ -56,20 +59,20 @@ function EngineStatusBadge({ status }: { status: ProviderConnectionStatus }) {
   }
   if (status === "needs_key") {
     return (
-      <span className="inline-flex items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:bg-amber-950/30 dark:text-amber-300">
+      <span className="inline-flex items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[12px] font-medium text-amber-700 dark:bg-amber-950/30 dark:text-amber-300">
         {t("Needs key")}
       </span>
     );
   }
   if (status === "needs_setup") {
     return (
-      <span className="inline-flex items-center rounded-full bg-sky-100 px-1.5 py-0.5 text-[10px] font-medium text-sky-700 dark:bg-sky-950/30 dark:text-sky-300">
+      <span className="inline-flex items-center rounded-full bg-sky-100 px-1.5 py-0.5 text-[12px] font-medium text-sky-700 dark:bg-sky-950/30 dark:text-sky-300">
         {t("Needs setup")}
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center rounded-full bg-[var(--muted)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--muted-foreground)]">
+    <span className="inline-flex items-center rounded-full bg-[var(--muted)] px-1.5 py-0.5 text-[12px] font-medium text-[var(--muted-foreground)]">
       {t("Not installed")}
     </span>
   );
@@ -155,9 +158,31 @@ export default function KnowledgeHome({
         action: t("Connect library"),
         count: kbs.filter((kb) => kb.metadata?.type === "marginnote4").length,
       },
+      {
+        id: "kiwix" as const,
+        name: t("Kiwix / ZIM"),
+        description: t("Search an existing ZIM archive through kiwix-serve. Articles stay on the server."),
+        action: t("Connect archive"),
+        count: kbs.filter((kb) => kb.metadata?.type === "kiwix").length,
+      },
     ],
     [kbs, t],
   );
+
+  const sections = [
+    {
+      id: "knowledge-bases" as const,
+      label: t("Knowledge bases"),
+      count: kbs.length,
+      icon: Database,
+    },
+    {
+      id: "knowledge-engines" as const,
+      label: t("Knowledge engines"),
+      count: providers.length + externalSources.length,
+      icon: Cpu,
+    },
+  ];
 
   const renderProvider = (provider: RagProviderSummary) => {
     const status = providerConnectionStatus(provider);
@@ -172,16 +197,16 @@ export default function KnowledgeHome({
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <KnowledgeEngineIcon engine={provider.id} size={24} />
-            <span className="truncate text-[13.5px] font-medium text-[var(--foreground)]">
+            <span className="truncate text-[14px] font-medium text-[var(--foreground)]">
               {provider.name}
             </span>
           </div>
           <EngineStatusBadge status={status} />
         </div>
-        <p className="line-clamp-2 text-[11.5px] leading-snug text-[var(--muted-foreground)]">
+        <p className="line-clamp-2 text-[12px] leading-snug text-[var(--muted-foreground)]">
           {provider.description}
         </p>
-        <div className="mt-auto flex items-center gap-2 pt-1 text-[11px] text-[var(--muted-foreground)]">
+        <div className="mt-auto flex items-center gap-2 pt-1 text-[12px] text-[var(--muted-foreground)]">
           {provider.modes &&
             provider.modes.length > 0 &&
             provider.default_mode && (
@@ -205,14 +230,14 @@ export default function KnowledgeHome({
     >
       <div className="flex min-w-0 items-center gap-2.5">
         <KnowledgeEngineIcon engine={source.id} size={26} />
-        <span className="truncate text-[13.5px] font-medium text-[var(--foreground)]">
+        <span className="truncate text-[14px] font-medium text-[var(--foreground)]">
           {source.name}
         </span>
       </div>
-      <p className="line-clamp-2 text-[11.5px] leading-snug text-[var(--muted-foreground)]">
+      <p className="line-clamp-2 text-[12px] leading-snug text-[var(--muted-foreground)]">
         {source.description}
       </p>
-      <div className="mt-auto flex items-center gap-2 pt-1 text-[11px] text-[var(--muted-foreground)]">
+      <div className="mt-auto flex items-center gap-2 pt-1 text-[12px] text-[var(--muted-foreground)]">
         <span>{source.action}</span>
         {source.count > 0 && (
           <span>{t("{{count}} connected", { count: source.count })}</span>
@@ -223,49 +248,53 @@ export default function KnowledgeHome({
   );
 
   return (
-    <div className="min-w-0 flex-1 overflow-y-auto bg-[var(--background)]">
-      <div className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 sm:py-8">
-        {/* Header */}
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <h1 className="text-[19px] font-semibold tracking-tight text-[var(--foreground)]">
-              {t("Knowledge Center")}
-            </h1>
-            <p className="mt-1 text-[12.5px] text-[var(--muted-foreground)]">
-              {t("Manage your knowledge bases and retrieval engines.")}
-            </p>
-          </div>
+    <FeaturePage>
+        <PageHeader
+          icon={BookOpen}
+          title={t("Knowledge Center")}
+          description={t("Manage your knowledge bases and retrieval engines.")}
+          action={
           <button
             type="button"
             onClick={onCreate}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[var(--primary)] px-3.5 py-2 text-[12.5px] font-medium text-[var(--primary-foreground)] transition-opacity hover:opacity-90"
+            className={pageActionClass()}
           >
             <Plus size={14} />
             {t("New knowledge base")}
           </button>
-        </div>
+          }
+        />
 
         <div
           role="tablist"
           aria-label={t("Knowledge Center")}
+          aria-orientation="horizontal"
           className="mt-6 flex border-b border-[var(--border)]"
         >
-          {[
-            {
-              id: "knowledge-bases" as const,
-              label: t("Knowledge bases"),
-              count: kbs.length,
-              icon: Database,
-            },
-            {
-              id: "knowledge-engines" as const,
-              label: t("Knowledge engines"),
-              count: providers.length + externalSources.length,
-              icon: Cpu,
-            },
-          ].map((item) => {
+          {sections.map((item, index) => {
             const active = activeSection === item.id;
             const Icon = item.icon;
+            const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+              const delta =
+                event.key === "ArrowRight" || event.key === "ArrowDown"
+                  ? 1
+                  : event.key === "ArrowLeft" || event.key === "ArrowUp"
+                    ? -1
+                    : 0;
+              if (!delta && event.key !== "Home" && event.key !== "End") return;
+              event.preventDefault();
+              const next =
+                event.key === "Home"
+                  ? 0
+                  : event.key === "End"
+                    ? sections.length - 1
+                    : (index + delta + sections.length) % sections.length;
+              onSectionChange(sections[next].id);
+              event.currentTarget
+                .closest('[role="tablist"]')
+                ?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
+                [next]?.focus();
+            };
             return (
               <button
                 key={item.id}
@@ -273,9 +302,11 @@ export default function KnowledgeHome({
                 type="button"
                 role="tab"
                 aria-selected={active}
-                aria-controls={`${item.id}-panel`}
+                aria-controls={active ? `${item.id}-panel` : undefined}
+                tabIndex={active ? 0 : -1}
                 onClick={() => onSectionChange(item.id)}
-                className={`relative min-w-0 px-4 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ring)] ${
+                onKeyDown={handleKeyDown}
+                className={`relative min-w-0 px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ring)] sm:px-4 ${
                   active
                     ? "text-[var(--primary)]"
                     : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
@@ -284,7 +315,7 @@ export default function KnowledgeHome({
                 <span className="flex items-center gap-2 text-[13px] font-medium">
                   <Icon className="h-4 w-4 shrink-0" strokeWidth={1.7} />
                   <span className="truncate">{item.label}</span>
-                  <span className="rounded-full bg-[var(--muted)] px-1.5 py-0.5 text-[10px] font-normal text-[var(--muted-foreground)]">
+                  <span className="hidden rounded-full bg-[var(--muted)] px-1.5 py-0.5 text-[12px] font-normal text-[var(--muted-foreground)] min-[420px]:inline">
                     {item.count}
                   </span>
                 </span>
@@ -303,16 +334,16 @@ export default function KnowledgeHome({
             aria-labelledby="knowledge-bases-tab"
             className="mt-6 pb-2"
           >
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 className="flex items-center gap-2 text-[11px] font-medium uppercase tracking-wide text-[var(--muted-foreground)]">
+            <div className="mb-3 flex flex-col items-start gap-2 min-[420px]:flex-row min-[420px]:items-center min-[420px]:justify-between">
+              <h2 className="flex items-center gap-2 text-[12px] font-medium uppercase tracking-wide text-[var(--muted-foreground)]">
                 <Database className="h-3.5 w-3.5" />
                 {t("Knowledge bases")}
-                <span className="rounded-full bg-[var(--muted)] px-1.5 py-0.5 text-[10px] text-[var(--muted-foreground)]">
+                <span className="rounded-full bg-[var(--muted)] px-1.5 py-0.5 text-[12px] text-[var(--muted-foreground)]">
                   {kbs.length}
                 </span>
               </h2>
               {kbs.length > 6 && (
-                <div className="relative w-48">
+                <div className="relative w-full min-[420px]:w-48">
                   <Search
                     className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted-foreground)]"
                     aria-hidden
@@ -341,7 +372,7 @@ export default function KnowledgeHome({
                 <button
                   type="button"
                   onClick={onCreate}
-                  className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[var(--primary)] px-3.5 py-2 text-[12.5px] font-medium text-[var(--primary-foreground)] transition-opacity hover:opacity-90"
+                  className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[var(--primary)] px-3.5 py-2 text-[13px] font-medium text-[var(--primary-foreground)] transition-opacity hover:opacity-90"
                 >
                   <Plus size={14} />
                   {t("New knowledge base")}
@@ -352,14 +383,14 @@ export default function KnowledgeHome({
                 {t("No matches")}
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className={pageGridClass(2)}>
                 {filteredKbs.map((kb) => {
                   const docs = kbDocCount(kb);
                   return (
                     <button
-                      key={kb.name}
+                      key={knowledgeBaseRef(kb)}
                       type="button"
-                      onClick={() => onOpenKb(kb.name)}
+                      onClick={() => onOpenKb(knowledgeBaseRef(kb))}
                       className="group flex flex-col gap-2 rounded-2xl border border-[var(--border)] p-4 text-left transition-colors hover:border-[var(--ring)]"
                     >
                       <div className="flex items-start gap-3">
@@ -373,7 +404,7 @@ export default function KnowledgeHome({
                         <div className="min-w-0 flex-1 pt-0.5">
                           <div className="flex items-center gap-2">
                             <StatusDot kb={kb} />
-                            <span className="truncate text-[13.5px] font-medium text-[var(--foreground)]">
+                            <span className="truncate text-[14px] font-medium text-[var(--foreground)]">
                               {kb.name}
                             </span>
                             {kb.is_default && (
@@ -383,7 +414,8 @@ export default function KnowledgeHome({
                               />
                             )}
                           </div>
-                          <div className="mt-2 flex items-center gap-2 text-[11px] text-[var(--muted-foreground)]">
+                          {kb.assigned && kb.provenance_label && <p className="mt-1 truncate text-xs text-[var(--muted-foreground)]">{kb.provenance_label}</p>}
+                          <div className="mt-2 flex items-center gap-2 text-[12px] text-[var(--muted-foreground)]">
                             <span className="rounded-full border border-[var(--border)] px-1.5 py-0.5">
                               {providerName(kbProvider(kb))}
                             </span>
@@ -415,12 +447,12 @@ export default function KnowledgeHome({
                   <h2 className="text-[13px] font-medium text-[var(--foreground)]">
                     {t("Local engines")}
                   </h2>
-                  <p className="mt-0.5 text-[11.5px] text-[var(--muted-foreground)]">
+                  <p className="mt-0.5 text-[12px] text-[var(--muted-foreground)]">
                     {t("Indexes and retrieves on this device.")}
                   </p>
                 </div>
               </div>
-              <div className="grid grid-cols-1 items-stretch gap-3 md:grid-cols-2">
+              <div className={pageGridClass(2)}>
                 {groupedProviders.local.map(renderProvider)}
               </div>
             </section>
@@ -432,12 +464,12 @@ export default function KnowledgeHome({
                   <h2 className="text-[13px] font-medium text-[var(--foreground)]">
                     {t("Server engines")}
                   </h2>
-                  <p className="mt-0.5 text-[11.5px] text-[var(--muted-foreground)]">
+                  <p className="mt-0.5 text-[12px] text-[var(--muted-foreground)]">
                     {t("Connects to a retrieval server you operate.")}
                   </p>
                 </div>
               </div>
-              <div className="grid grid-cols-1 items-stretch gap-3 md:grid-cols-2">
+              <div className={pageGridClass(2)}>
                 {groupedProviders.server.map(renderProvider)}
               </div>
             </section>
@@ -449,12 +481,12 @@ export default function KnowledgeHome({
                   <h2 className="text-[13px] font-medium text-[var(--foreground)]">
                     {t("Cloud services")}
                   </h2>
-                  <p className="mt-0.5 text-[11.5px] text-[var(--muted-foreground)]">
+                  <p className="mt-0.5 text-[12px] text-[var(--muted-foreground)]">
                     {t("Managed providers connected with account credentials.")}
                   </p>
                 </div>
               </div>
-              <div className="grid grid-cols-1 items-stretch gap-3 md:grid-cols-2">
+              <div className={pageGridClass(2)}>
                 {groupedProviders.cloud.map(renderProvider)}
               </div>
             </section>
@@ -466,20 +498,19 @@ export default function KnowledgeHome({
                   <h2 className="text-[13px] font-medium text-[var(--foreground)]">
                     {t("External knowledge sources")}
                   </h2>
-                  <p className="mt-0.5 text-[11.5px] text-[var(--muted-foreground)]">
+                  <p className="mt-0.5 text-[12px] text-[var(--muted-foreground)]">
                     {t(
                       "Connect live libraries and note apps without rebuilding an index.",
                     )}
                   </p>
                 </div>
               </div>
-              <div className="grid grid-cols-1 items-stretch gap-3 md:grid-cols-2">
+              <div className={pageGridClass(2)}>
                 {externalSources.map(renderExternalSource)}
               </div>
             </section>
           </div>
         )}
-      </div>
-    </div>
+    </FeaturePage>
   );
 }

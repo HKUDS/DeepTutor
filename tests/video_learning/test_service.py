@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import sys
+from types import SimpleNamespace
 
 import pytest
 
 from deeptutor.video_learning import service
+from deeptutor.video_learning.marks import create_mark
 
 
 class _Paths:
@@ -79,16 +82,40 @@ def test_transcript_normalization_enforces_the_storage_budget(monkeypatch) -> No
     assert [cue["text"] for cue in cues] == ["1234", "5678"]
 
 
+def test_transcript_normalization_decodes_entities_and_normalizes_whitespace() -> None:
+    cues = service.normalize_cues(
+        [
+            {
+                "start": 0,
+                "duration": 1,
+                "text": "Learn&nbsp;&nbsp;from &#x41; &amp; &#66;",
+            }
+        ]
+    )
+
+    assert cues == [{"start": 0.0, "end": 1.0, "text": "Learn from A & B"}]
+
+
+def test_nested_caption_entities_decode_only_once() -> None:
+    parsed = service.parse_webvtt(
+        "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nUse &amp;lt;tag&amp;gt; literally\n"
+    )
+
+    assert service.normalize_cues(parsed)[0]["text"] == "Use &lt;tag&gt; literally"
+
+
 def test_webvtt_preserves_caption_after_leading_blank_and_inline_tags() -> None:
-    cues = service.parse_webvtt(
-        "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\n \nOpening <c>idea</c>\nand continuation\n"
+    cues = service.normalize_cues(
+        service.parse_webvtt(
+            "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\n \nOpening <c>idea</c>&nbsp;&amp;\nand continuation\n"
+        )
     )
 
     assert cues == [
         {
             "start": 0.0,
             "end": 2.0,
-            "text": "Opening idea and continuation",
+            "text": "Opening idea & and continuation",
         }
     ]
 
@@ -110,6 +137,61 @@ Second line
         {"start": 1.0, "end": 2.5, "text": "Ordinary caption"},
         {"start": 3.0, "end": 4.0, "text": "Second line"},
     ]
+
+
+def test_store_repairs_legacy_caption_entities(isolated: Path) -> None:
+    store = service.TimedMediaStore()
+    material_id = service.material_id_for("dQw4w9WgXcQ")
+    store.save(
+        {
+            "version": 1,
+            "type": "timed_media",
+            "material_id": material_id,
+            "transcript": {
+                "status": "ready",
+                "cues": [{"start": 0, "end": 1, "text": "Learn&nbsp;&nbsp;&amp; apply"}],
+            },
+            "segments": [
+                {"locator": 7, "start": 0, "end": 1, "text": "Learn&nbsp;&nbsp;&amp; apply"}
+            ],
+            "learning": {
+                "last_position": 0,
+                "marks": [{"locator": 7, "quote": "Learn&nbsp;&nbsp;&amp; apply"}],
+            },
+        }
+    )
+
+    with store.lock(material_id):
+        repaired = store.get(material_id, lock_held=True)
+
+    assert repaired["transcript"]["cues"][0]["text"] == "Learn & apply"
+    assert repaired["segments"] == [{"locator": 7, "start": 0, "end": 1, "text": "Learn & apply"}]
+    assert repaired["learning"]["marks"] == [
+        {"locator": 7, "quote": "Learn&nbsp;&nbsp;&amp; apply"}
+    ]
+    persisted = json.loads(store._path(material_id).read_text(encoding="utf-8"))
+    assert persisted["transcript"]["cues"][0]["text"] == "Learn & apply"
+    assert store.get(material_id)["segments"][0]["text"] == "Learn & apply"
+
+
+def test_store_legacy_repair_does_not_decode_nested_entities_twice(isolated: Path) -> None:
+    store = service.TimedMediaStore()
+    material_id = service.material_id_for("dQw4w9WgXcQ")
+    store.save(
+        {
+            "version": 1,
+            "type": "timed_media",
+            "material_id": material_id,
+            "transcript": {
+                "status": "ready",
+                "cues": [{"start": 0, "end": 1, "text": "Use &amp;lt;tag&amp;gt;"}],
+            },
+            "segments": [{"locator": 1, "start": 0, "end": 1, "text": "Use &amp;lt;tag&amp;gt;"}],
+        }
+    )
+
+    assert store.get(material_id)["segments"][0]["text"] == "Use &lt;tag&gt;"
+    assert store.get(material_id)["segments"][0]["text"] == "Use &lt;tag&gt;"
 
 
 def test_invidious_caption_choice_accepts_the_real_snake_case_schema() -> None:
@@ -228,6 +310,10 @@ async def test_provider_switch_preserves_material_and_progress(monkeypatch, isol
     first = await service.resolve_material("https://youtu.be/dQw4w9WgXcQ")
     stored = service.get_timed_media_store().get(first["material_id"])
     stored["learning"]["last_position"] = 42
+    mark = create_mark(
+        stored,
+        {"kind": "key_point", "start_seconds": 1, "end_seconds": 12},
+    )
     service.get_timed_media_store().save(stored)
     service.save_video_learning_settings(
         {
@@ -239,7 +325,39 @@ async def test_provider_switch_preserves_material_and_progress(monkeypatch, isol
     second = await service.resolve_material("https://youtu.be/dQw4w9WgXcQ")
     assert second["material_id"] == first["material_id"]
     assert second["learning"]["last_position"] == 42
+    assert second["learning"]["marks"] == [mark]
     assert second["playback"]["provider"] == "invidious"
+
+
+@pytest.mark.asyncio
+async def test_youtube_captions_resolution_allows_invidious_without_playback_stream(
+    monkeypatch, isolated: Path
+) -> None:
+    service.save_video_learning_settings(
+        {
+            "default_provider": "invidious",
+            "invidious": {"api_base_url": "http://localhost:3000"},
+        }
+    )
+
+    async def metadata(_client, _base, _video_id):
+        return {
+            "title": "Captions only",
+            "captions": [{"label": "English", "languageCode": "en"}],
+        }
+
+    async def transcript(_client, _base, _video_id, _captions, _language, **_kwargs):
+        return ([{"start": 0, "end": 12, "text": "Hello"}], "en", "invidious")
+
+    monkeypatch.setattr(service, "_invidious_metadata", metadata)
+    monkeypatch.setattr(service, "_invidious_transcript", transcript)
+
+    resolution = await service.resolve_youtube_captions("https://youtu.be/dQw4w9WgXcQ")
+
+    assert resolution.metadata["title"] == "Captions only"
+    assert resolution.transcript_source == "invidious"
+    assert resolution.cues == [{"start": 0, "end": 12, "text": "Hello"}]
+    assert resolution.formats == []
 
 
 @pytest.mark.asyncio
@@ -279,7 +397,26 @@ async def test_refresh_invidious_transcript_preserves_playback_and_progress(
             "metadata": {"title": "Retry lesson", "duration_seconds": 120},
             "transcript": {"status": "unavailable", "reason": "unavailable", "cues": []},
             "segments": [],
-            "learning": {"last_position": 42},
+            "learning": {
+                "last_position": 42,
+                "marks": [
+                    {
+                        "mark_id": "0123456789abcdef01234567",
+                        "kind": "review",
+                        "start_seconds": 1,
+                        "end_seconds": 4,
+                        "start_locator": 0,
+                        "end_locator": 0,
+                        "quote": "",
+                        "note": "",
+                        "author": "user",
+                        "source": "immersive",
+                        "metadata": {},
+                        "created_at": "2026-01-01T00:00:00Z",
+                        "updated_at": "2026-01-01T00:00:00Z",
+                    }
+                ],
+            },
             "provider_cache": {
                 "invidious_formats": [{"format_id": "18", "mime_type": "video/mp4"}]
             },
@@ -305,6 +442,7 @@ async def test_refresh_invidious_transcript_preserves_playback_and_progress(
         {"locator": 1, "start": 1, "end": 4, "text": "Recovered caption."}
     ]
     assert refreshed["learning"]["last_position"] == 42
+    assert len(refreshed["learning"]["marks"]) == 1
     assert refreshed["playback"]["format_id"] == "18"
     assert "revision=" in refreshed["playback"]["subtitles_url"]
 
@@ -341,3 +479,39 @@ async def test_refresh_invidious_transcript_does_not_overwrite_on_failure(
     stored = store.get(material_id)
     assert stored["transcript"] == original["transcript"]
     assert stored["learning"] == original["learning"]
+
+
+def test_service_module_does_not_bind_fcntl_at_import() -> None:
+    # Top-level ``import fcntl`` breaks ``deeptutor start`` on Windows (#1140).
+    assert "fcntl" not in service.__dict__
+
+
+def test_timed_media_store_lock_is_cross_platform(isolated: Path) -> None:
+    store = service.TimedMediaStore(root=isolated / "workspace" / "timed_media")
+    material_id = "a" * 32
+    with store.lock(material_id):
+        lock_path = store.root / ".locks" / f"{material_id}.lock"
+        assert lock_path.is_file()
+        assert lock_path.stat().st_size >= 1
+
+
+def test_timed_media_store_uses_msvcrt_locking_on_windows(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[int, int]] = []
+    fake_msvcrt = SimpleNamespace(
+        LK_LOCK=1,
+        LK_UNLCK=2,
+        locking=lambda _fileno, mode, length: calls.append((mode, length)),
+    )
+    monkeypatch.setattr(service, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setitem(sys.modules, "msvcrt", fake_msvcrt)
+
+    store = service.TimedMediaStore(root=isolated / "workspace" / "timed_media")
+    with store.lock("b" * 32):
+        assert calls == [(fake_msvcrt.LK_LOCK, 1)]
+
+    assert calls == [
+        (fake_msvcrt.LK_LOCK, 1),
+        (fake_msvcrt.LK_UNLCK, 1),
+    ]

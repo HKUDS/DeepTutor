@@ -2,9 +2,9 @@
 
 This replaces the deleted TutorBot engine. A partner has NO engine of its
 own: every inbound message becomes one chat turn executed by
-``ChatOrchestrator`` → ``AgenticChatPipeline`` (the exact loop the product
-chat uses), run inside the partner's synthetic user scope so rag / skills /
-notebook tools read the partner workspace natively.
+``TurnEngine`` → ``AgenticChatPipeline`` (the exact loop the product
+chat uses), run inside the bound owner workspace or the partner's private
+synthetic user scope so rag / skills / notebook tools share that data scope.
 
 Event → IM mapping:
 
@@ -13,8 +13,10 @@ Event → IM mapping:
   text (the loop's RESULT is empty for an unresolved ask_user pause — the
   pending question IS the reply, and the user's next IM message simply
   starts the next turn)
-* trace-only narration rounds (``call_role=narration``) → optional
-  ``_progress`` messages (``send_progress`` channel flag)
+* mid-turn commentary rounds (``call_role=narration``) → live ``_progress``
+  messages on a channel that carries them (``send_progress`` flag), and
+  otherwise a prefix of the closing reply, so the reader gets the running
+  commentary either way
 * ``TOOL_CALL``                                  → optional ``_tool_hint``
 """
 
@@ -22,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass
 import hashlib
 import json
@@ -33,7 +36,7 @@ import uuid
 
 from deeptutor.core.context import Attachment, UnifiedContext
 from deeptutor.core.stream import StreamEvent, StreamEventType
-from deeptutor.multi_user.paths import get_current_path_service, user_context
+from deeptutor.multi_user.paths import get_path_service_for_scope
 from deeptutor.partners.bus.events import InboundMessage, OutboundMessage
 from deeptutor.partners.bus.queue import MessageBus
 from deeptutor.partners.helpers import detect_image_mime
@@ -46,9 +49,11 @@ from deeptutor.services.partners.interaction import (
     session_store_for,
 )
 from deeptutor.services.partners.links import linked_user_id
-from deeptutor.services.partners.scope import partner_user
-from deeptutor.services.partners.sessions import PartnerSessionStore
+from deeptutor.services.partners.scope import partner_scope
+from deeptutor.services.partners.sessions import PartnerSessionStore, conversation_scope
 from deeptutor.services.partners.workspace import ensure_partner_workspace, read_soul
+from deeptutor.services.partners.workspace_binding import partner_content_context
+from deeptutor.services.session.artifact_attachments import artifact_attachments
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +63,28 @@ ChannelActivityCallback = Callable[[InboundMessage, dict[str, Any]], Awaitable[N
 _MAX_IMAGE_BYTES = 8 * 1024 * 1024
 _MAX_MEDIA_BYTES = 10 * 1024 * 1024
 _TOOL_HINT_MAX_CHARS = 120
+
+# Channels that post the "thinking…" notice and retract it when the answer
+# starts arriving. Opt-in: a channel that cannot retract would leave it behind.
+_THINKING_NOTICE_CHANNELS = frozenset({"feishu"})
+_THINKING_NOTICES = {
+    "tr": "🤔 Düşünüyorum…",
+    "ar": "🤔 أفكر…",
+    "de": "🤔 Denke nach…",
+    "en": "🤔 Thinking…",
+    "es": "🤔 Pensando…",
+    "fr": "🤔 Réflexion…",
+    "it": "🤔 Sto pensando…",
+    "ja": "🤔 考え中…",
+    "ko": "🤔 생각 중…",
+    "ms": "🤔 Sedang berfikir…",
+    "pl": "🤔 Myślę…",
+    "pt": "🤔 Pensando…",
+    "ru": "🤔 Думаю…",
+    "uk": "🤔 Думаю…",
+    "zh": "🤔 正在思考…",
+    "zh-tw": "🤔 正在思考…",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,6 +124,31 @@ def _format_tool_hint(tool_name: str, args: Any) -> str:
     if len(hint) > _TOOL_HINT_MAX_CHARS:
         hint = hint[: _TOOL_HINT_MAX_CHARS - 1] + "…"
     return hint
+
+
+def _thread_delivery_meta(msg: InboundMessage) -> dict[str, Any]:
+    """Channel thread/reply identifiers to echo back onto outbound sends.
+
+    Telegram forum (topic) groups route outbound replies by
+    ``message_thread_id``, falling back to a ``message_id`` → thread cache
+    keyed off the message being replied to (see ``TelegramChannel.send``).
+    Both keys live on the *inbound* message's metadata but were never copied
+    onto outbound messages, so every reply landed in the group's General
+    topic instead of the topic the user actually wrote in (#1461). Channels
+    that don't use these keys simply ignore them.
+    """
+    in_meta = msg.metadata or {}
+    meta: dict[str, Any] = {}
+    for key in (
+        "message_thread_id",
+        "message_id",
+        "_feishu_model_picker_message_id",
+        "_feishu_model_picker_id",
+    ):
+        value = in_meta.get(key)
+        if value is not None:
+            meta[key] = value
+    return meta
 
 
 class PartnerRunner:
@@ -170,7 +222,7 @@ class PartnerRunner:
                 },
             )
 
-        delivery_meta: dict[str, Any] = {}
+        delivery_meta: dict[str, Any] = _thread_delivery_meta(msg)
         try:
             final = await self.process_message(
                 msg,
@@ -289,9 +341,11 @@ class PartnerRunner:
                     save_config=self.save_config,
                 ).dispatch(msg)
                 if command is not None:
+                    if delivery_meta is not None and command.metadata:
+                        delivery_meta.update(command.metadata)
                     return command.content
 
-            final, turn_events = await self._run_turn(
+            final, turn_events, generated_attachments = await self._run_turn(
                 msg,
                 store=store,
                 on_event=on_event,
@@ -301,14 +355,31 @@ class PartnerRunner:
             if options.persist:
                 activity_id = str((msg.metadata or {}).get("_web_activity_id") or "").strip()
                 activity_meta = {"activity_id": activity_id} if activity_id else None
+                inbound_meta = msg.metadata or {}
                 store.append(
                     session_key,
                     "user",
                     msg.content,
                     channel=msg.channel,
                     sender_id=msg.sender_id,
-                    metadata=activity_meta,
-                    attachments=list((msg.metadata or {}).get("_attachment_records") or []),
+                    chat_id=msg.chat_id,
+                    scope=conversation_scope(
+                        msg.channel,
+                        str(
+                            inbound_meta.get("chat_type") or inbound_meta.get("channel_type") or ""
+                        ),
+                    ),
+                    metadata=(
+                        {
+                            **(activity_meta or {}),
+                            "scheduled_description": inbound_meta["_scheduled_description"],
+                            "scheduled_job_id": inbound_meta["_cron_job_id"],
+                        }
+                        if inbound_meta.get("_cron_job_id")
+                        and "_scheduled_description" in inbound_meta
+                        else activity_meta
+                    ),
+                    attachments=list(inbound_meta.get("_attachment_records") or []),
                 )
                 if final:
                     store.append(
@@ -316,8 +387,17 @@ class PartnerRunner:
                         "assistant",
                         final,
                         channel=msg.channel,
-                        metadata=activity_meta,
+                        metadata={
+                            **(activity_meta or {}),
+                            **(
+                                {"model_turn": inbound_meta["_model_turn"]}
+                                if inbound_meta.get("_model_turn")
+                                else {}
+                            ),
+                        }
+                        or None,
                         events=turn_events or None,
+                        attachments=generated_attachments or None,
                     )
             return final
 
@@ -329,12 +409,12 @@ class PartnerRunner:
         on_event: EventCallback | None = None,
         delivery_meta: dict[str, Any] | None = None,
         options: PartnerTurnOptions | None = None,
-    ) -> tuple[str, list[dict[str, Any]]]:
+    ) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]]]:
         ensure_partner_workspace(self.partner_id)
         primary = getattr(self.config, "llm_selection", None) or None
         backup = getattr(self.config, "backup_llm_selection", None) or None
 
-        final_text, errors, events = await self._execute_turn(
+        final_text, errors, events, generated_attachments = await self._execute_turn(
             msg,
             store=store,
             selection=primary,
@@ -350,7 +430,7 @@ class PartnerRunner:
             )
             if delivery_meta is not None:
                 delivery_meta.pop("_streamed", None)
-            final_text, errors, events = await self._execute_turn(
+            final_text, errors, events, generated_attachments = await self._execute_turn(
                 msg,
                 store=store,
                 selection=backup,
@@ -361,7 +441,7 @@ class PartnerRunner:
 
         if not final_text and errors:
             final_text = f"Sorry, the turn failed: {errors[-1]}"
-        return final_text, events
+        return final_text, events, generated_attachments
 
     async def _execute_turn(
         self,
@@ -372,7 +452,7 @@ class PartnerRunner:
         on_event: EventCallback | None = None,
         delivery_meta: dict[str, Any] | None = None,
         options: PartnerTurnOptions | None = None,
-    ) -> tuple[str, list[str], list[dict[str, Any]]]:
+    ) -> tuple[str, list[str], list[dict[str, Any]], list[dict[str, Any]]]:
         """Run one chat turn with *selection* active; returns (final, errors, events).
 
         ``events`` is the turn's trace (every StreamEvent except done/session,
@@ -391,7 +471,7 @@ class PartnerRunner:
         becomes the reply (the final outbound is then marked ``_streamed``
         so the channel doesn't send it twice).
         """
-        from deeptutor.runtime.orchestrator import ChatOrchestrator
+        from deeptutor.runtime.turn_engine import get_turn_engine
         from deeptutor.services.model_selection.runtime import (
             activate_llm_selection,
             reset_llm_selection,
@@ -406,6 +486,8 @@ class PartnerRunner:
         answer_visible_parts: list[str] = []
         errors: list[str] = []
         turn_events: list[dict[str, Any]] = []
+        generated_attachments: list[dict[str, Any]] = []
+        seen_artifact_urls: set[str] = set()
         wants_stream = False
         context: UnifiedContext | None = None
 
@@ -423,7 +505,12 @@ class PartnerRunner:
         # the model catalog lives in the admin workspace, and the scoped config
         # rides the same async context into the orchestrator task.
         llm_token = None
+        content_stack = ExitStack()
+        msg.metadata.pop("_model_turn", None)
         try:
+            shared_workspace = bool(getattr(self.config, "workspace_id", ""))
+            if shared_workspace:
+                content_stack.enter_context(partner_content_context(self.partner_id, self.config))
             options = options or PartnerTurnOptions()
             context = self._build_context(msg, store=store, options=options)
             turn_id = str(context.metadata.get("turn_id") or "")
@@ -437,22 +524,47 @@ class PartnerRunner:
             wants_stream = is_im and send_progress and bool(msg.metadata.get("_wants_stream"))
 
             _config, llm_token = activate_llm_selection(selection)
-            # RAG / skills / notebooks resolve to the Partner's shared synthetic
-            # workspace. Partner-only memory tools additionally read the turn
+            logger.info(
+                "Partner %s turn %s on %s: live streaming %s",
+                self.partner_id,
+                turn_id or "-",
+                msg.channel,
+                "on" if wants_stream else "off",
+            )
+            # Reasoning tokens are never delivered to channels, so a
+            # thinking-heavy turn looks like a dead bot until the first answer
+            # token. Give the reader a notice they can watch, and let the
+            # channel retract it once the answer starts arriving.
+            if is_im and send_progress and msg.channel in _THINKING_NOTICE_CHANNELS:
+                await self._publish_thinking_notice(msg)
+            if options.conversation_history is None:
+                context.runtime.model_history = store.model_history(
+                    session_key=msg.session_key,
+                    route={
+                        "provider": _config.binding,
+                        "model": _config.model,
+                    },
+                )
+            # RAG / skills / notebooks use the bound content workspace or the
+            # Partner's private synthetic scope. Memory tools read the turn
             # context below: assigned users get a private relationship-memory
             # directory and their own L3 as read-only shared context; admin and
             # IM turns retain the legacy Partner/admin paths. Product-chat
             # read_memory / write_memory remain suppressed on Partner turns.
-            with user_context(partner_user(self.partner_id, name=self.config.name)):
+            with (
+                nullcontext()
+                if shared_workspace
+                else partner_content_context(self.partner_id, self.config)
+            ):
                 turn_context = build_partner_turn_context(
                     self.partner_id,
                     msg.actor,
                     store,
-                    legacy_own_memory=get_current_path_service(),
+                    legacy_own_memory=get_path_service_for_scope(partner_scope(self.partner_id)),
+                    partner_name=self.config.name,
                 )
                 with partner_turn_context(turn_context):
-                    orchestrator = ChatOrchestrator()
-                    event_stream = orchestrator.handle(context)
+                    event_stream = get_turn_engine().execute(context)
                     async for event in event_stream:
                         if on_event is not None:
                             await on_event(event)
@@ -465,6 +577,16 @@ class PartnerRunner:
                             StreamEventType.SESSION,
                         ):
                             turn_events.append(event.to_dict())
+
+                        # Persist generated workspace items alongside the
+                        # partner reply.  The Web UI needs their opaque URLs
+                        # to turn a model-written relative Markdown path into
+                        # an actual download action after a refresh.
+                        for attachment in artifact_attachments(event):
+                            url = str(attachment.get("url") or "")
+                            if url and url not in seen_artifact_urls:
+                                seen_artifact_urls.add(url)
+                                generated_attachments.append(attachment)
 
                         if event.type == StreamEventType.CONTENT:
                             call_id = str(meta.get("call_id") or "")
@@ -493,19 +615,25 @@ class PartnerRunner:
                                 call_id = str(meta.get("call_id") or "")
                                 raw_text = "".join(round_buffers.pop(call_id, []))
                                 text = raw_text.strip()
-                                if meta.get("answer_visible") is True:
-                                    if raw_text:
-                                        answer_visible_parts.append(raw_text)
-                                    if call_id in streamed_rounds:
-                                        ended_rounds.add(call_id)
-                                        await self._publish_stream_end(msg, turn_id, call_id)
-                                    continue
                                 if call_id in streamed_rounds:
                                     # Already streamed live — freeze the segment.
                                     ended_rounds.add(call_id)
                                     await self._publish_stream_end(msg, turn_id, call_id)
-                                elif is_im and send_progress and text:
+                                elif not is_im:
+                                    # The web surface renders each round itself,
+                                    # in place. Folding the text into the reply
+                                    # as well would show it twice.
+                                    pass
+                                elif send_progress and text:
+                                    # This channel carries commentary live, so
+                                    # the reader already has it and the closing
+                                    # reply must not repeat it.
                                     await self._publish_hint(msg, text, tool_hint=False)
+                                elif raw_text:
+                                    # Nothing carried it live. Keep it for the
+                                    # closing reply so the reader still gets the
+                                    # running commentary, in the order written.
+                                    answer_visible_parts.append(raw_text)
 
                         elif event.type == StreamEventType.RESULT and event.source == "chat":
                             final_text = str(meta.get("response") or "")
@@ -516,7 +644,10 @@ class PartnerRunner:
             logger.exception("Partner %s turn crashed", self.partner_id)
             errors.append(f"{type(exc).__name__}: {exc}")
         finally:
+            if context is not None and context.runtime.model_turn is not None:
+                msg.metadata["_model_turn"] = context.runtime.model_turn
             reset_llm_selection(llm_token)
+            content_stack.close()
 
         if not final_text.strip():
             final_text = terminator_text.strip()
@@ -544,7 +675,9 @@ class PartnerRunner:
         # round. The protocol acknowledgement from that later round is never the
         # user's answer; restore the saved text at the Partner boundary.
         if context is not None:
-            group_answer = str(context.metadata.get("_partner_group_formal_answer") or "").strip()
+            group_answer = str(
+                context.extension("partner_group").get("formal_answer") or ""
+            ).strip()
             if group_answer:
                 final_text = group_answer
 
@@ -552,17 +685,19 @@ class PartnerRunner:
         # rounds after a crash) so channels can flush their edit buffers.
         for call_id in streamed_rounds:
             if call_id not in ended_rounds:
-                await self._publish_stream_end(msg, turn_id, call_id)
                 # The reply is "already delivered" only when the live-streamed
                 # text matches what the caller is about to send.
-                if (
+                is_final_stream = bool(
                     delivery_meta is not None
                     and final_text
                     and streamed_rounds[call_id].strip() == final_text
-                ):
+                )
+                await self._publish_stream_end(msg, turn_id, call_id, final_stream=is_final_stream)
+                if is_final_stream:
                     delivery_meta["_streamed"] = True
+                    delivery_meta["_stream_id"] = f"{turn_id}:{call_id}"
 
-        return final_text, errors, turn_events
+        return final_text, errors, turn_events, generated_attachments
 
     # ── context assembly ──────────────────────────────────────────
 
@@ -589,12 +724,21 @@ class PartnerRunner:
         )
         msg.metadata["_attachment_records"] = attachment_records
 
-        # Partner-scope context blocks (soul / skills / KBs) are assembled
-        # inside the partner scope so the same service locators the chat
-        # turn-runtime uses resolve to the partner workspace.
-        with user_context(partner_user(self.partner_id, name=self.config.name)):
-            skills_manifest = self._build_skills_manifest()
+        # Assemble resource context in the same scope the turn's tools use.
+        # The Soul remains in the Partner's private store in either mode.
+        with partner_content_context(self.partner_id, self.config):
+            active_skills, skills_manifest = self._build_skill_context()
             kb_names = self._list_kb_names()
+            workspace_runtime = None
+            if getattr(self.config, "workspace_id", ""):
+                from deeptutor.services.workspace import get_content_workspace_service
+
+                workspace_runtime = get_content_workspace_service().create_runtime_context(
+                    capability="chat",
+                    session_id=f"partner:{self.partner_id}:{session_key}",
+                    turn_id=turn_id,
+                    workspace_id=self.config.workspace_id,
+                )
 
         metadata: dict[str, Any] = {
             "turn_id": turn_id,
@@ -685,10 +829,21 @@ class PartnerRunner:
                 "that approval-gated protocol; otherwise finish with your own answer."
             ).strip()
 
+        from deeptutor.core.context import TurnRuntimeContext
+
         return UnifiedContext(
             session_id=f"partner:{self.partner_id}:{session_key}",
             user_message=user_message,
             conversation_history=history,
+            runtime=TurnRuntimeContext(
+                workspace=workspace_runtime,
+                model_history=store.model_history(session_key)
+                if options.conversation_history is None
+                else None,
+                previous_model_turn=store.previous_model_turn(session_key)
+                if options.conversation_history is None
+                else None,
+            ),
             enabled_tools=self._resolved_enabled_tools(),
             allowed_builtin_tools=self._resolved_builtin_tools(),
             active_capability="chat",
@@ -697,6 +852,7 @@ class PartnerRunner:
             language=self._language(),
             persona_context=persona_context,
             skills_manifest=skills_manifest,
+            active_skills_context=active_skills,
             source_manifest=source_manifest,
             metadata=metadata,
         )
@@ -738,7 +894,12 @@ class PartnerRunner:
             return None
         return [str(name) for name in configured]
 
-    def _build_skills_manifest(self) -> str:
+    def _build_skill_context(self) -> tuple[str, str]:
+        """``(active_skills, skills_manifest)``, split like chat's executor."""
+        if getattr(self.config, "workspace_id", ""):
+            from deeptutor.services.skill.runtime import skill_context
+
+            return skill_context()
         try:
             from deeptutor.services.skill.service import (
                 get_skill_service,
@@ -747,17 +908,28 @@ class PartnerRunner:
 
             service = get_skill_service()
             entries = service.summary_entries()
-            always_block = service.load_always_for_context()
-            return "\n\n".join(
-                part for part in (always_block, render_skills_manifest(entries)) if part
-            )
+            return service.load_always_for_context(), render_skills_manifest(entries)
         except Exception:
             logger.warning(
                 "Failed to build skills manifest for partner %s", self.partner_id, exc_info=True
             )
-            return ""
+            return "", ""
 
     def _list_kb_names(self) -> list[str]:
+        if getattr(self.config, "workspace_id", ""):
+            from deeptutor.knowledge.kb_types import supports_rag_retrieval
+            from deeptutor.multi_user.knowledge_access import (
+                list_visible_knowledge_bases,
+                resolve_kb_metadata,
+            )
+
+            return [
+                row["id"]
+                for row in list_visible_knowledge_bases()
+                if row.get("available") is not False
+                and (metadata := resolve_kb_metadata(row["id"])) is not None
+                and supports_rag_retrieval(metadata)
+            ]
         try:
             from deeptutor.knowledge.manager import KnowledgeBaseManager
             from deeptutor.services.path_service import get_path_service
@@ -771,8 +943,29 @@ class PartnerRunner:
             return []
 
     def _language(self) -> str:
+        """Return the partner's reply language.
+
+        An explicit partner language wins. An empty value means "Auto": follow
+        the account's model output language, so a user who selected French gets
+        French replies instead of the historical English fallback.
+        """
+        from deeptutor.services.settings.interface_settings import (
+            _normalize_response_language,
+            get_response_language,
+        )
+
         lang = str(getattr(self.config, "language", "") or "").strip().lower()
-        return "zh" if lang.startswith("zh") else "en"
+        if not lang:
+            try:
+                lang = get_response_language(default="en")
+            except Exception:
+                logger.warning(
+                    "Could not read the account response language for partner %s",
+                    self.partner_id,
+                    exc_info=True,
+                )
+                lang = "en"
+        return _normalize_response_language(lang, default="en")
 
     def _channel_delivery_flag(self, channel_name: str, name: str, *, default: bool) -> bool:
         channels = getattr(self.config, "channels", None) or {}
@@ -956,7 +1149,36 @@ class PartnerRunner:
                 channel=msg.channel,
                 chat_id=msg.chat_id,
                 content=text,
-                metadata={"_progress": True, "_tool_hint": tool_hint},
+                metadata={
+                    "_progress": True,
+                    "_tool_hint": tool_hint,
+                    **_thread_delivery_meta(msg),
+                },
+            )
+        )
+
+    async def _publish_thinking_notice(self, msg: InboundMessage) -> None:
+        """Post a short "thinking…" placeholder before the first answer token.
+
+        Only channels that can retract it (see ``_THINKING_NOTICE_CHANNELS``)
+        are targeted, so a channel that would leave the notice behind is
+        unaffected.
+        """
+        language = self._language()
+        notice = _THINKING_NOTICES.get(
+            language,
+            _THINKING_NOTICES.get(language.split("-", 1)[0], _THINKING_NOTICES["en"]),
+        )
+        await self.bus.publish_outbound(
+            OutboundMessage(
+                channel=msg.channel,
+                chat_id=msg.chat_id,
+                content=notice,
+                metadata={
+                    "_progress": True,
+                    "_thinking_notice": True,
+                    **_thread_delivery_meta(msg),
+                },
             )
         )
 
@@ -968,17 +1190,33 @@ class PartnerRunner:
                 channel=msg.channel,
                 chat_id=msg.chat_id,
                 content=delta,
-                metadata={"_stream_delta": True, "_stream_id": f"{turn_id}:{call_id}"},
+                metadata={
+                    "_stream_delta": True,
+                    "_stream_id": f"{turn_id}:{call_id}",
+                    **_thread_delivery_meta(msg),
+                },
             )
         )
 
-    async def _publish_stream_end(self, msg: InboundMessage, turn_id: str, call_id: str) -> None:
+    async def _publish_stream_end(
+        self,
+        msg: InboundMessage,
+        turn_id: str,
+        call_id: str,
+        *,
+        final_stream: bool = False,
+    ) -> None:
         await self.bus.publish_outbound(
             OutboundMessage(
                 channel=msg.channel,
                 chat_id=msg.chat_id,
                 content="",
-                metadata={"_stream_end": True, "_stream_id": f"{turn_id}:{call_id}"},
+                metadata={
+                    "_stream_end": True,
+                    "_stream_id": f"{turn_id}:{call_id}",
+                    **({"_stream_final": True} if final_stream else {}),
+                    **_thread_delivery_meta(msg),
+                },
             )
         )
 

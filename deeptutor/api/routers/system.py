@@ -9,13 +9,19 @@ import json
 import time
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
 
+from deeptutor.api.contracts.turn_protocol import (
+    MINIMUM_WEB_PROTOCOL_VERSION,
+    PROTOCOL_VERSION,
+    RuntimeStatus,
+)
 from deeptutor.api.routers.auth import require_admin
 from deeptutor.multi_user.context import get_current_user
 from deeptutor.runtime import memory_probe
 from deeptutor.services.app_update import (
+    SYSTEMD_UPDATE_REASON,
     Installation,
     UpdateInProgressError,
     UpdateJob,
@@ -26,6 +32,7 @@ from deeptutor.services.app_update import (
     detect_installation,
     get_version_check_service,
     launcher_available,
+    running_under_systemd_service,
     update_store_root,
 )
 from deeptutor.services.config import (
@@ -33,10 +40,43 @@ from deeptutor.services.config import (
     resolve_search_runtime_config,
     supported_search_providers_hint,
 )
-from deeptutor.services.embedding import get_embedding_client, get_embedding_config
-from deeptutor.services.llm import complete as llm_complete
-from deeptutor.services.llm import get_llm_config, get_token_limit_kwargs
-from deeptutor.services.search import web_search
+
+
+def get_embedding_client(*args, **kwargs):
+    from deeptutor.services.embedding.client import get_embedding_client as resolve
+
+    return resolve(*args, **kwargs)
+
+
+def get_embedding_config(*args, **kwargs):
+    from deeptutor.services.embedding.config import get_embedding_config as resolve
+
+    return resolve(*args, **kwargs)
+
+
+def get_llm_config(*args, **kwargs):
+    from deeptutor.services.llm.config import get_llm_config as resolve
+
+    return resolve(*args, **kwargs)
+
+
+def get_token_limit_kwargs(*args, **kwargs):
+    from deeptutor.services.llm.config import get_token_limit_kwargs as resolve
+
+    return resolve(*args, **kwargs)
+
+
+async def llm_complete(*args, **kwargs):
+    from deeptutor.services.llm import complete
+
+    return await complete(*args, **kwargs)
+
+
+def web_search(*args, **kwargs):
+    from deeptutor.services.search import web_search as search
+
+    return search(*args, **kwargs)
+
 
 router = APIRouter()
 
@@ -66,9 +106,36 @@ def get_update_installation() -> Installation:
 
 
 def get_turn_activity():
-    from deeptutor.services.session import get_turn_runtime_manager
+    from deeptutor.app.container import get_application_container
 
-    return get_turn_runtime_manager()
+    return get_application_container().runtime_registry.get(
+        get_application_container().store_provider.get()
+    )
+
+
+@router.get(
+    "/runtime",
+    dependencies=[Depends(require_admin)],
+    response_model=RuntimeStatus,
+)
+async def get_runtime_status(request: Request) -> RuntimeStatus:
+    """Return credential-free coordination and worker diagnostics."""
+
+    from deeptutor.app.container import get_application_container
+
+    container = getattr(request.app.state, "application_container", None)
+    if container is None:
+        container = get_application_container()
+        await container.start()
+    report = await container.runtime_report()
+    return RuntimeStatus.model_validate(
+        {
+            **report,
+            "leader_healthy": bool(report.get("leader_id")),
+            "protocol_version": PROTOCOL_VERSION,
+            "minimum_web_protocol_version": MINIMUM_WEB_PROTOCOL_VERSION,
+        }
+    )
 
 
 def _job_payload(job: UpdateJob | None) -> dict[str, Any] | None:
@@ -204,6 +271,8 @@ async def request_managed_update(_request: ManagedUpdateRequest) -> dict[str, An
     settings = get_runtime_settings_service().load_system()
     if not settings["version_check_enabled"]:
         raise HTTPException(status_code=409, detail="Version checks are disabled")
+    if running_under_systemd_service():
+        raise HTTPException(status_code=409, detail=SYSTEMD_UPDATE_REASON)
     if not launcher_available():
         raise HTTPException(
             status_code=409,
@@ -244,36 +313,6 @@ async def request_managed_update(_request: ManagedUpdateRequest) -> dict[str, An
             detail="Finish the active conversation before updating DeepTutor.",
         )
     return _job_payload(job) or {}
-
-
-@router.get("/runtime-topology")
-async def get_runtime_topology():
-    """
-    Describe the current execution topology.
-
-    This makes the unified runtime explicit for operators and frontend code:
-    interactive chat turns should prefer `/api/v1/ws`, while a few routers still
-    exist as compatibility or isolated subsystem endpoints.
-    """
-    return {
-        "primary_runtime": {
-            "transport": "/api/v1/ws",
-            "manager": "TurnRuntimeManager",
-            "orchestrator": "ChatOrchestrator",
-            "session_store": "SQLiteSessionStore",
-            "capability_entry": "CapabilityRegistry",
-            "tool_entry": "ToolRegistry",
-        },
-        "compatibility_routes": [
-            {"router": "chat", "mode": "legacy_adapter_target"},
-            {"router": "solve", "mode": "legacy_adapter_target"},
-            {"router": "question", "mode": "legacy_specialized"},
-            {"router": "research", "mode": "legacy_specialized"},
-        ],
-        "isolated_subsystems": [
-            {"router": "co_writer", "mode": "independent_subsystem"},
-        ],
-    }
 
 
 @router.get("/status")
@@ -338,7 +377,7 @@ async def get_system_status():
                 result["search"]["status"] = "not_configured"
                 result["search"]["error"] = (
                     f"{search_config.requested_provider} requires api_key. "
-                    "Set profile.api_key in Settings > Catalog."
+                    "Set profile.api_key in Settings > Search."
                 )
             elif search_config.provider == "none":
                 result["search"]["status"] = "disabled"
@@ -552,7 +591,7 @@ async def test_search_connection():
             return TestResponse(
                 success=False,
                 message="Search is disabled",
-                error="Set a Search provider in Settings > Catalog.",
+                error="Set a Search provider in Settings > Search.",
             )
         if search_config.unsupported_provider:
             return TestResponse(
@@ -566,7 +605,7 @@ async def test_search_connection():
             return TestResponse(
                 success=False,
                 message=f"Search provider `{search_config.requested_provider}` missing credentials.",
-                error="Set profile.api_key in Settings > Catalog.",
+                error="Set profile.api_key in Settings > Search.",
             )
         result = web_search("DeepTutor health check", provider=search_config.provider)
         response_time = (time.time() - start_time) * 1000

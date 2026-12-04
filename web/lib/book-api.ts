@@ -1,3 +1,4 @@
+import { activeWorkspaceId, scopedUrl } from "@/lib/workspace-scope";
 import { apiFetch, apiUrl, wsUrl } from "@/lib/api";
 import {
   BookSocketOperationError,
@@ -16,9 +17,11 @@ import type {
   Spine,
   Block,
   GenerationSummary,
+  GenerationTiming,
 } from "@/lib/book-types";
 
-const BASE = "/api/v1/book";
+const BASE = "/api";
+const BOOK_WS_PATH = "/ws/books";
 
 export class BookApiError extends Error {
   constructor(
@@ -37,7 +40,7 @@ function requestOverSocket<T extends BookWsEvent>(
   resultType: string,
   onEvent?: (event: BookWsEvent) => void,
 ): Promise<T> {
-  return runBookSocketOperation<T>(() => new WebSocket(wsUrl(`${BASE}/ws`)), {
+  return runBookSocketOperation<T>(() => new WebSocket(wsUrl(BOOK_WS_PATH)), {
     message,
     resultType,
     onEvent,
@@ -90,6 +93,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export interface CreateBookPayload {
+  source_refs?: import("@/lib/learning-api").TopicSourceInput[];
   user_intent: string;
   chat_session_id?: string;
   chat_selections?: Array<{ session_id: string; message_ids: number[] }>;
@@ -134,15 +138,20 @@ export const bookApi = {
       `/books/${encodeURIComponent(book_id)}` +
         (options?.includeBlocks === false ? "?include_blocks=false" : ""),
     ),
-  delete: (book_id: string) =>
+  delete: (book_id: string, workspaceId = activeWorkspaceId()) =>
     request<{ deleted: boolean; book_id: string }>(
-      `/books/${encodeURIComponent(book_id)}`,
-      { method: "DELETE" },
+      scopedUrl(`/books/${encodeURIComponent(book_id)}`, workspaceId),
+      {
+        method: "DELETE",
+      },
     ),
+  previewEdit: (bookId: string, edit: BookEditInput) => request<BookEditProposal>(`/books/${encodeURIComponent(bookId)}/edits/preview`, { method: "POST", body: JSON.stringify(edit) }),
+  listEdits: (bookId: string, pageId?: string) => request<{ edits: BookEditProposal[] }>(`/books/${encodeURIComponent(bookId)}/edits${pageId ? `?page_id=${encodeURIComponent(pageId)}` : ""}`),
+  applyEdit: (bookId: string, editId: string, revision: number, undo = false) => request<BookEditProposal>(`/books/${encodeURIComponent(bookId)}/edits/${encodeURIComponent(editId)}/${undo ? "undo" : "apply"}`, { method: "POST", body: JSON.stringify({ expected_revision: revision }) }),
   getSpine: (book_id: string) =>
     request<{ spine: Spine }>(`/books/${encodeURIComponent(book_id)}/spine`),
   getPage: (book_id: string, page_id: string) =>
-    request<{ page: Page }>(
+    request<{ page: Page; generation?: GenerationTiming | null }>(
       `/books/${encodeURIComponent(book_id)}/pages/${encodeURIComponent(page_id)}`,
     ),
   create: (
@@ -180,6 +189,11 @@ export const bookApi = {
     spine?: Spine,
     auto_compile = true,
     expected_revision?: number,
+    /**
+     * Which block types the chapters may contain. `undefined` leaves the
+     * book's current choice alone; `[]` clears it back to no restriction.
+     */
+    block_types?: string[],
   ) =>
     request<{ pages: Page[]; book_revision: number }>("/books/confirm-spine", {
       method: "POST",
@@ -188,8 +202,15 @@ export const bookApi = {
         spine: spine ?? null,
         auto_compile,
         expected_revision,
+        block_types: block_types ?? null,
       }),
     }),
+
+  /** The block types the architect can plan, straight from the planner. */
+  blockTypes: () =>
+    request<{
+      block_types: Array<{ value: string; planner_default: boolean }>;
+    }>("/books/block-types"),
   compilePage: (
     book_id: string,
     page_id: string,
@@ -344,6 +365,7 @@ export const bookApi = {
     user_answer?: string;
     /** Omit for a written answer the reader revealed but didn't self-grade. */
     is_correct?: boolean;
+    submission_id?: string;
   }) =>
     request<{ progress: Progress }>("/books/quiz-attempt", {
       method: "POST",
@@ -370,6 +392,13 @@ export const bookApi = {
   /** Re-queue unfinished pages, keeping everything already compiled. */
   resume: (book_id: string, expected_revision?: number) =>
     request<{ pages: Page[]; book_revision: number }>("/books/resume", {
+      method: "POST",
+      body: JSON.stringify({ book_id, expected_revision }),
+    }),
+
+  /** Stop queued and in-flight generation while preserving completed output. */
+  pause: (book_id: string, expected_revision?: number) =>
+    request<{ pages: Page[]; book_revision: number }>("/books/pause", {
       method: "POST",
       body: JSON.stringify({ book_id, expected_revision }),
     }),
@@ -462,9 +491,7 @@ export const bookApi = {
     },
   ) =>
     request<{ capture: LearningCapture }>(
-      `/books/${encodeURIComponent(book_id)}/learning-captures/${encodeURIComponent(
-        capture_id,
-      )}`,
+      `/books/${encodeURIComponent(book_id)}/learning-captures/${encodeURIComponent(capture_id)}`,
       {
         method: "PATCH",
         body: JSON.stringify(payload),
@@ -472,21 +499,16 @@ export const bookApi = {
     ),
 };
 
-export interface LegacyChatSession {
-  session_id: string;
-  messages?: Array<{ role: string; content: string }>;
-}
-
-export async function getLegacyChatSession(
-  session_id: string,
-): Promise<LegacyChatSession | null> {
-  const res = await apiFetch(
-    apiUrl(`/api/v1/chat/sessions/${encodeURIComponent(session_id)}`),
-  );
-  if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`chat session ${session_id} → ${res.status}`);
-  return (await res.json()) as LegacyChatSession;
-}
-
 // Re-exported so callers can keep importing the event type from book-api.
 export type { BookWsEvent } from "@/lib/book-ws-operation";
+
+
+export interface BookEditInput {
+  action: "add_chapter" | "rename_chapter" | "move_chapter" | "delete_chapter" | "add_page" | "rename_page" | "move_page" | "delete_page" | "insert_block" | "extend_page";
+  chapter_id?: string; page_id?: string; title?: string; body?: string; position?: number;
+  learning_objectives?: string[];
+}
+export interface BookEditProposal {
+  id: string; book_id: string; page_id: string; expected_revision: number; applied_revision?: number;
+  status: string; diff: string; source_session_id: string; source_turn_id: string; edit: BookEditInput;
+}

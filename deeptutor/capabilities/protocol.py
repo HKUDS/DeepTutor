@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Iterable, Protocol
 
 from deeptutor.core.context import UnifiedContext
 
-# ── Keys a capability may write into ``context.metadata`` for the runtime ──────
+# ── Legacy completion keys ──────────────────────────────────────────────────────────
 #
-# Turn metadata is a shared scratchpad, so the handful of keys the runtime
-# itself reads back are named here, next to the interface a capability author is
-# already reading. Anything else in there is private to whoever put it.
+# New capabilities use the typed ``interaction`` and ``capability_output``
+# fields. These names remain for one-version compatibility with extensions that
+# still publish completion values through serializable metadata.
 
 #: Set truthy during ``on_user_resume`` to end the turn without another LLM
 #: round — the capability owns the final message from that point on. The user's
@@ -22,21 +22,28 @@ END_LOOP = "end_loop"
 #: event.
 AGENT_OUTPUT = "agent_output"
 
-#: A dict of extras to publish alongside it. Only this sub-dict is forwarded —
-#: never ``context.metadata`` whole, which holds live callables and the user's
-#: own answers — so a capability states exactly what may leave the turn.
+#: A dict of extras to publish alongside it. Only this sub-dict is forwarded,
+#: so a capability states exactly what may leave the turn.
 EVENT_METADATA = "event_metadata"
 
 
 @dataclass(frozen=True, slots=True)
 class PromptBlock:
-    """One named prompt fragment contributed to the loop system prompt."""
+    """One named prompt fragment contributed to the loop system prompt.
+
+    ``runtime`` marks a fact that can change between turns of one session
+    (a selected draft, the open document, a roster). Runtime blocks never
+    enter the system prompt: the loop replays them as ``[Runtime context:
+    <name>]`` snapshots and appends a new snapshot only when the rendered
+    value changes, so the cached system prefix stays byte-stable.
+    """
 
     name: str
     content: str
+    runtime: bool = False
 
 
-class LoopCapability(Protocol):
+class LoopExtension(Protocol):
     """Optional per-turn extension point for the chat agent loop.
 
     A loop capability reuses the *full* chat tool surface — every built-in,
@@ -85,11 +92,27 @@ class LoopCapability(Protocol):
     the round's other calls and re-binds those calls afterwards, so a switch
     and a write issued in the same round cannot land on different targets.
 
+    A capability MAY define ``runtime_snapshot(context, *, language, prompts)``
+    returning a :class:`PromptBlock` (or ``None``) for the facts its
+    ``system_block`` depends on but that change within a session — names,
+    selected documents, draft status. Keep the protocol in ``system_block``
+    and the data here: the pipeline marks the block ``runtime`` and replays it
+    as an append-only snapshot, so a data change never rewrites the system
+    prompt. Name the block after the capability (``<capability>_<fact>``).
+
     A capability MAY also define ``finish_instruction(context, final_text)``.
     It is called after a tool-less LLM round and may return a short protocol
     instruction when that round must not finalize the turn. The answer loop
     gives the model one additional round with tools still mounted; capability
     implementations are responsible for keeping the check narrow and bounded.
+
+    A capability MAY define ``settlement_recovery(context)`` returning
+    ``(instruction, allowed_tool_names)`` when a successful preparation receipt
+    leaves one required delivery action at the settlement limit. The loop uses
+    its existing final slot for one restricted tool round instead of tool-less
+    salvage. The hook must validate fresh state and must not initiate unrelated
+    work; the loop enforces the tool allowlist before dispatch and never grants
+    a second recovery round.
 
     A finish-guard capability whose private decision may share a round with a
     tool call MAY additionally define ``tool_round_output_policy(context,
@@ -131,7 +154,7 @@ class LoopCapability(Protocol):
 class KnowledgeCapability:
     """Base for capabilities bound to an agentic knowledge base.
 
-    Unlike a plain :class:`LoopCapability` (which augments chat's full tool
+    Unlike a plain :class:`LoopExtension` (which augments chat's full tool
     surface), a knowledge capability *owns the turn*: when active it replaces
     the surface with its own :attr:`owned_tools` plus the ``ask_user`` floor —
     no chat built-ins, no user composer toggles. Its retrieval/authoring is the
@@ -139,11 +162,22 @@ class KnowledgeCapability:
 
     The exclusivity is decided by **category membership**, not a per-instance
     knob: subclassing this sets :attr:`exclusive_tools`. Subclasses still
-    satisfy :class:`LoopCapability` structurally (``name`` / ``owned_tools`` /
+    satisfy :class:`LoopExtension` structurally (``name`` / ``owned_tools`` /
     ``is_active`` / ``system_block`` / ``augment_kwargs`` / ``pre_loop_seed``).
     """
 
+    name: str
     exclusive_tools: bool = True
+
+    #: Chat built-ins that stay mounted alongside :attr:`owned_tools` when this
+    #: capability owns the turn. Exclusivity is the capability's policy, so the
+    #: exceptions are declared here rather than hardcoded in the pipeline
+    #: (issue #2612, mirroring the KB coexistence of issue #650). Each name
+    #: still passes its usual gate in
+    #: :func:`~deeptutor.agents._shared.tool_composition.compose_enabled_tools`
+    #: — the user's composer toggle (``web_search``), the always-on rule
+    #: (``web_fetch``) — and the partner ``builtin_whitelist``. Default: none.
+    coexisting_tools: tuple[str, ...] = ()
 
     def owned_kbs(self, context: UnifiedContext) -> set[str]:
         """Selected KB refs this capability consumes through its own tools.
@@ -156,12 +190,64 @@ class KnowledgeCapability:
         _ = context
         return set()
 
+    def coexisting_tools_block(
+        self,
+        context: UnifiedContext,
+        *,
+        language: str,
+        mounted_tools: Iterable[str],
+    ) -> PromptBlock | None:
+        """System block naming the :attr:`coexisting_tools` that actually mounted.
+
+        The pipeline calls this with the turn's composed tool list, so the
+        mention can never advertise a tool that failed its gate (a
+        ``web_search`` the user toggled off). Returns ``None`` when nothing
+        declared mounted. Mounting without mentioning leaves the model
+        assuming the turn has no web access (issue #2612), so the two halves
+        are a pair. Copy is inline bilingual, like the subagent system block.
+        """
+        _ = context
+        mounted = [
+            str(name).strip()
+            for name in self.coexisting_tools
+            if str(name).strip() and str(name).strip() in set(mounted_tools)
+        ]
+        if not mounted:
+            return None
+        listed = ", ".join(f"`{name}`" for name in mounted)
+        if str(language or "en").lower().startswith("zh"):
+            content = (
+                f"除本能力自己的工具外，本轮还保留了这些聊天工具：{listed}。"
+                "当回答需要它们各自的用途时（例如一般主题搜索、读取用户给出的具体链接），照常使用。"
+            )
+        else:
+            content = (
+                f"Alongside this capability's own tools, these chat tools are "
+                f"also mounted this turn: {listed}. Use them as usual when the "
+                "answer calls for what they each do (e.g. a general topic "
+                "search, or reading a specific URL the user shared)."
+            )
+        return PromptBlock(f"{self.name}_coexisting_tools", content)
+
 
 __all__ = [
     "AGENT_OUTPUT",
     "END_LOOP",
     "EVENT_METADATA",
     "KnowledgeCapability",
-    "LoopCapability",
+    "LoopExtension",
     "PromptBlock",
 ]
+
+
+def __getattr__(name: str):
+    if name == "LoopCapability":
+        import warnings
+
+        warnings.warn(
+            "LoopCapability is deprecated; use LoopExtension. It will be removed in v3.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return LoopExtension
+    raise AttributeError(name)

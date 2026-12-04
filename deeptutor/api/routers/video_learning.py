@@ -1,4 +1,4 @@
-"""Authenticated Immersive Watching and administrator provider settings."""
+"""Authenticated video providers and administrator provider settings."""
 
 from __future__ import annotations
 
@@ -6,23 +6,33 @@ import re
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
-from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import Response, StreamingResponse
+from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import JSONResponse, RedirectResponse, Response, StreamingResponse
 import httpx
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
+from deeptutor.multi_user.paths import current_owner_id
+from deeptutor.services.notebook.service import NotebookCorruptedError
 from deeptutor.video_learning import (
     TimedMediaError,
     TimedMediaNotFound,
+    create_mark,
+    delete_mark,
+    get_mark,
     get_timed_media_store,
+    invidious_account,
     load_video_learning_settings,
+    marks_list,
     material_with_playback,
     refresh_invidious_transcript,
     resolve_material,
     save_video_learning_settings,
+    suggest_marks,
     test_invidious_connection,
+    update_mark,
 )
+from deeptutor.video_learning import notes as video_notes
 
 router = APIRouter()
 settings_router = APIRouter()
@@ -40,6 +50,42 @@ class ResolveRequest(BaseModel):
 class ProgressRequest(BaseModel):
     time_seconds: float = Field(ge=0, le=24 * 60 * 60)
     duration_seconds: float = Field(default=0, ge=0, le=24 * 60 * 60)
+
+
+class CreateVideoNoteRequest(BaseModel):
+    body: str = Field(min_length=1, max_length=20_000)
+    time_seconds: float = Field(ge=0, le=24 * 60 * 60)
+
+
+class UpdateVideoNoteRequest(BaseModel):
+    body: str = Field(min_length=1, max_length=20_000)
+
+
+class MarkCreateRequest(BaseModel):
+    kind: str = Field(min_length=1, max_length=32)
+    start_seconds: float = Field(ge=0, le=24 * 60 * 60)
+    end_seconds: float = Field(ge=0, le=24 * 60 * 60)
+    start_locator: int = Field(default=0, ge=0)
+    end_locator: int = Field(default=0, ge=0)
+    quote: str = Field(default="", max_length=4000)
+    note: str = Field(default="", max_length=2000)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class MarkPatchRequest(BaseModel):
+    kind: str | None = Field(default=None, max_length=32)
+    start_seconds: float | None = Field(default=None, ge=0, le=24 * 60 * 60)
+    end_seconds: float | None = Field(default=None, ge=0, le=24 * 60 * 60)
+    start_locator: int | None = Field(default=None, ge=0)
+    end_locator: int | None = Field(default=None, ge=0)
+    quote: str | None = Field(default=None, max_length=4000)
+    note: str | None = Field(default=None, max_length=2000)
+    reviewed: bool | None = None
+    metadata: dict[str, Any] | None = None
+
+
+class MarkSuggestionRequest(BaseModel):
+    time_seconds: float = Field(default=0.0, ge=0, le=24 * 60 * 60)
 
 
 class YouTubeSettings(BaseModel):
@@ -66,6 +112,19 @@ def _http_error(exc: Exception) -> HTTPException:
     return HTTPException(status_code=500, detail="Video learning could not complete the request.")
 
 
+def _note_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, NotebookCorruptedError):
+        return HTTPException(
+            status_code=409,
+            detail={
+                "code": "notebook_unreadable",
+                "notebook_id": exc.notebook_id,
+                "message": str(exc),
+            },
+        )
+    return _http_error(exc)
+
+
 @settings_router.get("")
 async def get_video_learning_settings() -> dict[str, Any]:
     return load_video_learning_settings()
@@ -83,6 +142,69 @@ async def update_video_learning_settings(payload: VideoLearningSettingsRequest) 
 async def test_invidious(payload: VideoLearningSettingsRequest) -> dict[str, Any]:
     try:
         return await test_invidious_connection(payload.model_dump())
+    except Exception as exc:
+        raise _http_error(exc) from exc
+
+
+@router.post("/invidious/account/authorize")
+async def authorize_invidious_account() -> dict[str, str]:
+    try:
+        url = invidious_account.begin_invidious_account_authorization(
+            owner_id=current_owner_id(),
+            redirect_uri=invidious_account.invidious_redirect_uri(),
+        )
+    except Exception as exc:
+        raise _http_error(exc) from exc
+    return {"authorize_url": url}
+
+
+@router.get("/invidious/account/callback")
+async def invidious_account_callback(token: str = "", state: str = "") -> RedirectResponse:
+    result = "connected"
+    try:
+        await invidious_account.complete_invidious_account_authorization(
+            owner_id=current_owner_id(),
+            state=state,
+            token=token,
+        )
+    except Exception as exc:
+        result = invidious_account.authorization_failure_code(exc, has_token=bool(token))
+    return RedirectResponse(
+        f"/reading?account={result}",
+        status_code=303,
+        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
+    )
+
+
+@router.get("/invidious/browse/{kind}")
+async def browse_invidious(
+    kind: str,
+    q: str = Query(default="", max_length=500),
+    page: int = Query(default=1, ge=1, le=1000),
+    playlist_id: str = Query(default="", max_length=100),
+) -> JSONResponse:
+    try:
+        payload = await invidious_account.browse_invidious(
+            owner_id=current_owner_id(),
+            kind=kind,
+            query=q,
+            page=page,
+            playlist_id=playlist_id,
+        )
+    except Exception as exc:
+        raise _http_error(exc) from exc
+    return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/invidious/account/status")
+async def get_invidious_account_status() -> dict[str, Any]:
+    return invidious_account.invidious_account_status(current_owner_id())
+
+
+@router.post("/invidious/account/disconnect")
+async def disconnect_invidious_account() -> dict[str, Any]:
+    try:
+        return await invidious_account.disconnect_invidious_account(owner_id=current_owner_id())
     except Exception as exc:
         raise _http_error(exc) from exc
 
@@ -122,7 +244,7 @@ async def save_video_progress(material_id: str, payload: ProgressRequest) -> dic
     try:
         store = get_timed_media_store()
         with store.lock(material_id):
-            material = store.get(material_id)
+            material = store.get(material_id, lock_held=True)
             known_duration = float(material.get("metadata", {}).get("duration_seconds") or 0)
             duration = known_duration or float(payload.duration_seconds or 0)
             position = min(payload.time_seconds, duration) if duration > 0 else payload.time_seconds
@@ -131,6 +253,134 @@ async def save_video_progress(material_id: str, payload: ProgressRequest) -> dic
                 material.setdefault("metadata", {})["duration_seconds"] = duration
             store.save(material)
         return {"time_seconds": position, "duration_seconds": duration}
+    except Exception as exc:
+        raise _http_error(exc) from exc
+
+
+@router.get("/materials/{material_id}/notes")
+async def list_video_notes(material_id: str) -> list[dict[str, Any]]:
+    try:
+        return video_notes.list_notes(video_notes.get_notebook_manager(), material_id)
+    except Exception as exc:
+        raise _note_error(exc) from exc
+
+
+@router.get("/materials/{material_id}/notes.md")
+async def export_video_notes(material_id: str) -> Response:
+    try:
+        markdown = video_notes.export_notes(video_notes.get_notebook_manager(), material_id)
+        return Response(
+            markdown,
+            media_type="text/markdown",
+            headers={
+                "Cache-Control": "no-store",
+                "Content-Disposition": 'attachment; filename="video-notes.md"',
+            },
+        )
+    except Exception as exc:
+        raise _note_error(exc) from exc
+
+
+@router.post("/materials/{material_id}/notes")
+async def create_video_note(material_id: str, payload: CreateVideoNoteRequest) -> dict[str, Any]:
+    try:
+        return video_notes.create_note(
+            video_notes.get_notebook_manager(),
+            material_id,
+            payload.body,
+            payload.time_seconds,
+        )
+    except Exception as exc:
+        raise _note_error(exc) from exc
+
+
+@router.put("/materials/{material_id}/notes/{note_id}")
+async def update_video_note(
+    material_id: str, note_id: str, payload: UpdateVideoNoteRequest
+) -> dict[str, Any]:
+    try:
+        return video_notes.update_note(
+            video_notes.get_notebook_manager(), material_id, note_id, payload.body
+        )
+    except Exception as exc:
+        raise _note_error(exc) from exc
+
+
+@router.delete("/materials/{material_id}/notes/{note_id}")
+async def delete_video_note(material_id: str, note_id: str) -> dict[str, str]:
+    try:
+        deleted = video_notes.delete_note(video_notes.get_notebook_manager(), material_id, note_id)
+        return {"status": "deleted" if deleted else "missing"}
+    except Exception as exc:
+        raise _note_error(exc) from exc
+
+
+@router.get("/materials/{material_id}/marks")
+async def list_video_marks(material_id: str) -> list[dict[str, Any]]:
+    try:
+        material = get_timed_media_store().get(material_id)
+        return marks_list(material)
+    except Exception as exc:
+        raise _http_error(exc) from exc
+
+
+@router.get("/materials/{material_id}/marks/{mark_id}")
+async def get_video_mark(material_id: str, mark_id: str) -> dict[str, Any]:
+    try:
+        material = get_timed_media_store().get(material_id)
+        return get_mark(material, mark_id)
+    except Exception as exc:
+        raise _http_error(exc) from exc
+
+
+@router.post("/materials/{material_id}/marks", status_code=201)
+async def create_video_mark(material_id: str, payload: MarkCreateRequest) -> dict[str, Any]:
+    try:
+        store = get_timed_media_store()
+        with store.lock(material_id):
+            material = store.get(material_id, lock_held=True)
+            mark = create_mark(material, payload.model_dump())
+            store.save(material)
+        return mark
+    except Exception as exc:
+        raise _http_error(exc) from exc
+
+
+@router.patch("/materials/{material_id}/marks/{mark_id}")
+async def update_video_mark(
+    material_id: str, mark_id: str, payload: MarkPatchRequest
+) -> dict[str, Any]:
+    try:
+        store = get_timed_media_store()
+        fields = payload.model_dump(exclude_unset=True)
+        with store.lock(material_id):
+            material = store.get(material_id, lock_held=True)
+            mark = update_mark(material, mark_id, fields)
+            store.save(material)
+        return mark
+    except Exception as exc:
+        raise _http_error(exc) from exc
+
+
+@router.delete("/materials/{material_id}/marks/{mark_id}")
+async def delete_video_mark(material_id: str, mark_id: str) -> dict[str, bool]:
+    try:
+        store = get_timed_media_store()
+        with store.lock(material_id):
+            material = store.get(material_id, lock_held=True)
+            delete_mark(material, mark_id)
+            store.save(material)
+        return {"ok": True}
+    except Exception as exc:
+        raise _http_error(exc) from exc
+
+
+@router.post("/materials/{material_id}/mark-suggestions")
+async def suggest_video_marks(material_id: str, payload: MarkSuggestionRequest) -> dict[str, Any]:
+    try:
+        material = get_timed_media_store().get(material_id)
+        suggestions = await suggest_marks(material, payload.time_seconds)
+        return {"suggestions": suggestions}
     except Exception as exc:
         raise _http_error(exc) from exc
 
@@ -265,7 +515,14 @@ async def _open_upstream(
     raise TimedMediaError("Video stream returned too many redirects.")
 
 
-@router.api_route("/materials/{material_id}/stream/{format_id}", methods=["GET", "HEAD"])
+@router.get(
+    "/materials/{material_id}/stream/{format_id}",
+    operation_id="stream_video_get",
+)
+@router.head(
+    "/materials/{material_id}/stream/{format_id}",
+    operation_id="stream_video_head",
+)
 async def stream_video(material_id: str, format_id: str, request: Request):
     try:
         range_header = request.headers.get("range")

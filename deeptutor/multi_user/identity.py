@@ -9,9 +9,11 @@ import logging
 from pathlib import Path
 import secrets
 import threading
+import time
 from typing import Any
 from uuid import uuid4
 
+from deeptutor.core.errors import AccessError
 from deeptutor.services.file_io import atomic_write_text
 from deeptutor.utils.secret_files import write_secret_text
 
@@ -22,7 +24,7 @@ from .book_permission import (
     public_permission_dict,
 )
 from .learner_profile import normalize_profile
-from .models import AccountPreset, Role
+from .models import VALID_ROLES, AccountPreset, Role, normalize_role
 from .paths import PROJECT_ROOT, SYSTEM_ROOT, migrate_legacy_multi_user_tree
 
 logger = logging.getLogger(__name__)
@@ -63,15 +65,14 @@ def _canonical_record(
             "created_at": utc_now(),
             "disabled": False,
             "avatar": "",
+            "must_change_password": False,
         }
     if not isinstance(value, dict):
         return None
     hashed = str(value.get("hash") or value.get("password_hash") or "")
     if not hashed:
         return None
-    role = str(value.get("role") or default_role)
-    if role not in {"admin", "user"}:
-        role = default_role
+    role = normalize_role(str(value.get("role") or default_role), default_role)
     preset = str(value.get("preset") or "standard")
     if preset not in {"standard", "learner", "custom"}:
         preset = "standard"
@@ -83,6 +84,7 @@ def _canonical_record(
         "disabled": bool(value.get("disabled", False)),
         "avatar": str(value.get("avatar") or ""),
         "preset": preset,
+        "must_change_password": bool(value.get("must_change_password", False)),
     }
     if "book_permission" in value:
         record["book_permission"] = canonical_book_permission(value.get("book_permission"))
@@ -100,9 +102,109 @@ def _read_json(path: Path) -> dict[str, Any]:
         return {}
 
 
+# ``load_users`` runs on every authenticated request, so a broken store must be
+# reported at most once per interval per path rather than once per read.
+_UNREADABLE_STORE_WARNING_INTERVAL_SECONDS = 60.0
+_unreadable_store_warned_at: dict[Path, float] = {}
+_unreadable_store_warning_lock = threading.Lock()
+
+
+def _warn_unreadable_store(path: Path, problem: str) -> None:
+    """Report an account store that cannot be parsed, once a minute per path."""
+    now = time.monotonic()
+    with _unreadable_store_warning_lock:
+        last_warned_at = _unreadable_store_warned_at.get(path)
+        if (
+            last_warned_at is not None
+            and now - last_warned_at < _UNREADABLE_STORE_WARNING_INTERVAL_SECONDS
+        ):
+            return
+        _unreadable_store_warned_at[path] = now
+    logger.warning(
+        "Ignoring unreadable account store %s (%s); using an empty in-memory view "
+        "and leaving the file untouched.",
+        path,
+        problem,
+    )
+
+
+def _read_users_document(path: Path) -> tuple[dict[str, Any], str]:
+    """Read the account store, reporting why it is not usable.
+
+    Returns ``(document, problem)``. ``problem`` is empty for an absent,
+    zero-byte, whitespace-only, byte-order-mark-only, ``null``, ``[]`` or
+    JSON-scalar file, since none of them can hold account records, so the next
+    write bootstraps a new store.
+    A file that is not valid JSON, or that is a non-empty JSON array, is
+    reported instead of being flattened to ``{}``, so no write path can replace
+    the operator's accounts with a fresh single-admin store.
+    """
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return {}, ""
+    except Exception as exc:  # noqa: BLE001 - the message is what we report
+        return {}, f"{type(exc).__name__}: {exc}"
+    # A byte-order mark is not a value: a file consisting only of one holds no
+    # accounts, which is the same case as a whitespace-only file.
+    if not text.lstrip("\ufeff").strip():
+        return {}, ""
+    try:
+        loaded = json.loads(text)
+    except Exception as exc:  # noqa: BLE001 - the message is what we report
+        return {}, f"{type(exc).__name__}: {exc}"
+    if isinstance(loaded, dict):
+        return loaded, ""
+    if isinstance(loaded, list) and loaded:
+        # A non-empty array can hold account records, so it is never replaced.
+        return {}, "expected a JSON object, found list"
+    # ``null``, ``[]`` and scalars cannot hold records: bootstrap a new store.
+    return {}, ""
+
+
 def _write_users(users: dict[str, dict[str, Any]]) -> None:
-    USERS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    atomic_write_text(USERS_FILE, json.dumps(users, indent=2, ensure_ascii=False))
+    # Every writer -- registration, admin provisioning, role/disable changes,
+    # legacy migration -- funnels through here, so this check is a backstop that
+    # any future writer inherits. Registration is the one existing writer that
+    # reaches it; the other mutators already fail closed on their own, because
+    # an unreadable store reads as an empty view and they return before writing.
+    # Refusing here keeps the operator's accounts on disk instead of replacing
+    # them with whatever this process managed to load (an empty dict, which also
+    # promotes the next account to admin).
+    _, problem = _read_users_document(USERS_FILE)
+    if problem:
+        # The reason and the absolute path belong in the operator log only: the
+        # detail below reaches unauthenticated /register callers, and OS error
+        # text embeds the path in a form string surgery cannot reliably redact
+        # (it is repr-escaped, and escaped differently per platform).
+        logger.warning(
+            "Refusing to overwrite unreadable account store %s (%s); "
+            "fix or restore the file, then retry.",
+            USERS_FILE,
+            problem,
+        )
+        raise AccessError(
+            status_code=503,
+            detail=(
+                f"The account store {USERS_FILE.name} could not be read as a JSON "
+                "object. Refusing to overwrite it; fix or restore the file, then "
+                "retry."
+            ),
+        )
+    try:
+        USERS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_text(USERS_FILE, json.dumps(users, indent=2, ensure_ascii=False))
+    except OSError as exc:
+        # A read-only volume or an unwritable directory reaches the same answer
+        # rather than a raw 500 carrying the server path.
+        logger.error("Failed to write account store %s: %s", USERS_FILE, exc)
+        raise AccessError(
+            status_code=503,
+            detail=(
+                f"The account store {USERS_FILE.name} could not be written. "
+                "Check the directory permissions and retry."
+            ),
+        ) from exc
 
 
 def _migrate_legacy_users() -> dict[str, dict[str, Any]] | None:
@@ -112,8 +214,8 @@ def _migrate_legacy_users() -> dict[str, dict[str, Any]] | None:
     users: dict[str, dict[str, Any]] = {}
     for username, value in legacy.items():
         role: Role = "admin" if not users else "user"
-        if isinstance(value, dict) and str(value.get("role") or "") in {"admin", "user"}:
-            role = str(value.get("role"))  # type: ignore[assignment]
+        if isinstance(value, dict):
+            role = normalize_role(str(value.get("role") or ""), role)  # type: ignore[assignment]
         record = _canonical_record(username, value, default_role=role)
         if record is not None:
             users[str(username)] = record
@@ -182,10 +284,16 @@ def load_users(  # nosec B107 - empty defaults mean "no env fallback supplied".
     """Load canonical users, migrating legacy records and env fallback in memory."""
     migrate_legacy_multi_user_tree()
     users: dict[str, dict[str, Any]] | None = None
-    if USERS_FILE.exists():
-        users = _read_json(USERS_FILE)
-    else:
+    try:
+        USERS_FILE.stat()
+    except FileNotFoundError:
         users = _migrate_legacy_users()
+    except OSError as exc:
+        _warn_unreadable_store(USERS_FILE, str(exc))
+    else:
+        users, problem = _read_users_document(USERS_FILE)
+        if problem:
+            _warn_unreadable_store(USERS_FILE, problem)
 
     if users is None:
         users = {}
@@ -194,8 +302,8 @@ def load_users(  # nosec B107 - empty defaults mean "no env fallback supplied".
     changed = False
     for index, (username, value) in enumerate(users.items()):
         role: Role = "admin" if index == 0 else "user"
-        if isinstance(value, dict) and str(value.get("role") or "") in {"admin", "user"}:
-            role = str(value.get("role"))  # type: ignore[assignment]
+        if isinstance(value, dict):
+            role = normalize_role(str(value.get("role") or ""), role)  # type: ignore[assignment]
         record = _canonical_record(str(username), value, default_role=role)
         if record is None:
             changed = True
@@ -203,7 +311,7 @@ def load_users(  # nosec B107 - empty defaults mean "no env fallback supplied".
         canonical[str(username)] = record
         changed = changed or record != value
 
-    if USERS_FILE.exists() and changed:
+    if changed:
         _write_users(canonical)
 
     # The bootstrap admin is merged in whenever it is configured, not only when
@@ -228,7 +336,9 @@ def save_user(
     role: Role = "user",
     preset: AccountPreset = "standard",
 ) -> dict[str, Any]:
-    USERS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    # The parent directory is created by ``_write_users`` inside its guarded
+    # block, so a first boot on an unwritable volume answers the same 503 as any
+    # other write failure instead of raising a raw OSError from here.
     # Read-modify-write must be atomic so concurrent first-time registrations
     # cannot each see an empty store and each promote themselves to admin.
     with _USERS_WRITE_LOCK:
@@ -263,23 +373,28 @@ def save_user(
     return record
 
 
+def public_user_info(username: str, record: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": record.get("id", ""),
+        "username": username,
+        "role": record.get("role", "user"),
+        "created_at": record.get("created_at", ""),
+        "disabled": bool(record.get("disabled", False)),
+        "avatar": str(record.get("avatar") or ""),
+        "preset": str(record.get("preset") or "standard"),
+        "must_change_password": bool(record.get("must_change_password", False)),
+        "book_permission": public_permission_dict(
+            normalize_book_permission(record.get("book_permission"))
+        ),
+    }
+
+
 def list_user_info(  # nosec B107 - empty defaults mean "no env fallback supplied".
     env_username: str = "",
     env_password_hash: str = "",
 ) -> list[dict[str, Any]]:
     return [
-        {
-            "id": record.get("id", ""),
-            "username": username,
-            "role": record.get("role", "user"),
-            "created_at": record.get("created_at", ""),
-            "disabled": bool(record.get("disabled", False)),
-            "avatar": str(record.get("avatar") or ""),
-            "preset": str(record.get("preset") or "standard"),
-            "book_permission": public_permission_dict(
-                normalize_book_permission(record.get("book_permission"))
-            ),
-        }
+        public_user_info(username, record)
         for username, record in load_users(env_username, env_password_hash).items()
     ]
 
@@ -310,7 +425,7 @@ def set_learner_profile(username: str, profile: dict[str, Any] | None) -> dict[s
         record = users.get(username)
         if (
             record is None
-            or str(record.get("role") or "user") != "user"
+            or str(record.get("role") or "user") == "admin"
             or str(record.get("preset") or "standard") != "learner"
         ):
             return None
@@ -402,6 +517,24 @@ def set_password(username: str, hashed_password: str) -> dict[str, Any] | None:
         return deepcopy(record)
 
 
+def set_must_change_password(username: str, required: bool) -> bool:
+    """Flag an account as still using an administrator-assigned password.
+
+    Set when an admin provisions the account, cleared once the owner proves
+    they know the password and picks a new one.
+    """
+    if not USERS_FILE.exists():
+        return False
+    with _USERS_WRITE_LOCK:
+        users = load_users()
+        record = users.get(username)
+        if record is None:
+            return False
+        record["must_change_password"] = bool(required)
+        _write_users(users)
+        return True
+
+
 def set_avatar(username: str, avatar: str) -> bool:
     """Update the avatar marker for an existing user. Returns True on success."""
     if not USERS_FILE.exists():
@@ -461,8 +594,8 @@ def delete_avatar_file(user_id: str) -> None:
 
 
 def set_role(username: str, role: Role) -> bool:
-    if role not in {"admin", "user"}:
-        raise ValueError("role must be 'admin' or 'user'")
+    if role not in VALID_ROLES:
+        raise ValueError(f"role must be one of {sorted(VALID_ROLES)}")
     if not USERS_FILE.exists():
         return False
     users = load_users()
@@ -473,7 +606,9 @@ def set_role(username: str, role: Role) -> bool:
     return True
 
 
-def set_preset(username: str, preset: AccountPreset) -> bool:
+def set_preset(
+    username: str, preset: AccountPreset, *, expected_user_id: str | None = None
+) -> bool:
     """Update an account's configuration preset without changing its role."""
     if preset not in {"standard", "learner", "custom"}:
         raise ValueError("preset must be 'standard', 'learner', or 'custom'")
@@ -482,6 +617,11 @@ def set_preset(username: str, preset: AccountPreset) -> bool:
     with _USERS_WRITE_LOCK:
         users = load_users()
         if username not in users:
+            return False
+        if (
+            expected_user_id is not None
+            and str(users[username].get("id") or "") != expected_user_id
+        ):
             return False
         users[username]["preset"] = preset
         _write_users(users)

@@ -37,6 +37,22 @@ def test_html_extractor_resolves_relative_links_and_images() -> None:
     assert "![Diagram](https://docs.example.com/guide/images/diagram.png)" in markdown
 
 
+def test_html_extractor_preserves_text_after_aria_hidden_span() -> None:
+    _, markdown = extract_article_markdown(
+        '<article><p>The answer is <span aria-hidden="true">★</span>42.</p></article>'
+    )
+
+    assert markdown == "The answer is 42."
+
+
+def test_html_extractor_preserves_text_after_stripped_button() -> None:
+    _, markdown = extract_article_markdown(
+        "<article><p><strong>The answer</strong> is <button>Copy</button>42.</p></article>"
+    )
+
+    assert markdown == "**The answer** is 42."
+
+
 @pytest.mark.asyncio
 async def test_localizes_safe_images_and_never_leaves_failed_hotlinks() -> None:
     png = b"\x89PNG\r\n\x1a\n" + b"safe"
@@ -53,6 +69,6 @@ async def test_localizes_safe_images_and_never_leaves_failed_hotlinks() -> None:
     )
 
     assert "https://cdn.example.com" not in markdown
-    assert "/api/v1/reading/materials/0123456789abcdef/assets/" in markdown
+    assert "/api/reading/materials/0123456789abcdef/assets/" in markdown
     assert "Image unavailable: Tracker" in markdown
     assert list(assets.values()) == [png]

@@ -10,11 +10,18 @@ import types
 
 import pytest
 
+from deeptutor.multi_user.context import (
+    get_current_user_or_none,
+    reset_current_user,
+    set_current_user,
+)
+from deeptutor.multi_user.models import CurrentUser, UserScope
+from deeptutor.services.embedding.config import EmbeddingConfig
 from deeptutor.services.llm.exceptions import LLMAPIError, LLMAuthenticationError
 from deeptutor.services.parsing.types import ParsedDocument
 from deeptutor.services.rag.factory import get_pipeline, list_pipelines, normalize_provider_name
 from deeptutor.services.rag.index_versioning import list_kb_versions
-from deeptutor.services.rag.pipelines.lightrag import config, engine, storage
+from deeptutor.services.rag.pipelines.lightrag import config, engine, indexing_policy, storage
 from deeptutor.services.rag.pipelines.lightrag.ingress import (
     IngressError,
     bundles_root,
@@ -35,6 +42,14 @@ REQUIRES_LIGHTRAG = pytest.mark.skipif(
 )
 
 
+@pytest.fixture(autouse=True)
+def _active_embedding(monkeypatch: pytest.MonkeyPatch) -> None:
+    from deeptutor.services.embedding.config import EmbeddingConfig
+
+    cfg = EmbeddingConfig(model="test-embedding", dim=3, api_key="test-key")
+    monkeypatch.setattr("deeptutor.services.embedding.get_embedding_config", lambda: cfg)
+
+
 class _Bridge:
     def __init__(self) -> None:
         self.calls = 0
@@ -50,6 +65,25 @@ class _Bridge:
         self.calls += 1
         value = callback(*args)
         return await value if inspect.isawaitable(value) else value
+
+
+@pytest.fixture(autouse=True)
+def _isolate_role_revalidation(monkeypatch):
+    # Lifecycle tests use synthetic policies; real catalog/access revalidation
+    # is covered by test_lightrag_roles and test_lightrag_indexing_policy.
+    monkeypatch.setattr(indexing_policy, "revalidate_snapshot", lambda snapshot: snapshot)
+
+
+def _indexing_snapshot():
+    return types.SimpleNamespace(
+        embedding_config=EmbeddingConfig(
+            model="embed-one", api_key="fake", dim=3, base_url="https://embed.test/v1"
+        ),
+        vision_available=True,
+        image_analysis=None,
+        target_bound=False,
+        persisted_policy=lambda: {"policy": "pinned", "fingerprint": "a" * 64},
+    )
 
 
 def test_factory_routes_without_importing_optional_sdk(tmp_path: Path, monkeypatch) -> None:
@@ -83,71 +117,180 @@ def test_availability_checks_native_lightrag_module(monkeypatch) -> None:
     assert seen == ["lightrag"]
 
 
-def test_lightrag_llm_selection_requires_both_catalog_ids(monkeypatch) -> None:
-    settings_cases = [
+@pytest.mark.parametrize(
+    ("settings", "expected"),
+    [
         ({}, None),
-        ({"llm_profile_id": "p", "llm_model_id": "m"}, {"profile_id": "p", "model_id": "m"}),
-        ({"llm_profile_id": "p", "llm_model_id": ""}, None),
-        ({"llm_profile_id": "", "llm_model_id": "m"}, None),
-    ]
-    for settings, expected in settings_cases:
-        monkeypatch.setattr(
-            "deeptutor.services.config.load_lightrag_settings",
-            lambda settings=settings: settings,
+        (
+            {"llm_profile_id": " profile ", "llm_model_id": " model "},
+            {"profile_id": "profile", "model_id": "model"},
+        ),
+        ({"llm_profile_id": "profile", "llm_model_id": ""}, None),
+    ],
+)
+def test_released_lightrag_query_selection_keeps_fallback_contract(
+    monkeypatch, settings, expected
+) -> None:
+    monkeypatch.setattr("deeptutor.services.config.load_lightrag_settings", lambda: settings)
+
+    assert config.lightrag_llm_selection_from_settings() == expected
+
+
+def test_indexing_selection_rejects_partial_released_setting(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "deeptutor.services.config.load_lightrag_settings",
+        lambda: {"llm_profile_id": "profile", "llm_model_id": ""},
+    )
+
+    with pytest.raises(ValueError, match="incomplete"):
+        config.lightrag_indexing_selection_from_settings()
+
+
+def test_query_model_resolver_falls_back_only_when_selected_entry_is_missing(
+    monkeypatch,
+) -> None:
+    selection = {"profile_id": "profile", "model_id": "model"}
+    fallback = object()
+    calls: list[object] = []
+    monkeypatch.setattr(config, "lightrag_llm_selection_from_settings", lambda: selection)
+    active = {"profile_id": "active-profile", "model_id": "active-model"}
+    monkeypatch.setattr(indexing_policy, "_active_catalog_selection", lambda: active)
+
+    def resolve(value):
+        calls.append(value)
+        if value is selection:
+            raise ValueError("missing")
+        return fallback
+
+    monkeypatch.setattr(
+        "deeptutor.services.model_selection.runtime.resolve_llm_config_for_selection",
+        resolve,
+    )
+
+    assert config.resolve_lightrag_query_llm_config() is fallback
+    assert calls == [selection, active]
+
+
+def test_lightrag_llm_adapter_uses_explicit_snapshot_config(monkeypatch) -> None:
+    captured = {}
+
+    def build_model(config, *, allow_multimodal):
+        assert config is selected_config
+        assert allow_multimodal is False
+
+        async def model_func(_prompt, **kwargs):
+            captured.update(kwargs)
+            assert kwargs["max_retries"] == 0
+            return "ok"
+
+        return model_func
+
+    selected_config = object()
+    monkeypatch.setattr("deeptutor.services.llm.client.build_model_func_for_config", build_model)
+
+    adapter = config.build_llm_model_func(llm_config=selected_config)
+    assert (
+        asyncio.run(
+            adapter(
+                "prompt",
+                response_format={"type": "json_object"},
+                enable_cot=True,
+                stream=False,
+                _priority=3,
+                hashing_kv=object(),
+            )
         )
-        assert config.lightrag_llm_selection_from_settings() == expected
+        == "ok"
+    )
+    assert captured["response_format"] == {"type": "json_object"}
+    assert "enable_cot" not in captured
+    assert "stream" not in captured
+    assert "_priority" not in captured
+    assert "hashing_kv" not in captured
 
 
-def test_lightrag_llm_adapter_resolves_dedicated_catalog_selection(monkeypatch) -> None:
-    class Client:
-        def __init__(self, *, config, configure_env) -> None:
-            assert config is selected_config
-            assert configure_env is False
+def test_lightrag_vision_adapter_uses_explicit_snapshot_config(monkeypatch) -> None:
+    captured = {}
 
-        def get_model_func(self):
-            async def model_func(_prompt, **kwargs):
-                assert kwargs["max_retries"] == 0
-                return "ok"
+    def build_model(config, *, allow_multimodal):
+        assert config is selected_config
+        assert allow_multimodal is True
 
-            return model_func
+        async def model_func(_prompt, **kwargs):
+            captured.update(kwargs)
+            assert kwargs["allow_image_fallback"] is False
+            assert kwargs["image_data"] == "sentinel"
+            return "ok"
+
+        return model_func
 
     selected_config = object()
-    monkeypatch.setattr(
-        "deeptutor.services.model_selection.runtime.resolve_llm_config_for_selection",
-        lambda selection: selected_config,
+    monkeypatch.setattr("deeptutor.services.llm.client.build_model_func_for_config", build_model)
+
+    adapter = config.build_vision_model_func(llm_config=selected_config)
+    assert (
+        asyncio.run(
+            adapter(
+                "prompt",
+                image_inputs=[{"base64": "sentinel"}],
+                response_format={"type": "json_object"},
+                stream=False,
+                _priority=3,
+                hashing_kv=object(),
+            )
+        )
+        == "ok"
     )
-    monkeypatch.setattr("deeptutor.services.llm.client.LLMClient", Client)
+    assert captured["response_format"] == {"type": "json_object"}
+    assert "stream" not in captured
+    assert "_priority" not in captured
+    assert "hashing_kv" not in captured
 
-    adapter = config.build_llm_model_func(llm_selection={"profile_id": "p", "model_id": "m"})
-    assert asyncio.run(adapter("prompt")) == "ok"
 
-
-def test_lightrag_vision_adapter_resolves_dedicated_catalog_selection(monkeypatch) -> None:
-    class Client:
-        def __init__(self, *, config, configure_env) -> None:
-            assert config is selected_config
-            assert configure_env is False
-
-        def get_vision_model_func(self):
-            async def model_func(_prompt, **kwargs):
-                assert kwargs["allow_image_fallback"] is False
-                assert kwargs["image_data"] == "sentinel"
-                return "ok"
-
-            return model_func
-
-    selected_config = object()
-    monkeypatch.setattr(
-        "deeptutor.services.model_selection.runtime.resolve_llm_config_for_selection",
-        lambda selection: selected_config,
+@pytest.mark.parametrize("role", ["user", "admin"])
+@pytest.mark.parametrize("fail", [False, True])
+def test_explicit_adapter_installs_owner_scope_and_restores_ambient_scope(
+    monkeypatch, tmp_path: Path, role: str, fail: bool
+) -> None:
+    owner = CurrentUser(
+        id=f"owner-{role}",
+        username=f"owner-{role}",
+        role=role,
+        scope=UserScope(kind=role, user_id=f"owner-{role}", root=tmp_path / "owner"),
     )
-    monkeypatch.setattr("deeptutor.services.llm.client.LLMClient", Client)
+    ambient = CurrentUser(
+        id="ambient",
+        username="ambient",
+        role="user",
+        scope=UserScope(kind="user", user_id="ambient", root=tmp_path / "ambient"),
+    )
 
-    adapter = config.build_vision_model_func(llm_selection={"profile_id": "p", "model_id": "m"})
-    assert asyncio.run(adapter("prompt", image_inputs=[{"base64": "sentinel"}])) == "ok"
+    def build_model(_config, *, allow_multimodal):
+        assert allow_multimodal is False
+
+        async def model_func(_prompt, **_kwargs):
+            assert get_current_user_or_none() == owner
+            if fail:
+                raise RuntimeError("provider failed")
+            return "ok"
+
+        return model_func
+
+    monkeypatch.setattr("deeptutor.services.llm.client.build_model_func_for_config", build_model)
+    adapter = config.build_llm_model_func(llm_config=object(), owner=owner)
+    token = set_current_user(ambient)
+    try:
+        if fail:
+            with pytest.raises(RuntimeError, match="provider failed"):
+                asyncio.run(adapter("prompt"))
+        else:
+            assert asyncio.run(adapter("prompt")) == "ok"
+        assert get_current_user_or_none() == ambient
+    finally:
+        reset_current_user(token)
 
 
-def test_build_rag_keeps_dedicated_llm_selection_out_of_embedding_kwargs(
+def test_build_rag_keeps_indexing_snapshot_out_of_embedding_kwargs(
     monkeypatch, tmp_path: Path
 ) -> None:
     """The 1.6 native adapter must not pass LLM-only kwargs to embedding."""
@@ -159,7 +302,12 @@ def test_build_rag_keeps_dedicated_llm_selection_out_of_embedding_kwargs(
     fake_lightrag = types.ModuleType("lightrag")
     fake_lightrag.__path__ = []  # type: ignore[attr-defined]
     fake_roles = types.ModuleType("lightrag.llm_roles")
-    fake_roles.RoleLLMConfig = object  # type: ignore[attr-defined]
+
+    class RoleLLMConfig:
+        def __init__(self, **kwargs) -> None:
+            self.__dict__.update(kwargs)
+
+    fake_roles.RoleLLMConfig = RoleLLMConfig  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "lightrag", fake_lightrag)
     monkeypatch.setitem(sys.modules, "lightrag.llm_roles", fake_roles)
     monkeypatch.setattr(engine, "_require_exact_version", lambda: None)
@@ -167,8 +315,15 @@ def test_build_rag_keeps_dedicated_llm_selection_out_of_embedding_kwargs(
     monkeypatch.setattr(engine, "_controlled_class", lambda: NativeLightRag)
     monkeypatch.setattr(engine, "indexing_kwargs_from_settings", dict)
     monkeypatch.setattr(engine, "constructor_kwargs_from_settings", dict)
-    selection = {"profile_id": "profile-1", "model_id": "model-1"}
-    monkeypatch.setattr(engine, "lightrag_llm_selection_from_settings", lambda: selection)
+    query_config = types.SimpleNamespace(binding="openai")
+    from deeptutor.services.rag.pipelines.lightrag import roles
+
+    monkeypatch.setattr(
+        roles,
+        "resolve_query_roles",
+        lambda: {role: roles.RoleCall(query_config, None, 4, 240) for role in ("keyword", "query")},
+    )
+    monkeypatch.setattr(indexing_policy, "cache_identity_for_config", lambda _config: "query-id")
     llm_calls: list[dict[str, object]] = []
     embedding_calls: list[object] = []
 
@@ -185,14 +340,14 @@ def test_build_rag_keeps_dedicated_llm_selection_out_of_embedding_kwargs(
 
     rag = engine.build_rag(tmp_path)
 
-    assert llm_calls == [{"llm_selection": selection}]
+    assert llm_calls == [{"llm_config": query_config, "owner": None}] * 3
     assert embedding_calls == [None]
     assert rag.kwargs["embedding_func"] == "embedding"
 
 
 @REQUIRES_LIGHTRAG
-def test_distribution_identity_is_exact_rc2() -> None:
-    assert engine.installed_version() == "1.5.7rc2"
+def test_distribution_identity_is_exact_stable() -> None:
+    assert engine.installed_version() == "1.5.7"
     assert engine.LIGHTRAG_DISTRIBUTION == "lightrag-hku"
 
 
@@ -206,7 +361,7 @@ def test_preflight_rejects_a_different_installed_lightrag_version(monkeypatch) -
     report = preflight._lightrag_preflight()
     package = next(check for check in report["checks"] if check["key"] == "package")
     assert package["ok"] is False
-    assert package["detail"] == "Found 1.5.8; required 1.5.7rc2."
+    assert package["detail"] == "Found 1.5.8; required 1.5.7."
 
 
 def test_workspace_is_stable_and_version_specific(tmp_path: Path) -> None:
@@ -316,12 +471,15 @@ def test_embedding_adapter_preserves_query_and_document_roles(monkeypatch) -> No
         max_tokens = 99
 
     class Client:
+        def __init__(self, *, config):
+            self.config = config
+
         async def embed(self, texts, *, input_type=None):
             calls.append((list(texts), input_type))
             return [[1, 2, 3] for _ in texts]
 
     monkeypatch.setattr("deeptutor.services.embedding.get_embedding_config", EmbeddingConfig)
-    monkeypatch.setattr("deeptutor.services.embedding.get_embedding_client", Client)
+    monkeypatch.setattr("deeptutor.services.embedding.client.EmbeddingClient", Client)
     adapter = config.build_embedding_func()
     query = asyncio.run(adapter(["question"], context="query"))
     document = asyncio.run(adapter(["passage"], context="document"))
@@ -401,7 +559,9 @@ def test_preparse_runs_once_and_bundle_ignores_later_parser_drift(
     monkeypatch.setattr("deeptutor.services.parsing.get_parse_service", ParseService)
     monkeypatch.setattr(config, "vision_model_available", lambda: False)
     pipeline = LightRagPipeline(kb_base_dir=str(tmp_path / "kb"))
-    staged, failures = pipeline._stage_documents(tmp_path / "version-1", [str(source)])
+    staged, failures = pipeline._stage_documents(
+        tmp_path / "version-1", [str(source)], vision_available=True
+    )
     source.write_text("changed after staging", encoding="utf-8")
 
     manifest, bundle = load_verified_bundle(tmp_path / "version-1", "source.md")
@@ -501,6 +661,43 @@ def test_query_rejects_failure_and_malformed_envelopes(result) -> None:
         asyncio.run(engine.query_with_sources(_QueryRag(result), "q"))
 
 
+def _capture_query_param(monkeypatch) -> dict:
+    """Record the kwargs ``query_with_sources`` passes to ``QueryParam``, offline."""
+    captured: dict = {}
+
+    class FakeQueryParam:
+        def __init__(self, **kwargs) -> None:
+            captured.update(kwargs)
+            self.__dict__.update(kwargs)
+
+    fake_lightrag = types.ModuleType("lightrag")
+    fake_lightrag.QueryParam = FakeQueryParam  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "lightrag", fake_lightrag)
+    monkeypatch.setattr(engine, "query_kwargs_from_settings", lambda: {})
+    return captured
+
+
+class _RerankRag:
+    def __init__(self, rerank_model_func) -> None:
+        self.rerank_model_func = rerank_model_func
+
+    async def aquery_llm(self, _question, *, param):
+        return _query_result()
+
+
+def test_query_disables_rerank_when_no_rerank_model_is_wired(monkeypatch) -> None:
+    captured = _capture_query_param(monkeypatch)
+    asyncio.run(engine.query_with_sources(_RerankRag(None), "q", "hybrid"))
+    assert captured.get("enable_rerank") is False
+
+
+def test_query_leaves_rerank_to_lightrag_when_a_rerank_model_is_wired(monkeypatch) -> None:
+    # RERANK_BY_DEFAULT keeps working once a reranker can be configured.
+    captured = _capture_query_param(monkeypatch)
+    asyncio.run(engine.query_with_sources(_RerankRag(lambda *a, **k: None), "q", "hybrid"))
+    assert "enable_rerank" not in captured
+
+
 @REQUIRES_LIGHTRAG
 def test_storage_publishes_schema_two_metadata(tmp_path: Path, monkeypatch) -> None:
     (tmp_path / "kv_store_doc_status.json").write_text(
@@ -514,7 +711,7 @@ def test_storage_publishes_schema_two_metadata(tmp_path: Path, monkeypatch) -> N
     meta = json.loads((tmp_path / "meta.json").read_text(encoding="utf-8"))
     assert meta["state"] == "published"
     assert meta["lightrag_adapter_schema"] == 2
-    assert meta["lightrag_package_version"] == "1.5.7rc2"
+    assert meta["lightrag_package_version"] == "1.5.7"
     assert meta["parser_inputs"] == []
     assert storage.meta_is_native_published(tmp_path) is True
 
@@ -534,6 +731,216 @@ def test_flat_schema_two_candidate_fails_closed_until_published(tmp_path: Path) 
     payload["state"] = "published"
     (version / "meta.json").write_text(json.dumps(payload), encoding="utf-8")
     assert list_kb_versions(tmp_path)[0]["ready"] is True
+
+
+def _write_published_version(root: Path, *, indexing_policy_value: dict | None = None) -> None:
+    from deeptutor.services.rag.embedding_signature import embedding_meta_fields
+
+    root.mkdir(parents=True)
+    (root / "kv_store_doc_status.json").write_text(
+        json.dumps({"doc": {"status": "processed", "chunks_list": ["chunk"]}}),
+        encoding="utf-8",
+    )
+    (root / "meta.json").write_text(
+        json.dumps(
+            {
+                "provider": "lightrag",
+                "signature": "lightrag",
+                "lightrag_adapter_schema": storage.ADAPTER_SCHEMA,
+                "parser_bridge_schema": 1,
+                "state": "published",
+                "indexing_policy": indexing_policy_value or {"policy": "legacy_unpinned"},
+                **embedding_meta_fields(),
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_rebuild_failure_before_index_output_keeps_previous_published_version(
+    tmp_path: Path, monkeypatch
+) -> None:
+    kb_dir = tmp_path / "kb"
+    old = kb_dir / "version-1"
+    _write_published_version(old)
+    pipeline = LightRagPipeline(kb_base_dir=str(tmp_path))
+    monkeypatch.setattr(pipeline, "_ensure_available", lambda: None)
+
+    async def fail_before_output(*_args, **_kwargs):
+        raise RuntimeError("indexing failed")
+
+    monkeypatch.setattr(pipeline, "_run_indexing", fail_before_output)
+
+    with pytest.raises(RuntimeError, match="indexing failed"):
+        asyncio.run(
+            pipeline.initialize(
+                "kb",
+                [str(tmp_path / "doc.md")],
+                indexing_snapshot=_indexing_snapshot(),
+            )
+        )
+
+    assert storage.latest_published_root(kb_dir) == old
+    assert not (kb_dir / "version-2").exists()
+
+
+def test_atomic_meta_failure_leaves_new_candidate_unpublished(tmp_path: Path, monkeypatch) -> None:
+    kb_dir = tmp_path / "kb"
+    old = kb_dir / "version-1"
+    _write_published_version(old)
+    pipeline = LightRagPipeline(kb_base_dir=str(tmp_path))
+    monkeypatch.setattr(pipeline, "_ensure_available", lambda: None)
+
+    async def finish_index(root: Path, *_args, **_kwargs):
+        (root / "kv_store_doc_status.json").write_text(
+            json.dumps({"new": {"status": "processed", "chunks_list": ["chunk"]}}),
+            encoding="utf-8",
+        )
+        return BatchOutcome(
+            requested=1,
+            accepted=1,
+            processed=("doc.md",),
+            indexing_policy={"policy": "legacy_unpinned"},
+        )
+
+    def fail_meta(*_args, **_kwargs):
+        raise OSError("atomic publication failed")
+
+    monkeypatch.setattr(pipeline, "_run_indexing", finish_index)
+    monkeypatch.setattr(storage, "write_meta", fail_meta)
+
+    with pytest.raises(OSError, match="atomic publication failed"):
+        asyncio.run(
+            pipeline.initialize(
+                "kb",
+                [str(tmp_path / "doc.md")],
+                indexing_snapshot=_indexing_snapshot(),
+            )
+        )
+
+    candidate = kb_dir / "version-2"
+    assert candidate.is_dir()
+    assert not (candidate / "meta.json").exists()
+    assert storage.latest_published_root(kb_dir) == old
+
+
+def test_append_metadata_refresh_failure_preserves_published_success(
+    tmp_path: Path, monkeypatch
+) -> None:
+    kb_dir = tmp_path / "kb"
+    published = kb_dir / "version-1"
+    _write_published_version(
+        published,
+        indexing_policy_value={
+            "policy": "pinned",
+            "selection": {"profile_id": "profile", "model_id": "model"},
+            "fingerprint": "a" * 64,
+        },
+    )
+    original_meta = (published / "meta.json").read_bytes()
+    pipeline = LightRagPipeline(kb_base_dir=str(tmp_path))
+    monkeypatch.setattr(pipeline, "_ensure_available", lambda: None)
+
+    async def finish_index(*_args, **_kwargs):
+        return BatchOutcome(
+            requested=1,
+            accepted=1,
+            processed=("doc.md",),
+            indexing_policy={"policy": "legacy_unpinned"},
+        )
+
+    monkeypatch.setattr(pipeline, "_run_indexing", finish_index)
+    monkeypatch.setattr(
+        indexing_policy,
+        "snapshot_from_persisted",
+        lambda _policy: _indexing_snapshot(),
+    )
+    monkeypatch.setattr(
+        storage,
+        "write_meta",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(OSError("metadata unavailable")),
+    )
+
+    assert asyncio.run(pipeline.add_documents("kb", [str(tmp_path / "doc.md")])) is True
+    assert (published / "meta.json").read_bytes() == original_meta
+
+
+def test_append_rejects_legacy_unpinned_index_before_mutation(tmp_path: Path, monkeypatch) -> None:
+    published = tmp_path / "kb" / "version-1"
+    _write_published_version(published)
+    pipeline = LightRagPipeline(kb_base_dir=str(tmp_path))
+    monkeypatch.setattr(pipeline, "_ensure_available", lambda: None)
+
+    async def unexpected(*_args, **_kwargs):
+        raise AssertionError("legacy append must not reach indexing")
+
+    monkeypatch.setattr(pipeline, "_run_indexing", unexpected)
+
+    with pytest.raises(indexing_policy.IndexingModelChangedError, match="full re-index"):
+        asyncio.run(pipeline.add_documents("kb", [str(tmp_path / "doc.md")]))
+
+
+def test_append_rejects_explicit_indexing_snapshot_before_mutation(
+    tmp_path: Path, monkeypatch
+) -> None:
+    published = tmp_path / "kb" / "version-1"
+    _write_published_version(published)
+    pipeline = LightRagPipeline(kb_base_dir=str(tmp_path))
+    monkeypatch.setattr(pipeline, "_ensure_available", lambda: None)
+
+    async def unexpected(*_args, **_kwargs):
+        raise AssertionError("append must not reach indexing")
+
+    monkeypatch.setattr(pipeline, "_run_indexing", unexpected)
+
+    with pytest.raises(indexing_policy.IndexingPolicyError, match="full re-index"):
+        asyncio.run(
+            pipeline.add_documents(
+                "kb",
+                [str(tmp_path / "doc.md")],
+                indexing_snapshot=_indexing_snapshot(),
+            )
+        )
+
+
+def test_first_index_uses_defaults_instead_of_creation_time_pending_policy(tmp_path, monkeypatch):
+    kb_dir = tmp_path / "kb"
+    kb_dir.mkdir()
+    (tmp_path / "kb_config.json").write_text(
+        json.dumps(
+            {
+                "knowledge_bases": {
+                    "kb": {
+                        "pending_indexing_policy": {
+                            "policy": "pending_pinned",
+                            "fingerprint": "stale",
+                        },
+                    }
+                }
+            }
+        )
+    )
+    pipeline = LightRagPipeline(kb_base_dir=str(tmp_path))
+    monkeypatch.setattr(pipeline, "_ensure_available", lambda: None)
+    snapshot = _indexing_snapshot()
+    monkeypatch.setattr(
+        "deeptutor.services.rag.pipelines.lightrag.pipeline.freeze_default_snapshot",
+        lambda: snapshot,
+    )
+    monkeypatch.setattr(
+        indexing_policy,
+        "snapshot_from_persisted",
+        lambda _: pytest.fail("restored old empty policy"),
+    )
+
+    async def check_defaults(_root, _files, _progress, accepted, **_kwargs):
+        assert accepted is snapshot
+        raise RuntimeError("checked defaults before provider call")
+
+    monkeypatch.setattr(pipeline, "_run_indexing", check_defaults)
+    with pytest.raises(RuntimeError, match="checked defaults"):
+        asyncio.run(pipeline.initialize("kb", [str(tmp_path / "doc.md")]))
+    assert not any(kb_dir.glob("version-*"))
 
 
 def test_schema_two_metadata_without_processed_workspace_output_is_not_ready(
@@ -616,8 +1023,28 @@ def test_indexing_initializes_processes_reconciles_and_finalizes(
 
     rag = Rag()
     pipeline = LightRagPipeline(kb_base_dir=str(tmp_path))
-    monkeypatch.setattr(pipeline, "_stage_documents", lambda *_args: ([staged], {}))
-    monkeypatch.setattr(engine, "build_rag", lambda *_args, **_kwargs: rag)
+    snapshot = _indexing_snapshot()
+    freeze_calls = 0
+
+    def freeze_default():
+        nonlocal freeze_calls
+        freeze_calls += 1
+        return snapshot
+
+    def stage(*_args, **kwargs):
+        assert kwargs["vision_available"] is True
+        return [staged], {}
+
+    def build(*_args, **kwargs):
+        assert kwargs["indexing_snapshot"] is snapshot
+        return rag
+
+    monkeypatch.setattr(
+        "deeptutor.services.rag.pipelines.lightrag.pipeline.freeze_default_snapshot",
+        freeze_default,
+    )
+    monkeypatch.setattr(pipeline, "_stage_documents", stage)
+    monkeypatch.setattr(engine, "build_rag", build)
 
     async def initialize(_rag):
         events.append("initialize")
@@ -637,6 +1064,8 @@ def test_indexing_initializes_processes_reconciles_and_finalizes(
     outcome = asyncio.run(pipeline._run_indexing(tmp_path, ["doc.pdf"], None))
 
     assert outcome.complete is True
+    assert freeze_calls == 1
+    assert outcome.indexing_policy == {"policy": "pinned", "fingerprint": "a" * 64}
     assert events == ["initialize", "enqueue", "process", ("finalize", False)]
 
 
@@ -660,7 +1089,7 @@ def test_partial_failure_is_typed_and_finalizes_with_cancellation(
             }
 
     pipeline = LightRagPipeline(kb_base_dir=str(tmp_path))
-    monkeypatch.setattr(pipeline, "_stage_documents", lambda *_args: ([staged], {}))
+    monkeypatch.setattr(pipeline, "_stage_documents", lambda *_args, **_kwargs: ([staged], {}))
     monkeypatch.setattr(engine, "build_rag", lambda *_args, **_kwargs: Rag())
 
     async def no_op(*_args, **_kwargs):
@@ -677,7 +1106,7 @@ def test_partial_failure_is_typed_and_finalizes_with_cancellation(
     monkeypatch.setattr(engine, "finalize", finalize)
 
     with pytest.raises(LightRagBatchError) as caught:
-        asyncio.run(pipeline._run_indexing(tmp_path, ["bad.pdf"], None))
+        asyncio.run(pipeline._run_indexing(tmp_path, ["bad.pdf"], None, _indexing_snapshot()))
     assert caught.value.outcome.failed == {"bad.pdf": "parse failed"}
     assert events == [("finalize", True)]
 
@@ -710,7 +1139,7 @@ def test_pre_acceptance_failure_removes_ingress_and_allows_same_name_retry(
 
     pipeline = LightRagPipeline(kb_base_dir=str(tmp_path))
 
-    def stage(_working, paths):
+    def stage(_working, paths, **_kwargs):
         staged = freeze_document(
             working,
             Path(paths[0]),
@@ -738,12 +1167,14 @@ def test_pre_acceptance_failure_removes_ingress_and_allows_same_name_retry(
     monkeypatch.setattr(engine, "finalize", finalize)
 
     with pytest.raises(RuntimeError, match=failure_stage):
-        asyncio.run(pipeline._run_indexing(working, [str(source)], None))
+        asyncio.run(pipeline._run_indexing(working, [str(source)], None, _indexing_snapshot()))
     assert not (pending_root(working) / "doc.md").exists()
     assert not (bundles_root(working) / "doc.md.bundle").exists()
 
     attempt = 1
-    outcome = asyncio.run(pipeline._run_indexing(working, [str(source)], None))
+    outcome = asyncio.run(
+        pipeline._run_indexing(working, [str(source)], None, _indexing_snapshot())
+    )
     assert outcome.complete is True
 
 
@@ -768,7 +1199,7 @@ def test_enqueue_partial_commit_removes_only_confirmed_unaccepted_ingress(
 
     pipeline = LightRagPipeline(kb_base_dir=str(tmp_path))
 
-    def stage(_working, paths):
+    def stage(_working, paths, **_kwargs):
         return [
             freeze_document(
                 working,
@@ -792,7 +1223,14 @@ def test_enqueue_partial_commit_removes_only_confirmed_unaccepted_ingress(
     monkeypatch.setattr(engine, "finalize", no_op)
 
     with pytest.raises(RuntimeError, match="partially committed"):
-        asyncio.run(pipeline._run_indexing(working, [str(path) for path in sources], None))
+        asyncio.run(
+            pipeline._run_indexing(
+                working,
+                [str(path) for path in sources],
+                None,
+                _indexing_snapshot(),
+            )
+        )
 
     assert len(status_reads) == 1
     assert status_reads[0][1] is True
@@ -819,7 +1257,7 @@ def test_enqueue_status_read_failure_retains_all_ingress(tmp_path: Path, monkeyp
 
     pipeline = LightRagPipeline(kb_base_dir=str(tmp_path))
 
-    def stage(_working, paths):
+    def stage(_working, paths, **_kwargs):
         return [
             freeze_document(
                 working,
@@ -841,7 +1279,7 @@ def test_enqueue_status_read_failure_retains_all_ingress(tmp_path: Path, monkeyp
     monkeypatch.setattr(engine, "finalize", no_op)
 
     with pytest.raises(ValueError, match="enqueue failed"):
-        asyncio.run(pipeline._run_indexing(working, [str(source)], None))
+        asyncio.run(pipeline._run_indexing(working, [str(source)], None, _indexing_snapshot()))
 
     assert (pending_root(working) / "doc.md").is_file()
     assert (bundles_root(working) / "doc.md.bundle").is_dir()
@@ -866,7 +1304,7 @@ def test_public_initial_ingestion_retains_uncertain_ingress(
 
     pipeline = LightRagPipeline(kb_base_dir=str(tmp_path / "knowledge-bases"))
 
-    def stage(working, paths):
+    def stage(working, paths, **_kwargs):
         nonlocal staged_working
         staged_working = working
         return [
@@ -891,7 +1329,19 @@ def test_public_initial_ingestion_retains_uncertain_ingress(
     monkeypatch.setattr(engine, "finalize", no_op)
 
     with pytest.raises(ValueError, match="original enqueue failure"):
-        asyncio.run(getattr(pipeline, operation)("kb", [str(source)]))
+        asyncio.run(
+            getattr(pipeline, operation)(
+                "kb",
+                [str(source)],
+                indexing_snapshot=types.SimpleNamespace(
+                    embedding_config=_indexing_snapshot().embedding_config,
+                    vision_available=True,
+                    image_analysis=None,
+                    target_bound=False,
+                    persisted_policy=lambda: {"policy": "legacy_unpinned"},
+                ),
+            )
+        )
 
     assert staged_working is not None
     assert (pending_root(staged_working) / "doc.md").is_file()
@@ -940,7 +1390,12 @@ def test_append_rejects_corrupt_or_unpublished_existing_version(
     monkeypatch.setattr(pipeline, "_ensure_available", lambda: None)
 
     with pytest.raises(LightRagNeedsReindexError, match="unpublished, or corrupt"):
-        asyncio.run(pipeline.add_documents("kb", [str(tmp_path / "new.md")]))
+        asyncio.run(
+            pipeline.add_documents(
+                "kb",
+                [str(tmp_path / "new.md")],
+            )
+        )
 
     assert not (tmp_path / "kb" / "version-2").exists()
     assert {
@@ -952,13 +1407,9 @@ def test_append_rejects_corrupt_or_unpublished_existing_version(
 
 def test_search_failure_is_not_reported_as_empty_success(tmp_path: Path, monkeypatch) -> None:
     root = tmp_path / "version-1"
-    root.mkdir()
+    _write_published_version(root)
     pipeline = LightRagPipeline(kb_base_dir=str(tmp_path))
-    monkeypatch.setattr(
-        "deeptutor.services.rag.pipelines.lightrag.pipeline.resolve_storage_dir_for_read",
-        lambda *_args: root,
-    )
-    monkeypatch.setattr(storage, "meta_is_native_published", lambda _root: True)
+    monkeypatch.setattr(storage, "latest_published_root", lambda _kb_dir: root)
     monkeypatch.setattr(pipeline, "_resolve_mode", lambda *_args: "hybrid")
     monkeypatch.setattr(pipeline, "_ensure_available", lambda: None)
     monkeypatch.setattr(engine, "build_rag", lambda *_args, **_kwargs: object())

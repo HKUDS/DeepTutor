@@ -4,11 +4,18 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable, Iterable, Mapping
+from functools import partial
 import hashlib
 from importlib.metadata import PackageNotFoundError, version
 import inspect
+import json
+import logging
 from pathlib import Path
-from typing import Any
+import re
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from deeptutor.services.embedding.config import EmbeddingConfig
 
 from .config import (
     DEFAULT_MODE,
@@ -17,7 +24,6 @@ from .config import (
     build_vision_model_func,
     constructor_kwargs_from_settings,
     indexing_kwargs_from_settings,
-    lightrag_llm_selection_from_settings,
     normalize_mode,
     query_kwargs_from_settings,
 )
@@ -25,8 +31,10 @@ from .ingress import IngressError, StagedDocument, pending_root
 from .worker import OwnerLoopBridge
 
 LIGHTRAG_DISTRIBUTION = "lightrag-hku"
-LIGHTRAG_VERSION = "1.5.7rc2"
+LIGHTRAG_VERSION = "1.5.7"
 PARSER_ENGINE = "deeptutor"
+
+logger = logging.getLogger(__name__)
 
 
 class LightRagContractError(RuntimeError):
@@ -179,7 +187,31 @@ def _register_parser() -> None:
 
 
 def workspace_for(working_dir: Path) -> str:
-    identity = str(Path(working_dir).resolve()).encode("utf-8")
+    root = Path(working_dir)
+    # A published version keeps its native LightRAG workspace name when its
+    # containing KB is moved. The name is a hash of the original absolute
+    # version path; recomputing it after a move would open an empty store.
+    meta_path = root / "meta.json"
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        published = str(meta.get("workspace") or "") if isinstance(meta, dict) else ""
+        if (
+            isinstance(meta, dict)
+            and meta.get("provider") == "lightrag"
+            and re.fullmatch(r"deeptutor_[0-9a-f]{16}", published)
+        ):
+            return published
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError) as exc:
+        logger.warning(
+            "LightRAG workspace meta at %s exists but cannot be used (%s: %s); "
+            "falling back to path-hash workspace name, which may open an empty store",
+            meta_path,
+            type(exc).__name__,
+            exc,
+        )
+    identity = str(root.resolve()).encode("utf-8")
     return f"deeptutor_{hashlib.sha256(identity).hexdigest()[:16]}"
 
 
@@ -188,31 +220,89 @@ def build_rag(
     *,
     io_bridge: OwnerLoopBridge | None = None,
     enable_vlm: bool = False,
+    indexing_snapshot: Any | None = None,
+    query_roles: dict[str, Any] | None = None,
+    embedding_config: EmbeddingConfig | None = None,
 ) -> Any:
     """Construct one exact-version, version-isolated LightRAG instance."""
     _require_exact_version()
     _register_parser()
     from lightrag.llm_roles import RoleLLMConfig
 
-    llm_adapter_kwargs: dict[str, Any] = {"llm_selection": lightrag_llm_selection_from_settings()}
+    llm_adapter_kwargs: dict[str, Any] = {}
     embedding_adapter_kwargs: dict[str, Any] = {}
     if io_bridge is not None:
         llm_adapter_kwargs["io_bridge"] = io_bridge
         embedding_adapter_kwargs["io_bridge"] = io_bridge
+    if indexing_snapshot is not None:
+        embedding_config = indexing_snapshot.embedding_config
+    if embedding_config is not None:
+        embedding_adapter_kwargs["embedding_config"] = embedding_config
+    from .indexing_policy import cache_identity, cache_identity_for_config
+    from .roles import resolve_query_roles
+
+    role_configs: dict[str, Any] = {}
+    reranker_model = ""
+    if indexing_snapshot is None:
+        from deeptutor.services.config import load_lightrag_settings
+
+        reranker_model = load_lightrag_settings().get("reranker_model", "")
+        calls = query_roles if query_roles is not None else resolve_query_roles()
+        for role, call in calls.items():
+            identity = cache_identity_for_config(call.config)
+            if role == "query" and reranker_model:
+                # The SDK's answer cache includes this identity and a reranking flag.
+                # Partition it by model as well when the same question is reranked.
+                identity = hashlib.sha256(f"{identity}\0{reranker_model}".encode()).hexdigest()
+            role_configs[role] = RoleLLMConfig(
+                func=build_llm_model_func(
+                    **llm_adapter_kwargs, llm_config=call.config, owner=call.owner
+                ),
+                metadata={
+                    "binding": call.config.binding,
+                    "model": identity,
+                },
+                max_async=call.max_async,
+                timeout=call.timeout,
+            )
+        base = calls["query"]
+        base_config, base_owner = base.config, base.owner
+        base_identity = role_configs["query"].metadata["model"]
+    else:
+        base = indexing_snapshot.extract
+        base_config, base_owner = base.config, base.owner
+        base_identity = cache_identity(base)
+        for role, snapshot in (("extract", base), ("vlm", indexing_snapshot.vlm)):
+            if snapshot is None or (role == "vlm" and not enable_vlm):
+                continue
+            builder = build_vision_model_func if role == "vlm" else build_llm_model_func
+            role_configs[role] = RoleLLMConfig(
+                func=builder(
+                    **llm_adapter_kwargs, llm_config=snapshot.config, owner=snapshot.owner
+                ),
+                metadata={"binding": snapshot.config.binding, "model": cache_identity(snapshot)},
+                **indexing_snapshot.limits.get(role, {}),
+            )
+    if enable_vlm and (indexing_snapshot is None or indexing_snapshot.vlm is None):
+        raise LightRagContractError("Image analysis requires a pinned VLM; run a full re-index.")
     constructor = {
         "working_dir": str(Path(working_dir)),
         "workspace": workspace_for(working_dir),
-        "llm_model_func": build_llm_model_func(**llm_adapter_kwargs),
+        "llm_model_func": build_llm_model_func(
+            **llm_adapter_kwargs, llm_config=base_config, owner=base_owner
+        ),
+        "llm_model_name": base_identity,
         "embedding_func": build_embedding_func(**embedding_adapter_kwargs),
         "auto_manage_storages_states": False,
         "vlm_process_enable": bool(enable_vlm),
         **indexing_kwargs_from_settings(),
         **constructor_kwargs_from_settings(),
+        "role_llm_configs": role_configs,
     }
-    if enable_vlm:
-        constructor["role_llm_configs"] = {
-            "vlm": RoleLLMConfig(func=build_vision_model_func(**llm_adapter_kwargs))
-        }
+    if reranker_model:
+        from .rerank import rerank_documents
+
+        constructor["rerank_model_func"] = partial(rerank_documents, reranker_model)
     return _controlled_class()(**constructor)
 
 
@@ -413,11 +503,15 @@ async def query_with_sources(
 ) -> tuple[str, list[dict[str, Any]]]:
     from lightrag import QueryParam
 
+    query_kwargs = query_kwargs_from_settings()
+    if not callable(getattr(rag, "rerank_model_func", None)):
+        # LightRAG reranks by default and warns on every query without a model.
+        query_kwargs["enable_rerank"] = False
     param = QueryParam(
         mode=normalize_mode(mode) or DEFAULT_MODE,
         stream=False,
         include_references=True,
-        **query_kwargs_from_settings(),
+        **query_kwargs,
     )
     result = await rag.aquery_llm(question, param=param)
     if not isinstance(result, dict):

@@ -16,7 +16,7 @@ set "PYTHONIOENCODING=utf-8"
 set "PYTHONUTF8=1"
 
 echo Starting DeepTutor...
-echo Workspace: "%PROJECT_DIR%"
+echo Source checkout: "%PROJECT_DIR%"
 
 REM Prefer the project virtual environment when it is available.
 if exist "%PROJECT_DIR%\.venv\Scripts\python.exe" (
@@ -40,18 +40,19 @@ echo.
 echo ERROR: DeepTutor was not found or its Python dependencies are not installed.
 echo Install the dependencies first, for example:
 echo   py -3.11 -m venv .venv
-echo   .venv\Scripts\python.exe -m pip install -e .
+echo   .venv\Scripts\python.exe -m pip install -r requirements/full.txt
+echo   .venv\Scripts\python.exe -m pip install -e . --no-deps
 echo   cd web ^&^& npm ci --legacy-peer-deps
 set "EXIT_CODE=1"
 goto :done
 
 :start_with_python
-"%PYTHON%" -m deeptutor_cli.main start --home "%PROJECT_DIR%" %*
+"%PYTHON%" -m deeptutor_cli.main start %*
 set "EXIT_CODE=%ERRORLEVEL%"
 goto :done
 
 :start_with_command
-call deeptutor start --home "%PROJECT_DIR%" %*
+call deeptutor start %*
 set "EXIT_CODE=%ERRORLEVEL%"
 
 :done

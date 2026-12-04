@@ -15,6 +15,9 @@ import re
 import time
 from typing import Any
 
+from deeptutor.services.prompt.language import is_chinese as _is_zh
+from deeptutor.services.singleflight_cache import AsyncSingleFlightTTLCache
+
 logger = logging.getLogger(__name__)
 
 _MAX_HINT_CHARS = {"zh": 44, "en": 110}
@@ -44,8 +47,13 @@ class AskHint:
         }
 
 
-_cache: dict[str, AskHint] = {}
-_inflight: dict[str, asyncio.Task[AskHint]] = {}
+_hint_cache = AsyncSingleFlightTTLCache[str, AskHint](
+    limit=_CACHE_LIMIT,
+    ttl_seconds=_CACHE_TTL_SECONDS,
+    value_timestamp=lambda value: value.generated_at,
+)
+_cache = _hint_cache.values
+_inflight = _hint_cache.inflight
 
 
 def _locator_bucket(locator: int | None) -> str:
@@ -64,23 +72,6 @@ def _cache_key(
 ) -> str:
     """Key a hint to the learner's current reading and conversation position."""
     return f"{workspace_id}\0{material_id}\0{_locator_bucket(locator)}\0{transcript_length}"
-
-
-def _remember(key: str, value: AskHint) -> None:
-    _cache[key] = value
-    if len(_cache) > _CACHE_LIMIT:
-        for stale in list(_cache)[: len(_cache) - _CACHE_LIMIT]:
-            _cache.pop(stale, None)
-
-
-def _recall(key: str) -> AskHint | None:
-    value = _cache.get(key)
-    if value is None:
-        return None
-    if time.time() - value.generated_at > _CACHE_TTL_SECONDS:
-        _cache.pop(key, None)
-        return None
-    return value
 
 
 # -- Material -----------------------------------------------------------------
@@ -241,10 +232,6 @@ _SYSTEM_ZH = """你要写出学习者在阅读时此刻会问导师的**一个�
 差：“这两个定义为什么不同？”（不是第一人称）"""
 
 
-def _is_zh(language: str) -> bool:
-    return str(language or "en").lower().startswith("zh")
-
-
 def _render(material: _Material, zh: bool) -> str:
     lines = [
         f"# 当前材料\n标题：{material.title}\n呈现方式：{material.render_mode}"
@@ -378,7 +365,8 @@ def _sanitize(raw: str, language: str, last_answer: str = "") -> str:
     text = lines[0].strip()
     if text.startswith("```") or text.endswith("```"):
         return ""
-    text = text.lstrip("-•*# ").strip()
+    # A marker needs trailing space: "-3", "*args" and "#include" are text.
+    text = re.sub(r"^(?:•\s*|[-*#]+\s+)+", "", text).strip()
     if len(text) >= 2 and (text[0], text[-1]) in {
         ('"', '"'),
         ("'", "'"),
@@ -428,10 +416,10 @@ def _response_language() -> str:
 
 async def _call_llm(material: _Material, language: str) -> str:
     from deeptutor.services.llm import complete
-    from deeptutor.services.model_selection.tasks import task_llm_scope
+    from deeptutor.services.model_selection.tasks import TaskKind, task_llm_scope
 
     zh = _is_zh(language)
-    with task_llm_scope():
+    with task_llm_scope(TaskKind.READING_ASK_HINT):
         return await asyncio.wait_for(
             complete(
                 prompt=_render(material, zh),
@@ -499,176 +487,18 @@ async def get_ask_hint(
         material.locator,
         material.transcript_length,
     )
-    cached = _recall(key)
-    if cached is not None:
-        return cached.to_dict()
-
-    pending = _inflight.get(key)
-    if pending is None or pending.done():
-        pending = asyncio.ensure_future(_generate(material))
-        _inflight[key] = pending
     try:
-        value = await pending
+        value = await _hint_cache.get_or_create(
+            key,
+            lambda: _generate(material),
+            cache_when=lambda item: bool(item.hint),
+        )
     except Exception:
         logger.debug("reading ask-hint generation failed", exc_info=True)
         return AskHint(
             hint="", material_id=material.material_id, generated_at=time.time()
         ).to_dict()
-    finally:
-        if _inflight.get(key) is pending:
-            _inflight.pop(key, None)
-
-    if value.hint:
-        _remember(key, value)
     return value.to_dict()
 
 
-# -- Opening suggestions ------------------------------------------------------
-#
-# What the panel offers before the first message. The three lines it used to
-# show ("Explain the key argument", "Challenge this evidence", "Turn this into
-# study notes") are true of every document ever written, which is exactly why
-# a learner stops reading them. These are written against *this* material, and
-# fall back to those generic three when the model has nothing — an empty
-# conversation must never be an empty panel.
-
-_MAX_OPENERS = 3
-# Wider than a hint's: `_MAX_HINT_CHARS` sizes a single-line placeholder, and
-# an opener is a wrapped button that comfortably shows two lines. Reusing the
-# placeholder bound silently dropped every opener that named two concepts.
-_MAX_OPENER_CHARS = {"zh": 60, "en": 150}
-# Two specific lines beat three generic ones; one on its own reads like the
-# other two failed, so that is where the floor sits.
-_MIN_OPENERS = 2
-_OPENER_TTL_SECONDS = 6 * 60 * 60
-
-_OPENER_SYSTEM_EN = (
-    "You suggest what a learner could ask about the material they just opened.\n"
-    "Write exactly three lines. Each line is one thing the learner says to their "
-    "tutor, in their own voice — a question or a request, never an answer, never "
-    "a summary, never advice addressed to them.\n"
-    "Each line names something specific to THIS material: a claim it makes, a "
-    "section, a term it introduces.\n"
-    "This is the FIRST thing said in the conversation. The tutor has not spoken "
-    "yet, so never write 'you mentioned', 'you said', 'the example you gave', or "
-    "anything else that refers back to it. Refer to the material, not to a tutor.\n"
-    "Do not number the lines or add any other text."
-)
-_OPENER_SYSTEM_ZH = (
-    "你为刚打开一份资料的学习者提出三条他可以对导师说的话。\n"
-    "只写三行。每一行都是学习者自己会说的一句话——一个问题或一个请求，"
-    "绝不是答案，绝不是摘要，也不是对他的建议。\n"
-    "每一行都要指向这份资料里具体的东西：它提出的某个主张、某一节、"
-    "它引入的某个术语。\n"
-    "这是整段对话的第一句话，导师还没有说过任何话。因此绝不能写"
-    "「你提到」「你说的」「你举的例子」这类回指导师的说法——要指向资料本身。\n"
-    "不要编号，不要写其它任何内容。"
-)
-
-_BACKREF_ZH = re.compile(
-    r"你(?:刚才|之前|上面)?(?:提到|提过|提出|说过|说的|讲的|讲过|举的|举过|"
-    r"引入|introduced|演示|展示|给的|给出|用的)|如你所说|按你说的"
-)
-_BACKREF_EN = re.compile(
-    r"\byou (?:mentioned|said|noted|described|gave|showed|introduced|demonstrated|"
-    r"used|brought up)\b|\bas you (?:said|put it)\b",
-    re.IGNORECASE,
-)
-
-_openers_cache: dict[str, tuple[float, list[str]]] = {}
-
-
-def _render_openers(material: _Material, zh: bool) -> str:
-    lines = [
-        ("资料标题：" if zh else "Material: ") + material.title,
-        ("资料类型：" if zh else "Format: ") + (material.render_mode or "text"),
-    ]
-    if material.unit_text:
-        lines.append(("正文片段：" if zh else "Excerpt: ") + material.unit_text)
-    lines.append("请写三行。" if zh else "Write the three lines.")
-    return "\n\n".join(lines)
-
-
-def _sanitize_opener(raw_line: str, zh: bool) -> str:
-    """One learner-voiced opener, or "" — looser than a hint: openers may be requests."""
-    text = " ".join(str(raw_line or "").split())
-    text = re.sub(r"^[-•*\d.、)\s]+", "", text).strip()
-    if len(text) >= 2 and (text[0], text[-1]) in {
-        ('"', '"'),
-        ("“", "”"),
-        ("「", "」"),
-    }:
-        text = text[1:-1].strip()
-    if not text:
-        return ""
-    if len(text) > _MAX_OPENER_CHARS["zh" if zh else "en"]:
-        return ""
-    if (_META_ZH if zh else _META_EN).search(text):
-        return ""
-    if (_ANSWER_ZH if zh else _ANSWER_EN).search(text):
-        return ""
-    # Nothing has been said yet, so a line that refers back to the tutor is
-    # incoherent as an opener however well written it is.
-    if (_BACKREF_ZH if zh else _BACKREF_EN).search(text):
-        return ""
-    return text
-
-
-async def get_openers(workspace_id: str, locator: int | None = None) -> dict[str, Any]:
-    """Three things the learner could open this material with, or an empty list.
-
-    Keyed on the material and the page in view, not on a conversation: these
-    are only ever shown to an empty one.
-    """
-    try:
-        material = await _collect(workspace_id, "", locator, "")
-    except Exception:
-        logger.debug("reading openers: material unavailable", exc_info=True)
-        return {"suggestions": []}
-    if not material:
-        return {"suggestions": []}
-
-    key = f"{workspace_id}|{material.material_id}|{_locator_bucket(material.locator)}"
-    cached = _openers_cache.get(key)
-    if cached and time.time() - cached[0] < _OPENER_TTL_SECONDS:
-        return {"suggestions": cached[1], "material_id": material.material_id}
-
-    language = _response_language()
-    zh = _is_zh(language)
-    try:
-        from deeptutor.services.llm import complete
-        from deeptutor.services.model_selection.tasks import task_llm_scope
-
-        with task_llm_scope():
-            raw = await asyncio.wait_for(
-                complete(
-                    prompt=_render_openers(material, zh),
-                    system_prompt=_OPENER_SYSTEM_ZH if zh else _OPENER_SYSTEM_EN,
-                    temperature=0.8,
-                    max_tokens=220,
-                    max_retries=0,
-                ),
-                timeout=_LLM_TIMEOUT,
-            )
-    except Exception:
-        logger.debug("reading openers: generation failed", exc_info=True)
-        return {"suggestions": []}
-
-    suggestions: list[str] = []
-    for line in str(raw or "").splitlines():
-        cleaned = _sanitize_opener(line, zh)
-        if cleaned and cleaned not in suggestions:
-            suggestions.append(cleaned)
-        if len(suggestions) == _MAX_OPENERS:
-            break
-    if len(suggestions) < _MIN_OPENERS:
-        logger.debug("reading openers: only %d usable lines", len(suggestions))
-        return {"suggestions": []}
-
-    if len(_openers_cache) >= _CACHE_LIMIT:
-        _openers_cache.clear()
-    _openers_cache[key] = (time.time(), suggestions)
-    return {"suggestions": suggestions, "material_id": material.material_id}
-
-
-__all__ = ["AskHint", "get_ask_hint", "get_openers"]
+__all__ = ["AskHint", "get_ask_hint"]

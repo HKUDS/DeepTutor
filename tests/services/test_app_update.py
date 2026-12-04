@@ -32,7 +32,8 @@ def _release(**overrides: object) -> dict:
 
 
 @pytest.mark.asyncio
-async def test_version_check_caches_success_for_the_ttl() -> None:
+async def test_version_check_caches_success_for_the_ttl(monkeypatch) -> None:
+    monkeypatch.setattr(app_update, "__version__", "1.6.15")
     calls = 0
 
     def handler(_request: httpx.Request) -> httpx.Response:
@@ -151,6 +152,7 @@ def test_detect_installation_keeps_source_and_docker_host_managed(
     assert app_update.detect_installation().mode == "docker"
 
     monkeypatch.setattr(app_update, "_running_in_container", lambda: False)
+    monkeypatch.setattr(app_update, "_running_from_source_checkout", lambda: False)
     monkeypatch.setattr(
         app_update,
         "_distribution_direct_url",
@@ -159,11 +161,120 @@ def test_detect_installation_keeps_source_and_docker_host_managed(
     assert app_update.detect_installation().mode == "source"
 
     monkeypatch.setattr(app_update, "_distribution_direct_url", lambda: {})
+    monkeypatch.setattr(app_update, "running_under_systemd_service", lambda: False)
     monkeypatch.setattr(app_update.sys, "prefix", str(tmp_path / "venv"))
     monkeypatch.setattr(app_update.sys, "base_prefix", str(tmp_path / "base"))
     installation = app_update.detect_installation()
     assert installation.mode == "pypi"
     assert installation.automatic_update is True
+
+
+def test_detect_installation_manual_command_includes_installed_modules(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from deeptutor.modules import catalog
+
+    monkeypatch.setattr(app_update, "_running_in_container", lambda: False)
+    monkeypatch.setattr(app_update, "_running_from_source_checkout", lambda: False)
+    monkeypatch.setattr(app_update, "_distribution_direct_url", lambda: {})
+    monkeypatch.setattr(app_update, "running_under_systemd_service", lambda: False)
+    monkeypatch.setattr(app_update.sys, "prefix", str(tmp_path / "venv"))
+    monkeypatch.setattr(app_update.sys, "base_prefix", str(tmp_path / "base"))
+    monkeypatch.setattr(
+        catalog,
+        "installed_distributions",
+        lambda: ["deeptutor-server", "deeptutor-reading"],
+    )
+
+    installation = app_update.detect_installation()
+
+    assert installation.automatic_update is True
+    assert installation.command == ("pip install -U deeptutor deeptutor-server deeptutor-reading")
+
+
+def test_systemd_service_cgroup_disables_in_app_update(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    assert (
+        app_update._systemd_service_unit("0::/system.slice/deeptutor.service\n")
+        == "deeptutor.service"
+    )
+    assert (
+        app_update._systemd_service_unit(
+            "1:name=systemd:/user.slice/user@1000.service/app.slice/deeptutor.service\n"
+        )
+        == "deeptutor.service"
+    )
+    assert app_update._systemd_service_unit("0::/user.slice/session-2.scope\n") is None
+    assert (
+        app_update._systemd_service_unit(
+            "0::/user.slice/user@1000.service/app.slice/app-gnome-terminal-123.scope\n"
+        )
+        is None
+    )
+    assert app_update._systemd_service_unit("0::/user.slice/user@1000.service/app.slice\n") is None
+    assert (
+        app_update._systemd_service_unit("0::/system.slice/deeptutor.service/worker\n")
+        == "deeptutor.service"
+    )
+
+    monkeypatch.setattr(app_update, "_running_in_container", lambda: False)
+    monkeypatch.setattr(app_update, "_running_from_source_checkout", lambda: False)
+    monkeypatch.setattr(app_update, "_distribution_direct_url", lambda: {})
+    monkeypatch.setattr(app_update, "running_under_systemd_service", lambda: True)
+    monkeypatch.setattr(app_update.sys, "prefix", str(tmp_path / "venv"))
+    monkeypatch.setattr(app_update.sys, "base_prefix", str(tmp_path / "base"))
+
+    installation = app_update.detect_installation()
+    assert installation.mode == "pypi"
+    assert installation.automatic_update is False
+    assert "systemctl" in installation.reason
+
+
+def test_desktop_scope_is_not_mistaken_for_systemd_service(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(app_update.sys, "platform", "linux")
+    monkeypatch.setenv("INVOCATION_ID", "desktop-app-unit")
+    monkeypatch.setattr(
+        app_update.Path,
+        "read_text",
+        lambda self, **kwargs: (
+            "0::/user.slice/user@1000.service/app.slice/app-gnome-terminal-123.scope\n"
+        ),
+    )
+    assert app_update.running_under_systemd_service() is False
+
+    monkeypatch.setattr(app_update.Path, "read_text", lambda self, **kwargs: "0::/\n")
+    assert app_update.running_under_systemd_service() is True
+
+
+def test_detect_installation_prefers_source_checkout_when_metadata_is_shadowed(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    checkout_root = tmp_path / "DeepTutor"
+    module_path = checkout_root / "deeptutor" / "services" / "app_update.py"
+    module_path.parent.mkdir(parents=True)
+    module_path.touch()
+    (checkout_root / ".git").mkdir()
+    (checkout_root / "pyproject.toml").write_text(
+        '[project]\nname = "deeptutor"\n',
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(app_update, "__file__", str(module_path))
+    monkeypatch.setattr(app_update, "_running_in_container", lambda: False)
+    monkeypatch.setattr(app_update, "_distribution_direct_url", lambda: {})
+    monkeypatch.setattr(app_update.sys, "prefix", str(tmp_path / "venv"))
+    monkeypatch.setattr(app_update.sys, "base_prefix", str(tmp_path / "base"))
+
+    installation = app_update.detect_installation()
+
+    assert installation.mode == "source"
+    assert installation.automatic_update is False
+    assert installation.command == "git pull && pip install -e ."
 
 
 def test_update_job_store_persists_trusted_lifecycle(tmp_path: Path) -> None:
@@ -198,3 +309,16 @@ def test_update_job_rejects_tampered_restart_arguments(tmp_path: Path) -> None:
             home=home,
             restart_argv=["start", "--home", str(home.resolve()), "--port", "9999"],
         )
+
+
+def test_launcher_available_uses_the_read_only_process_probe(monkeypatch) -> None:
+    probed: list[int] = []
+    monkeypatch.setenv(app_update.LAUNCHER_PID_ENV, "4242")
+    monkeypatch.setattr(
+        app_update,
+        "is_process_alive",
+        lambda pid: probed.append(pid) or True,
+    )
+
+    assert app_update.launcher_available() is True
+    assert probed == [4242]

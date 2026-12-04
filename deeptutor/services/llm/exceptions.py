@@ -41,6 +41,17 @@ class LLMProviderError(LLMError):
     pass
 
 
+class LLMReasoningBudgetExhausted(LLMProviderError):
+    """The model exhausted its output budget while producing only reasoning."""
+
+    error_code = "reasoning_budget_exhausted"
+    retryable = True
+
+    def __init__(self, message: str, *, diagnostics: dict[str, object] | None = None):
+        super().__init__(message)
+        self.diagnostics = diagnostics or {}
+
+
 class LLMProviderTransportError(LLMProviderError):
     """A retryable provider connection or response-stream failure."""
 
@@ -56,6 +67,20 @@ class LLMCircuitBreakerError(LLMError):
     """Raised when circuit breaker blocks LLM execution."""
 
     pass
+
+
+class LLMOperationPaused(LLMProviderTransportError):
+    """An uncertain operation must not be replaced by an automatic retry."""
+
+    error_code = "provider_operation_paused"
+    retryable = False
+
+    def __init__(self, reason: str):
+        super().__init__(
+            f"Provider operation paused: {reason}. No replacement was submitted; "
+            "the remote operation may still be running.",
+            partial_response=True,
+        )
 
 
 class LLMAPIError(LLMError):
@@ -160,6 +185,7 @@ __all__ = [
     "LLMConfigError",
     "LLMProviderError",
     "LLMProviderTransportError",
+    "LLMReasoningBudgetExhausted",
     "LLMCircuitBreakerError",
     "LLMAPIError",
     "LLMTimeoutError",

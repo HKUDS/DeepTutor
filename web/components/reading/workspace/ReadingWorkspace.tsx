@@ -1,42 +1,40 @@
 "use client";
 
+import { scopedUrl } from "@/lib/workspace-scope";
+import { READING_HOME, readingFolderRoute, readingSessionIdFromPath } from "@/lib/learning-routes";
+
 import Link from "next/link";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import dynamic from "next/dynamic";
 import {
-  ArrowLeft,
-  ChevronDown,
+  useParams,
+  usePathname,
+  useRouter,
+} from "next/navigation";
+import {
   CircleAlert,
   GraduationCap,
-  Highlighter,
-  History,
-  Link2,
   Loader2,
-  MoreHorizontal,
   NotebookPen,
-  PanelLeftClose,
-  PanelLeftOpen,
-  PanelRightClose,
-  PanelRightOpen,
-  Plus,
   StickyNote,
-  X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { JumpRequest } from "@/components/reading/PdfDocumentView";
-import { READER_ASK_EVENT, ReaderPane } from "@/components/reading/ReaderPane";
-import { useUnifiedChat } from "@/context/UnifiedChatContext";
+import { ReadingActionsProvider } from "@/components/reading/ReadingActionsProvider";
+import { focusReadingComposer, READER_ASK_EVENT } from "@/components/reading/reading-actions-context";
+import { useChatStateAdapter } from "@/features/chat/ChatStateAdapter";
 import type { ReaderHeading } from "@/lib/reading-outline";
 import { setReadingViewport } from "@/lib/reading-turn-state";
-import { listNotebooks, type NotebookSummary } from "@/lib/notebook-api";
-import { consumePendingPrompt } from "@/lib/pending-prompt";
+import { workspaceActionNeedsConfiguration } from "@/lib/workspace-mode";
 import {
-  getReadingPosition,
+  PAGE_QUIZ_CAPABILITY,
+  PAGE_QUIZ_CONFIG,
+} from "@/lib/reading-passage-prompts";
+import {
   getMaterial,
   getUnitText,
   rawMaterialUrl,
-  saveReadingPosition,
   uploadMaterial,
   type OutlineRow,
   type UnitReference,
@@ -49,51 +47,99 @@ import {
 import { mediaTimeFromHref } from "@/lib/reading-media-citations";
 import {
   linkReadingConversation,
-  listReadingConversations,
   retryReadingMaterial,
   unlinkReadingConversation,
-  type ReadingConversation,
   type ReadingLibraryMaterial,
 } from "@/lib/reading-workspace-api";
-import { MediaReadingStage } from "./MediaReadingStage";
 import { SourceNavigator } from "./SourceNavigator";
+import { ReadingPanelSeparator } from "./ReadingPanelSeparator";
+import { useReadingPanelLayout } from "./useReadingPanelLayout";
 import {
-  CompanionWelcome,
   EmptyWorkspace,
   MaterialFailure,
   MaterialProcessing,
-  MenuItem,
-  iconForMaterial,
 } from "./WorkspaceChrome";
-import {
-  ConversationLinkDialog,
-  ConversationMenu,
-  NotebookCaptureDialog,
-  OrganizedNotesDialog,
-  WorkspaceConfirmDialog,
-  WorkspaceValueDialog,
-} from "./dialogs";
-import { AddMaterialsDialog } from "@/components/reading/library/AddMaterialsDialog";
 import { ReadingCompanion } from "./ReadingCompanion";
+import { CompanionHead, ReadingBar } from "./ReadingBar";
+import {
+  WorkspaceMenuContext,
+  type WorkspaceMenuItem,
+} from "@/components/reading/workspace-menu-context";
+import { useWorkspaceMenuHost } from "./WorkspaceMenu";
 import { useReadingWorkspace } from "./useReadingWorkspace";
+import { useReadingLearningMode } from "./useLearningMode";
+
+// Dialogs are only needed after an explicit workspace action.
+const ConversationLinkDialog = dynamic(
+  () => import("./dialogs").then((module) => module.ConversationLinkDialog),
+  { ssr: false },
+);
+const NotebookCaptureDialog = dynamic(
+  () => import("./dialogs").then((module) => module.NotebookCaptureDialog),
+  { ssr: false },
+);
+const OrganizedNotesDialog = dynamic(
+  () => import("./dialogs").then((module) => module.OrganizedNotesDialog),
+  { ssr: false },
+);
+const WorkspaceConfirmDialog = dynamic(
+  () => import("./dialogs").then((module) => module.WorkspaceConfirmDialog),
+  { ssr: false },
+);
+const WorkspaceValueDialog = dynamic(
+  () => import("./dialogs").then((module) => module.WorkspaceValueDialog),
+  { ssr: false },
+);
+
+const ReaderPane = dynamic(() => import("@/components/reading/ReaderPane").then(module => module.ReaderPane));
+
+const MediaReadingStage = dynamic(
+  () => import("./MediaReadingStage").then((module) => module.MediaReadingStage),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-full items-center justify-center">
+        <Loader2 size={24} className="animate-spin text-[var(--primary)]" />
+      </div>
+    ),
+  },
+);
+const AddMaterialsDialog = dynamic(
+  () =>
+    import("@/components/reading/library/AddMaterialsDialog").then(
+      (module) => module.AddMaterialsDialog,
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[var(--overlay)]">
+        <Loader2 size={24} className="animate-spin text-[var(--primary)]" />
+      </div>
+    ),
+  },
+);
 
 interface ReaderAskDetail {
   quote?: string;
   locator?: number;
   unit?: string;
+  /** Send this about the passage now, instead of waiting for a question. */
+  prompt?: string;
 }
 
 export function ReadingWorkspacePage() {
-  const params = useParams<{ workspaceId: string; sessionId?: string[] }>();
+  const params = useParams<{ workspaceId: string }>();
   const workspaceId = params.workspaceId;
-  const sessionIdParam = params.sessionId?.[0] ?? null;
-  const courseId = useSearchParams().get("course")?.trim() ?? "";
+  // From the path, not from route params: the first turn binds its session id
+  // with the native history API so the workspace is not torn down mid-answer,
+  // and `useParams` does not follow that — `usePathname` does.
+  const sessionIdParam = readingSessionIdFromPath(usePathname());
   const router = useRouter();
   const { t } = useTranslation();
   // The shell only needs to *send* (guided one-click prompts). Rendering the
   // transcript, editing, branching and cancelling all belong to the companion,
   // which reads them off the same context.
-  const { state, sendMessage } = useUnifiedChat();
+  const { state, sendMessage } = useChatStateAdapter();
 
   const {
     workspace,
@@ -103,6 +149,7 @@ export function ReadingWorkspacePage() {
     loading,
     error,
     notice,
+    refreshConversations,
     setNotice,
     material,
     annotations,
@@ -111,6 +158,9 @@ export function ReadingWorkspacePage() {
     linkedSessionIds,
     activeLocator,
     setActiveLocator,
+    bookmarks,
+    toggleBookmark,
+    removeBookmark,
     transcript,
     organizedNotes,
     setOrganizedNotes,
@@ -118,14 +168,11 @@ export function ReadingWorkspacePage() {
     switchMaterial,
     removeMaterial,
     newConversation,
-    openConversation,
-    renameConversation,
-    deleteConversation,
     organizeNotes,
     buildMasteryPath,
     renameWorkspace,
     reportViewport,
-  } = useReadingWorkspace(workspaceId, sessionIdParam, courseId);
+  } = useReadingWorkspace(workspaceId, sessionIdParam);
 
   // View-only state: what the reader is pointing at and which panels are open.
   const [transcriptSearch, setTranscriptSearch] = useState("");
@@ -134,57 +181,94 @@ export function ReadingWorkspacePage() {
     locator: number;
   } | null>(null);
   const prefillInputRef = useRef<((text: string) => void) | null>(null);
-  // Persisted so a reader who likes a wider (or narrower) companion does not
-  // have to redo it every session; the default mirrors the fixed width the
-  // panel used before it became resizable. Lazy-initialized (not an effect)
-  // because it never reaches server-rendered markup — `gridStyle` below stays
-  // `undefined` until `isDesktopWide` flips true on the client — so there is
-  // no hydration mismatch to guard against.
-  const [companionWidth, setCompanionWidth] = useState(() => {
-    if (typeof window === "undefined") return 380;
-    try {
-      const stored = Number(
-        window.localStorage.getItem("dt.reader.companionWidth"),
-      );
-      return Number.isFinite(stored) && stored >= 300 && stored <= 640
-        ? stored
-        : 380;
-    } catch {
-      return 380;
-    }
-  });
   const [isDesktopWide, setIsDesktopWide] = useState(false);
+  // Where each panel stops being a sheet over the document and takes its own
+  // column. Two thresholds, because the two panels dock at different widths:
+  // the navigator at `lg`, the companion at `xl` — the same two screens the
+  // grid's `lg:`/`xl:` classes use. The layout hook needs them as state rather
+  // than as CSS, since it reserves columns in pixels and must not do that while
+  // the panel it would size is still an overlay.
+  const [isDocked, setIsDocked] = useState(false);
+  // The bar's place for the open document's title row (see ReaderPane).
+  const [docSlot, setDocSlot] = useState<HTMLDivElement | null>(null);
 
-  // A Course Study hand-off may have written the opening line before sending
-  // the learner here. Consumed once, so a refresh does not retype it.
   useEffect(() => {
-    const pending = consumePendingPrompt("immersive_reading");
-    if (pending) prefillInputRef.current?.(pending);
-  }, []);
-
-  useEffect(() => {
-    const mql = window.matchMedia("(min-width: 1280px)");
-    const update = () => setIsDesktopWide(mql.matches);
+    const docked = window.matchMedia("(min-width: 1024px)");
+    const wide = window.matchMedia("(min-width: 1280px)");
+    const update = () => {
+      setIsDocked(docked.matches);
+      setIsDesktopWide(wide.matches);
+    };
     update();
-    mql.addEventListener("change", update);
-    return () => mql.removeEventListener("change", update);
+    docked.addEventListener("change", update);
+    wide.addEventListener("change", update);
+    return () => {
+      docked.removeEventListener("change", update);
+      wide.removeEventListener("change", update);
+    };
   }, []);
   const [showSessions, setShowSessions] = useState(false);
   const [showLinker, setShowLinker] = useState(false);
+  // Stable: the companion hands it to the workspace ⋯ inside memoised items,
+  // and a fresh arrow every render re-registered them forever.
+  const openLinker = useCallback(() => setShowLinker(true), []);
   const [showNotebook, setShowNotebook] = useState(false);
   const [showAddSource, setShowAddSource] = useState(false);
-  const [showActions, setShowActions] = useState(false);
+  const { host: menuHost, sections: menuSections } = useWorkspaceMenuHost();
   const [showRename, setShowRename] = useState(false);
   const [showMastery, setShowMastery] = useState(false);
+  const collectionMenu = useMemo<WorkspaceMenuItem[]>(
+    () => [
+      {
+        key: "organize",
+        icon: StickyNote,
+        label: t("Organize notes"),
+        onSelect: () => void organizeNotes(),
+      },
+      {
+        key: "notebook",
+        icon: NotebookPen,
+        label: t("Send to Notebook"),
+        onSelect: () => setShowNotebook(true),
+      },
+      {
+        key: "mastery",
+        icon: GraduationCap,
+        label: t("Build Mastery Path"),
+        onSelect: () => setShowMastery(true),
+      },
+    ],
+    [organizeNotes, t],
+  );
   const [removeTarget, setRemoveTarget] =
     useState<ReadingLibraryMaterial | null>(null);
-  const [renameConversationTarget, setRenameConversationTarget] =
-    useState<ReadingConversation | null>(null);
-  const [deleteConversationTarget, setDeleteConversationTarget] =
-    useState<ReadingConversation | null>(null);
-  const [companionOpen, setCompanionOpen] = useState(true);
-  const [navigatorOpen, setNavigatorOpen] = useState(false);
-  const [navigatorCollapsed, setNavigatorCollapsed] = useState(false);
+  const {
+    closeLearning,
+    companionOpen,
+    learning,
+    mainRef,
+    navigatorOpen: preferredNavigatorOpen,
+    openLearning,
+    setCompanionOpen: setPreferredCompanionOpen,
+    setNavigatorOpen,
+  } = useReadingLearningMode(workspaceId);
+  const { gridRef, ...panels } = useReadingPanelLayout({
+    // The navigator owns a column from `lg`; the companion only from `xl`.
+    enabled: isDocked,
+    navigatorOpen: preferredNavigatorOpen,
+    companionOpen,
+    companionDocked: isDesktopWide,
+  });
+  const { navigatorOpen, exitFocus } = panels;
+  const companionDocked = isDesktopWide && companionOpen;
+  const setCompanionOpen = useCallback(
+    (open: boolean) => {
+      if (!open) exitFocus();
+      setPreferredCompanionOpen(open);
+    },
+    [exitFocus, setPreferredCompanionOpen],
+  );
+
   const [documentJump, setDocumentJump] = useState<JumpRequest | null>(null);
   const [pageHeadings, setPageHeadings] = useState<ReaderHeading[]>([]);
   const [activeHeadingId, setActiveHeadingId] = useState<string | null>(null);
@@ -205,76 +289,101 @@ export function ReadingWorkspacePage() {
       }
     });
     return () => window.cancelAnimationFrame(frame);
-  }, []);
+  }, [setCompanionOpen]);
+
+  // The two panels are independent wherever at least one of them docks:
+  // opening one used to close the other at every width, so a learner could
+  // never see the outline and the conversation together. Below `lg` both are
+  // sheets over the document, and two sheets at once is just a mess.
+  const toggleNavigator = useCallback(
+    (open: boolean) => {
+      exitFocus();
+      if (open && !window.matchMedia("(min-width: 1024px)").matches) {
+        setCompanionOpen(false);
+      }
+      setNavigatorOpen(open);
+    },
+    [exitFocus, setCompanionOpen, setNavigatorOpen],
+  );
+  const toggleCompanion = useCallback(
+    (open: boolean) => {
+      if (open && !window.matchMedia("(min-width: 1024px)").matches) {
+        setNavigatorOpen(false);
+      }
+      setCompanionOpen(open);
+    },
+    [setCompanionOpen, setNavigatorOpen],
+  );
 
   useEffect(() => {
     const onAsk = (event: Event) => {
       const detail = (event as CustomEvent<ReaderAskDetail>).detail;
       const quote = String(detail?.quote ?? "").trim();
       if (!quote) return;
-      setSelection({ quote, locator: Number(detail.locator || activeLocator) });
-      setReadingViewport({
-        locator: Number(detail.locator || activeLocator),
-        selection: quote,
-      });
-      setCompanionOpen(true);
-      prefillInputRef.current?.("");
+      const locator = Number(detail.locator || activeLocator);
+      const prompt = String(detail?.prompt ?? "").trim();
+      toggleCompanion(true);
+      // Explain / translate / guide: a message in this conversation, sent
+      // now, with the passage attached the same way a typed question gets it.
+      // A turn still streaming, or a mode that wants its settings confirmed
+      // first, gets the passage and the words in the box instead of a send
+      // that would be refused or would run the wrong mode.
+      if (
+        prompt &&
+        !state.isStreaming &&
+        !workspaceActionNeedsConfiguration(state.activeCapability)
+      ) {
+        setReadingViewport({ locator, selection: quote });
+        sendMessage(prompt, undefined, undefined, undefined, linkedSessionIds);
+        setSelection(null);
+        window.setTimeout(() => setReadingViewport({ selection: "" }), 0);
+        return;
+      }
+      setSelection({ quote, locator });
+      setReadingViewport({ locator, selection: quote });
+      if (prompt) {
+        window.requestAnimationFrame(() => prefillInputRef.current?.(prompt));
+        return;
+      }
+      // Focus, not `prefillInputRef("")`: that one *sets* the text, and
+      // "Ask about this" used to wipe whatever the learner had half-typed.
+      // A frame later, because a closed companion is not mounted yet.
+      window.requestAnimationFrame(focusReadingComposer);
     };
     window.addEventListener(READER_ASK_EVENT, onAsk);
     return () => window.removeEventListener(READER_ASK_EVENT, onAsk);
-  }, [activeLocator]);
+  }, [
+    activeLocator,
+    linkedSessionIds,
+    sendMessage,
+    state.activeCapability,
+    state.isStreaming,
+    toggleCompanion,
+  ]);
 
-  // Guided one-click actions (quick-action row, empty-state suggestions,
-  // "organize notes") send immediately without ever touching the composer's
-  // own text — that box is reserved for what the learner types themselves.
-  const sendQuickPrompt = useCallback(
-    (prompt: string) => {
-      const content = prompt.trim();
-      if (!content || state.isStreaming) return;
-      if (selection) {
-        setReadingViewport({
-          locator: selection.locator,
-          selection: selection.quote,
-        });
-      }
-      sendMessage(content, undefined, undefined, undefined, linkedSessionIds);
-      setSelection(null);
-      window.setTimeout(() => setReadingViewport({ selection: "" }), 0);
-    },
-    [linkedSessionIds, selection, sendMessage, state.isStreaming],
-  );
-
-  const startCompanionResize = useCallback(
-    (event: React.PointerEvent<HTMLDivElement>) => {
-      event.preventDefault();
-      const startX = event.clientX;
-      const startWidth = companionWidth;
-      const reserved = navigatorCollapsed ? 420 : 650;
-      const max = Math.max(300, Math.min(640, window.innerWidth - reserved));
-      const onMove = (moveEvent: PointerEvent) => {
-        const next = startWidth + (startX - moveEvent.clientX);
-        setCompanionWidth(Math.min(max, Math.max(300, Math.round(next))));
-      };
-      const onUp = () => {
-        window.removeEventListener("pointermove", onMove);
-        window.removeEventListener("pointerup", onUp);
-        setCompanionWidth((current) => {
-          try {
-            window.localStorage.setItem(
-              "dt.reader.companionWidth",
-              String(current),
-            );
-          } catch {
-            // A blocked or private store just resets to default next time.
-          }
-          return current;
-        });
-      };
-      window.addEventListener("pointermove", onMove);
-      window.addEventListener("pointerup", onUp);
-    },
-    [companionWidth, navigatorCollapsed],
-  );
+  // "Quiz me": a quiz turn in this conversation, run by the same engine as
+  // the composer's Quiz mode, with its settings chosen here instead of asked
+  // for. The conversation's own mode is left as it was.
+  const quizThisPage = useCallback(() => {
+    if (state.isStreaming) return;
+    toggleCompanion(true);
+    setReadingViewport({ locator: activeLocator, selection: "" });
+    sendMessage(
+      t("Quiz me on this page"),
+      undefined,
+      { ...PAGE_QUIZ_CONFIG },
+      undefined,
+      linkedSessionIds,
+      { capability: PAGE_QUIZ_CAPABILITY },
+    );
+  }, [
+    activeLocator,
+    linkedSessionIds,
+    sendMessage,
+    state.isStreaming,
+    t,
+    toggleCompanion,
+  ]);
 
   if (loading) {
     return (
@@ -291,7 +400,7 @@ export function ReadingWorkspacePage() {
         <CircleAlert size={25} className="text-[var(--primary)]" />
         <p className="mt-3 text-[13px] font-medium">{error}</p>
         <Link
-          href="/reading"
+          href={scopedUrl(READING_HOME)}
           className="mt-5 rounded-xl bg-[var(--primary)] px-4 py-2 text-[11px] font-semibold text-[var(--primary-foreground)]"
         >
           {t("Back to library")}
@@ -315,207 +424,80 @@ export function ReadingWorkspacePage() {
     activeTab?.material.render_mode === "video" ||
     activeTab?.material.render_mode === "audio";
 
-  // At desktop width the companion column is drag-resizable, so its track is
-  // driven by JS state rather than the Tailwind classes below — a narrow
-  // hairline "handle" track sits between the reader and the companion only
-  // in this case. Every other combination (companion closed, or too narrow
-  // for a three-column layout) is exactly what the className already says.
-  const showResizeHandle = isDesktopWide && companionOpen;
-  const gridStyle: React.CSSProperties | undefined = showResizeHandle
-    ? {
-        gridTemplateColumns: navigatorCollapsed
-          ? `minmax(360px,1fr) 5px ${companionWidth}px`
-          : `minmax(184px,230px) minmax(360px,1fr) 5px ${companionWidth}px`,
-      }
-    : undefined;
+  // Panels below their docking width are sheets over the document, and a
+  // sheet needs a scrim to close it by. The navigator docks at `lg`, the
+  // companion at `xl`; the scrim used to key on either one being open with a
+  // single `xl:hidden`, so at `lg` it dimmed a document the docked navigator
+  // was sitting beside and swallowed every click on the page.
+  const scrimClass =
+    companionOpen ? "xl:hidden" : navigatorOpen ? "lg:hidden" : "";
+  const materialReady =
+    activeTab?.material.status === "ready" && !isMedia && Boolean(material);
 
   return (
-    <main className="reading-v2 flex h-full min-h-0 flex-col overflow-hidden bg-[var(--background)] text-[var(--foreground)] dark:bg-[var(--background)] dark:text-[var(--foreground)]">
-      <header className="flex h-11 shrink-0 items-center gap-1.5 border-b border-[var(--border)] bg-[var(--card)] px-2.5">
-        <Link
-          href="/reading"
-          className="flex size-7 shrink-0 items-center justify-center rounded-md text-[var(--muted-foreground)] transition hover:bg-[var(--muted)]"
-          aria-label={t("Back to collections")}
-        >
-          <ArrowLeft size={14} />
-        </Link>
-        <button
-          type="button"
-          onClick={() => setShowRename(true)}
-          className="max-w-[240px] shrink-0 truncate font-serif text-[13.5px] font-semibold tracking-[-0.01em] transition hover:text-[var(--primary)]"
-          title={t("Rename collection")}
-        >
-          {workspace.title}
-        </button>
-        <span className="mx-1 h-4 w-px shrink-0 bg-[var(--border)]" />
+    <ReadingActionsProvider
+      materialId={materialReady ? (activeTab?.material.material_id ?? null) : null}
+      locator={activeLocator}
+      onStart={() => toggleCompanion(true)}
+    >
+    <WorkspaceMenuContext.Provider value={menuHost}>
+    <main
+      ref={mainRef}
+      data-learning={learning ? "true" : undefined}
+      data-reading-workspace=""
+      className="reading-v2 dt-reading-desk flex h-full min-h-0 flex-col overflow-hidden bg-[var(--background)] text-[var(--foreground)] dark:bg-[var(--background)] dark:text-[var(--foreground)]"
+    >
 
-        {/* The collection's materials. They are members of the collection, not
-            browser tabs: closing one removes it, so the control says so and
-            only the open material offers it. */}
-        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
-          {workspace.tabs.map((tab) => {
-            const active =
-              tab.material.material_id === workspace.active_material_id;
-            const TabIcon = iconForMaterial(tab.material);
-            const busy =
-              tab.material.status === "processing" ||
-              tab.material.status === "queued";
-            return (
-              <span
-                key={tab.material.material_id}
-                className={`flex h-7 shrink-0 items-center gap-1.5 rounded-md pl-2 pr-1.5 text-[11px] transition ${
-                  active
-                    ? "bg-[var(--background)] font-semibold text-[var(--foreground)] shadow-[inset_0_0_0_1px_var(--border)]"
-                    : "text-[var(--muted-foreground)] hover:bg-[var(--muted)]"
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => void switchMaterial(tab.material)}
-                  className="flex min-w-0 items-center gap-1.5"
-                >
-                  {busy ? (
-                    <Loader2 size={11} className="shrink-0 animate-spin" />
-                  ) : (
-                    <TabIcon size={11} className="shrink-0" />
-                  )}
-                  <span className="max-w-[168px] truncate">
-                    {tab.material.title}
-                  </span>
-                </button>
-                {active && workspace.tabs.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => setRemoveTarget(tab.material)}
-                    className="shrink-0 text-[var(--muted-foreground)] transition hover:text-[var(--destructive)]"
-                    aria-label={t("Remove from collection")}
-                    title={t("Remove from collection")}
-                  >
-                    <X size={11} />
-                  </button>
-                )}
-              </span>
-            );
-          })}
-          <button
-            type="button"
-            onClick={() => setShowAddSource(true)}
-            className="flex size-6 shrink-0 items-center justify-center rounded-md border border-dashed border-[var(--border)] text-[var(--muted-foreground)] transition hover:border-[var(--primary)] hover:text-[var(--primary)]"
-            aria-label={t("Add material")}
-            title={t("Add material")}
-          >
-            <Plus size={11} />
-          </button>
-        </div>
-
-        <div className="ml-auto flex shrink-0 items-center gap-0.5">
-          {notice && (
-            <span className="hidden max-w-[220px] truncate px-2 text-[10px] text-[var(--muted-foreground)] 2xl:inline">
-              {notice}
-            </span>
-          )}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setShowActions((current) => !current)}
-              className="flex size-7 items-center justify-center rounded-md text-[var(--muted-foreground)] transition hover:bg-[var(--muted)]"
-              aria-label={t("Collection actions")}
-              aria-expanded={showActions}
-            >
-              <MoreHorizontal size={14} />
-            </button>
-            {showActions && (
-              <div className="absolute right-0 top-8 z-40 w-48 rounded-lg border border-[var(--border)] bg-[var(--card)] p-1 text-[11.5px] shadow-md dark:bg-[var(--popover)]">
-                <MenuItem
-                  icon={StickyNote}
-                  label={t("Organize notes")}
-                  onClick={() => {
-                    setShowActions(false);
-                    void organizeNotes();
-                  }}
-                />
-                <MenuItem
-                  icon={NotebookPen}
-                  label={t("Send to Notebook")}
-                  onClick={() => {
-                    setShowActions(false);
-                    setShowNotebook(true);
-                  }}
-                />
-                <MenuItem
-                  icon={GraduationCap}
-                  label={t("Build Mastery Path")}
-                  onClick={() => {
-                    setShowActions(false);
-                    setShowMastery(true);
-                  }}
-                />
-              </div>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              if (window.matchMedia("(min-width: 1024px)").matches) {
-                setNavigatorCollapsed((current) => !current);
-              } else {
-                setCompanionOpen(false);
-                setNavigatorOpen((current) => !current);
-              }
-            }}
-            className="flex size-7 items-center justify-center rounded-md text-[var(--muted-foreground)] transition hover:bg-[var(--muted)] hover:text-[var(--primary)]"
-            aria-label={
-              navigatorCollapsed ? t("Expand contents") : t("Collapse contents")
-            }
-            aria-expanded={navigatorOpen || !navigatorCollapsed}
-          >
-            {navigatorCollapsed ? (
-              <PanelLeftOpen size={14} />
-            ) : (
-              <PanelLeftClose size={14} />
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setNavigatorOpen(false);
-              setCompanionOpen((current) => !current);
-            }}
-            className={`flex size-7 items-center justify-center rounded-md transition hover:bg-[var(--muted)] ${
-              companionOpen
-                ? "text-[var(--primary)]"
-                : "text-[var(--muted-foreground)]"
-            }`}
-            aria-label={t("Reading companion")}
-            aria-expanded={companionOpen}
-          >
-            {companionOpen ? (
-              <PanelRightClose size={14} />
-            ) : (
-              <PanelRightOpen size={14} />
-            )}
-          </button>
-        </div>
-      </header>
-
+      {/* One desk: the bar sits over the document columns only, and a docked
+          companion runs the full height beside them as a sheet of its own. */}
       <div
-        className={`relative grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] overflow-hidden ${
+        ref={gridRef}
+        className={`relative grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] overflow-hidden ${
           companionOpen
-            ? navigatorCollapsed
-              ? "grid-cols-[minmax(0,1fr)] xl:grid-cols-[minmax(360px,1fr)_minmax(330px,420px)]"
-              : "grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(184px,230px)_minmax(360px,1fr)] xl:grid-cols-[minmax(184px,230px)_minmax(360px,1fr)_minmax(330px,420px)]"
-            : navigatorCollapsed
-              ? "grid-cols-[minmax(0,1fr)]"
-              : "grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(184px,230px)_minmax(0,1fr)]"
+            ? navigatorOpen
+              ? "grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(184px,230px)_minmax(360px,1fr)] xl:grid-cols-[minmax(184px,230px)_minmax(360px,1fr)_5px_minmax(330px,420px)]"
+              : "grid-cols-[minmax(0,1fr)] xl:grid-cols-[minmax(360px,1fr)_5px_minmax(330px,420px)]"
+            : navigatorOpen
+              ? "grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(184px,230px)_minmax(0,1fr)]"
+              : "grid-cols-[minmax(0,1fr)]"
         }`}
-        style={gridStyle}
+        style={panels.gridStyle}
       >
-        {(navigatorOpen || companionOpen) && (
+        <div className={`min-w-0 ${companionDocked ? "[grid-column:1/-3]" : "col-span-full"}`}>
+          <ReadingBar
+            backHref={readingFolderRoute(workspace.workspace_id)}
+            collectionId={workspace.workspace_id}
+            title={workspace.title}
+            onRename={() => setShowRename(true)}
+            onAdd={() => setShowAddSource(true)}
+            documents={workspace.tabs}
+            activeDocumentId={activeTab?.material.material_id ?? null}
+            onSwitchDocument={(tab) => void switchMaterial(tab.material)}
+            navigatorOpen={navigatorOpen}
+            onToggleNavigator={() => toggleNavigator(!navigatorOpen)}
+            docSlot={setDocSlot}
+            notice={notice}
+            materialReady={materialReady}
+            busy={state.isStreaming}
+            onQuiz={quizThisPage}
+            learning={learning}
+            onToggleLearning={() => (learning ? closeLearning() : openLearning())}
+            menuSections={menuSections}
+            collection={collectionMenu}
+            companionOpen={companionOpen}
+            onOpenCompanion={() => toggleCompanion(true)}
+          />
+        </div>
+        {scrimClass && (
           <button
             type="button"
-            className="absolute inset-0 z-20 bg-[var(--overlay)] xl:hidden"
+            className={`absolute inset-0 z-20 bg-[var(--overlay)] ${scrimClass}`}
             onClick={() => {
-              setNavigatorOpen(false);
+              // Only the panels that are sheets at this width: a docked
+              // navigator has nothing to do with a tap on the scrim.
+              if (!window.matchMedia("(min-width: 1024px)").matches) {
+                setNavigatorOpen(false);
+              }
               setCompanionOpen(false);
             }}
             aria-label={t("Close panels")}
@@ -523,6 +505,10 @@ export function ReadingWorkspacePage() {
         )}
         <SourceNavigator
           material={activeTab?.material ?? null}
+          materials={workspace.tabs}
+          activeMaterialId={workspace.active_material_id}
+          onSelectMaterial={(candidate) => void switchMaterial(candidate)}
+          onRemoveMaterial={setRemoveTarget}
           outline={material?.outline ?? []}
           pageHeadings={pageHeadings}
           activeHeadingId={activeHeadingId}
@@ -541,12 +527,19 @@ export function ReadingWorkspacePage() {
           search={transcriptSearch}
           onSearch={setTranscriptSearch}
           activeLocator={activeLocator}
+          bookmarks={bookmarks}
+          onRemoveBookmark={(bookmarkId) => void removeBookmark(bookmarkId)}
+          onOpenAnnotation={(locator, quote) =>
+            setDocumentJump((current) => ({
+              locator,
+              quote,
+              nonce: (current?.nonce ?? 0) + 1,
+            }))
+          }
           annotationCount={annotations.length}
           unitCount={material?.unit_count ?? 0}
-          mobileOpen={navigatorOpen}
-          desktopOpen={!navigatorCollapsed}
-          onMobileClose={() => setNavigatorOpen(false)}
-          onCollapse={() => setNavigatorCollapsed(true)}
+          open={navigatorOpen}
+          onClose={() => setNavigatorOpen(false)}
           onNavigate={(locator, quote) => {
             setActiveLocator(locator);
             reportViewport({ locator });
@@ -562,7 +555,19 @@ export function ReadingWorkspacePage() {
           }}
         />
 
-        <section className="relative min-h-0 min-w-0 overflow-hidden border-r border-[var(--border)] bg-[var(--secondary)] dark:border-[var(--border)] dark:bg-[var(--secondary)]">
+        {panels.showNavigatorHandle && (
+          <ReadingPanelSeparator
+            label={t("Resize contents navigator")}
+            width={panels.navigatorWidth}
+            min={panels.navigatorMin}
+            max={panels.navigatorMax}
+            direction={1}
+            onResize={panels.resizeNavigator}
+            className="row-start-2"
+          />
+        )}
+
+        <section className="dt-reading-canvas relative row-start-2 min-h-0 min-w-0 overflow-hidden bg-[var(--secondary)]">
           {!activeTab ? (
             <EmptyWorkspace onAdd={() => setShowAddSource(true)} />
           ) : activeTab.material.status === "failed" ? (
@@ -581,6 +586,7 @@ export function ReadingWorkspacePage() {
               material={activeTab.material}
               title={activeTab.material.title}
               refs={material?.unit_refs ?? []}
+              transcript={material?.unit === "segment" ? transcript : []}
               transcriptUnavailable={transcriptUnavailable}
               chaptersOnly={chaptersOnly}
               activeLocator={activeLocator}
@@ -592,77 +598,61 @@ export function ReadingWorkspacePage() {
           ) : (
             <div className="h-full [&>div]:border-r-0">
               <ReaderPane
+                sessionId={state.sessionId ?? sessionIdParam}
                 externalJump={documentJump}
                 onHeadingsChange={setPageHeadings}
                 onActiveHeadingChange={setActiveHeadingId}
+                // The outline highlights the row the reader is inside, so it
+                // has to hear about pages turned in the document and not only
+                // about rows clicked in the panel. ReaderPane reports its own
+                // viewport, unlike the media stage above.
+                onLocatorChange={setActiveLocator}
                 headingJump={headingJump}
-                onClose={() => router.push("/reading")}
+                ownAnnotationList={false}
+                bookmarks={bookmarks}
+                onToggleBookmark={(locator, label) =>
+                  void toggleBookmark(locator, label)
+                }
+                onClose={() => router.push(scopedUrl(READING_HOME))}
+                headSlot={docSlot}
               />
             </div>
           )}
 
-          {selection && (
-            <div className="absolute bottom-4 left-1/2 z-30 flex max-w-[82%] -translate-x-1/2 items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 shadow-[0_12px_36px_rgba(0,0,0,.16)] dark:border-[var(--border)] dark:bg-[var(--popover)]">
-              <Highlighter
-                size={13}
-                className="shrink-0 text-[var(--primary)]"
-              />
-              <p className="min-w-0 flex-1 truncate text-[10.5px] text-[var(--muted-foreground)] dark:text-[var(--foreground)]">
-                “{selection.quote}”
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setCompanionOpen(true);
-                  prefillInputRef.current?.("");
-                }}
-                className="shrink-0 rounded-lg bg-[var(--primary)] px-2.5 py-1 text-[10.5px] font-semibold text-[var(--primary-foreground)]"
-              >
-                {t("Ask AI")}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelection(null);
-                  setReadingViewport({ selection: "" });
-                }}
-              >
-                <X size={11} />
-              </button>
-            </div>
-          )}
         </section>
 
-        {showResizeHandle && (
-          <div
-            role="separator"
-            aria-orientation="vertical"
-            aria-label={t("Resize reading companion")}
-            onPointerDown={startCompanionResize}
-            className="group/resize relative z-10 hidden cursor-col-resize xl:block"
-          >
-            <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-[var(--border)] transition-colors group-hover/resize:bg-[var(--primary)] group-active/resize:bg-[var(--primary)]" />
-          </div>
+        {panels.showCompanionHandle && (
+          <ReadingPanelSeparator
+            label={t("Resize reading companion")}
+            width={panels.companionWidth}
+            min={panels.companionMin}
+            max={panels.companionMax}
+            direction={-1}
+            onResize={panels.resizeCompanion}
+            className="row-span-2 row-start-1 [grid-column:-3/-2]"
+          />
         )}
 
         {companionOpen && (
           <ReadingCompanion
             workspaceId={workspaceId}
             material={activeTab?.material ?? null}
-            conversations={conversations}
             activeConversation={activeConversation}
             linkedSessionIds={linkedSessionIds}
             activeLocator={activeLocator}
             selection={selection}
             onClearSelection={() => setSelection(null)}
-            onOpenLinker={() => setShowLinker(true)}
-            onSelectConversation={openConversation}
-            onNewConversation={newConversation}
-            onRenameConversation={setRenameConversationTarget}
-            onDeleteConversation={setDeleteConversationTarget}
-            onQuickPrompt={sendQuickPrompt}
+            onOpenLinker={openLinker}
             prefillInputRef={prefillInputRef}
-            onClose={() => setCompanionOpen(false)}
+            head={
+              <CompanionHead
+                title={activeConversation?.title}
+                canStartOver={Boolean(activeConversation)}
+                onStartOver={newConversation}
+                focus={isDesktopWide ? { active: panels.companionFocus, toggle: panels.toggleFocus } : undefined}
+                onClose={() => toggleCompanion(false)}
+              />
+            }
           />
         )}
       </div>
@@ -679,38 +669,6 @@ export function ReadingWorkspacePage() {
           onConfirm={async () => {
             await removeMaterial(removeTarget);
             setRemoveTarget(null);
-          }}
-        />
-      )}
-
-      {renameConversationTarget && (
-        <WorkspaceValueDialog
-          title={t("Rename conversation")}
-          label={t("Conversation name")}
-          initialValue={renameConversationTarget.title}
-          actionLabel={t("Save")}
-          onClose={() => setRenameConversationTarget(null)}
-          onSubmit={async (value) => {
-            await renameConversation(
-              renameConversationTarget.session_id,
-              value,
-            );
-            setRenameConversationTarget(null);
-          }}
-        />
-      )}
-
-      {deleteConversationTarget && (
-        <WorkspaceConfirmDialog
-          title={t("Delete conversation")}
-          body={t("Delete “{{title}}”? The transcript cannot be recovered.", {
-            title: deleteConversationTarget.title,
-          })}
-          actionLabel={t("Delete")}
-          onClose={() => setDeleteConversationTarget(null)}
-          onConfirm={async () => {
-            await deleteConversation(deleteConversationTarget.session_id);
-            setDeleteConversationTarget(null);
           }}
         />
       )}
@@ -779,7 +737,7 @@ export function ReadingWorkspacePage() {
                 );
               }
             }
-            setConversations(await listReadingConversations(workspaceId));
+            await refreshConversations();
             setShowLinker(false);
           }}
         />
@@ -803,5 +761,7 @@ export function ReadingWorkspacePage() {
         />
       )}
     </main>
+    </WorkspaceMenuContext.Provider>
+    </ReadingActionsProvider>
   );
 }

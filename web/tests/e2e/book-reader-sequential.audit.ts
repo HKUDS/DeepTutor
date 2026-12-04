@@ -1,3 +1,5 @@
+import { sourceModuleInventory } from "./fixtures/modules";
+import { emptyLearningIndex } from "./fixtures/learning-index";
 import { expect, test } from "@playwright/test";
 
 const BASE_URL =
@@ -66,7 +68,7 @@ test("book arrows read the current chapter before turning chapters", async ({
   });
   const book = {
     id: "sequential-fixture",
-    title: "Sequential reading fixture",
+    title: "Sequential reading fixture ".repeat(6).trim(),
     description: "",
     status: "ready",
     proposal: null,
@@ -99,24 +101,28 @@ test("book arrows read the current chapter before turning chapters", async ({
         ? new URL(requestUrl.pathname + requestUrl.search, BASE_URL)
         : requestUrl;
     const { pathname } = url;
-    if (pathname === "/api/v1/book/books/sequential-fixture/pages/page-1") {
+    if (pathname === "/api/modules") return route.fulfill({ json: sourceModuleInventory });
+    if (pathname === "/api/dashboard/learning-index") {
+      return route.fulfill(json(emptyLearningIndex));
+    }
+    if (pathname === "/api/books/sequential-fixture/pages/page-1") {
       return route.fulfill(json({ page: fullPage(summaries[0]) }));
     }
-    if (pathname === "/api/v1/book/books/sequential-fixture/pages/page-2") {
+    if (pathname === "/api/books/sequential-fixture/pages/page-2") {
       return route.fulfill(json({ page: fullPage(summaries[1]) }));
     }
-    if (pathname === "/api/v1/book/books/sequential-fixture/pages/page-3") {
+    if (pathname === "/api/books/sequential-fixture/pages/page-3") {
       return route.fulfill(json({ page: fullPage(summaries[2]) }));
     }
-    if (pathname === "/api/v1/book/books/sequential-fixture") {
+    if (pathname === "/api/books/sequential-fixture") {
       return route.fulfill(
         json({ book, spine: null, pages: summaries, progress }),
       );
     }
-    if (pathname === "/api/v1/book/books") {
+    if (pathname === "/api/books") {
       return route.fulfill(json({ books: [{ ...book, reading: null }] }));
     }
-    if (pathname === "/api/v1/settings") {
+    if (pathname === "/api/settings") {
       return route.fulfill(json({ catalog: [] }));
     }
     if (pathname.endsWith("/learning-captures")) {
@@ -128,13 +134,13 @@ test("book arrows read the current chapter before turning chapters", async ({
     return route.fulfill(json({}));
   });
 
-  await page.goto(`${BASE_URL}/book?book=sequential-fixture&page=page-2`, {
+  await page.goto(`${BASE_URL}/books/sequential-fixture/pages/page-2`, {
     waitUntil: "domcontentloaded",
   });
   // A hidden reader (for example when the mobile chapter sidebar is expanded)
   // must not turn the page and skip unread content.
   await page.keyboard.press("ArrowRight");
-  await expect(page).toHaveURL(/page=page-2/);
+  await expect(page).toHaveURL(/\/pages\/page-2(?:[?#]|$)/);
 
   await page.getByRole("button", { name: "Collapse chapters" }).click();
   await expect(
@@ -180,12 +186,14 @@ test("book arrows read the current chapter before turning chapters", async ({
     )
     .toBe(100);
   await page.keyboard.press("ArrowRight");
+  await expect(page).toHaveURL(/\/pages\/page-3(?:[?#]|$)/);
   await expect(
     page.getByRole("heading", { name: "Next chapter" }),
   ).toBeVisible();
   await expect(await reader.evaluate((element) => element.scrollTop)).toBe(0);
 
   await page.keyboard.press("ArrowLeft");
+  await expect(page).toHaveURL(/\/pages\/page-2(?:[?#]|$)/);
   await expect(
     page.getByRole("heading", { name: "Current long chapter" }),
   ).toBeVisible();
@@ -208,4 +216,8 @@ test("book arrows read the current chapter before turning chapters", async ({
   await expect(
     page.getByRole("heading", { name: "Current long chapter" }),
   ).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator(".dt-crumb.is-instance").filter({ hasText: book.title })).toBeInViewport();
+  expect(await reader.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });

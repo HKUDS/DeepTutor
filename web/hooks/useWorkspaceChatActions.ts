@@ -2,29 +2,81 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { useUnifiedChat } from "@/context/UnifiedChatContext";
-import {
-  WORKSPACE_CHAT_CAPABILITIES,
-  getChatCapability,
-} from "@/lib/chat-capabilities";
+import { useChatStateAdapter } from "@/features/chat/ChatStateAdapter";
+import { getChatCapability } from "@/features/capabilities/presentation";
+import { useCapabilityCatalog } from "@/features/capabilities/useCapabilityCatalog";
 import { getEnabledOptionalTools } from "@/lib/tools-settings";
 
-/** Keep Reading/Mastery action selection on the same tool policy as Home. */
-export function useWorkspaceChatActions() {
-  const { state, setCapability, setTools } = useUnifiedChat();
+/**
+ * Keep a workspace's action selection on the same tool policy as Home.
+ *
+ * `pinnedCapability` makes the workspace run one action and only that one:
+ * there is no menu, and the capability is asserted on mount so a session
+ * resumed with something else stored still opens on the right loop. Mastery
+ * uses it — its screen IS the tutor, so offering "Chat" there meant two ways
+ * to reach the same tutor and no way to tell which one you were in. Reading
+ * passes nothing and keeps the menu.
+ */
+export function useWorkspaceChatActions(
+  options: { pinnedCapability?: string } = {},
+) {
+  const { pinnedCapability } = options;
+  const { state, setCapability, setTools } = useChatStateAdapter();
+  const { capabilities: catalogCapabilities, isLoading: catalogLoading } =
+    useCapabilityCatalog();
+  const workspaceCapabilities = useMemo(
+    () =>
+      pinnedCapability
+        ? catalogCapabilities.filter(
+            (capability) => capability.value === pinnedCapability,
+          )
+        : catalogCapabilities,
+    [catalogCapabilities, pinnedCapability],
+  );
   const [enabledOptionalTools, setEnabledOptionalTools] = useState<
     string[] | null
   >(null);
 
-  const activeValue = WORKSPACE_CHAT_CAPABILITIES.some(
-    (capability) => capability.value === (state.activeCapability || ""),
-  )
-    ? state.activeCapability || ""
-    : "";
+  const activeValue = pinnedCapability
+    ? pinnedCapability
+    : workspaceCapabilities.some(
+          (capability) => capability.value === (state.activeCapability || ""),
+        )
+      ? state.activeCapability || ""
+      : "";
+
+  // Assert the pinned action rather than assuming it: the turn is built from
+  // chat state, so a session that stored another capability would otherwise
+  // send that one from a screen offering no way to change it.
+  useEffect(() => {
+    if (!pinnedCapability) return;
+    if (state.activeCapability === pinnedCapability) return;
+    setCapability(pinnedCapability);
+  }, [pinnedCapability, setCapability, state.activeCapability]);
+  // The same holds for an unpinned workspace: an action the menu does not
+  // offer (Course Study, carried in by a course hand-off) is displayed as
+  // Chat, so send Chat. Wait for the catalog, or a plugin action that only the
+  // server lists would be reset before it is known.
+  useEffect(() => {
+    if (pinnedCapability || catalogLoading) return;
+    if ((state.activeCapability || "") === activeValue) return;
+    setCapability(activeValue || null);
+  }, [
+    activeValue,
+    catalogLoading,
+    pinnedCapability,
+    setCapability,
+    state.activeCapability,
+  ]);
   const activeCapability = useMemo(
-    () => getChatCapability(activeValue),
-    [activeValue],
+    () =>
+      workspaceCapabilities.find(
+        (capability) => capability.value === activeValue,
+      ) ?? getChatCapability(activeValue),
+    [activeValue, workspaceCapabilities],
   );
+  // A pinned workspace has no menu to render.
+  const offeredCapabilities = pinnedCapability ? [] : workspaceCapabilities;
 
   useEffect(() => {
     let cancelled = false;
@@ -57,21 +109,29 @@ export function useWorkspaceChatActions() {
 
   const selectCapability = useCallback(
     (value: string) => {
-      const selected = WORKSPACE_CHAT_CAPABILITIES.find(
+      if (pinnedCapability) return;
+      const selected = workspaceCapabilities.find(
         (capability) => capability.value === value,
       );
-      const next = selected ?? WORKSPACE_CHAT_CAPABILITIES[0];
+      const next =
+        selected ?? workspaceCapabilities[0] ?? getChatCapability("");
       setCapability(next.value || null);
       if (enabledOptionalTools !== null) {
         const allowed = new Set<string>(next.allowedTools);
         setTools(enabledOptionalTools.filter((tool) => allowed.has(tool)));
       }
     },
-    [enabledOptionalTools, setCapability, setTools],
+    [
+      enabledOptionalTools,
+      pinnedCapability,
+      setCapability,
+      setTools,
+      workspaceCapabilities,
+    ],
   );
 
   return {
-    capabilities: WORKSPACE_CHAT_CAPABILITIES,
+    capabilities: offeredCapabilities,
     activeCapabilityValue: activeValue,
     selectCapability,
   };

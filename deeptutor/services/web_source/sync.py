@@ -35,6 +35,7 @@ class WebSyncResult:
     pages_removed: int = 0
     pages_unchanged: int = 0
     error: str = ""
+    bilingual_pairs_count: int = 0
 
     @property
     def total_changes(self) -> int:
@@ -43,13 +44,6 @@ class WebSyncResult:
 
 def _utcnow_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
-
-
-def _url_to_filename(url: str, base_path_prefix: str) -> str:
-    """Stable ``.md`` filename derived from a page URL."""
-    from deeptutor.services.web_source.crawler import _to_filename
-
-    return _to_filename(url, base_path_prefix)
 
 
 def _record_sync_failure(
@@ -79,8 +73,8 @@ async def _rebuild_index_after_removal(
     base_dir: str,
 ) -> int:
     """Rebuild the bound provider so removed pages cannot remain retrievable."""
-    from deeptutor.services.rag.file_routing import FileTypeRouter
     from deeptutor.services.rag.service import RAGService
+    from deeptutor.utils.file_types import FileTypeRouter
 
     files = FileTypeRouter.collect_supported_files(raw_dir, recursive=True)
     if not files:
@@ -185,16 +179,33 @@ async def sync_source(
         last_sync_status="success",
         last_sync_error=None,
         navigation=diff.navigation,
+        bilingual_pairings=diff.pairings,
     )
 
+    try:
+        from deeptutor.multi_user.context import get_current_user
+        from deeptutor.services.web_source.scheduler import get_web_source_sync_scheduler
+
+        user = get_current_user()
+        scheduler = get_web_source_sync_scheduler()
+        scheduler.repo.record_pairings(
+            owner_id=user.id,
+            kb_name=kb_name,
+            source_id=source["id"],
+            pairings=diff.pairings,
+        )
+    except Exception:
+        logger.debug("Failed to record pairings in SQLite repo", exc_info=True)
+
     logger.info(
-        "Web sync %s: +%d ~%d -%d (%d unchanged), %d indexed",
+        "Web sync %s: +%d ~%d -%d (%d unchanged), %d indexed, %d bilingual pairs",
         diff.url,
         len(diff.pages_added),
         len(diff.pages_updated),
         removed_count,
         len(diff.pages_unchanged),
         indexed,
+        len(diff.pairings),
     )
 
     return WebSyncResult(
@@ -203,6 +214,7 @@ async def sync_source(
         pages_updated=len(diff.pages_updated),
         pages_removed=removed_count,
         pages_unchanged=len(diff.pages_unchanged),
+        bilingual_pairs_count=len(diff.pairings),
     )
 
 

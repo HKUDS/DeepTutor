@@ -7,24 +7,31 @@ Combines user directory initialization and port configuration management.
 import json
 import logging
 from pathlib import Path
+from typing import Any
 
 import yaml
 
+from deeptutor.services.config.loader import (
+    DEFAULT_EXPLORE_CONTEXT_PARAMS,
+    DEFAULT_QUESTION_PARAMS,
+    DEFAULT_RESEARCH_PARAMS,
+)
 from deeptutor.services.path_service import get_path_service
 
 # Initialize logger for setup operations
 _setup_logger = None
 
 DEFAULT_INTERFACE_SETTINGS = {
-    # "snow" is the pure-white neutral theme, shown as "Default" in the UI.
-    "theme": "snow",
+    # "system" follows the OS. "snow" remains the pure-white Default palette.
+    "theme": "system",
     "language": "en",
     "sidebar_description": "✨ Data Intelligence Lab @ HKU",
     "sidebar_nav_order": {
-        "start": ["/", "/history", "/knowledge", "/notebook"],
+        "start": ["/", "/history", "/knowledge-bases", "/notebooks"],
         "learnResearch": ["/question", "/solver", "/research", "/co_writer"],
     },
 }
+
 
 DEFAULT_MAIN_SETTINGS = {
     "system": {
@@ -36,7 +43,7 @@ DEFAULT_MAIN_SETTINGS = {
         "console_output": True,
     },
     "tools": {
-        "run_code": {
+        "exec": {
             "allowed_roots": ["./data/user"],
         },
         "web_search": {
@@ -68,13 +75,22 @@ DEFAULT_MAIN_SETTINGS = {
     },
 }
 
-DEFAULT_AGENTS_SETTINGS = {
+DEFAULT_AGENTS_SETTINGS: dict[str, Any] = {
     "capabilities": {
         "solve": {"temperature": 0.3, "max_tokens": 8192},
         "research": {"temperature": 0.5, "max_tokens": 12000},
         "question": {"temperature": 0.7, "max_tokens": 4096},
         "co_writer": {"temperature": 0.7, "max_tokens": 4096},
-        "visualize": {"temperature": 0.4, "max_tokens": 16384},
+        "visualize": {"temperature": 0.15, "max_tokens": 32768},
+        # A book spine is one JSON payload holding a concept graph plus every
+        # chapter, and a reasoning model pays for its hidden tokens out of the
+        # same budget. 4096 (the old, unreachable global fallback) truncated
+        # both (#1316). Matched to `research` rather than pushed higher: the
+        # same "long structured output" shape, the same accepted risk against
+        # providers that cap `max_tokens`, and the low-effort retry in
+        # `services/llm/structured_retry.py` is what actually rescues a starved
+        # round.
+        "book": {"temperature": 0.5, "max_tokens": 12000},
         "chat": {
             "temperature": 0.2,
             "responding": {"max_tokens": 8000},
@@ -89,8 +105,30 @@ DEFAULT_AGENTS_SETTINGS = {
     "plugins": {
         "vision_solver": {"temperature": 0.3, "max_tokens": 12000},
         "math_animator": {"temperature": 0.4, "max_tokens": 12000},
+        # A whole Remotion lesson in one reply, plus a reasoning model's thinking.
+        "video_lesson": {"temperature": 0.5, "max_tokens": 48000},
+    },
+    # Settings' "test this model" probe. A reasoning model spends its budget
+    # thinking before it answers, so the 1024 that sufficed for a chat model
+    # returned an empty completion and the probe reported the model broken.
+    "diagnostics": {
+        "llm_probe": {"temperature": 0.1, "max_tokens": 4096},
     },
 }
+
+# Per-stage budgets are seeded from the same tables the pipelines read, so a
+# fresh agents.yaml shows every knob that governs a run and Settings can edit
+# it. Derived rather than copied: two lists of the same numbers is how a
+# default and its seed drift apart, which is the shape of #1316.
+for _capability, _stages in (
+    ("question", DEFAULT_QUESTION_PARAMS),
+    ("research", DEFAULT_RESEARCH_PARAMS),
+    ("explore_context", DEFAULT_EXPLORE_CONTEXT_PARAMS),
+):
+    _section = DEFAULT_AGENTS_SETTINGS["capabilities"].setdefault(_capability, {})
+    for _stage, _values in _stages.items():
+        _section.setdefault(_stage, dict(_values))
+del _capability, _stages, _section, _stage, _values
 
 
 def _get_setup_logger():
@@ -135,7 +173,7 @@ def init_user_directories(project_root: Path | None = None) -> None:
             ├── deep_question/
             ├── deep_research/
             ├── math_animator/
-            └── _detached_code_execution/
+            └── _detached_exec/
 
     Args:
         project_root: Project root directory (ignored, kept for API compatibility)

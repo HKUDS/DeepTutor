@@ -143,7 +143,11 @@ def test_capability_active_injects_vault_path(monkeypatch, tmp_path: Path) -> No
     # ...but never for a non-obsidian tool.
     assert "_vault_path" not in cap.augment_kwargs("rag", {}, ctx)
     block = cap.system_block(ctx, language="en", prompts={})
-    assert block is not None and "myvault" in block.content
+    assert block is not None and "{vault_name}" not in block.content
+    assert "myvault" not in block.content
+    snapshot = cap.runtime_snapshot(ctx, language="en", prompts={})
+    assert snapshot is not None and snapshot.name == "obsidian_vault"
+    assert "myvault" in snapshot.content
 
 
 def test_binding_resolved_once_and_cached(monkeypatch, tmp_path: Path) -> None:
@@ -215,21 +219,28 @@ async def test_read_note_with_date_frontmatter(tmp_path: Path) -> None:
 def test_exclusive_compose_drops_builtins_but_keeps_coexisting_rag() -> None:
     # Issue #650: an exclusive capability drops chat built-ins / composer
     # toggles, but the KB built-ins coexist when has_kb is set — co-selected
-    # LlamaIndex KBs the capability does not own stay both searchable (rag) and
-    # enumerable (kb_files). Other flags (code/memory) stay dropped.
+    # LlamaIndex KBs the capability does not own stay searchable, enumerable,
+    # and frontier-expandable. Other flags (code/memory) stay dropped.
     composed = compose_enabled_tools(
         registry=get_tool_registry(),
         requested_tools=["web_search", "reason"],
         optional_whitelist=["web_search", "reason"],
-        mount_flags=ToolMountFlags(has_kb=True, has_code=True, has_memory=True),
+        mount_flags=ToolMountFlags(has_kb=True, has_exec=True, has_memory=True),
         capability_owned=["obsidian_search", "obsidian_read"],
         exclusive=True,
     )
     assert set(composed) == {
+        "workspace_list",
+        "workspace_read",
+        "workspace_search",
+        "workspace_present",
+        "write_note",
+        "search_notes",
         "obsidian_search",
         "obsidian_read",
         "rag",
         "kb_files",
+        "knowledge_frontier",
         "ask_user",
     }
 
@@ -244,7 +255,17 @@ def test_exclusive_compose_pure_vault_mounts_no_rag() -> None:
         capability_owned=["obsidian_search", "obsidian_read"],
         exclusive=True,
     )
-    assert set(composed) == {"obsidian_search", "obsidian_read", "ask_user"}
+    assert set(composed) == {
+        "workspace_list",
+        "workspace_read",
+        "workspace_search",
+        "workspace_present",
+        "write_note",
+        "search_notes",
+        "obsidian_search",
+        "obsidian_read",
+        "ask_user",
+    }
 
 
 def test_registry_flags_obsidian_turn_as_exclusive(monkeypatch, tmp_path: Path) -> None:

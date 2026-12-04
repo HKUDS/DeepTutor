@@ -97,7 +97,7 @@ explore:
     3. If you ran a diagnosis pass on prior quiz history, one sentence stating how this round will avoid prior questions and (when applicable) target weak areas.
     4. One closing sentence transitioning into the question set, e.g., "Now let me generate {num_questions} questions for you."
 
-    Use Markdown. Math in LaTeX: inline $...$, block $$...$$. Keep the whole FINISH under ~400 words.
+    Use Markdown. {{shared:math_latex}} Keep the whole FINISH under ~400 words.
   user_template: |-
     ## User request
     {user_message}
@@ -192,7 +192,7 @@ plan:
 # ---------------------------------------------------------------------------
 quiz_step:
   system: |-
-    You are writing **one** quiz question (#{question_number} of {total_questions}) according to a template the planner has already fixed. The exploration trace (Phase 1's full reasoning + tool-call history with summarized results) and prior question texts are provided so you can ground the question and avoid duplicates.
+    You are writing **one** quiz question according to a template the planner has already fixed. The exploration trace (Phase 1's full reasoning + tool-call history with summarized results) and prior question texts are provided so you can ground the question and avoid duplicates.
 
     # Output protocol (mandatory — every reply must comply)
 
@@ -244,12 +244,6 @@ quiz_step:
     Enabled tools:
     {tool_list}
   user_template: |-
-    ## Quiz template for this question
-    - question_id: {question_id}
-    - topic: {topic}
-    - question_type: {question_type}
-    - difficulty: {difficulty}
-
     ## Exploration trace (Phase 1's full thought + tool-call history, with summarized tool results)
     {exploration_trace}
 
@@ -258,6 +252,12 @@ quiz_step:
 
     ## Already-generated questions this turn (do NOT duplicate)
     {previous_questions}
+
+    ## Quiz template for this question (#{question_number} of {total_questions})
+    - question_id: {question_id}
+    - topic: {topic}
+    - question_type: {question_type}
+    - difficulty: {difficulty}
 
     ## Reference material (mimic mode only — paraphrase / shadow this question's style and difficulty rather than inventing a fresh stem)
     {reference_block}
@@ -312,6 +312,8 @@ protocol:
     The iteration budget is exhausted. Now produce the terminal output: the first line must be ``FINISH``. Do not call tools, do not use ``THINK``. If material is still incomplete, state the uncertainty briefly while still producing the most useful output you can.
   force_finish_repair: |-
     Finalization protocol correction: the previous reply did not produce a valid ``FINISH``. Now output only the terminal payload: first line ``FINISH``, then the required content. Do not write ``THINK`` or ``TOOL``; do not call tools.
+  force_finish_tool_call_skipped: |-
+    (Tool call not run: this round must finish.)
   fallback_final: |-
     I reached the iteration limit without a valid ``FINISH``. The output may be incomplete.
 
@@ -322,15 +324,18 @@ notices:
   start_retrieval: "Starting retrieval"
   empty_tool_result: "The tool completed without returning text output."
   too_many_tool_calls: "The model requested {requested} tools. At most {limit} can run in parallel in one iteration, so the list was truncated."
-  tool_unknown_error: "An unknown error occurred while executing {tool}."
+  tool_error: "{tool} failed: {error}"
   protocol_retry: "The model violated the action-label protocol; retrying this iteration."
   max_iterations_reached: "Reached the iteration ceiling. Producing the best output I can with what I have."
   context_window_guard: "Trimmed older tool results to keep within the model's context window."
   final_protocol_failed: "The model still did not produce a valid FINISH reply after the finalization prompt."
   plan_count_mismatch: "Plan returned {got} templates instead of {requested}; proceeding with what we have."
+  plan_unusable: "Quiz planning produced no usable question templates, so there is nothing to build a quiz from. Please retry or narrow the topic."
+  plan_reasoning_retry: "The planner spent its whole budget reasoning and produced no plan; asking again with less thinking."
   repair_attempted: "The previous question payload was invalid; repairing the schema once."
+  repair_reasoning_retry: "The repair round spent its whole budget reasoning; asking again with less thinking."
   repair_failed: "Repair did not fully fix the question; emitting the best-effort version."
-  tool_summarizer_failed: "Tool summarizer could not produce a summary; passing raw tool result forward."
+  tool_summarizer_failed: "Tool summarizer could not produce a summary ({error}); passing raw tool result forward."
 
 empty:
   no_quiz_history: "(no prior quiz turns in this session)"

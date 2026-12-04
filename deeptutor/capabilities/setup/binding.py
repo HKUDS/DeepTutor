@@ -18,7 +18,7 @@ three objective signals — the user picked the capability, the message pairs an
 action word with a configuration object, or this is the user's first
 conversation on an install that still has a real gap (once, ever).
 
-Everything is cached on ``context.metadata`` so the several hooks that run per
+Everything is cached in a namespaced extension state so the hooks that run per
 turn share one filesystem pass, matching how the other capabilities bind.
 """
 
@@ -139,11 +139,12 @@ def setup_gaps() -> tuple[SetupGap, ...]:
 
 
 def cached_gaps(context: UnifiedContext) -> tuple[SetupGap, ...]:
-    cached = context.metadata.get(_GAPS_CACHE_KEY)
+    state = context.extension("setup")
+    cached = state.get(_GAPS_CACHE_KEY)
     if cached is not None:
         return cached
     gaps = setup_gaps()
-    context.metadata[_GAPS_CACHE_KEY] = gaps
+    state[_GAPS_CACHE_KEY] = gaps
     return gaps
 
 
@@ -157,10 +158,13 @@ _ACTION_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+# Bare "model/engine/embedding/vector" are everyday words in a tutoring product
+# (physical models, ML models, word embeddings), so only qualified forms count.
 _OBJECT_PATTERN = re.compile(
-    r"(语言|界面|主题|皮肤|模型|嵌入|向量|解析引擎|解析器|引擎"
-    r"|搜索引擎|搜索服务|联网搜索|偏好设置|设置项)"
-    r"|(\blanguage\b|\btheme\b|\bmodel\b|\bembedding\b|\bparser\b|\bparsing\b|\bengine\b"
+    r"(语言|界面|主题|皮肤|语言模型|对话模型|聊天模型|嵌入模型|向量模型|大模型|默认模型"
+    r"|解析引擎|解析器|搜索引擎|搜索服务|联网搜索|偏好设置|设置项)"
+    r"|(\blanguage\b|\btheme\b|\b(?:chat|language|embedding|llm|ai|default)\s+model\b"
+    r"|\bparser\b|\bparsing\b|\b(?:parsing|search)\s+engine\b"
     r"|\bweb\s+search\b|\bsearch\s+provider\b|\bprovider\b|\bpreferences?\b)",
     re.IGNORECASE,
 )
@@ -222,7 +226,8 @@ def setup_activation(context: UnifiedContext) -> str:
     The check order matters: the two cheap signals are evaluated before
     ``_intro_pending``, which reads settings and computes the install's gaps.
     """
-    cached = context.metadata.get(_ACTIVE_CACHE_KEY)
+    state = context.extension("setup")
+    cached = state.get(_ACTIVE_CACHE_KEY)
     if cached is not None:
         return str(cached)
     if context.active_capability == SETUP_CAPABILITY_NAME:
@@ -233,7 +238,7 @@ def setup_activation(context: UnifiedContext) -> str:
         reason = "intro"
     else:
         reason = ""
-    context.metadata[_ACTIVE_CACHE_KEY] = reason
+    state[_ACTIVE_CACHE_KEY] = reason
     return reason
 
 

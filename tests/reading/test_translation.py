@@ -1,14 +1,13 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
-import tomllib
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 import pytest
 
 from deeptutor.api.routers import reading_extensions
+from deeptutor.modules.catalog import manifests
 from deeptutor.reading import ReadingStore
 from deeptutor.reading.extensions import ReadingContext, ReadingExtensionRegistry
 from deeptutor.reading.translation import TranslationExtension
@@ -174,8 +173,7 @@ async def test_invalid_or_wrong_language_model_output_is_rejected(monkeypatch, r
 
 
 def test_translation_is_registered_as_a_packaged_extension():
-    project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
-    group = project["project"]["entry-points"]["deeptutor.reading_extensions"]
+    group = manifests()["reading"]["entry_points"]["deeptutor.reading_extensions"]
 
     assert group["translation"] == "deeptutor.reading.translation:TranslationExtension"
 
@@ -188,7 +186,7 @@ def _client(monkeypatch) -> TestClient:
         lambda: registry,
     )
     app = FastAPI()
-    app.include_router(reading_extensions.router, prefix="/api/v1/reading")
+    app.include_router(reading_extensions.router, prefix="/api/reading")
     return TestClient(app)
 
 
@@ -208,7 +206,7 @@ def test_translation_crosses_the_api_boundary_with_stored_unit_text(monkeypatch,
     client = _client(monkeypatch)
     try:
         response = client.post(
-            f"/api/v1/reading/materials/{material.material_id}"
+            f"/api/reading/materials/{material.material_id}"
             "/extensions/translation/actions/translate_en",
             json={
                 "locator": 1,
@@ -241,7 +239,7 @@ def test_forged_translation_selection_is_rejected_before_the_llm(monkeypatch, tm
     client = _client(monkeypatch)
     try:
         response = client.post(
-            f"/api/v1/reading/materials/{material.material_id}"
+            f"/api/reading/materials/{material.material_id}"
             "/extensions/translation/actions/translate_en",
             json={"locator": 1, "selection": "not in the material", "locale": "en"},
         )

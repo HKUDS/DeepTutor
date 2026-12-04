@@ -14,19 +14,19 @@ from typing import Any
 
 import pytest
 
-from deeptutor.agents.chat.agent_loop import MAX_SETTLEMENT_ROUNDS
 from deeptutor.agents.chat.agentic_pipeline import AgenticChatPipeline
-from deeptutor.agents.chat.context_budget import (
+from deeptutor.agents.loop.agent_loop import MAX_SETTLEMENT_ROUNDS
+from deeptutor.agents.loop.context_budget import (
     LLMRequestSnapshot,
     build_context_budget,
     count_conversation_tokens,
     resolve_window_info,
 )
 from deeptutor.capabilities import PromptBlock
-from deeptutor.core.context import UnifiedContext
+from deeptutor.core.context import TurnRuntimeContext, UnifiedContext, WorkspaceRuntimeContext
 from deeptutor.core.stream import StreamEvent, StreamEventType
-from deeptutor.core.stream_bus import StreamBus
 from deeptutor.core.tool_protocol import ToolResult
+from deeptutor.runtime.stream_bus import StreamBus
 
 
 def _chars(text: str) -> int:
@@ -118,6 +118,21 @@ def test_capability_blocks_are_summed_under_one_key() -> None:
 
     assert _tokens(budget) == {
         "capability": _chars("## solve\naaa") + _chars("## obsidian\nbb"),
+    }
+
+
+def test_learning_journal_is_not_folded_into_capability() -> None:
+    snapshot = "## Mission\n- Topic: Fourier transform"
+    budget = _budget(blocks=[PromptBlock("learning_journal", snapshot)])
+
+    assert _tokens(budget) == {"learning_journal": _chars(f"## learning_journal\n{snapshot}")}
+
+
+def test_workspace_instructions_have_their_own_context_budget_segment() -> None:
+    content = "Explain with geometric intuition"
+    budget = _budget(blocks=[PromptBlock("workspace_instructions", content)])
+    assert _tokens(budget) == {
+        "workspace_instructions": _chars(f"## workspace_instructions\n{content}")
     }
 
 
@@ -227,11 +242,11 @@ def test_messages_count_tool_calls_and_multimodal_text() -> None:
 
 
 def test_window_estimated_when_not_configured() -> None:
-    info = resolve_window_info(context_window=None, model="gpt-4o")
+    info = resolve_window_info(context_window=None, model="unknown")
 
     assert info.estimated is True
     assert info.window > 0
-    assert _budget(context_window=None, model="gpt-4o")["window_estimated"] is True
+    assert _budget(context_window=None, model="unknown")["window_estimated"] is True
 
 
 def test_window_not_estimated_when_configured() -> None:
@@ -262,7 +277,7 @@ def test_configured_window_is_not_clamped_to_the_planner_ceiling() -> None:
 def test_unparseable_window_falls_back_and_says_so() -> None:
     # ``resolve_effective_context_window`` treats junk as absent; the flag must
     # follow the same branch rather than trusting the raw config value.
-    info = resolve_window_info(context_window="not-a-number", model="gpt-4o")
+    info = resolve_window_info(context_window="not-a-number", model="unknown")
 
     assert info.estimated is True
 
@@ -312,6 +327,15 @@ def test_malformed_material_degrades_to_no_budget() -> None:
 
 
 class _Registry:
+    def deferred_tools(self) -> list[Any]:
+        """No provider tools, so the turn keeps using this registry directly.
+
+        ``build_tool_view`` short-circuits to the base registry when there is
+        nothing external to scope; without this the view would raise and the
+        turn would fall back to a scoped wrapper reading through ``get``.
+        """
+        return []
+
     def build_prompt_text(self, *_args: Any, **_kwargs: Any) -> str:
         return "- rag: retrieve from a knowledge base"
 
@@ -395,7 +419,7 @@ async def _stream(chunks: list[SimpleNamespace]):
 @pytest.mark.asyncio
 async def test_turn_result_carries_the_context_budget(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "deeptutor.agents.chat.agentic_pipeline.get_llm_config",
+        "deeptutor.agents.loop.pipeline.get_llm_config",
         lambda: SimpleNamespace(
             binding="openai",
             model="gpt-test",
@@ -432,6 +456,7 @@ async def test_turn_result_carries_the_context_budget(monkeypatch: pytest.Monkey
             user_message="Explain gradient descent",
             language="en",
             metadata={"turn_id": "t1"},
+            runtime=TurnRuntimeContext(workspace=WorkspaceRuntimeContext()),
         ),
         bus,
     )
@@ -448,9 +473,76 @@ async def test_turn_result_carries_the_context_budget(monkeypatch: pytest.Monkey
     assert budget["free_tokens"] == 128000 - budget["used_tokens"]
     keys = {segment["key"] for segment in budget["segments"]}
     # The measured request is the one the client actually received.
-    assert {"system_prompt", "tool_manifest", "system_tools", "messages"} <= keys
+    assert {"system_prompt", "system_tools", "messages"} <= keys
+    # Native tool calling carries the tool descriptions in the schemas, so no
+    # text manifest duplicates them.
+    assert "tool_manifest" not in keys
     sent_system = client.calls[0]["messages"][0]["content"]
     assert "Explain gradient descent" not in sent_system
+
+
+@pytest.mark.asyncio
+async def test_context_budget_reports_effective_reasoning_effort(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The runtime readout shows the effort the turn actually used (#641)."""
+    monkeypatch.setattr(
+        "deeptutor.agents.loop.pipeline.get_llm_config",
+        lambda: SimpleNamespace(
+            binding="openai",
+            model="gpt-test",
+            api_key="k",
+            base_url="u",
+            api_version=None,
+            context_window=128000,
+            reasoning_effort="high",
+        ),
+    )
+    client = _ScriptedChatClient(
+        [
+            SimpleNamespace(
+                choices=[SimpleNamespace(delta=SimpleNamespace(content="Answer.", tool_calls=None))]
+            )
+        ]
+    )
+    pipeline = AgenticChatPipeline(language="en")
+    pipeline.registry = _Registry()  # type: ignore[assignment]
+    monkeypatch.setattr(pipeline, "_compose_enabled_tools", lambda _context: ["rag"])
+    monkeypatch.setattr(pipeline, "_build_openai_client", lambda: client)
+
+    bus = StreamBus()
+    events: list[StreamEvent] = []
+
+    async def _consume() -> None:
+        async for event in bus.subscribe():
+            events.append(event)
+
+    consumer = asyncio.create_task(_consume())
+    await asyncio.sleep(0)
+    await pipeline.run(
+        UnifiedContext(
+            session_id="s1",
+            user_message="Explain gradient descent",
+            language="en",
+            metadata={"turn_id": "t1"},
+            runtime=TurnRuntimeContext(workspace=WorkspaceRuntimeContext()),
+        ),
+        bus,
+    )
+    await asyncio.sleep(0)
+    await bus.close()
+    await consumer
+
+    result = [e for e in events if e.type == StreamEventType.RESULT][-1]
+    budget = result.metadata["metadata"]["context_budget"]
+    assert budget["reasoning_effort"] == "high"
+
+    # Without a resolved effort the key stays absent — the popover then
+    # shows the model alone, matching "provider default" runs.
+    pipeline.reasoning_effort = None
+    plain = pipeline.measure_context_budget(LLMRequestSnapshot())
+    assert plain is not None
+    assert "reasoning_effort" not in plain
 
 
 @pytest.mark.asyncio
@@ -467,7 +559,7 @@ async def test_forced_finish_still_reports_the_tools_the_turn_carried(
     # available, so the model must keep requesting them to reach the hard
     # finish.
     monkeypatch.setattr(
-        "deeptutor.agents.chat.agentic_pipeline.get_llm_config",
+        "deeptutor.agents.loop.pipeline.get_llm_config",
         lambda: SimpleNamespace(
             binding="openai",
             model="gpt-test",
@@ -513,6 +605,7 @@ async def test_forced_finish_still_reports_the_tools_the_turn_carried(
             user_message="Explain gradient descent",
             language="en",
             metadata={"turn_id": "t2"},
+            runtime=TurnRuntimeContext(workspace=WorkspaceRuntimeContext()),
         ),
         bus,
     )
@@ -520,9 +613,15 @@ async def test_forced_finish_still_reports_the_tools_the_turn_carried(
     await bus.close()
     await consumer
 
-    # The finishing call really did ship without tools...
-    assert not client.calls[-1].get("tools")
-    # ...yet the turn still reports what its window held.
+    # The finishing call ships the same tools as the round before it...
+    assert client.calls[-1]["tools"] == client.calls[-2]["tools"]
+    # ...and the turn reports what its window held.
     result = [e for e in events if e.type == StreamEventType.RESULT][-1]
     budget = result.metadata["metadata"]["context_budget"]
     assert _tokens(budget)["system_tools"] > 0
+
+
+def test_known_context_window_readout_is_not_clamped():
+    info = resolve_window_info(model="gemini-2.5-pro")
+    assert info.window == 1048576
+    assert info.estimated is False

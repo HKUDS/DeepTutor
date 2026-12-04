@@ -17,8 +17,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from deeptutor.core.agentic import client as client_module
-from deeptutor.core.agentic.client import LLMClientConfig
+from deeptutor.runtime.agentic import client as client_module
+from deeptutor.runtime.agentic.client import LLMClientConfig
 from deeptutor.services.llm.provider_core.openai_compat_provider import (
     OpenAICompatProvider,
 )
@@ -77,14 +77,26 @@ class TestConvertToolsNativeWebSearch:
         converted = convert_tools(tools, native_web_search=True)
         assert {"type": "web_search"} in converted
         # Other tools keep their function schema.
-        assert {"type": "function", "name": "rag", "description": "", "parameters": {}} in converted
+        assert {
+            "type": "function",
+            "name": "rag",
+            "description": "",
+            "parameters": {},
+            "strict": False,
+        } in converted
         assert len(converted) == 2
 
     def test_web_search_stays_a_function_by_default(self) -> None:
         tools = [{"type": "function", "function": {"name": "web_search", "parameters": {}}}]
         converted = convert_tools(tools)
         assert converted == [
-            {"type": "function", "name": "web_search", "description": "", "parameters": {}}
+            {
+                "type": "function",
+                "name": "web_search",
+                "description": "",
+                "parameters": {},
+                "strict": False,
+            }
         ]
 
 
@@ -236,6 +248,87 @@ async def test_provider_stream_returns_native_search_as_terminal_metadata() -> N
     ]
 
 
+@pytest.mark.asyncio
+async def test_deepseek_reasoning_items_are_replayed_after_a_local_tool_call() -> None:
+    provider = _provider("deepseek-v4-pro")
+    reasoning_item = SimpleNamespace(
+        type="reasoning",
+        id="rs_1",
+        status="completed",
+        content=[{"type": "reasoning_text", "text": "Check the MCP service."}],
+        summary=[],
+    )
+    function_call = SimpleNamespace(
+        type="function_call",
+        id="fc_1",
+        call_id="call_1",
+        name="check_mcp",
+        arguments="{}",
+    )
+    events = [
+        SimpleNamespace(type="response.reasoning_text.delta", delta="Check the MCP service."),
+        SimpleNamespace(type="response.output_item.done", item=reasoning_item),
+        SimpleNamespace(type="response.output_item.added", item=function_call),
+        SimpleNamespace(type="response.output_item.done", item=function_call),
+        SimpleNamespace(
+            type="response.completed",
+            response=SimpleNamespace(status="completed", usage=None),
+        ),
+    ]
+
+    async def create(**_body):
+        return _SDKStream(events)
+
+    provider._client = SimpleNamespace(
+        responses=SimpleNamespace(create=create),
+        chat=SimpleNamespace(completions=SimpleNamespace()),
+    )
+    tools = [
+        *_TOOLS,
+        {
+            "type": "function",
+            "function": {"name": "check_mcp", "parameters": {"type": "object"}},
+        },
+    ]
+
+    first = await provider.chat_stream(
+        messages=[{"role": "user", "content": "Check MCP"}],
+        tools=tools,
+        model="deepseek-v4-pro",
+        max_tokens=256,
+    )
+    native_items = first.provider_specific_fields["native_output_items"]
+    assistant = {
+        "role": "assistant",
+        "content": first.content,
+        "tool_calls": [first.tool_calls[0].to_openai_tool_call()],
+        "_provider_response_state": {"responses_output_items": native_items},
+    }
+
+    followup = provider._build_responses_body(
+        [
+            {"role": "user", "content": "Check MCP"},
+            assistant,
+            {"role": "tool", "tool_call_id": first.tool_calls[0].id, "content": "healthy"},
+        ],
+        tools,
+        "deepseek-v4-pro",
+        256,
+        0.7,
+        None,
+        None,
+    )
+
+    assert first.reasoning_content == "Check the MCP service."
+    assert native_items == [vars(reasoning_item), vars(function_call)]
+    assert followup["input"][1:3] == native_items
+    assert followup["input"][3] == {
+        "type": "function_call_output",
+        "call_id": "call_1",
+        "output": "healthy",
+    }
+
+
 # ---------------------------------------------------------------------------
 # parsing: web_search_call items + url_citation annotations
 # ---------------------------------------------------------------------------
@@ -312,7 +405,7 @@ class TestParseServerExecutedWebSearch:
         ]
         provider_events: list[tuple[str, dict]] = []
         content, tool_calls, _ = await consume_sse(
-            _SSEFixture(events),
+            _SSEFixture([*events, {"type": "response.completed"}]),
             on_provider_event=lambda kind, payload: provider_events.append((kind, payload)),
         )
         assert content == "hello"
@@ -337,7 +430,7 @@ class TestParseServerExecutedWebSearch:
         ]
         provider_events: list[tuple[str, dict]] = []
         _, tool_calls, _ = await consume_sse(
-            _SSEFixture(events),
+            _SSEFixture([*events, {"type": "response.completed"}]),
             on_provider_event=lambda kind, payload: provider_events.append((kind, payload)),
         )
         assert tool_calls == []
@@ -365,7 +458,7 @@ class TestParseServerExecutedWebSearch:
         ]
         provider_events: list[tuple[str, dict]] = []
         _, tool_calls, _ = await consume_sse(
-            _SSEFixture(events),
+            _SSEFixture([*events, {"type": "response.completed"}]),
             on_provider_event=lambda kind, payload: provider_events.append((kind, payload)),
         )
         assert tool_calls == []

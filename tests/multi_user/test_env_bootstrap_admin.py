@@ -66,6 +66,26 @@ def test_admin_can_still_create_an_explicit_admin_when_env_admin_exists(env_admi
 # ---------------------------------------------------------------------------
 
 
+def test_single_user_info_only_formats_the_requested_account(env_admin, monkeypatch):
+    from unittest.mock import Mock
+
+    from deeptutor.multi_user import identity
+    from deeptutor.services import auth
+
+    identity.save_user("student1", "$2b$12$placeholder")
+    expected = {user["username"]: user for user in auth.list_users()}
+    project = Mock(wraps=identity.public_permission_dict)
+    monkeypatch.setattr(identity, "public_permission_dict", project)
+
+    for username, info in expected.items():
+        project.reset_mock()
+        assert auth.get_user_info(username) == info
+        project.assert_called_once()
+    project.reset_mock()
+    assert auth.get_user_info("missing") is None
+    project.assert_not_called()
+
+
 def test_env_admin_still_resolves_after_first_account_is_created(env_admin, bootstrap_hash):
     from deeptutor.multi_user.identity import load_users, save_user
 
@@ -214,7 +234,7 @@ def bootstrap_client(env_admin, monkeypatch):
     monkeypatch.setattr(auth_router, "decode_token", lambda token: tokens.get(token))
 
     app = FastAPI()
-    app.include_router(auth_router.router, prefix="/api/v1/auth")
+    app.include_router(auth_router.router, prefix="/api/auth")
     return TestClient(app), {"Authorization": "Bearer operator-token"}
 
 
@@ -222,7 +242,7 @@ def test_admin_create_user_returns_role_user(bootstrap_client):
     client, headers = bootstrap_client
 
     response = client.post(
-        "/api/v1/auth/users",
+        "/api/auth/users",
         json={"username": "student1", "password": "student-pass-1234"},
         headers=headers,
     )
@@ -237,11 +257,11 @@ def test_bootstrap_admin_remains_listed_after_creating_an_account(bootstrap_clie
     client, headers = bootstrap_client
 
     client.post(
-        "/api/v1/auth/users",
+        "/api/auth/users",
         json={"username": "student1", "password": "student-pass-1234"},
         headers=headers,
     )
-    listed = client.get("/api/v1/auth/users", headers=headers).json()
+    listed = client.get("/api/auth/users", headers=headers).json()
 
     by_name = {item["username"]: item for item in listed}
     assert by_name[env_admin]["role"] == "admin"
@@ -257,7 +277,7 @@ def test_bootstrap_admin_username_cannot_be_taken_by_a_new_account(bootstrap_cli
     client, headers = bootstrap_client
 
     response = client.post(
-        "/api/v1/auth/users",
+        "/api/auth/users",
         json={"username": env_admin, "password": "attacker-pass-1234"},
         headers=headers,
     )

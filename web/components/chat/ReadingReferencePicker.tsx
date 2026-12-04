@@ -31,7 +31,11 @@ function materialRevision(material: MaterialInfo): number {
   return material.revision ?? 1;
 }
 
-function unitKey(materialId: string, revision: number, locator: number): string {
+function unitKey(
+  materialId: string,
+  revision: number,
+  locator: number,
+): string {
   return `${materialId}:${revision}:${locator}`;
 }
 
@@ -256,8 +260,7 @@ export default function ReadingReferencePicker({
     setSelected((previous) =>
       previous
         .map((reference) =>
-          reference.materialId === materialId &&
-          reference.revision === revision
+          reference.materialId === materialId && reference.revision === revision
             ? {
                 ...reference,
                 units: reference.units.filter(
@@ -279,7 +282,11 @@ export default function ReadingReferencePicker({
         unitKey(activeMaterial.material_id, revision, unit.locator),
       )
     ) {
-      removeUnits(activeMaterial.material_id, revision, new Set([unit.locator]));
+      removeUnits(
+        activeMaterial.material_id,
+        revision,
+        new Set([unit.locator]),
+      );
       return;
     }
     addUnits(activeMaterial, [unit]);
@@ -308,6 +315,7 @@ export default function ReadingReferencePicker({
     >
       <div className="surface-card flex h-[78vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] text-[var(--card-foreground)] shadow-[0_22px_70px_rgba(0,0,0,0.18)]">
         <PickerHeader
+          resourceKind="reading"
           icon={BookMarked}
           titleId="reading-reference-picker-title"
           title={t("Select Reading Sections")}

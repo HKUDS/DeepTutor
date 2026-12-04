@@ -10,6 +10,8 @@ import sys
 import time
 from typing import Callable
 
+from deeptutor.runtime.launcher import BACKEND_READY_TIMEOUT, FRONTEND_READY_TIMEOUT
+from deeptutor.runtime.process import is_process_alive
 from deeptutor.services.app_update import UpdateJob, UpdateJobStore
 
 
@@ -27,6 +29,13 @@ def build_update_command(target_version: str) -> list[str]:
             "created_at": "validation",
         }
     ).target_version
+    from deeptutor.modules.catalog import installed_distributions
+
+    # 1.7 split features into separately versioned distributions. Upgrading
+    # core alone leaves every installed module pinned to the old version, so
+    # the restarted app cannot import its own server/web modules (#2330).
+    specs = [f"deeptutor=={validated}"]
+    specs.extend(f"{name}=={validated}" for name in installed_distributions())
     return [
         sys.executable,
         "-m",
@@ -35,7 +44,7 @@ def build_update_command(target_version: str) -> list[str]:
         "--no-input",
         "--disable-pip-version-check",
         "--upgrade",
-        f"deeptutor=={validated}",
+        *specs,
     ]
 
 
@@ -49,13 +58,7 @@ def build_restart_command(job: UpdateJob) -> tuple[list[str], Path]:
 
 
 def _pid_is_alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except PermissionError:
-        return True
-    except OSError:
-        return False
-    return True
+    return is_process_alive(pid)
 
 
 def wait_for_process_exit(pid: int, *, timeout: float = 60.0) -> None:
@@ -83,10 +86,13 @@ def _run_logged(command: list[str], *, cwd: Path, log_path: Path) -> int:
     return completed.returncode
 
 
-def _launch_restart(job: UpdateJob, *, log_path: Path) -> None:
+def _launch_restart(job: UpdateJob, *, log_path: Path) -> subprocess.Popen[bytes]:
     command, home = build_restart_command(job)
+    env = os.environ.copy()
+    env["PYTHONSAFEPATH"] = "1"
     kwargs: dict[str, object] = {
         "cwd": str(home),
+        "env": env,
         "stdin": subprocess.DEVNULL,
         "stderr": subprocess.STDOUT,
         "close_fds": True,
@@ -100,9 +106,58 @@ def _launch_restart(job: UpdateJob, *, log_path: Path) -> None:
     else:
         kwargs["start_new_session"] = True
     with log_path.open("a", encoding="utf-8") as log:
-        subprocess.Popen(  # type: ignore[arg-type,call-overload] # nosec B603
+        return subprocess.Popen(  # type: ignore[arg-type,call-overload] # nosec B603
             command, stdout=log, **kwargs
         )
+
+
+# The launcher owns readiness and marks this job succeeded only after both
+# services pass its probes. A live process alone is not successful startup.
+RESTART_STARTUP_GRACE_SECONDS = float(BACKEND_READY_TIMEOUT + FRONTEND_READY_TIMEOUT + 30)
+
+
+def _wait_for_launcher_start(
+    process: subprocess.Popen[bytes], store: UpdateJobStore, job_id: str
+) -> None:
+    deadline = time.monotonic() + RESTART_STARTUP_GRACE_SECONDS
+    while True:
+        current = store.load()
+        if current.id != job_id:
+            raise RuntimeError("Update job changed while waiting for restart readiness")
+        if current.status == "succeeded":
+            return
+        if current.status == "failed":
+            raise RuntimeError(current.error or "Restarted launcher failed readiness checks")
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError(
+                "Restart readiness was not confirmed before the timeout; inspect the launcher log before retrying"
+            )
+        try:
+            exit_code = process.wait(timeout=min(0.2, remaining))
+        except subprocess.TimeoutExpired:
+            continue
+        raise RuntimeError(f"Restarted launcher exited with status {exit_code}")
+
+
+def _log_aborted_recovery(
+    store: UpdateJobStore, *, original: Exception, load_error: Exception
+) -> None:
+    """Leave a durable record when recovery cannot even read the job state."""
+
+    message = (
+        "update worker: recovery aborted; update state could not be loaded "
+        f"({type(load_error).__name__}: {load_error}). "
+        f"Original failure: {type(original).__name__}: {original}. "
+        "The job state was left untouched; inspect it before restarting DeepTutor.\n"
+    )
+    try:
+        with store.log_path.open("a", encoding="utf-8") as log:
+            log.write(message)
+    except OSError:
+        # The launcher redirects worker stderr into this same log file; if the
+        # file itself is unreachable there is nowhere durable left to report.
+        print(message, file=sys.stderr)
 
 
 def run_update_worker(
@@ -111,11 +166,12 @@ def run_update_worker(
     parent_pid: int,
     wait_for_parent: Callable[[int], None] = wait_for_process_exit,
     command_runner: Callable[[list[str], Path, Path], int] | None = None,
-    restart_launcher: Callable[[UpdateJob, Path], None] | None = None,
+    restart_launcher: Callable[[UpdateJob, Path], subprocess.Popen[bytes] | None] | None = None,
 ) -> int:
     """Install the target, then restore the application on either outcome."""
 
     store = UpdateJobStore(store_root)
+    restart_attempted = False
     try:
         job = store.load()
         if job.status != "handoff":
@@ -131,17 +187,33 @@ def run_update_worker(
         if exit_code != 0:
             raise RuntimeError(f"pip exited with status {exit_code}")
         job = store.mark_restarting(job.id)
-        (restart_launcher or (lambda value, path: _launch_restart(value, log_path=path)))(
+        restart_attempted = True
+        launched = (
+            restart_launcher or (lambda value, path: _launch_restart(value, log_path=path))
+        )(
             job,
             store.log_path,
         )
+        if launched is not None:
+            _wait_for_launcher_start(launched, store, job.id)
         return 0
     except Exception as exc:
         try:
             current = store.load()
+        except Exception as load_error:
+            # Corrupt or unreadable state: both mark_failed and the trusted
+            # restart vector come from it, so record why and skip this round
+            # instead of exiting silently.
+            _log_aborted_recovery(store, original=exc, load_error=load_error)
+            return 1
+        try:
+            if current.id != job.id:
+                return 1
             if current.status not in {"succeeded", "failed"}:
                 current = store.mark_failed(current.id, str(exc) or type(exc).__name__)
-            if current.restart_home and current.restart_argv:
+            # A launcher that already failed to start will fail again; leave
+            # the durable error instead of spawning another broken process.
+            if not restart_attempted and current.restart_home and current.restart_argv:
                 (restart_launcher or (lambda value, path: _launch_restart(value, log_path=path)))(
                     current,
                     store.log_path,

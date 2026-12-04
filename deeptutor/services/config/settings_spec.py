@@ -128,9 +128,44 @@ class SettingSpec:
 _LANGUAGE_CHOICES: tuple[tuple[str, str, str], ...] = (
     ("en", "English", "Interface and replies in English."),
     ("zh", "简体中文", "Interface and replies in Simplified Chinese."),
+    ("zh-tw", "繁體中文", "Interface and replies in Traditional Chinese."),
+    ("fr", "Français", "Interface and replies in French."),
+    ("de", "Deutsch", "Interface and replies in German."),
+    ("uk", "Українська", "Interface and replies in Ukrainian."),
+    ("pl", "Polski", "Interface and replies in Polish."),
+    ("pt", "Português", "Interface and replies in Portuguese."),
+    ("vi", "Tiếng Việt", "Interface and replies in Vietnamese."),
+    ("ja", "日本語", "Interface and replies in Japanese."),
+    ("tr", "Türkçe", "Interface and replies in Turkish."),
+    ("it", "Italiano", "Interface and replies in Italian."),
+    ("hu", "Magyar", "Interface and replies in Hungarian."),
+    ("ko", "한국어", "Interface and replies in Korean."),
+)
+
+_RESPONSE_LANGUAGE_CHOICES: tuple[tuple[str, str, str], ...] = (
+    ("en", "English", "Replies in English."),
+    ("zh", "简体中文", "Replies in Simplified Chinese."),
+    ("zh-tw", "繁體中文", "Replies in Traditional Chinese."),
+    ("ja", "日本語", "Replies in Japanese."),
+    ("ko", "한국어", "Replies in Korean."),
+    ("es", "Español", "Replies in Spanish."),
+    ("fr", "Français", "Replies in French."),
+    ("de", "Deutsch", "Replies in German."),
+    ("ru", "Русский", "Replies in Russian."),
+    ("pt", "Português", "Replies in Portuguese."),
+    ("it", "Italiano", "Replies in Italian."),
+    ("ar", "العربية", "Replies in Arabic."),
+    ("pl", "Polski", "Replies in Polish."),
+    ("ms", "Bahasa Melayu", "Replies in Malay."),
+    ("vi", "Tiếng Việt", "Replies in Vietnamese."),
+    ("tr", "Türkçe", "Replies in Turkish."),
+    ("hi", "हिन्दी", "Replies in Hindi."),
+    ("hu", "Magyar", "Replies in Hungarian."),
+    ("fa", "فارسی", "Replies in Persian."),
 )
 
 _THEME_CHOICES: tuple[tuple[str, str, str], ...] = (
+    ("system", "System", "Follow the operating system appearance."),
     ("snow", "Default", "Pure-white neutral theme."),
     ("light", "Light", "Warm light theme."),
     ("dark", "Dark", "Dark theme."),
@@ -174,7 +209,7 @@ def _static_choices(
 def _interface_specs() -> list[SettingSpec]:
     language_read = _read_ui("language", "en")
     response_read = _read_ui("response_language", "en")
-    theme_read = _read_ui("theme", "snow")
+    theme_read = _read_ui("theme", "system")
     return [
         SettingSpec(
             key="interface.language",
@@ -195,7 +230,7 @@ def _interface_specs() -> list[SettingSpec]:
             label="Reply language",
             summary="Language the assistant writes its answers in.",
             read=response_read,
-            choices=_static_choices(_LANGUAGE_CHOICES, response_read),
+            choices=_static_choices(_RESPONSE_LANGUAGE_CHOICES, response_read),
             write=_write_ui("response_language"),
             effect_detail="Applies from the next turn onwards.",
         ),
@@ -242,6 +277,10 @@ def _parsing_engine_choices() -> tuple[SettingChoice, ...]:
     turns an unavailable choice into an install offer instead of pretending the
     engine does not exist.
     """
+    from deeptutor.modules.catalog import module_enabled
+
+    if not module_enabled("parsing"):
+        return ()
     from deeptutor.services.parsing.engines._install import installable_engines
     from deeptutor.services.parsing.engines.factory import list_engines
 
@@ -272,6 +311,10 @@ def _parsing_engine_choices() -> tuple[SettingChoice, ...]:
 
 
 def _validate_parsing_engine(value: str) -> str | None:
+    from deeptutor.modules.catalog import module_enabled
+
+    if not module_enabled("parsing"):
+        return "Install the parsing module first: deeptutor module install parsing"
     from deeptutor.services.parsing.engines.factory import is_engine_available
 
     if is_engine_available(value):
@@ -609,6 +652,62 @@ def _redact(text: str) -> str:
     return re.sub(r"[A-Za-z0-9_\-]{32,}", "***", redacted)
 
 
+# --------------------------------------------------------------------------
+# system.json rows (global scope)
+# --------------------------------------------------------------------------
+
+# Choice descriptions for the web_fetch backend row. Labels come from the
+# FETCH_PROVIDERS spec table (single source of truth); only the prose lives
+# here because the table is metadata, not copy.
+_FETCH_BACKEND_DESCRIPTIONS = {
+    "local": "Fetch and extract pages in-process; no third party, no API key.",
+    "deepseek": (
+        "Server-side extraction to Markdown via the DeepSeek Fetch API; "
+        "reuses the DeepSeek chat API key and is billed per successful page."
+    ),
+}
+
+
+def _read_web_fetch_backend() -> str:
+    from deeptutor.services.config.runtime_settings import get_runtime_settings_service
+
+    return str(get_runtime_settings_service().load_system().get("web_fetch_backend") or "local")
+
+
+def _write_web_fetch_backend(value: str) -> None:
+    from deeptutor.services.config.runtime_settings import get_runtime_settings_service
+
+    service = get_runtime_settings_service()
+    # Load without process overrides so a deployment DEEPTUTOR_FETCH_BACKEND
+    # is never baked into the JSON as if the operator had chosen it.
+    settings = service.load_system(include_process_overrides=False)
+    settings["web_fetch_backend"] = value
+    service.save_system(settings)
+
+
+def _web_fetch_backend_choices() -> tuple[SettingChoice, ...]:
+    from deeptutor.services.config.provider_runtime import FETCH_PROVIDERS
+
+    active = _read_web_fetch_backend()
+    return tuple(
+        SettingChoice(
+            value=name,
+            label=spec.label,
+            description=_FETCH_BACKEND_DESCRIPTIONS.get(name, spec.label),
+            current=name == active,
+        )
+        for name, spec in FETCH_PROVIDERS.items()
+    )
+
+
+def _validate_web_fetch_backend(value: str) -> str | None:
+    from deeptutor.services.config.provider_runtime import SUPPORTED_FETCH_PROVIDERS
+
+    if value not in SUPPORTED_FETCH_PROVIDERS:
+        return f"Unknown web fetch backend: {value!r}."
+    return None
+
+
 def _catalog_specs() -> list[SettingSpec]:
     return [
         SettingSpec(
@@ -652,6 +751,19 @@ def _catalog_specs() -> list[SettingSpec]:
             choices=_catalog_profile_choices("search"),
             write=_write_catalog_profile("search"),
             effect_detail="Applies from the next search onwards.",
+        ),
+        SettingSpec(
+            key="web_fetch.backend",
+            area="models",
+            scope="global",
+            effect="instant",
+            label="Web fetch backend",
+            summary="Which service fetches and extracts pages for web_fetch calls.",
+            read=_read_web_fetch_backend,
+            choices=_web_fetch_backend_choices,
+            write=_write_web_fetch_backend,
+            validate=_validate_web_fetch_backend,
+            effect_detail="Applies from the next web_fetch onwards.",
         ),
     ]
 

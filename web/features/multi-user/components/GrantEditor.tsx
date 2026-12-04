@@ -12,7 +12,15 @@ import { useTranslation } from "react-i18next";
 import McpToolGroups from "@/components/common/McpToolGroups";
 import { toggleToolName as toggleName } from "@/lib/mcp-tool-groups";
 import { fetchAdminResources, fetchUserGrant, saveUserGrant } from "../api";
-import type { GrantPayload, LearningPolicy, MultiUserResources } from "../types";
+import {
+  countSelectedLlmModels,
+  pruneStaleLlmModelGrants,
+} from "../model-grants";
+import type {
+  GrantPayload,
+  LearningPolicy,
+  MultiUserResources,
+} from "../types";
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 
@@ -113,7 +121,7 @@ function ModeSwitch({
   disabled,
   onDefault,
   onCustom,
-  defaultLabel = "Default · all",
+  defaultLabel,
 }: {
   isCustom: boolean;
   disabled: boolean;
@@ -121,6 +129,7 @@ function ModeSwitch({
   onCustom: () => void;
   defaultLabel?: string;
 }) {
+  const { t } = useTranslation();
   const base =
     "rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45";
   return (
@@ -135,7 +144,7 @@ function ModeSwitch({
             : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
         }`}
       >
-        {defaultLabel}
+        {defaultLabel ?? t("Default · all")}
       </button>
       <button
         type="button"
@@ -147,7 +156,7 @@ function ModeSwitch({
             : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
         }`}
       >
-        Custom
+        {t("Custom")}
       </button>
     </div>
   );
@@ -180,7 +189,7 @@ export function GrantEditor({
       .catch((error) => {
         setSaveState("error");
         setMessage(
-          error instanceof Error ? error.message : "Failed to load grants",
+          error instanceof Error ? error.message : t("Failed to load grants"),
         );
       })
       .finally(() => {
@@ -189,7 +198,7 @@ export function GrantEditor({
     return () => {
       cancelled = true;
     };
-  }, [userId]);
+  }, [userId, t]);
 
   const currentFingerprint = useMemo(() => grantFingerprint(grant), [grant]);
   const dirty =
@@ -220,12 +229,8 @@ export function GrantEditor({
   );
 
   const selectedModelCount = useMemo(
-    () =>
-      grant.models.llm.reduce((total, item) => {
-        if (Array.isArray(item.model_ids)) return total + item.model_ids.length;
-        return total + 1;
-      }, 0),
-    [grant.models.llm],
+    () => countSelectedLlmModels(grant.models.llm, resources?.models.llm),
+    [grant.models.llm, resources?.models.llm],
   );
 
   const saving = saveState === "saving";
@@ -338,8 +343,10 @@ export function GrantEditor({
         ...current,
         learning_policy: {
           ...current.learning_policy,
-          allowed_surfaces:
-            current.learning_policy.allowed_surfaces ?? ["chat", "reading"],
+          allowed_surfaces: current.learning_policy.allowed_surfaces ?? [
+            "chat",
+            "reading",
+          ],
           reading: update(reading),
         },
       };
@@ -378,28 +385,40 @@ export function GrantEditor({
     setSaveState("saving");
     setMessage("");
     try {
-      const saved = await saveUserGrant(userId, grant);
+      const payload: GrantPayload = resources
+        ? {
+            ...grant,
+            models: {
+              ...grant.models,
+              llm: pruneStaleLlmModelGrants(
+                grant.models.llm,
+                resources.models.llm,
+              ),
+            },
+          }
+        : grant;
+      const saved = await saveUserGrant(userId, payload);
       setGrant(saved);
       setSavedFingerprint(grantFingerprint(saved));
       setSaveState("saved");
-      setMessage("Saved just now");
+      setMessage(t("Saved just now"));
     } catch (error) {
       setSaveState("error");
-      setMessage(error instanceof Error ? error.message : "Failed to save");
+      setMessage(error instanceof Error ? error.message : t("Failed to save"));
     }
   }
 
   const status = loading
-    ? "Loading assignments..."
+    ? t("Loading assignments...")
     : saveState === "saving"
-      ? "Saving changes..."
+      ? t("Saving changes...")
       : saveState === "error"
-        ? message || "Failed to save"
+        ? message || t("Failed to save")
         : saveState === "saved" && !dirty
-          ? message || "Saved just now"
+          ? message || t("Saved just now")
           : dirty
-            ? "Unsaved changes"
-            : "Ready";
+            ? t("Unsaved changes")
+            : t("Ready");
 
   const statusTone =
     saveState === "error"
@@ -410,19 +429,19 @@ export function GrantEditor({
 
   const toolsSummary =
     grant.enabled_tools === null
-      ? "all tools"
-      : `${grant.enabled_tools.length} tools`;
+      ? t("all tools")
+      : t("{{count}} tools", { count: grant.enabled_tools.length });
   // MCP tools deny-by-default for non-admin users: ``null`` grants none until
   // the admin switches to Custom and picks specific tool names.
   const mcpSummary =
-    grant.mcp_tools === null ? "no MCP" : `${grant.mcp_tools.length} MCP`;
+    grant.mcp_tools === null ? t("no MCP") : t("{{count}} MCP tools", { count: grant.mcp_tools.length });
 
   if (loading && !resources) {
     return (
       <div className="border-t border-[var(--border)] bg-[var(--background)]/40 p-4">
         <div className="flex h-[420px] items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--card)] text-sm text-[var(--muted-foreground)]">
           <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-          Loading assignments...
+          {t("Loading assignments...")}
         </div>
       </div>
     );
@@ -435,25 +454,24 @@ export function GrantEditor({
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-sm font-semibold text-[var(--foreground)]">
-                Assign access
+                {t("Assign access")}
               </h2>
               <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">
-                Admin resources stay linked server-side; users only receive
-                allowed access.
+                {t("Admin resources stay linked server-side; users only receive allowed access.")}
               </p>
             </div>
             <div className="flex flex-wrap gap-1.5 text-[11px] text-[var(--muted-foreground)]">
               <span className="rounded-full bg-[var(--muted)]/60 px-2 py-1">
-                {selectedModelCount} models
+                {t("{{count}} models", { count: selectedModelCount })}
               </span>
               <span className="rounded-full bg-[var(--muted)]/60 px-2 py-1">
-                {kbIds.size} KBs
+                {t("{{count}} KBs", { count: kbIds.size })}
               </span>
               <span className="rounded-full bg-[var(--muted)]/60 px-2 py-1">
-                {skillIds.size} skills
+                {t("{{count}} skills", { count: skillIds.size })}
               </span>
               <span className="rounded-full bg-[var(--muted)]/60 px-2 py-1">
-                {partnerIds.size} partners
+                {t("{{count}} partners", { count: partnerIds.size })}
               </span>
               <span className="rounded-full bg-[var(--muted)]/60 px-2 py-1">
                 {toolsSummary}
@@ -472,7 +490,9 @@ export function GrantEditor({
               <div className="rounded-lg border border-[var(--border)]/60 p-3">
                 <CheckRow
                   label={t("Enable learning policy")}
-                  description={t("Teacher persona; Chat and Immersive Reading only")}
+                  description={t(
+                    "Teacher persona; Chat and Immersive Reading only",
+                  )}
                   checked={Boolean(grant.learning_policy)}
                   disabled={controlsDisabled || lockLearningPolicy}
                   onToggle={() =>
@@ -534,22 +554,24 @@ export function GrantEditor({
                           {t("Assigned reading materials")}
                         </div>
                         <div className="grid gap-1 sm:grid-cols-2">
-                          {(resources?.reading_materials ?? []).map((material) => (
-                            <CheckRow
-                              key={material.material_id}
-                              label={material.title || material.filename}
-                              description={material.filename}
-                              checked={Boolean(
-                                grant.learning_policy?.reading.material_ids.includes(
-                                  material.material_id,
-                                ),
-                              )}
-                              disabled={controlsDisabled}
-                              onToggle={() =>
-                                toggleReadingMaterial(material.material_id)
-                              }
-                            />
-                          ))}
+                          {(resources?.reading_materials ?? []).map(
+                            (material) => (
+                              <CheckRow
+                                key={material.material_id}
+                                label={material.title || material.filename}
+                                description={material.filename}
+                                checked={Boolean(
+                                  grant.learning_policy?.reading.material_ids.includes(
+                                    material.material_id,
+                                  ),
+                                )}
+                                disabled={controlsDisabled}
+                                onToggle={() =>
+                                  toggleReadingMaterial(material.material_id)
+                                }
+                              />
+                            ),
+                          )}
                           {(resources?.reading_materials ?? []).length === 0 ? (
                             <p className="text-[11px] leading-relaxed text-[var(--muted-foreground)]">
                               {t(
@@ -604,7 +626,7 @@ export function GrantEditor({
               </div>
             </section>
             <section className="min-w-0">
-              <SectionTitle>Models</SectionTitle>
+              <SectionTitle>{t("Models")}</SectionTitle>
               <div className="space-y-1.5 text-xs">
                 {(resources?.models.llm || []).map((profile) => (
                   <div
@@ -639,7 +661,7 @@ export function GrantEditor({
               </div>
             </section>
             <section className="min-w-0">
-              <SectionTitle>Knowledge</SectionTitle>
+              <SectionTitle>{t("Knowledge")}</SectionTitle>
               <div className="space-y-1.5 text-xs">
                 {(resources?.knowledge_bases || []).map((kb) => (
                   <CheckRow
@@ -653,7 +675,7 @@ export function GrantEditor({
               </div>
             </section>
             <section className="min-w-0">
-              <SectionTitle>Skills</SectionTitle>
+              <SectionTitle>{t("Skills")}</SectionTitle>
               <div className="space-y-1.5 text-xs">
                 {(resources?.skills || []).map((skill) => (
                   <CheckRow
@@ -667,11 +689,11 @@ export function GrantEditor({
               </div>
             </section>
             <section className="min-w-0">
-              <SectionTitle>Partners</SectionTitle>
+              <SectionTitle>{t("Partners")}</SectionTitle>
               <div className="space-y-1.5 text-xs">
                 {(resources?.partners || []).length === 0 ? (
                   <p className="px-1 text-[11px] leading-relaxed text-[var(--muted-foreground)]">
-                    No partners yet. Create one under Partners to assign it.
+                    {t("No partners yet. Create one under Partners to assign it.")}
                   </p>
                 ) : (
                   (resources?.partners || []).map((partner) => (
@@ -694,7 +716,7 @@ export function GrantEditor({
             </section>
 
             <section className="min-w-0">
-              <SectionTitle>System tools</SectionTitle>
+              <SectionTitle>{t("System tools")}</SectionTitle>
               <ModeSwitch
                 isCustom={grant.enabled_tools !== null}
                 disabled={controlsDisabled}
@@ -724,11 +746,11 @@ export function GrantEditor({
               )}
             </section>
             <section className="min-w-0">
-              <SectionTitle>MCP tools</SectionTitle>
+              <SectionTitle>{t("MCP tools")}</SectionTitle>
               <ModeSwitch
                 isCustom={grant.mcp_tools !== null}
                 disabled={controlsDisabled}
-                defaultLabel="Default · none"
+                defaultLabel={t("Default · none")}
                 onDefault={() => setToolList("mcp_tools", null)}
                 // Custom starts empty: the admin picks the services to assign,
                 // rather than un-picking hundreds of tools they never meant to
@@ -737,8 +759,7 @@ export function GrantEditor({
               />
               {grant.mcp_tools === null ? (
                 <p className="px-1 text-[11px] leading-relaxed text-[var(--muted-foreground)]">
-                  MCP tools proxy host-side capabilities, so they stay denied by
-                  default. Switch to Custom to assign specific services.
+                  {t("MCP tools proxy host-side capabilities, so they stay denied by default. Switch to Custom to assign specific services.")}
                 </p>
               ) : null}
               {grant.mcp_tools !== null &&
@@ -761,7 +782,7 @@ export function GrantEditor({
                         }
                         className="rounded px-1.5 py-0.5 text-[11px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] disabled:opacity-50"
                       >
-                        All
+                        {t("All")}
                       </button>
                       <button
                         type="button"
@@ -769,7 +790,7 @@ export function GrantEditor({
                         onClick={() => setToolList("mcp_tools", [])}
                         className="rounded px-1.5 py-0.5 text-[11px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] disabled:opacity-50"
                       >
-                        None
+                        {t("None")}
                       </button>
                     </div>
                     <McpToolGroups
@@ -791,16 +812,16 @@ export function GrantEditor({
                   </div>
                 ) : (
                   <p className="text-xs text-[var(--muted-foreground)]">
-                    No MCP servers configured.
+                    {t("No MCP servers configured.")}
                   </p>
                 ))}
             </section>
             <section className="min-w-0">
-              <SectionTitle>Code execution</SectionTitle>
+              <SectionTitle>{t("Code execution")}</SectionTitle>
               <div className="space-y-1.5 text-xs">
                 <CheckRow
-                  label="Allow code execution"
-                  description="Follows the deployment sandbox policy. Uncheck to disable exec for this user."
+                  label={t("Allow code execution")}
+                  description={t("Follows the deployment sandbox policy. Uncheck to disable exec for this user.")}
                   checked={grant.exec_enabled !== false}
                   disabled={controlsDisabled}
                   onToggle={() =>
@@ -841,10 +862,10 @@ export function GrantEditor({
               <Save className="h-3 w-3" />
             )}
             {saving
-              ? "Saving..."
+              ? t("Saving...")
               : saveState === "saved" && !dirty
-                ? "Saved"
-                : "Save assignments"}
+                ? t("Saved")
+                : t("Save assignments")}
           </button>
         </div>
       </div>

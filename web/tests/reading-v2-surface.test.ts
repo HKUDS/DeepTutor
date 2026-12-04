@@ -49,7 +49,8 @@ test("the dedicated workspace owns exactly one source navigator", () => {
   const reader = source("components/reading/ReaderPane.tsx");
 
   assert.match(page, /<ReaderPane/);
-  assert.match(page, /grid-rows-\[minmax\(0,1fr\)\]/);
+  // One bar row over the document; the panes below it fill the rest.
+  assert.match(page, /grid-rows-\[auto_minmax\(0,1fr\)\]/);
   assert.match(navigator, /export function SourceNavigator/);
   // The reader renders one open document and nothing else: navigation, tabs
   // and the resize seam belong to the workspace shell. A second mode here is
@@ -79,7 +80,10 @@ test("the workspace shell stays a view, with its network work in one hook", () =
 });
 
 test("reading is reachable only through its own workspace", () => {
-  const chat = source("app/(workspace)/home/[[...sessionId]]/page.tsx");
+  const chat = [
+    source("app/(workspace)/chat/page.tsx"),
+    source("app/(workspace)/chat/[sessionId]/page.tsx"),
+  ].join("\n");
   const css = source("app/globals.css");
 
   // The composer must not offer reading as a chat capability, and the chat
@@ -89,10 +93,10 @@ test("reading is reachable only through its own workspace", () => {
   assert.doesNotMatch(css, /dt-reader-shell|--reader-width/);
 });
 
-test("reading owns an isolated chat runtime instead of inheriting Home's stream", () => {
-  const layout = source("app/(workspace)/reading/layout.tsx");
+test("reading reuses the workspace runtime without nesting another provider", () => {
+  const layout = source("app/(workspace)/learning/reading/layout.tsx");
 
-  assert.match(layout, /UnifiedChatProvider/);
+  assert.doesNotMatch(layout, /UnifiedChatProvider|ChatRuntimeProvider/);
   assert.match(layout, /QuizFollowupProvider/);
   assert.match(layout, /GeogebraTabProvider/);
 });
@@ -118,23 +122,32 @@ test("media relies on native player controls and PDF navigation is honest", () =
   assert.match(navigator, /material\?\.render_mode === "pdf"/);
   assert.match(navigator, /synthesised/);
   assert.match(navigator, /Page \{\{page\}\}/);
-  assert.match(navigator, /aria-label=\{t\("Collapse contents"\)\}/);
+  assert.match(
+    workspace,
+    /navigatorOpen \? t\("Collapse contents"\) : t\("Expand contents"\)/,
+  );
   assert.match(page, /externalJump=\{documentJump\}/);
   assert.match(reader, /requestJump\(externalJump\.locator/);
 });
 
 test("narrow reading workspaces keep the source primary and use dismissible panels", () => {
   const page = source(`${WORKSPACE_DIR}/ReadingWorkspace.tsx`);
+  const navigator = source(`${WORKSPACE_DIR}/SourceNavigator.tsx`);
   const workspace = workspaceSurface();
 
   assert.match(page, /min-width: 1280px/);
   assert.match(page, /xl:grid-cols-/);
-  assert.match(workspace, /mobileOpen/);
+  assert.match(page, /open=\{navigatorOpen\}/);
+  assert.match(navigator, /onClose: \(\) => void/);
   // The companion is its own module now (`ReadingCompanion.tsx`), so these
   // two hold over the surface rather than over the shell — exactly the case
   // `workspaceSurface` exists for.
-  assert.match(workspace, /xl:static xl:w-auto xl:shadow-none/);
-  assert.match(workspace, /aria-label=\{t\("Close reading companion"\)\}/);
+  assert.match(workspace, /xl:static .*xl:shadow-none/);
+  // The companion is a sheet with its own header: it is put away from
+  // there or by the scrim over the document, and the bar brings it back.
+  assert.match(page, /aria-label=\{t\("Close panels"\)\}/);
+  assert.match(page, /onClose=\{\(\) => toggleCompanion\(false\)\}/);
+  assert.match(page, /onOpenCompanion=\{\(\) => toggleCompanion\(true\)\}/);
 });
 
 test("failed imports expose the durable retry endpoint in product UI", () => {
@@ -190,4 +203,108 @@ test("uploads are checked against the library before they land", () => {
   assert.match(dialog, /checkReadingDuplicates/);
   assert.match(dialog, /same_name/);
   assert.match(dialog, /reuse: item\.decision === "reuse"/);
+});
+
+test("naming the first turn's conversation does not remount the reader", () => {
+  const hook = source(`${WORKSPACE_DIR}/useReadingWorkspace.ts`);
+  const page = source(`${WORKSPACE_DIR}/ReadingWorkspace.tsx`);
+
+  // `/learning/reading/<ws>` and `/learning/reading/<ws>/sessions/<id>` are different route
+  // matches, so putting the new session id in the URL through the router is a
+  // navigation: App Router tore the whole workspace down and rebuilt it while
+  // the answer was still streaming — the reader's subtree left the DOM,
+  // "Opening collection…" painted, the material was re-fetched and the page
+  // in view reset to 1. Asking the first question blinked the entire screen.
+  // Nothing moved as far as the learner is concerned, so the address bar is
+  // corrected in place instead.
+  const binding = /if \(!state\.sessionId \|\| sessionIdParam\) return;[\s\S]{0,400}?\}, \[/.exec(
+    hook,
+  );
+  assert.ok(binding, "the session-id binding effect should still be here");
+  assert.match(binding[0], /window\.history\.replaceState/);
+  assert.doesNotMatch(binding[0], /router\.(?:replace|push)/);
+
+  // And the workspace has to read the URL the same way it wrote it: route
+  // params do not follow the native history API, only the pathname does.
+  assert.match(page, /readingSessionIdFromPath\(usePathname\(\)\)/);
+  assert.doesNotMatch(page, /params\.sessionId/);
+});
+
+test("a conversation left open elsewhere is never named as the collection's", () => {
+  const hook = source(`${WORKSPACE_DIR}/useReadingWorkspace.ts`);
+
+  // The chat state is shared app-wide, so a /chat thread is still loaded when
+  // the learner opens a collection. Writing that id into the URL before the
+  // collection had started its own draft made the boot keep the /chat thread,
+  // and Explain / Translate / Guide went to it without the page or selection.
+  const binding = /if \(!state\.sessionId \|\| sessionIdParam\) return;[\s\S]{0,400}?\}, \[/.exec(
+    hook,
+  );
+  assert.ok(binding, "the session-id binding effect should still be here");
+  assert.match(binding[0], /sessionBootRef\.current !== `\$\{workspaceId\}:new`/);
+  assert.match(binding[0], /state\.sessionId === inheritedSessionRef\.current/);
+  assert.match(hook, /inheritedSessionRef\.current = state\.sessionId;\s*newSession\(/);
+});
+
+test("material hydration owns its loading state from the first request tick", () => {
+  const hook = source(`${WORKSPACE_DIR}/useReadingWorkspace.ts`);
+
+  // ReadingContext sets `loading` before it fetches a material. Fetching the
+  // detail in the workspace first creates a paintable gap after the collection
+  // finishes loading: no material, but no material-loading state either. The
+  // reader then flashes its unavailable recovery UI before the document opens.
+  assert.match(hook, /void openMaterial\(active\.material_id\);/);
+  assert.doesNotMatch(hook, /getMaterial\(active\.material_id\)/);
+});
+
+test("a material reopens where the reader left off", () => {
+  const pane = source("components/reading/ReaderPane.tsx");
+
+  // The position API existed and the workspace even imported it, but nothing
+  // ever called it: only EPUB (a CFI) and the media stage (a timestamp) had
+  // resume. A PDF or a web article always reopened at page 1, however far in
+  // the reader had got. This is the one place both remaining render modes
+  // pass through, so it is wired once here rather than twice below.
+  assert.match(pane, /getReadingPosition\(materialId\)/);
+  assert.match(pane, /saveReadingPosition\(materialId, \{/);
+
+  // EPUB keeps writing its own: a CFI lands inside a reflowed page, which is
+  // the difference between resuming a paragraph and resuming a chapter, and
+  // an empty `source_anchor` from here would overwrite it.
+  assert.match(pane, /material\.render_mode !== "epub"/);
+  assert.match(pane, /material\?\.render_mode === "epub"\) return;/);
+
+  // Once per material, and never over a destination the learner asked for.
+  assert.match(pane, /resumedMaterialRef\.current === materialId/);
+  assert.match(pane, /if \(pendingNavigationRef\.current\) return;/);
+
+  // The workspace shell no longer imports what it never called.
+  const shell = source(`${WORKSPACE_DIR}/ReadingWorkspace.tsx`);
+  assert.doesNotMatch(shell, /getReadingPosition|saveReadingPosition/);
+});
+
+test("bookmarks are one list, read by the toolbar and the outline", () => {
+  const hook = source(`${WORKSPACE_DIR}/useReadingWorkspace.ts`);
+  const navigator = source(`${WORKSPACE_DIR}/SourceNavigator.tsx`);
+  const pane = source("components/reading/ReaderPane.tsx");
+
+  // Two surfaces read them — "is this page kept?" on the reader's toolbar and
+  // the list itself in the outline — so the state lives in the hook they
+  // share. Two copies would diverge the moment either one added a bookmark.
+  assert.match(hook, /const bookmarks =\s*\n?\s*loadedBookmarks\.materialId === materialId/);
+  assert.match(hook, /toggleBookmark/);
+  assert.match(navigator, /bookmarks: ReadingBookmark\[\]/);
+  assert.match(pane, /bookmarks\?: ReadingBookmark\[\]/);
+  assert.doesNotMatch(navigator, /useState<ReadingBookmark/);
+  assert.doesNotMatch(pane, /useState<ReadingBookmark/);
+
+  // Distinct from the automatic position: plural, addressed by id, and
+  // labelled — an unlabelled one borrows the outline heading for its locator
+  // rather than making the reader name a place before keeping it.
+  assert.match(navigator, /row\.label \|\|/);
+  assert.match(navigator, /outline\.find\(\(entry\) => entry\.locator === row\.locator\)/);
+
+  // Its own wording, not Books' "Remove bookmark" (translated there as
+  // 取消收藏 — un-favourite, a different gesture).
+  assert.match(navigator, /t\("Remove this bookmark"\)/);
 });

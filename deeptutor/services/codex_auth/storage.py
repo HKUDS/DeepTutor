@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import replace
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -14,9 +15,19 @@ import tempfile
 import threading
 from typing import Any, BinaryIO
 
-from .contracts import CodexAuthError, CodexCredentials
+from .contracts import CatalogSnapshot, CodexAuthError, CodexCredentials
 
 _SCHEMA_VERSION = 1
+_REFRESH_KEYS = (
+    "catalog_last_attempt_at",
+    "catalog_last_success_at",
+    "catalog_last_error_code",
+    "catalog_next_refresh_at",
+    "catalog_client_version",
+    "catalog_version_source",
+    "catalog_refresh_lease_until",
+    "catalog_refresh_lease_owner",
+)
 
 
 def _is_reparse_point(path: Path) -> bool:
@@ -183,6 +194,20 @@ class CodexCredentialStore:
         with self._locked():
             return int(self._read_state_unlocked()["generation"])
 
+    def mark_authentication_rejected(self, generation: int) -> None:
+        """Remember a rejected grant across turns, workers and restarts (#1454)."""
+        with self._locked():
+            state = self._read_state_unlocked()
+            if state["generation"] != generation:
+                return  # an old request must never invalidate a newly signed-in session
+            _atomic_write_json(self.state_path, {**state, "rejected_generation": generation})
+
+    def authentication_rejected(self, generation: int) -> bool:
+        with self._locked():
+            state = self._read_state_unlocked()
+            rejected = state.get("rejected_generation")
+            return type(rejected) is int and rejected == generation == state["generation"]
+
     def load_credentials(self) -> CodexCredentials | None:
         with self._locked():
             state_generation = int(self._read_state_unlocked()["generation"])
@@ -219,9 +244,59 @@ class CodexCredentialStore:
                 "schema_version": _SCHEMA_VERSION,
                 "generation": next_generation,
             }
+            try:
+                old_payload = self._read_json(
+                    self.credentials_path,
+                    code="credential_corrupt",
+                    message="Stored Codex credentials are invalid.",
+                )
+            except CodexAuthError as exc:
+                if exc.code != "credential_corrupt":
+                    raise
+                old_payload = None
+            if old_payload is None or old_payload.get("account_id") != credentials.account_id:
+                for key in _REFRESH_KEYS:
+                    next_state.pop(key, None)
+            next_state.pop("rejected_generation", None)
             _atomic_write_json(self.state_path, next_state)
             _atomic_write_json(self.credentials_path, committed.to_dict())
             return committed
+
+    def detach_credentials(self) -> CodexCredentials | None:
+        """Atomically clear local credentials and advance generation before remote revoke."""
+        with self._locked():
+            state = self._read_state_unlocked()
+            current_generation = int(state["generation"])
+            detached: CodexCredentials | None = None
+            try:
+                payload = self._read_json(
+                    self.credentials_path,
+                    code="credential_corrupt",
+                    message="Stored Codex credentials are invalid.",
+                )
+                if payload is not None:
+                    candidate = CodexCredentials.from_dict(payload)
+                    if candidate.generation == current_generation:
+                        detached = candidate
+            except CodexAuthError as exc:
+                if exc.code != "credential_corrupt":
+                    raise
+            next_generation = current_generation + 1
+            state.pop("rejected_generation", None)
+            for key in _REFRESH_KEYS:
+                state.pop(key, None)
+            _atomic_write_json(
+                self.state_path,
+                {
+                    **state,
+                    "schema_version": _SCHEMA_VERSION,
+                    "generation": next_generation,
+                },
+            )
+            for path in (self.credentials_path, self.catalog_cache_path):
+                _assert_safe_regular_path(path)
+                path.unlink(missing_ok=True)
+            return detached
 
     def clear_credentials(self, expected_generation: int | None = None) -> int:
         with self._locked():
@@ -230,6 +305,9 @@ class CodexCredentialStore:
             if expected_generation is not None and current_generation != expected_generation:
                 raise self._generation_changed()
             next_generation = current_generation + 1
+            state.pop("rejected_generation", None)
+            for key in _REFRESH_KEYS:
+                state.pop(key, None)
             _atomic_write_json(
                 self.state_path,
                 {
@@ -243,6 +321,81 @@ class CodexCredentialStore:
                 path.unlink(missing_ok=True)
             return next_generation
 
+    def load_catalog_refresh_state(self) -> dict[str, Any]:
+        with self._locked():
+            state = self._read_state_unlocked()
+            return {key: state.get(key) for key in _REFRESH_KEYS}
+
+    def try_acquire_catalog_refresh_lease(
+        self,
+        owner: str,
+        now: int,
+        lease_seconds: int,
+        expected_generation: int,
+        *,
+        min_interval_seconds: int | None = None,
+        snapshot_fetched_at: int | None = None,
+    ) -> bool:
+        with self._locked():
+            state = self._read_state_unlocked()
+            if state["generation"] != expected_generation:
+                return False
+            rejected = state.get("rejected_generation")
+            if type(rejected) is int and rejected == expected_generation:
+                return False
+            next_at = state.get("catalog_next_refresh_at")
+            if next_at is not None:
+                if next_at > now:
+                    return False
+            elif (
+                min_interval_seconds is not None
+                and snapshot_fetched_at is not None
+                and snapshot_fetched_at + min_interval_seconds > now
+            ):
+                return False
+            if (state.get("catalog_refresh_lease_until") or 0) > now:
+                return False
+            state.update(
+                catalog_refresh_lease_owner=owner, catalog_refresh_lease_until=now + lease_seconds
+            )
+            _atomic_write_json(self.state_path, state)
+            return True
+
+    def release_catalog_refresh_lease(self, owner: str) -> None:
+        with self._locked():
+            state = self._read_state_unlocked()
+            if state.get("catalog_refresh_lease_owner") == owner:
+                state.update(catalog_refresh_lease_owner=None, catalog_refresh_lease_until=None)
+                _atomic_write_json(self.state_path, state)
+
+    def record_catalog_refresh_result(
+        self,
+        *,
+        generation: int,
+        attempted_at: int,
+        next_refresh_at: int,
+        succeeded: bool,
+        error_code: str | None,
+        client_version: str | None = None,
+        version_source: str | None = None,
+    ) -> None:
+        with self._locked():
+            state = self._read_state_unlocked()
+            if state["generation"] != generation:
+                return
+            state.update(
+                catalog_last_attempt_at=attempted_at,
+                catalog_next_refresh_at=next_refresh_at,
+                catalog_last_error_code=error_code,
+            )
+            if succeeded:
+                state.update(
+                    catalog_last_success_at=attempted_at,
+                    catalog_client_version=client_version,
+                    catalog_version_source=version_source,
+                )
+            _atomic_write_json(self.state_path, state)
+
     def load_catalog_cache(self) -> dict[str, Any] | None:
         with self._locked():
             return self._read_json(
@@ -254,6 +407,63 @@ class CodexCredentialStore:
     def save_catalog_cache(self, payload: Mapping[str, Any]) -> None:
         with self._locked():
             _atomic_write_json(self.catalog_cache_path, payload)
+
+    def commit_catalog_cache(self, snapshot: CatalogSnapshot) -> None:
+        """Publish a response only while its credential owner and generation are current.
+
+        Validation and publication share logout's interprocess lock. Checking
+        before taking this lock would let a late 200 or 304 response recreate
+        a cache cleared by logout or overwrite a newer account's version history.
+        """
+        with self._locked():
+            generation = int(self._read_state_unlocked()["generation"])
+            if generation != snapshot.generation:
+                raise self._generation_changed()
+            payload = self._read_json(
+                self.credentials_path,
+                code="credential_corrupt",
+                message="Stored Codex credentials are invalid.",
+            )
+            if payload is None:
+                raise self._generation_changed()
+            credentials = CodexCredentials.from_dict(payload)
+            account_hash = hashlib.sha256(credentials.account_id.encode("utf-8")).hexdigest()
+            if credentials.generation != generation or account_hash != snapshot.account_hash:
+                raise self._generation_changed()
+            _atomic_write_json(self.catalog_cache_path, snapshot.to_dict())
+
+    def invalidate_catalog_models(self, account_hash: str, *, generation: int) -> None:
+        """Atomically invalidate matching models, retaining successful version history.
+
+        Matching and rewriting share the existing interprocess lock with logout,
+        so an in-flight auth error cannot recreate a cache that logout cleared.
+        A response for an older account or generation cannot invalidate a newer
+        catalog either.
+        """
+        with self._locked():
+            try:
+                payload = self._read_json(
+                    self.catalog_cache_path,
+                    code="catalog_corrupt",
+                    message="Stored Codex model data is invalid.",
+                )
+                if payload is None:
+                    return
+                snapshot = CatalogSnapshot.from_dict(payload)
+            except CodexAuthError as exc:
+                if exc.code != "catalog_corrupt":
+                    raise
+                self.catalog_cache_path.unlink(missing_ok=True)
+                return
+            if snapshot.account_hash != account_hash or snapshot.generation != generation:
+                return
+            if snapshot.client_version is None:
+                self.catalog_cache_path.unlink(missing_ok=True)
+                return
+            _atomic_write_json(
+                self.catalog_cache_path,
+                replace(snapshot, models=(), etag=None, models_valid=False).to_dict(),
+            )
 
     def clear_catalog_cache(self) -> None:
         with self._locked():

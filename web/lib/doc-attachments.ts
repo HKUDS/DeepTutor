@@ -39,6 +39,7 @@ export const TEXT_LIKE_EXTS = [
   ".log",
   ".md",
   ".markdown",
+  ".mdx",
   ".rst",
   ".asciidoc",
   ".html",
@@ -197,7 +198,7 @@ export const SUPPORTED_DOC_MIMES = new Set<string>([
 /**
  * Built-in attachment caps. These are compile-time fallbacks only — the
  * effective limits come from the backend policy (see
- * `lib/attachment-limits.ts` / the /settings/attachments page) and must match
+ * `lib/attachment-limits.ts` / the /settings#attachments page) and must match
  * the backend defaults in `deeptutor/services/config/runtime_settings.py`.
  */
 export const DEFAULT_MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
@@ -362,6 +363,7 @@ const JSON_EXTS = new Set([".json", ".jsonc", ".json5"]);
 const MARKUP_EXTS = new Set([
   ".md",
   ".markdown",
+  ".mdx",
   ".rst",
   ".asciidoc",
   ".html",

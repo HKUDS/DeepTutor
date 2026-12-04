@@ -6,14 +6,22 @@ import {
   useContext,
   useEffect,
   useState,
+  Suspense,
 } from "react";
+import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Menu } from "lucide-react";
+import { PageChromeProvider } from "./PageChrome";
 import { useTranslation } from "react-i18next";
 import { useDevice } from "@/hooks/useDevice";
 import type { ReactNode } from "react";
+
+const ModelGoPromoCard = dynamic(
+  () => import("@/components/sidebar/ModelGoPromoCard").then((module) => module.ModelGoPromoCard),
+  { ssr: false },
+);
 
 /* Lets the sidebar dismiss the drawer after a nav click without every layout
    threading a callback down through WorkspaceSidebar/UtilitySidebar. Null on
@@ -28,6 +36,9 @@ export function useSidebarDrawer() {
 interface AppShellProps {
   /** The route group's sidebar (workspace or utility). */
   sidebar: ReactNode;
+  /** Bar above the page (the layout variant decides what, if anything). */
+  pageBar?: ReactNode;
+  homeHref?: string;
   children: ReactNode;
 }
 
@@ -47,7 +58,7 @@ interface AppShellProps {
  * the very first server-rendered paint is already correct on a phone. JS only
  * owns the part that is stateful anyway: whether the drawer is open.
  */
-export default function AppShell({ sidebar, children }: AppShellProps) {
+export default function AppShell({ sidebar, pageBar, children, homeHref = "/" }: AppShellProps) {
   const { t } = useTranslation();
   const pathname = usePathname();
   const { isMobile } = useDevice();
@@ -77,7 +88,7 @@ export default function AppShell({ sidebar, children }: AppShellProps) {
     <SidebarDrawerContext.Provider value={{ close }}>
       {/* dvh, not vh: iOS Safari's 100vh includes the retracted address bar, so
           a vh-sized shell pushes the composer under it. */}
-      <div className="flex h-dvh overflow-hidden">
+      <div data-desktop-shell className="flex h-dvh overflow-hidden">
         {drawerOpen ? (
           <div
             onClick={close}
@@ -91,6 +102,7 @@ export default function AppShell({ sidebar, children }: AppShellProps) {
             Tab walks the user into a sidebar they cannot see. This is the
             half `max-md:` cannot express, hence useDevice(). */}
         <div
+          data-desktop-sidebar
           inert={isMobile && !drawerOpen ? true : undefined}
           className={`max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:shadow-xl max-md:transition-transform max-md:duration-200 max-md:ease-out ${
             drawerOpen ? "max-md:translate-x-0" : "max-md:-translate-x-full"
@@ -99,7 +111,10 @@ export default function AppShell({ sidebar, children }: AppShellProps) {
           {sidebar}
         </div>
 
-        <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--background)]">
+        <main
+          data-desktop-main
+          className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--background)]"
+        >
           <div className="flex h-11 shrink-0 items-center gap-1 border-b border-[var(--border)] px-2 md:hidden">
             <button
               type="button"
@@ -110,26 +125,36 @@ export default function AppShell({ sidebar, children }: AppShellProps) {
             >
               <Menu size={18} strokeWidth={1.7} />
             </button>
-            <Link href="/" className="flex items-center gap-1.5">
+            <Link href={homeHref} className="flex items-center gap-1.5">
               <Image
-                src="/logo.png"
+                src="/brand/color-logo.png"
                 alt="DeepTutor"
                 width={20}
                 height={20}
                 className="h-5 w-5"
               />
               <Image
-                src="/banner.png"
+                src="/brand/color-word.png"
                 alt="DeepTutor"
-                width={897}
-                height={236}
+                width={1200}
+                height={310}
                 className="h-[18px] w-auto"
               />
             </Link>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-hidden">{children}</div>
+          {/* The bar and the page share slots: a page header hands its
+              actions up into the bar (see PageChrome). */}
+          <PageChromeProvider>
+            {pageBar}
+            <div className="min-h-0 flex-1 overflow-hidden">
+              <Suspense fallback={<div aria-busy="true" className="h-full bg-[var(--background)]" />}>
+                {children}
+              </Suspense>
+            </div>
+          </PageChromeProvider>
         </main>
+        <ModelGoPromoCard />
       </div>
     </SidebarDrawerContext.Provider>
   );
