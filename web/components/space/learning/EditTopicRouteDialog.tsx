@@ -24,6 +24,7 @@ function topicDraft(topic: MasteryTopic): TopicDraft {
         id: module.id,
         name: module.name,
         order: module.order,
+        objective: module.objective,
         knowledge_points: module.knowledge_points.map((point) => ({
           id: point.id,
           name: point.name,
@@ -60,9 +61,26 @@ export function EditTopicRouteDialog({
     setBusy(true);
     setError(null);
     try {
-      onSaved(await updateMasteryTopicMap(topic.path_id, draft.modules));
+      onSaved(
+        await updateMasteryTopicMap(
+          topic.path_id,
+          draft.modules,
+          topic.path_revision,
+        ),
+      );
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : t("Save failed"));
+      if (
+        reason instanceof Error &&
+        /\(409\)|changed concurrently/i.test(reason.message)
+      ) {
+        setError(
+          t(
+            "This outline was just edited in another session. Reload the topic to pick up the latest changes, then apply yours again.",
+          ),
+        );
+      } else {
+        setError(reason instanceof Error ? reason.message : t("Save failed"));
+      }
     } finally {
       setBusy(false);
     }
