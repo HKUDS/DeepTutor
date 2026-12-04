@@ -432,7 +432,7 @@ def _render_omml(node: Any) -> str:
 def render_docx_text(node: Any, *, nested_paragraphs: bool = True) -> str:
     """Render text below one DOCX node without flattening OMML structure.
 
-    The subtrees in ``_DOCX_SKIPPED_SUBTREES`` are not read. With
+    With
     ``nested_paragraphs=False`` a paragraph inside ``node``, such as a text
     box's, is left out: the caller reads it as a paragraph of its own.
     """
@@ -448,9 +448,8 @@ def render_docx_text(node: Any, *, nested_paragraphs: bool = True) -> str:
         return "\n"
     return "".join(
         render_docx_text(child, nested_paragraphs=nested_paragraphs)
-        for child in node
-        if _local_name(child.tag) not in _DOCX_SKIPPED_SUBTREES
-        and (nested_paragraphs or _local_name(child.tag) != "p")
+        for child in _docx_children(node)
+        if nested_paragraphs or _local_name(child.tag) != "p"
     )
 
 
@@ -543,9 +542,7 @@ def extract_docx_rich(data: bytes, *, budget: ImageBudget | None = None) -> Docx
         root = _parse_xml(zf.read("word/document.xml"))
 
         paragraphs: list[str] = []
-        for node in _docx_walk(root, into_paragraphs=True):
-            if _local_name(node.tag) != "p":
-                continue
+        for node in docx_paragraphs(root):
             markers: list[str] = []
             seen_rids: set[str] = set()
             for child in _docx_walk(node, into_paragraphs=False):
@@ -576,27 +573,42 @@ def extract_docx_rich(data: bytes, *, budget: ImageBudget | None = None) -> Docx
     )
 
 
-# A text box's ``mc:Fallback`` is a VML copy of the ``mc:Choice`` drawing
-# beside it, and ``w:moveFrom`` is the old place of tracked moved text whose
-# new place is in ``w:moveTo``. Reading them repeats text the document shows
-# once. Skipping the fallback assumes the choice holds the same text, as Word
-# writes it: a legacy file whose choice has no text but whose VML fallback has
-# some would lose that text.
-_DOCX_SKIPPED_SUBTREES = frozenset({"Fallback", "moveFrom"})
+def _docx_children(node: Any) -> Iterator[Any]:
+    """Select one readable representation and skip tracked deletions and move origins."""
+    if _local_name(node.tag) == "AlternateContent":
+        fallback = None
+        for child in node:
+            name = _local_name(child.tag)
+            if name == "Choice" and any(
+                (_local_name(item.tag) == "t" and item.text) or _local_name(item.tag) == "blip"
+                for item in child.iter()
+            ):
+                yield child
+                return
+            if name == "Fallback":
+                fallback = child
+        if fallback is not None:
+            yield fallback
+        return
+    yield from (child for child in node if _local_name(child.tag) not in {"moveFrom", "del"})
+
+
+def docx_paragraphs(root: Any) -> Iterator[Any]:
+    """Iterate paragraphs, including text boxes, in the visible document."""
+    return (node for node in _docx_walk(root, into_paragraphs=True) if _local_name(node.tag) == "p")
 
 
 def _docx_walk(node: Any, *, into_paragraphs: bool) -> Iterator[Any]:
     """Yield ``node`` and its descendants in document order.
 
-    Skips the subtrees in ``_DOCX_SKIPPED_SUBTREES``. With
+    With
     ``into_paragraphs=False`` the walk does not enter a paragraph nested
     inside ``node``: a text box's paragraphs sit inside the body paragraph
     that anchors the box, and are emitted as paragraphs of their own.
     """
     yield node
-    for child in node:
-        name = _local_name(child.tag)
-        if name in _DOCX_SKIPPED_SUBTREES or (name == "p" and not into_paragraphs):
+    for child in _docx_children(node):
+        if _local_name(child.tag) == "p" and not into_paragraphs:
             continue
         yield from _docx_walk(child, into_paragraphs=into_paragraphs)
 
@@ -905,6 +917,12 @@ def extract_pdf_images(data: bytes, *, budget: ImageBudget | None = None) -> Pdf
                     if xref in rejected_xrefs:
                         continue
                     rejected_xrefs.add(xref)
+                    # Once full, count new figures from page metadata without
+                    # decoding them. Previously kept xrefs still map to this page.
+                    if budget.count >= budget.max_images:
+                        if info[2] >= 64 and info[3] >= 64:
+                            budget.skipped_budget += 1
+                        continue
                     try:
                         extracted = doc.extract_image(xref)
                     except Exception:

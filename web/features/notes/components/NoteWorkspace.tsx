@@ -25,11 +25,8 @@ import { browserStorage } from '@/shared/storage'
 import { useAuthStatus } from '@/hooks/useAuthStatus'
 import { researchOutline } from '../model/research'
 import type { NoteAsk, NoteEditorHandle } from './NoteEditor'
-import NotePageTree from './NotePageTree'
 import './note-workspace.css'
-import NotePageHead from './NotePageHead'
 import NoteTopBar, { type NoteSaveStatus } from './NoteTopBar'
-import NoteOutline from './NoteOutline'
 import { blockLineCenter } from './NoteThreadMarkers'
 import { foldIntoOrb } from '../model/fold-motion'
 import { useNoteThreads } from './useNoteThreads'
@@ -40,6 +37,9 @@ const Editor = dynamic(() => import('./NoteEditor'), {
   ssr: false,
   loading: () => <div className="dt-note-editor-loading" aria-hidden />,
 })
+const NotePageTree = dynamic(() => import('./NotePageTree'), { ssr: false })
+const NoteOutline = dynamic(() => import('./NoteOutline'), { ssr: false })
+const NotePageHead = dynamic(() => import('./NotePageHead'), { ssr: false })
 const SourcePicker = dynamic(() => import('./NoteSourcePicker'), { ssr: false })
 const FavoritesPicker = dynamic(() => import('./NoteFavoritesPicker'), { ssr: false })
 

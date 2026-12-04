@@ -76,7 +76,7 @@ async def test_ui_languages_are_persisted_independently(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("language", ["fr", "uk", "pl", "pt", "vi", "ja", "tr"])
+@pytest.mark.parametrize("language", ["fr", "uk", "pl", "pt", "vi", "ja", "tr", "ko"])
 async def test_ui_settings_persist_supported_languages_independently(
     monkeypatch: pytest.MonkeyPatch, tmp_path, language: str
 ) -> None:
@@ -133,6 +133,18 @@ async def test_ui_accepts_extended_response_languages(
     )
     assert response["response_language"] == "vi"
     assert settings_router.load_ui_settings()["response_language"] == "vi"
+
+    response = await settings_router.update_ui_settings(
+        settings_router.UISettingsUpdate(response_language="hi")
+    )
+    assert response["response_language"] == "hi"
+    assert settings_router.load_ui_settings()["response_language"] == "hi"
+
+    response = await settings_router.update_ui_settings(
+        settings_router.UISettingsUpdate(response_language="fa")
+    )
+    assert response["response_language"] == "fa"
+    assert settings_router.load_ui_settings()["response_language"] == "fa"
 
 
 @pytest.mark.asyncio
@@ -414,6 +426,42 @@ async def test_network_settings_roundtrip_normalizes_cors_origins(
     ]
     assert response["effective"]["cors_mode"] == "explicit"
     assert response["auth"]["cross_site_cookie_ready"] is True
+
+
+@pytest.mark.asyncio
+async def test_web_fetch_settings_roundtrip_and_validation(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    from fastapi import HTTPException
+
+    from deeptutor.services.config.provider_runtime import FETCH_PROVIDERS
+
+    service = RuntimeSettingsService(
+        tmp_path / "settings", process_env={"DEEPTUTOR_FETCH_BACKEND": "deepseek"}
+    )
+    monkeypatch.setattr(settings_router, "get_runtime_settings_service", lambda: service)
+
+    initial = await settings_router.get_web_fetch_settings()
+    # The dropdown mirrors the backend FETCH_PROVIDERS table, and the env
+    # override shows up as effective without being the stored choice.
+    assert [choice["value"] for choice in initial["choices"]] == list(FETCH_PROVIDERS)
+    assert initial["settings"]["backend"] == "local"
+    assert initial["effective"]["backend"] == "deepseek"
+
+    response = await settings_router.update_web_fetch_settings(
+        settings_router.WebFetchSettingsUpdate(backend="DeepSeek")
+    )
+    assert response["settings"]["backend"] == "deepseek"
+    assert response["effective"]["backend"] == "deepseek"
+    # The write loads without process overrides, so the deployment env value
+    # is never baked into system.json as if the operator had chosen it.
+    assert service.load_system(include_process_overrides=False)["web_fetch_backend"] == ("deepseek")
+
+    with pytest.raises(HTTPException) as excinfo:
+        await settings_router.update_web_fetch_settings(
+            settings_router.WebFetchSettingsUpdate(backend="tarball")
+        )
+    assert excinfo.value.status_code == 400
 
 
 @pytest.mark.asyncio
@@ -731,6 +779,14 @@ def test_llm_provider_choices_include_atlascloud() -> None:
 
     assert llm["atlascloud"]["label"] == "Atlas Cloud"
     assert llm["atlascloud"]["base_url"] == "https://api.atlascloud.ai/v1"
+
+
+def test_llm_provider_choices_include_modelgo() -> None:
+    llm = {item["value"]: item for item in settings_router._provider_choices()["llm"]}
+
+    assert llm["modelgo"]["label"] == "ModelGo"
+    assert llm["modelgo"]["base_url"] == "https://api.modelgo.ai/v1"
+    assert llm["modelgo"]["base_urls"]["anthropic"] == "https://api.modelgo.ai"
 
 
 def test_llm_provider_choices_include_unifically() -> None:
@@ -1588,26 +1644,27 @@ async def test_fetch_models_requires_base_url() -> None:
 async def test_fetch_models_allows_codebuddy_without_base_url(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import deeptutor.services.llm.factory as factory_module
+    import deeptutor.services.llm.provider_core.codebuddy_models as codebuddy_models_module
 
-    async def _fake_fetch(
-        binding: str, base_url: str, api_key: str | None = None, api_format: str = "auto"
-    ):
-        assert (binding, base_url, api_key) == ("codebuddy", "", None)
-        return ["hy3", "glm-5.2"]
+    async def _fake_fetch_with_source(api_key: str | None = None):
+        assert api_key is None
+        return ["hy3", "glm-5.2"], "cache"
 
-    monkeypatch.setattr(factory_module, "fetch_models", _fake_fetch)
+    monkeypatch.setattr(
+        codebuddy_models_module,
+        "fetch_codebuddy_models_with_source",
+        _fake_fetch_with_source,
+    )
 
     response = await settings_router.fetch_models_from_provider(
         settings_router.FetchModelsPayload(binding="codebuddy")
     )
 
-    assert response == {
-        "models": [
-            {"id": "hy3", "name": "hy3"},
-            {"id": "glm-5.2", "name": "glm-5.2"},
-        ]
-    }
+    assert response["models"] == [
+        {"id": "hy3", "name": "hy3"},
+        {"id": "glm-5.2", "name": "glm-5.2"},
+    ]
+    assert response["source"] == "cache"
 
 
 @pytest.mark.asyncio
@@ -2208,3 +2265,10 @@ def test_llm_provider_choices_include_cloudgpu() -> None:
 
     assert llm["cloudgpu"]["label"] == "CloudGPU"
     assert llm["cloudgpu"]["base_url"] == "https://cloudgpu.app/v1"
+
+
+def test_llm_provider_choices_include_standardcompute() -> None:
+    llm = {item["value"]: item for item in settings_router._provider_choices()["llm"]}
+
+    assert llm["standardcompute"]["label"] == "Standard Compute"
+    assert llm["standardcompute"]["base_url"] == "https://api.stdcmpt.com/v1"

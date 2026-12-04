@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 import json
 import os
@@ -14,19 +14,19 @@ from pathlib import Path
 import re
 import sqlite3
 import time
-from typing import Any
+from typing import Any, Literal
 import uuid
-
-try:  # POSIX is the supported production target; fallback keeps Windows dev usable.
-    import fcntl
-except ImportError:  # pragma: no cover - exercised only on Windows
-    fcntl = None  # type: ignore[assignment]
 
 from deeptutor.core.assessment import (
     ASSESSMENT_RESULTS,
     ASSESSMENT_SOURCES,
     ASSESSMENT_TYPES,
     QUESTION_ORIGIN_TYPES,
+)
+from deeptutor.core.turn_status import (
+    ACTIVE_TURN_STATUSES,
+    ALL_TURN_STATUSES,
+    TERMINAL_TURN_STATUSES,
 )
 from deeptutor.services.path_service import get_path_service
 from deeptutor.services.session.protocol import (
@@ -36,11 +36,14 @@ from deeptutor.services.session.protocol import (
     SUBMISSION_USER_FIELD,
     ActiveTurnConflict,
 )
+from deeptutor.services.session.recovery_events import worker_loss_events
 from deeptutor.utils.secret_files import ensure_private_directory, ensure_private_file
 
 from .ask_user_trace import select_ask_user_events
 from .event_preview import MAX_TRACE_PREVIEW_EVENTS, compact_trace_preview
+from .migration_lock import exclusive_lock
 from .provider_response_state import redact_private_message_metadata
+from .reading_quiz_help import update_help
 from .search import bounded_search_excerpt, normalize_search_query
 from .thread_attribution import BACKFILL_ATTEMPTED_KEY, TUTOR_SOURCE_KEY
 from .workspace_preferences import upgrade_workspace_preferences
@@ -62,14 +65,8 @@ def _escape_like(value: str) -> str:
 def _migration_lock(db_path: Path) -> Iterator[None]:
     """Serialize idempotent schema upgrades across worker processes."""
     lock_path = db_path.with_name(f"{db_path.name}.migrate.lock")
-    with lock_path.open("a+b") as lock_file:
-        if fcntl is not None:
-            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            if fcntl is not None:
-                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+    with exclusive_lock(lock_path):
+        yield
 
 
 # Sentinel so ``add_message`` can distinguish "caller wants the legacy
@@ -127,9 +124,6 @@ _NOT_RECYCLED_ENTRY_SQL = (
     "NOT EXISTS (SELECT 1 FROM sessions s"
     " WHERE s.id = {entries}.session_id AND s.deleted_at IS NOT NULL)"
 )
-ACTIVE_TURN_STATUSES = frozenset({"queued", "running", "waiting_input"})
-TERMINAL_TURN_STATUSES = frozenset({"completed", "failed", "cancelled"})
-ALL_TURN_STATUSES = ACTIVE_TURN_STATUSES | TERMINAL_TURN_STATUSES
 
 
 def make_imported_session_id(source: str, external_id: str) -> str:
@@ -408,6 +402,7 @@ class SQLiteSessionStore:
                     bookmarked INTEGER DEFAULT 0,
                     followup_session_id TEXT DEFAULT '',
                     ai_judgment TEXT DEFAULT '',
+                    ai_verdict_json TEXT NOT NULL DEFAULT '',
                     created_at REAL NOT NULL,
                     updated_at REAL NOT NULL,
                     UNIQUE(origin_type, origin_ref, turn_id, question_id)
@@ -451,6 +446,19 @@ class SQLiteSessionStore:
                     created_at REAL NOT NULL,
                     PRIMARY KEY (material_id, locator, question_id)
                 );
+
+                CREATE TABLE IF NOT EXISTS reading_quiz_help_events (
+                    material_id TEXT NOT NULL,
+                    locator INTEGER NOT NULL,
+                    question_id TEXT NOT NULL,
+                    request_id TEXT NOT NULL,
+                    help_kind TEXT NOT NULL,
+                    question TEXT NOT NULL,
+                    created_at REAL NOT NULL,
+                    PRIMARY KEY (material_id, locator, question_id, request_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_reading_quiz_help_events_recent
+                    ON reading_quiz_help_events(created_at DESC);
 
                 CREATE TABLE IF NOT EXISTS reading_quiz_rewards (
                     material_id TEXT NOT NULL,
@@ -530,6 +538,8 @@ class SQLiteSessionStore:
             self._migrate_notebook_entries_add_assessment_review(conn)
             self._migrate_notebook_entries_add_assessment_v2(conn)
             self._migrate_notebook_entry_origins(conn)
+            # After the origin rebuild, which copies a fixed column list.
+            self._migrate_notebook_entries_add_ai_verdict(conn)
             self._migrate_assessment_attempt_origins(conn)
             self._migrate_assessment_attempt_link_state(conn)
             self._migrate_turn_runtime_columns(conn)
@@ -779,6 +789,15 @@ class SQLiteSessionStore:
             return
         if "ai_judgment" not in cols:
             conn.execute("ALTER TABLE notebook_entries ADD COLUMN ai_judgment TEXT DEFAULT ''")
+
+    @staticmethod
+    def _migrate_notebook_entries_add_ai_verdict(conn: sqlite3.Connection) -> None:
+        """Add the structured AI-judge verdict (JSON; empty = not judged)."""
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(notebook_entries)").fetchall()}
+        if cols and "ai_verdict_json" not in cols:
+            conn.execute(
+                "ALTER TABLE notebook_entries ADD COLUMN ai_verdict_json TEXT NOT NULL DEFAULT ''"
+            )
 
     @staticmethod
     def _migrate_notebook_entries_add_assessment_review(
@@ -1732,6 +1751,10 @@ class SQLiteSessionStore:
                     turn_id,
                 ),
             )
+            if status == "failed" and failure_code == "worker_lost" and current["status"] != status:
+                self._append_turn_events_sync(
+                    turn_id, worker_loss_events("", error, retryable), fencing_token, conn
+                )
         return cur.rowcount > 0
 
     async def transition_turn(
@@ -1788,14 +1811,16 @@ class SQLiteSessionStore:
         turn_id: str,
         events: list[dict[str, Any]],
         fencing_token: int | None = None,
+        transaction: sqlite3.Connection | None = None,
     ) -> list[dict[str, Any]]:
         # Batch variant of _append_turn_event_sync: one transaction for the whole
         # post-stream flush instead of one fsync'd commit per event. On slow
         # storage (e.g. NAS spinning disks) per-event commits stretch a turn's
         # finalisation to minutes while the client spinner keeps running.
         now = time.time()
-        with self._connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
+        with self._connect() if transaction is None else nullcontext(transaction) as conn:
+            if transaction is None:
+                conn.execute("BEGIN IMMEDIATE")
             turn = conn.execute(
                 "SELECT id, session_id, fencing_token FROM turns WHERE id = ?", (turn_id,)
             ).fetchone()
@@ -2047,7 +2072,7 @@ class SQLiteSessionStore:
             conn.commit()
         return cur.rowcount > 0
 
-    async def delete_session(self, session_id: str) -> bool:
+    async def delete_session(self, session_id: str, *, raise_on_error: bool = False) -> bool:
         """Permanently remove a conversation and its stored messages."""
         return await self._run(self._delete_session_sync, session_id)
 
@@ -2113,6 +2138,7 @@ class SQLiteSessionStore:
         attachments: list[dict[str, Any]] | None = None,
         metadata: dict[str, Any] | None = None,
         parent_message_id: int | str | None | _Unset = _PARENT_AUTO,
+        replace_assistant_message_id: int | str | None = None,
     ) -> int:
         now = time.time()
         with self._connect() as conn:
@@ -2159,6 +2185,18 @@ class SQLiteSessionStore:
                 ),
             )
 
+            if replace_assistant_message_id is not None:
+                if role != "assistant":
+                    raise ValueError("Only an assistant message can replace an answer")
+                old_id = int(replace_assistant_message_id)
+                deleted = conn.execute(
+                    "DELETE FROM messages WHERE session_id = ? AND role = 'assistant' AND id = ?",
+                    (session_id, old_id),
+                )
+                if not deleted.rowcount:
+                    raise ValueError("Previous assistant message no longer exists")
+                self._detach_threads_for_messages_sync(conn, session_id, [old_id])
+
             # Title is no longer derived from the first user message — the
             # turn runtime calls an LLM to generate a real summary title
             # once the first user+assistant pair is complete. Until then
@@ -2184,6 +2222,7 @@ class SQLiteSessionStore:
         # record ids); on the SQLite backend a non-None parent is always the
         # integer rowid this store itself returned.
         parent_message_id: int | str | None | _Unset = _PARENT_AUTO,
+        replace_assistant_message_id: int | str | None = None,
     ) -> int:
         return await self._run(
             self._add_message_sync,
@@ -2195,6 +2234,7 @@ class SQLiteSessionStore:
             attachments,
             metadata,
             parent_message_id,
+            replace_assistant_message_id,
         )
 
     @staticmethod
@@ -2891,7 +2931,7 @@ class SQLiteSessionStore:
         return await self._run(self._get_message_role_sync, session_id, numeric_id)
 
     def _get_messages_for_context_sync(
-        self, session_id: str, leaf_message_id: int | None = None
+        self, session_id: str, leaf_message_id: int | str | None = None
     ) -> list[dict[str, Any]]:
         with self._connect() as conn:
             if leaf_message_id is None:
@@ -2959,7 +2999,7 @@ class SQLiteSessionStore:
         return chain
 
     async def get_messages_for_context(
-        self, session_id: str, leaf_message_id: int | None = None
+        self, session_id: str, leaf_message_id: int | str | None = None
     ) -> list[dict[str, Any]]:
         return await self._run(self._get_messages_for_context_sync, session_id, leaf_message_id)
 
@@ -3446,14 +3486,27 @@ class SQLiteSessionStore:
             if source not in ASSESSMENT_SOURCES:
                 source = "deep_question"
             is_correct = 1 if item.get("is_correct") else 0
+            user_answer = item.get("user_answer") or ""
             existing = conn.execute(
                 """
-                SELECT is_correct FROM notebook_entries
+                SELECT is_correct, result, user_answer, ai_verdict_json FROM notebook_entries
                 WHERE origin_type = ? AND origin_ref = ?
                   AND turn_id = ? AND question_id = ?
                 """,
                 (origin_type, origin_ref, turn_id, question_id),
             ).fetchone()
+            # A verdict judges one answer: a fresh submission (which carries
+            # its image list) or changed text drops it. While it stands, its
+            # grade does too — a late ``/quiz-results`` post with the
+            # provisional exact-match grade must not re-grade the answer.
+            keep_verdict = (
+                images_json is None
+                and existing is not None
+                and existing["user_answer"] == user_answer
+            )
+            if keep_verdict and existing["ai_verdict_json"]:
+                is_correct = int(existing["is_correct"])
+                item = {**item, "result": existing["result"]}
             previous = bool(existing["is_correct"]) if existing is not None else None
             if previous is None or previous == bool(is_correct):
                 score_trend = "new" if previous is None else "unchanged"
@@ -3501,6 +3554,9 @@ class SQLiteSessionStore:
                         WHEN ? THEN notebook_entries.user_answer_images_json
                         ELSE excluded.user_answer_images_json
                     END,
+                    ai_verdict_json = CASE
+                        WHEN ? THEN notebook_entries.ai_verdict_json ELSE ''
+                    END,
                     source = excluded.source,
                     material_id = excluded.material_id,
                     material_title = excluded.material_title,
@@ -3538,7 +3594,7 @@ class SQLiteSessionStore:
                     item.get("correct_answer") or "",
                     item.get("explanation") or "",
                     item.get("difficulty") or "",
-                    item.get("user_answer") or "",
+                    user_answer,
                     images_json if images_json is not None else "[]",
                     *provenance,
                     *assessment,
@@ -3547,6 +3603,7 @@ class SQLiteSessionStore:
                     now,
                     now,
                     images_json is None,
+                    keep_verdict,
                 ),
             )
             upserted += 1
@@ -3848,6 +3905,9 @@ class SQLiteSessionStore:
             for index, question in enumerate(questions or [], start=1):
                 if not isinstance(question, dict):
                     continue
+                question = {
+                    k: v for k, v in question.items() if k not in {"_help_requests", "_help_count"}
+                }
                 question_id = str(question.get("id") or f"q_{index}").strip()
                 if not question_id:
                     continue
@@ -3911,6 +3971,52 @@ class SQLiteSessionStore:
             material_id,
             locator,
             None if question_ids is None else tuple(question_ids),
+        )
+
+    def _list_reading_quiz_help_events_sync(self, material_id: str) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT material_id, locator, question_id, request_id, help_kind, question, created_at "
+                "FROM reading_quiz_help_events WHERE material_id = ? "
+                "ORDER BY created_at DESC, rowid DESC LIMIT 50",
+                (material_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    async def list_reading_quiz_help_events(self, material_id: str) -> list[dict[str, Any]]:
+        """Recent durable successful help, including questions not yet answered."""
+        return await self._run(self._list_reading_quiz_help_events_sync, material_id)
+
+    def _reading_quiz_help_sync(self, *args):
+        with self._connect() as conn:
+            return update_help(conn, *args)
+
+    async def reading_quiz_help(
+        self,
+        material_id: str,
+        locator: int,
+        question_id: str,
+        request_id: str,
+        fingerprint: str,
+        token: str,
+        operation: Literal["claim", "complete", "abort"],
+        result: dict[str, Any] | None = None,
+        lease_seconds: float = 150,
+        help_kind: str = "",
+    ) -> dict[str, Any] | None:
+        """Claim, persist or release help for this account's current quiz question."""
+        return await self._run(
+            self._reading_quiz_help_sync,
+            material_id,
+            locator,
+            question_id,
+            request_id,
+            fingerprint,
+            token,
+            operation,
+            result,
+            lease_seconds,
+            help_kind,
         )
 
     def _best_reading_quiz_results_sync(
@@ -4064,6 +4170,7 @@ class SQLiteSessionStore:
         else:
             result = "correct" if is_correct else "incorrect"
         assessment_type = (row["assessment_type"] or "") if "assessment_type" in keys else ""
+        verdict = _json_loads(row["ai_verdict_json"], None) if "ai_verdict_json" in keys else None
         return {
             "id": int(row["id"]),
             "session_id": (row["session_id"] or "") if "session_id" in keys else "",
@@ -4112,6 +4219,7 @@ class SQLiteSessionStore:
             "bookmarked": bool(row["bookmarked"]),
             "followup_session_id": row["followup_session_id"] or "",
             "ai_judgment": (row["ai_judgment"] or "") if "ai_judgment" in keys else "",
+            "ai_verdict": verdict if isinstance(verdict, dict) else None,
             "created_at": float(row["created_at"]),
             "updated_at": float(row["updated_at"]),
         }
@@ -4265,7 +4373,8 @@ class SQLiteSessionStore:
                 n.assessment_type, n.result, n.mastery_path_id, n.knowledge_point_id,
                 n.attempt_count, n.hints_used, n.confidence, n.response_time, n.quality,
                 n.is_correct, n.resolved, n.bookmarked,
-                n.followup_session_id, n.ai_judgment, n.created_at, n.updated_at
+                n.followup_session_id, n.ai_judgment, n.ai_verdict_json,
+                n.created_at, n.updated_at
             FROM notebook_entries n
             LEFT JOIN sessions s ON s.id = n.session_id{join_sql}
         """  # nosec B608 - join_sql/where_sql are literal fragments; every value binds via ?
@@ -4297,6 +4406,9 @@ class SQLiteSessionStore:
 
         Uses the same recycle predicate as the Question Bank. No new schema or
         migration: old entry IDs remain the IDs used by practice and review.
+        Every row also names its session, so navigation can collapse the
+        questions recorded in one practice session into a single group;
+        entries without a session keep their own row.
         """
 
         def read() -> list[dict[str, Any]]:
@@ -4305,10 +4417,13 @@ class SQLiteSessionStore:
                     dict(row)
                     for row in conn.execute(
                         # Only a fixed table alias is substituted into the local predicate.
-                        "SELECT id, substr(question, 1, 160) AS question, created_at, updated_at "  # nosec B608
-                        "FROM notebook_entries WHERE "
-                        + _NOT_RECYCLED_ENTRY_SQL.format(entries="notebook_entries")
-                        + " ORDER BY updated_at DESC, id DESC"
+                        "SELECT n.id, substr(n.question, 1, 160) AS question, "
+                        "n.session_id, COALESCE(s.title, '') AS session_title, "
+                        "n.created_at, n.updated_at "  # nosec B608
+                        "FROM notebook_entries n "
+                        "LEFT JOIN sessions s ON s.id = n.session_id WHERE "
+                        + _NOT_RECYCLED_ENTRY_SQL.format(entries="n")
+                        + " ORDER BY n.updated_at DESC, n.id DESC"
                     ).fetchall()
                 ]
 
@@ -4580,9 +4695,15 @@ class SQLiteSessionStore:
             "user_answer",
             "is_correct",
             "ai_judgment",
+            "ai_verdict",
+            "result",
             "resolved",
         }
         fields = {k: v for k, v in updates.items() if k in allowed}
+        if "ai_verdict" in fields:
+            fields["ai_verdict_json"] = _json_dumps(fields.pop("ai_verdict"))
+        if "result" in fields and fields["result"] not in ASSESSMENT_RESULTS:
+            raise ValueError(f"Unsupported assessment result: {fields['result']}")
         if not fields:
             return False
         fields["updated_at"] = time.time()
@@ -4590,10 +4711,21 @@ class SQLiteSessionStore:
             fields["bookmarked"] = 1 if fields["bookmarked"] else 0
         if "is_correct" in fields:
             fields["is_correct"] = 1 if fields["is_correct"] else 0
+            # A re-grade must not leave the previous result behind.
+            fields.setdefault("result", "correct" if fields["is_correct"] else "incorrect")
         if "resolved" in fields:
             fields["resolved"] = 1 if fields["resolved"] else 0
-        set_clause = ", ".join(f"{k} = ?" for k in fields)
-        values = list(fields.values()) + [entry_id]
+        clauses = [f"{k} = ?" for k in fields]
+        values = list(fields.values())
+        if "is_correct" in fields and "resolved" not in fields:
+            # Same resolution rule as the upsert path.
+            clauses.append(
+                "resolved = CASE WHEN ? = 'ungraded' THEN resolved WHEN ? = 1 THEN 1 "
+                "WHEN is_correct = 1 THEN 0 ELSE resolved END"
+            )
+            values += [fields["result"], fields["is_correct"]]
+        set_clause = ", ".join(clauses)
+        values.append(entry_id)
         with self._connect() as conn:
             cur = conn.execute(
                 f"UPDATE notebook_entries SET {set_clause} WHERE id = ?",  # nosec B608

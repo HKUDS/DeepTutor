@@ -49,7 +49,7 @@ from deeptutor.reading import (
     ReadingUpgradeConflict,
     SourceKind,
     export_material,
-    render_outline,
+    format_outline,
 )
 from deeptutor.reading.captions import caption_material_media, captions_enabled
 from deeptutor.reading.ingestion import (
@@ -61,7 +61,13 @@ from deeptutor.reading.knowledge_capture import (
     organize_workspace_notes,
     send_workspace_to_notebook,
 )
-from deeptutor.reading.models import MAX_TEXT_SELECTOR_CHARS
+from deeptutor.reading.models import MAX_TEXT_SELECTOR_CHARS, MaterialManifest
+from deeptutor.reading.store import _safe_filename
+from deeptutor.runtime.isolated_worker import (
+    IsolatedWorkerError,
+    IsolatedWorkerTimeout,
+    run_in_isolated_process,
+)
 from deeptutor.services.session.workspace_preferences import WORKSPACE_MODE_READING
 from deeptutor.utils.document_validator import DocumentValidator
 
@@ -164,6 +170,18 @@ def _http_error(exc: Exception) -> HTTPException:
         return HTTPException(status_code=409, detail=str(exc))
     if isinstance(exc, ReadingError):
         return HTTPException(status_code=400, detail=str(exc))
+    if isinstance(exc, IsolatedWorkerTimeout):
+        return HTTPException(status_code=504, detail=str(exc))
+    if isinstance(exc, IsolatedWorkerError):
+        error_types = {
+            cls.__name__: cls for cls in (ReadingError, MaterialNotFound, ReadingUpgradeConflict)
+        }
+        if exc.remote_module == ReadingError.__module__:
+            error_type = error_types.get(exc.remote_type)
+            if error_type is not None:
+                return _http_error(error_type(str(exc)))
+        if exc.remote_module == "builtins" and exc.remote_type == "PermissionError":
+            return HTTPException(status_code=403, detail=str(exc))
     logger.warning("unexpected reading error", exc_info=True)
     return HTTPException(status_code=500, detail="The reader could not complete that request.")
 
@@ -771,12 +789,13 @@ async def delete_workspace(workspace_id: str) -> dict[str, Any]:
 
     try:
         catalog = _catalog()
-        sessions = catalog.list_sessions(workspace_id)
-        if not catalog.delete_workspace(workspace_id):
+        sessions = catalog.begin_workspace_deletion(workspace_id)
+        if sessions is None:
             raise MaterialNotFound(f"reading workspace {workspace_id!r} not found")
         session_store = get_session_store()
-        for session in sessions:
-            await session_store.delete_session(session.session_id)
+        for session_id in sessions:
+            await session_store.delete_session(session_id, raise_on_error=True)
+            catalog.finish_session_deletion(workspace_id, session_id)
         return {"status": "ok", "workspace_id": workspace_id}
     except Exception as exc:
         raise _http_error(exc) from exc
@@ -897,12 +916,16 @@ async def create_reading_session(
                 "reading_material_id": active_material_id or "",
             },
         )
-        reading_session = catalog.attach_session(
-            workspace_id,
-            session["id"],
-            title=payload.title,
-            active_material_id=active_material_id,
-        )
+        try:
+            reading_session = catalog.attach_session(
+                workspace_id,
+                session["id"],
+                title=payload.title,
+                active_material_id=active_material_id,
+            )
+        except ReadingError:
+            await session_store.delete_session(session["id"])
+            raise
         return {"session": reading_session.to_dict()}
     except Exception as exc:
         raise _http_error(exc) from exc
@@ -1062,7 +1085,11 @@ async def upload_material(
         filename = filename[: -len(".zip")]
 
     tmp_dir = Path(tempfile.mkdtemp(prefix="dt-reading-"))
-    tmp_path = tmp_dir / Path(filename).name
+    # The temp copy only needs the right suffix; the display name is passed on
+    # separately. A long multilingual name can exceed the 255-byte filename
+    # limit of most Linux filesystems, so it is shortened the same way the
+    # stored original is.
+    tmp_path = tmp_dir / _safe_filename(Path(filename).name, fallback="upload")
     written = 0
     try:
         with tmp_path.open("wb") as sink:
@@ -1085,14 +1112,22 @@ async def upload_material(
             service = ReadingIngestionService(store, _catalog())
             record = await service.queue_media(tmp_path, filename=filename)
             background_tasks.add_task(service.process_media, record.material_id)
-            return _detail(store, store.manifest(record.material_id))
+            return await _detail_off_loop(store, store.manifest(record.material_id))
         else:
-            manifest = store.ingest(tmp_path, filename=filename)
+            # Native PDF decoding can hold the GIL even on a worker thread.
+            # Keep it in a separate process so API health checks stay responsive.
+            manifest = await run_in_isolated_process(
+                "deeptutor.runtime.worker_tasks:ingest_reading_material",
+                str(tmp_path.resolve()),
+                kwargs={"root": str(store.root.resolve()), "filename": filename},
+            )
+            if not isinstance(manifest, MaterialManifest):
+                raise IsolatedWorkerError("Reading ingestion worker returned an invalid manifest")
             catalog = _catalog()
             if reuse or catalog.get_material(manifest.material_id) is None:
                 catalog.register_manifest(manifest)
                 _schedule_media_captions(background_tasks, store, manifest.material_id)
-                return _detail(store, manifest)
+                return await _detail_off_loop(store, manifest)
             # A separate material over the same extracted content: the bytes
             # are stored once, while annotations and reading position are kept
             # apart because the user asked for a second, independent copy.
@@ -1107,7 +1142,7 @@ async def upload_material(
                 status=IngestionStatus.READY,
             )
             _schedule_media_captions(background_tasks, store, record.material_id)
-            return _detail(store, store.manifest(record.material_id))
+            return await _detail_off_loop(store, store.manifest(record.material_id))
     except HTTPException:
         raise
     except Exception as exc:
@@ -1121,7 +1156,7 @@ async def get_material(material_id: str) -> MaterialDetail:
     store = _store()
     try:
         assert_learning_material(material_id)
-        return _detail(store, store.manifest(material_id))
+        return await _detail_off_loop(store, store.manifest(material_id))
     except Exception as exc:
         raise _http_error(exc) from exc
 
@@ -1551,10 +1586,24 @@ def _detail(store: ReadingStore, manifest: Any) -> MaterialDetail:
         | {
             "annotation_count": len(store.annotations(manifest.material_id)),
             "outline": [entry.to_dict() for entry in outline],
-            "outline_text": render_outline(store, manifest.material_id),
+            # Render from the rows already loaded above: asking render_outline
+            # to reload them re-reads outline.json, and for an EPUB whose rows
+            # still lack publisher anchors each read can re-parse the whole
+            # package (#2054).
+            "outline_text": format_outline(manifest, outline),
             "unit_refs": [entry.to_dict() for entry in store.unit_references(manifest.material_id)],
         }
     )
+
+
+async def _detail_off_loop(store: ReadingStore, manifest: Any) -> MaterialDetail:
+    """Build a material detail without parking the API event loop.
+
+    Extracting, reading units and loading an outline are synchronous file and
+    parser work. Running them inline in an async route stalls every other
+    request on the worker while a large document is read (#2054).
+    """
+    return await asyncio.to_thread(_detail, store, manifest)
 
 
 def _annotation_info(row: Annotation) -> AnnotationInfo:

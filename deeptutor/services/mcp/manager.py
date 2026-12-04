@@ -80,6 +80,24 @@ class ConnectionLost(RuntimeError):
     """A server's connection task ended while one of its tools was in flight."""
 
 
+async def _list_server_tools(session: Any) -> list[Any]:
+    """Collect every tools/list page before publishing the server's tools."""
+    from mcp.types import PaginatedRequestParams
+
+    tools: list[Any] = []
+    seen_cursors: set[str] = set()
+    listing = await session.list_tools()
+    while True:
+        tools.extend(listing.tools)
+        cursor = listing.nextCursor
+        if not cursor:
+            return tools
+        if cursor in seen_cursors:
+            raise ValueError("MCP server returned a repeated tools/list cursor")
+        seen_cursors.add(cursor)
+        listing = await session.list_tools(params=PaginatedRequestParams(cursor=cursor))
+
+
 def _connection_lost_result(server_name: str, exc: BaseException) -> str:
     """What the model is told when the transport died under its tool call."""
     return f"(MCP server {server_name!r} connection failed during the call: {exc})"
@@ -575,7 +593,7 @@ class MCPConnectionManager:
     # ── connection internals ───────────────────────────────────────────
 
     @classmethod
-    def _signature(cls, cfg: MCPServerConfig, owner: str) -> str:
+    def _signature(cls, cfg: MCPServerConfig, owner: str, server_name: str = "") -> str:
         """``cfg``'s connection fingerprint, sensitive to its resolved secrets.
 
         :meth:`MCPServerConfig.connection_signature` fingerprints the *stored*
@@ -592,6 +610,10 @@ class MCPConnectionManager:
         does not invalidate — and drop — every live session.
         """
         base = cfg.connection_signature()
+        if cfg.auth == "oauth":
+            from deeptutor.services.mcp.oauth import authorization_revision
+
+            base = f"{base}#oauth:{authorization_revision(owner, server_name)}"
         if _SECRET_REFERENCE_MARKER not in base:
             # Nothing to resolve, so nothing can change behind the diff. Worth
             # checking first: this runs for every live connection on every
@@ -616,7 +638,10 @@ class MCPConnectionManager:
             if key[0] != owner:
                 continue
             cfg = desired.get(key[1])
-            if cfg is None or self._signature(cfg, owner) != self._connections[key].signature:
+            if (
+                cfg is None
+                or self._signature(cfg, owner, key[1]) != self._connections[key].signature
+            ):
                 await self._disconnect(self._connections.pop(key))
         # Connect new/changed servers concurrently.
         pending = [
@@ -638,13 +663,14 @@ class MCPConnectionManager:
         conn = _ServerConnection(
             name=name,
             config=cfg,
-            signature=self._signature(cfg, owner),
+            signature=self._signature(cfg, owner, name),
             owner=owner,
             retry_delay=retry_delay,
         )
         self._connections[(owner, name)] = conn
         ready: asyncio.Future = asyncio.get_running_loop().create_future()
-        conn.task = asyncio.create_task(self._run_server(conn, ready), name=f"mcp-server-{name}")
+        task = asyncio.create_task(self._run_server(conn, ready), name=f"mcp-server-{name}")
+        conn.task = task
         try:
             await asyncio.wait_for(ready, timeout=_CONNECT_TIMEOUT_S)
             conn.status = "connected"
@@ -655,6 +681,11 @@ class MCPConnectionManager:
         except asyncio.TimeoutError:
             self._mark_failed(conn, f"connect timed out after {_CONNECT_TIMEOUT_S}s")
             logger.error("MCP server %r: %s", name, conn.error)
+        except asyncio.CancelledError:
+            key = (owner, name)
+            if self._connections.get(key) is conn:
+                del self._connections[key]
+            raise
         except Exception as exc:
             # Unwrapped, same as the probe: this string is what the store shows
             # under a server's row, and "unhandled errors in a TaskGroup" tells
@@ -667,6 +698,11 @@ class MCPConnectionManager:
                 # has consented yet.
                 conn.status = "needs_auth"
             logger.error("MCP server %r failed to connect: %s", name, conn.error)
+        finally:
+            if ready.cancelled():
+                # A timeout or cancelled caller ends discovery. The owning
+                # task still closes its own MCP session and transport.
+                task.cancel()
 
     def _mark_failed(self, conn: _ServerConnection, error: str) -> None:
         """Record a connect failure and schedule the next attempt."""
@@ -694,7 +730,9 @@ class MCPConnectionManager:
                 )
                 session = await stack.enter_async_context(ClientSession(read, write))
                 await session.initialize()
-                listing = await session.list_tools()
+                tool_definitions = await _list_server_tools(session)
+                if ready.cancelled():
+                    return
                 adapters = [
                     MCPToolAdapter(
                         manager=self,
@@ -705,7 +743,7 @@ class MCPConnectionManager:
                         input_schema=tool_def.inputSchema,
                         tool_timeout=conn.config.tool_timeout,
                     )
-                    for tool_def in listing.tools
+                    for tool_def in tool_definitions
                     if conn.config.tool_allowed(
                         tool_def.name, wrapped_tool_name(conn.name, tool_def.name)
                     )
@@ -715,7 +753,12 @@ class MCPConnectionManager:
                 if not ready.done():
                     ready.set_result(None)
                 await conn.shutdown.wait()
+        except asyncio.CancelledError:
+            if not ready.cancelled():
+                raise
         except Exception as exc:
+            if ready.cancelled():
+                return
             if not ready.done():
                 ready.set_exception(exc)
             else:
@@ -939,13 +982,18 @@ async def probe_server(
     *,
     timeout: int = _CONNECT_TIMEOUT_S,
     owner: str = SHARED_OWNER,
+    server_name: str = "",
 ) -> dict[str, Any]:
     """One-off connect + list_tools for a Test button.
 
     Opens and closes its own connection; never touches the live manager. Pass
     the *owner* so the probe runs under the same address policy, redirect rule,
     and stored credentials the real connection would use — a Test that is more
-    permissive than the connection it previews is worse than no Test.
+    permissive than the connection it previews is worse than no Test. Pass the
+    *server_name* for the same reason where it matters: an OAuth-backed
+    server's grant is stored per name, so the probe has to address the store
+    under the name the connection would, or an authorized server tests as if
+    nobody had ever consented to it.
     """
     from contextlib import AsyncExitStack
 
@@ -958,11 +1006,13 @@ async def probe_server(
         # covered by the type gate.
         tools: list[dict[str, str]] = []
         async with AsyncExitStack() as stack:
-            read, write = await MCPConnectionManager._open_transport(stack, cfg, owner=owner)
+            read, write = await MCPConnectionManager._open_transport(
+                stack, cfg, owner=owner, server_name=server_name
+            )
             session = await stack.enter_async_context(ClientSession(read, write))
             await session.initialize()
-            listing = await session.list_tools()
-            tools = [{"name": t.name, "description": t.description or ""} for t in listing.tools]
+            tool_definitions = await _list_server_tools(session)
+            tools = [{"name": t.name, "description": t.description or ""} for t in tool_definitions]
         return tools
 
     try:

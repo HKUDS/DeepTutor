@@ -215,6 +215,18 @@ def test_docx_rich_reads_text_box_once() -> None:
     assert extract_docx_rich(data).paragraphs == ("body", "BOXTEXT", "after")
 
 
+def test_docx_empty_choice_keeps_fallback_text() -> None:
+    from deeptutor.utils.document_extractor import _extract_docx_ooxml
+
+    data = _docx_with_body(
+        "<w:p><w:r><mc:AlternateContent><mc:Choice><wps:txbx/></mc:Choice>"
+        "<mc:Fallback><v:textbox><w:txbxContent><w:p><w:r><w:t>legacy</w:t></w:r></w:p>"
+        "</w:txbxContent></v:textbox></mc:Fallback></mc:AlternateContent></w:r></w:p>"
+    )
+    assert extract_docx_rich(data).paragraphs == ("legacy",)
+    assert _extract_docx_ooxml(data, "legacy.docx") == "legacy"
+
+
 def test_docx_rich_skips_the_old_place_of_moved_text() -> None:
     data = _docx_with_body(
         "<w:p><w:r><w:t>A </w:t></w:r>"
@@ -329,6 +341,35 @@ def test_pdf_images_default_budget_caps_at_twelve(tmp_path) -> None:
     assert len(result.collection.images) == 12
     assert result.collection.skipped_budget == 2
     assert result.collection.skipped_page_budget == 0
+
+
+def test_pdf_image_cap_skips_decode_but_maps_repeated_images(monkeypatch) -> None:
+    pymupdf = pytest.importorskip("pymupdf")
+    rect = pymupdf.Rect(72, 72, 300, 220)
+    with pymupdf.open() as pdf:
+        kept = [
+            pdf.new_page().insert_image(rect, stream=_png_for_index(index)) for index in range(12)
+        ]
+        skipped = pdf.new_page().insert_image(rect, stream=_png_for_index(12))
+        last_page = pdf.new_page()
+        last_page.insert_image(rect, xref=kept[0])
+        last_page.insert_image(rect, xref=skipped)
+        data = pdf.tobytes()
+
+    decoded = []
+    extract_image = pymupdf.Document.extract_image
+
+    def track_decode(document, xref):
+        decoded.append(xref)
+        return extract_image(document, xref)
+
+    monkeypatch.setattr(pymupdf.Document, "extract_image", track_decode)
+    result = extract_pdf_images(data)
+
+    assert decoded == kept
+    assert len(result.collection.images) == 12
+    assert result.collection.skipped_budget == 1
+    assert result.page_map == tuple((i + 1, (i,)) for i in range(12)) + ((14, (0,)),)
 
 
 # ---------------------------------------------------------------------------
