@@ -5,6 +5,7 @@ import {
   DEFAULT_MASTERY_MODE,
   MASTERY_MODES,
   masteryOpeningMessage,
+  masteryOpeningScope,
   masterySessionRoute,
   normalizeMasteryMode,
 } from "../lib/mastery-mode";
@@ -57,6 +58,21 @@ test("every mode has a route and a label", () => {
   for (const mode of MASTERY_MODES) {
     assert.ok(masterySessionRoute("p", mode).startsWith("/learning/mastery/p/sessions"));
   }
+});
+
+test("a pending opening is bound to the goal it was written for", () => {
+  // #3224: a surface-wide slot let algebra's refused review reach the biology
+  // tutor. Each goal gets its own slot; an unparsed goal falls back to the
+  // legacy surface slot.
+  assert.equal(
+    masteryOpeningScope("topic_a"),
+    "mastery_opening.topic_a",
+  );
+  assert.notEqual(
+    masteryOpeningScope("topic_a"),
+    masteryOpeningScope("topic_b"),
+  );
+  assert.equal(masteryOpeningScope("  "), "mastery_opening");
 });
 
 test("the mode reaches the wire", async () => {
