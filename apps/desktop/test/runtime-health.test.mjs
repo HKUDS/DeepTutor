@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { SourceRuntime } from '../src/runtime.mjs';
 import { probe } from '../src/processes.mjs';
+import { WAKE_GRACE_MS } from '../src/wake.mjs';
 
 let server;
 let base;
@@ -89,6 +90,29 @@ test('an in-flight probe cannot overwrite a stop or error state', async () => {
   assert.equal(instance.unhealthySince, undefined);
   assert.equal(logs.length, 0);
   responseDelay = 0;
+});
+
+test('time spent asleep does not count toward the readiness failure deadline', async () => {
+  status = 503;
+  const { instance } = runtime();
+  const clock = Date.now;
+  let now = 100000;
+  Date.now = () => now;
+  try {
+    await instance.checkHealth(base);
+    assert.equal(instance.unhealthySince, now);
+    now += 180000;
+    instance.notifyWake();
+    await instance.checkHealth(base);
+    assert.equal(instance.state.phase, 'ready');
+    assert.equal(instance.unhealthySince, undefined);
+    now += WAKE_GRACE_MS;
+    await instance.checkHealth(base);
+    assert.equal(instance.unhealthySince, now);
+    now += 90000;
+    await instance.checkHealth(base);
+    assert.equal(instance.state.phase, 'error');
+  } finally { Date.now = clock; }
 });
 
 test('overlapping checks and checks outside ready are ignored', async () => {
