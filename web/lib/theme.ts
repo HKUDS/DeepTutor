@@ -6,7 +6,7 @@
 
 import { browserStorage } from "@/shared/storage";
 
-export type Theme = "light" | "dark" | "glass" | "snow";
+export type Theme = "light" | "dark" | "glass" | "snow" | "nocturne";
 
 /** Explicit palette, or "system" to follow prefers-color-scheme. */
 export type ThemePreference = Theme | "system";
@@ -14,7 +14,13 @@ export type ThemePreference = Theme | "system";
 export const THEME_STORAGE_KEY = "deeptutor-theme";
 export const THEME_EVENT = "deeptutor:theme";
 
-const EXPLICIT_THEMES = new Set<string>(["light", "dark", "glass", "snow"]);
+const EXPLICIT_THEMES = new Set<string>([
+  "light",
+  "dark",
+  "glass",
+  "snow",
+  "nocturne",
+]);
 
 let themeEventAttached = false;
 
@@ -131,12 +137,21 @@ export function applyThemeToDocument(theme: Theme): void {
 
   const html = document.documentElement;
 
-  html.classList.remove("dark", "theme-glass", "theme-snow");
+  html.classList.remove(
+    "dark",
+    "theme-glass",
+    "theme-snow",
+    "theme-nocturne",
+  );
 
   if (theme === "dark") {
     html.classList.add("dark");
   } else if (theme === "glass") {
     html.classList.add("dark", "theme-glass");
+  } else if (theme === "nocturne") {
+    // Nocturne is a single dark surface; the solar grade rides on top of the
+    // same tokens rather than introducing a light/dark switch.
+    html.classList.add("dark", "theme-nocturne");
   } else if (theme === "snow") {
     html.classList.add("theme-snow");
   }
