@@ -6908,5 +6908,11 @@
   "One API key, every model.": "One API key, every model.",
   "Sponsor": "Sponsor",
   "Get ModelGo Key": "Get ModelGo Key",
-  "Configure in Settings": "Configure in Settings"
+  "Configure in Settings": "Configure in Settings",
+  "Retrieved figure": "Retrieved figure",
+  "Sources used": "Sources used",
+  "Selected, but could not be read when this book was created.": "Selected, but could not be read when this book was created.",
+  "PaddleOCR AI Studio": "PaddleOCR AI Studio",
+  "AI Studio access token": "AI Studio access token",
+  "Send PDFs and images to PaddleOCR AI Studio for layout-aware Markdown extraction.": "Send PDFs and images to PaddleOCR AI Studio for layout-aware Markdown extraction."
 }

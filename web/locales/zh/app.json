@@ -6908,5 +6908,11 @@
   "One API key, every model.": "一个 API Key，畅用主流顶尖模型。",
   "Sponsor": "赞助商",
   "Get ModelGo Key": "获取 ModelGo 密钥",
-  "Configure in Settings": "前往配置"
+  "Configure in Settings": "前往配置",
+  "Retrieved figure": "检索到的插图",
+  "Sources used": "使用的知识来源",
+  "Selected, but could not be read when this book was created.": "已选择，但创建本书时无法读取。",
+  "PaddleOCR AI Studio": "飞桨 AI Studio",
+  "AI Studio access token": "AI Studio 访问令牌",
+  "Send PDFs and images to PaddleOCR AI Studio for layout-aware Markdown extraction.": "将 PDF 和图片发送到飞桨 AI Studio，按原页面布局提取 Markdown。"
 }
