@@ -219,6 +219,8 @@ class RepetitionState(BaseModel):
     retrievability: float = 1.0
     desired_retention: float = 0.9
     review_count: int = 0
+    # The last scheduled round. Older snapshots only stored the attempt count.
+    scheduled_round: int | None = None
     lapse_count: int = 0
     last_review_at: float | None = None
     # The review (or initial schedule) that set ``next_review_at``. Practice
