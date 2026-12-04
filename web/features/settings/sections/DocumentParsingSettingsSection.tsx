@@ -60,6 +60,7 @@ const ENGINE_DESCRIPTION_KEYS: Record<string, string> = {
     "Lightweight, no model downloads or CUDA — runs on low-end / GPU-less machines. PDF/e-book → Markdown and can extract images. PDF and e-book formats only.",
   liteparse:
     "Fast, lightweight PDF parser with spatial text extraction. Markdown output, optional image extraction. No model downloads. Developed by LlamaIndex.",
+  paddle: "Send PDFs and images to PaddleOCR AI Studio for layout-aware Markdown extraction.",
   tika: "Remote Apache Tika server. Broad format support, no local install or model downloads. Point at an existing tika-server container.",
 };
 
@@ -205,6 +206,29 @@ export default function DocumentParsingSettingsPage() {
           {data.engine === "text_only" && <TextOnlyPanel />}
 
           {data.engine === "mineru" && <MinerUEngineSettings />}
+
+          {data.engine === "paddle" && (
+            <SettingSection title="PaddleOCR AI Studio">
+              <SettingRow
+                title={t("AI Studio access token")}
+                description={t("Send PDFs and images to PaddleOCR AI Studio for layout-aware Markdown extraction.")}
+                control={
+                  <input
+                    type="password"
+                    aria-label={t("AI Studio access token")}
+                    autoComplete="off"
+                    disabled={busy}
+                    className={inputClass}
+                    placeholder={readiness.paddle?.ready ? TOKEN_MASK : ""}
+                    value={String(data.engines.paddle?.api_token ?? "")}
+                    onChange={(event) => void putDocumentParsing({
+                      engines: { paddle: { api_token: event.target.value } },
+                    })}
+                  />
+                }
+              />
+            </SettingSection>
+          )}
 
           {data.engine === "docling" && (
             <DoclingPanel
