@@ -12691,6 +12691,11 @@
             ],
             "title": "Format"
           },
+          "stream": {
+            "description": "Allow independently playable clips for read-aloud.",
+            "title": "Stream",
+            "type": "boolean"
+          },
           "text": {
             "minLength": 1,
             "title": "Text",
