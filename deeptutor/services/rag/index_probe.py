@@ -9,6 +9,7 @@ answer without knowing provider-specific filenames.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import lru_cache
 import json
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,7 @@ from deeptutor.services.rag.factory import (
     DEFAULT_PROVIDER,
     GRAPHRAG_PROVIDER,
     LIGHTRAG_PROVIDER,
+    PAGEINDEX_OSS_PROVIDER,
     PAGEINDEX_PROVIDER,
     normalize_provider_name,
     version_matches_provider,
@@ -43,8 +45,8 @@ def inspect_provider_index(
     path = Path(storage_dir) if storage_dir is not None else None
     if path is None:
         return ProviderIndexProbe(resolved, None, False, "No storage path recorded.")
-    if resolved == PAGEINDEX_PROVIDER:
-        return _inspect_pageindex(path)
+    if resolved in {PAGEINDEX_PROVIDER, PAGEINDEX_OSS_PROVIDER}:
+        return _inspect_pageindex(path, resolved)
     if resolved == GRAPHRAG_PROVIDER:
         return _inspect_graphrag(path)
     if resolved == LIGHTRAG_PROVIDER:
@@ -111,10 +113,18 @@ def provider_failure_summary(
     provider: str | None,
     *,
     limit: int = 3,
+    versions: list[dict[str, Any]] | None = None,
 ) -> str:
-    """Return the first provider-specific failure summary under ``kb_dir``."""
+    """Return the first provider-specific failure summary under ``kb_dir``.
+
+    ``versions`` may carry a pre-computed :func:`inspect_kb_versions` result so
+    bulk callers (e.g. ``KnowledgeBaseManager.get_info``) do not rescan and
+    re-parse every index version just to collect failure text.
+
+    """
+    entries = versions if versions is not None else inspect_kb_versions(kb_dir, provider)
     failures: list[str] = []
-    for entry in inspect_kb_versions(kb_dir, provider):
+    for entry in entries:
         summary = str(entry.get("failure_summary") or "").strip()
         if summary:
             failures.append(summary)
@@ -133,6 +143,15 @@ def _inspect_llamaindex(storage_dir: Path) -> ProviderIndexProbe:
             "LlamaIndex storage directory does not exist.",
         )
 
+    if (storage_dir / ".building.json").exists():
+        meta = _read_json(storage_dir / "meta.json")
+        if not meta or meta.get("state") != "published" or not meta.get("readiness_verified"):
+            return ProviderIndexProbe(
+                DEFAULT_PROVIDER,
+                str(storage_dir),
+                False,
+                "Candidate index has not passed persistence verification.",
+            )
     docstore = storage_dir / "docstore.json"
     index_store = storage_dir / "index_store.json"
     vector_stores = sorted(path.name for path in storage_dir.glob("*vector_store.json"))
@@ -165,21 +184,40 @@ def _inspect_llamaindex(storage_dir: Path) -> ProviderIndexProbe:
     )
 
 
-def _inspect_pageindex(storage_dir: Path) -> ProviderIndexProbe:
+def _inspect_pageindex(storage_dir: Path, provider: str) -> ProviderIndexProbe:
     from deeptutor.services.rag.pipelines.pageindex import storage
 
-    manifest = storage.read_manifest(storage_dir)
+    manifest = storage.read_manifest(storage_dir, provider=provider)
     ids = storage.doc_ids(manifest)
     if not ids:
         return ProviderIndexProbe(
-            PAGEINDEX_PROVIDER,
+            provider,
             str(storage_dir),
             False,
             "PageIndex manifest has no document ids.",
             doc_count=0,
         )
+    if provider == PAGEINDEX_OSS_PROVIDER:
+        docs_dir = storage.sdk_storage_path(storage_dir) / "docs"
+        missing = [
+            doc_id
+            for doc_id in ids
+            if not all(
+                (docs_dir / doc_id / name).is_file()
+                for name in ("doc.json", "tree.json", "pages.json")
+            )
+        ]
+        if missing:
+            return ProviderIndexProbe(
+                provider,
+                str(storage_dir),
+                False,
+                "PageIndex OSS Local Library is missing document artifacts.",
+                doc_count=len(ids) - len(missing),
+                diagnostics={"missing_doc_ids": missing[:10]},
+            )
     return ProviderIndexProbe(
-        PAGEINDEX_PROVIDER,
+        provider,
         str(storage_dir),
         True,
         doc_count=len(ids),
@@ -218,37 +256,42 @@ def _inspect_lightrag(storage_dir: Path) -> ProviderIndexProbe:
         str(storage_dir),
         ready,
         failure_summary="" if ready else failure,
-        doc_count=_lightrag_doc_count(storage_dir),
+        doc_count=storage.doc_count(storage_dir),
     )
 
 
-def _llamaindex_doc_count(docstore_path: Path) -> int | None:
-    payload = _read_json(docstore_path)
+# docstore.json holds one entry per chunk/node and can be multi-MB, so parsing
+# it is the dominant cost of a LlamaIndex readiness probe. The count only
+# changes when the file itself changes, so it is cached keyed on size +
+# mtime_ns (same freshness convention as storage._freshness_token).
+#
+# The cache is keyed per ``version-N`` directory, and a catalogue sweep
+# (``list_knowledge_bases`` / ``get_info``) probes every historical version of
+# every KB because the UI renders readiness per version. The capacity must
+# therefore cover the total number of version directories across all KBs, not
+# one KB's worth: at 128 slots a real installation (#2772: 13 KBs, 310 version
+# directories) evicted exactly what it had just read, so the hit rate stayed at
+# a permanent 0% and every navigation re-parsed every multi-MB docstore. Each
+# entry is only a path plus an int, so a capacity far above the working set
+# costs about a megabyte.
+_DOCSTORE_COUNT_CACHE_SIZE = 4096
+
+
+@lru_cache(maxsize=_DOCSTORE_COUNT_CACHE_SIZE)
+def _llamaindex_doc_count_cached(path: str, size: int, mtime_ns: int) -> int | None:
+    payload = _read_json(Path(path))
     if not isinstance(payload, dict):
         return None
     data = payload.get("docstore/data")
     return len(data) if isinstance(data, dict) else None
 
 
-def _lightrag_doc_count(storage_dir: Path) -> int | None:
-    payload = _read_json(storage_dir / "kv_store_doc_status.json")
-    if not isinstance(payload, dict):
+def _llamaindex_doc_count(docstore_path: Path) -> int | None:
+    try:
+        stat = docstore_path.stat()
+    except OSError:
         return None
-    count = 0
-    for item in payload.values():
-        if not isinstance(item, dict):
-            continue
-        chunks = item.get("chunks_list")
-        status = str(item.get("status") or "").lower()
-        if (isinstance(chunks, list) and chunks) or status in {
-            "processed",
-            "completed",
-            "done",
-            "success",
-            "indexed",
-        }:
-            count += 1
-    return count
+    return _llamaindex_doc_count_cached(str(docstore_path), stat.st_size, stat.st_mtime_ns)
 
 
 def _read_json(path: Path) -> dict[str, Any] | None:

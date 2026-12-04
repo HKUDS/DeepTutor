@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -92,6 +93,16 @@ def test_processing_with_ready_index_promotes_to_ready(
     assert info["statistics"]["status"] == "ready"
     assert info["statistics"]["progress"] is None
     assert info["statistics"]["rag_initialized"] is True
+
+
+def test_fresh_empty_kb_stays_ready_without_an_index_version(tmp_path: Path) -> None:
+    manager = KnowledgeBaseManager(base_dir=str(tmp_path))
+    manager.update_kb_status(name="empty", status="ready", progress=None)
+
+    info = manager.get_info("empty")
+
+    assert info["status"] == "ready"
+    assert info["statistics"]["rag_initialized"] is False
 
 
 def test_processing_with_completed_progress_and_ready_index_promotes(
@@ -229,14 +240,12 @@ def test_ready_lightrag_with_failed_doc_status_reports_error(
         encoding="utf-8",
     )
     manager = KnowledgeBaseManager(base_dir=str(tmp_path))
-    entry = {
+    manager.config.setdefault("knowledge_bases", {})["kb-lightrag"] = {
         "path": "kb-lightrag",
         "rag_provider": "lightrag",
         "status": "ready",
     }
-    manager._mutate_config(
-        lambda config: config.setdefault("knowledge_bases", {}).update({"kb-lightrag": entry})
-    )
+    manager._save_config()
 
     info = KnowledgeBaseManager(base_dir=str(tmp_path)).get_info("kb-lightrag")
     assert info["status"] == "error"
@@ -265,3 +274,43 @@ def test_needs_reindex_takes_precedence(tmp_path: Path, monkeypatch: pytest.Monk
 
     info = manager.get_info("kb7")
     assert info["status"] == "needs_reindex"
+
+
+def test_get_info_does_not_reparse_docstore_on_repeat_calls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``kb list`` / the knowledge API must not re-parse docstore.json per call.
+
+    Regression test for issue #859: probing every index version parses the
+    multi-MB LlamaIndex docstore.json, and get_info used to probe the same
+    versions two or three times per KB (scan, failure summary, active-match
+    re-probe). With the docstore-count cache and version reuse, a second
+    get_info call must not read the file again at all.
+    """
+    _patch_active_embedding(monkeypatch)
+    manager = KnowledgeBaseManager(base_dir=str(tmp_path))
+    manager.update_kb_status(name="kb-perf", status="ready")
+    _create_ready_version(tmp_path / "kb-perf")
+
+    from deeptutor.services.rag import index_probe as probe_module
+
+    real_read = probe_module._read_json
+    reads: list[str] = []
+
+    def counting_read(path: Path) -> dict[str, Any] | None:
+        reads.append(str(path))
+        return real_read(path)
+
+    monkeypatch.setattr(probe_module, "_read_json", counting_read)
+
+    info = manager.get_info("kb-perf")
+    assert info["status"] == "ready"
+    assert info["statistics"]["active_match"] is True
+    parses_after_first_call = len(reads)
+    assert parses_after_first_call == 1  # one docstore.json read for the probe
+
+    info_again = manager.get_info("kb-perf")
+    assert info_again["status"] == "ready"
+    assert info_again["statistics"]["active_match"] is True
+    # Cached count + reused version probes: no re-read of the docstore.
+    assert len(reads) == parses_after_first_call

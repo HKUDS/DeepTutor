@@ -23,6 +23,10 @@ _CAPABILITY_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "en": "Generate math animations or storyboard images with Manim.",
         "zh": "使用 Manim 生成数学动画或分镜图。",
     },
+    "video_lesson": {
+        "en": "Generate an animated video lesson (Remotion) that plays in the browser.",
+        "zh": "生成可在浏览器中播放的讲解动画视频（Remotion）。",
+    },
     "mastery_path": {
         "en": "Structured mastery-based learning with spaced repetition.",
         "zh": "结构化掌握式学习，结合间隔复习。",
@@ -31,6 +35,10 @@ _CAPABILITY_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "en": "Create visual explanations such as SVG, charts, Mermaid, HTML, or Manim.",
         "zh": "生成 SVG、图表、Mermaid、HTML 或 Manim 等可视化讲解。",
     },
+    "immersive_reading": {
+        "en": "Read a document with the assistant, cited page by page.",
+        "zh": "与助手一起阅读文档，逐页标明出处。",
+    },
 }
 
 _TOOL_DESCRIPTIONS: dict[str, dict[str, str]] = {
@@ -38,17 +46,21 @@ _TOOL_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "en": "Explore ideas broadly and organize them with rationale.",
         "zh": "广泛发散想法，并按理由组织结果。",
     },
-    "code_execution": {
-        "en": "Run sandboxed Python code for computation and data exploration.",
-        "zh": "在沙箱中运行 Python，用于计算和数据探索。",
-    },
     "exec": {
-        "en": "Run shell commands inside an isolated sandbox workspace.",
-        "zh": "在隔离沙箱工作区中运行 shell 命令。",
+        "en": "Run source code or shell scripts inside an isolated workspace.",
+        "zh": "在隔离工作区中运行源码或 shell 脚本。",
+    },
+    "kb_files": {
+        "en": "List the documents a knowledge base holds, with the total count.",
+        "zh": "列出知识库中的文档清单与总数。",
     },
     "paper_search": {
         "en": "Search arXiv preprints and return paper metadata.",
         "zh": "搜索 arXiv 预印本并返回论文元数据。",
+    },
+    "zotero_search": {
+        "en": "Search a user-supplied Zotero library for references.",
+        "zh": "搜索用户提供的 Zotero 文献库。",
     },
     "reason": {
         "en": "Use a dedicated reasoning model call for hard reasoning tasks.",

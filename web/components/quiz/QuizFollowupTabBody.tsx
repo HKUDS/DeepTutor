@@ -15,21 +15,32 @@
  */
 
 import {
+  type ReactNode,
   useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
 } from "react";
-import { Sparkles } from "lucide-react";
+import {
+  HelpCircle,
+  MessagesSquare,
+  PenLine,
+  Sparkles,
+  type LucideIcon,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import MarkdownRenderer from "@/components/common/MarkdownRenderer";
+import { ACTIVITY_TILE } from "@/components/chat/home/SessionActivityPanel";
 import FollowupChatComposer from "@/components/quiz/FollowupChatComposer";
+import type { ComposerResourceCatalog } from "@/hooks/useComposerResources";
+import type { SideChatResponder } from "@/lib/side-chat";
 import {
   AskUserOptions,
   extractMessageSegments,
+  leadingTraceEvents,
 } from "@/components/chat/home/AskUserOptions";
-import { StreamingStatus, TraceFlow } from "@/components/chat/home/TracePanels";
+import { StreamingStatus, TraceFlow } from "@/features/chat/trace";
 import { useSmoothStreamText } from "@/hooks/useSmoothStreamText";
 import {
   type QuizFollowupTabContext,
@@ -37,6 +48,7 @@ import {
   useQuizFollowupController,
 } from "@/context/QuizFollowupContext";
 import { apiUrl } from "@/lib/api";
+import { isQuoteAttachment, quoteText } from "@/lib/quote-attachments";
 import { getSession } from "@/lib/session-api";
 
 /** Resolve a possibly-relative AttachmentStore URL to an absolute one. */
@@ -48,10 +60,20 @@ function resolveImageSrc(url: string | null | undefined): string {
 
 interface QuizFollowupTabBodyProps {
   context: QuizFollowupTabContext;
+  resourceCatalog?: ComposerResourceCatalog;
+  agents?: { name: string; kind?: string }[];
+  /** Hand a side chat to someone else from its composer. */
+  onResponderChange?: (responder: SideChatResponder) => void;
+  /** The first turn bound this thread to a server session; persist that id. */
+  onThreadSessionBound?: (sessionId: string) => void;
 }
 
 export default function QuizFollowupTabBody({
   context,
+  resourceCatalog,
+  agents,
+  onResponderChange,
+  onThreadSessionBound,
 }: QuizFollowupTabBodyProps) {
   const { t } = useTranslation();
   const controller = useQuizFollowupController();
@@ -100,6 +122,7 @@ export default function QuizFollowupTabBody({
           role: m.role,
           content: m.content || "",
           events: m.events ?? [],
+          quotes: (m.attachments ?? []).filter(isQuoteAttachment).map(quoteText),
         }));
         controller.hydrateThread(
           context.questionKey,
@@ -122,33 +145,22 @@ export default function QuizFollowupTabBody({
     thread.sessionId,
   ]);
 
+  // A fresh side chat gets its server session id on the first turn. The
+  // parent needs that id to persist the tab across reloads.
+  useEffect(() => {
+    if (thread.sessionId) onThreadSessionBound?.(thread.sessionId);
+  }, [onThreadSessionBound, thread.sessionId]);
+
   const visibleMessages = thread.messages.filter((m) => m.role !== "system");
   const isCoding = context.question.question_type === "coding";
+  const sideChat = context.sideChat;
+  const responder = sideChat?.responder;
+  const responderName = !responder || responder.kind === "dito" ? "Dito" : responder.name;
 
+  // The tab pill already names the thread, so the body opens straight on what
+  // it is pinned to — no title strip repeating the tab.
   return (
     <div className="flex h-full flex-col bg-[var(--card)]">
-      {/* Header strip — mimics a chat-page title bar but with quiz crumbs. */}
-      <div className="flex shrink-0 items-center gap-2 border-b border-[var(--border)]/40 bg-[var(--card)] px-4 py-2.5">
-        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[var(--primary)]/12">
-          <Sparkles
-            size={14}
-            strokeWidth={1.7}
-            className="text-[var(--primary)]"
-          />
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-[12.5px] font-semibold text-[var(--foreground)]">
-            {context.tabLabel}
-          </div>
-          <div className="truncate text-[10px] uppercase tracking-wide text-[var(--muted-foreground)]">
-            {t("Follow-up Chat")}
-            {context.question.question_type
-              ? ` · ${context.question.question_type}`
-              : ""}
-          </div>
-        </div>
-      </div>
-
       {/* Scrollable body: pinned context + chat thread.
           ``data-chat-scroll-root`` opts this surface into the global
           ``overflow-anchor: none`` + ``scroll-behavior: auto`` rule
@@ -158,98 +170,124 @@ export default function QuizFollowupTabBody({
         ref={scrollerRef}
         onScroll={handleScroll}
         data-chat-scroll-root="true"
-        className="flex-1 overflow-y-auto px-4 py-3"
+        className="flex-1 overflow-y-auto px-4 pb-3 pt-1"
       >
-        <div className="mx-auto flex max-w-[640px] flex-col gap-3">
-          <div className="rounded-md border border-[var(--border)]/70 bg-[var(--background)]/70 px-3 py-2">
-            <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
-              {t("Question")}
-            </div>
-            <div className="text-[13px] leading-relaxed text-[var(--foreground)]">
-              <MarkdownRenderer
-                content={context.question.question}
-                variant="compact"
-              />
-            </div>
-          </div>
-
-          <div className="rounded-md border border-[var(--border)]/70 bg-[var(--background)]/70 px-3 py-2">
-            <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
-              {t("Your Answer")}
-            </div>
-            {context.userAnswer ? (
+        <div className="mx-auto flex max-w-[640px] flex-col gap-2.5">
+          {sideChat ? (
+            // Beside a draft there is no conversation yet to be about.
+            sideChat.parentSessionId ? (
+            <PinnedCard icon={MessagesSquare} label={t("About this conversation")}>
+              <div className="truncate text-[13px] font-medium text-[var(--foreground)]">
+                {sideChat.parentTitle || t("This conversation")}
+              </div>
+            </PinnedCard>
+            ) : null
+          ) : (
+            <PinnedCard
+              icon={HelpCircle}
+              label={[t("Question"), context.question.question_type]
+                .filter(Boolean)
+                .join(" · ")}
+            >
               <div className="text-[13px] leading-relaxed text-[var(--foreground)]">
                 <MarkdownRenderer
-                  content={
-                    isCoding &&
-                    !context.userAnswer.trimStart().startsWith("```")
-                      ? `\`\`\`python\n${context.userAnswer}\n\`\`\``
-                      : context.userAnswer
-                  }
+                  content={context.question.question}
                   variant="compact"
                 />
               </div>
-            ) : context.answerImages.length === 0 ? (
-              <div className="text-[12px] italic text-[var(--muted-foreground)]">
-                {t("No answer recorded.")}
-              </div>
-            ) : null}
-            {context.answerImages.length > 0 && (
-              <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5">
-                {context.answerImages.map((image) => {
-                  const src = image.previewUrl ?? resolveImageSrc(image.url);
-                  return (
-                    <div
-                      key={image.id}
-                      className="overflow-hidden rounded-md border border-[var(--border)] bg-[var(--card)]"
-                    >
-                      {src ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={src}
-                          alt={image.filename}
-                          className="h-16 w-full object-cover"
-                        />
-                      ) : (
-                        <div className="flex h-16 w-full items-center justify-center text-[10px] text-[var(--muted-foreground)]">
-                          {image.filename}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+            </PinnedCard>
+          )}
 
-          {context.aiJudgment && (
-            <div className="rounded-md border border-[var(--primary)]/30 bg-[var(--primary)]/[0.04] px-3 py-2">
-              <div className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--primary)]">
-                <Sparkles size={10} />
-                {t("AI Judgment")}
-              </div>
+          {!sideChat && (
+            <PinnedCard icon={PenLine} label={t("Your Answer")}>
+              {context.userAnswer ? (
+                <div className="text-[13px] leading-relaxed text-[var(--foreground)]">
+                  <MarkdownRenderer
+                    content={
+                      isCoding &&
+                      !context.userAnswer.trimStart().startsWith("```")
+                        ? `\`\`\`python\n${context.userAnswer}\n\`\`\``
+                        : context.userAnswer
+                    }
+                    variant="compact"
+                  />
+                </div>
+              ) : context.answerImages.length === 0 ? (
+                <div className="text-[12.5px] italic text-[var(--muted-foreground)]">
+                  {t("No answer recorded.")}
+                </div>
+              ) : null}
+              {context.answerImages.length > 0 && (
+                <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5">
+                  {context.answerImages.map((image) => {
+                    const src = image.previewUrl ?? resolveImageSrc(image.url);
+                    return (
+                      <div
+                        key={image.id}
+                        className="overflow-hidden rounded-lg bg-[var(--card)]"
+                      >
+                        {src ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={src}
+                            alt={image.filename}
+                            className="h-16 w-full object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-16 w-full items-center justify-center text-[10px] text-[var(--muted-foreground)]">
+                            {image.filename}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </PinnedCard>
+          )}
+
+          {!sideChat && context.aiJudgment && (
+            <PinnedCard icon={Sparkles} label={t("AI Judgment")} tone="primary">
               <div className="text-[12.5px] leading-relaxed text-[var(--foreground)]">
                 <MarkdownRenderer
                   content={context.aiJudgment}
                   variant="compact"
                 />
               </div>
-            </div>
+            </PinnedCard>
           )}
 
           <div className="flex flex-col gap-3 py-1">
             {visibleMessages.length === 0 ? (
-              <div className="rounded-md border border-dashed border-[var(--border)] bg-[var(--background)]/40 px-3 py-3 text-[12px] text-[var(--muted-foreground)]">
-                {t(
-                  "Ask anything about this question, your answer, or the AI judgment.",
-                )}
-              </div>
+              // What this thread can see, so the first question is asked of
+              // the right thing — the composer already says what to type.
+              <p className="px-1 text-[12px] leading-[1.6] text-[var(--muted-foreground)]">
+                {!responder
+                  ? t("Ask why an answer was marked, for another explanation, or for a similar question to try.")
+                  : !sideChat?.parentSessionId && responder.kind !== "partner" && responder.kind !== "subagent"
+                    ? responder.kind === "partner_group"
+                      ? t("Dito brings {{name}} into the discussion here, beside the conversation.", { name: responderName })
+                      : t("A conversation with Dito beside the main one. Nothing asked here is added to it.")
+                  : responder.kind === "dito"
+                    ? t("Dito has read the whole conversation. Nothing asked here is added to it.")
+                    : responder.kind === "partner_group"
+                      ? t("Dito has read the whole conversation and brings {{name}} into the discussion. Nothing asked here is added to it.", { name: responderName })
+                      : t("{{name}} answers here, in its own session, from what you send — quote a passage to ask about it. Nothing asked here is added to the conversation.", { name: responderName })}
+              </p>
             ) : (
               visibleMessages.map((message, index) => {
                 if (message.role === "user") {
                   return (
                     <div key={`user-${index}`} className="flex justify-end">
                       <div className="max-w-[88%] whitespace-pre-wrap break-words rounded-[14px] rounded-br-md bg-[var(--primary)] px-3 py-2 text-[13px] leading-[1.6] text-[var(--primary-foreground)]">
+                        {message.quotes?.map((quote, qi) => (
+                          <div
+                            key={qi}
+                            className="mb-1.5 line-clamp-3 border-l-2 border-[color-mix(in_srgb,var(--primary-foreground)_45%,transparent)] pl-2.5 text-[12.5px] opacity-80"
+                          >
+                            {quote}
+                          </div>
+                        ))}
                         {message.content}
                       </div>
                     </div>
@@ -277,7 +315,7 @@ export default function QuizFollowupTabBody({
               })
             )}
             {thread.error && (
-              <div className="rounded-md border border-red-200 bg-red-50 px-2 py-1 text-[11px] text-red-700 dark:border-red-950/50 dark:bg-red-950/20 dark:text-red-300">
+              <div role="alert" className="rounded-lg bg-red-50 px-2.5 py-1.5 text-[12px] text-red-700 dark:bg-red-950/20 dark:text-red-300">
                 {thread.error}
               </div>
             )}
@@ -289,10 +327,49 @@ export default function QuizFollowupTabBody({
       {/* Composer — the same ChatComposer used on the main chat page,
           wired through FollowupChatComposer to route sends into the
           QuizFollowupController and keep its own state pool. */}
-      <div className="shrink-0 border-t border-[var(--border)]/50 bg-[var(--card)] px-4 pt-3">
-        <FollowupChatComposer context={context} />
+      <div className="shrink-0 bg-[var(--card)] px-1 pt-1">
+        <FollowupChatComposer
+          context={context}
+          resourceCatalog={resourceCatalog}
+          agents={agents}
+          onResponderChange={onResponderChange}
+        />
       </div>
     </div>
+  );
+}
+
+/** One thing the thread is pinned to, in the viewer's own tile style. */
+function PinnedCard({
+  icon: Icon,
+  label,
+  tone = "neutral",
+  children,
+}: {
+  icon: LucideIcon;
+  label: string;
+  tone?: "neutral" | "primary";
+  children: ReactNode;
+}) {
+  const primary = tone === "primary";
+  return (
+    <section
+      className={`${
+        primary
+          ? "rounded-xl bg-[color-mix(in_srgb,var(--primary)_6%,transparent)]"
+          : ACTIVITY_TILE
+      } px-3.5 pb-3 pt-2.5`}
+    >
+      <h3
+        className={`mb-1.5 flex items-center gap-1.5 text-[11.5px] font-medium ${
+          primary ? "text-[var(--primary)]" : "text-[var(--muted-foreground)]"
+        }`}
+      >
+        <Icon size={12} strokeWidth={1.8} aria-hidden="true" />
+        {label}
+      </h3>
+      {children}
+    </section>
   );
 }
 
@@ -310,19 +387,28 @@ function AssistantThreadMessage({
   message: {
     role: "user" | "assistant" | "system";
     content: string;
-    events?: import("@/lib/unified-ws").StreamEvent[];
+    events?: import("@/features/chat/model/protocol").StreamEvent[];
   };
   isStreaming: boolean;
   onSubmitUserReply: (reply: {
     text?: string;
     answers?: Array<{ questionId: string; text: string }>;
-  }) => void;
+  }) => void | boolean | Promise<void | boolean>;
 }) {
   const segments = useMemo(
-    () => extractMessageSegments(message.events),
-    [message.events],
+    () =>
+      extractMessageSegments(message.events, message.content, {
+        streaming: isStreaming,
+      }),
+    [message.events, message.content, isStreaming],
   );
   const hasInlineAskUser = segments.some((s) => s.kind === "ask_user");
+  // Same split as the main chat surface: rounds that ran after a card
+  // render below it, so this top trace keeps only what came before.
+  const headerTraceEvents = useMemo(
+    () => leadingTraceEvents(message.events, segments),
+    [message.events, segments],
+  );
   // Smooth the trailing-text growth via the shared rAF typewriter so
   // the markdown renderer sees a steadily-growing string instead of
   // bursty deltas. Off when ``isStreaming`` is false — the hook
@@ -331,7 +417,7 @@ function AssistantThreadMessage({
 
   return (
     <div className="flex flex-col gap-1.5">
-      <TraceFlow events={message.events ?? []} isStreaming={isStreaming} />
+      <TraceFlow events={headerTraceEvents} isStreaming={isStreaming} />
       {hasInlineAskUser ? (
         segments.map((seg) =>
           seg.kind === "text" ? (
@@ -343,13 +429,21 @@ function AssistantThreadMessage({
                 <MarkdownRenderer content={seg.text} variant="compact" />
               </div>
             ) : null
-          ) : (
+          ) : seg.kind === "trace" ? (
+            <TraceFlow
+              key={seg.key}
+              events={seg.events}
+              isStreaming={isStreaming}
+            />
+          ) : seg.kind === "ask_user" ? (
             <AskUserOptions
               key={seg.key}
               data={seg.data}
               onSubmit={onSubmitUserReply}
             />
-          ),
+          ) : // A mastery question cannot be posed on this surface: the quiz
+          // follow-up chat does not mount the mastery tools.
+          null,
         )
       ) : smoothedContent ? (
         <div className="text-[13px] leading-[1.6] text-[var(--foreground)]">

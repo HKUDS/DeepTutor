@@ -1,10 +1,14 @@
 name: Tests
 
 on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * *"
   push:
     branches:
       - main
       - dev
+      - preview
     paths:
       - "deeptutor/**"
       - "deeptutor_cli/**"
@@ -13,11 +17,14 @@ on:
       - "requirements.txt"
       - "pyproject.toml"
       - "web/**"
+      - "packages/chat-engine/**"
+      - "apps/desktop/**"
       - ".github/workflows/tests.yml"
   pull_request:
     branches:
       - main
       - dev
+      - preview
     paths:
       - "deeptutor/**"
       - "deeptutor_cli/**"
@@ -26,12 +33,90 @@ on:
       - "requirements.txt"
       - "pyproject.toml"
       - "web/**"
+      - "packages/chat-engine/**"
+      - "apps/desktop/**"
       - ".github/workflows/tests.yml"
 
+# A new push supersedes every earlier run for the same PR/branch. Without this,
+# each fix-up commit leaves the previous full matrix running to completion,
+# delaying feedback for the author and every other PR in the queue.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+# Keep Linux runners on the LTS supported by the pinned browser toolchain.
 jobs:
+  desktop:
+    name: Desktop Shell (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows exercises taskkill-based shutdown; the others process groups.
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Check and test the shell
+        working-directory: apps/desktop
+        shell: bash
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+        run: npm ci && npm run check && npm test
+
+  chat-engine:
+    name: Experimental TypeScript Chat Engine
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: packages/chat-engine/package-lock.json
+      - name: Check scheduler contracts and dependency boundaries
+        working-directory: packages/chat-engine
+        run: npm ci && npm test
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install compatibility adapters
+        run: pip install -r requirements/full.txt -r requirements/partners.txt pytest pytest-asyncio
+      - name: Create synthetic model configuration
+        run: |
+          mkdir -p data/user/settings
+          cp tests/fixtures/ci_model_catalog.json data/user/settings/model_catalog.json
+      - name: Exercise chat and partner behavior through TypeScript
+        env:
+          DEEPTUTOR_CHAT_ENGINE: typescript
+          PYTHONPATH: ${{ github.workspace }}
+        run: |
+          pytest -q tests/agents/chat tests/runtime/test_ts_engine.py \
+            tests/services/partners/test_partner_runtime.py \
+            tests/capabilities/test_partner_group_capability.py \
+            tests/capabilities/test_mastery_loop_pipeline.py
+      - name: Exercise the Python reference and durable event subscriptions
+        env:
+          DEEPTUTOR_CHAT_ENGINE: python
+          PYTHONPATH: ${{ github.workspace }}
+        run: |
+          pytest -q tests/agents/chat/test_agent_loop.py \
+            tests/runtime/coordination/test_event_notifications.py \
+            tests/app/test_turn_application_service.py
+      - name: Exercise native model, history, tool boundaries and lazy API admission
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        run: |
+          pytest -q tests/runtime/test_native_engine.py \
+            tests/api/test_router_loader.py
+
   lint:
     name: Lint and Format
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout code
@@ -45,7 +130,7 @@ jobs:
       - name: Install lint tools
         run: |
           python -m pip install --upgrade pip
-          pip install ruff
+          pip install ruff==0.16.0 import-linter==2.11
 
       - name: Run Ruff lint
         run: ruff check .
@@ -53,9 +138,14 @@ jobs:
       - name: Run Ruff format check
         run: ruff format --check .
 
+      - name: Enforce dependency boundaries
+        run: |
+          lint-imports
+          python scripts/check_architecture.py
+
   web-tests:
     name: Web Node Tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout code
@@ -72,22 +162,99 @@ jobs:
         working-directory: web
         run: npm ci --legacy-peer-deps
 
-      - name: Run frontend node tests
+      - name: Run complete deterministic frontend gate
         working-directory: web
-        run: npm run test:node
+        run: npm run check
+
+      - name: Install Playwright Chromium
+        working-directory: web
+        run: npx playwright install --with-deps chromium
+
+      - name: Run interaction, accessibility, and visual matrix audits
+        working-directory: web
+        run: |
+          npm start -- --hostname 127.0.0.1 --port 3000 > /tmp/deeptutor-web-audit.log 2>&1 &
+          audit_server_pid=$!
+          trap 'kill "$audit_server_pid"' EXIT
+          for attempt in $(seq 1 100); do
+            if curl --fail --silent http://127.0.0.1:3000/ > /dev/null; then
+              break
+            fi
+            if ! kill -0 "$audit_server_pid" 2>/dev/null; then
+              cat /tmp/deeptutor-web-audit.log
+              exit 1
+            fi
+            sleep 0.1
+          done
+          WEB_BASE_URL=http://127.0.0.1:3000 npm run audit
+
+  multi-worker-web:
+    name: Four-worker browser acceptance
+    if: vars.DEEPTUTOR_MULTI_WORKER_E2E_URL != ''
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: web
+        run: npm ci --legacy-peer-deps
+
+      - name: Install Playwright Chromium
+        working-directory: web
+        run: npx playwright install --with-deps chromium
+
+      - name: Run desktop and mobile four-worker scenarios
+        working-directory: web
+        run: >-
+          npx playwright test
+          --project=multi-worker-turns-desktop
+          --project=multi-worker-turns-mobile
+        env:
+          DEEPTUTOR_MULTI_WORKER_E2E: "1"
+          WEB_BASE_URL: ${{ vars.DEEPTUTOR_MULTI_WORKER_E2E_URL }}
+          NEXT_PUBLIC_API_BASE: ${{ vars.DEEPTUTOR_MULTI_WORKER_E2E_URL }}
+          DEEPTUTOR_MULTI_WORKER_CONTROL_URL: ${{ vars.DEEPTUTOR_MULTI_WORKER_CONTROL_URL || vars.DEEPTUTOR_MULTI_WORKER_E2E_URL }}
+
+      - name: Upload browser traces and videos
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: multi-worker-browser-evidence
+          path: |
+            web/playwright-report
+            web/test-results
+          if-no-files-found: ignore
 
   import-check:
-    name: Import Check (Python ${{ matrix.python-version }})
-    runs-on: ubuntu-latest
-    continue-on-error: ${{ matrix.experimental == true }}
+    name: Import Check (Python ${{ matrix.python-version }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    env:
+      PYTHONIOENCODING: utf-8
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13"]
-        experimental: [false]
         include:
+          - python-version: "3.11"
+            os: ubuntu-24.04
+          - python-version: "3.12"
+            os: ubuntu-24.04
+          - python-version: "3.13"
+            os: ubuntu-24.04
           - python-version: "3.14"
-            experimental: true
+            os: ubuntu-24.04
+          - python-version: "3.14"
+            os: macos-latest
+          - python-version: "3.14"
+            os: windows-latest
 
     steps:
       - name: Checkout code
@@ -102,41 +269,67 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/pip
-          key: ${{ runner.os }}-pip-${{ matrix.python-version }}-${{ hashFiles('requirements/server.txt', 'requirements/cli.txt') }}
+          key: ${{ runner.os }}-pip-${{ matrix.python-version }}-${{ hashFiles('requirements/full.txt', 'requirements/cli.txt') }}
           restore-keys: |
             ${{ runner.os }}-pip-${{ matrix.python-version }}-
 
       - name: Install minimal dependencies for import check
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements/server.txt
+          pip install -r requirements/full.txt
+          # Exercise project metadata too, especially `requires-python`.
+          pip install -e . --no-deps
 
       - name: Check module imports
         run: |
-          echo "🐍 Testing with Python ${{ matrix.python-version }}"
-          python -c "from deeptutor.runtime.orchestrator import ChatOrchestrator; print('✅ Orchestrator imports OK')"
-          python -c "from deeptutor.runtime.registry.tool_registry import get_tool_registry; print('✅ Tool registry imports OK')"
-          python -c "from deeptutor.runtime.registry.capability_registry import get_capability_registry; print('✅ Capability registry imports OK')"
-          python -c "from deeptutor.services.config.runtime_settings import RuntimeSettingsService; print('✅ RuntimeSettingsService imports OK')"
-          python -c "from deeptutor.api.routers.unified_ws import unified_websocket; print('✅ Unified WS imports OK')"
-          python -c "from deeptutor.services.prompt.manager import PromptManager; print('✅ Prompt manager imports OK')"
-          python -c "from deeptutor.logging import configure_logging, bind_log_context, capture_process_logs, ProcessLogEvent; print('✅ Logging imports OK')"
+          echo "Testing with Python ${{ matrix.python-version }}"
+          python -c "from deeptutor.runtime.orchestrator import ChatOrchestrator; print('Orchestrator imports OK')"
+          python -c "from deeptutor.runtime.registry.tool_registry import get_tool_registry; print('Tool registry imports OK')"
+          python -c "from deeptutor.runtime.registry.capability_registry import get_capability_registry; print('Capability registry imports OK')"
+          python -c "from deeptutor.services.config.runtime_settings import RuntimeSettingsService; print('RuntimeSettingsService imports OK')"
+          python -c "from deeptutor.api.routers.unified_ws import unified_websocket; print('Unified WS imports OK')"
+          python -c "from deeptutor.services.prompt.manager import PromptManager; print('Prompt manager imports OK')"
+          python -c "from deeptutor.logging import configure_logging, bind_log_context, capture_process_logs, ProcessLogEvent; print('Logging imports OK')"
         env:
           PYTHONPATH: ${{ github.workspace }}
 
+      - name: Check lazy startup and isolated worker protocol
+        run: |
+          python -c "import sys; import deeptutor.runtime.registry.tool_registry; assert 'deeptutor.agents.chat.agentic_pipeline' not in sys.modules; print('Tool implementations stay cold')"
+          python -c "from deeptutor.runtime.isolated_worker import run_in_isolated_process_sync; assert run_in_isolated_process_sync('operator:add', 20, 22, timeout=15) == 42; print('Isolated worker protocol OK')"
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+
+      - name: Verify native process ownership and hidden launch on Windows
+        if: runner.os == 'Windows'
+        run: |
+          python -m pip install pytest pytest-asyncio pytest-timeout pywin32
+          # -rA and --durations make a failure triageable without the job log:
+          # without them this step reported only "exit code 1", and the 2026-11-30
+          # failures could not be attributed to a test or a timing margin.
+          python -m pytest -q -rA --durations=15 tests/services/parsing/test_mineru_process_lifecycle.py tests/runtime/test_launcher.py::test_detached_venv_launcher_has_no_console
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+          DEEPTUTOR_HOME: ${{ runner.temp }}/mineru-process-tests
+
   python-tests:
     name: Python Tests (Python ${{ matrix.python-version }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: import-check
-    continue-on-error: ${{ matrix.experimental == true }}
+    services:
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13"]
-        experimental: [false]
-        include:
-          - python-version: "3.14"
-            experimental: true
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
 
     steps:
       - name: Checkout code
@@ -151,16 +344,27 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/pip
-          key: ${{ runner.os }}-pip-${{ matrix.python-version }}-${{ hashFiles('requirements/server.txt', 'requirements/cli.txt', 'requirements/partners.txt') }}
+          key: ${{ runner.os }}-pip-${{ matrix.python-version }}-${{ hashFiles('requirements/full.txt', 'requirements/cli.txt', 'requirements/partners.txt', 'pyproject.toml') }}
           restore-keys: |
             ${{ runner.os }}-pip-${{ matrix.python-version }}-
 
       - name: Install smoke test dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements/server.txt
+          pip install -r requirements/full.txt
           pip install -r requirements/partners.txt
-          pip install pytest pytest-asyncio
+          pip install pytest pytest-asyncio pytest-timeout
+
+      - name: Install optional fastapi-guard
+        run: pip install -r requirements/guard.txt
+
+      - name: Install optional LightRAG SDK
+        if: matrix.python-version == '3.12'
+        run: pip install "lightrag-hku==1.5.7"
+
+      - name: Install optional GraphRAG SDK
+        if: matrix.python-version == '3.12'
+        run: pip install "graphrag>=3.0.1,<4.0.0"
 
       - name: Create minimal runtime config
         run: |
@@ -171,6 +375,7 @@ jobs:
           logging:
             level: WARNING
           YAML
+          cp tests/fixtures/ci_model_catalog.json data/user/settings/model_catalog.json
 
       - name: Run Python tests
         run: |
@@ -178,11 +383,139 @@ jobs:
           pytest -q tests deeptutor/learning/tests
         env:
           PYTHONPATH: ${{ github.workspace }}
+          DEEPTUTOR_TEST_REDIS_URL: redis://127.0.0.1:6379/0
+
+  # Baseline, not a gate: #2354 tracks the Windows-specific failures that keep
+  # this leg red. Running it on the nightly schedule and on demand gives a
+  # comparable count run to run, and it never blocks a pull request.
+  python-tests-windows-baseline:
+    name: Python Tests baseline (windows-latest)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    continue-on-error: true
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache pip packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-baseline-3.12-${{ hashFiles('requirements/full.txt', 'requirements/cli.txt', 'requirements/partners.txt', 'pyproject.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-baseline-3.12-
+
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements/full.txt
+          pip install -r requirements/partners.txt
+          pip install pytest pytest-asyncio pytest-timeout
+
+      - name: Create minimal runtime config
+        shell: bash
+        run: |
+          mkdir -p data/user/settings
+          cat > data/user/settings/main.yaml <<'YAML'
+          system:
+            language: en
+          logging:
+            level: WARNING
+          YAML
+          cp tests/fixtures/ci_model_catalog.json data/user/settings/model_catalog.json
+
+      - name: Run Python tests (baseline)
+        run: pytest -q -rA --durations=25 --junitxml=windows-pytest.xml tests deeptutor/learning/tests
+        env:
+          # cp1252 is the default code page on the Windows runners; without these
+          # the encoding failures in #2354 mask the rest of the run.
+          PYTHONIOENCODING: utf-8
+          PYTHONUTF8: "1"
+          PYTHONPATH: ${{ github.workspace }}
+
+      - name: Summarize the baseline
+        if: always()
+        shell: bash
+        run: |
+          python - <<'PY'
+          import collections, glob, os, sys, xml.etree.ElementTree as ET
+
+          reports = glob.glob("windows-pytest.xml")
+          if not reports:
+              print("no junit report: the run did not reach the test step")
+              sys.exit(0)
+
+          passed = failed = skipped = 0
+          per_file = collections.Counter()
+          for case in ET.parse(reports[0]).iter("testcase"):
+              outcomes = [child.tag for child in case]
+              if "failure" in outcomes or "error" in outcomes:
+                  failed += 1
+                  parts = case.get("classname", "").split(".")
+                  for index, part in enumerate(parts):
+                      if part[:1].isupper():
+                          parts = parts[:index]
+                          break
+                  per_file[".".join(parts) or "?"] += 1
+              elif "skipped" in outcomes:
+                  skipped += 1
+              else:
+                  passed += 1
+
+          summary = f"{passed} passed, {failed} failed, {skipped} skipped"
+          print(summary)
+          for name, count in per_file.most_common(10):
+              print(f"  {count:>3}  {name}")
+          if os.environ.get("GITHUB_STEP_SUMMARY"):
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+                  fh.write(f"### Windows baseline\n\n{summary}\n\n")
+                  for name, count in per_file.most_common(10):
+                      fh.write(f"- {count} x `{name}`\n")
+          PY
+
+      - name: Upload junit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-pytest-report
+          path: windows-pytest.xml
+          if-no-files-found: ignore
+
+  video-lesson-sandbox:
+    name: Video lesson isolation (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install test dependencies
+        run: pip install -r requirements/full.txt pytest pytest-asyncio
+      - name: Check real rendering, isolation, cancellation and timeout
+        env:
+          DEEPTUTOR_TEST_VIDEO_SANDBOX: "1"
+          DEEPTUTOR_REMOTION_RUNTIME: ${{ runner.temp }}/remotion
+          PYTHONPATH: ${{ github.workspace }}
+        run: |
+          pytest -q tests/agents/video_lesson tests/services/sandbox/test_process_cancellation.py
+          node --test tests/services/sandbox/javascript.test.mjs
 
   test-summary:
     name: Test Summary
-    runs-on: ubuntu-latest
-    needs: [lint, web-tests, import-check, python-tests]
+    runs-on: ubuntu-24.04
+    needs: [desktop, chat-engine, lint, web-tests, multi-worker-web, import-check, python-tests, video-lesson-sandbox]
     if: always()
 
     steps:
@@ -192,11 +525,15 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "| Check | Status |" >> $GITHUB_STEP_SUMMARY
           echo "|-------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| macOS desktop shell | ${{ needs.desktop.result == 'success' && '✅ Passed' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| TypeScript chat engine | ${{ needs.chat-engine.result == 'success' && '✅ Passed' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Video lesson isolation | ${{ needs.video-lesson-sandbox.result == 'success' && '✅ Passed' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Lint and format | ${{ needs.lint.result == 'success' && '✅ Passed' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Web node tests | ${{ needs.web-tests.result == 'success' && '✅ Passed' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
-          echo "| Import check (3.11/3.12/3.13; 3.14 best-effort) | ${{ needs.import-check.result == 'success' && '✅ Passed' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
-          echo "| Python tests (3.11/3.12/3.13; 3.14 best-effort) | ${{ needs.python-tests.result == 'success' && '✅ Passed' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Four-worker browser acceptance | ${{ needs.multi-worker-web.result == 'success' && '✅ Passed' || needs.multi-worker-web.result == 'skipped' && '⏭️ Fixture not configured' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Import/lazy/worker check (3.11–3.14; 3.14 on Linux/macOS/Windows) | ${{ needs.import-check.result == 'success' && '✅ Passed' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Python tests (3.11/3.12/3.13/3.14) | ${{ needs.python-tests.result == 'success' && '✅ Passed' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
 
       - name: Fail if tests failed
-        if: needs.lint.result == 'failure' || needs.web-tests.result == 'failure' || needs.import-check.result == 'failure' || needs.python-tests.result == 'failure'
+        if: needs.video-lesson-sandbox.result != 'success' || needs.desktop.result == 'failure' || needs.chat-engine.result == 'failure' || needs.lint.result == 'failure' || needs.web-tests.result == 'failure' || needs.multi-worker-web.result == 'failure' || needs.import-check.result == 'failure' || needs.python-tests.result == 'failure'
         run: exit 1

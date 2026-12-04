@@ -1,6 +1,12 @@
 from __future__ import annotations
 
-from deeptutor.services.memory.document import Document, Entry, parse, serialize
+from deeptutor.services.memory.document import (
+    Document,
+    Entry,
+    anchor_new_entries,
+    parse,
+    serialize,
+)
 
 _SAMPLE = """\
 # Chat memory
@@ -195,6 +201,33 @@ def test_new_format_round_trip_is_idempotent() -> None:
     assert rendered == again
 
 
+def test_round_trip_preserves_footnote_like_token_in_text() -> None:
+    """A ``[^token]`` that is part of the entry text (not a real citation
+    marker) must survive serialize → parse. ``serialize`` only emits integer
+    labels, so a non-integer footnote-like token belongs to the text."""
+    entry_id = "m_01HZK1ABCDEFGHJKMNPQRSTVWX"
+    # No refs: the whole bullet is text, ending in a footnote-like token.
+    doc = Document(
+        title="T",
+        sections=[("S", [Entry(id=entry_id, section="S", text="footnote syntax is [^note]")])],
+    )
+    reparsed = parse(serialize(doc)).all_entries()[0]
+    assert reparsed.text == "footnote syntax is [^note]"
+    assert reparsed.refs == []
+
+    # With a real citation: the token stays in text, the ref still binds.
+    entry_id2 = "m_01HZK1ABCDEFGHJKMNPQRSTVWY"
+    doc2 = Document(
+        title="T",
+        sections=[
+            ("S", [Entry(id=entry_id2, section="S", text="note syntax [^note]", refs=["chat:x"])])
+        ],
+    )
+    reparsed2 = parse(serialize(doc2)).all_entries()[0]
+    assert reparsed2.text == "note syntax [^note]"
+    assert reparsed2.refs == ["chat:x"]
+
+
 def test_parse_tolerates_both_separator_styles_between_markers() -> None:
     """Bullets emitted before the separator change had ``[^1][^2]`` —
     the comma-tolerant parser still binds refs correctly on legacy
@@ -235,3 +268,35 @@ def test_serialize_omits_marker_when_entry_has_no_refs() -> None:
     assert "- t <!--m_01HZK1ABCDEFGHJKMNPQRSTVWX-->" in rendered
     # No footnote definitions block at all when nothing has refs.
     assert "---" not in rendered
+
+
+def test_anchor_new_entries_keeps_hand_written_bullets() -> None:
+    md = """# X
+
+- before any section
+
+## S
+- typed by hand [^1]
+- kept <!--m_01HZK1ABCDEFGHJKMNPQRSTVWX-->
+
+some prose
+
+---
+
+[^1]: chat:01
+"""
+    anchored = anchor_new_entries(md)
+    entries = parse(anchored).all_entries()
+    assert [(e.text, e.refs) for e in entries] == [
+        ("typed by hand", ["chat:01"]),
+        ("kept", []),
+    ]
+    assert entries[1].id == "m_01HZK1ABCDEFGHJKMNPQRSTVWX"
+    # Only the unanchored bullet inside a section changes.
+    changed = [line for line in anchored.splitlines() if line not in md.splitlines()]
+    assert len(changed) == 1 and changed[0].startswith("- typed by hand [^1] <!--m_")
+
+
+def test_anchor_new_entries_leaves_serialized_docs_unchanged() -> None:
+    assert anchor_new_entries(_SAMPLE) == _SAMPLE
+    assert anchor_new_entries(_NEW_SAMPLE) == _NEW_SAMPLE

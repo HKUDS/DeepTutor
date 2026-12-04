@@ -4,12 +4,45 @@ import { Fragment, memo, useMemo } from "react";
 
 import MarkdownRenderer from "@/components/common/MarkdownRenderer";
 import ModelThinkingCard from "@/components/common/ModelThinkingCard";
+import { useReading } from "@/context/ReadingContext";
+import { contentLang } from "@/lib/content-lang";
+import type { StreamEvent } from "@/features/chat/model/protocol";
 import {
   hasVisibleMarkdownContent,
+  repairChineseEmphasis,
+  repairMalformedStrongEmphasis,
   stripArtifactAnnotations,
 } from "@/lib/markdown-display";
+import {
+  linkifyLocatorCitations,
+  verifiedReadingLocators,
+} from "@/lib/reading-citations";
+import { linkifyMediaTimestamps } from "@/lib/reading-media-citations";
 import { parseModelThinkingSegments } from "@/lib/think-segments";
 import { useSmoothStreamText } from "@/hooks/useSmoothStreamText";
+import { AnswerCard } from "@/features/chat/inline-answers/AnswerCard";
+import {
+  splitAnswerMarkers,
+  type AnswerMarkerPart,
+} from "@/features/chat/inline-answers/markers";
+
+/** The prose immediately before the marker, for the collapsed answer chip. */
+function precedingQuestion(parts: AnswerMarkerPart[], index: number): string {
+  for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
+    const part = parts[cursor];
+    if (part.type !== "text") continue;
+    const paragraphs = part.content.trim().split(/\n\s*\n/).filter(Boolean);
+    const candidate = paragraphs[paragraphs.length - 1];
+    if (candidate?.trim()) {
+      return candidate
+        .replace(/[*_`#>]/g, "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 160);
+    }
+  }
+  return "";
+}
 
 interface AssistantResponseProps {
   content: string;
@@ -23,17 +56,70 @@ interface AssistantResponseProps {
    * in that case.
    */
   isStreaming?: boolean;
+  readingMaterialId?: string;
+  readingMaterialRevision?: number;
+  events?: StreamEvent[];
+  language?: string;
+  /** Assistant message id, used to anchor inline answer cards and their chips. */
+  messageId?: number;
 }
 
 function AssistantResponseImpl({
   content,
   className = "text-[16px] leading-[1.75]",
   isStreaming = false,
+  readingMaterialId,
+  readingMaterialRevision,
+  events,
+  language,
+  messageId,
 }: AssistantResponseProps) {
   const displayContent = useSmoothStreamText(content, isStreaming);
+  // A locator becomes interactive only when this turn's persisted reading-tool
+  // events prove it belongs to the material that was open for the turn. The
+  // currently open material is used only for an extra range check; it never
+  // supplies identity for a historical answer.
+  const { material } = useReading();
+  const verifiedLocators = useMemo(
+    () =>
+      verifiedReadingLocators(
+        events,
+        readingMaterialId,
+        readingMaterialRevision,
+      ),
+    [events, readingMaterialId, readingMaterialRevision],
+  );
+  const citedContent = useMemo(() => {
+    if (
+      material?.unit === "segment" &&
+      (!readingMaterialId || material.material_id === readingMaterialId) &&
+      (!readingMaterialRevision ||
+        material.revision === readingMaterialRevision)
+    ) {
+      return linkifyMediaTimestamps(displayContent);
+    }
+    return readingMaterialId && verifiedLocators.size > 0
+      ? linkifyLocatorCitations(displayContent, {
+          materialId: readingMaterialId,
+          materialRevision: readingMaterialRevision,
+          allowedLocators: verifiedLocators,
+          ...(material?.material_id === readingMaterialId &&
+          (!readingMaterialRevision ||
+            material.revision === readingMaterialRevision)
+            ? { maxLocator: material.unit_count }
+            : {}),
+        })
+      : displayContent;
+  }, [
+    displayContent,
+    material,
+    readingMaterialId,
+    readingMaterialRevision,
+    verifiedLocators,
+  ]);
   const segments = useMemo(
-    () => parseModelThinkingSegments(stripArtifactAnnotations(displayContent)),
-    [displayContent],
+    () => parseModelThinkingSegments(stripArtifactAnnotations(citedContent)),
+    [citedContent],
   );
 
   // Decide whether the message has anything worth rendering. We consider both
@@ -43,7 +129,9 @@ function AssistantResponseImpl({
   const hasRenderableSegment = useMemo(() => {
     return segments.some((segment) => {
       if (segment.kind === "think") return segment.content.trim().length > 0;
-      return hasVisibleMarkdownContent(segment.content);
+      return splitAnswerMarkers(segment.content).some(
+        (part) => part.type === "answer" || hasVisibleMarkdownContent(part.content),
+      );
     });
   }, [segments]);
 
@@ -53,13 +141,16 @@ function AssistantResponseImpl({
   // structured landmark. aria-live="polite" + aria-atomic="false" announces
   // streamed-in content as the user pauses, without re-reading the whole
   // bubble each token. Together this is the minimal pattern that turns a
-  // silent stream into an audible one.
+  // silent stream into an audible one. ``lang`` scopes the reply's language
+  // to the message text so the ``:lang()`` CJK font stacks in globals.css
+  // apply to chat prose without touching surrounding chrome.
   return (
     <div
       role="article"
       aria-live="polite"
       aria-atomic="false"
       className={className}
+      lang={contentLang(language)}
     >
       {segments.map((segment, index) => {
         if (segment.kind === "think") {
@@ -71,18 +162,45 @@ function AssistantResponseImpl({
             />
           );
         }
+        const repairedContent = isStreaming
+          ? repairMalformedStrongEmphasis(segment.content)
+          : repairChineseEmphasis(
+              repairMalformedStrongEmphasis(segment.content),
+              language,
+            );
 
-        if (!hasVisibleMarkdownContent(segment.content)) {
+        const parts = splitAnswerMarkers(repairedContent);
+        if (
+          !parts.some(
+            (part) =>
+              part.type === "answer" || hasVisibleMarkdownContent(part.content),
+          )
+        ) {
           return <Fragment key={`text-${index}`} />;
         }
 
         return (
-          <MarkdownRenderer
-            key={`text-${index}`}
-            content={segment.content}
-            variant="prose"
-            className="text-[var(--foreground)]"
-          />
+          <Fragment key={`text-${index}`}>
+            {parts.map((part, partIndex) =>
+              part.type === "answer" ? (
+                <AnswerCard
+                  key={`answer-${index}-${partIndex}-${part.id}`}
+                  messageId={messageId}
+                  questionId={part.id}
+                  question={precedingQuestion(parts, partIndex)}
+                  disabled={isStreaming || messageId === undefined}
+                />
+              ) : hasVisibleMarkdownContent(part.content) ? (
+                <MarkdownRenderer
+                  key={`text-${index}-${partIndex}`}
+                  content={part.content}
+                  variant="prose"
+                  learningTextSize={16}
+                  className="text-[var(--foreground)]"
+                />
+              ) : null,
+            )}
+          </Fragment>
         );
       })}
     </div>

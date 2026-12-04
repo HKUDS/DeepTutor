@@ -52,6 +52,28 @@ def test_vault_search_and_list_skip_internal_dirs(tmp_path: Path) -> None:
     assert all(".obsidian" not in p for p in V.list_notes(tmp_path))
 
 
+def test_vault_search_survives_undecodable_note(tmp_path: Path) -> None:
+    # Issue #915: one undecodable byte must not abort the whole vault search.
+    _seed_vault(tmp_path)
+    (tmp_path / "broken.md").write_bytes(b"hello \xe5\xaa world\n")
+    assert [h["path"] for h in V.search_notes(tmp_path, "light")] == ["notes/Photosynthesis.md"]
+
+
+def test_vault_read_tolerates_undecodable_bytes(tmp_path: Path) -> None:
+    # Issue #915: read_note should degrade (replacement char) instead of raising.
+    (tmp_path / "broken.md").write_bytes(b"# title\nhello \xe5\xaa world\n")
+    note = V.read_note(tmp_path, "broken")
+    assert "\ufffd" in note["body"]
+
+
+def test_vault_scans_survive_undecodable_note(tmp_path: Path) -> None:
+    # Issue #915: backlinks and tag collection iterate the same files.
+    _seed_vault(tmp_path)
+    (tmp_path / "broken.md").write_bytes(b"hello \xe5\xaa world\n")
+    assert [b["path"] for b in V.backlinks(tmp_path, "Photosynthesis")] == ["Index.md"]
+    assert {row["tag"] for row in V.collect_tags(tmp_path)} == {"biology"}
+
+
 def test_vault_links_and_backlinks_follow_wikilinks(tmp_path: Path) -> None:
     _seed_vault(tmp_path)
     assert V.outgoing_links(tmp_path, "Photosynthesis") == ["Chlorophyll"]
@@ -121,7 +143,11 @@ def test_capability_active_injects_vault_path(monkeypatch, tmp_path: Path) -> No
     # ...but never for a non-obsidian tool.
     assert "_vault_path" not in cap.augment_kwargs("rag", {}, ctx)
     block = cap.system_block(ctx, language="en", prompts={})
-    assert block is not None and "myvault" in block.content
+    assert block is not None and "{vault_name}" not in block.content
+    assert "myvault" not in block.content
+    snapshot = cap.runtime_snapshot(ctx, language="en", prompts={})
+    assert snapshot is not None and snapshot.name == "obsidian_vault"
+    assert "myvault" in snapshot.content
 
 
 def test_binding_resolved_once_and_cached(monkeypatch, tmp_path: Path) -> None:
@@ -173,19 +199,73 @@ async def test_read_missing_note_is_graceful(tmp_path: Path) -> None:
     assert res.success is False  # VaultError surfaced as a clean failure
 
 
+@pytest.mark.asyncio
+async def test_read_note_with_date_frontmatter(tmp_path: Path) -> None:
+    # Issue #914: unquoted YAML dates parse to datetime.date, which json.dumps
+    # cannot serialize without default=str — obsidian_read must not crash.
+    (tmp_path / "dated.md").write_text(
+        "---\ntype: item-bank\ncreated: 2026-08-11\n---\n\n# Body\n\ntext\n",
+        encoding="utf-8",
+    )
+    res = await ObsidianReadTool().execute(note="dated.md", _vault_path=str(tmp_path))
+    assert res.success is True
+    payload = json.loads(res.content)
+    assert payload["frontmatter"]["created"] == "2026-08-11"
+
+
 # ---- exclusivity & registry --------------------------------------------------
 
 
-def test_exclusive_compose_drops_everything_but_owned_and_ask_user() -> None:
+def test_exclusive_compose_drops_builtins_but_keeps_coexisting_rag() -> None:
+    # Issue #650: an exclusive capability drops chat built-ins / composer
+    # toggles, but the KB built-ins coexist when has_kb is set — co-selected
+    # LlamaIndex KBs the capability does not own stay searchable, enumerable,
+    # and frontier-expandable. Other flags (code/memory) stay dropped.
     composed = compose_enabled_tools(
         registry=get_tool_registry(),
         requested_tools=["web_search", "reason"],
         optional_whitelist=["web_search", "reason"],
-        mount_flags=ToolMountFlags(has_kb=True, has_code=True, has_memory=True),
+        mount_flags=ToolMountFlags(has_kb=True, has_exec=True, has_memory=True),
         capability_owned=["obsidian_search", "obsidian_read"],
         exclusive=True,
     )
-    assert set(composed) == {"obsidian_search", "obsidian_read", "ask_user"}
+    assert set(composed) == {
+        "workspace_list",
+        "workspace_read",
+        "workspace_search",
+        "workspace_present",
+        "write_note",
+        "search_notes",
+        "obsidian_search",
+        "obsidian_read",
+        "rag",
+        "kb_files",
+        "knowledge_frontier",
+        "ask_user",
+    }
+
+
+def test_exclusive_compose_pure_vault_mounts_no_rag() -> None:
+    # No coexisting KBs (has_kb=False) → pure vault turn, rag stays off.
+    composed = compose_enabled_tools(
+        registry=get_tool_registry(),
+        requested_tools=["web_search"],
+        optional_whitelist=["web_search"],
+        mount_flags=ToolMountFlags(has_kb=False),
+        capability_owned=["obsidian_search", "obsidian_read"],
+        exclusive=True,
+    )
+    assert set(composed) == {
+        "workspace_list",
+        "workspace_read",
+        "workspace_search",
+        "workspace_present",
+        "write_note",
+        "search_notes",
+        "obsidian_search",
+        "obsidian_read",
+        "ask_user",
+    }
 
 
 def test_registry_flags_obsidian_turn_as_exclusive(monkeypatch, tmp_path: Path) -> None:
@@ -194,3 +274,90 @@ def test_registry_flags_obsidian_turn_as_exclusive(monkeypatch, tmp_path: Path) 
     plain_turn = UnifiedContext(user_message="hi", knowledge_bases=["plain-kb"])
     assert any_exclusive_capability_active(obsidian_turn) is True
     assert any_exclusive_capability_active(plain_turn) is False
+
+
+def test_owned_kbs_reports_only_vault_refs(monkeypatch, tmp_path: Path) -> None:
+    # Issue #650: the capability owns only the vault; a co-selected LlamaIndex KB
+    # must NOT be reported as owned (so it keeps its rag surface).
+    _bind(monkeypatch, str(tmp_path))  # only "myvault" resolves as obsidian
+    cap = ObsidianCapability()
+    ctx = UnifiedContext(user_message="hi", knowledge_bases=["myvault", "kb-plain"])
+    assert cap.owned_kbs(ctx) == {"myvault"}
+
+
+def test_obsidian_vault_refs_enumerates_every_selected_vault(monkeypatch, tmp_path: Path) -> None:
+    def fake(ref):
+        if ref in {"vaultA", "vaultB"}:
+            return {"name": ref, "type": "obsidian", "vault_path": str(tmp_path)}
+        return {"name": ref, "type": None}
+
+    monkeypatch.setattr("deeptutor.multi_user.knowledge_access.resolve_kb_metadata", fake)
+    ctx = UnifiedContext(user_message="hi", knowledge_bases=["vaultA", "kb1", "vaultB"])
+    assert obsidian_binding.obsidian_vault_refs(ctx) == {"vaultA", "vaultB"}
+
+
+# ---- failures must be legible, and must not corrupt the vault ----------------
+
+
+def _write_undecodable(root: Path, name: str = "broken.md") -> Path:
+    path = root / name
+    path.write_bytes(b"hello \xe5\xaa world\n")
+    return path
+
+
+def test_vault_refuses_to_rewrite_an_undecodable_note(tmp_path: Path) -> None:
+    """Lenient reads have a strict counterpart: a read-modify-write must not
+    launder undecodable bytes into U+FFFD, and must say so as a VaultError so
+    the tool layer can explain it instead of failing opaquely."""
+    path = _write_undecodable(tmp_path)
+    original = path.read_bytes()
+
+    for operation in (
+        lambda: V.append_note(tmp_path, "broken", "more"),
+        lambda: V.set_property(tmp_path, "broken", "status", "draft"),
+    ):
+        with pytest.raises(V.VaultError, match="not valid UTF-8"):
+            operation()
+
+    assert path.read_bytes() == original
+
+
+@pytest.mark.asyncio
+async def test_append_to_undecodable_note_explains_itself(tmp_path: Path) -> None:
+    """The model gets a message it can act on, not an unknown error."""
+    _write_undecodable(tmp_path)
+
+    res = await ObsidianAppendTool().execute(
+        note="broken.md", content="x", _vault_path=str(tmp_path)
+    )
+
+    assert res.success is False
+    assert "not valid UTF-8" in res.content and "encoding" in res.content
+
+
+@pytest.mark.asyncio
+async def test_datetime_frontmatter_serialises_as_iso(tmp_path: Path) -> None:
+    """A YAML timestamp is a datetime; str() would render it with a space."""
+    (tmp_path / "stamped.md").write_text(
+        "---\ncreated: 2026-08-11 09:30:00\n---\n\nbody\n", encoding="utf-8"
+    )
+
+    res = await ObsidianReadTool().execute(note="stamped.md", _vault_path=str(tmp_path))
+
+    assert json.loads(res.content)["frontmatter"]["created"] == "2026-08-11T09:30:00"
+
+
+@pytest.mark.asyncio
+async def test_unexpected_tool_failure_names_its_cause(tmp_path: Path, monkeypatch) -> None:
+    """Issue #914: a non-VaultError escaping the tool left the model with
+    "An unknown error occurred" and nothing to act on."""
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("disk went away")
+
+    monkeypatch.setattr(V, "read_note", boom)
+
+    res = await ObsidianReadTool().execute(note="whatever", _vault_path=str(tmp_path))
+
+    assert res.success is False
+    assert "RuntimeError" in res.content and "disk went away" in res.content

@@ -2,21 +2,20 @@
 
 ``update_folder_sync_state()`` used to mutate the loaded metadata dict and
 return without writing it back, so ``last_sync``/``synced_files`` silently
-vanished while the API layer logged success. These tests pin the write-back
-and the atomicity contract of the metadata writer.
+vanished while the API layer logged success. These tests pin the write-back.
+The atomicity contract of the shared writer lives in
+``tests/services/test_file_io.py``.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
-import threading
 
-import pytest
-
-from deeptutor.knowledge.config_store import KBConfigStore, write_json_atomic
+from deeptutor.api.routers.knowledge import LinkedFolderInfo
+from deeptutor.knowledge import manager as manager_module
 from deeptutor.knowledge.manager import KnowledgeBaseManager
-from deeptutor.knowledge.metadata_store import get_metadata_store
 
 
 def _manager_with_linked_folder(tmp_path: Path) -> tuple[KnowledgeBaseManager, Path, str, Path]:
@@ -33,6 +32,7 @@ def _manager_with_linked_folder(tmp_path: Path) -> tuple[KnowledgeBaseManager, P
     doc.write_text("hello", encoding="utf-8")
 
     folder_info = manager.link_folder("kb", str(source))
+    assert folder_info["last_sync"] is None
     return manager, kb_dir / "metadata.json", folder_info["id"], doc
 
 
@@ -53,6 +53,9 @@ def test_update_folder_sync_state_persists_to_disk(tmp_path: Path) -> None:
     assert "last_sync" in folder
     assert str(doc) in folder["synced_files"]
 
+    info = LinkedFolderInfo(**folder)
+    assert info.last_sync == folder["last_sync"]
+
 
 def test_update_folder_sync_state_unknown_folder_writes_nothing(tmp_path: Path) -> None:
     manager, metadata_file, _folder_id, doc = _manager_with_linked_folder(tmp_path)
@@ -63,109 +66,90 @@ def test_update_folder_sync_state_unknown_folder_writes_nothing(tmp_path: Path) 
     assert metadata_file.read_bytes() == before
 
 
-def test_concurrent_folder_links_keep_both_entries(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_sync_snapshot_preserves_change_made_during_indexing(tmp_path: Path) -> None:
+    manager, _metadata_file, folder_id, doc = _manager_with_linked_folder(tmp_path)
+    staged_mtime = "2026-09-01T10:00:00"
+    manager.update_folder_sync_state("kb", folder_id, [str(doc)], {str(doc): staged_mtime})
+
+    changes = manager.detect_folder_changes("kb", folder_id)
+    assert changes["modified_files"] == [str(doc)]
+
+
+def test_empty_successful_sync_records_last_sync_without_changing_file_state(
+    tmp_path: Path,
 ) -> None:
-    manager, metadata_file, _folder_id, _doc = _manager_with_linked_folder(tmp_path)
-    first = tmp_path / "first"
-    second = tmp_path / "second"
-    first.mkdir()
-    second.mkdir()
-    (first / "first.md").write_text("one", encoding="utf-8")
-    (second / "second.md").write_text("two", encoding="utf-8")
+    manager, metadata_file, folder_id, doc = _manager_with_linked_folder(tmp_path)
+    manager.update_folder_sync_state("kb", folder_id, [str(doc)])
+    before = json.loads(metadata_file.read_text(encoding="utf-8"))["linked_folders"][0]
 
-    entered = threading.Event()
-    release = threading.Event()
-    original = KBConfigStore.transaction
+    manager.update_folder_sync_state("kb", folder_id, [])
 
-    def stall_first_metadata_transaction(self, mutate):
-        if self.config_path == metadata_file and not entered.is_set():
+    after = json.loads(metadata_file.read_text(encoding="utf-8"))["linked_folders"][0]
+    assert after["last_sync"]
+    assert after["last_sync"] >= before["last_sync"]
+    assert after["synced_files"] == before["synced_files"]
 
-            def stalled(metadata):
-                entered.set()
-                assert release.wait(10)
-                return mutate(metadata)
 
-            return original(self, stalled)
-        return original(self, mutate)
+def test_update_folder_sync_state_mtime_failure_is_visible_not_fake_synced(
+    tmp_path: Path,
+    caplog,
+    monkeypatch,
+) -> None:
+    """A per-file mtime recording failure must surface, not vanish.
 
-    monkeypatch.setattr(KBConfigStore, "transaction", stall_first_metadata_transaction)
-    failures: list[BaseException] = []
+    ``update_folder_sync_state()`` used to swallow stat/fromtimestamp errors
+    with ``except Exception: pass``. The sync then reported success while the
+    file's state was never recorded, hiding the degradation. The failure must
+    be logged and the file must stay un-recorded so the next scan re-syncs it.
+    """
+    manager, metadata_file, folder_id, doc = _manager_with_linked_folder(tmp_path)
 
-    def link(path: Path) -> None:
-        try:
-            manager.link_folder("kb", str(path))
-        except BaseException as exc:  # pragma: no cover - assertion diagnostic
-            failures.append(exc)
+    flavour = type(Path())  # PosixPath on POSIX, WindowsPath on Windows
 
-    one = threading.Thread(target=link, args=(first,))
-    two = threading.Thread(target=link, args=(second,))
-    one.start()
-    assert entered.wait(10)
-    two.start()
-    release.set()
-    one.join(10)
-    two.join(10)
+    class _VanishedMidStatPath(flavour):
+        """exists() wins the race, stat() loses it (source vanished mid-sync)."""
 
-    assert not failures
-    assert not one.is_alive() and not two.is_alive()
+        def exists(self, **kwargs):
+            return True
+
+        def stat(self, **kwargs):
+            raise OSError("source vanished before stat")
+
+    monkeypatch.setattr(manager_module, "Path", _VanishedMidStatPath)
+
+    with caplog.at_level(logging.WARNING, logger="deeptutor.knowledge.manager"):
+        manager.update_folder_sync_state("kb", folder_id, [str(doc)])
+
+    # Visibility: the swallowed failure is now a logged warning naming the file.
+    warnings_for_doc = [
+        record
+        for record in caplog.records
+        if record.levelno >= logging.WARNING and str(doc) in record.getMessage()
+    ]
+    assert warnings_for_doc, f"expected a logged warning mentioning {doc}, got none"
+
+    # Fallback semantics: the file is not marked synced, so the next scan
+    # re-detects it instead of trusting a fabricated "already synced" state.
     on_disk = json.loads(metadata_file.read_text(encoding="utf-8"))
-    assert {item["path"] for item in on_disk["linked_folders"]} == {
-        str((tmp_path / "notes").resolve()),
-        str(first.resolve()),
-        str(second.resolve()),
-    }
+    folder = on_disk["linked_folders"][0]
+    assert folder["last_sync"]
+    assert str(doc) not in folder["synced_files"]
+    assert folder["file_count"] == 0
+    assert manager.detect_folder_changes("kb", folder_id)["new_files"] == [str(doc)]
 
 
-def test_metadata_store_preserves_unrelated_metadata_updates(tmp_path: Path) -> None:
-    """Metadata writers share one serialized read-modify-write primitive."""
-    metadata_file = tmp_path / "metadata.json"
-    first = get_metadata_store(metadata_file)
-    second = get_metadata_store(metadata_file)
-    entered = threading.Event()
-    release = threading.Event()
+def test_unlink_removes_only_the_source_registration(tmp_path: Path) -> None:
+    manager, _metadata_file, folder_id, _doc = _manager_with_linked_folder(tmp_path)
+    kb_dir = manager.base_dir / "kb"
+    raw_file = kb_dir / "raw" / "note.md"
+    index_marker = kb_dir / "version-1" / "index.marker"
+    raw_file.parent.mkdir(parents=True)
+    index_marker.parent.mkdir(parents=True)
+    raw_file.write_text("imported", encoding="utf-8")
+    index_marker.write_text("index", encoding="utf-8")
 
-    def slow_mutate(metadata: dict) -> None:
-        metadata["linked_folders"] = [{"id": "folder"}]
-        entered.set()
-        assert release.wait(10)
+    assert manager.unlink_folder("kb", folder_id) is True
 
-    thread = threading.Thread(target=first.transaction, args=(slow_mutate,))
-    thread.start()
-    assert entered.wait(10)
-
-    second_thread = threading.Thread(
-        target=second.transaction,
-        args=(lambda metadata: metadata.setdefault("file_hashes", {}).update({"note.md": "hash"}),),
-    )
-    second_thread.start()
-    release.set()
-    thread.join(10)
-    second_thread.join(10)
-
-    assert not thread.is_alive() and not second_thread.is_alive()
-    assert json.loads(metadata_file.read_text(encoding="utf-8")) == {
-        "linked_folders": [{"id": "folder"}],
-        "file_hashes": {"note.md": "hash"},
-    }
-
-
-def test_metadata_store_never_recreates_a_deleted_kb_directory(tmp_path: Path) -> None:
-    metadata_file = tmp_path / "deleted-kb" / "metadata.json"
-
-    with pytest.raises(FileNotFoundError):
-        get_metadata_store(metadata_file).transaction(lambda metadata: metadata.update(ok=True))
-
-    assert not metadata_file.parent.exists()
-
-
-def test_write_json_atomic_preserves_original_on_failure(tmp_path: Path) -> None:
-    target = tmp_path / "metadata.json"
-    target.write_text('{"ok": true}', encoding="utf-8")
-
-    with pytest.raises(TypeError):
-        write_json_atomic(target, {"bad": object()})
-
-    assert json.loads(target.read_text(encoding="utf-8")) == {"ok": True}
-    # The failed write must not litter temp files next to the target.
-    assert [p.name for p in tmp_path.iterdir()] == ["metadata.json"]
+    assert manager.get_linked_folders("kb") == []
+    assert raw_file.read_text(encoding="utf-8") == "imported"
+    assert index_marker.read_text(encoding="utf-8") == "index"

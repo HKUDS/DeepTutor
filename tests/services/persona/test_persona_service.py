@@ -11,6 +11,7 @@ from deeptutor.services.persona.service import (
     PersonaExistsError,
     PersonaNotFoundError,
     PersonaService,
+    load_visible_for_context,
 )
 
 
@@ -112,3 +113,50 @@ def test_migrate_is_idempotent(tmp_path: Path) -> None:
     assert service.migrate_legacy_skills(skills_root) == ["teacher"]
     # second run finds nothing new
     assert service.migrate_legacy_skills(skills_root) == []
+
+
+def test_seed_presets_creates_defaults(service: PersonaService) -> None:
+    # Issue #659: fresh installs must expose peer / teacher / research-assistant.
+    seeded = service.seed_presets()
+    assert set(seeded) == {"peer", "teacher", "research-assistant"}
+    names = {p.name for p in service.list_personas()}
+    assert {"peer", "teacher", "research-assistant"} <= names
+    teacher = service.get_detail("teacher")
+    assert teacher.description  # frontmatter description survived
+    assert "Teacher Mode" in teacher.content
+
+
+def test_seed_presets_is_idempotent_and_non_destructive(service: PersonaService) -> None:
+    service.seed_presets()
+    # A user edit to a seeded persona must not be clobbered by a later seed.
+    service.update("peer", content="---\nname: peer\ndescription: mine\n---\n\nCustom body.")
+    assert service.seed_presets() == []  # nothing re-seeded
+    assert "Custom body." in service.get_detail("peer").content
+
+
+def test_load_visible_for_context_falls_back_to_admin_presets(
+    tmp_path: Path,
+) -> None:
+    # Admin in an explicit workspace: local dir empty, presets live on the
+    # account-level admin tree. Selecting one must still inject the body.
+    workspace = PersonaService(root=tmp_path / "workspace" / "personas")
+    admin = PersonaService(root=tmp_path / "admin" / "personas")
+    admin.seed_presets()
+
+    rendered = load_visible_for_context("teacher", workspace=workspace, admin=admin)
+    assert "## Active Persona" in rendered
+    assert "### Persona: teacher" in rendered
+    assert workspace.load_for_context("teacher") == ""
+
+
+def test_load_visible_for_context_prefers_workspace_shadow(
+    tmp_path: Path,
+) -> None:
+    workspace = PersonaService(root=tmp_path / "workspace" / "personas")
+    admin = PersonaService(root=tmp_path / "admin" / "personas")
+    admin.seed_presets()
+    workspace.create("teacher", "Mine", "Local voice.")
+
+    rendered = load_visible_for_context("teacher", workspace=workspace, admin=admin)
+    assert "Local voice." in rendered
+    assert "Teacher Mode" not in rendered

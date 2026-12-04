@@ -16,10 +16,11 @@ from pathlib import Path
 import shutil
 from typing import Literal
 
+from deeptutor.services.file_io import atomic_write_text
 from deeptutor.services.memory import consolidator, paths, trace
 from deeptutor.services.memory.consolidator import ConsolidateResult, OnEvent
-from deeptutor.services.memory.document import Document, parse, serialize
-from deeptutor.services.memory.ops import AddOp, ApplyReport, EditOp
+from deeptutor.services.memory.document import Document, anchor_new_entries, parse, serialize
+from deeptutor.services.memory.ops import AddOp, ApplyReport, EditOp, OpResult
 from deeptutor.services.memory.ops import apply as ops_apply
 from deeptutor.services.memory.paths import L3Slot, Surface
 from deeptutor.services.memory.trace import TraceEvent
@@ -28,7 +29,28 @@ logger = logging.getLogger(__name__)
 
 Layer = Literal["L2", "L3"]
 
-_V1_FILES = ("PROFILE.md", "SUMMARY.md")
+_V1_FILES = ("PROFILE.md", "SOUL.md", "SUMMARY.md")
+
+
+def _normalize_pref_text(text: str) -> str:
+    """Whitespace/case-insensitive key for duplicate-preference detection."""
+    return " ".join(str(text or "").split()).casefold()
+
+
+def _find_duplicate_preference(doc: Document, section: str, text: str):
+    """Return an existing entry in ``section`` whose text matches ``text``.
+
+    Read-only — does not create the section if it is absent.
+    """
+    target = _normalize_pref_text(text)
+    if not target:
+        return None
+    for entry in doc.all_entries():
+        if entry.section == section and _normalize_pref_text(entry.text) == target:
+            return entry
+    return None
+
+
 _NO_MEMORY = (
     "(No memory available — interact with DeepTutor and update from the Memory page to build one.)"
 )
@@ -86,7 +108,7 @@ class MemoryStore:
         """Direct user-driven save from the workbench editor."""
         path = self._path(layer, key)
         async with self._lock_for(path):
-            await asyncio.to_thread(_atomic_write, path, md)
+            await asyncio.to_thread(atomic_write_text, path, anchor_new_entries(md))
 
     async def delete_entry(self, layer: Layer, key: str, entry_id: str) -> bool:
         path = self._path(layer, key)
@@ -96,7 +118,7 @@ class MemoryStore:
             doc = parse(path.read_text(encoding="utf-8"))
             if not doc.remove(entry_id):
                 return False
-            await asyncio.to_thread(_atomic_write, path, serialize(doc))
+            await asyncio.to_thread(atomic_write_text, path, serialize(doc))
             return True
 
     # ── L2 / L3 write (consolidator paths) ────────────────────────────────
@@ -167,7 +189,7 @@ class MemoryStore:
             report = ops_apply(doc, ops)
             if report.accepted and ops:
                 path.parent.mkdir(parents=True, exist_ok=True)
-                await asyncio.to_thread(_atomic_write, path, serialize(doc))
+                await asyncio.to_thread(atomic_write_text, path, serialize(doc))
             return report
 
     async def write_preference(
@@ -191,6 +213,26 @@ class MemoryStore:
             )
             section = "Preferences"
             if op == "add":
+                # Idempotent add: preferences.md is never auto-consolidated
+                # (see update_l3), so an identical bullet added again would
+                # persist forever as a duplicate. Guided-learning turns are
+                # highly tool-driven and long-running, so the model tends to
+                # re-issue the same write_memory across turns (issue #647).
+                # Short-circuit to a no-op that reports the existing entry as
+                # already saved instead of appending a duplicate.
+                duplicate = _find_duplicate_preference(doc, section, text)
+                if duplicate is not None:
+                    return ApplyReport(
+                        accepted=True,
+                        results=[
+                            OpResult(
+                                op=AddOp(section=section, text=text, refs=[trace_id]),
+                                status="applied",
+                                entry_id=duplicate.id,
+                                detail="duplicate",
+                            )
+                        ],
+                    )
                 report = ops_apply(
                     doc,
                     [AddOp(section=section, text=text, refs=[trace_id])],
@@ -209,7 +251,7 @@ class MemoryStore:
                     ],
                 )
             if report.accepted:
-                await asyncio.to_thread(_atomic_write, path, serialize(doc))
+                await asyncio.to_thread(atomic_write_text, path, serialize(doc))
             if reason:
                 # Surface the reason in logs for workbench observability.
                 logger.info("write_memory %s id=%s reason=%s", op, target_id or "new", reason)
@@ -409,10 +451,3 @@ def _default_title(layer: Layer, key: str) -> str:
         "scope": "Knowledge scope",
         "preferences": "Preferences",
     }.get(key, key)
-
-
-def _atomic_write(path: Path, content: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(content, encoding="utf-8")
-    tmp.replace(path)

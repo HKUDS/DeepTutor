@@ -10,14 +10,9 @@ scope is installed via ``user_context(...)``.
 
 from __future__ import annotations
 
+from deeptutor.core.identities import PARTNER_USER_PREFIX, is_partner_user_id, partner_user_id
 from deeptutor.multi_user.models import CurrentUser, UserScope
 from deeptutor.partners.config.paths import get_partner_workspace
-
-PARTNER_USER_PREFIX = "partner_"
-
-
-def partner_user_id(partner_id: str) -> str:
-    return f"{PARTNER_USER_PREFIX}{partner_id}"
 
 
 def partner_scope(partner_id: str) -> UserScope:
@@ -39,4 +34,10 @@ def partner_user(partner_id: str, *, name: str = "") -> CurrentUser:
     )
 
 
-__all__ = ["PARTNER_USER_PREFIX", "partner_scope", "partner_user", "partner_user_id"]
+__all__ = [
+    "PARTNER_USER_PREFIX",
+    "is_partner_user_id",
+    "partner_scope",
+    "partner_user",
+    "partner_user_id",
+]

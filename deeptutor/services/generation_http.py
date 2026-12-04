@@ -11,15 +11,62 @@ deliberately scoped to image/video generation rather than refactoring voice.
 
 from __future__ import annotations
 
+import base64
+import binascii
+
 import httpx
 
 # Auth header styles understood by the generation adapters.
 AUTH_BEARER = "bearer"  # Authorization: Bearer <key>  (OpenAI, Volcengine, gateways)
 AUTH_API_KEY_HEADER = "api_key_header"  # api-key: <key>  (Azure OpenAI)
 
+# Defaults for the per-request HTTP timeout of generation calls. Each can be
+# overridden per model through the catalog field ``request_timeout`` (same
+# convention as the voice services), bounded by these bounds.
+DEFAULT_IMAGEGEN_REQUEST_TIMEOUT = 120
+DEFAULT_VIDEOGEN_REQUEST_TIMEOUT = 60
+GENERATION_REQUEST_TIMEOUT_MIN = 10
+GENERATION_REQUEST_TIMEOUT_MAX = 3600
+
+
+def resolve_generation_request_timeout(value: object, *, default: int, label: str) -> int:
+    """Resolve a catalog ``request_timeout`` override.
+
+    An unset field keeps the service default; invalid edits fail loudly, and
+    values are bounded so one typo cannot park a request thread indefinitely.
+    """
+    if value is None or value == "":
+        return default
+    try:
+        timeout = int(str(value).strip())
+    except (TypeError, ValueError):
+        timeout = 0
+    if not GENERATION_REQUEST_TIMEOUT_MIN <= timeout <= GENERATION_REQUEST_TIMEOUT_MAX:
+        raise ValueError(
+            f"{label} request timeout must be a whole number between "
+            f"{GENERATION_REQUEST_TIMEOUT_MIN} and {GENERATION_REQUEST_TIMEOUT_MAX} seconds."
+        )
+    return timeout
+
 
 class GenerationProviderError(RuntimeError):
     """Raised when an image/video provider request fails or is misconfigured."""
+
+
+def decode_base64_media(payload: str, action: str) -> bytes:
+    """Decode an inline provider result and reject malformed/empty media.
+
+    Provider protocol failures should reach the model as an actionable tool
+    failure, not bubble out as an unrelated ``binascii.Error`` or get published
+    as a zero-byte image.
+    """
+    try:
+        data = base64.b64decode(payload, validate=True)
+    except (ValueError, binascii.Error) as exc:
+        raise GenerationProviderError(f"{action} returned invalid base64 data.") from exc
+    if not data:
+        raise GenerationProviderError(f"{action} returned empty base64 data.")
+    return data
 
 
 def build_auth_headers(auth_style: str, api_key: str) -> dict[str, str]:
@@ -69,6 +116,7 @@ __all__ = [
     "AUTH_API_KEY_HEADER",
     "GenerationProviderError",
     "build_auth_headers",
+    "decode_base64_media",
     "join_api_path",
     "raise_for_provider",
 ]

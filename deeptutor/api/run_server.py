@@ -35,6 +35,11 @@ def main() -> None:
     # Get port from configuration
     from deeptutor.logging import configure_logging
     from deeptutor.runtime.mode import RunMode, set_mode
+    from deeptutor.services.config import (
+        HTTP_KEEP_ALIVE_TIMEOUT,
+        get_ws_max_size,
+        load_system_settings,
+    )
     from deeptutor.services.setup import get_backend_port
 
     set_mode(RunMode.SERVER)
@@ -57,15 +62,36 @@ def main() -> None:
     # Filter out non-existent directories to avoid warnings
     reload_excludes = [d for d in reload_excludes if Path(d).exists()]
 
-    # Start uvicorn server with reload enabled
+    # Reload launches a supervisor plus a worker and retains file-watcher state,
+    # so keep it opt-in for local development. ws_max_size tracks the configured
+    # chat-attachment total so base64 uploads fit in one WS frame.
+    dev_reload = os.environ.get("DEEPTUTOR_DEV_RELOAD", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    backend_workers = max(1, int(load_system_settings().get("backend_workers") or 1))
+    if dev_reload and backend_workers > 1:
+        raise SystemExit(
+            "Development reload and backend_workers > 1 are mutually exclusive. "
+            "Set backend_workers=1 or disable DEEPTUTOR_DEV_RELOAD."
+        )
     uvicorn.run(
         "deeptutor.api.main:app",
         host="0.0.0.0",
         port=backend_port,
-        reload=True,
-        reload_excludes=reload_excludes,
+        reload=dev_reload,
+        workers=backend_workers,
+        reload_excludes=reload_excludes if dev_reload else None,
         log_level="info",
         access_log=False,
+        # XFF is client-controlled in this deployment. Keep request.client tied
+        # to the actual backend peer for the selective access log.
+        proxy_headers=False,
+        ws_max_size=get_ws_max_size(),
+        timeout_keep_alive=HTTP_KEEP_ALIVE_TIMEOUT,
+        timeout_graceful_shutdown=1,
     )
 
 

@@ -8,7 +8,7 @@ sanitised to defend against directory traversal.
 
 URL shape::
 
-    GET /api/attachments/{session_id}/{attachment_id}/{filename}
+    GET /files/attachments/{session_id}/{attachment_id}/{filename}
 
 The session id functions as the ACL boundary, mirroring how the rest of
 the app treats sessions today (single-tenant, session ownership is local
@@ -18,12 +18,12 @@ trust). Once multi-user auth lands we should swap this for signed URLs.
 from __future__ import annotations
 
 import logging
-import mimetypes
-from urllib.parse import quote
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 
+from deeptutor.api.desktop_files import browser_file_media_type
+from deeptutor.api.utils.http_headers import content_disposition
 from deeptutor.services.storage import (
     LocalDiskAttachmentStore,
     get_attachment_store,
@@ -34,26 +34,16 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-def _content_disposition(filename: str, *, disposition: str = "inline") -> str:
-    """Build a Content-Disposition header that survives non-ASCII filenames.
-
-    HTTP/1.1 headers are latin-1, so dropping a Chinese / accented filename
-    straight into ``filename="..."`` blows up with UnicodeEncodeError. RFC
-    6266 / RFC 5987 cover this: emit ``filename*=UTF-8''<percent-encoded>``
-    plus an ASCII fallback on ``filename=`` for legacy clients.
-    """
-    ascii_fallback = filename.encode("ascii", errors="replace").decode("ascii")
-    # Quotes / backslashes break the simple-quoted-string form; collapse them.
-    ascii_fallback = ascii_fallback.replace('"', "_").replace("\\", "_")
-    encoded = quote(filename, safe="")
-    return f"{disposition}; filename=\"{ascii_fallback}\"; filename*=UTF-8''{encoded}"
+_content_disposition = content_disposition
 
 
 @router.get("/{session_id}/{attachment_id}/{filename:path}")
+@router.head("/{session_id}/{attachment_id}/{filename:path}", include_in_schema=False)
 async def get_attachment(
     session_id: str,
     attachment_id: str,
     filename: str,
+    request: Request,
 ):
     """Serve a previously uploaded chat attachment.
 
@@ -77,9 +67,7 @@ async def get_attachment(
     if target is None:
         raise HTTPException(status_code=404, detail="Attachment not found")
 
-    media_type, _ = mimetypes.guess_type(target.name)
-    if not media_type:
-        media_type = "application/octet-stream"
+    media_type = browser_file_media_type(request, target.name)
 
     # ``inline`` lets the browser preview the file when possible while still
     # honouring the suggested filename for the drawer's download action.
@@ -88,4 +76,6 @@ async def get_attachment(
         # User-uploaded data; do not let intermediaries cache it.
         "Cache-Control": "private, max-age=0, must-revalidate",
     }
-    return FileResponse(path=str(target), media_type=media_type, headers=headers)
+    return FileResponse(
+        path=str(target), media_type=media_type or "application/octet-stream", headers=headers
+    )

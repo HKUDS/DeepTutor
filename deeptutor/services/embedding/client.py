@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 import logging
+import threading
 from typing import Any, Dict, List, Optional
 
+from deeptutor.services.config.embedding_endpoint import (
+    redact_embedding_endpoint_for_display,
+)
 from deeptutor.services.config.provider_runtime import (
     EMBEDDING_PROVIDERS,
     embedding_endpoint_validation_error,
@@ -34,14 +39,61 @@ def _resolve_adapter_class(binding: str) -> type[BaseEmbeddingAdapter]:
 class EmbeddingClient:
     """Unified embedding client for RAG and retrieval services."""
 
+    # 全局发帖节流：KB reindex 时 LlamaIndex 用线程池并发调 embedding，
+    # 每个线程经 _run_in_new_loop 跑独立 event loop——asyncio.Lock 绑定
+    # 创建时的 loop，跨 loop 既不互斥还会挂死。必须用线程级锁。
+    _spacing_lock: Any = None
+    _last_request_monotonic: float = 0.0
+    _thread_guard = threading.Lock()
+
+    @classmethod
+    def _global_spacing_lock(cls):
+        with cls._thread_guard:
+            if cls._spacing_lock is None:
+                cls._spacing_lock = threading.Lock()
+        return cls._spacing_lock
+
+    @staticmethod
+    @asynccontextmanager
+    async def _hold_spacing_lock():
+        """Acquire the cross-thread lock without blocking the current loop."""
+        import asyncio
+
+        lock = EmbeddingClient._global_spacing_lock()
+        while not lock.acquire(blocking=False):
+            await asyncio.sleep(0.05)
+        try:
+            yield
+        finally:
+            lock.release()
+
+    async def _wait_for_request_slot(self) -> None:
+        """Space request starts across threads/loops without serializing HTTP.
+
+        Text and multimodal calls share the same clock. No delay means no
+        throttling; adapters still enforce their own concurrency/retry policy.
+        """
+        import asyncio
+        from time import monotonic
+
+        delay = self.config.batch_delay
+        if delay <= 0:
+            return
+        async with EmbeddingClient._hold_spacing_lock():
+            remaining = delay - (monotonic() - EmbeddingClient._last_request_monotonic)
+            if remaining > 0:
+                await asyncio.sleep(remaining)
+            EmbeddingClient._last_request_monotonic = monotonic()
+
     def __init__(self, config: Optional[EmbeddingConfig] = None):
         self.config = config or get_embedding_config()
         self.logger = logging.getLogger(__name__)
         endpoint = self.config.effective_url or self.config.base_url
         problem = embedding_endpoint_validation_error(self.config.binding, endpoint)
         if problem:
+            displayed_endpoint = redact_embedding_endpoint_for_display(endpoint)
             raise ValueError(
-                f"{problem} Current Settings endpoint is {endpoint!r}. "
+                f"{problem} Current Settings endpoint is {displayed_endpoint!r}. "
                 "DeepTutor sends embedding requests to the Settings URL exactly; "
                 "update the visible Endpoint URL instead of relying on hidden path appending."
             )
@@ -63,11 +115,21 @@ class EmbeddingClient:
             f"(model: {self.config.model}, dimensions: {self.config.dim})"
         )
 
-    async def embed(self, texts: List[str], progress_callback=None) -> List[List[float]]:
+    async def embed(
+        self,
+        texts: List[str],
+        progress_callback=None,
+        *,
+        input_type: str | None = None,
+    ) -> List[List[float]]:
+        """Embed text batches, optionally identifying their retrieval role."""
         if not texts:
             return []
 
-        import asyncio
+        # Only adapters that opted in receive the role. Forwarding it to every
+        # backend would change the request Jina has always sent (no `task`) and
+        # silently invalidate the indexes built from it.
+        role = input_type if getattr(self.adapter, "SUPPORTS_INPUT_TYPE", False) else None
 
         # Clamp configured batch size against the provider's per-request item
         # cap. SiliconFlow Qwen3 family caps at 32; DashScope at 20; others
@@ -82,7 +144,6 @@ class EmbeddingClient:
                 f"(provider '{self.config.binding}' max={provider_max})"
             )
         all_embeddings: List[List[float]] = []
-        batch_delay = self.config.batch_delay
         expected_dim: int | None = None
 
         total_batches = (len(texts) + batch_size - 1) // batch_size
@@ -92,8 +153,10 @@ class EmbeddingClient:
                 texts=batch,
                 model=self.config.model,
                 dimensions=self.config.dim or None,
+                input_type=role,
             )
             try:
+                await self._wait_for_request_slot()
                 response = await self.adapter.embed(request)
             except Exception as exc:
                 # Capture batch context so the task log stream / KB diagnostics
@@ -138,12 +201,15 @@ class EmbeddingClient:
             if progress_callback:
                 try:
                     progress_callback(i + 1, total_batches)
-                except Exception:
-                    pass
-
-            # Delay between batches to avoid rate limiting
-            if i < total_batches - 1 and batch_delay > 0:
-                await asyncio.sleep(batch_delay)
+                except Exception as exc:
+                    # Progress feedback is best-effort: never fail the embedding
+                    # run, but never lose the failure silently either — index
+                    # progress would read as stalled with no trace why.
+                    self.logger.warning(
+                        f"Embedding progress callback failed "
+                        f"(batch {i + 1}/{total_batches}): {exc}",
+                        exc_info=True,
+                    )
 
         self.logger.debug(
             f"Generated {len(all_embeddings)} embeddings using "
@@ -173,6 +239,7 @@ class EmbeddingClient:
 
         ``contents`` uses the same simple contract as ``EmbeddingRequest``:
         ``[{"text": "..."}, {"image": "data:...|url"}, {"video": "..."}]``.
+        All batches in one call must return the same vector dimension.
         """
         if not contents:
             return []
@@ -181,13 +248,12 @@ class EmbeddingClient:
                 "Configured embedding provider/model does not support multimodal contents."
             )
 
-        import asyncio
-
         spec = EMBEDDING_PROVIDERS.get(self.config.binding)
         provider_max = spec.max_batch_items if spec else 256
         batch_size = max(1, min(self.config.batch_size, provider_max))
         all_embeddings: List[List[float]] = []
         total_batches = (len(contents) + batch_size - 1) // batch_size
+        expected_dim: int | None = None
 
         for i, start in enumerate(range(0, len(contents), batch_size)):
             batch = contents[start : start + batch_size]
@@ -198,6 +264,7 @@ class EmbeddingClient:
                 contents=batch,
                 enable_fusion=False,
             )
+            await self._wait_for_request_slot()
             response = await self.adapter.embed(request)
             validated = validate_embedding_batch(
                 response.embeddings,
@@ -208,16 +275,30 @@ class EmbeddingClient:
                 total_batches=total_batches,
                 start_index=start,
             )
+            batch_dim = len(validated[0]) if validated else 0
+            if expected_dim is None:
+                expected_dim = batch_dim
+            elif batch_dim != expected_dim:
+                raise ValueError(
+                    "Embedding provider returned inconsistent vector dimensions "
+                    f"across batches (binding={self.config.binding}, "
+                    f"model={self.config.model}): expected {expected_dim}, "
+                    f"got {batch_dim} in batch {i + 1}/{total_batches}. "
+                    "Use a single embedding model/dimension and re-index the knowledge base."
+                )
             all_embeddings.extend(validated)
 
             if progress_callback:
                 try:
                     progress_callback(i + 1, total_batches)
-                except Exception:
-                    pass
-
-            if i < total_batches - 1 and self.config.batch_delay > 0:
-                await asyncio.sleep(self.config.batch_delay)
+                except Exception as exc:
+                    # Same contract as embed(): log and continue, so a broken
+                    # progress sink cannot stall multimodal indexing invisibly.
+                    self.logger.warning(
+                        f"Embedding progress callback failed "
+                        f"(batch {i + 1}/{total_batches}): {exc}",
+                        exc_info=True,
+                    )
 
         return all_embeddings
 
@@ -235,12 +316,6 @@ class EmbeddingClient:
             future = executor.submit(asyncio.run, self.embed(texts))
             return future.result()
 
-    def get_embedding_func(self):
-        async def embedding_wrapper(texts: List[str]) -> List[List[float]]:
-            return await self.embed(texts)
-
-        return embedding_wrapper
-
 
 _client: Optional[EmbeddingClient] = None
 
@@ -248,9 +323,12 @@ _client: Optional[EmbeddingClient] = None
 def get_embedding_client(config: Optional[EmbeddingConfig] = None) -> EmbeddingClient:
     global _client
     resolved_config = config or get_embedding_config()
-    if _client is None or _client.config != resolved_config:
-        _client = EmbeddingClient(resolved_config)
-    return _client
+    client = _client
+    if client is None or client.config != resolved_config:
+        client = EmbeddingClient(resolved_config)
+        _client = client
+    # Each caller retains its own client even if another worker changes the cache.
+    return client
 
 
 def reset_embedding_client() -> None:

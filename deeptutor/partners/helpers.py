@@ -4,6 +4,8 @@ from datetime import datetime
 from pathlib import Path
 import re
 
+from deeptutor.utils.filenames import safe_filename as safe_filename
+
 
 def detect_image_mime(data: bytes) -> str | None:
     """Detect image MIME type from magic bytes, ignoring file extension."""
@@ -29,14 +31,6 @@ def timestamp() -> str:
     return datetime.now().isoformat()
 
 
-_UNSAFE_CHARS = re.compile(r'[<>:"/\\|?*]')
-
-
-def safe_filename(name: str) -> str:
-    """Replace unsafe path characters with underscores."""
-    return _UNSAFE_CHARS.sub("_", name).strip()
-
-
 def split_message(content: str, max_len: int = 2000) -> list[str]:
     """
     Split content into chunks within max_len, preferring line breaks.
@@ -50,6 +44,9 @@ def split_message(content: str, max_len: int = 2000) -> list[str]:
     """
     if not content:
         return []
+    # Non-positive max_len cannot advance the cut pointer; return unsplit.
+    if max_len <= 0:
+        return [content]
     if len(content) <= max_len:
         return [content]
     chunks: list[str] = []
@@ -67,3 +64,46 @@ def split_message(content: str, max_len: int = 2000) -> list[str]:
         chunks.append(content[:pos])
         content = content[pos:].lstrip()
     return chunks
+
+
+def split_markdown_table_row(line: str) -> list[str]:
+    """Split one Markdown pipe-table row into stripped cells.
+
+    Strips exactly one leading and one trailing pipe so leading/trailing empty
+    cells (``|| a |`` / ``| a ||``) survive — ``str.strip("|")`` would collapse
+    them and shift every column.
+    """
+    line = line.strip()
+    if line.startswith("|"):
+        line = line[1:]
+    if line.endswith("|"):
+        line = line[:-1]
+    return [cell.strip() for cell in line.split("|")]
+
+
+def is_markdown_table_separator_row(cells: list[str]) -> bool:
+    """True if *cells* look like a markdown table separator row.
+
+    An all-empty row is not a separator (`all([])` would otherwise be True).
+    """
+    return bool(any(c for c in cells)) and all(re.match(r"^:?-+:?$", c) for c in cells if c)
+
+
+def convert_markdown_table_to_labeled_rows(table_text: str) -> str:
+    """Convert a Markdown pipe table to labeled rows (for Slack-style text).
+
+    Empty cells are kept so blank columns are not dropped.
+    """
+    lines = [ln.strip() for ln in table_text.strip().splitlines() if ln.strip()]
+    if len(lines) < 2:
+        return table_text
+    headers = split_markdown_table_row(lines[0])
+    start = 2 if is_markdown_table_separator_row(split_markdown_table_row(lines[1])) else 1
+    rows: list[str] = []
+    for line in lines[start:]:
+        cells = split_markdown_table_row(line)
+        cells = (cells + [""] * len(headers))[: len(headers)]
+        parts = [f"**{headers[i]}**: {cells[i]}" for i in range(len(headers))]
+        if parts:
+            rows.append(" · ".join(parts))
+    return "\n".join(rows)

@@ -34,7 +34,13 @@ class CodeGeneratorAgent(BaseAgent):
         user_input: str,
         history_context: str,
         analysis: VisualizationAnalysis,
+        reasoning_effort: str | None = None,
     ) -> str:
+        """Write the code for *analysis*.
+
+        ``reasoning_effort`` overrides the model's thinking level for this one
+        call; ``None`` keeps whatever the model is configured with.
+        """
         # Structured prompt assembly: every render type loads the shared
         # base + general rules, plus exactly one format-specific rule block.
         # This keeps the per-call prompt dense with the rules that matter for
@@ -58,11 +64,12 @@ class CodeGeneratorAgent(BaseAgent):
             analysis_json=json.dumps(analysis.model_dump(), ensure_ascii=False, indent=2),
         )
 
-        chunks: list[str] = []
-        async for chunk in self.stream_llm(
+        # Blocking rather than streamed: the fenced block is only usable whole.
+        response = await self.call_llm(
             user_prompt=user_prompt,
             system_prompt=system_prompt,
             stage="generating",
+            reasoning_effort=reasoning_effort,
             trace_meta=build_trace_metadata(
                 call_id=new_call_id("viz-codegen"),
                 phase="generating",
@@ -71,13 +78,11 @@ class CodeGeneratorAgent(BaseAgent):
                 trace_role="generate",
                 trace_kind="llm_output",
             ),
-        ):
-            chunks.append(chunk)
-        response = "".join(chunks)
+        )
 
         if analysis.render_type == "svg":
             lang_hint = "svg"
-        elif analysis.render_type == "mermaid":
+        elif analysis.render_type in ("mermaid", "mindmap"):
             lang_hint = "mermaid"
         elif analysis.render_type == "html":
             lang_hint = "html"
