@@ -1735,6 +1735,7 @@ class LearningService:
         source_aliases: dict[str, str] | None = None,
         topic_sources: list[TopicSource] | None = None,
         fresh_identity: bool = False,
+        expected_revision: int | None = None,
     ) -> LearningProgress:
         """Install a module set, optionally naming a path that has no name yet.
 
@@ -1749,9 +1750,12 @@ class LearningService:
         edits that already carry durable IDs. Position never establishes identity.
         """
 
-        progress, _ = self._store.mutate(
-            book_id,
-            lambda tx: self._replace_module_set(
+        with self._store.transaction(book_id, create=expected_revision is None) as tx:
+            if expected_revision is not None and tx.base_revision != expected_revision:
+                from deeptutor.learning.storage import LearningConflictError
+
+                raise LearningConflictError(book_id, expected_revision, tx.base_revision)
+            self._replace_module_set(
                 tx,
                 modules,
                 append=append,
@@ -1764,10 +1768,8 @@ class LearningService:
                 source_aliases=source_aliases,
                 topic_sources=topic_sources,
                 fresh_identity=fresh_identity,
-            ),
-            create=True,
-        )
-        return progress
+            )
+        return tx.progress
 
     def _replace_module_set(
         self,
