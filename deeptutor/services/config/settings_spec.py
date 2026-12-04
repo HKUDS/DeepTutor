@@ -170,6 +170,7 @@ _THEME_CHOICES: tuple[tuple[str, str, str], ...] = (
     ("light", "Light", "Warm light theme."),
     ("dark", "Dark", "Dark theme."),
     ("glass", "Glass", "Translucent theme with blur."),
+    ("nocturne", "Nocturne", "Single dark surface that follows the sun."),
 )
 
 

@@ -6907,5 +6907,10 @@
   "One API key, every model.": "一个 API Key，畅用主流顶尖模型。",
   "Sponsor": "赞助商",
   "Get ModelGo Key": "获取 ModelGo 密钥",
-  "Configure in Settings": "前往配置"
+  "Configure in Settings": "前往配置",
+  "Nocturne": "夜曲",
+  "Nocturne stays on one dark surface and follows the sun: cool at dawn, neutral at noon, warm at night. It changes with your local time — there is no light or dark switch inside it.": "夜曲始终保持单一深色表面，并随太阳变化：黎明偏冷、正午中性、夜晚偏暖。它根据你的本地时间变化，内部没有亮色/暗色切换。",
+  "Show password": "显示密码",
+  "Hide password": "隐藏密码",
+  "Caps Lock is on.": "大写锁定已开启。"
 }

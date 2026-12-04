@@ -6943,5 +6943,10 @@
   "Get an API key:": "Отримати API-ключ:",
   "ModelGo website": "Вебсайт ModelGo",
   "Get the provider URL:": "Отримати URL провайдера:",
-  "Configuration documentation": "Документація з налаштування"
+  "Configuration documentation": "Документація з налаштування",
+  "Nocturne": "Ноктюрн",
+  "Nocturne stays on one dark surface and follows the sun: cool at dawn, neutral at noon, warm at night. It changes with your local time — there is no light or dark switch inside it.": "Ноктюрн залишається єдиною темною поверхнею та слідує за сонцем: прохолодний на світанку, нейтральний опівдні, теплий уночі. Він змінюється за вашим місцевим часом — всередині немає перемикача світла й темряви.",
+  "Show password": "Показати пароль",
+  "Hide password": "Приховати пароль",
+  "Caps Lock is on.": "Увімкнено Caps Lock."
 }

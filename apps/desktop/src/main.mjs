@@ -39,9 +39,9 @@ const HEADER_HEIGHT = WINDOWS ? 38 : 0;
 // Once loaded, solid themes use the sampled sidebar color. The glass gradient
 // keeps the fallback color for the window chrome.
 const PALETTE_BACKGROUND = WINDOWS
-  ? { snow: '#f7f7f8', light: '#f5f2ea', dark: '#171719', glass: '#0e0d1a' }
-  : { snow: '#ffffff', light: '#faf8f5', dark: '#161618', glass: '#0e0d1a' };
-const OVERLAY_SYMBOL = { light: '#27272a', dark: '#e4e4e7', glass: '#e9e7f5' };
+  ? { snow: '#f7f7f8', light: '#f5f2ea', dark: '#171719', glass: '#0e0d1a', nocturne: '#171719' }
+  : { snow: '#ffffff', light: '#faf8f5', dark: '#161618', glass: '#0e0d1a', nocturne: '#161618' };
+const OVERLAY_SYMBOL = { light: '#27272a', dark: '#e4e4e7', glass: '#e9e7f5', nocturne: '#e4e4e7' };
 const CONTENT_LOAD_TIMEOUT_MS = 60000;
 let contentZoom;
 let zoomWrite = Promise.resolve();
@@ -75,7 +75,7 @@ const SUPPORTED_LANGUAGES = new Set([
   ...MORE_LANGUAGES.map(item => item.code),
 ]);
 
-const THEME_PREFERENCES = ['system', 'snow', 'light', 'dark', 'glass'];
+const THEME_PREFERENCES = ['system', 'snow', 'light', 'dark', 'glass', 'nocturne'];
 const VALID_THEME_SET = new Set(THEME_PREFERENCES);
 const VALID_LAYOUT_SET = new Set(['modern', 'classic']);
 
@@ -234,7 +234,7 @@ function resolvePalette(preference) {
 
 function resolveChromeTheme(preference) {
   const palette = resolvePalette(preference);
-  return palette === 'dark' || palette === 'glass' ? 'dark' : 'light';
+  return palette === 'dark' || palette === 'glass' || palette === 'nocturne' ? 'dark' : 'light';
 }
 
 function resolveMacTheme(preference) {
@@ -252,7 +252,9 @@ async function readInterface() {
     return { ...ui, language: resolveLanguage(saved.language), themePreference, theme: resolveMacTheme(themePreference) };
   }
   if (!WINDOWS) {
-    const dark = saved.theme === 'dark' || (saved.theme === 'system' && nativeTheme.shouldUseDarkColors);
+    const dark = saved.theme === 'dark'
+      || saved.theme === 'nocturne'
+      || (saved.theme === 'system' && nativeTheme.shouldUseDarkColors);
     return { ...ui, language: resolveLanguage(saved.language), theme: dark ? 'dark' : 'light' };
   }
   const language = normalizeAppLanguage(saved.language);
@@ -453,9 +455,10 @@ async function applyThemePreference(nextPreference) {
         ? (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'snow')
         : pref;
       const html = document.documentElement;
-      html.classList.remove('dark', 'theme-glass', 'theme-snow');
+      html.classList.remove('dark', 'theme-glass', 'theme-snow', 'theme-nocturne');
       if (resolved === 'dark') html.classList.add('dark');
       else if (resolved === 'glass') html.classList.add('dark', 'theme-glass');
+      else if (resolved === 'nocturne') html.classList.add('dark', 'theme-nocturne');
       else if (resolved === 'snow') html.classList.add('theme-snow');
       try { localStorage.setItem('deeptutor-theme', pref); } catch {}
       window.dispatchEvent(new CustomEvent('deeptutor:theme', { detail: { theme: pref } }));
@@ -876,6 +879,7 @@ function buildMenu() {
         { id: 'light', key: 'themeCream' },
         { id: 'dark', key: 'themeDark' },
         { id: 'glass', key: 'themeGlass' },
+        { id: 'nocturne', key: 'themeNocturne' },
       ].map(({ id, key }) => ({
         label: t(key),
         type: 'radio',

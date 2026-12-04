@@ -107,7 +107,7 @@ export type {
 // ─── Domain types ─────────────────────────────────────────────────────────
 
 export type UiSettings = LearningDisplay & {
-  theme: "system" | "light" | "dark" | "glass" | "snow";
+  theme: "system" | "light" | "dark" | "glass" | "snow" | "nocturne";
   language: AppLanguage;
   response_language: ResponseLanguage;
   code_block_theme: string;
@@ -997,7 +997,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         next === "snow" ||
         next === "light" ||
         next === "dark" ||
-        next === "glass"
+        next === "glass" ||
+        next === "nocturne"
       ) {
         // A local preview is not a successful GET from the server.
         setTheme(next);
