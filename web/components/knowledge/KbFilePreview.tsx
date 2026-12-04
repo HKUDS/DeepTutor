@@ -1,5 +1,6 @@
 "use client";
 
+import Tooltip from "@/shared/ui/Tooltip";
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -149,23 +150,24 @@ export default function KbFilePreview({
       <div className="flex h-full flex-col">
         {onToggleFileList && (
           <div className="flex items-center justify-end border-b border-[var(--border)] bg-[var(--card)]/40 px-3 py-1.5">
-            <button
-              type="button"
-              onClick={onToggleFileList}
-              title={
+            <Tooltip label={
                 fileListCollapsed ? t("Show file list") : t("Hide file list")
-              }
-              aria-label={
-                fileListCollapsed ? t("Show file list") : t("Hide file list")
-              }
-              className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
-            >
-              {fileListCollapsed ? (
-                <PanelLeftOpen size={13} strokeWidth={1.7} />
-              ) : (
-                <PanelLeftClose size={13} strokeWidth={1.7} />
-              )}
-            </button>
+              } side="top">
+              <button
+                type="button"
+                onClick={onToggleFileList}
+                aria-label={
+                  fileListCollapsed ? t("Show file list") : t("Hide file list")
+                }
+                className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+              >
+                {fileListCollapsed ? (
+                  <PanelLeftOpen size={13} strokeWidth={1.7} />
+                ) : (
+                  <PanelLeftClose size={13} strokeWidth={1.7} />
+                )}
+              </button>
+            </Tooltip>
           </div>
         )}
         <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-12 text-center">
@@ -176,7 +178,7 @@ export default function KbFilePreview({
             <div className="text-[13px] font-medium text-[var(--foreground)]">
               {t("Select a file to preview")}
             </div>
-            <p className="mt-1 max-w-xs text-[11.5px] leading-relaxed text-[var(--muted-foreground)]">
+            <p className="mt-1 max-w-xs text-[12px] leading-relaxed text-[var(--muted-foreground)]">
               {t(
                 "Pick any document from the list on the left to view it here without leaving the knowledge base.",
               )}
@@ -213,84 +215,88 @@ export default function KbFilePreview({
       {/* Header */}
       <div className="flex items-center gap-2 border-b border-[var(--border)] bg-[var(--card)]/80 px-3 py-2">
         {onToggleFileList && !fullscreen && (
-          <button
-            type="button"
-            onClick={onToggleFileList}
-            title={
+          <Tooltip label={
               fileListCollapsed ? t("Show file list") : t("Hide file list")
-            }
-            aria-label={
-              fileListCollapsed ? t("Show file list") : t("Hide file list")
-            }
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
-          >
-            {fileListCollapsed ? (
-              <PanelLeftOpen size={13} strokeWidth={1.7} />
-            ) : (
-              <PanelLeftClose size={13} strokeWidth={1.7} />
-            )}
-          </button>
+            } side="top">
+            <button
+              type="button"
+              onClick={onToggleFileList}
+              aria-label={
+                fileListCollapsed ? t("Show file list") : t("Hide file list")
+              }
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+            >
+              {fileListCollapsed ? (
+                <PanelLeftOpen size={13} strokeWidth={1.7} />
+              ) : (
+                <PanelLeftClose size={13} strokeWidth={1.7} />
+              )}
+            </button>
+          </Tooltip>
         )}
         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-[var(--muted)]/60">
           <HeaderIcon size={15} strokeWidth={1.6} className={spec.tint} />
         </div>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[12.5px] font-medium text-[var(--foreground)]">
+          <div className="truncate text-[13px] font-medium text-[var(--foreground)]">
             {source.filename}
           </div>
-          <div className="truncate text-[10.5px] uppercase tracking-wide text-[var(--muted-foreground)]">
+          <div className="truncate text-[12px] uppercase tracking-wide text-[var(--muted-foreground)]">
             {sizeLabel ? `${spec.label} · ${sizeLabel}` : spec.label}
           </div>
         </div>
 
         {metaSuffix && (
-          <div className="shrink-0 text-[11px] text-[var(--muted-foreground)]">
+          <div className="shrink-0 text-[12px] text-[var(--muted-foreground)]">
             {metaSuffix}
           </div>
         )}
 
-        <button
-          type="button"
-          onClick={() => setFullscreen((value) => !value)}
-          title={fullscreen ? t("Exit fullscreen") : t("Fullscreen")}
-          aria-label={fullscreen ? t("Exit fullscreen") : t("Fullscreen")}
-          className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
-        >
-          {fullscreen ? (
-            <Minimize2 size={13} strokeWidth={1.7} />
-          ) : (
-            <Maximize2 size={13} strokeWidth={1.7} />
-          )}
-        </button>
+        <Tooltip label={fullscreen ? t("Exit fullscreen") : t("Fullscreen")} side="top">
+          <button
+            type="button"
+            onClick={() => setFullscreen((value) => !value)}
+            aria-label={fullscreen ? t("Exit fullscreen") : t("Fullscreen")}
+            className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+          >
+            {fullscreen ? (
+              <Minimize2 size={13} strokeWidth={1.7} />
+            ) : (
+              <Maximize2 size={13} strokeWidth={1.7} />
+            )}
+          </button>
+        </Tooltip>
 
         {previewUrl && (
           <>
-            <a
-              href={previewUrl}
-              download={source.filename}
-              title={t("Download")}
-              aria-label={t("Download")}
-              className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
-            >
-              <Download size={13} strokeWidth={1.7} />
-            </a>
-            <button
-              type="button"
-              onClick={() => void handleCopy()}
-              title={t("Copy link")}
-              aria-label={t("Copy link")}
-              className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
-            >
-              {copied ? (
-                <Check
-                  size={13}
-                  strokeWidth={1.7}
-                  className="text-emerald-500"
-                />
-              ) : (
-                <Copy size={13} strokeWidth={1.7} />
-              )}
-            </button>
+            <Tooltip label={t("Download")} side="top">
+              <a
+                href={previewUrl}
+                download={source.filename}
+                aria-label={t("Download")}
+                className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+              >
+                <Download size={13} strokeWidth={1.7} />
+              </a>
+            </Tooltip>
+            <Tooltip label={t("Copy link")} side="top">
+              <button
+                type="button"
+                onClick={() => void handleCopy()}
+                aria-label={t("Copy link")}
+                className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+              >
+                {copied ? (
+                  <Check
+                    size={13}
+                    strokeWidth={1.7}
+                    className="text-emerald-500"
+                  />
+                ) : (
+                  <Copy size={13} strokeWidth={1.7} />
+                )}
+              </button>
+            </Tooltip>
           </>
         )}
       </div>

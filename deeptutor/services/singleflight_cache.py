@@ -61,18 +61,28 @@ class AsyncSingleFlightTTLCache(Generic[K, V]):
             return cached
 
         pending = self.inflight.get(key)
-        if pending is None or pending.done():
-            pending = asyncio.ensure_future(factory())
-            self.inflight[key] = pending
-        try:
-            value = await pending
-        finally:
-            if self.inflight.get(key) is pending:
-                self.inflight.pop(key, None)
+        if pending is None:
 
-        if cache_when(value):
-            self.remember(key, value)
-        return value
+            async def produce() -> V:
+                value = await factory()
+                if cache_when(value):
+                    self.remember(key, value)
+                return value
+
+            pending = asyncio.create_task(produce())
+            self.inflight[key] = pending
+
+            def producer_done(completed: asyncio.Future[V]) -> None:
+                # The producer, rather than a cancelled consumer, owns removal.
+                if self.inflight.get(key) is completed:
+                    self.inflight.pop(key, None)
+                # All consumers may have gone away before a producer fails.
+                # Retrieve its exception without changing what awaiters receive.
+                if not completed.cancelled():
+                    completed.exception()
+
+            pending.add_done_callback(producer_done)
+        return await asyncio.shield(pending)
 
 
 __all__ = ["AsyncSingleFlightTTLCache"]

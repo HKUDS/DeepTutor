@@ -27,6 +27,7 @@ import {
   type SequentialReadDirection,
 } from "@/lib/book-reader-navigation";
 import { browserStorage } from "@/shared/storage";
+import Tooltip from "@/shared/ui/Tooltip";
 import BlockRenderer from "./blocks/BlockRenderer";
 import type { QuizAttemptArgs } from "./blocks/QuizBlock";
 import PageOutlineNav from "./PageOutlineNav";
@@ -460,7 +461,7 @@ export default function PageReader({
     <div className="relative flex h-full flex-col">
       <header
         className={[
-          "border-b border-[var(--border)] bg-[var(--card)]/60 backdrop-blur transition-all duration-200 ease-out",
+          "bg-[var(--background)] transition-all duration-200 ease-out",
           headerCollapsed ? "px-8 py-2" : "px-8 py-5",
         ].join(" ")}
       >
@@ -490,31 +491,33 @@ export default function PageReader({
               </span>
             )}
             {onToggleBookmark && (
-              <button
-                type="button"
-                onClick={onToggleBookmark}
-                title={
-                  bookmarked ? t("Remove bookmark") : t("Bookmark this chapter")
-                }
-                aria-pressed={bookmarked}
-                className={`inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors ${
-                  bookmarked
-                    ? "text-[var(--primary)]"
-                    : "text-[var(--muted-foreground)] hover:bg-[var(--background)] hover:text-[var(--foreground)]"
-                }`}
+              <Tooltip
+                label={bookmarked ? t("Remove bookmark") : t("Bookmark this chapter")}
               >
-                {bookmarked ? (
-                  <BookmarkCheck className="h-3.5 w-3.5" />
-                ) : (
-                  <Bookmark className="h-3.5 w-3.5" />
-                )}
-              </button>
+                <button
+                  type="button"
+                  onClick={onToggleBookmark}
+                  aria-label={bookmarked ? t("Remove bookmark") : t("Bookmark this chapter")}
+                  aria-pressed={bookmarked}
+                  className={`inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors ${
+                    bookmarked
+                      ? "text-[var(--primary)]"
+                      : "text-[var(--muted-foreground)] hover:bg-[var(--background)] hover:text-[var(--foreground)]"
+                  }`}
+                >
+                  {bookmarked ? (
+                    <BookmarkCheck className="h-3.5 w-3.5" />
+                  ) : (
+                    <Bookmark className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              </Tooltip>
             )}
             {!headerCollapsed && onRecompile && (
               <button
                 onClick={onRecompile}
                 disabled={loading}
-                className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--card)] px-2.5 py-1 text-xs font-medium text-[var(--muted-foreground)] hover:border-[var(--primary)]/40 hover:text-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-50"
+                className="dt-quiet-button h-7 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {loading ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -524,22 +527,23 @@ export default function PageReader({
                 {loading ? t("Regenerating…") : t("Force regenerate")}
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                setHeaderCollapsed((v) => !v);
-                setUserToggled(true);
-              }}
-              title={headerCollapsed ? expandTip : collapseTip}
-              aria-label={headerCollapsed ? expandTip : collapseTip}
-              className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--muted-foreground)] hover:bg-[var(--background)] hover:text-[var(--foreground)]"
-            >
-              {headerCollapsed ? (
-                <ChevronDown className="h-3.5 w-3.5" />
-              ) : (
-                <ChevronUp className="h-3.5 w-3.5" />
-              )}
-            </button>
+            <Tooltip label={headerCollapsed ? expandTip : collapseTip}>
+              <button
+                type="button"
+                onClick={() => {
+                  setHeaderCollapsed((v) => !v);
+                  setUserToggled(true);
+                }}
+                aria-label={headerCollapsed ? expandTip : collapseTip}
+                className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--muted-foreground)] hover:bg-[var(--background)] hover:text-[var(--foreground)]"
+              >
+                {headerCollapsed ? (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronUp className="h-3.5 w-3.5" />
+                )}
+              </button>
+            </Tooltip>
           </div>
         </div>
       </header>
@@ -575,7 +579,7 @@ export default function PageReader({
               <button
                 type="button"
                 onClick={onRecompile}
-                className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:border-[var(--primary)]/40 hover:text-[var(--primary)]"
+                className="dt-quiet-button h-8 text-xs font-medium"
               >
                 <RefreshCcw className="h-3.5 w-3.5" />
                 {t("Generate this chapter")}
@@ -681,7 +685,7 @@ export default function PageReader({
                 <button
                   onClick={() => setShowInsertMenu((v) => !v)}
                   disabled={inserting}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:border-[var(--primary)]/50 hover:text-[var(--primary)] disabled:opacity-60"
+                  className="dt-quiet-button h-8 rounded-full bg-[rgb(var(--dt-ink,55_53_47)/0.04)] px-3.5 text-xs font-medium disabled:opacity-60"
                 >
                   {inserting ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -715,7 +719,7 @@ export default function PageReader({
                   <button
                     type="button"
                     onClick={captureSelection}
-                    className="inline-flex items-center justify-center rounded-full border border-dashed border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:border-[var(--primary)]/50 hover:text-[var(--primary)]"
+                    className="dt-quiet-button h-8 rounded-full bg-[rgb(var(--dt-ink,55_53_47)/0.04)] px-3.5 text-xs font-medium"
                   >
                     <Pencil className="mr-1.5 h-3.5 w-3.5" />
                     {t("Save selection")}
@@ -728,7 +732,7 @@ export default function PageReader({
       </div>
 
       {(previousPage || nextPage) && onNavigate && (
-        <footer className="border-t border-[var(--border)] bg-[var(--card)]/60 px-8 py-2.5">
+        <footer className="bg-[var(--background)] px-8 pb-3 pt-1">
           <div className="mx-auto flex w-full max-w-[78ch] items-center justify-between gap-3">
             <NavButton
               page={previousPage}
@@ -800,22 +804,25 @@ function NavButton({
   if (!page) return <span className="min-w-0 flex-1" />;
   const isNext = direction === "next";
   return (
-    <button
-      type="button"
-      onClick={() => onNavigate(page.id)}
-      className={`group inline-flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 py-1 text-xs text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)]/40 hover:text-[var(--foreground)] ${
-        isNext ? "justify-end text-right" : "justify-start text-left"
-      }`}
-      title={page.title}
-    >
-      {!isNext && <ChevronLeft className="h-3.5 w-3.5 shrink-0" />}
-      <span className="min-w-0">
-        <span className="block text-[10px] uppercase tracking-wider opacity-70">
-          {label}
-        </span>
-        <span className="block truncate">{page.title}</span>
-      </span>
-      {isNext && <ChevronRight className="h-3.5 w-3.5 shrink-0" />}
-    </button>
+    <div className="min-w-0 flex-1 [&>span]:w-full">
+      <Tooltip label={page.title}>
+        <button
+          type="button"
+          onClick={() => onNavigate(page.id)}
+          className={`group inline-flex w-full min-w-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)]/40 hover:text-[var(--foreground)] ${
+            isNext ? "justify-end text-right" : "justify-start text-left"
+          }`}
+        >
+          {!isNext && <ChevronLeft className="h-3.5 w-3.5 shrink-0" />}
+          <span className="min-w-0">
+            <span className="block text-[10px] uppercase tracking-wider opacity-70">
+              {label}
+            </span>
+            <span className="block truncate">{page.title}</span>
+          </span>
+          {isNext && <ChevronRight className="h-3.5 w-3.5 shrink-0" />}
+        </button>
+      </Tooltip>
+    </div>
   );
 }

@@ -33,10 +33,16 @@ from deeptutor.runtime.agentic.labels import LABEL_UNKNOWN, find_inline_labels
 from deeptutor.runtime.agentic.messages import (
     assistant_message,
     assistant_message_with_tool_calls,
+    extend_transient_model_messages,
+    with_transient_model_messages,
 )
-from deeptutor.runtime.agentic.tool_dispatch import DispatchOutcome
+from deeptutor.runtime.agentic.tool_dispatch import (
+    DispatchOutcome,
+    refuse_truncated_tool_calls,
+)
 from deeptutor.runtime.agentic.usage import UsageTracker
 from deeptutor.runtime.stream_bus import StreamBus
+from deeptutor.services.llm import finish_was_truncated
 
 
 @dataclass(frozen=True)
@@ -212,6 +218,10 @@ async def run_agentic_loop(
     iterations don't spawn empty "Reasoning…" cards.
     """
     messages = initial_messages
+    # Retrieved image bytes are request-local. They must never enter the
+    # durable conversation (where a synthetic user message would be persisted
+    # and displayed as if the person authored it).
+    transient_model_messages: list[dict[str, Any]] = []
     aggregated_sources: list[dict[str, Any]] = []
     final_text = ""
     final_label_seen = ""
@@ -220,7 +230,9 @@ async def run_agentic_loop(
     max_iter = max(1, max_iterations)
 
     for iteration in range(max_iter):
-        await host.guard_context_window(messages)
+        await host.guard_context_window(
+            with_transient_model_messages(messages, transient_model_messages)
+        )
         before_iteration = getattr(host, "before_iteration", None)
         if before_iteration is not None:
             await before_iteration(
@@ -229,11 +241,12 @@ async def run_agentic_loop(
                 max_iterations=max_iter,
             )
         iter_meta, final_meta = host.build_iteration_trace_meta(iteration)
+        request_messages = with_transient_model_messages(messages, transient_model_messages)
 
         step = await run_labeled_step(
             client=client,
             model=model,
-            messages=messages,
+            messages=request_messages,
             completion_kwargs=completion_kwargs,
             tool_schemas=tool_schemas,
             allowed_labels=protocol.allowed,
@@ -306,16 +319,31 @@ async def run_agentic_loop(
                 assistant_message_with_tool_calls(
                     step.text,
                     step.tool_calls,
-                    reasoning_content=step.reasoning_content or None,
+                    reasoning_content=step.reasoning_content,
                     thinking_blocks=list(step.thinking_blocks) or None,
                 )
             )
+            if step.tool_calls and finish_was_truncated(step.finish_reason):
+                # A batch the provider cut off mid-arguments is never repaired
+                # and never dispatched. A round truncated after the TOOL label
+                # with zero parsed calls falls through to protocol repair: an
+                # empty tool-calls assistant message would be invalid history.
+                messages.extend(
+                    await refuse_truncated_tool_calls(
+                        tool_calls=step.tool_calls,
+                        stream=stream,
+                        source=source,
+                        stage=stage,
+                    )
+                )
+                continue
             outcome = await host.dispatch_tools(
                 iteration=iteration,
                 tool_calls=step.tool_calls,
             )
             aggregated_sources.extend(outcome.sources)
             messages.extend(outcome.tool_messages)
+            extend_transient_model_messages(transient_model_messages, outcome.model_messages)
             if outcome.pause:
                 resumed = await host.resolve_pause(outcome)
                 if not resumed:
@@ -341,7 +369,7 @@ async def run_agentic_loop(
                 messages.append(
                     assistant_message(
                         step.text,
-                        reasoning_content=step.reasoning_content or None,
+                        reasoning_content=step.reasoning_content,
                         thinking_blocks=list(step.thinking_blocks) or None,
                     )
                 )
@@ -459,7 +487,7 @@ def _append_repair_messages(
         messages.append(
             assistant_message(
                 clipped,
-                reasoning_content=step.reasoning_content or None,
+                reasoning_content=step.reasoning_content,
                 thinking_blocks=list(step.thinking_blocks) or None,
             )
         )

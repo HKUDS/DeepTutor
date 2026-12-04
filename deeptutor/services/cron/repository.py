@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Iterator
 import contextlib
 import json
 from pathlib import Path
@@ -10,6 +10,8 @@ import sqlite3
 import sys
 import time
 from typing import Any, Protocol
+
+JobChange = Callable[[dict[str, Any]], dict[str, Any] | None]
 
 
 class CronRepository(Protocol):
@@ -20,6 +22,8 @@ class CronRepository(Protocol):
     def list_payloads(self) -> list[dict[str, Any]]: ...
 
     def upsert(self, payload: dict[str, Any]) -> None: ...
+
+    def change(self, job_id: str, transform: JobChange) -> None: ...
 
     def delete(self, job_id: str, *, owner_key: str | None = None) -> bool: ...
 
@@ -103,12 +107,18 @@ class SQLiteCronRepository:
             source.replace(archive)
             return payloads
 
-    def _connect(self) -> sqlite3.Connection:
+    @contextlib.contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        """Preserve transaction handling and close without relying on garbage collection."""
         connection = sqlite3.connect(self.path, timeout=30, isolation_level=None)
-        connection.execute("PRAGMA journal_mode=WAL")
-        connection.execute("PRAGMA busy_timeout=30000")
-        connection.execute("PRAGMA synchronous=NORMAL")
-        return connection
+        try:
+            connection.execute("PRAGMA journal_mode=WAL")
+            connection.execute("PRAGMA busy_timeout=30000")
+            connection.execute("PRAGMA synchronous=NORMAL")
+            with connection:
+                yield connection
+        finally:
+            connection.close()
 
     def _initialize(self, initial: Iterable[dict[str, Any]]) -> None:
         with self._migration_lock(), self._connect() as connection:
@@ -202,6 +212,22 @@ class SQLiteCronRepository:
             except Exception:
                 connection.execute("ROLLBACK")
                 raise
+
+    def change(self, job_id: str, transform: JobChange) -> None:
+        """Apply a change to the latest row without resurrecting a removed job."""
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT payload FROM cron_jobs WHERE id=?", (job_id,)
+            ).fetchone()
+            if not row:
+                raise KeyError(job_id)
+            updated = transform(json.loads(row[0]))
+            if updated is None:
+                connection.execute("DELETE FROM cron_jobs WHERE id=?", (job_id,))
+            else:
+                self._upsert_row(connection, updated)
+            connection.execute("UPDATE cron_meta SET revision = revision + 1 WHERE singleton=1")
 
     def delete(self, job_id: str, *, owner_key: str | None = None) -> bool:
         with self._connect() as connection:

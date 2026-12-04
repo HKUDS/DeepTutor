@@ -64,9 +64,36 @@ loop:
     Begin investigating: call read_source as needed, then write your objective,
     thorough investigation.
 
+  # Keep preloaded text ahead of the mode and manifest. A follow-up replaces
+  # the fresh upload preview in the manifest with a reference to the earlier turn.
+  preamble_template: |
+    Preloaded source texts by ID:
+    {sources}
+
+    The full text of every source above is already here. Use it directly and do
+    not call read_source for these IDs.
+
+  question_template: |
+    Current mode: {mode}
+
+    Manifest of readable sources:
+    {manifest}
+
+    Call read_source by ID only for sources you need whose full text was not
+    preloaded above. Then write your objective, thorough investigation.
+
+    The user's current request:
+    {question}
+
   forced_finish: |
-    Investigation budget reached. Stop calling tools and write your objective,
-    thorough investigation now from what you have gathered.
+    Investigation budget reached. Stop calling tools (they are still listed, but
+    no call will run now) and write your objective, thorough investigation now
+    from what you have gathered.
+  forced_finish_repair: |
+    That tool call was not run: the investigation budget is spent. Do not call
+    tools. Write your investigation now from what you have gathered.
+  forced_finish_tool_call_skipped: |
+    (Tool call not run: the investigation must finish now.)
 
 system: |
   You are the Context Investigator for an AI tutor. Before the tutor replies to

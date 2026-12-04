@@ -7,6 +7,7 @@ import json
 from deeptutor.agents.base_agent import BaseAgent
 from deeptutor.core.trace import build_trace_metadata, new_call_id
 from deeptutor.services.llm.structured_retry import json_with_reasoning_retry
+from deeptutor.services.prompt.language import append_language_directive
 
 from ..models import ConceptAnalysis, SceneDesign
 
@@ -52,7 +53,7 @@ class ConceptDesignAgent(BaseAgent):
             chunks: list[str] = []
             async for chunk in self.stream_llm(
                 user_prompt=user_prompt,
-                system_prompt=system_prompt,
+                system_prompt=append_language_directive(system_prompt, self.language),
                 response_format={"type": "json_object"},
                 reasoning_effort=reasoning_effort,
                 stage="concept_design",

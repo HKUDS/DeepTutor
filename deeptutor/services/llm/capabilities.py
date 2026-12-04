@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 import threading
+from urllib.parse import urlsplit
 
 # Provider capabilities configuration
 # Keys are binding names (lowercase), values are capability dictionaries
@@ -103,6 +104,15 @@ PROVIDER_CAPABILITIES: dict[str, dict[str, object]] = {
         "system_in_messages": True,
         "has_thinking_tags": False,
     },
+    "claude_code": {
+        "supports_response_format": False,
+        "supports_streaming": True,
+        "supports_tools": True,
+        "supports_vision": True,
+        "vision_url_supported": False,
+        "system_in_messages": True,
+        "has_thinking_tags": False,
+    },
     # DeepSeek
     "deepseek": {
         "supports_response_format": False,  # DeepSeek doesn't support strict JSON schema yet
@@ -154,14 +164,6 @@ PROVIDER_CAPABILITIES: dict[str, dict[str, object]] = {
         "supports_vision": True,  # Depends on underlying model
         "system_in_messages": True,
     },
-    # OrcaRouter (aggregator, generally OpenAI-compatible)
-    "orcarouter": {
-        "supports_response_format": True,  # Depends on underlying model
-        "supports_streaming": True,
-        "supports_tools": True,
-        "supports_vision": True,  # Depends on underlying model
-        "system_in_messages": True,
-    },
     # Groq (fast inference)
     "groq": {
         "supports_response_format": True,
@@ -192,6 +194,16 @@ PROVIDER_CAPABILITIES: dict[str, dict[str, object]] = {
         "supports_tools": True,
         "supports_vision": True,
         "system_in_messages": True,
+    },
+    # xAI Grok: the OpenAI-compatible endpoint supports tools, structured
+    # output and image input across the current Grok families.
+    "xai": {
+        "supports_response_format": True,
+        "supports_streaming": True,
+        "supports_tools": True,
+        "supports_vision": True,
+        "system_in_messages": True,
+        "has_thinking_tags": False,
     },
     # DashScope / Alibaba Cloud (Qwen family)
     # Uses OpenAI-compatible API with native function calling support.
@@ -282,6 +294,22 @@ MODEL_OVERRIDES: dict[str, dict[str, object]] = {
         "has_thinking_tags": True,
         "supports_vision": False,
     },
+    # DeepSeek-V4.1-Flash is natively multimodal: the vision add-on of the
+    # experimental V4 Flash became part of the main model. ``deepseek-flash``
+    # is its name on DeepSeek's own API; gateways publish dated ids such as
+    # ``deepseek-v4.1-flash-1017``. Keep these overrides narrow so every other
+    # DeepSeek text model stays fail-closed, and keep them vision-only so the
+    # broader ``deepseek`` entry still supplies response-format and
+    # thinking-tag handling. Gateways that namespace model ids (OpenRouter,
+    # resellers on Model Studio) need their own entries, as the Qwen-VL rules
+    # below already do.
+    # https://api-docs.deepseek.com/news/news260910/
+    "deepseek-v4.1-flash": {"supports_vision": True},
+    "deepseek-flash": {"supports_vision": True},
+    "deepseek-v4-flash-vision-exp": {"supports_vision": True},
+    "deepseek/deepseek-v4.1-flash": {"supports_vision": True},
+    "deepseek/deepseek-flash": {"supports_vision": True},
+    "vanchin/deepseek-v4.1-flash": {"supports_vision": True},
     # Qwen text models often share the same provider/gateway as Qwen-VL.
     # Keep thinking-tag handling broad, but only mark explicit VL/vision model
     # names as image-capable so RAG image indexing can fail closed.
@@ -317,6 +345,9 @@ MODEL_OVERRIDES: dict[str, dict[str, object]] = {
     # Reasoning models - only support temperature=1.0
     # See: https://github.com/HKUDS/DeepTutor/issues/141
     "gpt-5": {
+        "forced_temperature": 1.0,
+    },
+    "gpt-6": {
         "forced_temperature": 1.0,
     },
     "o1": {
@@ -460,7 +491,13 @@ def _static_capability(
 
     # 1. Check model-specific overrides first
     if model:
-        model_lower = model.lower()
+        # Google's model list returns resource names ("models/gemini-2.5-flash")
+        # while every MODEL_OVERRIDES key is a bare id, so a catalog-supplied id
+        # missed each vendor rule and fell through to the binding default. The
+        # embedding layer already strips this prefix (see embedding_endpoint.py
+        # and embedding/adapters/gemini.py); match the same normalized form here
+        # so "Vision: Auto" resolves identically for both spellings (#1579).
+        model_lower = model.lower().removeprefix("models/")
         # Sort by pattern length descending to match most specific first
         for pattern, overrides in sorted(MODEL_OVERRIDES.items(), key=lambda x: -len(x[0])):
             if model_lower.startswith(pattern):
@@ -533,6 +570,62 @@ def is_forced_tool_choice_disabled_at_runtime(
     if not binding or not model:
         return False
     return (binding.lower(), model.lower()) in _RUNTIME_DISABLED_FORCED_TOOL_CHOICE
+
+
+# Runtime cache for endpoints/models that reject reasoning/thinking parameters
+# themselves (HTTP 400/422). Keyed by (binding_lower, model_lower, endpoint) so
+# multi-turn / tool-call loops skip unsupported parameters on the same endpoint
+# without leaking disablement across different relays that share a binding and
+# model ID.
+_RUNTIME_DISABLED_REASONING_PARAMS: set[tuple[str, str, str]] = set()
+
+
+def _normalize_runtime_endpoint(api_base: str | None) -> str:
+    raw = str(api_base or "").strip()
+    if not raw:
+        return ""
+    parsed = urlsplit(raw)
+    if parsed.scheme and parsed.netloc:
+        scheme = parsed.scheme.lower()
+        netloc = parsed.netloc.lower()
+        if (scheme == "https" and netloc.endswith(":443")) or (
+            scheme == "http" and netloc.endswith(":80")
+        ):
+            netloc = netloc.rsplit(":", 1)[0]
+        path = parsed.path.rstrip("/")
+        normalized = f"{scheme}://{netloc}{path}"
+        if parsed.query:
+            normalized = f"{normalized}?{parsed.query}"
+        return normalized
+    return raw.rstrip("/").lower()
+
+
+def disable_reasoning_params_at_runtime(
+    binding: str | None,
+    model: str | None,
+    api_base: str | None = None,
+) -> None:
+    """Mark a (binding, model, endpoint) tuple as rejecting reasoning/thinking parameters."""
+    if not binding or not model:
+        return
+    _RUNTIME_DISABLED_REASONING_PARAMS.add(
+        (binding.lower(), model.lower(), _normalize_runtime_endpoint(api_base))
+    )
+
+
+def is_reasoning_params_disabled_at_runtime(
+    binding: str | None,
+    model: str | None,
+    api_base: str | None = None,
+) -> bool:
+    """Whether this (binding, model, endpoint) was recorded by :func:`disable_reasoning_params_at_runtime`."""
+    if not binding or not model:
+        return False
+    return (
+        binding.lower(),
+        model.lower(),
+        _normalize_runtime_endpoint(api_base),
+    ) in _RUNTIME_DISABLED_REASONING_PARAMS
 
 
 def supports_response_format(binding: str, model: str | None = None) -> bool:
@@ -632,6 +725,22 @@ def supports_vision(binding: str, model: str | None = None) -> bool:
     return bool(value)
 
 
+def supports_vision_declared(
+    declared: object, binding: str | None, model: str | None = None
+) -> bool:
+    """Vision support, with a model's own declaration winning over the tables.
+
+    Catalog capability overrides register against the provider the runtime may
+    detect from ``base_url``, which is not always the profile's declared
+    binding, so the declaration has to be honoured before the lookup. The
+    settings picker and the save-time gate both use this rule, otherwise they
+    disagree about the same model (#2037 follow-up).
+    """
+    if type(declared) is bool:
+        return declared
+    return supports_vision(binding, model)
+
+
 def supports_vision_url(binding: str, model: str | None = None) -> bool:
     """Whether the provider accepts remote URL image references.
 
@@ -688,11 +797,13 @@ def get_effective_temperature(
 #: supplies, so each request carries the turn's own session id. Stated here
 #: rather than tested inline: the chat loop and the explore capability both
 #: need it, and neither should have to name a provider to run a turn.
-SESSION_SCOPED_BINDINGS: frozenset[str] = frozenset({"codebuddy"})
+SESSION_SCOPED_BINDINGS: frozenset[str] = frozenset({"codebuddy", "openai_codex", "claude_code"})
 
 
-def threads_session_id(binding: str | None) -> bool:
-    """Whether *binding* expects ``deeptutor_session_id`` on each request."""
+def threads_session_id(binding: str | None, *, wire_api: str | None = None) -> bool:
+    """Whether *binding* or *wire_api* expects ``deeptutor_session_id`` on each request."""
+    if (wire_api or "").strip().lower() == "responses":
+        return True
     return (binding or "").strip().lower() in SESSION_SCOPED_BINDINGS
 
 
@@ -719,4 +830,6 @@ __all__ = [
     "is_response_format_disabled_at_runtime",
     "disable_forced_tool_choice_at_runtime",
     "is_forced_tool_choice_disabled_at_runtime",
+    "disable_reasoning_params_at_runtime",
+    "is_reasoning_params_disabled_at_runtime",
 ]

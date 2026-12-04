@@ -23,9 +23,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from deeptutor.api.routers.auth import require_admin
-from deeptutor.knowledge.kb_types import SUBAGENT_KB_TYPE
-from deeptutor.multi_user.knowledge_access import current_kb_manager
-from deeptutor.services.rag.linked_kb import assert_path_allowed
+from deeptutor.multi_user.knowledge_access import account_kb_manager
 from deeptutor.services.subagent import (
     detect_all,
     list_backend_kinds,
@@ -64,13 +62,17 @@ async def detect_subagents():
 @router.get("/backends/options")
 async def backend_options():
     """Synced model + reasoning-effort options per backend (settings page sync)."""
+    from deeptutor.multi_user.context import get_current_user
     from deeptutor.services.subagent.models import list_backend_options
 
-    options = await list_backend_options()
+    if get_current_user().is_admin:
+        options = await list_backend_options()
+    else:
+        options = await list_backend_options(include_account_catalogs=False)
     return {"backends": [o.to_dict() for o in options]}
 
 
-@router.post("/backends/{kind}/sync")
+@router.post("/backends/{kind}/sync", dependencies=[Depends(require_admin)])
 async def sync_backend(kind: str):
     """Re-pull one backend's model catalog (the settings "sync" button).
 
@@ -91,7 +93,12 @@ async def sync_backend(kind: str):
 @router.get("/connections")
 async def list_connections():
     """List the current user's connected subagents."""
-    manager = current_kb_manager()
+    from deeptutor.modules.catalog import require_module
+
+    require_module("knowledge")
+    from deeptutor.knowledge.kb_types import SUBAGENT_KB_TYPE
+
+    manager = account_kb_manager()
     connections = []
     for name in manager.list_knowledge_bases():
         meta = manager.get_metadata(name)
@@ -130,12 +137,17 @@ async def create_connection(payload: ConnectSubagentRequest):
     raw_cwd = (payload.cwd or "").strip()
     if raw_cwd and backend is not None and getattr(backend, "local_cli", True):
         try:
+            from deeptutor.services.rag.linked_kb import assert_path_allowed
+
             resolved_cwd = str(assert_path_allowed(raw_cwd))
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    from deeptutor.modules.catalog import require_module
+
+    require_module("knowledge")
     try:
-        manager = current_kb_manager()
+        manager = account_kb_manager()
         entry = manager.register_subagent_connection(name, agent_kind, cwd=resolved_cwd)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -155,7 +167,12 @@ async def create_connection(payload: ConnectSubagentRequest):
 @router.delete("/connections/{name}")
 async def delete_connection(name: str):
     """Disconnect a subagent (removes the pointer KB; touches no files)."""
-    manager = current_kb_manager()
+    from deeptutor.modules.catalog import require_module
+
+    require_module("knowledge")
+    from deeptutor.knowledge.kb_types import SUBAGENT_KB_TYPE
+
+    manager = account_kb_manager()
     meta = manager.get_metadata(name)
     if not isinstance(meta, dict) or meta.get("type") != SUBAGENT_KB_TYPE:
         raise HTTPException(status_code=404, detail=f"No connected subagent named {name!r}.")
@@ -189,7 +206,12 @@ async def message_connection(name: str, payload: SubagentMessageRequest):
     if not message:
         raise HTTPException(status_code=400, detail="A non-empty 'message' is required.")
 
-    manager = current_kb_manager()
+    from deeptutor.modules.catalog import require_module
+
+    require_module("knowledge")
+    from deeptutor.knowledge.kb_types import SUBAGENT_KB_TYPE
+
+    manager = account_kb_manager()
     meta = manager.get_metadata(name)
     if not isinstance(meta, dict) or meta.get("type") != SUBAGENT_KB_TYPE:
         raise HTTPException(status_code=404, detail=f"No connected subagent named {name!r}.")

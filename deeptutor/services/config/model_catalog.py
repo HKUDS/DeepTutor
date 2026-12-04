@@ -1,10 +1,12 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from copy import deepcopy
 import json
 import os
 from pathlib import Path
+import sys
 import tempfile
 import threading
 from typing import Any
@@ -186,12 +188,19 @@ _CONNECTION_CREDENTIAL_FIELDS: tuple[str, ...] = (
     "app_id",
 )
 
-# Services whose profiles are LLM-shaped and therefore carry an API format.
+#: Services whose profiles are LLM-shaped and therefore carry an API format.
 LLM_SHAPED_SERVICES: tuple[str, ...] = ("llm", "task")
+
+#: Upper bound on the ordered fallback chain (#2693). Mirrors
+#: ``services/llm/failover.MAX_CANDIDATES`` without importing it: the catalog
+#: layer must not depend on the runtime layer.
+_MAX_FALLBACK_CANDIDATES = 4
 
 # Per-model capability overrides a user may set. Absent means "let the
 # built-in tables decide"; only explicit booleans are kept.
 MODEL_CAPABILITY_KEYS: tuple[str, ...] = ("tools", "vision", "json_output", "reasoning")
+
+_DASHSCOPE_VOICE_BINDINGS = {"dashscope", "aliyun", "bailian"}
 
 
 def _normalize_model_capabilities(model: dict[str, Any]) -> bool:
@@ -210,6 +219,33 @@ def _normalize_model_capabilities(model: dict[str, Any]) -> bool:
         model.pop("capabilities")
         return True
     return False
+
+
+def _normalized_fallbacks(value: Any) -> list[dict[str, str]]:
+    """Keep well-formed, de-duplicated ``{profile_id, model_id}`` entries.
+
+    Bounded to the chain cap: every extra candidate multiplies the worst-case
+    time a failing turn spends retrying (#2693).
+    """
+    if not isinstance(value, list):
+        return []
+    entries: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for item in value:
+        if not isinstance(item, dict):
+            continue
+        profile_id = str(item.get("profile_id") or "").strip()
+        model_id = str(item.get("model_id") or "").strip()
+        if not profile_id or not model_id:
+            continue
+        key = (profile_id, model_id)
+        if key in seen:
+            continue
+        seen.add(key)
+        entries.append({"profile_id": profile_id, "model_id": model_id})
+        if len(entries) >= _MAX_FALLBACK_CANDIDATES:
+            break
+    return entries
 
 
 def _normalize_profile_api_format(profile: dict[str, Any]) -> bool:
@@ -255,6 +291,47 @@ class ModelCatalogService:
     def __init__(self, path: Path | None = None):
         self.path = path or CATALOG_PATH
         self._lock = threading.RLock()
+        self._lock_local = threading.local()
+
+    @contextmanager
+    def _interprocess_lock(self) -> Iterator[None]:
+        """Serialize catalog reads/writes across both threads and processes."""
+        with self._lock:
+            depth = getattr(self._lock_local, "depth", 0)
+            if depth > 0:
+                self._lock_local.depth = depth + 1
+                try:
+                    yield
+                finally:
+                    self._lock_local.depth -= 1
+                return
+            # Keep a stable lock inode outside the atomic writer's temporary-file namespace.
+            lock_path = self.path.parent / ".locks" / (self.path.name + ".lock")
+            lock_path.parent.mkdir(parents=True, exist_ok=True)
+            with lock_path.open("a+b") as handle:
+                handle.seek(0, os.SEEK_END)
+                if handle.tell() == 0:
+                    handle.write(b"\0")
+                    handle.flush()
+                handle.seek(0)
+                if sys.platform == "win32":
+                    import msvcrt
+
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+                self._lock_local.depth = 1
+                try:
+                    yield
+                finally:
+                    self._lock_local.depth = 0
+                    handle.seek(0)
+                    if sys.platform == "win32":
+                        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+                    else:
+                        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
     @classmethod
     def get_instance(cls, path: Path | None = None) -> "ModelCatalogService":
@@ -265,34 +342,38 @@ class ModelCatalogService:
         return cls._instances[key]
 
     def load(self) -> dict[str, Any]:
-        loaded = self._read_existing_catalog()
-        if loaded:
-            catalog = _default_catalog()
-            catalog.update({k: v for k, v in loaded.items() if k != "services"})
-            catalog["services"].update(loaded.get("services", {}))
-            merged_defaults = catalog != loaded
-            before = deepcopy(catalog)
-            self._normalize(catalog)
-            if merged_defaults or catalog != before:
-                self.save(catalog)
-            return catalog
+        # Reads may migrate defaults. Serialize the complete read/migrate/write
+        # with settings updates so an older snapshot cannot overwrite a save
+        # or hold the destination open during this instance's replace (#1984).
+        with self._interprocess_lock():
+            loaded = self._read_existing_catalog()
+            if loaded:
+                catalog = _default_catalog()
+                catalog.update({k: v for k, v in loaded.items() if k != "services"})
+                catalog["services"].update(loaded.get("services", {}))
+                merged_defaults = catalog != loaded
+                before = deepcopy(catalog)
+                self._normalize(catalog)
+                if merged_defaults or catalog != before:
+                    self.save(catalog)
+                return catalog
 
-        catalog = _default_catalog()
-        self._normalize(catalog)
-        self.save(catalog)
-        return catalog
+            catalog = _default_catalog()
+            self._normalize(catalog)
+            self.save(catalog)
+            return catalog
 
     def _read_existing_catalog(self) -> dict[str, Any]:
         if not self.path.exists() or self.path.stat().st_size == 0:
             return {}
         try:
             loaded = json.loads(self.path.read_text(encoding="utf-8"))
-        except Exception:
+        except (json.JSONDecodeError, UnicodeDecodeError):
             return {}
         return loaded if isinstance(loaded, dict) else {}
 
     def save(self, catalog: dict[str, Any]) -> dict[str, Any]:
-        with self._lock:
+        with self._interprocess_lock():
             normalized = deepcopy(catalog)
             self._normalize(normalized)
             self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -314,7 +395,7 @@ class ModelCatalogService:
             return normalized
 
     def update(self, mutator: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
-        with self._lock:
+        with self._interprocess_lock():
             catalog = self.load()
             mutator(catalog)
             return self.save(catalog)
@@ -434,12 +515,27 @@ class ModelCatalogService:
             if field in connection and profile.get(field) != connection[field]:
                 profile[field] = deepcopy(connection[field])
                 changed = True
-        base_url = str(connection.get("base_url") or "").strip()
+        overrides = connection.get("service_overrides")
+        override = (
+            overrides.get("llm" if service_name == "task" else service_name)
+            if isinstance(overrides, dict)
+            else None
+        )
+        if not isinstance(override, dict) or not override.get("enabled"):
+            override = {}
+        if override.get("binding"):
+            field = "provider" if service_name == "search" else "binding"
+            if profile.get(field) != override["binding"]:
+                profile[field] = override["binding"]
+                changed = True
+        base_url = str(override.get("base_url") or connection.get("base_url") or "").strip()
         if base_url:
             # Gemini's native embedding endpoint carries the model in its path,
             # so it is not derivable from an API base — leave those alone.
-            if service_name == "embedding" and is_gemini_native_embedding_endpoint(
-                profile.get("base_url")
+            if (
+                not override.get("base_url")
+                and service_name == "embedding"
+                and is_gemini_native_embedding_endpoint(profile.get("base_url"))
             ):
                 return changed
             resolved = _connection_base_url_for(service_name, base_url)
@@ -457,6 +553,11 @@ class ModelCatalogService:
         for service_name in SERVICE_NAMES:
             service = services[service_name]
             profiles = service.setdefault("profiles", [])
+            if service_name == "llm":
+                # The ordered fallback chain (#2693). Malformed entries are
+                # dropped here so the runtime never has to defend against them;
+                # the bound keeps a failure from multiplying the retry budget.
+                service["fallbacks"] = _normalized_fallbacks(service.get("fallbacks"))
             for profile in profiles:
                 profile.setdefault("id", f"{service_name}-profile-{uuid4().hex[:8]}")
                 if service_name in CONNECTABLE_SERVICES and self._apply_connection(
@@ -500,6 +601,27 @@ class ModelCatalogService:
                         model.setdefault("id", f"{service_name}-model-{uuid4().hex[:8]}")
                         model.setdefault("name", model.get("model") or "Untitled Model")
                         model.setdefault("model", "")
+                        if service_name == "stt" and model["model"] == "paraformer-v2":
+                            from .provider_links import resolve_profile_provider
+
+                            # The provider can be overridden on either the profile
+                            # or the model. Use the binding the runtime will use.
+                            try:
+                                effective = resolve_profile_provider(
+                                    catalog, service_name, profile, model
+                                )
+                            except ValueError:
+                                effective = {}  # Leave a broken reference for readiness to report.
+                            if (
+                                str(effective.get("binding") or "").strip().lower()
+                                in _DASHSCOPE_VOICE_BINDINGS
+                            ):
+                                # The old default was a batch API model, but this
+                                # adapter always uses the real-time WebSocket.
+                                model["model"] = "paraformer-realtime-v2"
+                                if model["name"] == "paraformer-v2":
+                                    model["name"] = "paraformer-realtime-v2"
+                                changed = True
                         if service_name in LLM_SHAPED_SERVICES and _normalize_model_capabilities(
                             model
                         ):

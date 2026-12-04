@@ -41,6 +41,7 @@ import {
   Loader2,
   Minus,
   NotebookPen,
+  PenLine,
   Quote,
   Redo2,
   Strikethrough,
@@ -59,6 +60,7 @@ import {
 } from "@/lib/co-writer-api";
 import { notifyCoWriterChanged } from "@/lib/co-writer-events";
 import {
+  clampPanelRatio,
   interpolateScrollMarker,
   replaceSelectedText as replaceTextInSnapshot,
   shouldCommitAutosave,
@@ -69,11 +71,14 @@ import {
   saveDraft,
 } from "@/features/co-writer/storage/drafts";
 import { useSelectionEdit } from "@/features/co-writer/hooks/useSelectionEdit";
+import type { LLMSelection } from "@/features/chat/model/protocol";
 import { useSplitPane } from "@/features/co-writer/hooks/useSplitPane";
 import { useSynchronizedScroll } from "@/features/co-writer/hooks/useSynchronizedScroll";
 import { useDocumentLifecycle } from "@/features/co-writer/hooks/useDocumentLifecycle";
 import type { NotebookSavePayload } from "@/components/notebook/SaveToNotebookModal";
 import { CO_WRITER_SAMPLE_TEMPLATE } from "@/app/(workspace)/co-writer/sampleTemplate";
+import ModelSelector from "@/components/chat/home/ModelSelector";
+import { useLLMOptions } from "@/hooks/useLLMOptions";
 import Tooltip from "@/shared/ui/Tooltip";
 
 const MarkdownRenderer = dynamic(
@@ -170,9 +175,11 @@ interface StreamEditResult {
 
 export interface CoWriterWorkspaceProps {
   docId: string;
+  /** Let embedded workspaces return to their own library. */
+  onBack?: () => void;
 }
 
-export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
+export default function CoWriterWorkspace({ docId, onBack }: CoWriterWorkspaceProps) {
   const { t } = useTranslation();
   const router = useRouter();
   const draftRevisionRef = useRef(0);
@@ -252,6 +259,7 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
   const [selectionInstruction, setSelectionInstruction] = useState("");
   const [selectionMode, setSelectionMode] = useState<SelectionMode>("rewrite");
   const [selectionTools, setSelectionTools] = useState<ToolName[]>([]);
+  const [llmSelection, setLLMSelection] = useState<LLMSelection | null>(null);
   const [isToolMenuOpen, setIsToolMenuOpen] = useState(false);
   const [isModeMenuOpen, setIsModeMenuOpen] = useState(false);
   const [selectionTrace, setSelectionTrace] =
@@ -265,6 +273,18 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingUndoSnapshotRef = useRef<string | null>(null);
   const [hasLoadedDraft, setHasLoadedDraft] = useState(false);
+  const {
+    options: llmOptions,
+    activeDefault: activeLLMDefault,
+    loading: llmOptionsLoading,
+    error: llmOptionsError,
+    refresh: refreshLLMOptions,
+  } = useLLMOptions();
+
+  useEffect(() => {
+    if (llmSelection || !activeLLMDefault) return;
+    setLLMSelection(activeLLMDefault);
+  }, [activeLLMDefault, llmSelection]);
 
   useEffect(() => {
     markdownRef.current = markdown;
@@ -985,6 +1005,7 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
             mode: selectionMode,
             tools: selectionTools,
             kb_name: selectionTools.includes("rag") ? kbName || null : null,
+            llm_selection: llmSelection,
           }),
         },
       );
@@ -1080,6 +1101,7 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
     selectionInstruction,
     selectionMode,
     selectionTools,
+    llmSelection,
     startSelectionRequest,
     t,
     updateSelectionTraceFromEvent,
@@ -1104,6 +1126,7 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
           action,
           source: source === "none" ? null : source,
           kb_name: source === "rag" ? kbName || null : null,
+          llm_selection: llmSelection,
         }),
       });
       const data = await response.json();
@@ -1146,7 +1169,10 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: snapshot }),
+          body: JSON.stringify({
+            text: snapshot,
+            llm_selection: llmSelection,
+          }),
         },
       );
       const data = await response.json();
@@ -1653,7 +1679,7 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
         </p>
         <button
           type="button"
-          onClick={() => router.push("/co-writer")}
+          onClick={() => onBack ? onBack() : router.push("/co-writer")}
           className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--primary)] px-3.5 py-2 text-[12.5px] font-medium text-[var(--primary-foreground)] transition-opacity hover:opacity-90"
         >
           <ChevronLeft size={14} />
@@ -1675,17 +1701,21 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
   return (
     <div className="flex h-full min-h-full flex-col overflow-hidden bg-[var(--background)]">
       {/* ── Top bar ── */}
-      <header className="flex shrink-0 items-center justify-between border-b border-[var(--border)] px-4 py-1.5">
+      {/* One quiet band: the bar, then the formatting tools as a soft strip
+          under it, then the two panes told apart by tone — no rules between. */}
+      <header className="flex shrink-0 items-center justify-between px-4 py-2">
         <div className="flex min-w-0 items-center gap-3 text-sm text-[var(--muted-foreground)]">
-          <button
-            type="button"
-            onClick={() => router.push("/co-writer")}
-            className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
-            title={t("Back to documents")}
-          >
-            <ChevronLeft size={14} strokeWidth={1.7} />
-            <span>{t("Co-Writer")}</span>
-          </button>
+          <Tooltip label={t("Back to documents")}>
+            <button
+              type="button"
+              onClick={() => onBack ? onBack() : router.push("/co-writer")}
+              className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+              aria-label={t("Back to documents")}
+            >
+              <ChevronLeft size={14} strokeWidth={1.7} />
+              <span>{t("Co-Writer")}</span>
+            </button>
+          </Tooltip>
           <span className="text-[var(--muted-foreground)]/40">/</span>
           {isEditingTitle ? (
             <input
@@ -1711,21 +1741,24 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
               className="min-w-0 flex-1 max-w-[24rem] rounded-md border border-[var(--primary)]/40 bg-[var(--background)] px-2 py-0.5 font-medium text-[var(--foreground)] outline-none focus:border-[var(--primary)] focus:ring-1 focus:ring-[var(--primary)]/30"
             />
           ) : (
-            <span
-              role="button"
-              tabIndex={0}
-              onDoubleClick={startEditingTitle}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === "F2") {
-                  event.preventDefault();
-                  startEditingTitle();
-                }
-              }}
-              title={t("Double-click to rename")}
-              className="min-w-0 truncate cursor-text rounded-md border border-transparent px-2 py-0.5 font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--muted)]/60 focus:outline-none focus:ring-1 focus:ring-[var(--primary)]/30"
-            >
-              {docTitle || t("Untitled draft")}
-            </span>
+            <>
+              <span
+                onDoubleClick={startEditingTitle}
+                className="min-w-0 truncate cursor-text rounded-md border border-transparent px-2 py-0.5 font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--muted)]/60"
+              >
+                {docTitle || t("Untitled draft")}
+              </span>
+              <Tooltip label={t("Rename")}>
+                <button
+                  type="button"
+                  onClick={startEditingTitle}
+                  aria-label={t("Rename")}
+                  className="shrink-0 rounded-md p-1 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)]/60 hover:text-[var(--foreground)]"
+                >
+                  <PenLine size={12} strokeWidth={1.7} />
+                </button>
+              </Tooltip>
+            </>
           )}
           <span className="hidden text-xs sm:inline">
             {wordCount} {t("words")} &middot; {charCount} {t("chars")}
@@ -1782,12 +1815,11 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
             href="https://litewrite.ai/"
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-2.5 py-1 text-[11px] font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+            className="dt-quiet-button h-7 rounded-full px-2.5 text-[11.5px] font-medium"
           >
             <span>{t("Pro Vide Writing")}</span>
             <ArrowUpRight size={12} strokeWidth={1.8} aria-hidden="true" />
           </a>
-          <div className="mx-1 h-5 w-px bg-[var(--border)]" />
           <button
             onClick={() => setIsEditModalOpen(true)}
             className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--primary)] px-3 py-1.5 text-[12.5px] font-medium text-[var(--primary-foreground)] transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.97]"
@@ -1799,7 +1831,7 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
       </header>
 
       {/* ── Toolbar ── */}
-      <div className="flex shrink-0 items-center gap-0.5 overflow-x-auto border-b border-[var(--border)] px-3 py-1">
+      <div className="mx-3 mb-1 flex shrink-0 items-center gap-0.5 overflow-x-auto rounded-xl bg-[rgb(var(--dt-ink,55_53_47)/0.035)] px-2 py-1">
         {TOOLBAR.map((item) => {
           if (item.type === "separator") {
             return (
@@ -1811,45 +1843,51 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
           }
           const Icon = item.icon;
           return (
-            <button
-              key={item.id}
-              title={t(item.title)}
-              onClick={() =>
-                item.action ? item.action() : insertSnippet(item.snippet || "")
-              }
-              className="shrink-0 rounded-md p-1.5 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)]/55 hover:text-[var(--foreground)] active:scale-[0.97]"
-            >
-              <Icon size={16} />
-            </button>
+            <Tooltip key={item.id} label={t(item.title)}>
+              <button
+                type="button"
+                aria-label={t(item.title)}
+                onClick={() =>
+                  item.action ? item.action() : insertSnippet(item.snippet || "")
+                }
+                className="shrink-0 rounded-md p-1.5 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)]/55 hover:text-[var(--foreground)] active:scale-[0.97]"
+              >
+                <Icon size={16} />
+              </button>
+            </Tooltip>
           );
         })}
 
         <div className="ml-auto flex shrink-0 items-center gap-1.5 pl-3 text-[10.5px] text-[var(--muted-foreground)]">
-          <button
-            type="button"
-            onClick={() => setSyncScrollEnabled((prev) => !prev)}
-            disabled={!showEditor || !showPreview}
-            title={
+          <Tooltip
+            label={
               syncScrollEnabled
                 ? t("Scroll sync is on. Click to disable.")
                 : t("Scroll sync is off. Click to enable.")
             }
-            className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[10.5px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
-              syncScrollEnabled
-                ? "bg-[var(--primary)]/10 text-[var(--primary)]"
-                : "text-[var(--muted-foreground)] hover:bg-[var(--muted)]/55"
-            }`}
           >
-            <span
-              aria-hidden="true"
-              className={`inline-block h-1.5 w-1.5 rounded-full ${
+            <button
+              type="button"
+              onClick={() => setSyncScrollEnabled((prev) => !prev)}
+              disabled={!showEditor || !showPreview}
+              aria-pressed={syncScrollEnabled}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[10.5px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
                 syncScrollEnabled
-                  ? "bg-[var(--primary)]"
-                  : "bg-[var(--muted-foreground)]/60"
+                  ? "bg-[var(--primary)]/10 text-[var(--primary)]"
+                  : "text-[var(--muted-foreground)] hover:bg-[var(--muted)]/55"
               }`}
-            />
-            {t("Sync Scroll")}
-          </button>
+            >
+              <span
+                aria-hidden="true"
+                className={`inline-block h-1.5 w-1.5 rounded-full ${
+                  syncScrollEnabled
+                    ? "bg-[var(--primary)]"
+                    : "bg-[var(--muted-foreground)]/60"
+                }`}
+              />
+              {t("Sync Scroll")}
+            </button>
+          </Tooltip>
           <span
             className="mx-0.5 h-3 w-px bg-[var(--border)]"
             aria-hidden="true"
@@ -1881,17 +1919,20 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
               width: showPreview ? `${editorRatio * 100}%` : "100%",
             }}
           >
-            <div className="flex shrink-0 items-center justify-between border-b border-[var(--border)] px-3 py-1">
+            <div className="flex shrink-0 items-center justify-between px-4 pb-0.5 pt-2">
               <span className="text-xs font-medium text-[var(--muted-foreground)]">
                 {t("Editor")}
               </span>
-              <button
-                title={t("Collapse editor")}
-                onClick={() => setEditorCollapsed(true)}
-                className="rounded p-0.5 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
-              >
-                <ChevronLeft size={14} />
-              </button>
+              <Tooltip label={t("Collapse editor")}>
+                <button
+                  type="button"
+                  aria-label={t("Collapse editor")}
+                  onClick={() => setEditorCollapsed(true)}
+                  className="rounded p-0.5 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+                >
+                  <ChevronLeft size={14} />
+                </button>
+              </Tooltip>
             </div>
             <textarea
               ref={textareaRef}
@@ -1911,71 +1952,93 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
 
         {/* Draggable splitter (only when both panes are visible) */}
         {showEditor && showPreview && (
-          <div
-            role="separator"
-            aria-orientation="vertical"
-            aria-label={t("Resize editor and preview")}
-            onPointerDown={handleSplitterPointerDown}
-            onDoubleClick={() => setEditorRatio(0.5)}
-            className={`group relative z-10 flex w-1 shrink-0 cursor-col-resize items-stretch border-x border-[var(--border)] transition-colors ${
-              isResizingSplit
-                ? "bg-[var(--primary)]/40"
-                : "bg-transparent hover:bg-[var(--primary)]/30"
-            }`}
-            title={t("Drag to resize, double-click to reset")}
-          >
-            {/* Wider invisible hit-area so the handle is easy to grab */}
-            <div className="absolute inset-y-0 -left-1.5 -right-1.5" />
+          <Tooltip label={t("Drag to resize, double-click to reset")}>
             <div
-              className={`pointer-events-none absolute left-1/2 top-1/2 h-10 w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-full transition-opacity ${
-                isResizingSplit
-                  ? "bg-[var(--primary)] opacity-100"
-                  : "bg-[var(--muted-foreground)]/40 opacity-0 group-hover:opacity-100"
-              }`}
-            />
-          </div>
+              role="separator"
+              aria-orientation="vertical"
+              aria-label={t("Resize editor and preview")}
+              aria-valuemin={18}
+              aria-valuemax={82}
+              aria-valuenow={Math.round(editorRatio * 100)}
+              tabIndex={0}
+              onPointerDown={handleSplitterPointerDown}
+              onDoubleClick={() => setEditorRatio(0.5)}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                  event.preventDefault();
+                  setEditorRatio((ratio) =>
+                    clampPanelRatio(ratio + (event.key === "ArrowLeft" ? -0.05 : 0.05)),
+                  );
+                } else if (event.key === "Home") {
+                  event.preventDefault();
+                  setEditorRatio(0.5);
+                }
+              }}
+              className="group relative z-10 flex h-full w-1 shrink-0 cursor-col-resize items-stretch bg-transparent focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--primary)]"
+            >
+              {/* Wider invisible hit-area so the handle is easy to grab */}
+              <div className="absolute inset-y-0 -left-1.5 -right-1.5" />
+              <div
+                className={`pointer-events-none absolute left-1/2 top-1/2 h-10 w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-full transition-opacity ${
+                  isResizingSplit
+                    ? "bg-[var(--primary)] opacity-100"
+                    : "bg-[var(--muted-foreground)]/40 opacity-0 group-hover:opacity-100"
+                }`}
+              />
+            </div>
+          </Tooltip>
         )}
 
         {/* Collapse gutter / expand buttons */}
         {editorCollapsed && (
-          <button
-            onClick={() => setEditorCollapsed(false)}
-            title={t("Expand editor")}
-            className="flex w-7 shrink-0 items-center justify-center border-r border-[var(--border)] text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
-          >
-            <ChevronRight size={14} />
-          </button>
+          <Tooltip label={t("Expand editor")}>
+            <button
+              type="button"
+              onClick={() => setEditorCollapsed(false)}
+              aria-label={t("Expand editor")}
+              className="flex h-full w-7 shrink-0 items-center justify-center text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+            >
+              <ChevronRight size={14} />
+            </button>
+          </Tooltip>
         )}
 
         {previewCollapsed && (
-          <button
-            onClick={() => setPreviewCollapsed(false)}
-            title={t("Expand preview")}
-            className="flex w-7 shrink-0 items-center justify-center border-l border-[var(--border)] text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
-          >
-            <ChevronLeft size={14} />
-          </button>
+          <Tooltip label={t("Expand preview")}>
+            <button
+              type="button"
+              onClick={() => setPreviewCollapsed(false)}
+              aria-label={t("Expand preview")}
+              className="flex h-full w-7 shrink-0 items-center justify-center text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+            >
+              <ChevronLeft size={14} />
+            </button>
+          </Tooltip>
         )}
 
-        {/* Preview panel */}
+        {/* Preview panel — set on a faint tone, which is what separates it
+            from the editor now that the rule between them is gone. */}
         {showPreview && (
           <div
-            className="flex min-h-0 flex-col"
+            className="flex min-h-0 flex-col bg-[rgb(var(--dt-ink,55_53_47)/0.022)]"
             style={{
               width: showEditor ? `${(1 - editorRatio) * 100}%` : "100%",
             }}
           >
-            <div className="flex shrink-0 items-center justify-between border-b border-[var(--border)] px-3 py-1">
+            <div className="flex shrink-0 items-center justify-between px-4 pb-0.5 pt-2">
               <span className="text-xs font-medium text-[var(--muted-foreground)]">
                 {t("Preview")}
               </span>
-              <button
-                title={t("Collapse preview")}
-                onClick={() => setPreviewCollapsed(true)}
-                className="rounded p-0.5 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
-              >
-                <ChevronRight size={14} />
-              </button>
+              <Tooltip label={t("Collapse preview")}>
+                <button
+                  type="button"
+                  aria-label={t("Collapse preview")}
+                  onClick={() => setPreviewCollapsed(true)}
+                  className="rounded p-0.5 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+                >
+                  <ChevronRight size={14} />
+                </button>
+              </Tooltip>
             </div>
             <div
               ref={previewScrollRef}
@@ -1996,7 +2059,7 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
         <div
           ref={selectionPopoverRef}
           onMouseDown={handleSelectionPopoverDragStart}
-          className={`dt-popup-up fixed z-50 rounded-2xl border border-[var(--border)] bg-[var(--popover)] p-2.5 shadow-lg backdrop-blur-md ${
+          className={`dt-popup-up fixed z-50 rounded-2xl bg-[var(--popover)] p-2.5 shadow-[0_0_0_1px_rgb(15_15_15/0.05),0_12px_32px_-10px_rgb(15_15_15/0.22),0_3px_8px_-3px_rgb(15_15_15/0.08)] ${
             isDraggingSelectionPopover ? "cursor-grabbing" : "cursor-grab"
           }`}
           style={{
@@ -2022,18 +2085,23 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
               className="h-10 w-full rounded-xl bg-transparent pl-3 pr-10 text-[13px] text-[var(--foreground)] outline-none placeholder:text-[var(--muted-foreground)]"
               placeholder={t("Tell AI what to do with the selection...")}
             />
-            <button
-              onClick={() => void applyReactSelectionEdit()}
-              disabled={isEditing || isAutoMarking}
-              className="absolute right-1.5 top-1.5 inline-flex h-7 w-7 items-center justify-center rounded-[10px] bg-[var(--primary)] text-[var(--primary-foreground)] transition-[background-color,transform,opacity] duration-150 hover:bg-[var(--primary)]/90 active:scale-95 disabled:opacity-25"
-              title={t("Apply AI edit")}
-            >
-              {isEditing ? (
-                <Loader2 size={13} className="animate-spin" />
-              ) : (
-                <ArrowRight size={13} />
-              )}
-            </button>
+            <span className="absolute right-1.5 top-1.5">
+              <Tooltip label={t("Apply AI edit")}>
+                <button
+                  type="button"
+                  onClick={() => void applyReactSelectionEdit()}
+                  disabled={isEditing || isAutoMarking}
+                  aria-label={t("Apply AI edit")}
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-[10px] bg-[var(--primary)] text-[var(--primary-foreground)] transition-[background-color,transform,opacity] duration-150 hover:bg-[var(--primary)]/90 active:scale-95 disabled:opacity-25"
+                >
+                  {isEditing ? (
+                    <Loader2 size={13} className="animate-spin" />
+                  ) : (
+                    <ArrowRight size={13} />
+                  )}
+                </button>
+              </Tooltip>
+            </span>
           </div>
 
           <div className="mt-2 grid grid-cols-2 gap-2">
@@ -2043,7 +2111,7 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
                   setIsToolMenuOpen((prev) => !prev);
                   setIsModeMenuOpen(false);
                 }}
-                className="flex h-8 w-full items-center justify-between rounded-lg border border-[var(--border)] px-2.5 text-[12.5px] text-[var(--foreground)] transition-colors hover:bg-[var(--muted)]/55"
+                className="flex h-8 w-full items-center justify-between rounded-lg bg-[rgb(var(--dt-ink,55_53_47)/0.045)] px-2.5 text-[12.5px] text-[var(--foreground)] transition-colors hover:bg-[rgb(var(--dt-ink,55_53_47)/0.075)]"
               >
                 <span className="truncate">
                   {selectionTools.length === 0
@@ -2062,7 +2130,7 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
                 />
               </button>
               {isToolMenuOpen && (
-                <div className="dt-popup-up absolute left-0 top-full z-20 mt-1 w-full rounded-xl border border-[var(--border)] bg-[var(--popover)] p-1 shadow-lg backdrop-blur-md">
+                <div className="dt-popup-up absolute left-0 top-full z-20 mt-1 w-full rounded-xl bg-[var(--popover)] p-1 shadow-[0_0_0_1px_rgb(15_15_15/0.05),0_12px_32px_-10px_rgb(15_15_15/0.22),0_3px_8px_-3px_rgb(15_15_15/0.08)]">
                   {TOOL_OPTIONS.map((tool) => {
                     const active = selectionTools.includes(tool.name);
                     return (
@@ -2090,7 +2158,7 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
                   setIsModeMenuOpen((prev) => !prev);
                   setIsToolMenuOpen(false);
                 }}
-                className="flex h-8 w-full items-center justify-between rounded-lg border border-[var(--border)] px-2.5 text-[12.5px] text-[var(--foreground)] transition-colors hover:bg-[var(--muted)]/55"
+                className="flex h-8 w-full items-center justify-between rounded-lg bg-[rgb(var(--dt-ink,55_53_47)/0.045)] px-2.5 text-[12.5px] text-[var(--foreground)] transition-colors hover:bg-[rgb(var(--dt-ink,55_53_47)/0.075)]"
               >
                 <span>
                   {t(
@@ -2104,7 +2172,7 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
                 />
               </button>
               {isModeMenuOpen && (
-                <div className="dt-popup-up absolute left-0 top-full z-20 mt-1 w-full rounded-xl border border-[var(--border)] bg-[var(--popover)] p-1 shadow-lg backdrop-blur-md">
+                <div className="dt-popup-up absolute left-0 top-full z-20 mt-1 w-full rounded-xl bg-[var(--popover)] p-1 shadow-[0_0_0_1px_rgb(15_15_15/0.05),0_12px_32px_-10px_rgb(15_15_15/0.22),0_3px_8px_-3px_rgb(15_15_15/0.08)]">
                   {MODE_OPTIONS.map((mode) => (
                     <button
                       key={mode.value}
@@ -2127,12 +2195,25 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
             </div>
           </div>
 
+          <div className="mt-2 flex justify-end">
+            <ModelSelector
+              options={llmOptions}
+              activeDefault={activeLLMDefault}
+              value={llmSelection}
+              loading={llmOptionsLoading}
+              error={llmOptionsError}
+              onChange={setLLMSelection}
+              onRefresh={() => void refreshLLMOptions({ force: true })}
+              placement="top"
+            />
+          </div>
+
           {selectionTools.includes("rag") && (
             <select
               value={kbName}
               onChange={(e) => setKbName(e.target.value)}
               aria-label={t("Knowledge Base")}
-              className="mt-2 h-8 w-full rounded-lg border border-[var(--border)] bg-transparent px-2.5 text-[12.5px] text-[var(--foreground)] outline-none transition-colors focus:border-[var(--primary)]/35"
+              className="dt-soft-input mt-2 h-8 w-full rounded-lg bg-[var(--background)] px-2.5 text-[12.5px] text-[var(--foreground)] outline-none"
             >
               <option value="">{t("Select a knowledge base...")}</option>
               {knowledgeBases.map((k) => (
@@ -2150,7 +2231,7 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
             // implementation of chat's reasoning trace. It now composes the
             // same activity primitives, so one tool call looks the same
             // wherever the reader meets it.
-            <div className="mt-2 rounded-xl border border-[var(--border)]/70 bg-[var(--muted)]/18 px-3 py-2">
+            <div className="mt-2 rounded-xl bg-[rgb(var(--dt-ink,55_53_47)/0.035)] px-3 py-2">
               <ActivityStack alignUnderOrb={false}>
                 {(selectionTrace?.toolTraces ?? []).map((trace, index) => {
                   const label = t(
@@ -2246,8 +2327,8 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
             if (e.target === e.currentTarget) setIsEditModalOpen(false);
           }}
         >
-          <div className="animate-in zoom-in-95 w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--card)] shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[var(--border)] px-4 py-3">
+          <div className="animate-in zoom-in-95 w-full max-w-md rounded-2xl bg-[var(--card)] shadow-[0_0_0_1px_rgb(15_15_15/0.05),0_12px_32px_-10px_rgb(15_15_15/0.22),0_3px_8px_-3px_rgb(15_15_15/0.08)]">
+            <div className="flex items-center justify-between px-5 pb-2 pt-4">
               <h2 className="text-sm font-semibold text-[var(--foreground)]">
                 {t("Full Draft AI Edit")}
               </h2>
@@ -2268,7 +2349,7 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
                     className={`rounded-lg px-3 py-1.5 text-[12.5px] font-medium transition-colors ${
                       action === a
                         ? "bg-[var(--primary)] text-[var(--primary-foreground)]"
-                        : "border border-[var(--border)] text-[var(--foreground)] hover:bg-[var(--muted)]/55"
+                        : "bg-[rgb(var(--dt-ink,55_53_47)/0.045)] text-[var(--foreground)] hover:bg-[rgb(var(--dt-ink,55_53_47)/0.075)]"
                     }`}
                   >
                     {t(ACTION_LABELS[a])}
@@ -2280,7 +2361,7 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
                 value={instruction}
                 onChange={(e) => setInstruction(e.target.value)}
                 rows={4}
-                className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm text-[var(--foreground)] outline-none focus:border-[var(--primary)]"
+                className="dt-soft-input w-full rounded-lg bg-[var(--background)] px-3 py-2 text-sm text-[var(--foreground)] outline-none"
                 placeholder={t("Describe how you want the text edited...")}
               />
 
@@ -2292,7 +2373,7 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
                   <select
                     value={source}
                     onChange={(e) => setSource(e.target.value as SourceOption)}
-                    className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 py-1.5 text-[12px] text-[var(--foreground)] outline-none transition-colors focus:border-[var(--primary)]"
+                    className="dt-soft-input w-full rounded-lg bg-[var(--background)] px-2 py-1.5 text-[12px] text-[var(--foreground)] outline-none"
                   >
                     <option value="none">{t("None")}</option>
                     <option value="rag">{t("Knowledge Base")}</option>
@@ -2307,7 +2388,7 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
                     value={kbName}
                     onChange={(e) => setKbName(e.target.value)}
                     disabled={source !== "rag"}
-                    className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 py-1.5 text-[12px] text-[var(--foreground)] outline-none transition-colors focus:border-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-40"
+                    className="dt-soft-input w-full rounded-lg bg-[var(--background)] px-2 py-1.5 text-[12px] text-[var(--foreground)] outline-none disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <option value="">{t("Select...")}</option>
                     {knowledgeBases.map((k) => (
@@ -2318,13 +2399,29 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
                   </select>
                 </div>
               </div>
+
+              <div>
+                <label className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
+                  {t("Model")}
+                </label>
+                <ModelSelector
+                  options={llmOptions}
+                  activeDefault={activeLLMDefault}
+                  value={llmSelection}
+                  loading={llmOptionsLoading}
+                  error={llmOptionsError}
+                  onChange={setLLMSelection}
+                  onRefresh={() => void refreshLLMOptions({ force: true })}
+                  placement="bottom"
+                />
+              </div>
             </div>
 
-            <div className="flex justify-end gap-2 border-t border-[var(--border)] px-4 py-3">
+            <div className="flex justify-end gap-2 px-5 pb-4 pt-2">
               <button
                 onClick={applyAutoMark}
                 disabled={isEditing || isAutoMarking}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-[12.5px] font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--muted)]/55 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[rgb(var(--dt-ink,55_53_47)/0.05)] px-3 py-1.5 text-[12.5px] font-medium text-[var(--foreground)] transition-colors hover:bg-[rgb(var(--dt-ink,55_53_47)/0.085)] disabled:opacity-50"
               >
                 {isAutoMarking ? (
                   <Loader2 size={13} className="animate-spin" />
@@ -2362,9 +2459,9 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
             aria-modal="true"
             aria-labelledby="co-writer-confirm-title"
             aria-describedby="co-writer-confirm-description"
-            className="animate-in zoom-in-95 w-full max-w-sm rounded-2xl border border-[var(--border)] bg-[var(--card)] shadow-2xl"
+            className="animate-in zoom-in-95 w-full max-w-sm rounded-2xl bg-[var(--card)] shadow-[0_0_0_1px_rgb(15_15_15/0.05),0_12px_32px_-10px_rgb(15_15_15/0.22),0_3px_8px_-3px_rgb(15_15_15/0.08)]"
           >
-            <div className="border-b border-[var(--border)] px-4 py-3">
+            <div className="px-5 pb-2 pt-4">
               <h2
                 id="co-writer-confirm-title"
                 className="text-sm font-semibold text-[var(--foreground)]"
@@ -2387,11 +2484,11 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 border-t border-[var(--border)] px-4 py-3">
+            <div className="flex justify-end gap-2 px-5 pb-4 pt-2">
               <button
                 type="button"
                 onClick={() => setPendingConfirmAction(null)}
-                className="rounded-lg border border-[var(--border)] px-3 py-1.5 text-[12.5px] font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--muted)]/55"
+                className="rounded-lg bg-[rgb(var(--dt-ink,55_53_47)/0.05)] px-3 py-1.5 text-[12.5px] font-medium text-[var(--foreground)] transition-colors hover:bg-[rgb(var(--dt-ink,55_53_47)/0.085)]"
               >
                 {t("Cancel")}
               </button>

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { effectiveResponseLanguage } from "@/context/app-shell-storage";
 import { fetchAuthStatus } from "@/lib/auth";
 import { getOwnLearnerProfile } from "@/lib/profile-api";
 import {
@@ -16,6 +17,7 @@ import {
 } from "@/lib/reading-api";
 import { CHAT_ROUTED_READING_ACTIONS } from "@/lib/reading-passage-prompts";
 import { builtInActionLabel } from "./ReadingExtensionBar";
+import { useReadAloudSpeech } from "./use-read-aloud-speech";
 import {
   ReadingActionsContext,
   type ReadingActionCard,
@@ -53,7 +55,7 @@ export function ReadingActionsProvider({
   const [ageMode, setAgeMode] = useState<ReadingAgeMode>("default");
   const [cards, setCards] = useState<ReadingActionCard[]>([]);
   const [busyKey, setBusyKey] = useState("");
-  const [speaking, setSpeaking] = useState(false);
+  const { speak, speaking, stop: stopSpeaking } = useReadAloudSpeech();
   const onStartRef = useRef(onStart);
   onStartRef.current = onStart;
 
@@ -93,11 +95,6 @@ export function ReadingActionsProvider({
     };
   }, []);
 
-  const stopSpeaking = useCallback(() => {
-    window.speechSynthesis?.cancel();
-    setSpeaking(false);
-  }, []);
-
   // A card answers a question about one document; switching documents leaves
   // it describing a page that is no longer on screen.
   useEffect(() => {
@@ -106,25 +103,13 @@ export function ReadingActionsProvider({
 
   // Speech stops the moment the reader leaves the passage being read, the
   // same promise the standalone toolbar makes.
-  useEffect(
-    () => () => {
-      window.speechSynthesis?.cancel();
-      setSpeaking(false);
-    },
-    [locator, materialId],
-  );
+  useEffect(() => stopSpeaking, [locator, materialId, stopSpeaking]);
 
-  const actions = useMemo<ReadingActionEntry[]>(
+  const catalogActions = useMemo<ReadingActionEntry[]>(
     () =>
       extensions
         .flatMap((extension) =>
           extension.actions
-            .filter(
-              (action) =>
-                !CHAT_ROUTED_READING_ACTIONS.has(
-                  `${extension.id}:${action.id}`,
-                ),
-            )
             .map((action) => {
               const key = `${extension.id}:${action.id}`;
               const builtIn = builtInActionLabel(extension.id, action.id);
@@ -145,6 +130,16 @@ export function ReadingActionsProvider({
           );
         }),
     [extensions, t],
+  );
+
+  const actions = useMemo(
+    () => catalogActions.filter((entry) => !CHAT_ROUTED_READING_ACTIONS.has(entry.key)),
+    [catalogActions],
+  );
+  const helpActions = useMemo(
+    () => catalogActions.filter((entry) =>
+      entry.key === "guided_learning:guide" || entry.key === "vocabulary:explain"),
+    [catalogActions],
   );
 
   const run = useCallback<ReadingActionsValue["run"]>(
@@ -181,6 +176,7 @@ export function ReadingActionsProvider({
         );
       };
       try {
+        const responseLocale = effectiveResponseLanguage(i18n.language);
         const next = await runReadingExtension(
           materialId,
           entry.extension.id,
@@ -188,25 +184,23 @@ export function ReadingActionsProvider({
           {
             locator: requestedLocator,
             selection,
-            locale: i18n.language,
+            locale: responseLocale,
           },
         );
         if (next.type === "browser_speech") {
           const text = String(next.payload.text || "");
-          if (!("speechSynthesis" in window) || !text) {
+          const played = await speak({
+            materialId,
+            locator: requestedLocator,
+            locale: String(next.payload.locale || responseLocale),
+            fallbackText: text,
+          });
+          if (!played) {
             settle({
               status: "error",
               error: t("No speech voice is available in this browser."),
             });
-            return;
           }
-          window.speechSynthesis.cancel();
-          const utterance = new SpeechSynthesisUtterance(text);
-          utterance.lang = String(next.payload.locale || i18n.language);
-          utterance.onend = () => setSpeaking(false);
-          utterance.onerror = () => setSpeaking(false);
-          window.speechSynthesis.speak(utterance);
-          setSpeaking(true);
           return;
         }
         settle({ status: "done", result: next });
@@ -219,7 +213,7 @@ export function ReadingActionsProvider({
         setBusyKey((current) => (current === entry.key ? "" : current));
       }
     },
-    [i18n.language, locator, materialId, t],
+    [i18n.language, locator, materialId, speak, t],
   );
 
   const dismiss = useCallback((cardId: string) => {
@@ -230,6 +224,7 @@ export function ReadingActionsProvider({
     () => ({
       ageMode,
       actions,
+      helpActions,
       cards,
       speaking,
       busyKey,
@@ -237,7 +232,7 @@ export function ReadingActionsProvider({
       stopSpeaking,
       dismiss,
     }),
-    [actions, ageMode, busyKey, cards, dismiss, run, speaking, stopSpeaking],
+    [actions, helpActions, ageMode, busyKey, cards, dismiss, run, speaking, stopSpeaking],
   );
 
   return (

@@ -11,11 +11,12 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { ExtensionResult } from "@/components/reading/ReadingExtensionBar";
+import { ExtensionResult, type QuizHelpContext } from "@/components/reading/ReadingExtensionBar";
 import {
   useReadingActions,
   type ReadingActionCard,
 } from "@/components/reading/reading-actions-context";
+import Tooltip from "@/shared/ui/Tooltip";
 
 /**
  * Where a reading action's answer lands: under the conversation, in the same
@@ -27,9 +28,11 @@ import {
  * question into the conversation proper.
  */
 export function ReadingActionCards({
+  selection,
   sessionId,
   onFollowUp,
 }: {
+  selection?: { quote: string; locator: number } | null;
   sessionId?: string | null;
   /** Take the card's passage into the composer as the next question's context. */
   onFollowUp: (card: ReadingActionCard) => void;
@@ -42,6 +45,7 @@ export function ReadingActionCards({
         <ActionCard
           key={card.id}
           card={card}
+          helpContext={{ actions: shared.helpActions, selection: selection?.quote, locator: selection?.locator }}
           sessionId={sessionId}
           onDismiss={() => shared.dismiss(card.id)}
           onRetry={() => {
@@ -62,12 +66,14 @@ export function ReadingActionCards({
 
 function ActionCard({
   card,
+  helpContext,
   sessionId,
   onDismiss,
   onRetry,
   onFollowUp,
 }: {
   card: ReadingActionCard;
+  helpContext: QuizHelpContext;
   sessionId?: string | null;
   onDismiss: () => void;
   onRetry: () => void;
@@ -91,22 +97,23 @@ function ActionCard({
     <article
       ref={ref}
       data-reading-action-card={card.status}
-      className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--background)]"
+      className="overflow-hidden rounded-2xl bg-[rgb(var(--dt-ink,55_53_47)/0.035)]"
     >
       <header className="flex items-center gap-2 px-3 pb-1 pt-2.5">
         <Sparkles size={12} className="shrink-0 text-[var(--primary)]" />
         <h3 className="min-w-0 flex-1 truncate text-[12px] font-semibold text-[var(--foreground)]">
           {title}
         </h3>
-        <button
-          type="button"
-          onClick={onDismiss}
-          aria-label={t("Dismiss")}
-          title={t("Dismiss")}
-          className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-[var(--muted-foreground)] transition hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
-        >
-          <X size={12} />
-        </button>
+        <Tooltip label={t("Dismiss")}>
+          <button
+            type="button"
+            onClick={onDismiss}
+            aria-label={t("Dismiss")}
+            className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-[var(--muted-foreground)] transition hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+          >
+            <X size={12} />
+          </button>
+        </Tooltip>
       </header>
       {card.quote ? (
         <blockquote className="mx-3 mt-1 line-clamp-3 border-l-2 border-[var(--primary)] pl-2.5 text-[11.5px] leading-relaxed text-[var(--muted-foreground)]">
@@ -134,6 +141,7 @@ function ActionCard({
             result={card.result}
             materialId={card.materialId}
             locator={card.locator}
+            helpContext={helpContext}
             sessionId={sessionId}
             closeLabel={t("Dismiss")}
             onClose={onDismiss}
@@ -147,7 +155,7 @@ function ActionCard({
         ) : null}
       </div>
       {card.status !== "running" ? (
-        <footer className="flex items-center gap-1 border-t border-[var(--border)] px-2 py-1.5">
+        <footer className="flex items-center gap-1 px-2 pb-1.5 pt-0.5">
           {card.status === "error" ? (
             <CardButton icon={RotateCcw} label={t("Try again")} onClick={onRetry} />
           ) : null}

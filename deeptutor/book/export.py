@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .models import Block, BlockStatus, BlockType, Book, Page, Spine
+from .models import Block, BlockStatus, BlockType, Book, Page, Spine, pages_in_reading_order
 
 _SAFE_FILENAME = re.compile(r"[^\w.-]+")
 
@@ -28,6 +28,19 @@ _SAFE_FILENAME = re.compile(r"[^\w.-]+")
 # with English scaffolding. Keyed by the same language codes the prompt layer
 # uses (deeptutor/services/prompt/language.py), falling back to English.
 _LABELS: dict[str, dict[str, str]] = {
+    "pt": {
+        "takeaway": "Ideia principal",
+        "answer": "Resposta",
+        "front": "Frente",
+        "back": "Verso",
+        "sources": "Fontes",
+        "chapters": "Capítulos",
+        "note": "Nota",
+        "untitled_book": "Livro sem título",
+        "untitled_chapter": "Capítulo sem título",
+        "not_generated": "(Este capítulo ainda não foi gerado.)",
+        "omitted": "({kind} omitido — não possui representação em texto.)",
+    },
     "en": {
         "takeaway": "Key takeaway",
         "answer": "Answer",
@@ -54,11 +67,78 @@ _LABELS: dict[str, dict[str, str]] = {
         "not_generated": "（本章尚未生成。）",
         "omitted": "（{kind} 无法用文本表示，已省略。）",
     },
+    "zh-tw": {
+        "takeaway": "重點摘要",
+        "answer": "答案",
+        "front": "正面",
+        "back": "背面",
+        "sources": "來源",
+        "chapters": "章節",
+        "note": "提示",
+        "untitled_book": "未命名書籍",
+        "untitled_chapter": "未命名章節",
+        "not_generated": "（本章尚未產生。）",
+        "omitted": "（{kind} 無法以文字表示，已省略。）",
+    },
+    "fr": {
+        "takeaway": "À retenir",
+        "answer": "Réponse",
+        "front": "Recto",
+        "back": "Verso",
+        "sources": "Sources",
+        "chapters": "Chapitres",
+        "note": "Remarque",
+        "untitled_book": "Livre sans titre",
+        "untitled_chapter": "Chapitre sans titre",
+        "not_generated": "(Ce chapitre n’a pas encore été généré.)",
+        "omitted": "({kind} omis — aucune représentation textuelle.)",
+    },
+    "tr": {
+        "takeaway": "Ana çıkarım",
+        "answer": "Cevap",
+        "front": "Ön yüz",
+        "back": "Arka yüz",
+        "sources": "Kaynaklar",
+        "chapters": "Bölümler",
+        "note": "Not",
+        "untitled_book": "Adsız kitap",
+        "untitled_chapter": "Adsız bölüm",
+        "not_generated": "(Bu bölüm henüz oluşturulmadı.)",
+        "omitted": "({kind} atlandı: metin karşılığı yok.)",
+    },
+    "it": {
+        "takeaway": "Concetto chiave",
+        "answer": "Risposta",
+        "front": "Fronte",
+        "back": "Retro",
+        "sources": "Fonti",
+        "chapters": "Capitoli",
+        "note": "Nota",
+        "untitled_book": "Libro senza titolo",
+        "untitled_chapter": "Capitolo senza titolo",
+        "not_generated": "(Questo capitolo non è ancora stato generato.)",
+        "omitted": "({kind} omesso — nessuna rappresentazione testuale.)",
+    },
+    "hu": {
+        "takeaway": "Kulcsgondolat",
+        "answer": "Válasz",
+        "front": "Előlap",
+        "back": "Hátlap",
+        "sources": "Források",
+        "chapters": "Fejezetek",
+        "note": "Megjegyzés",
+        "untitled_book": "Névtelen könyv",
+        "untitled_chapter": "Névtelen fejezet",
+        "not_generated": "(Ez a fejezet még nem készült el.)",
+        "omitted": "({kind} kihagyva — nincs szöveges megfelelője.)",
+    },
 }
 
 
 def _labels(language: str | None) -> dict[str, str]:
-    code = (language or "en").strip().lower()
+    code = (language or "en").strip().lower().replace("_", "-")
+    if code in {"zh-tw", "zh-hk", "zh-mo"} or code.startswith("zh-hant"):
+        return _LABELS["zh-tw"]
     return _LABELS.get(code) or _LABELS.get(code.split("-", 1)[0]) or _LABELS["en"]
 
 
@@ -138,8 +218,8 @@ def _render_flash_cards(payload: dict[str, Any], labels: dict[str, str]) -> str:
     for card in cards:
         if not isinstance(card, dict):
             continue
-        front = _payload_text(card, "front").replace("|", "\\|")
-        back = _payload_text(card, "back").replace("|", "\\|")
+        front = _payload_text(card, "front").replace("|", "\\|").replace("\n", "<br>")
+        back = _payload_text(card, "back").replace("|", "\\|").replace("\n", "<br>")
         rows.append(f"| {front} | {back} |")
     return "\n".join(rows) if len(rows) > 2 else ""
 
@@ -160,12 +240,19 @@ def _render_timeline(payload: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _fenced_code(code: str, language: str) -> str:
+    """Keep literal backtick runs inside the exported code block."""
+    longest = max((len(run) for run in re.findall(r"`+", code)), default=0)
+    fence = "`" * max(3, longest + 1)
+    return f"{fence}{language}\n{code}\n{fence}"
+
+
 def _render_code(payload: dict[str, Any]) -> str:
     code = _payload_text(payload, "code")
     if not code:
         return ""
     language = _payload_text(payload, "language")
-    parts = [f"```{language}\n{code}\n```"]
+    parts = [_fenced_code(code, language)]
     explanation = _payload_text(payload, "explanation")
     if explanation:
         parts.append(explanation)
@@ -184,9 +271,9 @@ def _render_visual(payload: dict[str, Any], kind: str, labels: dict[str, str]) -
         content = _payload_text(code, "content")
         language = _payload_text(code, "language")
         if content:
-            parts.append(f"```{language}\n{content}\n```")
+            parts.append(_fenced_code(content, language))
     elif _payload_text(payload, "mermaid"):
-        parts.append(f"```mermaid\n{_payload_text(payload, 'mermaid')}\n```")
+        parts.append(_fenced_code(_payload_text(payload, "mermaid"), "mermaid"))
 
     video = _payload_text(payload, "video_url")
     if video:
@@ -286,7 +373,7 @@ def render_book_markdown(book: Book, spine: Spine | None, pages: list[Page]) -> 
 
     out.append("---")
 
-    for page in sorted(pages, key=lambda p: (p.order, p.created_at)):
+    for page in pages_in_reading_order(pages, spine):
         out.append(f"## {page.title or labels['untitled_chapter']}")
 
         if page.learning_objectives:

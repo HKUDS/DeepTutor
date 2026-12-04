@@ -1,5 +1,6 @@
 "use client";
 
+import Tooltip from "@/shared/ui/Tooltip";
 import { browserStorage } from "@/shared/storage";
 
 import dynamic from "next/dynamic";
@@ -25,6 +26,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { effectiveResponseLanguage } from "@/context/app-shell-storage";
 import { apiFetch, apiUrl } from "@/lib/api";
 import { knowledgeBaseRoute, notebookRoute } from "@/lib/resource-routes";
 import { bookRoute } from "@/lib/learning-routes";
@@ -148,7 +150,7 @@ interface SurfaceMeta {
 const SURFACE_META: Record<Surface, SurfaceMeta> = {
   chat: { icon: MessageSquare, label: "Chat" },
   notebook: { icon: NotebookPen, label: "Notebook" },
-  quiz: { icon: ClipboardList, label: "题库" },
+  quiz: { icon: ClipboardList, label: "Question Bank" },
   kb: { icon: BookOpen, label: "Knowledge base" },
   book: { icon: Library, label: "Book" },
   partner: { icon: Bot, label: "Partner" },
@@ -156,10 +158,10 @@ const SURFACE_META: Record<Surface, SurfaceMeta> = {
 };
 
 const L3_LABELS: Record<string, string> = {
-  recent: "近期总结",
-  profile: "用户画像",
-  scope: "知识 Scope",
-  preferences: "偏好",
+  recent: "Recent summary",
+  profile: "User profile",
+  scope: "Knowledge scope",
+  preferences: "Preferences",
 };
 
 // Entity refs in L2/L3 docs are written as `<surface>:<entity_id>`.
@@ -196,10 +198,16 @@ function linkifyEntityRefs(content: string): string {
   );
 }
 
-function labelFor(doc: DocOverview): string {
-  if (doc.layer === "L2")
-    return SURFACE_META[doc.key as Surface]?.label ?? doc.key;
-  return L3_LABELS[doc.key] ?? doc.key;
+function labelFor(
+  doc: DocOverview,
+  t: (key: string, opts?: Record<string, unknown>) => string,
+): string {
+  if (doc.layer === "L2") {
+    const key = SURFACE_META[doc.key as Surface]?.label;
+    return key ? t(key) : doc.key;
+  }
+  const key = L3_LABELS[doc.key];
+  return key ? t(key) : doc.key;
 }
 
 function formatTimestamp(value: string | null, fallback: string): string {
@@ -381,7 +389,9 @@ export default function MemorySection({
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ language: i18n.language || "en" }),
+          body: JSON.stringify({
+            language: effectiveResponseLanguage(i18n.language),
+          }),
         },
       );
       const reader = res.body?.getReader();
@@ -449,7 +459,6 @@ export default function MemorySection({
     <div className="space-y-6">
       {!hideHeader && (
         <SpaceSectionHeader
-          icon={Brain}
           title={t("Memory")}
           description={t(
             "L1 mirrors your workspace, L2 summarises per-surface content, L3 is cross-surface knowledge.",
@@ -610,29 +619,30 @@ function TabStrip({ tab, onChange, l2Count, l3Count, t }: TabStripProps) {
         {tabs.map(({ key, label, count, hint }) => {
           const active = tab === key;
           return (
-            <button
-              key={key}
-              onClick={() => onChange(key)}
-              title={hint}
-              className={`relative px-4 py-2 text-[13px] font-medium transition-colors ${
-                active
-                  ? "text-[var(--foreground)]"
-                  : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-              }`}
-            >
-              {label}
-              {typeof count === "number" && (
-                <span className="ml-2 rounded-full bg-[var(--muted)] px-1.5 py-0.5 text-[10px] font-normal text-[var(--muted-foreground)]">
-                  {count}
-                </span>
-              )}
-              {active && (
-                <span
-                  aria-hidden
-                  className="absolute -bottom-px left-0 right-0 h-[2px] bg-[var(--foreground)]"
-                />
-              )}
-            </button>
+            <Tooltip key={key} label={hint} side="top">
+              <button
+                onClick={() => onChange(key)}
+                aria-label={label}
+                className={`relative px-4 py-2 text-[13px] font-medium transition-colors ${
+                  active
+                    ? "text-[var(--foreground)]"
+                    : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                }`}
+              >
+                {label}
+                {typeof count === "number" && (
+                  <span className="ml-2 rounded-full bg-[var(--muted)] px-1.5 py-0.5 text-[10px] font-normal text-[var(--muted-foreground)]">
+                    {count}
+                  </span>
+                )}
+                {active && (
+                  <span
+                    aria-hidden
+                    className="absolute -bottom-px left-0 right-0 h-[2px] bg-[var(--foreground)]"
+                  />
+                )}
+              </button>
+            </Tooltip>
           );
         })}
       </div>
@@ -807,34 +817,41 @@ export function L1View({
                 active={surface === s}
                 onClick={() => onSurfaceChange(s)}
                 icon={meta.icon}
-                label={meta.label}
+                label={t(meta.label)}
               />
             );
           })}
           <div className="ml-auto flex items-center gap-2">
             {pendingCount > 0 && (
-              <span
-                className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300"
-                title={t(
+              <Tooltip
+                label={t(
                   "Workspace changed since last refresh. Click Refresh to commit these to the changes log.",
                 )}
+                side="top"
               >
-                {t("{{n}} pending", { n: pendingCount })}
-              </span>
+                <span
+                  role="note"
+                  tabIndex={0}
+                  className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300"
+                >
+                  {t("{{n}} pending", { n: pendingCount })}
+                </span>
+              </Tooltip>
             )}
-            <button
-              onClick={() => void onRefresh()}
-              disabled={refreshing}
-              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--card)] px-2.5 py-1 text-[12px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] disabled:opacity-50"
-              title={t("Re-scan workspace and record any changes")}
-            >
-              {refreshing ? (
-                <Loader2 className="h-3 w-3 animate-spin" />
-              ) : (
-                <RefreshCw className="h-3 w-3" />
-              )}
-              {t("Refresh")}
-            </button>
+            <Tooltip label={t("Re-scan workspace and record any changes")} side="top">
+              <button
+                onClick={() => void onRefresh()}
+                disabled={refreshing}
+                className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--card)] px-2.5 py-1 text-[12px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] disabled:opacity-50"
+              >
+                {refreshing ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-3 w-3" />
+                )}
+                {t("Refresh")}
+              </button>
+            </Tooltip>
           </div>
         </div>
       )}
@@ -844,28 +861,35 @@ export function L1View({
         {compact && (
           <div className="flex items-center gap-2">
             {pendingCount > 0 && (
-              <span
-                className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300"
-                title={t(
+              <Tooltip
+                label={t(
                   "Workspace changed since last refresh. Click Refresh to commit these to the changes log.",
                 )}
+                side="top"
               >
-                {t("{{n}} pending", { n: pendingCount })}
-              </span>
+                <span
+                  role="note"
+                  tabIndex={0}
+                  className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300"
+                >
+                  {t("{{n}} pending", { n: pendingCount })}
+                </span>
+              </Tooltip>
             )}
-            <button
-              onClick={() => void onRefresh()}
-              disabled={refreshing}
-              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--card)] px-2.5 py-1 text-[12px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] disabled:opacity-50"
-              title={t("Re-scan workspace and record any changes")}
-            >
-              {refreshing ? (
-                <Loader2 className="h-3 w-3 animate-spin" />
-              ) : (
-                <RefreshCw className="h-3 w-3" />
-              )}
-              {t("Refresh")}
-            </button>
+            <Tooltip label={t("Re-scan workspace and record any changes")} side="top">
+              <button
+                onClick={() => void onRefresh()}
+                disabled={refreshing}
+                className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--card)] px-2.5 py-1 text-[12px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] disabled:opacity-50"
+              >
+                {refreshing ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-3 w-3" />
+                )}
+                {t("Refresh")}
+              </button>
+            </Tooltip>
           </div>
         )}
       </div>
@@ -1095,12 +1119,13 @@ function EntityRow({ surface, ent, focused, pendingKind, t }: EntityRowProps) {
     <li
       id={entityAnchorId(ref)}
       data-entity-ref={ref}
-      title={t("Open in {{label}}", { label: meta.label })}
     >
       {url ? (
-        <Link href={url} className={rowClass}>
-          {inner}
-        </Link>
+        <Tooltip label={t("Open in {{label}}", { label: meta.label })} as="div" side="top">
+          <Link href={url} className={`${rowClass} border-b-0`}>
+            {inner}
+          </Link>
+        </Tooltip>
       ) : (
         <div className={rowClass}>{inner}</div>
       )}
@@ -1133,12 +1158,15 @@ function PendingBadge({
   } as const;
   const cfg = map[kind];
   return (
-    <span
-      className={`inline-flex items-center rounded-full border px-1.5 py-0 text-[10px] font-medium ${cfg.cls}`}
-      title={t("Pending — not yet committed to changes log")}
-    >
-      {cfg.label}
-    </span>
+    <Tooltip label={t("Pending — not yet committed to changes log")} side="top">
+      <span
+        role="note"
+        tabIndex={0}
+        className={`inline-flex items-center rounded-full border px-1.5 py-0 text-[10px] font-medium ${cfg.cls}`}
+      >
+        {cfg.label}
+      </span>
+    </Tooltip>
   );
 }
 
@@ -1314,7 +1342,7 @@ function DocList({ title, rows, selected, onSelect }: DocListProps) {
                 className="flex-1 text-left"
               >
                 <span className="font-medium text-[var(--foreground)]">
-                  {labelFor(row)}
+                  {labelFor(row, t)}
                 </span>
                 <span className="ml-2 text-[11px] text-[var(--muted-foreground)]">
                   {row.entry_count} ·{" "}
@@ -1363,10 +1391,13 @@ function DocPane({
       <div className="flex items-center justify-between border-b border-[var(--border)] px-4 py-2">
         <span className="text-[14px] font-medium text-[var(--foreground)]">
           {selected.layer} ·{" "}
-          {labelFor({
-            layer: selected.layer,
-            key: selected.key,
-          } as DocOverview)}
+          {labelFor(
+            {
+              layer: selected.layer,
+              key: selected.key,
+            } as DocOverview,
+            t,
+          )}
         </span>
         <div className="flex items-center gap-2">
           <button

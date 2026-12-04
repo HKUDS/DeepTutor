@@ -14,10 +14,11 @@ import {
   X,
 } from "lucide-react";
 import type { NotebookCategory, NotebookEntry } from "@/lib/notebook-api";
-import { optionIsAnswer } from "@/lib/question-bank-answers";
+import { optionIsAnswer, questionResult, questionResultBadge } from "@/lib/question-bank-answers";
 import { bookRoute, masterySessionRoute } from "@/lib/learning-routes";
 import CategoryMenu from "./CategoryMenu";
 import { practiceMarkdown } from "@/lib/practice-content";
+import Tooltip from "@/shared/ui/Tooltip";
 
 const SOURCE_LABELS: Record<NotebookEntry["source"], string> = {
   deep_question: "Deep Question",
@@ -60,40 +61,6 @@ const TREND_LABELS: Record<NotebookEntry["score_trend"], string> = {
   declined: "Declined",
   unchanged: "Unchanged",
 };
-
-function entryResult(entry: NotebookEntry): string {
-  if (entry.result) return entry.result;
-  return entry.is_correct ? "correct" : "incorrect";
-}
-
-function resultBadge(entry: NotebookEntry): {
-  label: string;
-  className: string;
-} {
-  const result = entryResult(entry);
-  if (result === "partial") {
-    return {
-      label: "Partially Correct",
-      className: "bg-amber-100 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400",
-    };
-  }
-  if (result === "ungraded") {
-    return {
-      label: "Not Graded",
-      className: "bg-[var(--muted)] text-[var(--muted-foreground)]",
-    };
-  }
-  if (result === "correct" || entry.is_correct) {
-    return {
-      label: "Correct",
-      className: "bg-green-100 text-green-700 dark:bg-green-950/30 dark:text-green-400",
-    };
-  }
-  return {
-    label: "Incorrect",
-    className: "bg-red-100 text-red-700 dark:bg-red-950/30 dark:text-red-400",
-  };
-}
 
 interface QuestionCardProps {
   entry: NotebookEntry;
@@ -143,6 +110,7 @@ function AnswerBlock({
       <div className="text-[13px] text-[var(--foreground)]">
         {body ? (
           <MarkdownRenderer
+            learningTextSize={16}
             content={
               isCode && !body.trimStart().startsWith("```") ? `\`\`\`python\n${body}\n\`\`\`` : body
             }
@@ -186,16 +154,24 @@ export default function QuestionCard({
   const hasOptions = Object.keys(options).length > 0;
   const isCode = entry.question_type === "coding";
   const filed = entry.categories || [];
-  const result = entryResult(entry);
-  const badge = resultBadge(entry);
+  const result = questionResult(entry);
+  const badge = questionResultBadge(entry);
   const showReviewState =
     !!entry.practice?.is_mistake || mistakesOnly || result === "incorrect" || result === "partial";
+  const hasConversationSession =
+    !!entry.session_id &&
+    !entry.session_id.startsWith("reading-notebook:") &&
+    !entry.session_id.startsWith("partner-notebook:");
   const independentProvenance =
-    !entry.session_id &&
+    !hasConversationSession &&
     entry.source !== "book" &&
     entry.source !== "immersive_reading" &&
     entry.source !== "mastery_path"
-      ? entry.material_title || entry.section_title || entry.origin_ref || ""
+      ? entry.material_title ||
+        entry.section_title ||
+        (entry.source === "partner_chat" ? entry.session_title : "") ||
+        entry.origin_ref ||
+        ""
       : "";
 
   return (
@@ -278,47 +254,53 @@ export default function QuestionCard({
             onUnpick={onUnfile}
             onCreate={onCreateAndFile}
           />
-          <button
-            type="button"
-            onClick={onToggleBookmark}
-            disabled={disabled}
-            title={entry.bookmarked ? t("Remove Bookmark") : t("Bookmark")}
-            className={`rounded-lg p-1.5 transition-colors disabled:opacity-40 ${
-              entry.bookmarked
-                ? "text-[var(--primary)]"
-                : "text-[var(--muted-foreground)] hover:bg-[var(--muted)]/60 hover:text-[var(--foreground)]"
-            }`}
-          >
-            <Bookmark className="h-3.5 w-3.5" fill={entry.bookmarked ? "currentColor" : "none"} />
-          </button>
-          {showReviewState && (
+          <Tooltip label={entry.bookmarked ? t("Unmark question") : t("Mark question")}>
             <button
               type="button"
-              onClick={onToggleResolved}
+              onClick={onToggleBookmark}
               disabled={disabled}
-              title={entry.resolved ? t("Reopen Review") : t("Mark Resolved")}
+              aria-label={entry.bookmarked ? t("Unmark question") : t("Mark question")}
               className={`rounded-lg p-1.5 transition-colors disabled:opacity-40 ${
-                entry.resolved
-                  ? "text-green-600 dark:text-green-400"
+                entry.bookmarked
+                  ? "text-[var(--primary)]"
                   : "text-[var(--muted-foreground)] hover:bg-[var(--muted)]/60 hover:text-[var(--foreground)]"
               }`}
             >
-              {entry.resolved ? (
-                <RotateCcw className="h-3.5 w-3.5" />
-              ) : (
-                <CheckCheck className="h-3.5 w-3.5" />
-              )}
+              <Bookmark className="h-3.5 w-3.5" fill={entry.bookmarked ? "currentColor" : "none"} />
             </button>
+          </Tooltip>
+          {showReviewState && (
+            <Tooltip label={entry.resolved ? t("Reopen Review") : t("Mark Resolved")}>
+              <button
+                type="button"
+                onClick={onToggleResolved}
+                disabled={disabled}
+                aria-label={entry.resolved ? t("Reopen Review") : t("Mark Resolved")}
+                className={`rounded-lg p-1.5 transition-colors disabled:opacity-40 ${
+                  entry.resolved
+                    ? "text-green-600 dark:text-green-400"
+                    : "text-[var(--muted-foreground)] hover:bg-[var(--muted)]/60 hover:text-[var(--foreground)]"
+                }`}
+              >
+                {entry.resolved ? (
+                  <RotateCcw className="h-3.5 w-3.5" />
+                ) : (
+                  <CheckCheck className="h-3.5 w-3.5" />
+                )}
+              </button>
+            </Tooltip>
           )}
-          <button
-            type="button"
-            onClick={onDelete}
-            disabled={disabled}
-            title={t("Delete")}
-            className="rounded-lg p-1.5 text-[var(--muted-foreground)] transition-colors hover:bg-red-50 hover:text-red-500 disabled:opacity-40 dark:hover:bg-red-950/30"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
+          <Tooltip label={t("Delete")}>
+            <button
+              type="button"
+              onClick={onDelete}
+              disabled={disabled}
+              aria-label={t("Delete")}
+              className="rounded-lg p-1.5 text-[var(--muted-foreground)] transition-colors hover:bg-red-50 hover:text-red-500 disabled:opacity-40 dark:hover:bg-red-950/30"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </Tooltip>
         </div>
       </div>
 
@@ -327,6 +309,7 @@ export default function QuestionCard({
         data-testid="question-stem"
       >
         <MarkdownRenderer
+          learningTextSize={16}
           content={practiceMarkdown(entry.question)}
           variant="prose"
           className="text-[14px] leading-relaxed [overflow-wrap:anywhere] [&_pre]:max-w-full [&_pre]:overflow-x-auto"
@@ -374,6 +357,7 @@ export default function QuestionCard({
                     }`}
                   >
                     <MarkdownRenderer
+                      learningTextSize={16}
                       content={practiceMarkdown(text)}
                       variant="compact"
                       className="font-sans text-[13px] [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_p]:my-0"
@@ -432,6 +416,7 @@ export default function QuestionCard({
               </div>
               <div className="text-[13px] leading-relaxed text-[var(--foreground)]">
                 <MarkdownRenderer
+                  learningTextSize={16}
                   content={entry.explanation}
                   variant="prose"
                   className="text-[13px] leading-relaxed"
@@ -458,20 +443,20 @@ export default function QuestionCard({
                 className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--muted)]/40 py-0.5 pl-2 pr-1 text-[var(--muted-foreground)]"
               >
                 {category.name}
-                <button
-                  type="button"
-                  onClick={() => void onUnfile(category.id)}
-                  disabled={disabled}
-                  title={t("Remove tag")}
-                  className="rounded p-0.5 transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)] disabled:opacity-40"
-                >
-                  <X className="h-2.5 w-2.5" />
-                </button>
+                <Tooltip label={t("Remove tag")}>
+                  <button
+                    type="button"
+                    onClick={() => void onUnfile(category.id)}
+                    disabled={disabled}
+                    aria-label={t("Remove tag")}
+                    className="rounded p-0.5 transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)] disabled:opacity-40"
+                  >
+                    <X className="h-2.5 w-2.5" />
+                  </button>
+                </Tooltip>
               </span>
             ))}
-            {entry.session_id &&
-              entry.source !== "import" &&
-              !entry.session_id.startsWith("reading-notebook:") && (
+            {hasConversationSession && entry.source !== "import" && (
               <Link
                 href={
                   entry.source === "mastery_path" && (entry.mastery_path_id || entry.material_id)

@@ -64,13 +64,13 @@ class _FakeKBManager:
 @pytest.fixture
 def client(monkeypatch, tmp_path):
     manager = _FakeKBManager()
-    monkeypatch.setattr(subagents_module, "current_kb_manager", lambda: manager)
+    monkeypatch.setattr(subagents_module, "account_kb_manager", lambda: manager)
     monkeypatch.setattr(
         subagents_module,
         "list_backend_kinds",
         lambda: ["claude_code", "codex", "grok", "hermes_remote", "partner"],
     )
-    monkeypatch.setattr(subagents_module, "assert_path_allowed", lambda p: Path(p))
+    monkeypatch.setattr("deeptutor.services.rag.linked_kb.assert_path_allowed", lambda p: Path(p))
     # Isolate settings persistence to a temp file — the PUT path otherwise
     # writes the developer's real data/user/settings/subagent.json.
     monkeypatch.setattr(
@@ -103,10 +103,10 @@ def test_detect_reports_backends(client):
     assert backends["codex"]["available"] is False
 
 
-def test_connect_list_and_disconnect_roundtrip(client):
+def test_connect_list_and_disconnect_roundtrip(client, tmp_path):
     created = client.post(
         "/api/subagents/connections",
-        json={"name": "MyClaude", "agent_kind": "claude_code", "cwd": "/tmp"},
+        json={"name": "MyClaude", "agent_kind": "claude_code", "cwd": str(tmp_path)},
     )
     assert created.status_code == 200
     assert created.json()["agent_kind"] == "claude_code"
@@ -115,11 +115,30 @@ def test_connect_list_and_disconnect_roundtrip(client):
     assert len(listed) == 1
     assert listed[0]["name"] == "MyClaude"
     assert listed[0]["agent_kind"] == "claude_code"
-    assert listed[0]["cwd"] == "/tmp"
+    assert listed[0]["cwd"] == str(tmp_path)
 
     gone = client.delete("/api/subagents/connections/MyClaude")
     assert gone.status_code == 200
     assert client.get("/api/subagents/connections").json()["connections"] == []
+
+
+def test_connections_stay_in_account_library_inside_workspace(client, monkeypatch, tmp_path):
+    def fail_current_manager():
+        raise AssertionError("connected agents must not use the workspace KB store")
+
+    monkeypatch.setattr(subagents_module, "current_kb_manager", fail_current_manager, raising=False)
+    from deeptutor.services.workspace.context import WorkspaceScope, workspace_context
+
+    scope = WorkspaceScope("ws-research", tmp_path, tmp_path / "workspace")
+    with workspace_context(scope):
+        created = client.post(
+            "/api/subagents/connections",
+            json={"name": "WorkspaceClaude", "agent_kind": "claude_code"},
+        )
+
+    assert created.status_code == 200
+    listed = client.get("/api/subagents/connections").json()["connections"]
+    assert [item["name"] for item in listed] == ["WorkspaceClaude"]
 
 
 def test_connect_rejects_unknown_kind(client):
@@ -284,6 +303,42 @@ def test_backend_sync_endpoint(client, monkeypatch):
 
     # Unknown backend is rejected.
     assert client.post("/api/subagents/backends/bogus/sync").status_code == 400
+
+
+def test_non_admin_options_skip_account_catalogs(client, monkeypatch, tmp_path):
+    from deeptutor.multi_user.models import CurrentUser, UserScope
+    from deeptutor.multi_user.paths import user_context
+    from deeptutor.services.subagent import models as models_mod
+    from deeptutor.services.subagent.models import BackendOptions
+
+    seen_flags: list[bool] = []
+
+    async def fake_options(*, include_account_catalogs: bool = True):
+        seen_flags.append(include_account_catalogs)
+        return [
+            BackendOptions(
+                kind="antigravity",
+                display_name="Antigravity CLI",
+                available=True,
+                version="1.5.15",
+                models=[],
+                efforts=["low", "medium", "high", "xhigh", "max"],
+                allow_custom_model=True,
+                catalog_source="none",
+            )
+        ]
+
+    monkeypatch.setattr(models_mod, "list_backend_options", fake_options)
+    reader = CurrentUser(
+        id="u_reader",
+        username="reader",
+        role="user",
+        scope=UserScope(kind="user", user_id="u_reader", root=tmp_path / "reader"),
+    )
+    with user_context(reader):
+        res = client.get("/api/subagents/backends/options")
+    assert res.status_code == 200
+    assert seen_flags == [False]
 
 
 def test_settings_put_merges_per_field_and_backend(client):

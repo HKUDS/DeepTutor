@@ -7,6 +7,7 @@ config resolution.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 from dataclasses import dataclass
 import json
@@ -30,13 +31,42 @@ from deeptutor.services.voice.adapters.openai_compat import (
     OpenAICompatTTSAdapter,
     OpenRouterTTSAdapter,
 )
+from deeptutor.services.voice.audio import normalize_wav, pcm_to_wav
 from deeptutor.services.voice.base import (
+    VoiceProviderError,
+    VoiceProviderTimeout,
     build_auth_headers,
     join_audio_path,
     normalize_stt_content_type,
     strip_markdown_for_speech,
+    synthesize_with_timeout,
 )
 from deeptutor.services.voice.config import STTConfig, TTSConfig
+from deeptutor.services.voice.options import voice_options
+
+
+@pytest.mark.asyncio
+async def test_browser_audio_names_missing_ffmpeg_but_canonical_wav_bypasses_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def missing_ffmpeg(*_args: object, **_kwargs: object) -> object:
+        raise FileNotFoundError("ffmpeg")
+
+    monkeypatch.setattr(
+        "deeptutor.services.voice.audio.asyncio.create_subprocess_exec", missing_ffmpeg
+    )
+    monkeypatch.setattr(
+        "deeptutor.services.voice.adapters.dashscope.asyncio.create_subprocess_exec",
+        missing_ffmpeg,
+    )
+    canonical = pcm_to_wav(b"\x00\x00", sample_rate=16000)
+    assert await normalize_wav(canonical) == canonical
+    assert await DashScopeSTTAdapter()._prepare_wav(canonical, "clip.wav", "audio/wav") == canonical
+
+    with pytest.raises(VoiceProviderError, match="Install FFmpeg.*PATH"):
+        await normalize_wav(b"browser-webm")
+    with pytest.raises(VoiceProviderError, match="Install FFmpeg.*PATH"):
+        await DashScopeSTTAdapter()._prepare_wav(b"browser-webm", "clip.webm", "audio/webm")
 
 
 def _capture_post(monkeypatch: pytest.MonkeyPatch, response: httpx.Response) -> dict[str, Any]:
@@ -115,6 +145,15 @@ def test_strip_markdown_drops_code_and_unwraps_links() -> None:
     assert "Title" in out and "Hello world" in out and "the docs" in out
     assert "print(1)" not in out  # fenced code dropped
     assert "**" not in out and "[" not in out and "#" not in out
+    assert "*" not in out
+
+
+def test_strip_markdown_does_not_speak_asterisks_for_bold() -> None:
+    out = strip_markdown_for_speech("This is **bold** and *italic* and ** $x^2$ **.")
+    assert "*" not in out
+    assert "bold" in out
+    assert "italic" in out
+    assert "squared" in out
 
 
 def test_strip_markdown_truncates_on_boundary() -> None:
@@ -329,6 +368,133 @@ async def test_dashscope_tts_posts_native_shape_and_downloads_audio(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "base_url,expected",
+    [
+        (
+            "https://dashscope.aliyuncs.com/api/v1",
+            "https://dashscope.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer",
+        ),
+        (
+            "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            "https://dashscope.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer",
+        ),
+        (
+            "https://workspace.cn-beijing.maas.aliyuncs.com/api/v1",
+            "https://workspace.cn-beijing.maas.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer",
+        ),
+        (
+            "https://gateway.example/audio/tts/SpeechSynthesizer?region=beijing",
+            "https://gateway.example/audio/tts/SpeechSynthesizer?region=beijing",
+        ),
+        (
+            "https://gateway.example/services/aigc/multimodal-generation/generation",
+            "https://gateway.example/services/aigc/multimodal-generation/generation",
+        ),
+    ],
+)
+async def test_qwen_audio_plus_uses_its_own_endpoint_and_speech_parameters(
+    monkeypatch, base_url, expected
+):
+    """The reported Plus/longanlingxin setup must use SpeechSynthesizer, including custom endpoints."""
+    captured = _capture_http(
+        monkeypatch,
+        post=httpx.Response(
+            200, json={"output": {"audio": {"url": "https://cdn.example/audio.mp3"}}}
+        ),
+        get=httpx.Response(200, content=b"ID3audio", headers={"content-type": "audio/mpeg"}),
+    )
+    config = TTSConfig(
+        model="qwen-audio-3.0-tts-plus",
+        base_url=base_url,
+        api_key="key",
+        voice="longanlingxin",
+        response_format="mp3",
+        language="zh",
+        speed=1.2,
+        sample_rate=24000,
+        instructions="温柔地朗读",
+    )
+    audio, content_type = await DashScopeTTSAdapter().synthesize("你好", config)
+    assert audio == b"ID3audio" and content_type == "audio/mpeg"
+    assert captured["posts"][0]["url"] == expected
+    assert captured["posts"][0]["json"] == {
+        "model": "qwen-audio-3.0-tts-plus",
+        "input": {
+            "text": "你好",
+            "voice": "longanlingxin",
+            "format": "mp3",
+            "sample_rate": 24000,
+            "language_hints": ["zh"],
+            "rate": 1.2,
+            "instruction": "温柔地朗读",
+        },
+    }
+
+
+@pytest.mark.asyncio
+async def test_qwen_audio_pcm_preserves_the_requested_sample_rate_for_playback(monkeypatch):
+    _capture_http(
+        monkeypatch,
+        post=httpx.Response(
+            200, json={"output": {"audio": {"url": "https://cdn.example/audio.pcm"}}}
+        ),
+        get=httpx.Response(
+            200, content=b"\0\0", headers={"content-type": "application/octet-stream"}
+        ),
+    )
+    config = TTSConfig(
+        model="qwen-audio-3.0-tts-flash",
+        base_url="https://dashscope.aliyuncs.com/api/v1",
+        voice="longanfengyue",
+        response_format="pcm",
+        sample_rate=16000,
+    )
+    assert await DashScopeTTSAdapter().synthesize("你好", config) == (
+        b"\0\0",
+        "audio/pcm;rate=16000;channels=1",
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "overrides,diagnosis",
+    [
+        ({"base_url": "https://dashscope-intl.aliyuncs.com/api/v1"}, "only in Beijing"),
+        (
+            {"base_url": "https://workspace.ap-southeast-1.maas.aliyuncs.com/api/v1"},
+            "only in Beijing",
+        ),
+        (
+            {
+                "base_url": "https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation"
+            },
+            "does not match this model",
+        ),
+        ({"model": "qwen3-tts-flash-realtime"}, "Realtime speech models"),
+        ({"response_format": "aac"}, "supports MP3"),
+        ({"response_format": "opus", "sample_rate": 44100}, "sample rate"),
+        ({"voice": ""}, "Enter a voice ID"),
+    ],
+)
+async def test_invalid_qwen_audio_configuration_fails_before_a_provider_call(
+    monkeypatch, overrides, diagnosis
+):
+    captured = _capture_http(monkeypatch, post=None, get=None)
+    config = TTSConfig(
+        **{
+            "model": "qwen-audio-3.0-tts-plus",
+            "base_url": "https://dashscope.aliyuncs.com/api/v1",
+            "voice": "longanlingxin",
+            **overrides,
+        }
+    )
+    with pytest.raises(ValueError, match=diagnosis):
+        await DashScopeTTSAdapter().synthesize("你好", config)
+    assert captured["posts"] == []
+
+
+@pytest.mark.asyncio
 async def test_openrouter_tts_falls_back_to_chat_audio_stream(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -472,7 +638,7 @@ async def test_dashscope_stt_recognition_websocket_shape() -> None:
 
     websocket.send_str = record_start  # type: ignore[method-assign]
     config = STTConfig(
-        model="paraformer-v2",
+        model="paraformer-realtime-v2",
         provider_name="dashscope",
         adapter="dashscope",
         base_url="https://dashscope.aliyuncs.com/api/v1",
@@ -483,7 +649,7 @@ async def test_dashscope_stt_recognition_websocket_shape() -> None:
 
     assert text == "hello world"
     start = json.loads(websocket.strings[0])
-    assert start["payload"]["model"] == "paraformer-v2"
+    assert start["payload"]["model"] == "paraformer-realtime-v2"
     assert start["payload"]["parameters"] == {"format": "wav", "sample_rate": 16000}
     assert websocket.chunks == [b"RIFFxxxx"]
     assert json.loads(websocket.strings[-1])["header"]["action"] == "finish-task"
@@ -495,6 +661,18 @@ def test_dashscope_stt_url_and_errors() -> None:
         "wss://dashscope.aliyuncs.com/api-ws/v1/inference"
     )
     assert adapter._sentence_texts({"sentence": {"text": "single"}}) == ["single"]
+
+
+def test_dashscope_stt_options_only_offer_supported_sample_rate() -> None:
+    models = voice_options("dashscope", "stt")["models"]
+    assert [model["id"] for model in models] == ["paraformer-realtime-v2"]
+
+
+@pytest.mark.asyncio
+async def test_dashscope_stt_rejects_8k_model_before_audio_conversion() -> None:
+    config = STTConfig(model="paraformer-realtime-8k-v2", api_key="dash-key")
+    with pytest.raises(VoiceProviderError, match="require 8000 Hz audio"):
+        await DashScopeSTTAdapter().transcribe(b"audio", config)
 
 
 @pytest.mark.asyncio
@@ -569,6 +747,48 @@ def test_resolve_tts_config_uses_provider_default_base() -> None:
     assert cfg.voice == "FunAudioLLM/CosyVoice2-0.5B:anna"
     assert cfg.response_format == "wav"
     assert cfg.api_key == "sf-key"
+    assert cfg.request_timeout == 60
+
+
+@pytest.mark.parametrize("value", [180, "180"])
+def test_speech_model_timeout_reaches_the_adapter(value, tmp_path) -> None:
+    from deeptutor.services.config.model_catalog import ModelCatalogService
+
+    catalog = _voice_catalog()
+    catalog["services"]["tts"]["profiles"][0]["models"][0]["request_timeout"] = value
+    service = ModelCatalogService(path=tmp_path / "model_catalog.json")
+    service.save(catalog)
+    assert resolve_tts_runtime_config(catalog=service.load()).request_timeout == 180
+
+
+@pytest.mark.parametrize("value", [0, -1, "abc", "12.5", 601, True])
+def test_invalid_speech_timeouts_are_rejected(value) -> None:
+    catalog = _voice_catalog()
+    catalog["services"]["tts"]["profiles"][0]["models"][0]["request_timeout"] = value
+    with pytest.raises(ValueError, match="Speech request timeout"):
+        resolve_tts_runtime_config(catalog=catalog)
+
+
+@pytest.mark.asyncio
+async def test_synthesis_deadline_cancels_an_active_stream() -> None:
+    """The whole synthesis is bounded even if audio chunks keep arriving."""
+
+    class SlowAdapter:
+        cancelled = False
+
+        async def synthesize(self, text, config):
+            try:
+                while True:
+                    await asyncio.sleep(0.005)
+            finally:
+                self.cancelled = True
+
+    adapter = SlowAdapter()
+    with pytest.raises(VoiceProviderTimeout, match="Request timeout"):
+        await synthesize_with_timeout(
+            adapter, "Hello", TTSConfig(model="test", request_timeout=0.02)
+        )
+    assert adapter.cancelled
 
 
 def test_resolve_stt_config_picks_openrouter_base64_style() -> None:
@@ -587,7 +807,7 @@ def test_resolve_dashscope_voice_configs() -> None:
         "voice": "",
     }
     catalog["services"]["stt"]["profiles"][0]["binding"] = "bailian"
-    catalog["services"]["stt"]["profiles"][0]["models"][0]["model"] = "paraformer-v2"
+    catalog["services"]["stt"]["profiles"][0]["models"][0]["model"] = "paraformer-realtime-v2"
 
     tts = resolve_tts_runtime_config(catalog=catalog)
     stt = resolve_stt_runtime_config(catalog=catalog)
@@ -595,11 +815,11 @@ def test_resolve_dashscope_voice_configs() -> None:
     assert tts.provider_name == "dashscope"
     assert tts.adapter == "dashscope"
     assert tts.model == "qwen3-tts-flash"
-    assert tts.voice == "Cherry"
+    assert tts.voice == ""  # Voice IDs must be selected explicitly.
     assert tts.base_url == "https://dashscope.aliyuncs.com/api/v1"
     assert stt.provider_name == "dashscope"
     assert stt.adapter == "dashscope"
-    assert stt.model == "paraformer-v2"
+    assert stt.model == "paraformer-realtime-v2"
     assert stt.base_url == tts.base_url
 
 
@@ -639,6 +859,57 @@ async def test_synthesize_speech_facade_strips_markdown(monkeypatch: pytest.Monk
     assert "x squared" in spoken
     assert "$" not in spoken
     assert "^" not in spoken
+
+
+@pytest.mark.asyncio
+async def test_synthesize_speech_uses_catalog_language_for_math(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured = _capture_post(monkeypatch, httpx.Response(200, content=b"audio"))
+    catalog = _voice_catalog()
+    catalog["services"]["tts"]["profiles"][0]["models"][0]["language"] = "Chinese"
+    await synthesize_speech(r"$\frac{3}{4}$", catalog=catalog, math_speak=True)
+    assert captured["json"]["input"] == "4分之3"
+
+
+@pytest.mark.parametrize(
+    ("source", "spoken"),
+    [
+        ("算一算3x4", "算一算3乘4"),
+        ("6*(3+2)", "6乘左括号3加2右括号"),
+        ("24÷6=4", "24除以6等于4"),
+        ("24/6−2", "24除以6减2"),
+        ("3<4>2", "3小于4大于2"),
+        ("3≥2", "3大于等于2"),
+        ("填空：3 + ____ = 7", "填空：3加空格等于7"),
+        ("□+2=5", "空格加2等于5"),
+        (r"$3\times4 + \underline{\qquad}=15$", "3乘4加空格等于15"),
+        (r"$\underline{3+4}$", "3加4"),
+        (r"算一算：3\times4", "算一算：3乘4"),
+        (r"比较 $\frac{a}{b}\leq x_i^2$", "比较b分之a小于等于x下标i的平方"),
+        (r"\frac{3}{4}", "4分之3"),
+        (r"$\frac{1}{\frac{2}{3}}$", "左括号3分之2右括号分之1"),
+        ("x≤2", "x小于等于2"),
+    ],
+)
+def test_chinese_elementary_math(source: str, spoken: str) -> None:
+    assert strip_markdown_for_speech(source, language="zh-Hans").replace(" ", "") == spoken
+
+
+def test_chinese_math_preserves_prose_and_respects_language_and_toggle() -> None:
+    prose = (
+        r"many times, file_name, X轴, x=3, 2026-10-02, https://example.org/?q=3+4 和 C:\times\notes"
+    )
+    assert strip_markdown_for_speech(prose, language="zh-CN") == prose
+    assert strip_markdown_for_speech("<em>算一算</em>3X4", language="zh") == "算一算3乘4"
+    assert strip_markdown_for_speech("3X4", max_chars=2, language="Chinese") == "3乘"
+    assert strip_markdown_for_speech("算式 $3×4$", language="zh", math_speak=False) == "算式 3×4"
+    for language in ("auto", None):
+        assert strip_markdown_for_speech("算一算：3X4", language=language) == "算一算：3乘4"
+        assert strip_markdown_for_speech("3×4", language=language) == "3 times 4"
+        assert strip_markdown_for_speech("算式中の3×4", language=language) == "算式中の3 times 4"
+    for language in ("en", "ja"):
+        assert strip_markdown_for_speech("算一算：3×4", language=language) == "算一算：3 times 4"
 
 
 @pytest.mark.asyncio
@@ -684,3 +955,21 @@ async def test_transcribe_audio_facade(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     assert text == "transcribed"
     assert captured["json"]["input_audio"]["format"] == "webm"
+
+
+@pytest.mark.parametrize(
+    "formula",
+    ["$x*y*z$", "$$x*y*z$$", r"\(x*y*z\)", r"\[x*y*z\]", r"\begin{align}x*y*z\end{align}"],
+)
+def test_math_speak_off_preserves_products_while_cleaning_prose(formula):
+    assert (
+        strip_markdown_for_speech(f"**Multiply** {formula} and *compare*.", math_speak=False)
+        == "Multiply x*y*z and compare."
+    )
+
+
+def test_math_speak_off_keeps_tex_scripts_separate_from_prose_emphasis():
+    assert (
+        strip_markdown_for_speech(r"*Use* $x_i*y_j$ in file_name.", math_speak=False)
+        == "Use x_i*y_j in file_name."
+    )

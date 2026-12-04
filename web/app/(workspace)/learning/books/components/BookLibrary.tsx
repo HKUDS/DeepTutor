@@ -1,6 +1,6 @@
 'use client'
 
-import { useLibraryFilter, WorkspaceLabel } from '@/components/learning/LibraryWorkspace'
+import { pageGridClass } from '@/components/layout/FeaturePage'
 import { libraryItemKey } from '@/lib/learning-library'
 import { LearningCardContent } from '@/components/learning/LearningCard'
 
@@ -28,6 +28,7 @@ import { useTranslation } from 'react-i18next'
 
 import type { Book, BookStatus } from '@/lib/book-types'
 import { formatRelativeTime } from '@/lib/relative-time'
+import Tooltip from '@/shared/ui/Tooltip'
 
 const STATUS_STYLES: Record<BookStatus, { label: string; className: string; dot: string }> = {
   draft: {
@@ -74,12 +75,12 @@ export interface BookLibraryProps {
   onRetry?: () => void
   canCreate: boolean
   onNewBook: () => void
-  onSelectBook: (id: string, workspaceId: string) => void
-  onDeleteBook: (id: string, workspaceId: string) => void
+  onSelectBook: (id: string) => void
+  onDeleteBook: (id: string) => void
 }
 
 export default function BookLibrary({
-  books: allBooks,
+  books,
   loading,
   error,
   onRetry,
@@ -89,7 +90,6 @@ export default function BookLibrary({
   onDeleteBook,
 }: BookLibraryProps) {
   const { t, i18n } = useTranslation()
-  const { rows: books, control } = useLibraryFilter(allBooks)
   const [query, setQuery] = useState('')
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null)
 
@@ -139,7 +139,6 @@ export default function BookLibrary({
         role="search"
         aria-label={t('Search books')}
       >
-        {control}
         <div className="relative min-w-48 flex-1 sm:max-w-sm">
           <Search
             size={14}
@@ -201,7 +200,7 @@ export default function BookLibrary({
             {t('No books match “{{query}}”.', { query })}
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <div className={pageGridClass(3)}>
             {filtered.map(book => {
               const isPendingDelete = pendingDeleteId === libraryItemKey(book, book.id)
               const status = STATUS_STYLES[book.status] || STATUS_STYLES.draft
@@ -211,11 +210,11 @@ export default function BookLibrary({
                   key={libraryItemKey(book, book.id)}
                   role="button"
                   tabIndex={0}
-                  onClick={() => onSelectBook(book.id, book.content_workspace_id ?? '')}
+                  onClick={() => onSelectBook(book.id)}
                   onKeyDown={event => {
                     if (event.key === 'Enter' || event.key === ' ') {
                       event.preventDefault()
-                      onSelectBook(book.id, book.content_workspace_id ?? '')
+                      onSelectBook(book.id)
                     }
                   }}
                   className="group relative flex cursor-pointer flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)]/70 transition-all hover:-translate-y-0.5 hover:border-[var(--primary)]/40 hover:shadow-md"
@@ -248,34 +247,37 @@ export default function BookLibrary({
                   )}
 
                   {book.can_delete !== false && (
-                    <button
-                      type="button"
-                      onClick={event => {
-                        event.stopPropagation()
-                        if (isPendingDelete) {
-                          onDeleteBook(book.id, book.content_workspace_id ?? '')
-                          setPendingDeleteId(null)
-                        } else {
-                          setPendingDeleteId(libraryItemKey(book, book.id))
-                        }
-                      }}
-                      title={isPendingDelete ? t('Click again to confirm') : t('Delete book')}
-                      // Permanently visible on touch, where there is no hover
-                      // to reveal it — a control that only appears on hover
-                      // does not exist on a phone.
-                      className={`absolute right-2 top-2 z-10 rounded-md p-1.5 transition-colors ${
-                        isPendingDelete
-                          ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
-                          : 'text-[var(--muted-foreground)]/70 hover:bg-rose-500/10 hover:text-rose-600 sm:opacity-0 sm:group-hover:opacity-100 dark:hover:text-rose-400'
-                      }`}
-                    >
-                      <Trash2 size={13} />
-                    </button>
+                    <div className="absolute right-2 top-2 z-10">
+                      <Tooltip label={isPendingDelete ? t('Click again to confirm') : t('Delete book')}>
+                        <button
+                          type="button"
+                          onClick={event => {
+                            event.stopPropagation()
+                            if (isPendingDelete) {
+                              onDeleteBook(book.id)
+                              setPendingDeleteId(null)
+                            } else {
+                              setPendingDeleteId(libraryItemKey(book, book.id))
+                            }
+                          }}
+                          aria-label={isPendingDelete ? t('Click again to confirm') : t('Delete book')}
+                          // Permanently visible on touch, where there is no hover
+                          // to reveal it — a control that only appears on hover
+                          // does not exist on a phone.
+                          className={`rounded-md p-1.5 transition-colors ${
+                            isPendingDelete
+                              ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                              : 'text-[var(--muted-foreground)]/70 hover:bg-rose-500/10 hover:text-rose-600 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 dark:hover:text-rose-400'
+                          }`}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </Tooltip>
+                    </div>
                   )}
 
                   {/* Body */}
                   <div className="flex flex-1 flex-col gap-2 p-4">
-                    <WorkspaceLabel row={book} />
                     <div className="flex items-center gap-3 pr-3">
                       <LearningCardContent
                         title={book.title || t('Untitled book')}
@@ -323,15 +325,13 @@ export default function BookLibrary({
                         {(book.reading?.percent ?? 0) > 0 && (
                           <span
                             className="inline-flex items-center gap-1 text-[var(--primary)]"
-                            title={t('{{visited}} of {{total}} chapters read', {
-                              visited: book.reading?.visited_pages ?? 0,
-                              total: book.reading?.total_pages ?? 0,
-                            })}
                           >
                             <BookOpen size={11} />
                             {t('{{percent}}% read', {
                               percent: book.reading?.percent ?? 0,
-                            })}
+                            })}{' '}
+                            ({book.reading?.visited_pages ?? 0}/
+                            {book.reading?.total_pages ?? 0})
                           </span>
                         )}
                       </div>
@@ -344,7 +344,7 @@ export default function BookLibrary({
                       type="button"
                       onClick={e => {
                         e.stopPropagation()
-                        onSelectBook(book.id, book.content_workspace_id ?? '')
+                        onSelectBook(book.id)
                       }}
                       className="mt-2 inline-flex items-center justify-center gap-1 rounded-md bg-[var(--primary)] px-3 py-1.5 text-xs font-medium text-[var(--primary-foreground)] transition-opacity hover:opacity-90"
                     >

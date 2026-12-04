@@ -200,7 +200,7 @@ def set_role(username: str, role: str) -> bool:
     """
     Change the role for an existing user. Returns True on success.
 
-    Valid roles are the entries of ``VALID_ROLES`` (currently 'admin', 'user').
+    Valid roles are the entries of ``VALID_ROLES``.
     """
     from deeptutor.multi_user.models import VALID_ROLES
 
@@ -232,10 +232,10 @@ def set_avatar(username: str, avatar: str) -> bool:
 
 def get_user_info(username: str) -> dict | None:
     """Return the public info dict for a single user, or None if unknown."""
-    for item in list_users():
-        if item.get("username") == username:
-            return item
-    return None
+    from deeptutor.multi_user.identity import public_user_info
+
+    record = _load_users().get(username)
+    return public_user_info(username, record) if record is not None else None
 
 
 def get_learner_profile(username: str) -> dict[str, Any] | None:

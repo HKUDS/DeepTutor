@@ -3,10 +3,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import ipaddress
 import json
 from typing import Any
 from urllib.parse import urlparse
 
+from deeptutor.services.generation_http import (
+    DEFAULT_IMAGEGEN_REQUEST_TIMEOUT,
+    DEFAULT_VIDEOGEN_REQUEST_TIMEOUT,
+    resolve_generation_request_timeout,
+)
 from deeptutor.services.imagegen.config import ImagegenConfig
 from deeptutor.services.keypool import primary_api_key
 from deeptutor.services.model_selection import LLMSelection, apply_llm_selection_to_catalog
@@ -31,6 +37,7 @@ from deeptutor.services.voice.config import (
     STT_MULTIPART,
     STTConfig,
     TTSConfig,
+    resolve_tts_request_timeout,
 )
 
 from .embedding_endpoint import (
@@ -89,7 +96,12 @@ SEARCH_PROVIDERS: dict[str, SearchProviderSpec] = {
     "tavily": SearchProviderSpec(label="Tavily", requires_api_key=True, supports_answer=True),
     "jina": SearchProviderSpec(label="Jina", requires_api_key=True),
     "searxng": SearchProviderSpec(label="SearXNG", requires_base_url=True),
+    "google_browser_scraper": SearchProviderSpec(
+        label="Google Browser Scraper", requires_base_url=True
+    ),
     "duckduckgo": SearchProviderSpec(label="DuckDuckGo"),
+    "you": SearchProviderSpec(label="You.com", requires_api_key=True),
+    "webrouter": SearchProviderSpec(label="WebRouter (no proxy support)"),
     "perplexity": SearchProviderSpec(
         label="Perplexity",
         requires_api_key=True,
@@ -98,6 +110,7 @@ SEARCH_PROVIDERS: dict[str, SearchProviderSpec] = {
     ),
     "serper": SearchProviderSpec(label="Serper", requires_api_key=True, soft_fallback=False),
     "serply": SearchProviderSpec(label="Serply", requires_api_key=True, soft_fallback=False),
+    "searchapi": SearchProviderSpec(label="SearchApi", requires_api_key=True, soft_fallback=False),
     "firecrawl": SearchProviderSpec(label="Firecrawl", requires_api_key=True, soft_fallback=False),
     # China-hosted engines. Doubao is the one that writes its own answer: Ark
     # exposes web search only as a tool on a Doubao model, never standalone.
@@ -114,6 +127,15 @@ SEARCH_PROVIDERS: dict[str, SearchProviderSpec] = {
     ),
     "aliyun_iqs": SearchProviderSpec(
         label="Aliyun IQS", requires_api_key=True, soft_fallback=False
+    ),
+    # DeepSeek's standalone SERP engine (``POST /v1/tools/search``) — usable
+    # with any chat LLM, unlike the model-side web_search tool mapping.
+    "deepseek": SearchProviderSpec(label="DeepSeek", requires_api_key=True, soft_fallback=False),
+    "specstream": SearchProviderSpec(
+        label="SpecStream",
+        requires_api_key=True,
+        soft_fallback=False,
+        supports_answer=True,
     ),
 }
 
@@ -132,6 +154,49 @@ def search_provider_spec(provider: str | None) -> SearchProviderSpec | None:
 def supported_search_providers_hint() -> str:
     """Human-readable provider list for error messages and CLI output."""
     return ", ".join(name for name in SEARCH_PROVIDERS if name != "none")
+
+
+@dataclass(frozen=True)
+class FetchProviderSpec:
+    """Single web-fetch-backend metadata entry.
+
+    Companion to :class:`SearchProviderSpec` for the ``web_fetch`` fetch
+    backend (issue #2448). ``local`` is the in-process httpx GET +
+    readability extractor and the default for every install; a remote
+    backend replaces the HTTP+extract step only — the scheme/SSRF gate in
+    ``deeptutor/tools/web_fetch.py`` always runs before any backend is
+    contacted, so a private URL is never handed to a third party.
+
+    The fetch registry (``deeptutor/services/fetch/providers``) derives its
+    adapter metadata from this table, mirroring how the search registry
+    derives from ``SEARCH_PROVIDERS``.
+    """
+
+    label: str
+    requires_api_key: bool = False
+    requires_base_url: bool = False
+
+
+# Insertion order is the Settings dropdown order.
+FETCH_PROVIDERS: dict[str, FetchProviderSpec] = {
+    "local": FetchProviderSpec(label="Local"),
+    "deepseek": FetchProviderSpec(label="DeepSeek Fetch", requires_api_key=True),
+}
+
+# The credential-free backend every unconfigured install keeps using.
+DEFAULT_FETCH_PROVIDER = "local"
+
+SUPPORTED_FETCH_PROVIDERS = frozenset(FETCH_PROVIDERS)
+
+
+def fetch_provider_spec(provider: str | None) -> FetchProviderSpec | None:
+    """Look up a fetch backend's spec, or ``None`` for unknown names."""
+    return FETCH_PROVIDERS.get((provider or "").strip().lower())
+
+
+def supported_fetch_providers_hint() -> str:
+    """Human-readable fetch-backend list for error messages and CLI output."""
+    return ", ".join(FETCH_PROVIDERS)
 
 
 LLM_LOCALHOST_PROVIDERS = ("ollama", "vllm")
@@ -163,6 +228,15 @@ class EmbeddingProviderSpec:
 
 
 EMBEDDING_PROVIDERS: dict[str, EmbeddingProviderSpec] = {
+    "nvidia_nim": EmbeddingProviderSpec(
+        label="NVIDIA NIM",
+        adapter="nvidia_nim",
+        default_api_base=EMBEDDING_PROVIDER_DEFAULT_ENDPOINTS["nvidia_nim"],
+        keywords=(),
+        is_local=False,
+        default_model="nvidia/nemotron-3.5-embed-8b",
+        default_dim=4096,
+    ),
     "openai": EmbeddingProviderSpec(
         label="OpenAI",
         default_api_base=EMBEDDING_PROVIDER_DEFAULT_ENDPOINTS["openai"],
@@ -170,6 +244,15 @@ EMBEDDING_PROVIDERS: dict[str, EmbeddingProviderSpec] = {
         is_local=False,
         default_model="text-embedding-3-large",
         default_dim=3072,
+    ),
+    "mistral": EmbeddingProviderSpec(
+        label="Mistral",
+        adapter="openai_compat",
+        default_api_base=EMBEDDING_PROVIDER_DEFAULT_ENDPOINTS["mistral"],
+        keywords=("mistral", "mistral-embed", "codestral-embed"),
+        is_local=False,
+        default_model="mistral-embed",
+        default_dim=1024,
     ),
     "gemini": EmbeddingProviderSpec(
         label="Gemini",
@@ -221,6 +304,13 @@ EMBEDDING_PROVIDERS: dict[str, EmbeddingProviderSpec] = {
         mode="local",
         default_api_base=EMBEDDING_PROVIDER_DEFAULT_ENDPOINTS["vllm"],
         keywords=("vllm", "lmstudio"),
+        is_local=True,
+    ),
+    "lemonade": EmbeddingProviderSpec(
+        label="Lemonade Server",
+        mode="local",
+        default_api_base=EMBEDDING_PROVIDER_DEFAULT_ENDPOINTS["lemonade"],
+        keywords=("lemonade",),
         is_local=True,
     ),
     "siliconflow": EmbeddingProviderSpec(
@@ -275,11 +365,11 @@ EMBEDDING_PROVIDERS: dict[str, EmbeddingProviderSpec] = {
         keywords=("openrouter",),
         is_local=False,
     ),
-    "orcarouter": EmbeddingProviderSpec(
-        label="OrcaRouter",
+    "opper": EmbeddingProviderSpec(
+        label="Opper",
         adapter="openai_compat",
-        default_api_base=EMBEDDING_PROVIDER_DEFAULT_ENDPOINTS["orcarouter"],
-        keywords=("orcarouter", "orca_router"),
+        default_api_base=EMBEDDING_PROVIDER_DEFAULT_ENDPOINTS["opper"],
+        keywords=("opper",),
         is_local=False,
         default_model="openai/text-embedding-3-large",
         default_dim=3072,
@@ -312,64 +402,97 @@ class VoiceProviderSpec:
 # Voice providers either use the shared OpenAI-compatible adapter or a native
 # protocol adapter registered by name (DashScope and Volcengine Speech TTS/STT).
 TTS_PROVIDERS: dict[str, VoiceProviderSpec] = {
+    "xiaomi_mimo": VoiceProviderSpec(
+        label="Xiaomi MiMo",
+        default_api_base="https://api.xiaomimimo.com/v1",
+        adapter="mimo_tts",
+        default_model="mimo-v2.5-tts",
+    ),
+    "minimax": VoiceProviderSpec(
+        label="MiniMax",
+        default_api_base="https://api.minimax.io/v1",
+        adapter="minimax",
+        default_model="speech-2.8-hd",
+    ),
     "volcengine_speech": VoiceProviderSpec(
         label="Volcengine Speech (Doubao)",
         default_api_base="https://openspeech.bytedance.com/api/v3",
         adapter="volcengine",
         default_model="seed-tts-2.0",
-        default_voice="zh_female_vv_uranus_bigtts",
     ),
     "dashscope": VoiceProviderSpec(
         label="Aliyun DashScope",
         default_api_base="https://dashscope.aliyuncs.com/api/v1",
         adapter="dashscope",
         default_model="qwen3-tts-flash",
-        default_voice="Cherry",
     ),
     "openai": VoiceProviderSpec(
         label="OpenAI",
         default_api_base="https://api.openai.com/v1",
         default_model="gpt-4o-mini-tts",
-        default_voice="alloy",
+    ),
+    "mistral": VoiceProviderSpec(
+        label="Mistral (Voxtral TTS)",
+        default_api_base="https://api.mistral.ai/v1",
+        adapter="mistral_tts",
+        default_model="voxtral-mini-tts-2603",
+    ),
+    "xai": VoiceProviderSpec(
+        label="xAI (Grok Voice)",
+        default_api_base="https://api.x.ai/v1",
+        adapter="xai_tts",
+        default_model="grok-tts",
+        default_voice="eve",
+    ),
+    # Gemini TTS only speaks the native generateContent audio API, never the
+    # OpenAI-compatible /audio/speech endpoint, so it gets its own adapter.
+    "gemini": VoiceProviderSpec(
+        label="Google Gemini",
+        default_api_base="https://generativelanguage.googleapis.com/v1beta",
+        adapter="gemini",
+        default_model="gemini-2.5-flash-preview-tts",
     ),
     "openrouter": VoiceProviderSpec(
         label="OpenRouter",
         default_api_base="https://openrouter.ai/api/v1",
         adapter="openrouter_tts",
         default_model="openai/gpt-4o-mini-tts",
-        default_voice="alloy",
     ),
     "groq": VoiceProviderSpec(
         label="Groq",
         default_api_base="https://api.groq.com/openai/v1",
         default_model="canopylabs/orpheus-v1-english",
-        default_voice="autumn",
     ),
     "siliconflow": VoiceProviderSpec(
         label="SiliconFlow",
         default_api_base="https://api.siliconflow.cn/v1",
         default_model="FunAudioLLM/CosyVoice2-0.5B",
-        default_voice="FunAudioLLM/CosyVoice2-0.5B:alex",
     ),
     "azure_openai": VoiceProviderSpec(
         label="Azure OpenAI",
         default_api_base="",
         auth_style=AUTH_API_KEY_HEADER,
         default_model="tts-1",
-        default_voice="alloy",
     ),
     "vllm": VoiceProviderSpec(
         label="vLLM / Local",
         default_api_base="http://localhost:8000/v1",
         default_model="",
-        default_voice="",
         is_local=True,
     ),
     "custom": VoiceProviderSpec(
         label="OpenAI Compatible",
         default_api_base="",
         default_model="",
-        default_voice="",
+    ),
+    # Edge's free read-aloud voices via the edge-tts package; no key, no endpoint.
+    "edge": VoiceProviderSpec(
+        label="Microsoft Edge (free)",
+        default_api_base="",
+        adapter="edge",
+        default_model="edge-tts",
+        default_voice="zh-CN-XiaoxiaoNeural",
+        is_local=True,
     ),
 }
 
@@ -380,16 +503,31 @@ STT_PROVIDERS: dict[str, VoiceProviderSpec] = {
         adapter="volcengine",
         default_model="bigmodel",
     ),
+    # DashScope's native adapter speaks the Paraformer real-time WebSocket API,
+    # which only accepts `paraformer-realtime-*` ids. `paraformer-v2` is a batch
+    # transcription id and the handshake fails with "Model not found".
     "dashscope": VoiceProviderSpec(
         label="Aliyun DashScope",
         default_api_base="https://dashscope.aliyuncs.com/api/v1",
         adapter="dashscope",
-        default_model="paraformer-v2",
+        default_model="paraformer-realtime-v2",
     ),
     "openai": VoiceProviderSpec(
         label="OpenAI",
         default_api_base="https://api.openai.com/v1",
         default_model="gpt-4o-mini-transcribe",
+    ),
+    "mistral": VoiceProviderSpec(
+        label="Mistral (Voxtral)",
+        default_api_base="https://api.mistral.ai/v1",
+        adapter="mistral_stt",
+        default_model="voxtral-mini-latest",
+    ),
+    "xai": VoiceProviderSpec(
+        label="xAI (Grok Voice)",
+        default_api_base="https://api.x.ai/v1",
+        adapter="xai_stt",
+        default_model="grok-voice-transcribe-2.0",
     ),
     "openrouter": VoiceProviderSpec(
         label="OpenRouter",
@@ -436,6 +574,9 @@ VOICE_PROVIDER_ALIASES = {
     "aoai": "azure_openai",
     "openai_compatible": "custom",
     "lmstudio": "vllm",
+    "voxtral": "mistral",
+    "x_ai": "xai",
+    "grok": "xai",
 }
 
 
@@ -477,7 +618,12 @@ IMAGEGEN_PROVIDERS: dict[str, GenerationProviderSpec] = {
     "openai": GenerationProviderSpec(
         label="OpenAI",
         default_api_base="https://api.openai.com/v1",
-        default_model="gpt-image-1",
+        default_model="gpt-image-2.6-flare",
+    ),
+    "xai": GenerationProviderSpec(
+        label="xAI (Grok Imagine)",
+        default_api_base="https://api.x.ai/v1",
+        default_model="grok-imagine-image-2.0",
     ),
     "volcengine": GenerationProviderSpec(
         label="Volcengine Ark (Seedream)",
@@ -495,7 +641,7 @@ IMAGEGEN_PROVIDERS: dict[str, GenerationProviderSpec] = {
         label="OpenRouter",
         default_api_base="https://openrouter.ai/api/v1",
         adapter="chat_completions",
-        default_model="google/gemini-2.5-flash-image-preview",
+        default_model="google/gemini-3.1-flash-image",
     ),
     "azure_openai": GenerationProviderSpec(
         label="Azure OpenAI",
@@ -532,6 +678,12 @@ VIDEOGEN_PROVIDERS: dict[str, GenerationProviderSpec] = {
         adapter="async_task",
         default_model="doubao-seedance-1-0-pro-250528",
     ),
+    "xai": GenerationProviderSpec(
+        label="xAI (Grok Imagine Video)",
+        default_api_base="https://api.x.ai/v1",
+        adapter="xai",
+        default_model="grok-imagine-video-1.5",
+    ),
     "custom": GenerationProviderSpec(
         label="Async Task (Custom)",
         default_api_base="",
@@ -552,6 +704,8 @@ GENERATION_PROVIDER_ALIASES = {
     "azure": "azure_openai",
     "aoai": "azure_openai",
     "openai_compatible": "custom",
+    "x_ai": "xai",
+    "grok": "xai",
 }
 
 
@@ -627,6 +781,9 @@ class ResolvedSearchConfig:
     base_url: str = ""
     max_results: int = 5
     proxy: str | None = None
+    # Engine the active profile pins, consumed by providers whose API has one
+    # (Zhipu). ``None`` lets each provider use its own default.
+    search_engine: str | None = None
     unsupported_provider: bool = False
     deprecated_provider: bool = False
     missing_credentials: bool = False
@@ -887,6 +1044,14 @@ def resolve_llm_runtime_config(
         provider_pool=provider_pool,
     )
 
+    # Profiles written before ``api_format`` existed carry only ``wire_api``.
+    # Settle the protocol before choosing its vendor-specific default address.
+    if configured_api_format is None:
+        api_format = api_format_from_legacy(spec, configured_wire_api)
+    else:
+        api_format = api_format_for_provider(configured_api_format, spec)
+    wire_api = wire_api_for_provider(wire_api_from_api_format(api_format), spec)
+
     mapped = (
         None
         if (profile or {}).get("provider_ref") or (model or {}).get("provider_ref")
@@ -895,18 +1060,11 @@ def resolve_llm_runtime_config(
     api_key = active_api_key or (mapped.api_key if mapped else "")
     api_base = active_api_base or ((mapped.api_base or "") if mapped else "")
     api_version = active_api_version or ((mapped.api_version or "") if mapped else "")
-    if not api_base and spec.default_api_base:
-        api_base = spec.default_api_base
+    if not api_base:
+        api_base = spec.default_api_base_for(api_format)
     if not api_key and spec.is_local:
         api_key = "sk-no-key-required"
     extra_headers = active_extra_headers or ((mapped.extra_headers or {}) if mapped else {})
-    # Profiles written before ``api_format`` existed carry only ``wire_api``;
-    # derive the format from it so their requests are byte-for-byte unchanged.
-    if configured_api_format is None:
-        api_format = api_format_from_legacy(spec, configured_wire_api)
-    else:
-        api_format = api_format_for_provider(configured_api_format, spec)
-    wire_api = wire_api_for_provider(wire_api_from_api_format(api_format), spec)
     _register_catalog_capabilities(loaded)
 
     return ResolvedLLMConfig(
@@ -1011,6 +1169,53 @@ def _coerce_optional_int(value: Any) -> int | None:
     return parsed if parsed > 0 else None
 
 
+def _is_nonpublic_embedding_host(hostname: str) -> bool:
+    """Loopback, LAN, and container names that are not a public vendor host."""
+    host = hostname.lower().strip("[]").rstrip(".")
+    if not host:
+        return False
+    if host in {
+        "localhost",
+        "127.0.0.1",
+        "::1",
+        "lemonade",
+        "host.docker.internal",
+        "gateway.docker.internal",
+    }:
+        return True
+    if host.endswith(".local") or host.endswith(".internal"):
+        return True
+    # Docker Compose service names are a single DNS label.
+    if "." not in host:
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return bool(address.is_private or address.is_loopback or address.is_link_local)
+
+
+def _is_legacy_lemonade_endpoint(api_base: str) -> bool:
+    """Keyless Lemonade servers saved as a generic OpenAI-compatible URL.
+
+    Unraid and Docker installs often point at a LAN address or
+    ``host.docker.internal`` and store the chat root (``/api/v1``) rather than
+    the embeddings path. Those still have to resolve as local Lemonade, or
+    knowledge-base creation demands an API key the server does not use (#1782).
+    A public host on the same port stays a remote OpenAI-compatible endpoint.
+    """
+    try:
+        endpoint = urlparse(api_base if "://" in api_base else f"http://{api_base}")
+        if endpoint.port != 13305:
+            return False
+    except ValueError:
+        return False
+    if not _is_nonpublic_embedding_host(endpoint.hostname or ""):
+        return False
+    path = endpoint.path.rstrip("/")
+    return path.endswith(("/embeddings", "/v1")) or path in {"", "/"}
+
+
 def _resolve_embedding_provider(
     *,
     hint: str | None,
@@ -1018,6 +1223,25 @@ def _resolve_embedding_provider(
     api_base: str | None,
     provider_pool: dict[str, NormalizedProviderConfig],
 ) -> str:
+    if api_base and _is_legacy_lemonade_endpoint(api_base) and hint in {None, "custom", "openai"}:
+        # Older keyless Lemonade profiles were saved as generic OpenAI
+        # Compatible embeddings. Recognize that endpoint before a Qwen3 model
+        # name is mistaken for a remote embedding vendor (#1568, #1782).
+        return "lemonade"
+
+    if _is_local_base_url(api_base) and hint in {None, "custom", "openai"}:
+        # Ollama also serves OpenAI-compatible embeddings on /v1/embeddings.
+        # Select the wire protocol by path, not by a port substring.
+        endpoint = urlparse(api_base if "://" in api_base else f"http://{api_base}")
+        path = endpoint.path.rstrip("/")
+        try:
+            native_root = not path and endpoint.port == 11434
+        except ValueError:
+            native_root = False
+        if path in {"/api/embed", "/api/embeddings"} or native_root:
+            return "ollama"
+        return "vllm"
+
     if hint and hint in EMBEDDING_PROVIDERS:
         return hint
 
@@ -1029,11 +1253,6 @@ def _resolve_embedding_provider(
     for provider_name, spec in EMBEDDING_PROVIDERS.items():
         if any(keyword in model_lower for keyword in spec.keywords):
             return provider_name
-
-    if _is_local_base_url(api_base):
-        if api_base and "11434" in api_base:
-            return "ollama"
-        return "vllm"
 
     for provider_name, spec in EMBEDDING_PROVIDERS.items():
         configured = provider_pool.get(provider_name)
@@ -1059,7 +1278,7 @@ def resolve_embedding_runtime_config(
     resolved_model = _as_str((model or {}).get("model"))
     if not resolved_model:
         raise ValueError(
-            "No active embedding model is configured. Please set it in Settings > Catalog."
+            "No active embedding model is configured. Set it in Settings > Embedding models."
         )
 
     binding_hint_raw = _as_str((profile or {}).get("binding"))
@@ -1101,6 +1320,11 @@ def resolve_embedding_runtime_config(
             api_base = gemini_default_embedding_endpoint(resolved_model)
         elif spec.default_api_base:
             api_base = spec.default_api_base
+    if provider_name == "lemonade" and api_base:
+        # Chat-root URLs such as ``/api/v1`` are what Settings saves for an
+        # OpenAI-compatible Lemonade connection. Embedding calls need the
+        # ``/embeddings`` path or the client rejects them after the key check.
+        api_base = normalize_embedding_endpoint_for_display("lemonade", api_base)
     if provider_name == "aliyun":
         # DashScope's SDK derives the endpoint from the model id and ignores any
         # configured URL, so a saved multimodal endpoint would mislead the
@@ -1164,9 +1388,8 @@ def resolve_tts_runtime_config(
     from deeptutor.services.voice.options import voice_model_options
 
     options = voice_model_options(provider, "tts", resolved_model)
-    voice = _as_str((model or {}).get("voice")) or (
-        options["voices"][0]["id"] if options["voices"] else spec.default_voice
-    )
+    voice = _as_str((model or {}).get("voice"))
+    expert_voice = _as_str((model or {}).get("expert_voice"))
     response_format = _as_str((model or {}).get("response_format")) or options["formats"][0]
     raw_speed = (model or {}).get("speed")
     speed = _coerce_optional_float(raw_speed)
@@ -1188,12 +1411,14 @@ def resolve_tts_runtime_config(
         api_version=_as_str((profile or {}).get("api_version")) or None,
         extra_headers=_to_headers((profile or {}).get("extra_headers")),
         voice=voice,
+        expert_voice=expert_voice,
         response_format=response_format,
         speed=speed,
         language=_as_str((model or {}).get("language")) or None,
         sample_rate=int((model or {}).get("sample_rate") or 24000),
         instructions=_as_str((model or {}).get("instructions")),
         max_input_chars=options.get("max_input_chars", 4096),
+        request_timeout=resolve_tts_request_timeout((model or {}).get("request_timeout")),
     )
 
 
@@ -1271,6 +1496,11 @@ def resolve_imagegen_runtime_config(
         quality=_as_str((model or {}).get("quality")),
         style=_as_str((model or {}).get("style")),
         response_format=_as_str((model or {}).get("response_format")),
+        request_timeout=resolve_generation_request_timeout(
+            (model or {}).get("request_timeout"),
+            default=DEFAULT_IMAGEGEN_REQUEST_TIMEOUT,
+            label="Image generation",
+        ),
     )
 
 
@@ -1311,6 +1541,11 @@ def resolve_videogen_runtime_config(
         aspect_ratio=_as_str((model or {}).get("aspect_ratio")),
         duration=_as_str((model or {}).get("duration")),
         resolution=_as_str((model or {}).get("resolution")),
+        request_timeout=resolve_generation_request_timeout(
+            (model or {}).get("request_timeout"),
+            default=DEFAULT_VIDEOGEN_REQUEST_TIMEOUT,
+            label="Video generation",
+        ),
     )
 
 
@@ -1347,6 +1582,33 @@ def _resolve_search_max_results(catalog: dict[str, Any], default: int = 5) -> in
         return max(1, min(value, 10))
     except (TypeError, ValueError):
         return default
+
+
+def _resolve_search_engine(catalog: dict[str, Any]) -> str | None:
+    """Engine the active search profile pins, for providers that take one.
+
+    Mirrors :func:`_resolve_search_max_results`: the active search profile
+    wins, then ``tools.web_search`` in main.yaml. Only the value is resolved
+    here -- validating it is the provider's job, since only it knows which
+    engines its API accepts.
+    """
+    profile = get_model_catalog_service().get_active_profile(catalog, "search") or {}
+    for key in ("search_engine", "engine"):
+        raw = _as_str(profile.get(key))
+        if raw:
+            return raw
+    try:
+        settings = load_config_with_main("main.yaml")
+    except Exception:
+        return None
+    tools = settings.get("tools", {}) if isinstance(settings, dict) else {}
+    web_search = tools.get("web_search", {}) if isinstance(tools, dict) else {}
+    if isinstance(web_search, dict):
+        for key in ("search_engine", "engine"):
+            raw = _as_str(web_search.get(key))
+            if raw:
+                return raw
+    return None
 
 
 def _search_profiles(catalog: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1481,6 +1743,7 @@ def resolve_search_runtime_config(
         base_url=base_url,
         max_results=max_results,
         proxy=proxy,
+        search_engine=_resolve_search_engine(loaded),
         unsupported_provider=False,
         deprecated_provider=False,
         missing_credentials=bool(missing) and not spec.soft_fallback,
@@ -1511,6 +1774,12 @@ __all__ = [
     "search_missing_credential",
     "search_fallback_candidates",
     "supported_search_providers_hint",
+    "FETCH_PROVIDERS",
+    "SUPPORTED_FETCH_PROVIDERS",
+    "DEFAULT_FETCH_PROVIDER",
+    "FetchProviderSpec",
+    "fetch_provider_spec",
+    "supported_fetch_providers_hint",
     "NANOBOT_LLM_PROVIDERS",
     "EmbeddingProviderSpec",
     "EMBEDDING_PROVIDERS",
