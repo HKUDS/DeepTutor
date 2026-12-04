@@ -14,7 +14,7 @@ import { ArrowRight, Compass, Plus, Sparkles } from 'lucide-react'
 
 import type { MasteryTopic } from '@/lib/learning-api'
 import {
-  MASTERY_OPENING_SCOPE,
+  masteryOpeningScope,
   masteryOpeningMessage,
   masterySessionRoute,
 } from '@/lib/mastery-mode'
@@ -94,7 +94,10 @@ export function TopicAtlas({
                       .slice(0, 5)
                       .map(review => review.knowledge_point_name),
                   }),
-                  MASTERY_OPENING_SCOPE
+                  // Keyed to this goal: a message that is not delivered
+                  // here must not surface in another topic's conversation
+                  // (#3224).
+                  masteryOpeningScope(firstDueTopic.path_id)
                 )
               }
               href={masterySessionRoute(firstDueTopic.path_id, 'review', firstDueTopic.content_workspace_id ?? '')}
