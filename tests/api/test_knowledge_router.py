@@ -3,9 +3,11 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import importlib
+from importlib.metadata import PackageNotFoundError
 import json
 import logging
 from pathlib import Path
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -3036,6 +3038,36 @@ def test_lightrag_server_defaults_are_redacted_and_reused_for_probe(
 
     assert probed.status_code == 200
     assert calls == [("http://localhost:9621", "private-key")]
+
+
+@pytest.mark.parametrize(
+    ("bm25_installed", "effective_profile"), [(True, "hybrid"), (False, "vector")]
+)
+def test_llamaindex_status_does_not_import_retrievers(
+    monkeypatch, tmp_path, bm25_installed, effective_profile
+):
+    from deeptutor.services.rag.pipelines.llamaindex import config as llamaindex_config
+
+    service = RuntimeSettingsService(tmp_path, process_env={})
+    monkeypatch.setattr(config_module, "get_runtime_settings_service", lambda: service)
+    monkeypatch.setitem(sys.modules, "deeptutor.services.rag.pipelines.llamaindex.retrievers", None)
+
+    def version(distribution):
+        assert distribution == "llama-index-retrievers-bm25"
+        if not bm25_installed:
+            raise PackageNotFoundError(distribution)
+        return "0.7.1"
+
+    monkeypatch.setattr(llamaindex_config, "version", version)
+    client = TestClient(_build_app())
+    config = client.get("/api/knowledge-bases/rag-pipelines/llamaindex/config")
+    assert config.status_code == 200
+    assert config.json()["effective_retrieval_profile"] == effective_profile
+
+    preflight = client.get("/api/knowledge-bases/rag-pipelines/llamaindex/preflight")
+    assert preflight.status_code == 200
+    bm25 = next(check for check in preflight.json()["checks"] if check["key"] == "bm25")
+    assert bm25["ok"] is bm25_installed
 
 
 def test_llamaindex_config_endpoint_round_trips_vector_index_knobs(
