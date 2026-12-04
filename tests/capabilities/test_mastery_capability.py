@@ -62,6 +62,138 @@ def _progress_with_objective() -> LearningProgress:
     )
 
 
+@pytest.mark.parametrize("case", ["explanation", "ready", "retried", "rebound", "delivered"])
+def test_settlement_delivery_requires_fresh_quiz_preparation_receipt(case, tmp_path, monkeypatch):
+    _use_store_root(monkeypatch, tmp_path)
+    LearningStore().save(_progress_with_objective())
+    context, capability = _context(), MasteryLoopCapability()
+    if case != "explanation":
+        capability.augment_kwargs("mastery_quiz", {}, context)
+    prepared = capability.augment_kwargs("mastery_prepare_lesson", {}, context)
+    prepared["_bind_lesson_objective"]("kp-1")
+    if case == "retried":
+        capability.augment_kwargs("mastery_quiz", {}, context)
+    elif case == "rebound":
+        context.metadata["mastery_path_id"] = "another-path"
+    elif case == "delivered":
+        context.extension("mastery")["card_posted"] = True
+    recovery = capability.settlement_recovery(context)
+    if case == "ready":
+        assert recovery is not None and recovery[1] == ("mastery_quiz",)
+        # Even a later fresh preparation cannot purchase another final round.
+        prepared["_bind_lesson_objective"]("kp-1")
+        assert capability.settlement_recovery(context) is None
+    else:
+        assert recovery is None
+
+
+@pytest.mark.parametrize(
+    ("mutation", "expect_recovery"),
+    [
+        ("non_evidence_write", True),
+        ("evidence_replaced", False),
+        ("evidence_cleared", False),
+        ("objective_advanced", False),
+        ("legacy_version_bump", False),
+    ],
+)
+def test_settlement_delivery_tracks_lesson_evidence_id_across_non_evidence_writes(
+    mutation, expect_recovery, tmp_path, monkeypatch
+):
+    _use_store_root(monkeypatch, tmp_path)
+    progress = LearningProgress(
+        book_id="path-1",
+        modules=[
+            LearningModule(
+                id="module-1",
+                name="Colours",
+                order=0,
+                knowledge_points=[
+                    KnowledgePoint(
+                        id="kp-1",
+                        name="Primary colours",
+                        type=KnowledgeType.CONCEPT,
+                        module_id="module-1",
+                    ),
+                    KnowledgePoint(
+                        id="kp-2",
+                        name="Secondary colours",
+                        type=KnowledgeType.CONCEPT,
+                        module_id="module-1",
+                    ),
+                ],
+            )
+        ],
+        lesson_evidence={} if mutation == "legacy_version_bump" else {"kp-1": {"id": "ev-1"}},
+    )
+    store = LearningStore()
+    store.save(progress)
+    context, capability = _context(), MasteryLoopCapability()
+    capability.augment_kwargs("mastery_quiz", {}, context)
+    prepared = capability.augment_kwargs("mastery_prepare_lesson", {}, context)
+    prepared["_bind_lesson_objective"]("kp-1")
+
+    before_version = store.load("path-1").version
+
+    def mutate(tx):
+        tx.touch()
+        if mutation in {"non_evidence_write", "legacy_version_bump"}:
+            tx.progress.explained_objectives["kp-1"] = {"summary": "explained"}
+        elif mutation == "evidence_replaced":
+            tx.progress.lesson_evidence["kp-1"] = {"id": "ev-2"}
+        elif mutation == "evidence_cleared":
+            tx.progress.lesson_evidence.pop("kp-1", None)
+        elif mutation == "objective_advanced":
+            tx.progress.qualitative_mastery["kp-1"] = True
+
+    store.mutate("path-1", mutate)
+    assert store.load("path-1").version == before_version + 1
+    if mutation == "objective_advanced":
+        from deeptutor.learning.policy import next_objective
+
+        assert next_objective(store.load("path-1")).knowledge_point_id == "kp-2"
+    recovery = capability.settlement_recovery(context)
+    if expect_recovery:
+        assert recovery is not None and recovery[1] == ("mastery_quiz",)
+    else:
+        assert recovery is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("changed", [None, "path", "session", "turn"])
+async def test_mastery_source_presentation_callback_is_server_bound(changed, monkeypatch):
+    context, capability = _context(), MasteryLoopCapability()
+    calls = []
+
+    def present(_self, path_id, sources, purpose, **kwargs):
+        calls.append((path_id, sources, purpose, kwargs))
+        return sources
+
+    monkeypatch.setattr(LearningService, "present_sources", present)
+    bound = capability.augment_kwargs(
+        "rag",
+        {"_mastery_source_context": False, "_present_mastery_sources": "model-supplied"},
+        context,
+    )
+    assert bound["_mastery_source_context"] is True
+    if changed == "path":
+        context.metadata["mastery_path_id"] = "other"
+    elif changed == "session":
+        context.session_id = "other"
+    elif changed == "turn":
+        context.metadata["turn_id"] = "other"
+    if changed:
+        with pytest.raises(ValueError, match="context changed"):
+            await bound["_present_mastery_sources"]([{"source_ref": "synthetic"}], "teaching")
+        assert calls == []
+    else:
+        sources = [{"source_ref": "synthetic"}]
+        assert await bound["_present_mastery_sources"](sources, "teaching") == sources
+        assert calls == [
+            ("path-1", sources, "teaching", {"session_id": "session-1", "turn_id": "turn-2"})
+        ]
+
+
 _GRADED_REVIEW = """回答正确！你选择的 C 正是 Agentic RAG 的核心做法。
 
 我们逐个看其他选项为什么不对：
@@ -103,38 +235,29 @@ def test_open_question_still_allows_answering_the_learner():
     assert capability.finish_instruction(context, "会的，路由失败时它会重写查询再试。") is None
 
 
-def test_open_question_may_not_be_restated_in_prose():
-    """Re-posing the open question as text is still redirected to the card."""
+def test_open_question_allows_option_by_option_discussion():
+    """Discussing the open question does not force grading or a new card."""
     capability = MasteryLoopCapability()
     context = _context()
 
     context.extension("mastery")["quiz_awaiting_grade"] = True
 
     instruction = capability.finish_instruction(context, _GRADED_REVIEW)
-    assert instruction is not None
-    assert "mastery_grade" in instruction
+    assert instruction is None
 
 
-def test_plain_text_quiz_is_redirected_to_the_card():
-    """Posing a question as prose is still rejected before any grading."""
+def test_choice_prose_does_not_force_a_card():
+    """Choice-shaped text is ordinary dialogue until a quiz tool is called."""
     instruction = MasteryLoopCapability().finish_instruction(_context(), _GRADED_REVIEW)
-    assert instruction is not None
-    assert "mastery_quiz" in instruction
-    assert "ask_user" not in instruction
+    assert instruction is None
 
 
-def test_announced_but_unposed_question_is_redirected():
-    """An announced-but-unposed question is not a finished turn.
-
-    Posing a question ends the turn, so a reply that only announces one leaves
-    the learner reading a promise above an empty space with no way to answer.
-    """
+def test_question_wording_does_not_force_a_tool():
+    """A colon or question wording must not trigger mandatory tool work."""
     instruction = MasteryLoopCapability().finish_instruction(
         _context(), "让我们通过这道题来看看你对状态定义的掌握程度："
     )
-    assert instruction is not None
-    assert "mastery_quiz" in instruction
-    assert "SAME round" in instruction
+    assert instruction is None
 
 
 @pytest.mark.parametrize(
@@ -145,11 +268,10 @@ def test_announced_but_unposed_question_is_redirected():
         "Four options, choose one.",
     ],
 )
-def test_unposted_choice_lead_in_requires_a_card(reply: str) -> None:
-    """#1508: naming unseen choices cannot finish a mastery turn successfully."""
+def test_choice_wording_does_not_control_turn_completion(reply: str) -> None:
+    """Choice wording alone does not establish a pending tool operation."""
     instruction = MasteryLoopCapability().finish_instruction(_context(), reply)
-    assert instruction is not None
-    assert "mastery_quiz" in instruction
+    assert instruction is None
 
 
 def test_existing_question_can_remind_learner_to_choose() -> None:
@@ -177,14 +299,13 @@ def test_existing_question_can_remind_learner_to_choose() -> None:
         "I have reopened the card. Choose an option.",
     ],
 )
-def test_card_delivery_claim_needs_a_posted_card(reply: str) -> None:
-    """Real lead-ins without any question must enter the existing repair path."""
+def test_card_wording_does_not_control_turn_completion(reply: str) -> None:
+    """Mentioning a card cannot force the tutor away from a discussion."""
     context = _context()
     # A previous grade must not exempt a promise to pose the next question.
     context.metadata["mastery_card_grade"] = {"is_correct": True}
     instruction = MasteryLoopCapability().finish_instruction(context, reply)
-    assert instruction is not None
-    assert "mastery_quiz" in instruction
+    assert instruction is None
 
 
 @pytest.mark.parametrize(
@@ -728,3 +849,62 @@ async def test_a_mode_switch_and_a_quiz_in_one_round_use_the_new_mode(tmp_path, 
     quiz = next(message for message in results.tool_messages if message.get("tool_call_id") == "c1")
     assert "belongs to the" not in str(quiz.get("content", "")), quiz
     assert context.metadata["mastery_session_mode"] == "study"
+
+
+@pytest.mark.parametrize(
+    "extra, expected",
+    [
+        ({}, False),
+        ({"mastery_card_answered": True}, True),
+        ({"mastery_card_grade": {"is_correct": True, "result": {"learner_answer": "A"}}}, True),
+        ({"mastery_card_grade": {}}, False),
+        ({"mastery_card_skip": {"skipped": True}}, True),
+        ({"mastery_card_skip": {}}, False),
+    ],
+)
+def test_card_turns_skip_the_kb_seed(extra: dict, expected: bool) -> None:
+    """#1624: a card pick ("A") must not be sent to the KB as a search query."""
+    context = _context()
+    context.metadata.update(extra)
+    assert MasteryLoopCapability().skip_kb_seed(context) is expected
+
+
+def test_kb_seed_is_left_alone_outside_mastery_mode() -> None:
+    context = UnifiedContext(
+        user_message="A",
+        session_id="session-1",
+        metadata={"mastery_card_answered": True},
+    )
+    assert MasteryLoopCapability().skip_kb_seed(context) is False
+
+
+def test_seed_names_the_option_the_learner_picked_not_just_its_letter():
+    """A bare letter is ambiguous once the card shuffles the options.
+
+    The tutor registered the options in its own order; the card shows (and the
+    engine persists) a shuffled one. "D" therefore means a different option in
+    the tutor's context than on the learner's screen (HKUDS/DeepTutor#1993),
+    so the picked option's body has to travel with the letter.
+    """
+    from deeptutor.learning.question_card import build_grade_result
+
+    shuffled = {
+        "A": "Each instance remembers request ids in local memory",
+        "B": "Disable the send button while waiting",
+        "C": "SELECT first, then INSERT",
+        "D": "Idempotency key plus an atomic claim in the backend",
+    }
+    result = build_grade_result(
+        question_id="q-1",
+        is_correct=True,
+        learner_answer="D",
+        correct_label="D",
+        choice_options=shuffled,
+        explanation="why",
+    )
+    context = _context()
+    context.metadata["mastery_card_grade"] = {"is_correct": True, "result": result}
+
+    seed = MasteryLoopCapability()._grade_seed(context)
+
+    assert "Idempotency key plus an atomic claim in the backend" in seed

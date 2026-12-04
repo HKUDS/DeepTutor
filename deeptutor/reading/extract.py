@@ -59,12 +59,15 @@ SECTION_HARD_CHARS = 4200
 _SLIDE_SEPARATOR = re.compile(r"^--- Slide \d+ ---$", re.MULTILINE)
 # Title candidates: a markdown heading, or the first non-trivial line.
 _MD_HEADING = re.compile(r"^\s{0,3}(?P<marks>#{1,6})\s+(?P<title>.+?)\s*#*\s*$")
-_MD_FENCE = re.compile(r"^\s{0,3}(?P<marker>`{3,}|~{3,})")
+_MD_FENCE = re.compile(r"^\s{0,3}(?P<marker>`{3,}|~{3,})(?P<info>.*)$")
 
 # Formats whose original bytes the browser can render faithfully next to the
 # extracted text. Only PDF today; adding one means teaching the reader pane to
 # render it, not changing this engine.
 RAW_VIEW_EXTENSIONS = frozenset({".pdf"})
+
+# Uploads cut on Markdown headings and rendered as Markdown by the reader.
+MARKDOWN_SUFFIXES = frozenset({".md", ".markdown"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,7 +156,7 @@ def extract_material(path: str | Path, *, data: bytes | None = None) -> Extracti
         extraction = _extract_epub(data, source.name)
     elif suffix == ".pptx":
         extraction = _extract_slides(source)
-    elif suffix in {".md", ".markdown"}:
+    elif suffix in MARKDOWN_SUFFIXES:
         units, outline = split_markdown_by_headings(_shared_extract(source))
         extraction = Extraction(units=units, unit="section", extractor="text", outline=outline)
     else:
@@ -258,7 +261,14 @@ def _extract_epub(data: bytes, filename: str) -> Extraction:
         for index, unit in enumerate(units, start=1)
     )
     outline = tuple(
-        OutlineEntry(locator=row.locator, title=row.title, level=row.level) for row in navigation
+        OutlineEntry(
+            locator=row.locator,
+            title=row.title,
+            level=row.level,
+            source_href=row.source_href,
+            source_anchor=row.source_anchor,
+        )
+        for row in navigation
     )
     if not outline:
         outline = tuple(
@@ -331,10 +341,11 @@ def _slides_text_and_images(source: Path) -> tuple[str, tuple[EmbeddedImage, ...
     """Slide text with image markers, preferring the rich extraction.
 
     Falls back to the shared extractor (text only) when the rich path cannot
-    read the deck, so ingest never fails on a picture quirk.
+    read the deck, so ingest never fails on a picture quirk. The reading budget
+    keeps slide pictures at source resolution, like the PDF ingest above.
     """
     try:
-        rich = extract_pptx_rich(source.read_bytes())
+        rich = extract_pptx_rich(source.read_bytes(), budget=reading_image_budget())
     except Exception:
         rich = None
     if rich is not None and any(slide.strip() for slide in rich.slides):
@@ -361,12 +372,13 @@ def _extract_sections(source: Path) -> Extraction:
 
     DOCX goes through the rich extraction first so embedded images survive
     with their section mapping; every other format (and a failed rich parse)
-    uses the shared text-only extractor.
+    uses the shared text-only extractor. The reading budget keeps those images
+    at source resolution for the reader pane, like the PDF ingest above.
     """
     images: tuple[EmbeddedImage, ...] = ()
     if source.suffix.lower() == ".docx":
         try:
-            rich = extract_docx_rich(source.read_bytes())
+            rich = extract_docx_rich(source.read_bytes(), budget=reading_image_budget())
         except Exception:
             rich = None
         if rich is not None and any(paragraph.strip() for paragraph in rich.paragraphs):
@@ -448,18 +460,30 @@ def split_markdown_by_headings(
         return (), ()
 
     boundaries: list[tuple[int, int, str]] = []
+    # The run that opened the current fenced block ("```", "~~~~", ...). As in
+    # CommonMark, only a bare run of the same character that is at least as long
+    # closes it, so a ```` fence can show a ``` example and "```py" inside a
+    # block is content, not a closing fence.
     fence_marker = ""
     offset = 0
     for line in normalised.splitlines(keepends=True):
-        fence = _MD_FENCE.match(line)
+        fence = _MD_FENCE.match(line.rstrip("\n"))
         if fence:
-            marker = fence.group("marker")
+            marker, info = fence.group("marker"), fence.group("info")
             if not fence_marker:
-                fence_marker = marker[0]
-            elif marker[0] == fence_marker:
+                # A backtick fence's info string cannot contain a backtick.
+                if not (marker[0] == "`" and "`" in info):
+                    fence_marker = marker
+                    offset += len(line)
+                    continue
+            elif (
+                marker[0] == fence_marker[0]
+                and len(marker) >= len(fence_marker)
+                and not info.strip()
+            ):
                 fence_marker = ""
-            offset += len(line)
-            continue
+                offset += len(line)
+                continue
         if not fence_marker:
             heading = _MD_HEADING.match(line.rstrip("\n"))
             if heading:

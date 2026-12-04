@@ -1,5 +1,6 @@
 """Native wire contracts: auth, resource selection, streaming termination and ASR."""
 
+import asyncio
 import base64
 from copy import deepcopy
 import io
@@ -39,6 +40,59 @@ def tts(**kwargs):
 
 def event(code=0, data=None):
     return "data: " + json.dumps({"code": code, "data": data}) + "\n\n"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stop_early", [False, True])
+async def test_streams_aligned_pcm_before_completion_and_closes(monkeypatch, stop_early):
+    release = asyncio.Event()
+    closed = asyncio.Event()
+
+    class AudioStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield event(data=base64.b64encode(b"123").decode()).encode()
+            await release.wait()
+            yield event(20000000, base64.b64encode(b"456").decode()).encode()
+
+        async def aclose(self):
+            closed.set()
+
+    requests = []
+
+    def handle(request):
+        params = json.loads(request.content)["req_params"]
+        requests.append(params["text"])
+        assert params["speaker"] == "zh_female_vv_uranus_bigtts"
+        assert params["audio_params"] == {"format": "pcm", "sample_rate": 24000, "speech_rate": 25}
+        return httpx.Response(200, stream=AudioStream())
+
+    transport(monkeypatch, handle)
+    config = tts(response_format="mp3", sample_rate=16000, speed=1.25)
+    stream = VolcengineTTSAdapter().stream_pcm("hello", config)
+    try:
+        async with asyncio.timeout(3):
+            assert await anext(stream) == b"12"
+        if not stop_early:
+            release.set()
+            assert [chunk async for chunk in stream] == [b"3456"]
+    finally:
+        await stream.aclose()
+    assert closed.is_set()
+    assert requests == ["hello"]
+    assert (config.response_format, config.sample_rate) == ("mp3", 16000)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "ending", ["", event(45000000), event(20000000, base64.b64encode(b"x").decode())]
+)
+async def test_stream_reports_truncation_or_failure_after_first_sample(monkeypatch, ending):
+    body = event(data=base64.b64encode(b"12").decode()) + ending
+    transport(monkeypatch, lambda _: httpx.Response(200, text=body))
+    stream = VolcengineTTSAdapter().stream_pcm("hello", tts())
+    assert await anext(stream) == b"12"
+    with pytest.raises(VoiceProviderError):
+        await anext(stream)
 
 
 @pytest.mark.asyncio
@@ -194,13 +248,13 @@ def test_model_specific_defaults_and_shared_legacy_credentials():
     assert config.provider_name == "volcengine_speech"
     assert config.app_id == "legacy" and config.api_key == "secret"
     assert config.base_url == "https://openspeech.bytedance.com/api/v3"
-    assert config.voice == "zh_female_vv_uranus_bigtts"
-    assert resolve_tts_runtime_config(catalog(model="seed-tts-1.0")).voice.endswith("moon_bigtts")
+    assert config.voice == ""
+    assert resolve_tts_runtime_config(catalog(model="seed-tts-1.0")).voice == ""
     assert (
         resolve_tts_runtime_config(
             catalog("openrouter", "google/gemini-3.1-flash-tts-preview")
         ).voice
-        == "Kore"
+        == ""
     )
     assert (
         resolve_tts_runtime_config(catalog("groq", "canopylabs/orpheus-v1-english")).response_format
@@ -216,15 +270,28 @@ def test_voice_choices_are_per_model_and_unknown_models_have_no_false_voice_defa
     assert "marin" not in [
         v["id"] for v in voice_model_options("openai", "tts", "tts-1-hd")["voices"]
     ]
-    assert "marin" in [
+    assert "marin" not in [
         v["id"]
         for v in voice_model_options("openai", "tts", "gpt-4o-mini-tts-2025-12-15")["voices"]
     ]
     assert voice_model_options("openrouter", "tts", "private/voice-model")["voices"] == []
     assert voice_model_options("dashscope", "tts", "qwen3-tts-instruct-flash")["instructions"]
-    assert voice_model_options("siliconflow", "tts", "FunAudioLLM/CosyVoice2-0.5B")["voices"][0][
-        "id"
-    ].endswith(":alex")
+    assert voice_model_options("siliconflow", "tts", "FunAudioLLM/CosyVoice2-0.5B")["voices"] == []
+
+
+def test_qwen_audio_defaults_and_hints_match_the_selected_model():
+    plus = catalog("dashscope", "qwen-audio-3.0-tts-plus")
+    before = deepcopy(plus)
+    config = resolve_tts_runtime_config(plus)
+    assert config.voice == "" and config.response_format == "mp3"
+    assert plus == before
+    options = voice_model_options("dashscope", "tts", "qwen-audio-3.0-tts-plus")
+    assert options["voices"] == []
+    assert options["docs_url"].endswith("qwen-audio-tts-voice-list")
+    assert "Beijing" in options["configuration_note"]
+    assert resolve_tts_runtime_config(catalog("dashscope", "qwen-audio-3.0-tts-flash")).voice == ""
+    # Future Qwen-Audio models must not silently acquire Qwen3's Cherry voice.
+    assert resolve_tts_runtime_config(catalog("dashscope", "qwen-audio-9.0-tts-plus")).voice == ""
 
 
 @pytest.mark.parametrize(

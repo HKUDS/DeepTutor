@@ -147,6 +147,87 @@ async def test_create_session_stamps_current_user(fake_pb) -> None:
     assert row.session_id == "s_alice"
 
 
+async def test_context_builder_accepts_pocketbase_message_ids(fake_pb) -> None:
+    """The second turn must retain native string-ID history without coercion."""
+    from types import SimpleNamespace
+
+    from deeptutor.services.session.context_builder import ContextBuilder
+
+    store = PocketBaseSessionStore()
+    with as_user("alice"):
+        session = await store.create_session(session_id="s_context")
+        await store.add_message(session["id"], "user", "first question")
+        await store.add_message(session["id"], "assistant", "first answer")
+        result = await ContextBuilder(store).build(
+            session_id=session["id"],
+            llm_config=SimpleNamespace(
+                max_tokens=4096, model="test-model", context_window=32768, binding=None
+            ),
+        )
+    assert [row["content"] for row in result.conversation_history] == [
+        "first question",
+        "first answer",
+    ]
+
+
+async def test_pocketbase_summary_preserves_native_message_cursor(fake_pb) -> None:
+    """Store native cursors without changing the existing numeric server schema."""
+    from types import SimpleNamespace
+
+    from deeptutor.services.session.context_builder import ContextBuilder
+
+    store = PocketBaseSessionStore()
+    with as_user("alice"):
+        session = await store.create_session(session_id="s_cursor")
+        await store.add_message(session["id"], "user", "summarized")
+        first = fake_pb.collection("messages").get_full_list()[0]
+        first.id = "zzzzzzzzzzzzzzz"
+        message_id = first.id
+        assert await store.update_summary(session["id"], "summary", message_id)
+        loaded = await store.get_session(session["id"])
+        assert loaded["summary_up_to_msg_id"] == message_id
+        assert loaded["compressed_summary"] == "summary"
+        await store.update_session_preferences(session["id"], {"language": "en"})
+        assert (await store.get_session(session["id"]))["summary_up_to_msg_id"] == message_id
+        await store.add_message(session["id"], "user", "later question")
+        fake_pb.collection("messages").get_full_list()[-1].id = "aaaaaaaaaaaaaaa"
+        result = await ContextBuilder(store).build(
+            session_id=session["id"],
+            llm_config=SimpleNamespace(
+                max_tokens=4096, model="test-model", context_window=32768, binding=None
+            ),
+        )
+        assert [row["content"] for row in result.conversation_history] == [
+            "summary",
+            "later question",
+        ]
+        assert "_summary_message_id" not in loaded["preferences"]
+        assert await store.update_summary(session["id"], "", 0)
+        assert (await store.get_session(session["id"]))["summary_up_to_msg_id"] == 0
+
+
+async def test_source_inventory_accepts_native_parent_ids(fake_pb) -> None:
+    """The lineage walker must retain attachments when native IDs are strings."""
+    from deeptutor.services.session.source_inventory import collect_prior_image_attachments
+
+    store = PocketBaseSessionStore()
+    with as_user("alice"):
+        session = await store.create_session(session_id="s_lineage")
+        user_id = await store.add_message(
+            session["id"],
+            "user",
+            "image",
+            attachments=[{"id": "image", "mime_type": "image/png", "url": "/image.png"}],
+        )
+        leaf_id = await store.add_message(
+            session["id"], "assistant", "answer", parent_message_id=user_id
+        )
+        images = await collect_prior_image_attachments(
+            store, session_id=session["id"], leaf_message_id=leaf_id, limit=1
+        )
+    assert [row["url"] for row in images] == ["/image.png"]
+
+
 async def test_list_sessions_only_returns_own(fake_pb) -> None:
     store = PocketBaseSessionStore()
     with as_user("alice"):
@@ -184,6 +265,20 @@ async def test_search_sessions_is_owner_scoped_and_preserves_native_visibility(f
     assert {row["session_id"] for row in alice["sessions"]} == {"s_own", "s_archived"}
     archived_row = next(row for row in alice["sessions"] if row["session_id"] == "s_archived")
     assert archived_row["preferences"]["archived"] is True
+
+
+async def test_search_sessions_skips_sessions_in_the_recycle_bin(fake_pb) -> None:
+    store = PocketBaseSessionStore()
+    with as_user("alice"):
+        kept = await store.create_session(title="Bayes notes", session_id="s_kept")
+        recycled = await store.create_session(title="Bayes draft", session_id="s_recycled")
+        await store.add_message(recycled["id"], "user", "Explain Bayes theorem")
+        await store.soft_delete_session(recycled["id"])
+
+        result = await store.search_sessions("bayes")
+
+    assert result["total"] == 1
+    assert [row["session_id"] for row in result["sessions"]] == [kept["id"]]
 
 
 async def test_legacy_workspace_preferences_are_normalized_at_repository_boundary(
@@ -291,6 +386,32 @@ async def test_failed_turn_disappears_after_answered_pocketbase_retry(fake_pb) -
             detail["messages"], await store.list_orphaned_failed_turns(session["id"])
         )
         assert "orphaned_failed_turn" not in detail["messages"][0]["metadata"]
+
+
+async def test_worker_loss_journal_resumes_after_partial_write(fake_pb, monkeypatch):
+    store = PocketBaseSessionStore()
+    with as_user("alice"):
+        session = await store.create_session(session_id="s_recovery")
+        turn = await store.begin_turn(session["id"], capability="chat")
+        assert await store.transition_turn(
+            turn["id"], "failed", error="Lost", failure_code="worker_lost", retryable=True
+        )
+        collection = fake_pb.collection("turn_events")
+        create = collection.create
+
+        def reject_done(data):
+            if data["type"] == "done":
+                raise RuntimeError("storage interrupted")
+            return create(data)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(collection, "create", reject_done)
+            with pytest.raises(RuntimeError, match="interrupted"):
+                await store.get_events(turn["id"])
+        events = await PocketBaseSessionStore().get_events(turn["id"])
+        assert [(event["seq"], event["type"]) for event in events] == [(1, "error"), (2, "done")]
+        assert await store.get_events(turn["id"], 2) == []
+        assert len(collection.get_full_list()) == 2
 
 
 async def test_legacy_pocketbase_answer_suppresses_only_its_own_failed_user(fake_pb) -> None:
@@ -406,3 +527,31 @@ async def test_session_pagination_handles_offsets_between_pages(fake_pb) -> None
         full = await store.list_sessions(limit=20)
         page = await store.list_sessions(limit=5, offset=7)
         assert [row["session_id"] for row in page] == [row["session_id"] for row in full[7:12]]
+
+
+async def test_regenerate_retries_after_lost_update_receipt(fake_pb, monkeypatch):
+    store = PocketBaseSessionStore()
+    with as_user("alice"):
+        session = await store.create_session(session_id="s_retry")
+        sid = session["id"]
+        original = await store.add_message(sid, "assistant", "first answer")
+        messages = fake_pb.collection("messages")
+        update = messages.update
+
+        def lose_receipt(mid, payload):
+            update(mid, payload)
+            raise TimeoutError("response lost after the write")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(messages, "update", lose_receipt)
+            assert (
+                await store.add_message(
+                    sid, "assistant", "new", replace_assistant_message_id=original
+                )
+                == 0
+            )
+        assert (
+            await store.add_message(sid, "assistant", "new", replace_assistant_message_id=original)
+            == original
+        )
+        assert [(row.id, row.content) for row in messages.get_full_list()] == [(original, "new")]

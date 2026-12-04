@@ -80,6 +80,56 @@ def test_signature_change_busts_cache(tmp_path: Path, monkeypatch: pytest.Monkey
     assert len(p1.calls) == 1 and len(p2.calls) == 1  # different signature → re-parse
 
 
+def test_restart_reuses_completed_documents_and_restarts_only_failed_document(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class FailingParser(_FakeParser):
+        fail = True
+
+        def parse(self, source_path, workdir, **kwargs):
+            super().parse(source_path, workdir, **kwargs)
+            if source_path.name == "second.pdf" and self.fail:
+                raise ParserError("controlled interruption")
+
+    parser = FailingParser()
+    _use(monkeypatch, parser)
+    root = tmp_path / "cache"
+    first = _pdf(tmp_path, b"first", "first.pdf")
+    second = _pdf(tmp_path, b"second", "second.pdf")
+    service = ParseService(cache_root=root)
+    completed = service.parse(first, engine="fake")
+    with pytest.raises(ParserError, match="controlled interruption"):
+        service.parse(second, engine="fake")
+    assert len(list(root.glob("*/*/.*.failed-*/second.md"))) == 1
+
+    parser.fail = False
+    restarted = ParseService(cache_root=root)
+    assert restarted.parse(first, engine="fake").workdir == completed.workdir
+    assert restarted.parse(second, engine="fake").markdown == "# md"
+    assert parser.calls == [first, second, second]
+
+
+@pytest.mark.parametrize("corruption", [b"", b"\xff"])
+def test_unusable_cache_reparses_only_affected_document(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    corruption: bytes,
+) -> None:
+    parser = _FakeParser()
+    _use(monkeypatch, parser)
+    service = ParseService(cache_root=tmp_path / "cache")
+    first = _pdf(tmp_path, b"first", "first.pdf")
+    second = _pdf(tmp_path, b"second", "second.pdf")
+    first_result = service.parse(first, engine="fake")
+    second_result = service.parse(second, engine="fake")
+    (second_result.workdir / "second.md").write_bytes(corruption)
+
+    assert service.parse(second, engine="fake").markdown == "# md"
+    assert service.parse(first, engine="fake").workdir == first_result.workdir
+    assert parser.calls == [first, second, second]
+
+
 def test_same_bytes_different_name_share_cache(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -259,3 +309,24 @@ def test_fallback_skips_uninstalled_engines(
     result = service.parse(_txt(tmp_path))
 
     assert result.engine == "markitdown"
+
+
+def test_upload_policy_matches_available_parser_routes(monkeypatch):
+    primary = _NamedFakeParser(name="text_only", formats=frozenset({".pdf", ".txt"}))
+    optional = _NamedFakeParser(name="markitdown", formats=frozenset({".xls"}))
+    _use_map(monkeypatch, {"text_only": primary, "markitdown": optional})
+    monkeypatch.setattr(svc_mod, "load_document_parsing_settings", lambda: {"engine": "text_only"})
+    monkeypatch.setattr(optional, "is_available", lambda: False)
+    assert ParseService().accepted_extensions() == {".pdf", ".txt"}
+    assert svc_mod._find_fallback_engine("old.xls", "text_only") is None
+    monkeypatch.setattr(optional, "is_available", lambda: True)
+    assert ParseService().accepted_extensions() == {".pdf", ".txt", ".xls"}
+    assert svc_mod._find_fallback_engine("old.xls", "text_only")[0] == "markitdown"
+    monkeypatch.setattr(svc_mod, "load_document_parsing_settings", lambda: {"engine": "markitdown"})
+    assert ".xls" in ParseService().accepted_extensions()
+
+
+def test_explicit_tika_delegates_upload_type_detection(monkeypatch):
+    _use_map(monkeypatch, {"tika": _NamedFakeParser(name="tika", formats=frozenset())})
+    monkeypatch.setattr(svc_mod, "load_document_parsing_settings", lambda: {"engine": "tika"})
+    assert ParseService().accepted_extensions() == set()

@@ -10,12 +10,16 @@ import {
   useId,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactElement,
 } from "react";
+import { createPortal } from "react-dom";
 import type { TooltipSide } from "./tooltip-position";
+import type { Shortcut } from "@/lib/shortcuts";
 
 const loadTooltipLayer = () => import("./TooltipLayer");
 const TooltipLayer = lazy(loadTooltipLayer);
+const subscribeToNothing = () => () => {};
 
 function isNestedControl(target: EventTarget): boolean {
   return target instanceof Element &&
@@ -33,6 +37,8 @@ export interface TooltipProps {
   delay?: number;
   /** Suppress a tooltip while its trigger owns an open popover or menu. */
   suppressed?: boolean;
+  /** Keys that trigger the same action, printed after the label. */
+  shortcut?: Shortcut;
 }
 
 export function Tooltip({
@@ -44,6 +50,7 @@ export function Tooltip({
   side = "bottom",
   delay = 180,
   suppressed = false,
+  shortcut,
 }: TooltipProps) {
   const id = useId();
   const wrapperRef = useRef<HTMLElement>(null);
@@ -57,6 +64,14 @@ export function Tooltip({
   const touchRef = useRef(false);
   const [visible, setVisible] = useState(false);
   const [layerMounted, setLayerMounted] = useState(false);
+  // The description must live outside wrappers that enforce a role's allowed
+  // children (a `role="tooltip"` inside a `tablist` is invalid). Portalling it
+  // after hydration keeps SSR deterministic and keeps `aria-describedby` valid.
+  const portalReady = useSyncExternalStore(
+    subscribeToNothing,
+    () => true,
+    () => false,
+  );
   const renderedVisible = visible && !suppressed;
   const markLayerMounted = useCallback(() => setLayerMounted(true), []);
 
@@ -166,11 +181,14 @@ export function Tooltip({
       }}
     >
       {cloneElement(children, { "aria-describedby": describedBy })}
-      {!renderedVisible || !layerMounted ? (
-        <span id={id} role="tooltip" className="sr-only">
-          {tooltipText}
-        </span>
-      ) : null}
+      {portalReady && (!renderedVisible || !layerMounted)
+        ? createPortal(
+            <span id={id} role="tooltip" className="sr-only">
+              {tooltipText}
+            </span>,
+            document.body,
+          )
+        : null}
       {renderedVisible && typeof document !== "undefined"
         ? (
             <Suspense fallback={null}>
@@ -179,6 +197,7 @@ export function Tooltip({
                 id={id}
                 label={label}
                 description={description}
+                shortcut={shortcut}
                 side={side}
                 onMount={markLayerMounted}
               />

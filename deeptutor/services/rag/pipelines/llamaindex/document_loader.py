@@ -24,12 +24,15 @@ from llama_index.core.schema import ImageNode
 
 from deeptutor.services.config.runtime_settings import DOCUMENT_PARSING_ENGINE_LITEPARSE
 from deeptutor.services.embedding import get_embedding_client
-from deeptutor.services.llm.client import get_llm_client
-from deeptutor.services.rag.file_routing import FileTypeRouter
+from deeptutor.services.llm.image_caption_batch import ImageCaptionBatcher
+from deeptutor.services.llm.image_caption_cache import complete_image_caption
+from deeptutor.services.llm.image_description import get_image_description_client
+from deeptutor.services.rag.source_pages import SourcePageError
 from deeptutor.services.rag.visual_assets import VisualAssetCandidate, collect_visual_assets
 from deeptutor.utils.document_validator import DocumentValidator
+from deeptutor.utils.file_types import FileTypeRouter
 
-from .config import image_description_limits
+from .config import image_description_batch_size, image_description_limits
 
 IMAGE_DESCRIPTION_SYSTEM_PROMPT = (
     "You describe images for a retrieval-augmented knowledge base. "
@@ -46,6 +49,19 @@ IMAGE_DESCRIPTION_PROMPT = (
 # LiteParse is the only automatic fallback candidate: it performs local OCR,
 # has no model download, and can run without changing the user's global parser.
 _PDF_OCR_FALLBACK_ENGINE = DOCUMENT_PARSING_ENGINE_LITEPARSE
+
+# Figure metadata that stays on the node for citations and pixel delivery but is
+# kept out of the embedded/LLM text. The caption is already in the document
+# text, and the splitter subtracts metadata tokens from every chunk, so a long
+# caption plus ids and paths could exceed the chunk size and fail indexing.
+_VISUAL_METADATA_EXCLUDED_FROM_TEXT = (
+    "file_path",
+    "visual_asset_id",
+    "source_document_id",
+    "bbox",
+    "caption",
+    "source_locator",
+)
 
 
 @dataclass(frozen=True)
@@ -69,6 +85,7 @@ class LlamaIndexDocumentLoader:
     def __init__(self, logger=None, image_concurrency: int = 6) -> None:
         self.logger = logger or logging.getLogger(__name__)
         self.image_concurrency = max(1, int(image_concurrency))
+        self._pdf_documents: dict[str, list[Any]] = {}
 
     async def load(
         self,
@@ -89,39 +106,54 @@ class LlamaIndexDocumentLoader:
             # archive download) on a synchronous httpx.Client — running it on
             # the event loop stalls every other request for the whole PDF
             # (same class of bug as upstream #761/#777). Hand it to a thread.
-            text, extracted_images, parse_engine = await asyncio.to_thread(
-                self._parse_document, file_path, kb_dir=kb_dir
-            )
-            scanned_pdf_needs_ocr = (
-                file_path.suffix.lower() == ".pdf"
-                and not text.strip()
-                and parse_engine != _PDF_OCR_FALLBACK_ENGINE
-            )
-            if scanned_pdf_needs_ocr:
-                fallback = await asyncio.to_thread(
-                    self._parse_document,
-                    file_path,
-                    None,
-                    _PDF_OCR_FALLBACK_ENGINE,
-                    kb_dir=kb_dir,
+            try:
+                text, extracted_images, parse_engine = await asyncio.to_thread(
+                    self._parse_document, file_path, kb_dir=kb_dir
                 )
-                if fallback[0].strip() or fallback[1]:
-                    text, extracted_images, parse_engine = fallback
-                    scanned_pdf_needs_ocr = False
-                else:
-                    self._log_scanned_pdf_without_ocr(
+                scanned_pdf_needs_ocr = (
+                    file_path.suffix.lower() == ".pdf"
+                    and not text.strip()
+                    and parse_engine != _PDF_OCR_FALLBACK_ENGINE
+                )
+                if scanned_pdf_needs_ocr:
+                    fallback = await asyncio.to_thread(
+                        self._parse_document,
                         file_path,
-                        parse_engine,
-                        len(extracted_images),
+                        None,
+                        _PDF_OCR_FALLBACK_ENGINE,
+                        kb_dir=kb_dir,
                     )
+                    if fallback[0].strip() or fallback[1]:
+                        text, extracted_images, parse_engine = fallback
+                        scanned_pdf_needs_ocr = False
+                    else:
+                        self._log_scanned_pdf_without_ocr(
+                            file_path,
+                            parse_engine,
+                            len(extracted_images),
+                        )
+            except SourcePageError as exc:
+                # Parsing can succeed while the original PDF is unreadable.
+                # Keep that document's failure isolated and visible (#1982).
+                from deeptutor.knowledge.indexing_run import current_run
+
+                self._pdf_documents.pop(str(file_path), None)
+                self.logger.warning("Skipped %s: %s", file_path.name, exc)
+                if run := current_run():
+                    run.document(file_path, "failed", reason="invalid_source", detail=str(exc))
+                continue
             if not scanned_pdf_needs_ocr:
-                self._append_if_nonempty(
-                    documents,
-                    file_path,
-                    text,
-                    parse_engine=parse_engine,
-                    extracted_image_count=len(extracted_images),
-                )
+                page_documents = self._pdf_documents.pop(str(file_path), [])
+                if page_documents:
+                    documents.extend(page_documents)
+                else:
+                    self._append_if_nonempty(
+                        documents,
+                        file_path,
+                        text,
+                        parse_engine=parse_engine,
+                        extracted_image_count=len(extracted_images),
+                    )
                 image_sources.extend(extracted_images)
                 self._append_visual_documents(documents, extracted_images, visual_candidates)
 
@@ -170,6 +202,34 @@ class LlamaIndexDocumentLoader:
         for file_path_str in classification.unsupported:
             self.logger.warning(f"Skipped unsupported file: {Path(file_path_str).name}")
 
+        from deeptutor.knowledge.indexing_run import current_run
+
+        if run := current_run():
+            accepted = {
+                str(Path(doc.metadata["file_path"]).resolve())
+                for doc in documents
+                if isinstance(getattr(doc, "metadata", None), dict)
+                and doc.metadata.get("file_path")
+            }
+            embedding, unusable = [], []
+            for name in (
+                classification.parser_files + classification.text_files + classification.image_files
+            ):
+                source = Path(name)
+                if str(source.resolve()) in accepted:
+                    embedding.append(source)
+                elif (
+                    run.data["documents"].get(run.source_key(source), {}).get("status") != "failed"
+                ):
+                    unusable.append(source)
+            # One journal rewrite per status instead of one per source (#3046).
+            run.documents(embedding, "embedding")
+            run.documents(
+                unusable,
+                "failed",
+                reason="invalid_output",
+                detail="No usable document content.",
+            )
         return documents
 
     def _parse_document(
@@ -207,12 +267,22 @@ class LlamaIndexDocumentLoader:
             return "", [], ""
 
         text = parsed.markdown.strip() or self._text_from_blocks(parsed.blocks)
+        if kb_dir is not None and file_path.suffix.lower() == ".pdf":
+            import pymupdf
+
+            from deeptutor.services.rag.source_pages import build_pdf_documents
+
+            try:
+                self._pdf_documents[str(file_path)] = build_pdf_documents(file_path, parsed, kb_dir)
+            except (pymupdf.FileDataError, OSError) as exc:
+                raise SourcePageError(f"Cannot read PDF page evidence: {exc}") from exc
         images = self._collect_asset_images(parsed.asset_dir, origin=file_path)
-        if kb_dir is not None and images:
-            by_path = {
-                candidate.path.resolve(): candidate
-                for candidate in collect_visual_assets(parsed, file_path, kb_dir)
-            }
+        if kb_dir is not None:
+            from deeptutor.services.rag.visual_coverage import record_coverage
+
+            candidates = collect_visual_assets(parsed, file_path, kb_dir)
+            record_coverage(parsed, file_path, kb_dir, candidates)
+            by_path = {candidate.path.resolve(): candidate for candidate in candidates}
             images = [
                 _ImageSource(
                     path=image.path, origin=image.origin, visual=by_path[image.path.resolve()]
@@ -239,6 +309,10 @@ class LlamaIndexDocumentLoader:
             text = f"[Source visual] {image.origin.name}: {caption}"
             if context:
                 text += f"\nContext: {context}"
+            if record.get("table_html"):
+                text += f"\nStructured table: {record['table_html']}"
+            if record.get("section"):
+                text += f"\nSection: {record['section']}"
             documents.append(
                 Document(
                     text=text,
@@ -253,6 +327,8 @@ class LlamaIndexDocumentLoader:
                         "caption": record["caption"],
                         "source_locator": record["source_locator"],
                     },
+                    excluded_embed_metadata_keys=list(_VISUAL_METADATA_EXCLUDED_FROM_TEXT),
+                    excluded_llm_metadata_keys=list(_VISUAL_METADATA_EXCLUDED_FROM_TEXT),
                 )
             )
 
@@ -328,7 +404,7 @@ class LlamaIndexDocumentLoader:
         # keeps text-only embedding setups independent of LLM configuration and
         # reuses one client for the whole image batch.
         try:
-            llm_client = get_llm_client()
+            llm_client = get_image_description_client()
         except Exception as exc:
             self._log_skipped_images(sources, f"LLM client is unavailable ({exc})")
             return []
@@ -400,13 +476,85 @@ class LlamaIndexDocumentLoader:
                 if image_progress_callback:
                     try:
                         image_progress_callback(completed, total)
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        self.logger.warning(
+                            "Image progress callback failed (completed=%s, total=%s): %s",
+                            completed,
+                            total,
+                            exc,
+                        )
             return result
 
         # gather preserves input order, so embedded/descriptions/contents stay
         # aligned regardless of completion order.
-        results = await asyncio.gather(*(_describe_one(source) for source in sources))
+        batch_size = image_description_batch_size()
+        if batch_size == 1:
+            results = await asyncio.gather(*(_describe_one(source) for source in sources))
+        else:
+            batcher = ImageCaptionBatcher(
+                llm_client,
+                prompt=IMAGE_DESCRIPTION_PROMPT,
+                system_prompt=IMAGE_DESCRIPTION_SYSTEM_PROMPT,
+            )
+
+            async def _describe_group(group: list[_ImageSource]):
+                nonlocal completed
+                prepared = []
+                try:
+                    async with semaphore:
+                        if batcher.halted:
+                            return []
+                        for source in group:
+                            try:
+                                payload = await asyncio.to_thread(
+                                    self._load_image_payload, source.path
+                                )
+                            except OSError:
+                                self.logger.warning(
+                                    "Failed to read caption image: %s", source.path.name
+                                )
+                                continue
+                            prepared.append((source, {**payload, "filename": source.path.name}))
+                        descriptions = await asyncio.wait_for(
+                            batcher.describe([payload for _, payload in prepared]),
+                            timeout=timeout_seconds,
+                        )
+                        return [
+                            (source, caption, {"image": payload["data_uri"]})
+                            for (source, payload), caption in zip(prepared, descriptions)
+                            if caption
+                        ]
+                except asyncio.TimeoutError:
+                    self.logger.warning(
+                        "Image caption batch exceeded its %ss deadline", timeout_seconds
+                    )
+                    return []
+                except Exception as exc:  # noqa: BLE001 - captions are best-effort
+                    # Every other image failure here skips and logs; a raising
+                    # group must not abort the whole document ingest.
+                    self.logger.warning(
+                        "Image caption group failed (%s: %s); skipping %s image(s)",
+                        type(exc).__name__,
+                        exc,
+                        len(group),
+                    )
+                    return []
+                finally:
+                    for _ in group:
+                        completed += 1
+                        if image_progress_callback:
+                            try:
+                                image_progress_callback(completed, total)
+                            except Exception:
+                                pass
+
+            groups = await asyncio.gather(
+                *(
+                    _describe_group(sources[start : start + batch_size])
+                    for start in range(0, len(sources), batch_size)
+                )
+            )
+            results = [result for group in groups for result in group]
         for result in results:
             if result is None:
                 continue
@@ -458,7 +606,8 @@ class LlamaIndexDocumentLoader:
     async def _describe_image(
         self, llm_client: Any, file_path: Path, image_base64: str, mimetype: str
     ) -> str:
-        response = await llm_client.complete(
+        response = await complete_image_caption(
+            llm_client,
             IMAGE_DESCRIPTION_PROMPT,
             system_prompt=IMAGE_DESCRIPTION_SYSTEM_PROMPT,
             image_data=image_base64,

@@ -6,8 +6,10 @@ boot every other router; the routes themselves are the real ones.
 
 from __future__ import annotations
 
+import asyncio
 import io
 from pathlib import Path
+import sqlite3
 import zipfile
 
 from fastapi import FastAPI
@@ -18,6 +20,7 @@ from deeptutor.api.routers import reading
 from deeptutor.learning.storage import LearningStore
 from deeptutor.reading import ReadingCatalogStore, ReadingError, ReadingStore
 from deeptutor.services.path_service import PathService
+from deeptutor.services.session import get_sqlite_session_store
 
 pymupdf = pytest.importorskip("pymupdf")
 
@@ -49,6 +52,34 @@ def _pdf_bytes(pages: list[str] = PAGES, *, toc: bool = True) -> bytes:
     data = doc.tobytes()
     doc.close()
     return data
+
+
+def test_retry_workspace_delete_after_chat_store_failure(client):
+    catalog = ReadingCatalogStore()
+    workspace = catalog.create_workspace("Practice").workspace_id
+    other = catalog.create_workspace("Other").workspace_id
+    store = get_sqlite_session_store()
+    first, second, third = sorted(asyncio.run(store.create_session())["id"] for _ in range(3))
+    for session_id in (first, second, third):
+        catalog.attach_session(workspace, session_id)
+    with sqlite3.connect(store.db_path) as conn:
+        conn.execute("CREATE TABLE blocked_deletes (id TEXT)")
+        conn.execute("INSERT INTO blocked_deletes VALUES (?)", (second,))
+        conn.execute("""CREATE TRIGGER stop_delete BEFORE DELETE ON sessions
+            WHEN OLD.id IN (SELECT id FROM blocked_deletes)
+            BEGIN SELECT RAISE(ABORT, 'injected storage error'); END""")
+    url = f"/api/reading/workspaces/{workspace}"
+    assert client.delete(url).status_code == 500
+    assert asyncio.run(store.get_session(first)) is None
+    assert asyncio.run(store.get_session(second)) is not None
+    with pytest.raises(ReadingError):
+        catalog.attach_session(other, second)
+    with sqlite3.connect(store.db_path) as conn:
+        conn.execute("DROP TRIGGER stop_delete")
+    assert asyncio.run(store.delete_session(second))
+    assert client.delete(url).status_code == 200
+    assert all(asyncio.run(store.get_session(sid)) is None for sid in (first, second, third))
+    assert client.delete(url).status_code == 404
 
 
 def _upload(client: TestClient, name: str = "attention.pdf", data: bytes | None = None):
@@ -360,6 +391,12 @@ def test_epub_contract_exposes_source_refs_original_and_position(client: TestCli
     )
     assert saved.status_code == 200
     assert client.get(base).json()["source_anchor"] == "epubcfi(/6/2)"
+    # EPUB can save its CFI while text locations are still being generated.
+    # Missing progress must preserve the last known value, not fabricate 0%.
+    resumed = client.put(base, json={"locator": 1, "source_anchor": "epubcfi(/6/4)"})
+    assert resumed.status_code == 200
+    assert resumed.json()["percentage"] == 0.4
+    assert resumed.json()["source_anchor"] == "epubcfi(/6/4)"
     assert client.put(base, json={"locator": 2, "percentage": 0}).status_code == 400
 
 
@@ -428,6 +465,14 @@ def test_epub_render_response_is_normalized_and_raw_preserves_upload(client: Tes
     assert all("__MACOSX" not in info.filename for info in infos)
 
 
+def test_upload_unwraps_a_safari_folder_drag_epub_zip(client: TestClient) -> None:
+    material = _upload(client, name="book.epub.zip", data=_epub_bytes(finder_package=True))
+
+    assert material["render_mode"] == "epub"
+    assert material["unit_count"] >= 1
+    assert material["filename"] == "book.epub"
+
+
 def test_epub_pairing_requires_confirmation_and_preserves_source_materials(
     client: TestClient,
 ) -> None:
@@ -494,6 +539,36 @@ def test_unit_text_is_addressed_by_locator(client: TestClient) -> None:
     assert body["locator"] == 2
     assert body["unit"] == "page"
     assert "scaled dot-product" in body["text"]
+
+
+@pytest.mark.parametrize("headings", [True, False])
+def test_large_markdown_upload_keeps_every_unit_accessible_through_the_api(client, headings):
+    """#1641: heading/fence fallback must never make the end of a document unreachable."""
+    chunks = ["# Opening\n\n"]
+    for index in range(24):
+        if headings:
+            chunks.append(f"## Section {index}\n\n")
+        chunks.append(f"Document paragraph {index}. " * 100 + "\n\n")
+        if index == 5:
+            chunks.append("````markdown\n```python\n# Code, not an outline heading\n```\n````\n\n")
+    chunks.append("END-OF-DOCUMENT-SENTINEL")
+    source = "".join(chunks)
+    response = client.post(
+        "/api/reading/materials", files={"file": ("long.md", source.encode(), "text/markdown")}
+    )
+    assert response.status_code == 200
+    material = response.json()
+    assert material["unit_count"] > 1
+    detail = client.get(f"/api/reading/materials/{material['material_id']}").json()
+    assert detail["unit_count"] == material["unit_count"]
+    units = []
+    for locator in range(1, material["unit_count"] + 1):
+        unit = client.get(f"/api/reading/materials/{material['material_id']}/units/{locator}")
+        assert unit.status_code == 200
+        units.append(unit.json()["text"])
+    assert "END-OF-DOCUMENT-SENTINEL" in units[-1]
+    # Section boundaries may normalize whitespace, but cannot discard source characters.
+    assert "".join("".join(units).split()) == "".join(source.split())
 
 
 def test_unit_text_out_of_range_is_a_400_with_the_real_range(client: TestClient) -> None:
@@ -801,6 +876,9 @@ def test_library_lists_collection_membership_and_totals(client: TestClient) -> N
         )
         assert created.status_code == 201, created.text
 
+    asyncio.run(get_sqlite_session_store().upsert_reading_quiz_reward(shared["material_id"], 1, 3))
+    asyncio.run(get_sqlite_session_store().upsert_reading_quiz_reward(shared["material_id"], 2, 2))
+
     payload = client.get("/api/reading/library/materials").json()
     rows = {row["material_id"]: row for row in payload["materials"]}
 
@@ -811,6 +889,8 @@ def test_library_lists_collection_membership_and_totals(client: TestClient) -> N
     assert rows[orphan["material_id"]]["collections"] == []
     assert rows[shared["material_id"]]["size_bytes"] > 0
     assert rows[shared["material_id"]]["unit_count"] == len(PAGES)
+    assert rows[shared["material_id"]]["quiz_stars"] == 5
+    assert rows[orphan["material_id"]]["quiz_stars"] == 0
     assert payload["counts"]["all"] == 2
     assert payload["counts"]["unassigned"] == 1
 
@@ -909,3 +989,17 @@ def test_collection_color_round_trips_through_create_and_patch(client: TestClien
         json={"title": "Slow reading", "color": "green"},
     ).json()["workspace"]
     assert (patched["title"], patched["color"]) == ("Slow reading", "green")
+
+
+def test_upload_with_a_long_multilingual_filename_is_stored(client: TestClient) -> None:
+    # 100 CJK characters are 300 UTF-8 bytes, past the 255-byte name limit of
+    # ext4 and most Linux filesystems; the upload must not use it verbatim.
+    name = "课" * 100 + ".pdf"
+
+    body = _upload(client, name=name)
+
+    assert body["filename"] == name
+    assert body["has_raw_view"] is True
+    raw = client.get(f"/api/reading/materials/{body['material_id']}/raw")
+    assert raw.status_code == 200
+    assert raw.content.startswith(b"%PDF")

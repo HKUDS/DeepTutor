@@ -8,9 +8,11 @@ export type ProviderRef = {
 };
 export type Discovery = {
   status: string;
-  models: { id: string }[];
+  models: { id: string; services?: ServiceName[] }[];
   capabilities?: { category: string; evidence: string }[];
   checked_at?: string;
+  http_status?: number | null;
+  warning?: string;
 };
 export type ServiceName =
   | "llm"
@@ -60,10 +62,14 @@ export type CatalogModel = {
   // codec (mp3/wav/...) and is reused by imagegen ("url"/"b64_json").
   // `language` is an optional STT hint.
   voice?: string;
+  // Second TTS voice for two-speaker audio overviews when the provider has
+  // no live voice discovery (anything OpenAI-compatible).
+  expert_voice?: string;
   speed?: string;
   sample_rate?: string;
   instructions?: string;
   resource_id?: string;
+  request_timeout?: string | number;
   response_format?: string;
   language?: string;
   // Image generation: pixel size (e.g. "1024x1024"), quality, and style.
@@ -85,7 +91,12 @@ export type LlmContextWindowDetection = {
   detectedAt?: string;
 };
 
+/** User-selected service access. Missing entries follow registry/live metadata. */
+export type ProviderServiceOverride = { enabled: boolean; binding?: string; base_url?: string };
+export type ProviderServiceOverrides = Partial<Record<ServiceName, ProviderServiceOverride>>;
+
 export type CatalogProfile = {
+  service_overrides?: ProviderServiceOverrides;
   user_name?: string;
   provider_ref?: ProviderRef;
   provider_only?: boolean;
@@ -137,6 +148,11 @@ export type CatalogService = {
   active_model_id?: string | null;
   /** `task` only: the tasks that run on something other than the global choice. */
   overrides?: Record<string, CatalogTaskOverride>;
+  /**
+   * `llm` only: the ordered fallback chain (#2693). Edited outside this page;
+   * the settings UI only displays it, and an Apply without the key preserves it.
+   */
+  fallbacks?: { profile_id: string; model_id: string }[];
   profiles: CatalogProfile[];
 };
 
@@ -156,6 +172,7 @@ export type TaskKindInfo = { id: string; group: string };
  * they were typed, not how they resolve.
  */
 export type CatalogConnection = {
+  service_overrides?: ProviderServiceOverrides;
   source_service?: ServiceName;
   discovery?: Discovery;
   api_format?: ApiFormat;
@@ -222,6 +239,8 @@ export type VoiceModelOption = {
   languages: VoiceChoice[];
   formats: string[];
   language_note?: string;
+  configuration_note?: string;
+  docs_url?: string;
   max_input_chars?: number;
   speed?: { min: number; max: number; step: number };
   sample_rates?: number[];

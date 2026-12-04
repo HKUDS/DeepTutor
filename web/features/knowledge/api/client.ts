@@ -146,6 +146,7 @@ export interface LightRagIndexingSelection {
 
 export interface LightRagConfig {
   role_models?: LightRagRoleModels;
+  reranker_model: string;
   version: number;
   top_k: number;
   response_type: string;
@@ -293,8 +294,8 @@ export async function listKnowledgeBases(options?: {
       const response = await apiFetch(
         apiUrl(
           options?.library
-            ? "/api/knowledge-bases?resource_library=true"
-            : "/api/knowledge-bases",
+            ? "/api/knowledge-bases/list?resource_library=true"
+            : "/api/knowledge-bases/list",
         ),
         {
           cache: "no-store",
@@ -682,6 +683,34 @@ function withDockerUpgradeHint(
     return `${action} endpoint not found (404). The web UI may be newer than the backend API. If using Docker, pull and recreate the container, then retry.`;
   }
   return detail;
+}
+
+export interface ImaFileEntry {
+  id: string;
+  name: string;
+}
+
+export interface ImaFilesPage {
+  folders: ImaFileEntry[];
+  files: ImaFileEntry[];
+  next_cursor: string;
+}
+
+export async function listImaFiles(
+  kbName: string,
+  folderId: string,
+  cursor: string,
+  signal?: AbortSignal,
+): Promise<ImaFilesPage> {
+  const query = new URLSearchParams({ folder_id: folderId, cursor });
+  const response = await apiFetch(
+    apiUrl(`/api/knowledge-bases/${encodeURIComponent(kbName)}/ima-files?${query}`),
+    { cache: "no-store", signal },
+  );
+  if (!response.ok) {
+    throw new Error(await readErrorDetail(response, `Could not read IMA files (${response.status})`));
+  }
+  return response.json();
 }
 
 export async function listKnowledgeBaseFiles(
@@ -1656,6 +1685,18 @@ export async function syncGitHubSources(
 
 // ── Web sources ──────────────────────────────────────────────────────
 
+export interface BilingualPairing {
+  pairing_id: string;
+  source_url: string;
+  target_url: string;
+  source_file: string;
+  target_file: string;
+  source_lang: string;
+  target_lang: string;
+  pairing_method: string;
+  updated_at?: number;
+}
+
 export interface WebSource {
   id: string;
   url: string;
@@ -1669,6 +1710,7 @@ export interface WebSource {
   last_sync_status: string;
   last_sync_error: string | null;
   added_at: string;
+  bilingual_pairings?: BilingualPairing[];
 }
 
 export interface AddWebSourcePayload {
@@ -1726,6 +1768,28 @@ export async function listWebSources(
     );
   }
   return (await res.json()) as WebSource[];
+}
+
+export async function listWebSourcePairings(
+  kbName: string,
+  sourceId: string,
+  options?: { signal?: AbortSignal },
+): Promise<BilingualPairing[]> {
+  const res = await apiFetch(
+    apiUrl(
+      `/api/knowledge-bases/${encodeURIComponent(kbName)}/web-source/${encodeURIComponent(sourceId)}/pairings`,
+    ),
+    { signal: options?.signal },
+  );
+  if (!res.ok) {
+    throw new Error(
+      await readErrorDetail(
+        res,
+        `Failed to list web source pairings (${res.status})`,
+      ),
+    );
+  }
+  return (await res.json()) as BilingualPairing[];
 }
 
 export async function addWebSource(

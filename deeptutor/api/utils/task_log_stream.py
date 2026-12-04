@@ -66,6 +66,10 @@ class KnowledgeTaskStreamManager:
     def emit(self, task_id: str, event: str, payload: dict[str, Any]):
         event_payload = {"event": event, "payload": payload}
         with self._lock:
+            # A worker can still log during cleanup. Once the stream has a
+            # terminal event, keep it last even across retention eviction.
+            if task_id in self._terminal_at or task_id in self._terminal_tombstones:
+                return
             self._buffers.setdefault(task_id, deque(maxlen=self._MAX_EVENTS_PER_TASK))
             self._buffer_bytes.setdefault(task_id, 0)
             self._append_locked(task_id, event_payload)
@@ -277,7 +281,9 @@ class KnowledgeTaskStreamManager:
         try:
             queue.put_nowait(payload)
         except asyncio.QueueFull:
-            pass
+            if payload.get("event") in {"complete", "failed"}:
+                queue.get_nowait()
+                queue.put_nowait(payload)
 
 
 class _TaskScopedLogHandler(logging.Handler):

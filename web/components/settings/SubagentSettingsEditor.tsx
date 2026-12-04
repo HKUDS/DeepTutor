@@ -5,6 +5,8 @@ import { useStagedSettings } from "@/features/settings/store/useStagedSettings";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Loader2, RefreshCw, XCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { normalizeLanguage } from "@/i18n/languages";
+import { formatDate } from "@/lib/datetime";
 
 import {
   SettingRow,
@@ -106,7 +108,7 @@ const KIND_FEATURES: Record<string, KindFeatures> = {
     forwardImages: false,
   },
   antigravity: {
-    effort: true, // --effort low|medium|high
+    effort: true, // --effort low|medium|high|xhigh|max
     systemPrompt: true,
     permissionMode: true, // permissive modes map onto --dangerously-skip-permissions
     codexSandbox: false,
@@ -187,6 +189,7 @@ const DISPLAY_NAMES: Record<string, string> = {
   claude_code: "Claude Code",
   codex: "Codex",
   grok: "Grok CLI",
+  antigravity: "Antigravity CLI",
   kimi: "Kimi CLI",
   opencode: "opencode",
   mimo: "MiMo Code",
@@ -202,6 +205,10 @@ const SYSTEM_PROMPT_HINT: Record<string, Lang> = {
   grok: {
     zh: "通过 Grok CLI 的 rules 参数传入额外教学或委派指令。",
     en: "Additional teaching or delegation instructions are passed through Grok CLI's rules option.",
+  },
+  antigravity: {
+    zh: "Antigravity CLI 没有系统提示 flag——该指令会前缀在每个新会话的第一条消息上。",
+    en: "Antigravity CLI has no system-prompt flag — the instruction is prefixed to each new session's first message.",
   },
   claude_code: {
     zh: "追加到该智能体的系统提示（--append-system-prompt）。",
@@ -322,9 +329,8 @@ const APPROVALS: { value: string; label: Lang }[] = [
 ];
 
 export function SubagentSettingsEditor({ kind }: { kind: string }) {
-  const { i18n } = useTranslation();
-  const zh = i18n.language?.toLowerCase().startsWith("zh");
-  const tr = useCallback((l: Lang) => (zh ? l.zh : l.en), [zh]);
+  const { t, i18n } = useTranslation();
+  const tr = useCallback((l: Lang) => t(l.en), [t]);
 
   const [options, setOptions] = useState<SubagentBackendOptions | null>(null);
   const [liveConfig, setLiveConfig] = useState<SubagentBackendConfig>({
@@ -427,6 +433,21 @@ export function SubagentSettingsEditor({ kind }: { kind: string }) {
     [options, config.effort, save],
   );
 
+  const catalogSourceLabel = useMemo(() => {
+    switch (options?.catalog_source) {
+      case "sdk":
+        return tr({ zh: "来源：Claude Agent SDK", en: "Source: Claude Agent SDK" });
+      case "tui":
+        return tr({ zh: "来源：CLI /model 缓存", en: "Source: CLI /model cache" });
+      case "cache":
+        return tr({ zh: "来源：本地 CLI 缓存", en: "Source: local CLI cache" });
+      case "cli":
+        return tr({ zh: "来源：CLI 实时模型列表", en: "Source: live CLI model list" });
+      default:
+        return "";
+    }
+  }, [options?.catalog_source, tr]);
+
   const displayName = options?.display_name ?? DISPLAY_NAMES[kind] ?? kind;
 
   return (
@@ -439,10 +460,10 @@ export function SubagentSettingsEditor({ kind }: { kind: string }) {
                 zh: "配置 DeepTutor 通过 HTTP 调用的远程 Hermes 网关、模型与运行参数。",
                 en: "Configure the remote Hermes gateway, model, and run parameters DeepTutor uses over HTTP.",
               })
-            : tr({
-                zh: `DeepTutor 通过 consult_subagent 调用本机 ${displayName} 时使用的模型、推理强度与运行参数。设置后即覆盖 CLI 的默认值；留空表示沿用 CLI 默认。`,
-                en: `Model, reasoning effort, and run parameters DeepTutor drives the local ${displayName} with when consulting it. These override the CLI defaults; leave blank to keep the CLI's own default.`,
-              })
+            : t(
+                "Model, reasoning effort, and run parameters DeepTutor drives the local {{name}} with when consulting it. These override the CLI defaults; leave blank to keep the CLI's own default.",
+                { name: displayName },
+              )
         }
       />
 
@@ -530,19 +551,23 @@ export function SubagentSettingsEditor({ kind }: { kind: string }) {
                       en: "No model catalog is assumed. Enter a model supported by your Grok CLI; sync only detects the CLI again.",
                     })
                   : options.synced_at
-                    ? tr({
-                        zh: `上次同步：${formatTs(options.synced_at, zh)}`,
-                        en: `Last synced: ${formatTs(options.synced_at, zh)}`,
-                      })
-                    : isRemote
+                    ? `${t("Last synced: {{when}}", {
+                        when: formatTs(options.synced_at, i18n.language),
+                      })}${catalogSourceLabel ? ` · ${catalogSourceLabel}` : ""}`
+                    : options.catalog_source === "fallback"
                       ? tr({
-                          zh: "远程网关当前不提供模型枚举；可以留空使用网关默认值，或手动填写模型名。",
-                          en: "The remote gateway does not currently enumerate models here; use its default or enter a model name manually.",
+                          zh: "当前显示内置常用别名（未命中实时 SDK/缓存）；点击同步拉取当前账号可用模型。",
+                          en: "Showing built-in fallback aliases (no synced SDK/cache catalog yet); click Sync to pull your account's models.",
                         })
-                      : tr({
-                          zh: "该 CLI 无可枚举的模型接口，下方为常用别名，可自定义任意模型名。",
-                          en: "This CLI has no model-list API; below are the common aliases, and any model name is accepted.",
-                        })
+                      : isRemote
+                        ? tr({
+                            zh: "远程网关当前不提供模型枚举；可以留空使用网关默认值，或手动填写模型名。",
+                            en: "The remote gateway does not currently enumerate models here; use its default or enter a model name manually.",
+                          })
+                        : tr({
+                            zh: "该 CLI 无可枚举的模型接口，下方为常用别名，可自定义任意模型名。",
+                            en: "This CLI has no model-list API; below are the common aliases, and any model name is accepted.",
+                          })
               }
               control={
                 isRemote ? (
@@ -961,10 +986,10 @@ export function SubagentSettingsEditor({ kind }: { kind: string }) {
   );
 }
 
-function formatTs(value: string, zh: boolean): string {
+function formatTs(value: string, language: string): string {
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleString(zh ? "zh-CN" : "en-US", {
+  return formatDate(parsed, normalizeLanguage(language), {
     dateStyle: "medium",
     timeStyle: "short",
   });

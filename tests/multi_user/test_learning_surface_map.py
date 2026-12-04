@@ -13,7 +13,7 @@ Two failure modes covered:
 
 from __future__ import annotations
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.testclient import TestClient
 import pytest
 
@@ -26,6 +26,13 @@ from deeptutor.api.routers.auth import _learning_surface_for_path
         # Pre-existing mappings keep working.
         ("/api/reading/materials", "GET", "reading"),
         ("/api/courses", "GET", "reading"),
+        ("/api/dashboard/learning-library/materials", "GET", "reading"),
+        ("/api/dashboard/learning-library/reading", "GET", "reading"),
+        ("/api/books", "GET", "books"),
+        ("/api/books/bk_123", "GET", "books"),
+        ("/api/books/quiz-attempt", "POST", "books"),
+        ("/api/dashboard/learning-library/books", "GET", "books"),
+        ("/api/books-private", "GET", ""),
         ("/api/chat/sessions", "GET", "chat"),
         ("/api/question/generate", "POST", "chat"),
         ("/api/sessions/abc", "GET", "chat"),
@@ -45,7 +52,13 @@ from deeptutor.api.routers.auth import _learning_surface_for_path
         ("/api/knowledge-bases/kb1/files/a.pdf", "DELETE", ""),
         # Everything else still default-denies.
         ("/api/settings", "GET", ""),
+        # Model choice for a chat turn. Not a prefix: other settings stay denied.
+        ("/api/settings/llm-options", "GET", "chat"),
+        ("/api/settings/llm-options", "POST", ""),
+        ("/api/settings/llm-options/extra", "GET", ""),
         ("/api/system/status", "GET", ""),
+        ("/api/dashboard/learning-library/chats", "GET", ""),
+        ("/api/dashboard/learning-library/materials-private", "GET", ""),
         ("/api/partners", "GET", ""),
         ("/api/memory/overview", "GET", ""),
         ("", "GET", ""),
@@ -59,6 +72,7 @@ def test_learning_surface_map(path: str, method: str, expected: str) -> None:
     ("path", "route_path", "expected"),
     [
         ("/api/knowledge-bases", "/api/knowledge-bases", "reading"),
+        ("/api/knowledge-bases/list", "/api/knowledge-bases/list", "reading"),
         ("/api/knowledge-bases/kb1", "/api/knowledge-bases/{kb_name}", "reading"),
         ("/api/knowledge-bases/kb1/files", "/api/knowledge-bases/{kb_name}/files", "reading"),
         (
@@ -110,6 +124,113 @@ def test_learner_kb_get_allowlist(path: str, route_path: str, expected: str) -> 
         assert _learning_surface_for_path(path, "OPTIONS", route_path=route_path) == ""
         assert _learning_surface_for_path(path, "POST", route_path=route_path) == ""
         assert _learning_surface_for_path(path, "GET") == ""
+
+
+@pytest.mark.parametrize(
+    ("path", "method", "route_path", "expected"),
+    [
+        # UI preferences and the per-user settings draft.
+        ("/api/settings/ui", "PUT", "/api/settings/ui", "chat"),
+        ("/api/settings/draft", "PUT", "/api/settings/draft", "chat"),
+        ("/api/settings/draft", "DELETE", "/api/settings/draft", "chat"),
+        # Workspace self-management.
+        ("/api/settings/workspace", "PUT", "/api/settings/workspace", "chat"),
+        (
+            "/api/settings/workspace/validate",
+            "POST",
+            "/api/settings/workspace/validate",
+            "chat",
+        ),
+        (
+            "/api/settings/workspace/registrations",
+            "POST",
+            "/api/settings/workspace/registrations",
+            "chat",
+        ),
+        (
+            "/api/settings/workspace/registrations/ws_1",
+            "PATCH",
+            "/api/settings/workspace/registrations/{workspace_id}",
+            "chat",
+        ),
+        # Admin-grade neighbors under the same prefixes stay denied.
+        ("/api/settings/ui", "POST", "/api/settings/ui", ""),
+        ("/api/settings/draft", "GET", "/api/settings/draft", ""),
+        (
+            "/api/settings/workspace/registrations",
+            "GET",
+            "/api/settings/workspace/registrations",
+            "",
+        ),
+        (
+            "/api/settings/workspace/data/migrate",
+            "POST",
+            "/api/settings/workspace/data/migrate",
+            "",
+        ),
+        (
+            "/api/settings/workspace/data/export",
+            "POST",
+            "/api/settings/workspace/data/export",
+            "",
+        ),
+        (
+            "/api/settings/workspace/registrations/migrate-root",
+            "POST",
+            "/api/settings/workspace/registrations/migrate-root",
+            "",
+        ),
+        (
+            "/api/settings/workspace/registrations/ws_1/migrate",
+            "POST",
+            "/api/settings/workspace/registrations/{workspace_id}/migrate",
+            "",
+        ),
+        (
+            "/api/settings/workspace/registrations/system-snapshot",
+            "POST",
+            "/api/settings/workspace/registrations/system-snapshot",
+            "",
+        ),
+        (
+            "/api/settings/workspace/knowledge-bases/move",
+            "POST",
+            "/api/settings/workspace/knowledge-bases/move",
+            "",
+        ),
+    ],
+)
+def test_learner_settings_write_allowlist(
+    path: str, method: str, route_path: str, expected: str
+) -> None:
+    assert _learning_surface_for_path(path, method, route_path=route_path) == expected
+    if expected:
+        # Without the resolved route template the guard must stay denied:
+        # prefix matching alone cannot tell these from admin operations.
+        assert _learning_surface_for_path(path, method) == ""
+
+
+@pytest.mark.parametrize(
+    ("path", "method", "route_path", "expected"),
+    [
+        # The chat composer records a question and reads answers aloud.
+        ("/api/voice/stt", "POST", "/api/voice/stt", "chat"),
+        ("/api/voice/tts", "POST", "/api/voice/tts", "chat"),
+        # Exact route template and method only: the admin voice catalog shares
+        # the prefix, and the router serves no GET under it.
+        ("/api/voice/stt", "GET", "/api/voice/stt", ""),
+        ("/api/voice/tts", "GET", "/api/voice/tts", ""),
+        ("/api/voice/voices", "POST", "/api/voice/voices", ""),
+        ("/api/voice/preview", "POST", "/api/voice/preview", ""),
+        ("/api/voice/tts/clone", "POST", "/api/voice/tts/clone", ""),
+    ],
+)
+def test_learner_voice_allowlist(path: str, method: str, route_path: str, expected: str) -> None:
+    assert _learning_surface_for_path(path, method, route_path=route_path) == expected
+    if expected:
+        # Without the resolved route template the guard must stay denied:
+        # prefix matching alone cannot tell these from admin operations.
+        assert _learning_surface_for_path(path, method) == ""
 
 
 def test_route_template_is_passed_to_surface_guard(monkeypatch) -> None:
@@ -459,3 +580,173 @@ def test_set_preset_checks_expected_user_id(mu_isolated_root, seed_user) -> None
     assert set_preset("student-standard", "learner", expected_user_id="different") is False
     _username, unchanged = get_user_by_id(record["id"])
     assert unchanged["preset"] == "standard"
+
+
+@pytest.mark.parametrize("surfaces, expected", [(["reading"], 200), (["chat"], 403)])
+@pytest.mark.parametrize("nested_router", [False, True])
+def test_learner_proxy_list_obeys_reading_policy_over_http(
+    monkeypatch, mu_isolated_root, surfaces, expected, nested_router
+) -> None:
+    from deeptutor.api.routers import auth, knowledge
+    from deeptutor.multi_user import learning_access
+    from deeptutor.multi_user.identity import save_user
+    from deeptutor.services.auth import TokenPayload, hash_password
+
+    save_user("admin", hash_password("admin-password"), role="admin")
+    learner = save_user("student", hash_password("student-password"), preset="learner")
+    token = TokenPayload(username="student", role="user", user_id=learner["id"])
+    monkeypatch.setattr(auth, "AUTH_ENABLED", True)
+    monkeypatch.setattr(auth, "decode_token", lambda _token: token)
+    monkeypatch.setattr(
+        learning_access,
+        "learning_policy_for_user",
+        lambda _user_id, **_kwargs: {"allowed_surfaces": surfaces},
+    )
+    calls = []
+
+    async def collection():
+        calls.append(True)
+        return []
+
+    monkeypatch.setattr(knowledge, "list_knowledge_bases", collection)
+    app = FastAPI()
+    parent = APIRouter() if nested_router else app
+    parent.include_router(
+        knowledge.router, prefix="/api", dependencies=[Depends(auth.require_learning_surface)]
+    )
+    if nested_router:
+        app.include_router(parent)
+    client = TestClient(app)
+    headers = {"Authorization": "Bearer student-token"}
+    response = client.get("/api/knowledge-bases/list", headers=headers)
+    assert response.status_code == expected, response.text
+    assert calls == ([True] if expected == 200 else [])
+    if expected == 200:
+        assert response.json() == []
+    assert client.get("/api/knowledge-bases/health", headers=headers).status_code == 403
+
+
+@pytest.fixture
+def display_settings_http(monkeypatch, mu_isolated_root, as_user):
+    """Real JWT auth, persisted learner policies, and isolated account preferences."""
+    import secrets
+
+    from deeptutor.api.routers import auth, settings
+    from deeptutor.multi_user.grants import learner_grant, save_grant
+    from deeptutor.multi_user.identity import save_user
+    from deeptutor.services import auth as auth_service
+    from deeptutor.services.settings.interface_settings import update_ui_settings
+
+    save_user("display-admin", "unused-fixture-password-hash", role="admin")
+    monkeypatch.setattr(auth, "AUTH_ENABLED", True)
+    monkeypatch.setattr(auth_service, "AUTH_SECRET", secrets.token_hex(32))
+    monkeypatch.setattr(auth_service, "POCKETBASE_ENABLED", False)
+    headers = {}
+    expected = {}
+    for name, surfaces, scale, spacing in [
+        ("alice", ["chat"], 150, "relaxed"),
+        ("bob", ["reading"], 90, "compact"),
+    ]:
+        record = save_user(name, "unused-fixture-password-hash", preset="learner")
+        grant = learner_grant(record["id"])
+        grant["learning_policy"]["allowed_surfaces"] = surfaces
+        save_grant(record["id"], grant)
+        with as_user(record["id"], username=name):
+            update_ui_settings(
+                {
+                    "content_font_scale": scale,
+                    "content_line_spacing": spacing,
+                    "sidebar_description": f"private-{name}",
+                    "theme": "dark",
+                }
+            )
+        headers[name] = {
+            "Authorization": "Bearer " + auth_service.create_token(name, "user", record["id"])
+        }
+        expected[name] = {"content_font_scale": scale, "content_line_spacing": spacing}
+
+    app = FastAPI()
+    app.include_router(
+        settings.router,
+        prefix="/api/settings",
+        dependencies=[Depends(auth.require_learning_surface)],
+    )
+    return TestClient(app), headers, expected
+
+
+def test_display_presentation_read_allows_chat_and_reading_learners_without_cross_account_leak(
+    display_settings_http,
+):
+    """A → B → A reads use each authenticated identity's persisted path scope."""
+    client, headers, expected = display_settings_http
+    for name in ("alice", "bob", "alice"):
+        response = client.get("/api/settings/display", headers=headers[name])
+        assert response.status_code == 200, response.text
+        assert response.json() == expected[name]
+        for method, path in [
+            ("GET", "/api/settings"),
+            ("GET", "/api/settings/network"),
+            ("POST", "/api/settings/apply"),
+        ]:
+            assert client.request(method, path, headers=headers[name]).status_code == 403
+
+
+def test_display_presentation_read_keeps_real_auth_and_method_boundary(display_settings_http):
+    client, headers, _expected = display_settings_http
+    assert client.get("/api/settings/display").status_code == 401
+    assert (
+        client.get(
+            "/api/settings/display", headers={"Authorization": "Bearer invalid-display-token"}
+        ).status_code
+        == 401
+    )
+    # These methods have no real endpoint. FastAPI returns 405 before a handler
+    # dependency runs; the separate guard matrix tests their policy exclusion.
+    for method in ("PUT", "POST", "PATCH", "DELETE", "HEAD", "OPTIONS"):
+        assert (
+            client.request(method, "/api/settings/display", headers=headers["bob"]).status_code
+            == 405
+        )
+
+
+@pytest.mark.parametrize(
+    "method,path,route_path",
+    [
+        *[
+            (method, "/api/settings/display", "/api/settings/display")
+            for method in ("PUT", "POST", "PATCH", "DELETE", "HEAD", "OPTIONS")
+        ],
+        ("GET", "/api/settings/display-extra", "/api/settings/display-extra"),
+        ("GET", "/api/settings/display/extra", "/api/settings/display/extra"),
+        ("GET", "/api/settings/display", "/api/settings/{setting}"),
+        ("GET", "/api/settings/display", None),
+    ],
+)
+def test_display_personal_exception_requires_exact_method_and_resolved_route(
+    monkeypatch, method, path, route_path
+):
+    import asyncio
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from deeptutor.api.routers import auth
+    from deeptutor.multi_user import learning_access
+
+    def deny_ungranted(surface):
+        assert surface == ""
+        raise PermissionError("Not a granted learning surface")
+
+    monkeypatch.setattr(learning_access, "assert_learning_surface", deny_ungranted)
+    request = Request(
+        {
+            "type": "http",
+            "method": method,
+            "path": path,
+            "headers": [],
+            "route": SimpleNamespace(path=route_path),
+        }
+    )
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(auth.require_learning_surface(request, None))
+    assert error.value.status_code == 403

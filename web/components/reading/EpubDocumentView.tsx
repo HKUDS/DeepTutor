@@ -29,9 +29,19 @@ import {
 import { cleanQuote } from "@/lib/reading-selection";
 import type { JumpRequest, SelectionPayload } from "./PdfDocumentView";
 import { ReaderDisplayControls } from "./ReaderDisplayControls";
+import dynamic from "next/dynamic";
+
+import { collectLightboxImages } from "@/lib/reading-images";
+import type { LightboxImage } from "./ReaderImageLightbox";
+
+const ReaderImageLightbox = dynamic(
+  () => import("./ReaderImageLightbox").then((module) => module.ReaderImageLightbox),
+  { ssr: false },
+);
 
 type EpubLocation = {
   start?: { cfi?: string; href?: string; percentage?: number };
+  atEnd?: boolean;
 };
 
 type EpubContents = {
@@ -86,7 +96,10 @@ type EpubBook = {
   package?: { metadata?: { direction?: string } };
   load: (path: string) => Promise<unknown>;
   spine: { get: (target: string | number) => EpubSection | undefined };
-  locations?: { percentageFromCfi?: (cfi: string) => number };
+  locations?: {
+    percentageFromCfi?: (cfi: string) => number | null;
+    generate?: (characters: number) => Promise<unknown>;
+  };
   renderTo: (
     element: Element,
     options: Record<string, unknown>,
@@ -148,6 +161,7 @@ export interface EpubDocumentViewProps {
   onSelection: (payload: SelectionPayload | null) => void;
   onAnnotationClick?: (annotation: AnnotationItem) => void;
   onVisibleLocatorChange?: (locator: number) => void;
+  onProgressChange?: (percentage: number | null) => void;
   onHeadingsChange?: (headings: ReaderHeading[]) => void;
   headingJump?: {
     id: string;
@@ -169,6 +183,7 @@ export function EpubDocumentView({
   onSelection,
   onAnnotationClick,
   onVisibleLocatorChange,
+  onProgressChange,
   onHeadingsChange,
   headingJump,
   onError,
@@ -183,6 +198,7 @@ export function EpubDocumentView({
   const refsRef = useRef(unitRefs);
   const annotationClickRef = useRef(onAnnotationClick);
   const visibleChangeRef = useRef(onVisibleLocatorChange);
+  const progressChangeRef = useRef(onProgressChange);
   const headingsChangeRef = useRef(onHeadingsChange);
   const headingsByLocatorRef = useRef<Map<number, ReaderHeading[]>>(new Map());
   const errorRef = useRef(onError);
@@ -196,6 +212,19 @@ export function EpubDocumentView({
   );
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const [lightbox, setLightbox] = useState<{
+    images: LightboxImage[];
+    index: number;
+  } | null>(null);
+  // The click listener lives on the iframe's document and is installed once per
+  // section, so it reaches the current handler through a ref.
+  const imageClickRef = useRef<
+    ((images: LightboxImage[], index: number) => void) | null
+  >(null);
+
+  useEffect(() => {
+    imageClickRef.current = (images, index) => setLightbox({ images, index });
+  });
 
   useEffect(() => {
     const saved = loadReaderDisplayPreferences();
@@ -244,6 +273,10 @@ export function EpubDocumentView({
     annotationClickRef.current = onAnnotationClick;
   }, [onAnnotationClick]);
   useEffect(() => {
+    progressChangeRef.current = onProgressChange;
+  }, [onProgressChange]);
+
+  useEffect(() => {
     visibleChangeRef.current = onVisibleLocatorChange;
   }, [onVisibleLocatorChange]);
   useEffect(() => {
@@ -272,21 +305,18 @@ export function EpubDocumentView({
     let book: EpubBook | null = null;
 
     const onRelocated = (raw: unknown) => {
+      if (cancelled) return;
       const location = raw as EpubLocation;
       const href = location.start?.href ?? "";
       const nextLocator = locatorForEpubHref(href, refsRef.current) || 1;
       const cfi = location.start?.cfi ?? "";
-      const percentage = Math.min(
-        1,
-        Math.max(
-          0,
-          Number(
-            location.start?.percentage ??
-              book?.locations?.percentageFromCfi?.(cfi) ??
-              (unitCount > 1 ? (nextLocator - 1) / (unitCount - 1) : 0),
-          ),
-        ),
-      );
+      const observed = location.atEnd ? 1
+        : book?.locations?.percentageFromCfi?.(cfi) ?? location.start?.percentage;
+      const percentage = typeof observed === "number" && Number.isFinite(observed)
+        ? Math.min(1, Math.max(0, observed)) : null;
+      // A spine entry is a chapter, not a fraction of the whole text (#1673).
+      // Until CFI locations are ready, publish uncertainty instead of 100%.
+      progressChangeRef.current?.(percentage);
       locatorRef.current = nextLocator;
       visibleChangeRef.current?.(nextLocator);
       headingsChangeRef.current?.(
@@ -297,7 +327,7 @@ export function EpubDocumentView({
         void saveReadingPosition(materialId, {
           locator: nextLocator,
           source_anchor: cfi,
-          percentage,
+          ...(percentage === null ? {} : { percentage }),
         }).catch(() => {
           // Reading must continue when a background progress write fails.
         });
@@ -399,6 +429,29 @@ export function EpubDocumentView({
         event.preventDefault();
         window.open(href, "_blank", "noopener,noreferrer");
       });
+      // The injected stylesheet keeps pictures inside the column, which is right
+      // for reading and useless for reading a diagram's labels. Hand the picture
+      // to the lightbox, which draws it outside the iframe at its own size.
+      doc.addEventListener("click", (event) => {
+        if ((doc.getSelection?.()?.toString() ?? "").trim()) return;
+        const image = (event.target as Element | null)?.closest?.(
+          "img",
+        ) as HTMLImageElement | null;
+        if (!image || image.closest("a[href]")) return;
+        // A picture that never resolved has no source to draw full-screen;
+        // opening the viewer for it showed a blank overlay. The text reader
+        // guards the same way, so both paths behave alike.
+        const src = image.currentSrc || image.getAttribute("src") || "";
+        if (!src) return;
+        event.preventDefault();
+        // Every picture in this section, in reading order. Built from the
+        // iframe's own DOM, so a blob URL stays valid exactly as long as the
+        // section that owns it — stepping only ever shows pictures from this
+        // chapter, which is the scope the section itself defines. Shared with the
+        // text reader: the index comes from the clicked node, not its `src`.
+        const { images, index } = collectLightboxImages(doc, image);
+        imageClickRef.current?.(images, index);
+      });
     };
 
     void (async () => {
@@ -455,7 +508,15 @@ export function EpubDocumentView({
               refsRef.current[0]?.source_href,
           );
         }
-        if (!cancelled) setLoading(false);
+        if (cancelled) return;
+        setLoading(false);
+        void book.locations?.generate?.(1600).then(() => {
+          if (cancelled || !rendition) return;
+          const location = rendition.currentLocation();
+          if (location) onRelocated(location);
+        }).catch(() => {
+          // CFI navigation still works when progress cannot be calculated.
+        });
       } catch (error) {
         if (cancelled) return;
         const message =
@@ -515,14 +576,14 @@ export function EpubDocumentView({
     const section = bookRef.current.spine.get(
       (headingJump.locator ?? locatorRef.current) - 1,
     );
-    const sourceHref = headingJump.sourceHref || section?.href;
+    const sourceHref = section?.href || headingJump.sourceHref;
     if (!sourceHref) return;
     void renditionRef.current
       .display(`${sourceHref}#${headingJump.id}`)
       .catch(() => {
         // A damaged publisher anchor leaves the reader on the current page.
       });
-  }, [headingJump]);
+  }, [headingJump, loading]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -683,6 +744,16 @@ export function EpubDocumentView({
           </>
         )}
       </div>
+      {lightbox && (
+        <ReaderImageLightbox
+          images={lightbox.images}
+          index={lightbox.index}
+          onIndexChange={(index) =>
+            setLightbox((current) => (current ? { ...current, index } : current))
+          }
+          onClose={() => setLightbox(null)}
+        />
+      )}
     </div>
   );
 }

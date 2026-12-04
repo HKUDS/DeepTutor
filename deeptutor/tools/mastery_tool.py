@@ -15,9 +15,11 @@ from deeptutor.capabilities.mastery.tools import (
     MasteryGradeTool,
     MasteryLeaveTool,
     MasteryModeTool,
+    MasteryNoteExplainedTool,
     MasteryPathsTool,
     MasteryProfileTool,
     MasteryQuizTool,
+    MasteryRecordTool,
     MasteryRepairQuestionTool,
     MasteryReviseTool,
     MasterySkipQuestionTool,
@@ -26,6 +28,7 @@ from deeptutor.capabilities.mastery.tools import (
 )
 
 __all__ = [
+    "MasteryRecordTool",
     "MASTERY_TOOL_NAMES",
     "MASTERY_TOOL_TYPES",
     "MasteryAssessTool",
@@ -34,6 +37,7 @@ __all__ = [
     "MasteryGradeTool",
     "MasteryLeaveTool",
     "MasteryModeTool",
+    "MasteryNoteExplainedTool",
     "MasteryPathsTool",
     "MasteryProfileTool",
     "MasteryQuizTool",

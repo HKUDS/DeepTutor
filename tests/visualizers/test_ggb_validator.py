@@ -16,14 +16,14 @@ class TestTextArity:
         result = validate_command(command)
         assert not result.is_valid
         assert result.errors == []
-        assert result.fixed == ('T9=Text["$(a+b)^2=a^2+2ab+b^2$",((a+b)/2,a+b+0.8)]')
+        assert result.fixed == ('T9=Text["(a+b)^2=a^2+2ab+b^2",((a+b)/2,a+b+0.8),true,true]')
         assert any("Combined scalar" in warning for warning in result.warnings)
 
     def test_text_with_2_args_passes(self):
         command = 'T1=Text["$a^2$",(a/2,a/2)]'
         result = validate_command(command)
-        assert result.is_valid
         assert result.errors == []
+        assert result.fixed == 'T1=Text["a^2",(a/2,a/2),true,true]'
 
     def test_text_with_4_args_passes(self):
         command = 'T2=Text["$ab$",(a+b/2,a/2),true,true]'
@@ -34,8 +34,8 @@ class TestTextArity:
     def test_text_with_object_point_and_boolean_passes(self):
         command = 'T1=Text["$a^2$",P,true]'
         result = validate_command(command)
-        assert result.is_valid
         assert result.errors == []
+        assert result.fixed == 'T1=Text["a^2",P,true,true]'
 
     def test_non_text_commands_unaffected(self):
         command = "S1=Segment[E,F]"
@@ -85,8 +85,31 @@ class TestLaTeXBalance:
     def test_balanced_dollar_passes(self):
         command = 'T1=Text["$a^2+b^2$",(a/2,a/2)]'
         result = validate_command(command)
-        assert result.is_valid
         assert result.errors == []
+        assert result.fixed == 'T1=Text["a^2+b^2",(a/2,a/2),true,true]'
+
+
+class TestNativeGeoGebraRuntimeSyntax:
+    def test_rounding_uses_the_geogebra_arithmetic_function(self):
+        command = "m=Round((f(1)-f(0))/(1-0),2)"
+        result = validate_command(command)
+        assert not result.errors
+        assert result.fixed == "m=round((f(1)-f(0))/(1-0),2)"
+        assert validate_command('Text["Round(m)",(1,2)]').fixed == 'Text["Round(m)",(1,2)]'
+
+    def test_inline_math_enables_formula_mode_without_losing_chinese(self):
+        command = r'Text["切线 $y=1+\frac{x}{3}$",(0,1)]'
+        expected = r'Text["\text{切线 }y=1+\frac{x}{3}",(0,1),true,true]'
+        first = validate_command(command)
+        assert not first.errors
+        assert first.fixed == expected
+        assert validate_command(expected).fixed == expected
+
+    def test_explicit_formula_mode_repairs_double_escaped_macros(self):
+        command = r'Text["切线 \\frac{x}{3},\\; x\\in[0,1]",(0,1),true,true]'
+        expected = r'Text["切线 \frac{x}{3},\; x\in[0,1]",(0,1),true,true]'
+        assert validate_command(command).fixed == expected
+        assert validate_command(expected).fixed == expected
 
 
 class TestScriptLevel:
@@ -109,9 +132,10 @@ class TestScriptLevel:
 
         assert is_valid
         assert error == ""
-        assert normalized["commands"][-1] == ('T9=Text["$(a+b)^2$",((a+b)/2,a+b+0.8)]')
+        assert normalized["commands"][-1] == ('T9=Text["(a+b)^2",((a+b)/2,a+b+0.8),true,true]')
         assert normalized["validation_warnings"] == [
-            "Line 2: Combined scalar x and y arguments into a Text[] point argument"
+            "Line 2: Combined scalar x and y arguments into a Text[] point argument",
+            "Line 2: Enabled LaTeX rendering for inline math in Text[]",
         ]
 
     def test_geogebra_prompt_documents_text_signatures(self):
@@ -134,9 +158,10 @@ class TestScriptLevel:
         )
         fixed, warnings, errors = validate_ggbscript(script)
         assert errors == []
-        assert 'T9=Text["$(a+b)^2$",((a+b)/2,a+b+0.8)]' in fixed.splitlines()
+        assert 'T9=Text["(a+b)^2",((a+b)/2,a+b+0.8),true,true]' in fixed.splitlines()
         assert warnings == [
-            "Line 3: Combined scalar x and y arguments into a Text[] point argument"
+            "Line 3: Combined scalar x and y arguments into a Text[] point argument",
+            "Line 3: Enabled LaTeX rendering for inline math in Text[]",
         ]
 
     def test_mixed_script_reports_line_number(self):
@@ -161,3 +186,21 @@ class TestScriptLevel:
         )
         _, warnings, errors = validate_ggbscript(script)
         assert errors == []
+
+
+class TestEscapedStringArgumentSplitting:
+    def test_split_respects_string_ending_in_escaped_backslash(self):
+        from deeptutor.tools.vision.ggb_validator import _split_command_args
+
+        # The string literal "a\\" has value a\ ; the closing quote is real, so
+        # the trailing ", B" is a separate argument. A single-char escape check
+        # misread the \\" as an escaped quote and swallowed the rest.
+        assert _split_command_args(r'"a\\", B') == [r'"a\\"', "B"]
+
+    def test_text_with_escaped_backslash_string_is_not_unterminated(self):
+        from deeptutor.tools.vision.ggb_validator import validate_text_command
+
+        fixed, warnings, errors = validate_text_command(r'Text["a\\", 1, 2]')
+
+        assert errors == []
+        assert any("Combined scalar" in warning for warning in warnings)

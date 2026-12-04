@@ -20,6 +20,7 @@ PROVIDER_FIELDS = (
     *CREDENTIAL_FIELDS,
     "discovery",
     "source_service",
+    "service_overrides",
     "user_name",
 )
 
@@ -88,11 +89,22 @@ def _source_default_url(source: dict, service: str | None) -> str:
         TTS_PROVIDERS,
         VIDEOGEN_PROVIDERS,
     )
-    from deeptutor.services.provider_registry import find_by_name
+    from deeptutor.services.provider_registry import (
+        api_format_for_provider,
+        api_format_from_legacy,
+        find_by_name,
+    )
 
     binding = source.get("binding") or source.get("provider") or ""
     if service in {"llm", "task"}:
         spec = find_by_name(binding)
+        if spec:
+            api_format = (
+                api_format_for_provider(source["api_format"], spec)
+                if source.get("api_format") is not None
+                else api_format_from_legacy(spec, source.get("wire_api"))
+            )
+            return spec.default_api_base_for(api_format)
     else:
         tables: dict[str, Any] = {
             "embedding": EMBEDDING_PROVIDERS,
@@ -108,28 +120,72 @@ def _source_default_url(source: dict, service: str | None) -> str:
 def resolve_profile_provider(
     catalog: dict, service: str, profile: dict, model: dict | None = None
 ) -> dict:
-    ref = (model or {}).get("provider_ref") or profile.get("provider_ref")
+    profile_ref = profile.get("provider_ref")
+    model_ref = (model or {}).get("provider_ref")
+    ref = model_ref or profile_ref
     if not isinstance(ref, dict):
-        return profile
+        overrides = profile.get("service_overrides")
+        override = (
+            overrides.get("llm" if service == "task" else service)
+            if isinstance(overrides, dict)
+            else None
+        )
+        if not isinstance(override, dict) or not override.get("enabled"):
+            return profile
+        result = deepcopy(profile)
+        if override.get("binding"):
+            result["provider" if service == "search" else "binding"] = override["binding"]
+        if override.get("base_url"):
+            result["base_url"] = override["base_url"]
+        return result
     source, source_service = provider_source(catalog, ref)
     result = deepcopy(profile)
-    binding = ref.get("binding") or source.get("binding") or source.get("provider") or "custom"
+    overrides = source.get("service_overrides")
+    override = (
+        overrides.get("llm" if service == "task" else service, {})
+        if isinstance(overrides, dict)
+        else {}
+    )
+    if not isinstance(override, dict) or not override.get("enabled"):
+        override = {}
+    binding = (
+        override.get("binding")
+        or ref.get("binding")
+        or source.get("binding")
+        or source.get("provider")
+        or "custom"
+    )
     result["provider" if service == "search" else "binding"] = binding
     for field in CREDENTIAL_FIELDS:
         result[field] = deepcopy(source.get(field, {} if field == "extra_headers" else ""))
     # An empty provider URL deliberately uses the service's registry default.
     source_url = str(source.get("base_url") or "")
+    target_default = (
+        _source_default_url({"binding": binding}, service)
+        if override.get("binding") and binding != ref.get("binding")
+        else ref.get("default_base_url", "")
+    )
+    if service in {"llm", "task"}:
+        # References may have been created before the connection changed
+        # protocol. Resolve the current vendor default instead of freezing the
+        # address captured on the model; explicit connection URLs still win.
+        target_default = (
+            _source_default_url({**source, "binding": binding}, service) or target_default
+        )
     result["base_url"] = (
         provider_endpoint(source_url, source_service, service, binding)
         if source_url
-        else ref.get("default_base_url", "")
+        else target_default
     )
     uses_default = not source_url
-    if source_url and source_service != service and ref.get("default_base_url"):
+    if source_url and source_service != service and target_default:
         default = _source_default_url(source, source_service)
         if default and source_url.rstrip("/") == default.rstrip("/"):
-            result["base_url"] = ref["default_base_url"]
+            result["base_url"] = target_default
             uses_default = True
+    if override.get("base_url"):
+        result["base_url"] = str(override["base_url"])
+        uses_default = False
     if service == "embedding":
         from .embedding_endpoint import normalize_embedding_endpoint_for_display
 
@@ -138,8 +194,25 @@ def resolve_profile_provider(
         result["base_url"] = normalize_embedding_endpoint_for_display(
             binding, result["base_url"], (model or {}).get("model")
         )
+    # A profile's explicit protocol applies to its own provider (#2451).
+    # When one model selects a different provider, use that source's protocol
+    # alongside its URL and credentials. Reference metadata such as the default
+    # URL does not change which provider the model selects.
+    inherited_ref = profile_ref or (
+        {"connection_id": profile["connection_id"]}
+        if profile.get("connection_id")
+        else {"service": service, "profile_id": profile.get("id")}
+    )
+    uses_profile_provider = not model_ref or (
+        isinstance(inherited_ref, dict)
+        and all(
+            ref.get(key) == inherited_ref.get(key)
+            for key in ("connection_id", "service", "profile_id")
+        )
+    )
     for field in ("api_format", "wire_api"):
-        result[field] = source.get(field) or "auto"
+        explicit = profile.get(field) if uses_profile_provider else None
+        result[field] = explicit if explicit and explicit != "auto" else source.get(field) or "auto"
     if source.get("owner_bound"):
         result["owner_bound"] = True
     result["name"] = source.get("name") or profile.get("name", "")

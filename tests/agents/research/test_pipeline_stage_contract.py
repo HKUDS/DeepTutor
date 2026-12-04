@@ -24,6 +24,7 @@ from deeptutor.agents.research.pipeline import ResearchPipeline, SubTopicItem
 from deeptutor.core.context import UnifiedContext
 from deeptutor.runtime.agentic import LabeledStepResult, LoopOutcome
 from deeptutor.runtime.stream_bus import StreamBus
+from deeptutor.tools.builtin import AskUserTool
 
 pytestmark = pytest.mark.asyncio
 
@@ -68,7 +69,7 @@ class _FakeRegistry:
 
     def get(self, name):
         if name == "ask_user":
-            return object()
+            return AskUserTool()
         return None
 
     def get_enabled(self, _names):

@@ -1,6 +1,5 @@
 'use client'
 
-import { scopedUrl } from "@/lib/workspace-scope";
 import { LearningCardContent } from '@/components/learning/LearningCard'
 
 import {
@@ -10,10 +9,8 @@ import {
   LearningSkeleton,
 } from '@/components/learning/LearningShell'
 
-import { WATCHING_HOME } from '@/lib/learning-routes'
 
 import { useEffect, useRef, useState } from 'react'
-import { useRouter } from 'next/navigation'
 import { useTranslation } from 'react-i18next'
 import { Search, Link2, Play, ListVideo, Rss, Loader2, ArrowLeft } from 'lucide-react'
 import { browserStorage } from '@/shared/storage'
@@ -32,16 +29,13 @@ type BrowserView = 'feed' | 'playlists' | 'search' | 'playlist'
 export function WatchingBrowser({
   onDismiss,
   canDismiss,
-  selectionMode = false,
   onSelectUrl,
 }: {
   onDismiss(): void
   canDismiss: boolean
-  selectionMode?: boolean
-  onSelectUrl?(url: string): void
+  onSelectUrl(url: string): void
 }) {
   const { t } = useTranslation()
-  const router = useRouter()
   const auth = useAuthStatus()
   const [account, setAccount] = useState<InvidiousAccountStatus | null>(null)
   const [view, setView] = useState<BrowserView>('search')
@@ -177,8 +171,7 @@ export function WatchingBrowser({
   }
   function select(url: string) {
     remember(scroll.current?.scrollTop || 0)
-    if (onSelectUrl) onSelectUrl(url)
-    else router.push(scopedUrl(`${WATCHING_HOME}?video=${encodeURIComponent(url)}`))
+    onSelectUrl(url)
     onDismiss()
   }
   return (
@@ -186,31 +179,32 @@ export function WatchingBrowser({
       <LearningShell
         scrollRef={scroll}
         onScroll={() => remember(scroll.current?.scrollTop || 0)}
-        title={t(selectionMode ? 'Browse Invidious' : 'Immersive Watching')}
-        subtitle={t(selectionMode ? 'Choose a video to add to this collection.' : 'Your videos, with room to learn.')}
-        action={
-          <div className="flex items-center gap-2 text-sm">
-            {canDismiss && (
-              <button className="watching-browser-button" onClick={onDismiss}>
-                <ArrowLeft size={16} />
-                {t(selectionMode ? 'Close' : 'Back to video')}
-              </button>
-            )}
-            <button
-              className="watching-browser-button"
-              disabled={accountBusy || auth.loading}
-              onClick={() => void (account?.connected ? disconnect() : connect())}
-            >
-              {accountBusy ? <Loader2 className="animate-spin" size={16} /> : <Link2 size={16} />}
-              {account?.connected
-                ? t('Disconnect Invidious')
-                : account?.needs_reauthorization
-                  ? t('Reconnect Invidious')
-                  : t('Connect Invidious')}
-            </button>
-          </div>
-        }
+        title={t('Browse Invidious')}
+        subtitle={t('Choose a video to add to this collection.')}
+        back={!canDismiss}
       >
+        {/* Page-header actions move to the workspace bar, outside this picker. */}
+        <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
+          {canDismiss && (
+            <button type="button" className="watching-browser-button" onClick={onDismiss}>
+              <ArrowLeft size={16} />
+              {t('Close')}
+            </button>
+          )}
+          <button
+            type="button"
+            className="watching-browser-button"
+            disabled={accountBusy || auth.loading}
+            onClick={() => void (account?.connected ? disconnect() : connect())}
+          >
+            {accountBusy ? <Loader2 className="animate-spin" size={16} /> : <Link2 size={16} />}
+            {account?.connected
+              ? t('Disconnect Invidious')
+              : account?.needs_reauthorization
+                ? t('Reconnect Invidious')
+                : t('Connect Invidious')}
+          </button>
+        </div>
         <div>
           {account && !account.connected && (
             <p className="mb-4 text-sm text-[var(--muted-foreground)]">

@@ -28,6 +28,7 @@ export const EXTENSION_ENDPOINTS = {
   capabilities: "/api/capabilities/settings",
   memory: "/api/memory/settings",
   network: "/api/settings/network",
+  "web-fetch": "/api/settings/web-fetch",
 } as const;
 
 export type ExtensionKey = keyof typeof EXTENSION_ENDPOINTS;
@@ -49,6 +50,13 @@ export async function applyExtensionPayload(
     }
     return;
   }
+  if (key === "ui-layout") {
+    // Browser-local: there is no endpoint, the browser is the store.
+    const { isUiLayout, writeStoredUiLayout } = await import("@/lib/ui-layout");
+    if (!isUiLayout(payload)) throw new Error(`Invalid UI layout: ${String(payload)}`);
+    writeStoredUiLayout(payload);
+    return;
+  }
   if (key.startsWith("subagent:")) {
     const { updateSubagentSettings } = await import("@/lib/subagents-api");
     await updateSubagentSettings({ backends: { [key.slice(9)]: payload } });
@@ -61,9 +69,13 @@ export async function applyExtensionPayload(
   if (!endpoint) throw new Error(`Unknown settings section: ${key}`);
   let body = guardian?.[1] === "materials" ? { book_ids: payload } : payload;
   if (key === "document-parsing") {
-    const { engine, engines } = payload as { engine: string; engines: Record<string, unknown> };
+    const { engine, engines, image_description_model } = payload as {
+      engine: string;
+      engines: Record<string, unknown>;
+      image_description_model?: { profile_id: string; model_id: string } | null;
+    };
     // MinerU has its own draft; never overwrite it with this page's snapshot.
-    body = { engine, engines: Object.fromEntries(Object.entries(engines).filter(([name]) => name !== "mineru")) };
+    body = { engine, image_description_model, engines: Object.fromEntries(Object.entries(engines).filter(([name]) => name !== "mineru")) };
   }
   const response = await apiFetch(apiUrl(endpoint), {
     method: "PUT",

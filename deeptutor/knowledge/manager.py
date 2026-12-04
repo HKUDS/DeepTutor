@@ -6,6 +6,7 @@ Manages multiple knowledge bases and provides utilities for accessing them.
 """
 
 from contextlib import contextmanager
+from copy import deepcopy
 from datetime import datetime, timedelta
 import hashlib
 import json
@@ -15,6 +16,8 @@ from pathlib import Path
 import shutil
 import stat
 import sys
+from threading import RLock
+import time
 from typing import Any
 from urllib.parse import urlparse
 
@@ -32,6 +35,7 @@ from deeptutor.knowledge.kb_types import (
 from deeptutor.knowledge.manifest import iter_kb_documents
 from deeptutor.knowledge.naming import validate_knowledge_base_name
 from deeptutor.services.file_io import atomic_write_json
+from deeptutor.services.parsing.cache import cache_root_for, reclaim_sources
 from deeptutor.services.rag.factory import (
     DEFAULT_PROVIDER,
     IMA_PROVIDER,
@@ -45,13 +49,13 @@ from deeptutor.services.rag.factory import (
     normalize_provider_name,
     provider_uses_embedding_versions,
 )
-from deeptutor.services.rag.file_routing import FileTypeRouter
 from deeptutor.services.rag.index_probe import (
     inspect_kb_versions,
     inspect_provider_version,
     provider_failure_summary,
 )
 from deeptutor.services.web_source.crawler import MAX_CRAWL_DEPTH, MAX_CRAWL_PAGES
+from deeptutor.utils.file_types import FileTypeRouter
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +83,10 @@ def _assert_move_id_available(base_dir: Path, name: str) -> None:
 # let a list-call mid-creation racy-delete the entry. 60s is comfortably longer
 # than the create handshake while still keeping multi-day zombies out.
 _ORPHAN_PRUNE_GRACE_SECONDS = 60
+
+# External/manual index changes are re-probed within this interval (#1711).
+# Normal indexing writes kb_config.json, which invalidates the snapshot at once.
+_CATALOG_CACHE_SECONDS = 2.0
 
 
 def _entry_updated_after(kb_entry: dict | None, cutoff: datetime) -> bool:
@@ -122,14 +130,11 @@ def _detect_provider_from_versions(versions: list[dict[str, Any]]) -> str:
 def file_lock_shared(file_handle):
     """Acquire a shared (read) lock on a file - cross-platform."""
     if sys.platform == "win32":
-        import msvcrt
-
-        msvcrt.locking(file_handle.fileno(), msvcrt.LK_NBLCK, 1)
-        try:
-            yield
-        finally:
-            file_handle.seek(0)
-            msvcrt.locking(file_handle.fileno(), msvcrt.LK_UNLCK, 1)
+        # msvcrt has no shared lock: LK_NBLCK is exclusive and mandatory, so a
+        # second concurrent reader failed at once, read the catalog as empty,
+        # and the next status update saved that over kb_config.json. Writers
+        # replace the file atomically, so a reader needs no lock here.
+        yield
     else:
         import fcntl
 
@@ -324,6 +329,9 @@ class KnowledgeBaseManager:
 
         # Config file to track knowledge bases
         self.config_file = self.base_dir / "kb_config.json"
+        self._catalog_lock = RLock()
+        self._config_cache = None
+        self._info_cache: dict[tuple, tuple] = {}
         self.config = self._load_config()
 
         # PocketBase sync — enabled when integrations.pocketbase_url is set.
@@ -333,7 +341,42 @@ class KnowledgeBaseManager:
 
         self._pb_enabled = is_pocketbase_enabled()
 
+    def _catalog_revision(self) -> tuple:
+        from deeptutor.multi_user.context import get_current_user_or_none
+        from deeptutor.services.rag.embedding_signature import signature_from_embedding_config
+        from deeptutor.services.workspace.context import current_workspace_id
+
+        try:
+            stat_result = self.config_file.stat()
+            revision = (stat_result.st_ino, stat_result.st_mtime_ns, stat_result.st_size)
+        except FileNotFoundError:
+            revision = None
+        signature = signature_from_embedding_config()
+        user = get_current_user_or_none()
+        return (
+            revision,
+            signature.hash() if signature is not None else None,
+            user.id if user is not None else None,
+            current_workspace_id(),
+        )
+
     def _load_config(self) -> dict:
+        # The registry is atomic; one stat detects writes by other processes.
+        # Single-flight the expensive reconciliation on slow volumes (#1711).
+        with self._catalog_lock:
+            revision = self._catalog_revision()
+            cached = self._config_cache
+            if cached and cached[0] == revision and time.monotonic() < cached[1]:
+                return deepcopy(cached[2])
+            config = self._read_and_reconcile_config()
+            self._config_cache = (
+                self._catalog_revision(),
+                time.monotonic() + _CATALOG_CACHE_SECONDS,
+                deepcopy(config),
+            )
+            return config
+
+    def _read_and_reconcile_config(self) -> dict:
         """Load knowledge base configuration from the canonical kb_config.json file."""
         if self.config_file.exists():
             try:
@@ -421,7 +464,10 @@ class KnowledgeBaseManager:
         ever see the previous or the new file — ``open(..., "w")`` used to
         truncate the config before the lock was even acquired.
         """
-        atomic_write_json(self.config_file, self.config)
+        with self._catalog_lock:
+            atomic_write_json(self.config_file, self.config)
+            self._config_cache = None
+            self._info_cache.clear()
 
     def _sync_kb_to_pb(self, name: str, kb_entry: dict) -> None:
         """
@@ -564,10 +610,19 @@ class KnowledgeBaseManager:
                 kb_dir = self.base_dir / name
                 if kb_dir.is_dir():
                     kb_config["index_versions"] = inspect_kb_versions(kb_dir, provider)
-            except Exception:  # pragma: no cover - best-effort metadata
-                pass
+            except Exception as exc:  # best-effort metadata
+                logger.warning(
+                    f"Failed to refresh embedding/index metadata for KB '{name}' "
+                    f"on ready transition: {exc}"
+                )
 
-        self._save_config()
+        try:
+            self._save_config()
+        except Exception as exc:
+            logger.error(
+                f"Failed to persist KB status update for '{name}' (status='{status}'): {exc}"
+            )
+            raise
         self._sync_kb_to_pb(name, kb_config)
 
     def get_kb_entry(self, name: str) -> dict | None:
@@ -595,6 +650,10 @@ class KnowledgeBaseManager:
         }
 
     def list_knowledge_bases(self) -> list[str]:
+        with self._catalog_lock:
+            return self._list_knowledge_bases()
+
+    def _list_knowledge_bases(self) -> list[str]:
         """List all available knowledge bases.
 
         This method:
@@ -634,7 +693,15 @@ class KnowledgeBaseManager:
                 continue
             rel_path = (kb_entry or {}).get("path", kb_name)
             kb_dir = self.base_dir / rel_path
-            if base_exists and not kb_dir.exists():
+            try:
+                directory_missing = base_exists and not kb_dir.exists()
+            except OSError as exc:
+                # An unreadable directory is not evidence that the KB is gone.
+                # Keep the entry and let version probing degrade it instead.
+                logger.warning("Cannot inspect knowledge base '%s': %s", kb_name, exc)
+                kb_list.add(kb_name)
+                continue
+            if directory_missing:
                 if _entry_updated_after(kb_entry, grace_cutoff):
                     kb_list.add(kb_name)
                     continue
@@ -651,8 +718,18 @@ class KnowledgeBaseManager:
         # Also scan directory for KBs that may not be registered yet
         # This ensures backward compatibility and auto-discovery
         if base_exists:
-            for item in self.base_dir.iterdir():
-                if not item.is_dir() or item.name.startswith(("__", ".")):
+            try:
+                entries = list(self.base_dir.iterdir())
+            except OSError as exc:
+                logger.warning("Failed to scan knowledge bases in %s: %s", self.base_dir, exc)
+                entries = []
+            for item in entries:
+                try:
+                    is_directory = item.is_dir()
+                except OSError as exc:
+                    logger.warning("Cannot inspect knowledge base path '%s': %s", item, exc)
+                    continue
+                if not is_directory or item.name.startswith(("__", ".")):
                     continue
 
                 # Skip if already in config
@@ -663,11 +740,18 @@ class KnowledgeBaseManager:
                 rag_storage = item / "rag_storage"
                 from deeptutor.services.rag.index_versioning import list_kb_versions
 
-                versions = list_kb_versions(item)
-                detected_provider = _detect_provider_from_versions(versions)
-                is_valid_kb = has_ready_provider_index(item, detected_provider) or (
-                    rag_storage.exists() and rag_storage.is_dir()
-                )
+                try:
+                    versions = list_kb_versions(item)
+                    detected_provider = _detect_provider_from_versions(versions)
+                    is_valid_kb = has_ready_provider_index(item, detected_provider) or (
+                        rag_storage.exists() and rag_storage.is_dir()
+                    )
+                except OSError as exc:
+                    # One unreadable KB must not take the whole catalogue down;
+                    # skip it, leave it unregistered, and let the next listing
+                    # retry once the filesystem is readable again.
+                    logger.warning("Skipping unreadable knowledge base '%s': %s", item.name, exc)
+                    continue
 
                 if is_valid_kb:
                     # Auto-register this KB to kb_config.json
@@ -1375,6 +1459,39 @@ class KnowledgeBaseManager:
         refresh_config: bool = True,
         default_name: str | None = None,
     ) -> dict:
+        if refresh_config:
+            return self._get_info(name, default_name=default_name)
+        with self._catalog_lock:
+            key = (name, default_name)
+            revision = (
+                self._catalog_revision(),
+                json.dumps(
+                    self.config.get("knowledge_bases", {}).get(name or default_name, {}),
+                    sort_keys=True,
+                    default=str,
+                ),
+            )
+            cached = self._info_cache.get(key)
+            if cached and cached[0] == revision and time.monotonic() < cached[1]:
+                return deepcopy(cached[2])
+            info = self._get_info(name, refresh_config=False, default_name=default_name)
+            # Keep only the current catalog's entries, including connected KBs.
+            if len(self._info_cache) >= max(1, len(self.config.get("knowledge_bases", {})) * 2):
+                self._info_cache.clear()
+            self._info_cache[key] = (
+                revision,
+                time.monotonic() + _CATALOG_CACHE_SECONDS,
+                deepcopy(info),
+            )
+            return info
+
+    def _get_info(
+        self,
+        name: str | None = None,
+        *,
+        refresh_config: bool = True,
+        default_name: str | None = None,
+    ) -> dict:
         """Get detailed information about a knowledge base.
 
         This method:
@@ -1722,9 +1839,6 @@ class KnowledgeBaseManager:
         # in an external resource the user manages. Leaving it behind would also
         # resurrect every paired device the moment a library of the same name is
         # connected again.
-        if entry.get("type") == MARGINNOTE4_KB_TYPE:
-            self._delete_marginnote4_store(name, entry)
-
         if not confirm:
             # Ask for confirmation in CLI
             print(f"⚠️  Warning: This will permanently delete the knowledge base '{name}'")
@@ -1734,7 +1848,29 @@ class KnowledgeBaseManager:
                 print("Deletion cancelled.")
                 return False
 
+        if entry.get("type") == MARGINNOTE4_KB_TYPE:
+            self._delete_marginnote4_store(name, entry)
+
         if dir_exists:
+            # Reclaim the derived parse cache while the raw bytes are still
+            # readable: entries are keyed by each source file's content hash.
+            # Enumerate exactly what ``rmtree`` below will delete — dotfiles
+            # included, symlinks skipped because only the link goes away — and
+            # derive the cache root from this KB's directory, not from the
+            # request scope (library-view requests run in the account scope).
+            # Best-effort: a cache failure must never leave the KB stuck in the
+            # list (cf. the rmtree handling below and issue #370).
+            raw_dir = kb_dir / "raw"
+            source_files = (
+                path for path in raw_dir.rglob("*") if path.is_file() and not path.is_symlink()
+            )
+            try:
+                reclaim_sources(source_files, cache_root=cache_root_for(Path(self.base_dir)))
+            except Exception as exc:  # noqa: BLE001 - cache cleanup is never fatal
+                logger.warning(
+                    f"Could not reclaim the parse cache for KB '{name}': {exc}. "
+                    "Continuing; the KB is still deleted."
+                )
 
             def _on_rmtree_error(func, path, exc_info):
                 exc = exc_info[1]
@@ -2127,8 +2263,14 @@ class KnowledgeBaseManager:
                             if p.exists():
                                 mtime = datetime.fromtimestamp(p.stat().st_mtime)
                                 file_states[file_path] = mtime.isoformat()
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        # Recording failed: leave the file un-recorded so the
+                        # next scan re-syncs it instead of trusting a missing
+                        # mtime, and make the degradation visible in logs.
+                        logger.warning(
+                            f"Failed to record sync state for '{file_path}' in folder "
+                            f"'{folder_id}' of KB '{kb_name}': {exc}"
+                        )
 
                 folder["synced_files"] = file_states
                 folder["file_count"] = len(file_states)
