@@ -6931,5 +6931,10 @@
   "No text was found in this PDF. For a scan, run OCR first.": "In dieser PDF wurde kein Text gefunden. Führe bei einem Scan zuerst eine Texterkennung (OCR) durch.",
   "Code repair timeout per attempt (seconds)": "Zeitlimit je Codekorrektur (Sekunden)",
   "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "Jede Codekorrektur wird einzeln gemessen, auch während das Modell antwortet. Standard: 180 Sekunden; Bereich: 1–3600. Gilt für nachfolgende Rendervorgänge.",
-  "Enter a whole number between 1 and 3600 seconds for code repair.": "Gib für die Codekorrektur eine ganze Zahl zwischen 1 und 3600 Sekunden ein."
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "Gib für die Codekorrektur eine ganze Zahl zwischen 1 und 3600 Sekunden ein.",
+  "Nocturne": "Nocturne",
+  "Nocturne stays on one dark surface and follows the sun: cool at dawn, neutral at noon, warm at night. It changes with your local time — there is no light or dark switch inside it.": "Nocturne bleibt auf einer einzigen dunklen Fläche und folgt der Sonne: kühl im Morgengrauen, neutral am Mittag, warm in der Nacht. Die Farben richten sich nach Ihrer Ortszeit: Es gibt keinen Hell/Dunkel-Schalter darin.",
+  "Show password": "Passwort anzeigen",
+  "Hide password": "Passwort verbergen",
+  "Caps Lock is on.": "Feststelltaste ist aktiv."
 }
