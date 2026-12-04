@@ -1,7 +1,4 @@
 {
-  "PaddleOCR AI Studio": "飞桨 AI Studio",
-  "AI Studio access token": "AI Studio 访问令牌",
-  "Send PDFs and images to PaddleOCR AI Studio for layout-aware Markdown extraction.": "将 PDF 和图片发送到飞桨 AI Studio，按原页面布局提取 Markdown。",
   "Choose a future run time.": "请选择未来的运行时间。",
   "Keep existing schedule": "沿用原计划",
   "Reminder message time": "提醒消息时间",
@@ -2427,6 +2424,9 @@
   "Remote Apache Tika server. Broad format support, no local install or model downloads. Point at an existing tika-server container.": "远程 Apache Tika 服务器，支持多种格式，无需本地安装或下载模型。指向现有的 tika-server 容器即可。",
   "A key is saved. Type to replace it; leave blank to keep it.": "已保存 API Key。输入可替换；留空则保持不变。",
   "Choose where parsing runs: the in-process docling package (local) or a Docling Serve server (remote).": "选择解析运行位置：进程内的 docling 包（本地），或 Docling Serve 服务器（远程）。",
+  "PaddleOCR AI Studio": "飞桨 AI Studio",
+  "AI Studio access token": "AI Studio 访问令牌",
+  "Send PDFs and images to PaddleOCR AI Studio for layout-aware Markdown extraction.": "将 PDF 和图片发送到飞桨 AI Studio，按原页面布局提取 Markdown。",
   "Docling backend": "Docling 后端",
   "Docling (local)": "Docling（本地）",
   "Documents are sent to a Docling Serve server for conversion.": "文档会发送到 Docling Serve 服务器进行转换。",
