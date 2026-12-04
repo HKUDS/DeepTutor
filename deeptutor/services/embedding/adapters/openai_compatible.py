@@ -253,7 +253,15 @@ class OpenAICompatibleEmbeddingAdapter(BaseEmbeddingAdapter):
         Order is preserved and usage is summed. A single text that still gets
         400 propagates unchanged, so a genuinely invalid request ends after
         ``2n-1`` attempts at worst rather than looping.
+
+        The split recurses through ``_embed_splitting``, not ``self.embed``:
+        subclasses such as ``GeminiEmbeddingAdapter`` rewrite ``texts`` in
+        their own ``embed`` (prefixing Gemini 2 retrieval instructions), and
+        recursing through ``self.embed`` would prefix every half a second time.
         """
+        return await self._embed_splitting(request)
+
+    async def _embed_splitting(self, request: EmbeddingRequest) -> EmbeddingResponse:
         texts = list(request.texts or [])
         # ``contents`` replaces ``texts`` in the payload, so halving the text
         # list would not reduce what the provider was asked to embed.
@@ -262,7 +270,7 @@ class OpenAICompatibleEmbeddingAdapter(BaseEmbeddingAdapter):
         try:
             return await self._embed_batch(request)
         except EmbeddingProviderError as exc:
-            if exc.status != 400:
+            if exc.status not in (400, 413):
                 raise
             mid = len(texts) // 2
             logger.warning(
@@ -272,8 +280,8 @@ class OpenAICompatibleEmbeddingAdapter(BaseEmbeddingAdapter):
                 mid,
                 len(texts) - mid,
             )
-            left = await self.embed(replace(request, texts=texts[:mid]))
-            right = await self.embed(replace(request, texts=texts[mid:]))
+            left = await self._embed_splitting(replace(request, texts=texts[:mid]))
+            right = await self._embed_splitting(replace(request, texts=texts[mid:]))
             return EmbeddingResponse(
                 embeddings=[*left.embeddings, *right.embeddings],
                 model=left.model or right.model,

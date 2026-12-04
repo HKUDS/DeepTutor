@@ -18,6 +18,7 @@ import httpx
 import pytest
 
 from deeptutor.services.embedding.adapters.base import EmbeddingProviderError, EmbeddingRequest
+from deeptutor.services.embedding.adapters.gemini import GeminiEmbeddingAdapter
 from deeptutor.services.embedding.adapters.openai_compatible import (
     OpenAICompatibleEmbeddingAdapter,
     _merge_usage,
@@ -167,3 +168,48 @@ def test_merge_usage_sums_counters_and_keeps_the_first_non_numeric_value() -> No
     )
 
     assert merged == {"prompt_tokens": 7, "total_tokens": 7, "model": "bge-m3"}
+
+
+def _make_gemini_adapter() -> GeminiEmbeddingAdapter:
+    return GeminiEmbeddingAdapter(
+        {
+            "api_key": "sk-test",
+            "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/embeddings",
+            "model": "gemini-embedding-2",
+            "request_timeout": 30,
+        }
+    )
+
+
+@pytest.mark.asyncio
+async def test_gemini_subclass_prefixes_split_halves_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A subclass's preprocessing must run once, not once per half.
+
+    ``GeminiEmbeddingAdapter.embed`` prefixes Gemini 2 retrieval texts before
+    calling ``super().embed``. Recursing through ``self.embed`` re-entered that
+    override for every half, so the gateway received ``title: none | text:
+    title: none | text: <doc>`` and the stored vectors stopped matching
+    single-prefixed queries.
+    """
+    transport = _BatchLimitTransport(max_batch=2)
+    _install_transport(monkeypatch, transport)
+    texts = ["a", "bb", "ccc", "dddd", "eeeee", "ffffff"]
+    prefix = GeminiEmbeddingAdapter._DOCUMENT_PREFIX
+
+    response = await _make_gemini_adapter().embed(
+        EmbeddingRequest(
+            texts=texts,
+            model="gemini-embedding-2",
+            input_type="search_document",
+        )
+    )
+
+    sent = [item for payload in transport.payloads for item in payload["input"]]
+    assert sent
+    assert all(item.count(prefix) == 1 for item in sent)
+    assert not any(item.startswith(prefix + prefix) for item in sent)
+    assert [vector[0] for vector in response.embeddings] == [
+        float(len(prefix + text)) for text in texts
+    ]
