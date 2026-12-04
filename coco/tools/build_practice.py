@@ -193,6 +193,53 @@ def extract(document: str, lesson: str, sections: tuple[str, ...] = DEFAULT_SECT
     return Extraction(tuple(questions), tuple(problems))
 
 
+def extract_from(
+    document: str, lesson: str, source: str, sections: tuple[str, ...] = DEFAULT_SECTIONS
+) -> Extraction:
+    """Questions of one 整理稿 other than the 教师版 (练习册, 拓展题 …).
+
+    A 练习册 keeps its Practice / Challenge sections, so those are taken as in
+    the 教师版. A sheet without them (拓展题) is all practice: every section
+    with a 题目 and an 答案 becomes a question; 知识点 sections are skipped.
+    """
+    if any(
+        (m := LABEL.match(h)) and m.group("section") in sections for h, _ in sections_of(document)
+    ):
+        return extract(document, lesson, sections)
+    questions: list[Question] = []
+    problems: list[str] = []
+    difficulty = "难" if "拓展" in source else "中"
+    for heading, body in sections_of(document):
+        fields = fields_of(body)
+        if not fields.get("题目"):
+            continue
+        if not fields.get("答案"):
+            problems.append(f"{source} {heading}：缺少答案，没有写进练习")
+            continue
+        digits = re.findall(r"\d+", heading)
+        question = make_question(
+            heading, source, int(digits[-1]) if digits else 0, fields, lesson, {}
+        )
+        questions.append(
+            Question(
+                **{**question.__dict__, "label": f"{source} {heading}", "difficulty": difficulty}
+            )
+        )
+    return Extraction(tuple(questions), tuple(problems))
+
+
+def named_sources(lesson_dir: Path, names: list[str]) -> list[tuple[str, Path]]:
+    """``练习册`` -> (练习册, materials/<讲名>-练习册.md); every name must exist."""
+    found, missing = [], []
+    for name in names:
+        path = lesson_dir / "materials" / f"{lesson_dir.name}-{name}.md"
+        (found if path.is_file() else missing).append((name, path))
+    if missing:
+        listed = "、".join(p.name for _, p in missing)
+        raise FileNotFoundError(f"materials 里没有 {listed}，请先在第 2 步整理")
+    return found
+
+
 def teacher_edition(lesson_dir: Path) -> Path:
     found = sorted((lesson_dir / "materials").glob("*-教师版.md"))
     if not found:
@@ -218,13 +265,38 @@ def main() -> int:
         default=list(DEFAULT_SECTIONS),
         help="要哪些部分，默认 Practice Challenge",
     )
+    parser.add_argument(
+        "--from",
+        dest="sources",
+        nargs="+",
+        default=[],
+        help="从哪些整理稿出题（如 练习册 拓展题），默认教师版",
+    )
     args = parser.parse_args()
     lesson_dir = args.lesson_dir.resolve()
+    sections = tuple(args.sections)
     try:
-        source = teacher_edition(lesson_dir)
-        result = extract(source.read_text(encoding="utf-8"), lesson_dir.name, tuple(args.sections))
+        if args.sources:
+            questions: list[Question] = []
+            problems: list[str] = []
+            for name, path in named_sources(lesson_dir, args.sources):
+                text = path.read_text(encoding="utf-8")
+                part = (
+                    extract(text, lesson_dir.name, sections)
+                    if name == "教师版"
+                    else extract_from(text, lesson_dir.name, name, sections)
+                )
+                print(f"{path.name}：{len(part.questions)} 题")
+                questions += part.questions
+                problems += part.problems
+            result = Extraction(tuple(questions), tuple(problems))
+            where = "、".join(args.sources)
+        else:
+            source = teacher_edition(lesson_dir)
+            result = extract(source.read_text(encoding="utf-8"), lesson_dir.name, sections)
+            where = source.name
         if not result.questions:
-            raise ValueError(f"{source.name} 里没有找到 {' / '.join(args.sections)} 的题")
+            raise ValueError(f"{where} 里没有找到可以做练习的题")
     except (ValueError, FileNotFoundError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2

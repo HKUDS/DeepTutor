@@ -179,3 +179,9 @@ async def update_reward(reward_id: str, payload: RewardRequest) -> dict[str, Any
 async def remove_reward(reward_id: str) -> dict[str, bool]:
     await _run(_rewards().remove_reward, reward_id)
     return {"ok": True}
+
+
+# -- lesson import (admin) --------------------------------------------------
+from deeptutor.coco.lesson_routes import router as _lesson_router  # noqa: E402
+
+admin_router.include_router(_lesson_router)

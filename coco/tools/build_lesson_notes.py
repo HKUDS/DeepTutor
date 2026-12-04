@@ -21,7 +21,7 @@ Usage (from any directory)::
 from __future__ import annotations
 
 import argparse
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import difflib
 import json
 import math
@@ -75,6 +75,23 @@ class Episode:
     timing: Path
     tsx: Path | None
     video: Path | None
+    # Extra videos (额外视频.json) carry no 第N集 number: they are named by
+    # title and listed before the numbered episodes, in manifest order.
+    extra: bool = False
+    order: int = 0
+
+    @property
+    def tag(self) -> str:
+        """How notes refer to it: 第3集, or the title of an extra video."""
+        return self.title if self.extra else f"第{self.number}集"
+
+    @property
+    def heading(self) -> str:
+        return self.title if self.extra else f"第{self.number}集 · {self.title}"
+
+    @property
+    def stem(self) -> str:
+        return self.title if self.extra else f"第{self.number}集-{self.title}"
 
 
 @dataclass(frozen=True)
@@ -157,16 +174,33 @@ WRAPPERS = {
     "series": Wrapper("Episode", FADE_COVER_SECONDS, 0, 0.0, "片头1.5秒·无过渡"),
 }
 NO_WRAPPER_LABEL = "无动画工程·相对时间"
+# Older episodes (第8讲 基础篇…) render a bare <Series>: an optional cover of
+# ``COVER_FRAMES = Math.round(N * G_FPS)``, then the clips back to back.
+_PLAIN_SERIES_RE = re.compile(r"<\s*Series\b")
+_COVER_FRAMES_RE = re.compile(r"COVER_FRAMES\s*=\s*Math\.round\(\s*([\d.]+)\s*\*")
+
+Layout = str | Wrapper
 
 
-def clip_offsets(durations: list[float], wrapper: str) -> list[float]:
+def layout_spec(layout: Layout) -> Wrapper:
+    return layout if isinstance(layout, Wrapper) else WRAPPERS[layout]
+
+
+def plain_series(source: str) -> Wrapper:
+    m = _COVER_FRAMES_RE.search(source)
+    cover = float(m.group(1)) if m else 0.0
+    label = f"片头{cover:g}秒·无过渡" if cover else "无片头·无过渡"
+    return Wrapper("Series", cover, 0, 0.0, label)
+
+
+def clip_offsets(durations: list[float], wrapper: Layout) -> list[float]:
     """Absolute start (seconds) of each clip in the rendered episode.
 
     Mirrors remotion ``PromoEpisode`` / ``FadeEpisode``: the first clip starts
     ``FADE`` frames before the cover ends and every clip overlaps the next by
     ``FADE`` frames. ``Episode`` (series) has no overlap.
     """
-    spec = WRAPPERS[wrapper]
+    spec = layout_spec(wrapper)
     start = js_round(spec.cover_seconds * FPS) - spec.overlap_frames
     offsets = []
     for duration in durations:
@@ -175,13 +209,13 @@ def clip_offsets(durations: list[float], wrapper: str) -> list[float]:
     return offsets
 
 
-def episode_frames(durations: list[float], wrapper: str) -> int:
-    spec = WRAPPERS[wrapper]
+def episode_frames(durations: list[float], wrapper: Layout) -> int:
+    spec = layout_spec(wrapper)
     body = sum(js_round(d * FPS) for d in durations) - spec.overlap_frames * len(durations)
     return js_round(spec.cover_seconds * FPS) + body + js_round(spec.end_seconds * FPS)
 
 
-def episode_wrapper(tsx: Path | None) -> str | None:
+def episode_wrapper(tsx: Path | None) -> Layout | None:
     """Detect the episode wrapper actually rendered (its JSX tag, not imports)."""
     if tsx is None or not tsx.exists():
         return None
@@ -189,6 +223,8 @@ def episode_wrapper(tsx: Path | None) -> str | None:
     for name, spec in WRAPPERS.items():
         if re.search(rf"<\s*{spec.jsx}\b", source):
             return name
+    if _PLAIN_SERIES_RE.search(source):
+        return plain_series(source)
     return None
 
 
@@ -328,32 +364,83 @@ def kept_sections(markdown: str, skip_words: tuple[str, ...] = ("进度",)) -> l
 
 
 def lesson_identity(lesson_dir: Path) -> tuple[str, str, str, int]:
-    """``四年级-Q11平均数II`` -> (grade, code+name, name, lecture number)."""
-    m = re.match(r"(.+?)-(Q(\d+))(.+)$", lesson_dir.name)
+    """``四年级-Q11平均数II`` -> (grade, code+name, name, lecture number).
+
+    The lecture code may carry a letter or not: ``Q11``, ``X04``, ``08``.
+    ``X0910`` (two lectures in one) reads as 910, matching its ``l910`` project.
+    """
+    m = re.match(r"(.+?)-([A-Z]?(\d+))(.+)$", lesson_dir.name)
     if not m:
-        raise ValueError(f"课程目录名应形如「四年级-Q11平均数II」：{lesson_dir.name}")
+        raise ValueError(
+            f"课程目录名应形如「四年级-Q11平均数II」或「四年级-08加乘原理综合」：{lesson_dir.name}"
+        )
     grade, code, lecture, name = m.group(1), m.group(2), int(m.group(3)), m.group(4)
     return grade, f"{code}{name}", name, lecture
 
 
-def find_timing(douyin_root: Path, name: str, number: int) -> Path:
+@dataclass(frozen=True)
+class Locations:
+    """Where a lesson's voice, videos and animation code live.
+
+    Each one defaults to the douYinGZ layout and can be pointed elsewhere.
+    """
+
+    voice_root: Path | None = None  # default: <douyin>/配音
+    video_dir: Path | None = None  # default: <douyin>/remotion/out/<lesson folder>
+    tsx_dir: Path | None = None  # default: <douyin>/remotion/src/l<lecture>
+    skip_missing_voice: bool = False  # leave out episodes not voiced yet
+
+    def voices(self, douyin_root: Path) -> Path:
+        return self.voice_root or douyin_root / "配音"
+
+    def videos(self, douyin_root: Path, lesson_dir: Path) -> Path:
+        return self.video_dir or douyin_root / "remotion" / "out" / lesson_dir.name
+
+    def animations(self, douyin_root: Path, lecture: int, digits: str = "") -> Path:
+        """``l0203`` (the code as written) if it exists, else ``l203``/``l11``."""
+        if self.tsx_dir:
+            return self.tsx_dir
+        src = douyin_root / "remotion" / "src"
+        written = src / f"l{digits}"
+        return written if digits and written.is_dir() else src / f"l{lecture}"
+
+
+def episode_video(folder: Path, lecture: int, number: int) -> Path | None:
+    """Newest render of an episode: ``第11讲-…-第2集-…mp4``; lectures named
+    differently (``第2-3讲-…``) fall back to any ``…-第2集-…mp4`` there."""
+    found = list(folder.glob(f"第{lecture}讲-*-第{number}集-*.mp4"))
+    if not found:
+        found = list(folder.glob(f"*-第{number}集-*.mp4"))
+    return latest_version(found)
+
+
+class MissingVoice(FileNotFoundError):
+    pass
+
+
+def find_timing(voice_root: Path, name: str, number: int) -> Path:
     dirs = [
-        d
-        for d in (douyin_root / "配音").glob(f"{name}-第{number}集-*")
-        if (d / "timing.json").is_file()
+        d for d in voice_root.glob(f"{name}-第{number}集-*") if (d / "timing.json").is_file()
     ]
     latest = latest_version(dirs, label=lambda d: d.name)
     if latest is None:
-        raise FileNotFoundError(
-            f"第{number}集缺少配音 timing.json（配音/{name}-第{number}集-*/）。"
-            "配音文件夹的讲名和课程目录不同时，用 --voice-name 指定"
+        raise MissingVoice(
+            f"第{number}集缺少配音 timing.json（{voice_root / f'{name}-第{number}集-*'}）。"
+            "配音名和讲名不同时请指定配音名；还没配音的集可以选择先跳过"
         )
     return latest / "timing.json"
 
 
 def discover_episodes(
-    lesson_dir: Path, douyin_root: Path, lecture: int, name: str
+    lesson_dir: Path,
+    douyin_root: Path,
+    lecture: int,
+    name: str,
+    where: Locations = Locations(),
+    skipped: list[str] | None = None,
 ) -> list[Episode]:
+    code = re.match(r".+?-[A-Z]?(\d+)", lesson_dir.name)
+    digits = code.group(1) if code else ""
     by_number: dict[int, list[Path]] = {}
     for sheet in lesson_dir.glob("讲解总表-第*集-*.md"):
         m = re.match(r"讲解总表-第(\d+)集-", sheet.name)
@@ -363,21 +450,78 @@ def discover_episodes(
     for number in sorted(by_number):
         sheet = latest_version(by_number[number])
         title = re.sub(r"^讲解总表-第\d+集-|-v\d+$", "", sheet.stem)
-        videos = list(
-            (douyin_root / "remotion" / "out" / lesson_dir.name).glob(
-                f"第{lecture}讲-*-第{number}集-*.mp4"
-            )
-        )
-        tsx = douyin_root / "remotion" / "src" / f"l{lecture}" / f"Ep{number}.tsx"
+        try:
+            timing = find_timing(where.voices(douyin_root), name, number)
+        except MissingVoice:
+            if not where.skip_missing_voice:
+                raise
+            if skipped is not None:
+                folder = where.voices(douyin_root) / f"{name}-第{number}集-*"
+                skipped.append(f"跳过第{number}集-{title}：还没有配音（{folder}），配好后再生成一次")
+            continue
+        video = episode_video(where.videos(douyin_root, lesson_dir), lecture, number)
+        tsx = where.animations(douyin_root, lecture, digits) / f"Ep{number}.tsx"
         episodes.append(
             Episode(
                 number,
                 title,
                 sheet,
-                find_timing(douyin_root, name, number),
+                timing,
                 tsx if tsx.exists() else None,
-                latest_version(videos),
+                video,
             )
+        )
+    return episodes
+
+
+EXTRA_MANIFEST = "额外视频.json"
+_EXTRA_FIELDS = ("标题", "讲解稿", "配音", "成片")
+# Internal numbers for extra videos: unique, never shown (they have no 第N集).
+EXTRA_NUMBER_BASE = 900
+
+
+def extra_episodes(lesson_dir: Path, douyin_root: Path) -> list[Episode]:
+    """Videos listed in ``额外视频.json``: made before the 第N集 series.
+
+    Each entry names its own files, so nothing has to be renamed or moved::
+
+        {"视频": [{"标题": "基础篇",
+                  "讲解稿": "分镜脚本-基础篇（Remotion讲解）.md",   # in the lesson folder
+                  "配音": "加乘原理综合-基础篇",                   # folder under 配音/
+                  "成片": "08加乘原理/加乘原理综合-基础篇.mp4",     # under remotion/out/
+                  "动画工程": "l8basic/L8Basic.tsx"}]}            # under remotion/src/
+    """
+    path = lesson_dir / EXTRA_MANIFEST
+    if not path.is_file():
+        return []
+    try:
+        items = json.loads(read_text(path)).get("视频")
+    except (ValueError, AttributeError) as exc:
+        raise ValueError(f"{EXTRA_MANIFEST} 不是有效的 JSON：{exc}") from exc
+    if not isinstance(items, list) or not items:
+        raise ValueError(f"{EXTRA_MANIFEST} 里要有「视频」列表")
+    episodes: list[Episode] = []
+    for i, item in enumerate(items, start=1):
+        where = f"{EXTRA_MANIFEST} 第{i}项"
+        if not isinstance(item, dict) or any(
+            not str(item.get(k) or "").strip() for k in _EXTRA_FIELDS
+        ):
+            raise ValueError(f"{where}：{'、'.join(_EXTRA_FIELDS)} 都要填")
+        title = str(item["标题"]).strip()
+        if re.search(r'[\\/:*?"<>|]', title) or any(e.title == title for e in episodes):
+            raise ValueError(f"{where}：标题「{title}」重复或含有文件名不能用的字符")
+        sheet = lesson_dir / str(item["讲解稿"])
+        timing = douyin_root / "配音" / str(item["配音"]) / "timing.json"
+        video = douyin_root / "remotion" / "out" / str(item["成片"])
+        tsx_name = str(item.get("动画工程") or "").strip()
+        tsx = douyin_root / "remotion" / "src" / tsx_name if tsx_name else None
+        for label, file in (("讲解稿", sheet), ("配音 timing.json", timing), ("成片", video)):
+            if not file.is_file():
+                raise FileNotFoundError(f"{where}「{title}」：找不到{label} {file}")
+        if tsx is not None and not tsx.is_file():
+            raise FileNotFoundError(f"{where}「{title}」：找不到动画工程 {tsx}")
+        episodes.append(
+            Episode(EXTRA_NUMBER_BASE + i, title, sheet, timing, tsx, video, extra=True, order=i)
         )
     return episodes
 
@@ -397,7 +541,7 @@ def load_clips(timing_path: Path) -> list[tuple[str, dict]]:
     return sorted(clips, key=lambda kv: clip_sort_key(kv[0]))
 
 
-def build_lines(episode: Episode, wrapper: str | None) -> tuple[list[Line], list[float]]:
+def build_lines(episode: Episode, wrapper: Layout | None) -> tuple[list[Line], list[float]]:
     clips = load_clips(episode.timing)
     durations = [float(c["duration"]) for _, c in clips]
     offsets = clip_offsets(durations, wrapper) if wrapper else [0.0] * len(clips)
@@ -423,7 +567,7 @@ def build_lines(episode: Episode, wrapper: str | None) -> tuple[list[Line], list
     return lines, durations
 
 
-def render_dialogue(code_name: str, number: int, lines: list[Line], absolute: bool) -> list[str]:
+def render_dialogue(code_name: str, tag: str, lines: list[Line], absolute: bool) -> list[str]:
     out = ["## 逐段对白与画面", ""]
     if not absolute:
         out += ["> 注意：没有找到动画工程，时间为段内相对时间。", ""]
@@ -431,7 +575,7 @@ def render_dialogue(code_name: str, number: int, lines: list[Line], absolute: bo
     for clip in clips:
         group = [ln for ln in lines if ln.clip == clip]
         out += [
-            f"### {code_name} 第{number}集 · {clip}（{fmt_time(group[0].start)}–{fmt_time(group[-1].end)}）",
+            f"### {code_name} {tag} · {clip}（{fmt_time(group[0].start)}–{fmt_time(group[-1].end)}）",
             "",
         ]
         for ln in group:
@@ -449,15 +593,15 @@ def render_episode(
     episode: Episode,
     lines: list[Line],
     durations: list[float],
-    wrapper: str | None,
+    wrapper: Layout | None,
 ) -> str:
     sections = kept_sections(read_text(episode.sheet))
     video = episode.video.name if episode.video else "（未找到成片）"
     length = fmt_time(episode_frames(durations, wrapper) / FPS) if wrapper else "未知"
     head = [
-        f"# {code_name} · 第{episode.number}集 · {episode.title}（教学版）",
+        f"# {code_name} · {episode.heading}（教学版）",
         "",
-        f"> {grade}数学思维 · {code_name} · 第{episode.number}集。成片：{video}，时长约 {length}。",
+        f"> {grade}数学思维 · {code_name} · {episode.tag}。成片：{video}，时长约 {length}。",
         "> 由 coco/tools/build_lesson_notes.py 从讲解总表和配音 timing.json 生成，供 AI 辅导检索。",
         "> 讲解时请沿用视频里的画法和说法。",
         "",
@@ -467,7 +611,7 @@ def render_episode(
     body = (
         method
         + [""]
-        + render_dialogue(code_name, episode.number, lines, wrapper is not None)
+        + render_dialogue(code_name, episode.tag, lines, wrapper is not None)
         + math_checks
     )
     return "\n".join(head + body).rstrip() + "\n"
@@ -494,18 +638,23 @@ class Output:
 def build_episode(grade: str, code_name: str, episode: Episode) -> list[Output]:
     wrapper = episode_wrapper(episode.tsx)
     lines, durations = build_lines(episode, wrapper)
-    stem = f"{code_name}-第{episode.number}集-{episode.title}"
+    stem = f"{code_name}-{episode.stem}"
     timeline = {
         "lesson": code_name,
         "episode": episode.number,
         "title": episode.title,
-        "video": episode.video.name if episode.video else None,
+        # Extra videos live outside the lesson's video folder: keep their full path.
+        "video": (str(episode.video) if episode.extra else episode.video.name)
+        if episode.video
+        else None,
         "absolute_times": wrapper is not None,
+        "order": episode.order or episode.number,
+        "display": f"{episode.stem}.mp4",
         "lines": [asdict(ln) for ln in lines],
     }
     matched = sum(1 for ln in lines if ln.visual) * 100 // max(len(lines), 1)
-    layout = WRAPPERS[wrapper].label if wrapper else NO_WRAPPER_LABEL
-    report = f"第{episode.number}集  画面匹配 {matched:3d}%  {layout}  -> {stem}.md"
+    layout = layout_spec(wrapper).label if wrapper else NO_WRAPPER_LABEL
+    report = f"{episode.tag}  画面匹配 {matched:3d}%  {layout}  -> {stem}.md"
     return [
         Output(
             f"notes/{stem}.md",
@@ -517,17 +666,29 @@ def build_episode(grade: str, code_name: str, episode: Episode) -> list[Output]:
 
 
 def build_lesson(
-    lesson_dir: Path, douyin_root: Path, voice_name: str = ""
+    lesson_dir: Path,
+    douyin_root: Path,
+    voice_name: str = "",
+    where: Locations = Locations(),
+    skipped: list[str] | None = None,
+    grade: str = "",
 ) -> tuple[str, str, list[Output]]:
     """Build every output in memory so a bad file never leaves half a lesson.
 
     ``voice_name`` is the name used in the 配音 folders when it differs from
     the lesson folder (四年级-Q10相遇问题II is voiced as 行程问题II-第N集-…).
     """
-    grade, code_name, name, lecture = lesson_identity(lesson_dir)
-    episodes = discover_episodes(lesson_dir, douyin_root, lecture, voice_name.strip() or name)
-    if not episodes:
+    folder_grade, code_name, name, lecture = lesson_identity(lesson_dir)
+    # A folder named with the wrong grade can be imported under the right one.
+    grade = grade.strip() or folder_grade
+    extras = extra_episodes(lesson_dir, douyin_root)
+    numbered = discover_episodes(
+        lesson_dir, douyin_root, lecture, voice_name.strip() or name, where, skipped
+    )
+    if not numbered and not extras:
         raise FileNotFoundError(f"课程目录里没有「讲解总表-第N集-*.md」：{lesson_dir}")
+    # Extra videos first (manifest order), then 第1集, 第2集, …
+    episodes = extras + [replace(ep, order=len(extras) + ep.number) for ep in numbered]
     outputs = [o for ep in episodes for o in build_episode(grade, code_name, ep)]
     summary = latest_version(list(lesson_dir.glob("讲解总表-*复习合集*.md")))
     if summary:
@@ -565,6 +726,19 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         default="",
         help="配音文件夹里的讲名，和课程目录名不同时填写（如 行程问题II）",
     )
+    parser.add_argument("--voice-root", type=Path, default=None, help="配音根目录（默认 douYinGZ/配音）")
+    parser.add_argument(
+        "--video-dir", type=Path, default=None, help="成片目录（默认 remotion/out/<课程目录名>）"
+    )
+    parser.add_argument(
+        "--tsx-dir", type=Path, default=None, help="动画工程目录（默认 remotion/src/l<讲次>）"
+    )
+    parser.add_argument(
+        "--skip-missing-voice", action="store_true", help="还没配音的集先跳过，不报错"
+    )
+    parser.add_argument(
+        "--grade", default="", help="按这个年级导入（课程目录名里的年级写错时用，如 四年级）"
+    )
     return parser.parse_args(argv)
 
 
@@ -576,12 +750,23 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     douyin_root = (args.douyin_root or lesson_dir.parent.parent).resolve()
     try:
-        grade, code_name, outputs = build_lesson(lesson_dir, douyin_root, args.voice_name)
+        where = Locations(
+            args.voice_root.resolve() if args.voice_root else None,
+            args.video_dir.resolve() if args.video_dir else None,
+            args.tsx_dir.resolve() if args.tsx_dir else None,
+            args.skip_missing_voice,
+        )
+        skipped: list[str] = []
+        grade, code_name, outputs = build_lesson(
+            lesson_dir, douyin_root, args.voice_name, where, skipped, args.grade
+        )
     except (ValueError, FileNotFoundError, KeyError) as exc:
         print(f"生成失败，未写入任何文件：{exc}", file=sys.stderr)
         return 2
     out_dir = args.out_root / grade / code_name
     write_outputs(out_dir, outputs)
+    for note in skipped:
+        print(note)
     for out in outputs:
         if out.report:
             print(out.report)

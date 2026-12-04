@@ -49,10 +49,18 @@ class Episode:
     title: str
     video: Path
     lines: tuple[Line, ...]
+    # Position in the folder and file name shown there. Older timelines lack
+    # both: 第N集 order and the 第N集-title name.
+    order: int = 0
+    display: str = ""
 
     @property
     def display_name(self) -> str:
-        return f"第{self.number}集-{self.title}.mp4"
+        return self.display or f"第{self.number}集-{self.title}.mp4"
+
+    @property
+    def sort_key(self) -> tuple[int, int]:
+        return (self.order or self.number, self.number)
 
 
 def load_episode(timeline: Path, video_dir: Path) -> Episode:
@@ -68,10 +76,18 @@ def load_episode(timeline: Path, video_dir: Path) -> Episode:
         raise ValueError(f"{timeline.name}: 没有台词")
     if any(b.start < a.start for a, b in zip(lines, lines[1:])):
         raise ValueError(f"{timeline.name}: 台词时间不是递增的")
+    # An absolute path (extra videos from another render folder) wins over video_dir.
     video = video_dir / str(data["video"])
     if not video.is_file():
         raise FileNotFoundError(f"找不到视频 {video}")
-    return Episode(int(data["episode"]), str(data["title"]), video, lines)
+    return Episode(
+        int(data["episode"]),
+        str(data["title"]),
+        video,
+        lines,
+        order=int(data.get("order") or 0),
+        display=str(data.get("display") or ""),
+    )
 
 
 def discover(lesson_dir: Path, video_dir: Path) -> list[Episode]:
@@ -80,7 +96,17 @@ def discover(lesson_dir: Path, video_dir: Path) -> list[Episode]:
         raise FileNotFoundError(
             f"{lesson_dir / 'timeline'} 里没有时间轴文件，先运行 build_lesson_notes.py"
         )
-    episodes = sorted((load_episode(t, video_dir) for t in timelines), key=lambda e: e.number)
+    ready = []
+    for timeline in timelines:
+        # Notes can be written before an episode is rendered (no video yet):
+        # skip it until the video exists instead of failing the whole lesson.
+        if json.loads(timeline.read_text(encoding="utf-8-sig")).get("video") is None:
+            print(f"跳过 {timeline.stem}：还没有成片，渲染好后重跑第 1 步再导入")
+            continue
+        ready.append(load_episode(timeline, video_dir))
+    if not ready:
+        raise FileNotFoundError("这一讲还没有任何渲染好的成片可以导入")
+    episodes = sorted(ready, key=lambda e: e.sort_key)
     numbers = [e.number for e in episodes]
     if len(set(numbers)) != len(numbers):
         raise ValueError(f"集数重复：{numbers}")
@@ -145,6 +171,18 @@ async def import_episode(episode: Episode, catalog: Any, store: Any) -> str:
     return record.material_id
 
 
+def folder_order(current: list[tuple[str, str]], episodes: list[Episode]) -> list[str]:
+    """Material ids of a folder ``(id, filename)`` sorted by the lesson's episode order.
+
+    Videos imported in an earlier run (``--only``) are placed by their file
+    name; anything that is not one of this lesson's episodes keeps its place at
+    the end.
+    """
+    rank = {e.display_name: i for i, e in enumerate(sorted(episodes, key=lambda e: e.sort_key))}
+    known = sorted((rank[name], mid) for mid, name in current if name in rank)
+    return [mid for _, mid in known] + [mid for mid, name in current if name not in rank]
+
+
 def put_in_folder(catalog: Any, title: str, material_ids: list[str]) -> str:
     """Create or reuse the lesson folder and keep the episodes in order."""
     existing = next((w for w in catalog.list_workspaces() if w.title == title), None)
@@ -163,7 +201,8 @@ async def run(lesson_dir: Path, video_dir: Path, folder: str, only: set[int]) ->
     from deeptutor.reading.catalog_store import ReadingCatalogStore
     from deeptutor.reading.store import ReadingStore
 
-    episodes = [e for e in discover(lesson_dir, video_dir) if not only or e.number in only]
+    every = discover(lesson_dir, video_dir)
+    episodes = [e for e in every if not only or e.number in only]
     if not shutil.which("ffprobe"):
         print("提示：没找到 ffprobe，视频不会有时长和封面（可把 ffmpeg 目录加进 PATH）")
     for episode in episodes:
@@ -175,8 +214,11 @@ async def run(lesson_dir: Path, video_dir: Path, folder: str, only: set[int]) ->
     for episode in episodes:
         material_id = await import_episode(episode, catalog, store)
         ids.append(material_id)
-        print(f"✓ 第{episode.number}集 {episode.title}：{len(episode.lines)} 句台词")
+        print(f"✓ {episode.display_name.removesuffix('.mp4')}：{len(episode.lines)} 句台词")
     workspace_id = put_in_folder(catalog, folder, ids)
+    tabs = catalog.get_workspace(workspace_id).tabs
+    current = [(t.material.material_id, t.material.filename) for t in tabs]
+    catalog.reorder_materials(workspace_id, folder_order(current, every))
     print(f"已放进文件夹「{folder}」（{workspace_id}），共 {len(ids)} 集")
     return 0
 

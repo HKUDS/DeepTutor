@@ -135,6 +135,18 @@ def test_existing_document_is_not_overwritten(tmp_path: Path) -> None:
     assert doc.read_text(encoding="utf-8") == "手工改过"
 
 
+def test_existing_document_can_be_skipped(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Adding a PDF later re-runs step 2: the already-checked 整理稿 is left alone."""
+    doc, _ = dm.output_paths(tmp_path, "t")
+    doc.write_text("手工改过", encoding="utf-8")
+    code = asyncio.run(dm.run([tmp_path], "t", "讲义", tmp_path, False, skip_existing=True))
+    assert code == 0
+    assert "已整理过，跳过" in capsys.readouterr().out
+    assert doc.read_text(encoding="utf-8") == "手工改过"
+
+
 def test_check_report_is_outside_the_import_folder(tmp_path: Path) -> None:
     doc, check = dm.output_paths(tmp_path, "t")
     assert doc.parent == tmp_path and check.parent != tmp_path

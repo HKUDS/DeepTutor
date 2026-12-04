@@ -53,6 +53,12 @@ import KbLinkedFoldersSection from "./KbLinkedFoldersSection";
 import KbWebSourcesSection from "./KbWebSourcesSection";
 import KbMarginNoteDevicesSection from "./KbMarginNoteDevicesSection";
 import KbKiwixArticlesSection from "./KbKiwixArticlesSection";
+import LessonImport from "@/components/coco/knowledge/LessonImport";
+import {
+  LESSONS_CHROME,
+  withLessonSection,
+  type CocoKbSection,
+} from "@/components/coco/knowledge/sections";
 import KnowledgeEngineIcon, {
   knowledgeSourceIconId,
 } from "./KnowledgeEngineIcon";
@@ -91,7 +97,7 @@ interface KnowledgeBaseDetailProps {
 }
 
 const SECTION_CHROME: Record<
-  KbDetailSection,
+  CocoKbSection,
   { label: string; Icon: typeof FileText }
 > = {
   files: { label: "Files", Icon: FileText },
@@ -103,10 +109,11 @@ const SECTION_CHROME: Record<
   devices: { label: "Devices", Icon: Smartphone },
   kiwix: { label: "Articles", Icon: FileText },
   settings: { label: "Settings", Icon: SettingsIcon },
+  lessons: LESSONS_CHROME,
 };
 
 /** Sections that fill the detail body edge-to-edge (no max-w wrapper). */
-const FULL_BLEED_SECTIONS = new Set<KbDetailSection>(["files"]);
+const FULL_BLEED_SECTIONS = new Set<CocoKbSection>(["files"]);
 
 export default function KnowledgeBaseDetail({
   kb,
@@ -127,7 +134,7 @@ export default function KnowledgeBaseDetail({
   onBack,
 }: KnowledgeBaseDetailProps) {
   const { t } = useTranslation();
-  const [section, setSection] = useState<KbDetailSection>("files");
+  const [section, setSection] = useState<CocoKbSection>("files");
   const [retrySubmitting, setRetrySubmitting] = useState(false);
 
   if (!kb) {
@@ -198,7 +205,7 @@ export default function KnowledgeBaseDetail({
     }
   };
 
-  const sections = kbDetailSections(kb);
+  const sections = withLessonSection(kbDetailSections(kb), kb);
   // Switching to a KB without the selected section (a MarginNote library has
   // no Files tab) falls back to its first, instead of rendering nothing.
   const activeSection = sections.includes(section) ? section : sections[0];
@@ -366,6 +373,9 @@ export default function KnowledgeBaseDetail({
                           )
                   }
                 />
+              )}
+              {activeSection === "lessons" && (
+                <LessonImport key={knowledgeBaseRef(kb)} kbName={kb.name} />
               )}
               {activeSection === "github" && (
                 <KbGitHubSourcesSection kbName={knowledgeBaseRef(kb)} />

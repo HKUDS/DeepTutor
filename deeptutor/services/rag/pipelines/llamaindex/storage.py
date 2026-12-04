@@ -271,11 +271,16 @@ def _recover_candidate_swap(candidate: Path) -> None:
 def _swap_candidate_snapshot(candidate: Path, snapshot: Path) -> None:
     _recover_candidate_swap(candidate)
     backup = candidate.parent / f".{candidate.name}.previous-{uuid4().hex}"
+    from deeptutor.coco.retry_rename import replace_with_retry
+
     if candidate.exists():
-        candidate.replace(backup)
+        replace_with_retry(candidate, backup)
         _fsync_directory(candidate.parent)
     try:
-        snapshot.replace(candidate)
+        # CoCo fork: on Windows a just-written folder is often briefly held
+        # open (antivirus / search indexer), so renaming it fails with
+        # "Access is denied". Retry for a few seconds instead of failing.
+        replace_with_retry(snapshot, candidate)
         _fsync_directory(candidate.parent)
     except BaseException:
         if not candidate.exists() and backup.exists():
@@ -358,33 +363,60 @@ def create_resumable_index(
         for key in sorted(completed_keys):
             checkpoint_callback(source_records[key].path, True)
 
-    for key, document_group in grouped.items():
-        if key in completed_keys:
-            continue
-        nodes = ingestion.documents_to_nodes(document_group, show_progress=show_progress)
-        if index is None:
-            storage_context = vector_store.storage_context_for_nodes(
-                nodes, vector_index_config_from_settings()
-            )
-            index = VectorStoreIndex(
-                nodes=nodes,
-                storage_context=storage_context,
-                show_progress=show_progress,
-                embed_model=ingestion.current_embedding(),
-            )
-        else:
-            index.insert_nodes(nodes)
-        completed_keys.add(key)
+    # CoCo fork: a snapshot rewrites the whole candidate index, so taking one
+    # after every source made rebuilds quadratic (34 small md files: ~55 s).
+    # Snapshot at most every CHECKPOINT_INTERVAL_SECONDS and after the last
+    # source; with the embedding cache a lost interval costs little to redo.
+    from deeptutor.coco.checkpoint_pacing import CheckpointPacer
+
+    pacer = CheckpointPacer()
+    pending = [key for key in grouped if key not in completed_keys]
+    unsaved_groups: list[Any] = []
+    unsaved_keys: list[Path] = []
+
+    def flush() -> None:
+        nonlocal unsaved_groups, unsaved_keys
         _write_embedding_snapshot(
             index,
             storage_dir,
             source_records=source_records,
             completed_keys=completed_keys,
-            document_group=document_group,
+            document_group=unsaved_groups,
             signature=signature,
         )
+        pacer.saved()
         if checkpoint_callback is not None:
-            checkpoint_callback(source_records[key].path, False)
+            for path in unsaved_keys:
+                checkpoint_callback(path, False)
+        unsaved_groups, unsaved_keys = [], []
+
+    for key, document_group in grouped.items():
+        if key in completed_keys:
+            continue
+        try:
+            nodes = ingestion.documents_to_nodes(document_group, show_progress=show_progress)
+            if index is None:
+                storage_context = vector_store.storage_context_for_nodes(
+                    nodes, vector_index_config_from_settings()
+                )
+                index = VectorStoreIndex(
+                    nodes=nodes,
+                    storage_context=storage_context,
+                    show_progress=show_progress,
+                    embed_model=ingestion.current_embedding(),
+                )
+            else:
+                index.insert_nodes(nodes)
+        except Exception:
+            # Keep the sources finished since the last snapshot resumable.
+            if unsaved_keys and index is not None:
+                flush()
+            raise
+        completed_keys.add(key)
+        unsaved_groups.extend(document_group)
+        unsaved_keys.append(source_records[key].path)
+        if pacer.due(last=key == pending[-1]):
+            flush()
     return len(documents)
 
 

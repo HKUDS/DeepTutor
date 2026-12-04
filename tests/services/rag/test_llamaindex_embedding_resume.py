@@ -53,6 +53,8 @@ async def test_rebuild_resumes_completed_documents_after_failure(
     second.write_text("The second source explains sampling.", encoding="utf-8")
 
     monkeypatch.setattr(Settings, "_embed_model", MockEmbedding(embed_dim=4))
+    # CoCo fork paces checkpoints; this test needs one per source.
+    monkeypatch.setattr("deeptutor.coco.checkpoint_pacing.CHECKPOINT_INTERVAL_SECONDS", 0.0)
     monkeypatch.setattr(
         storage.retrievers, "persist_bm25_retriever", lambda *_args, **_kwargs: False
     )

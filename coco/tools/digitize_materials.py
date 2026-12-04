@@ -448,9 +448,19 @@ def output_paths(out_dir: Path, title: str) -> tuple[Path, Path]:
     return out_dir / f"{title}.md", out_dir / "核对" / f"{title}.md"
 
 
-async def run(sources: list[Path], title: str, kind: str, out_dir: Path, force: bool) -> int:
+async def run(
+    sources: list[Path],
+    title: str,
+    kind: str,
+    out_dir: Path,
+    force: bool,
+    skip_existing: bool = False,
+) -> int:
     os.environ.setdefault("DEEPTUTOR_HOME", str(REPO_ROOT))
     doc_path, check_path = output_paths(out_dir, title)
+    if doc_path.exists() and not force and skip_existing:
+        print(f"已整理过，跳过：{doc_path.name}（要重新整理就加 --force）")
+        return 0
     if doc_path.exists() and not force:
         raise FileExistsError(
             f"{doc_path} 已存在（可能有手工改过的内容）。确定要重新生成就加 --force"
@@ -479,10 +489,20 @@ def main() -> int:
     parser.add_argument("--kind", choices=sorted(PROMPTS), default="讲义")
     parser.add_argument("--out-dir", type=Path, required=True, help="一般是这一讲的 materials 目录")
     parser.add_argument("--force", action="store_true", help="覆盖已有的 md")
+    parser.add_argument(
+        "--skip-existing", action="store_true", help="已整理过（md 已存在）就跳过，不报错"
+    )
     args = parser.parse_args()
     try:
         return asyncio.run(
-            run(args.source, args.title, args.kind, args.out_dir.resolve(), args.force)
+            run(
+                args.source,
+                args.title,
+                args.kind,
+                args.out_dir.resolve(),
+                args.force,
+                args.skip_existing,
+            )
         )
     except (FileNotFoundError, FileExistsError, RuntimeError) as exc:
         print(f"错误：{exc}", file=sys.stderr)

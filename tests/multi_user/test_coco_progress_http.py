@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 import sqlite3
 
@@ -248,3 +249,66 @@ def test_think_card_rejects_oversized_text(setup) -> None:
         "/api/reading/coco/think-card", json={"text": "题" * 5000}, headers=_auth("coco")
     )
     assert response.status_code == 422
+
+
+def test_lesson_import_is_admin_only_and_validates_input(setup, tmp_path, monkeypatch) -> None:
+    from deeptutor.coco import lesson_import, lesson_options
+
+    client, _ = setup
+    monkeypatch.setattr(lesson_import, "kb_raw_dir", lambda kb: tmp_path / kb / "raw")
+    (tmp_path / "四年级数学思维" / "raw").mkdir(parents=True)
+    root = tmp_path / "douYinGZ"
+    (root / "配音").mkdir(parents=True)
+    settings_file = tmp_path / "lesson_import.json"
+    monkeypatch.setattr(lesson_options, "settings_path", lambda: settings_file)
+    settings_file.write_text(json.dumps({"douyin_root": str(root)}), encoding="utf-8")
+    body = {"kb": "四年级数学思维", "lesson": "四年级-Q11平均数II", "step": "notes"}
+    run = "/api/coco/admin/lessons/run"
+
+    assert client.post(run, json=body, headers=_auth("coco")).status_code == 403
+    missing = client.post(run, json=body, headers=_auth("root"))
+    assert missing.status_code == 400 and "找不到文件夹" in missing.json()["detail"]
+    assert client.post(run, json={**body, "kb": "../x"}, headers=_auth("root")).status_code == 404
+    assert client.post(run, json={**body, "step": "rm"}, headers=_auth("root")).status_code == 422
+    assert client.get("/api/coco/admin/lessons/jobs/nope", headers=_auth("root")).status_code == 404
+
+    (root / "剧情主题" / "四年级-Q11平均数II").mkdir(parents=True)
+    for ref in ["四年级数学思维", "account:kb:四年级数学思维"]:
+        listed = client.get(f"/api/coco/admin/lessons?kb={ref}", headers=_auth("root"))
+        assert listed.status_code == 200, listed.text
+        body_json = listed.json()
+        assert [row["key"] for row in body_json["lessons"]] == ["四年级-Q11平均数II"]
+        assert body_json["learners"] == ["coco"]
+    no_video = client.post(run, json=body, headers=_auth("root"))
+    assert no_video.status_code == 400 and "没有视频" in no_video.json()["detail"]
+    bad_ref = client.get("/api/coco/admin/lessons?kb=account:kb:../x", headers=_auth("root"))
+    assert bad_ref.status_code == 404
+
+    options = "/api/coco/admin/lessons/options"
+    saved = client.put(
+        options,
+        json={"lesson": "四年级-Q11平均数II", "options": {"folder": "第11讲"}},
+        headers=_auth("root"),
+    )
+    assert saved.status_code == 200 and saved.json()["folder"] == "第11讲"
+    stored = json.loads(settings_file.read_text(encoding="utf-8"))
+    assert stored["lessons"]["四年级-Q11平均数II"] == {"folder": "第11讲"}
+    refused = client.put(
+        options,
+        json={"lesson": "四年级-Q11平均数II", "options": {"learner": "plain"}},
+        headers=_auth("root"),
+    )
+    assert refused.status_code == 400  # not a learner account
+
+    browse = client.get(f"/api/coco/admin/lessons/browse?path={root}", headers=_auth("root"))
+    assert sorted(Path(d).name for d in browse.json()["dirs"]) == ["剧情主题", "配音"]
+    assert (
+        client.get("/api/coco/admin/lessons/browse?path=x", headers=_auth("coco")).status_code
+        == 403
+    )
+    no_root = client.put(
+        "/api/coco/admin/lessons/settings",
+        json={"douyin_root": str(tmp_path / "没有")},
+        headers=_auth("root"),
+    )
+    assert no_root.status_code == 400

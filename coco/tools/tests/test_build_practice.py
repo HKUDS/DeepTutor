@@ -218,3 +218,79 @@ def test_choice_csv_imports_as_graded_single_choice(tmp_path: Path) -> None:
     (q,) = preview(path.read_bytes(), path.name)["questions"]
     assert q["question_type"] == "single_choice" and q["correct_answer"] == "C"
     assert check_answer(q, "C") is True and check_answer(q, "B") is False
+
+
+WORKBOOK = """# Q03数形结合-练习册
+
+## Practice 第1题
+
+> 出处：练习册.pdf 第1页
+
+**题目**
+
+11个连续自然数的和是1870，其中最大的自然数是____。
+
+**答案**
+
+175
+
+**解析**
+
+1870÷11＋5＝175
+"""
+
+EXTENSION = """# Q03数形结合-拓展题
+
+## 知识点：平方差公式
+
+> 出处：拓展题 第1页
+
+a²－b²＝(a＋b)(a－b)
+
+## 第1题
+
+**题目**
+
+满足24²＋a²＝c²的非零自然数对(a,c)共有____对。
+
+**答案**
+
+7
+
+## 第2题
+
+**题目**
+
+没有答案的题
+"""
+
+
+def test_workbook_keeps_its_practice_sections() -> None:
+    result = bp.extract_from(WORKBOOK, "Q03数形结合", "练习册")
+    (question,) = result.questions
+    assert (question.label, question.answer, question.difficulty) == ("Practice 第1题", "175", "中")
+
+
+def test_sheet_without_sections_is_all_practice() -> None:
+    result = bp.extract_from(EXTENSION, "Q03数形结合", "拓展题")
+    (question,) = result.questions  # 知识点 skipped, no-answer one reported
+    assert question.label == "拓展题 第1题" and question.difficulty == "难"
+    assert "拓展题" in question.tags
+    assert result.problems == ("拓展题 第2题：缺少答案，没有写进练习",)
+
+
+def test_main_reads_the_chosen_documents(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lesson = tmp_path / "四年级" / "Q03数形结合"
+    materials = lesson / "materials"
+    materials.mkdir(parents=True)
+    (materials / "Q03数形结合-练习册.md").write_text(WORKBOOK, encoding="utf-8")
+    (materials / "Q03数形结合-拓展题.md").write_text(EXTENSION, encoding="utf-8")
+    args = ["x", "--lesson-dir", str(lesson), "--out-dir", str(tmp_path / "out")]
+    monkeypatch.setattr(sys, "argv", [*args, "--from", "练习册", "拓展题"])
+    assert bp.main() == 0
+    out = capsys.readouterr().out
+    assert "Q03数形结合-练习册.md：1 题" in out and "共 2 题" in out
+    monkeypatch.setattr(sys, "argv", [*args, "--from", "教师版"])
+    assert bp.main() == 2  # no 教师版 here

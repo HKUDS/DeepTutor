@@ -227,6 +227,24 @@ def test_lesson_identity() -> None:
         bln.lesson_identity(Path("随便的目录"))
 
 
+def test_lesson_identity_accepts_other_lecture_codes() -> None:
+    assert bln.lesson_identity(Path("四年级-08加乘原理综合")) == (
+        "四年级",
+        "08加乘原理综合",
+        "加乘原理综合",
+        8,
+    )
+    assert bln.lesson_identity(Path("四年级-X04乘除法数字谜"))[1:] == (
+        "X04乘除法数字谜",
+        "乘除法数字谜",
+        4,
+    )
+    # Two lectures in one: the Remotion project is l910.
+    assert bln.lesson_identity(Path("四年级-X0910相遇追及问题"))[3] == 910
+    with pytest.raises(ValueError):
+        bln.lesson_identity(Path("四年级-加乘原理"))
+
+
 # -------------------------------------------------------------- end to end
 
 
@@ -337,3 +355,140 @@ def test_pause_cue_detection() -> None:
     assert bln._PAUSE_RE.search("六十分是摊平得到的。暂停，先画图。")
     assert not bln._PAUSE_RE.search("这次不用暂停，直接说。")
     assert not bln._PAUSE_RE.search("别暂停，接着看。")
+
+
+# ------------------------------------------------------------- extra videos
+
+
+def test_plain_series_reads_its_cover_length(tmp_path: Path) -> None:
+    tsx = tmp_path / "L8.tsx"
+    tsx.write_text(
+        "const COVER_FRAMES = Math.round(2 * G_FPS);\n<Series><Series.Sequence/></Series>",
+        encoding="utf-8",
+    )
+    layout = bln.episode_wrapper(tsx)
+    assert bln.layout_spec(layout).label == "片头2秒·无过渡"
+    assert bln.clip_offsets([10, 20], layout) == pytest.approx([2.0, 12.0])
+    tsx.write_text("<Series><Series.Sequence/></Series>", encoding="utf-8")
+    assert bln.clip_offsets([10, 20], bln.episode_wrapper(tsx)) == pytest.approx([0.0, 10.0])
+
+
+def add_extra_video(lesson: Path, title: str = "基础篇") -> dict:
+    root = lesson.parent.parent
+    (lesson / f"分镜脚本-{title}.md").write_text("## 怎么讲\n先分类。\n", encoding="utf-8")
+    voice = root / "配音" / f"平均数II-{title}"
+    voice.mkdir(parents=True)
+    (voice / "timing.json").write_text(
+        json.dumps(_timing({"C01": ["这一讲讲分类。"]}), ensure_ascii=False), encoding="utf-8"
+    )
+    out = root / "remotion" / "out" / "旧版"
+    out.mkdir(parents=True, exist_ok=True)
+    (out / f"{title}.mp4").write_bytes(b"x")
+    src = root / "remotion" / "src" / "old"
+    src.mkdir(parents=True, exist_ok=True)
+    (src / f"{title}.tsx").write_text("<Series></Series>", encoding="utf-8")
+    return {
+        "标题": title,
+        "讲解稿": f"分镜脚本-{title}.md",
+        "配音": f"平均数II-{title}",
+        "成片": f"旧版/{title}.mp4",
+        "动画工程": f"old/{title}.tsx",
+    }
+
+
+def write_manifest(lesson: Path, items: list[dict]) -> None:
+    (lesson / bln.EXTRA_MANIFEST).write_text(
+        json.dumps({"视频": items}, ensure_ascii=False), encoding="utf-8"
+    )
+
+
+def test_extra_videos_are_built_first_and_named_by_title(tmp_path: Path) -> None:
+    lesson = make_lesson(tmp_path)
+    write_manifest(lesson, [add_extra_video(lesson)])
+    out_root = tmp_path / "out"
+    assert run(lesson, out_root) == 0
+    folder = out_root / "四年级" / "Q11平均数II"
+    note = (folder / "notes" / "Q11平均数II-基础篇.md").read_text(encoding="utf-8")
+    assert note.startswith("# Q11平均数II · 基础篇（教学版）") and "第901集" not in note
+    timelines = {
+        p.stem: json.loads(p.read_text(encoding="utf-8"))
+        for p in (folder / "timeline").glob("*.json")
+    }
+    extra, numbered = timelines["Q11平均数II-基础篇"], timelines["Q11平均数II-第2集-移多补少"]
+    assert (extra["order"], extra["display"], extra["absolute_times"]) == (1, "基础篇.mp4", True)
+    assert Path(extra["video"]).is_absolute()
+    assert (numbered["order"], numbered["display"]) == (3, "第2集-移多补少.mp4")
+
+
+def test_bad_extra_entries_stop_before_writing(tmp_path: Path) -> None:
+    lesson = make_lesson(tmp_path)
+    entry = add_extra_video(lesson)
+    out_root = tmp_path / "out"
+    write_manifest(lesson, [entry, dict(entry)])
+    assert run(lesson, out_root) == 2  # duplicate title
+    write_manifest(lesson, [{**entry, "成片": "旧版/没有.mp4"}])
+    assert run(lesson, out_root) == 2
+    write_manifest(lesson, [{**entry, "配音": ""}])
+    assert run(lesson, out_root) == 2
+    assert not out_root.exists()
+
+
+def test_unvoiced_episodes_can_be_skipped(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Q05: 第1–6集 voiced, 第7集 not yet — build the voiced ones."""
+    lesson = make_lesson(tmp_path)
+    (lesson / "讲解总表-第7集-回顾总结-v1.md").write_text(SHEET, encoding="utf-8")
+    out_root = tmp_path / "out"
+    assert run(lesson, out_root) == 2
+    args = ["--lesson-dir", str(lesson), "--out-root", str(out_root), "--skip-missing-voice"]
+    assert bln.main(args) == 0
+    assert "跳过第7集-回顾总结：还没有配音" in capsys.readouterr().out
+    notes = sorted(p.name for p in (out_root / "四年级" / "Q11平均数II" / "notes").iterdir())
+    assert notes == ["Q11平均数II-第2集-移多补少.md"]
+
+
+def test_voice_video_and_animation_folders_can_be_moved(tmp_path: Path) -> None:
+    lesson = make_lesson(tmp_path)
+    root = lesson.parent.parent
+    voices, src = tmp_path / "别处配音", tmp_path / "别处动画"
+    (root / "配音").rename(voices)
+    (root / "remotion" / "src" / "l11").rename(src)
+    out_root = tmp_path / "out"
+    assert run(lesson, out_root) == 2
+    args = [
+        "--lesson-dir", str(lesson), "--out-root", str(out_root),
+        "--voice-root", str(voices), "--tsx-dir", str(src), "--video-dir", str(tmp_path / "片"),
+    ]  # fmt: skip
+    assert bln.main(args) == 0
+    timeline = json.loads(
+        next((out_root / "四年级" / "Q11平均数II" / "timeline").glob("*.json")).read_text(
+            encoding="utf-8"
+        )
+    )
+    assert timeline["absolute_times"] is True  # found Ep2.tsx in the moved folder
+
+
+def test_grade_override_and_merged_lecture_names(tmp_path: Path) -> None:
+    """X0203: code l0203, videos named 第2-3讲-…, folder grade written wrong."""
+    lesson = make_lesson(tmp_path)
+    root = lesson.parent.parent
+    merged = lesson.with_name("三年级-X0203三角形")
+    lesson.rename(merged)
+    voice = root / "配音"
+    (voice / "平均数II-第2集-移多补少-v1").rename(voice / "三角形-第2集-移多补少-v1")
+    (root / "remotion" / "src" / "l11").rename(root / "remotion" / "src" / "l0203")
+    out_dir = root / "remotion" / "out" / "三年级-X0203三角形"
+    out_dir.mkdir(parents=True)
+    (out_dir / "第2-3讲-三角形-第2集-移多补少-v1.mp4").write_bytes(b"")
+    out_root = tmp_path / "out"
+    args = ["--lesson-dir", str(merged), "--out-root", str(out_root), "--grade", "四年级"]
+    assert bln.main(args) == 0
+    folder = out_root / "四年级" / "X0203三角形"
+    timeline = json.loads(next((folder / "timeline").glob("*.json")).read_text(encoding="utf-8"))
+    assert (
+        timeline["absolute_times"] is True
+        and timeline["video"] == "第2-3讲-三角形-第2集-移多补少-v1.mp4"
+    )
+    note = next((folder / "notes").glob("*.md")).read_text(encoding="utf-8")
+    assert "四年级" in note and "三年级" not in note

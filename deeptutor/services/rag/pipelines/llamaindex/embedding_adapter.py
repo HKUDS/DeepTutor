@@ -165,11 +165,21 @@ class CustomEmbedding(BaseEmbedding):
                 sink(offset + batch_num, progress.total_batches)
 
             callback = report
-        embeddings = await client.embed(
-            texts,
-            progress_callback=callback,
-            input_type="search_document",
-        )
+        async def compute(batch: List[str]) -> List[List[float]]:
+            vectors = await client.embed(
+                batch,
+                progress_callback=callback,
+                input_type="search_document",
+            )
+            return validate_embedding_batch(
+                vectors, expected_count=len(batch), binding=self._binding, model=self._model
+            )
+
+        # CoCo fork: unchanged chunks reuse their stored vector, so a rebuild
+        # only calls the API for new or edited text.
+        from deeptutor.coco.embedding_cache import embed_with_cache
+
+        embeddings = await embed_with_cache(self._fingerprint, texts, compute)
         if progress is not None:
             progress.completed_batches += (
                 len(texts) + progress.provider_batch_size - 1

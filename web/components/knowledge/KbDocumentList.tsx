@@ -26,6 +26,7 @@ import {
   type KnowledgeBaseFile,
 } from "@/features/knowledge/api/files";
 import { docIconFor, formatBytes } from "@/lib/doc-attachments";
+import { ResizeHandle, useFileListWidth } from "@/components/coco/knowledge/ResizeHandle";
 
 interface KbDocumentListProps {
   kbName: string;
@@ -114,6 +115,7 @@ export default function KbDocumentList({
   onToggleCollapsed,
 }: KbDocumentListProps) {
   const { t } = useTranslation();
+  const [listWidth, setListWidth] = useFileListWidth();
   const [files, setFiles] = useState<KnowledgeBaseFile[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -463,7 +465,11 @@ export default function KbDocumentList({
   };
 
   return (
-    <aside className="flex h-full w-[220px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--card)]/40">
+    <aside
+      className="relative flex h-full shrink-0 flex-col border-r border-[var(--border)] bg-[var(--card)]/40"
+      style={{ width: listWidth }}
+    >
+      <ResizeHandle width={listWidth} onResize={setListWidth} />
       <div className="flex items-center justify-between gap-1 px-2.5 pb-1.5 pt-2.5">
         <div className="flex min-w-0 items-center gap-1.5">
           <span className="text-[12px] font-medium text-[var(--foreground)]">
