@@ -12,40 +12,58 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from pathlib import Path
 import tempfile
 from typing import Any
 
 from deeptutor.agents._shared.capability_result import emit_capability_result
-from deeptutor.core.agentic.usage import UsageTracker
-from deeptutor.core.capability_protocol import BaseCapability, CapabilityManifest
-from deeptutor.core.context import UnifiedContext
-from deeptutor.core.stream_bus import StreamBus
+from deeptutor.core.capability_protocol import TurnCapability
+from deeptutor.core.context import Attachment, UnifiedContext
 from deeptutor.core.trace import merge_trace_metadata
 from deeptutor.i18n import StatusI18n
-from deeptutor.runtime.request_contracts import get_capability_request_schema
+from deeptutor.runtime.agentic.usage import UsageTracker
+from deeptutor.runtime.bootstrap.builtin_capabilities import builtin_capability_manifest
+from deeptutor.runtime.stream_bus import StreamBus
 
 
-class DeepQuestionCapability(BaseCapability):
-    manifest = CapabilityManifest(
-        name="deep_question",
-        description="Fast question generation (Template batches -> Generate).",
-        stages=["ideation", "generation"],
-        tools_used=["rag", "web_search", "code_execution"],
-        cli_aliases=["quiz"],
-        request_schema=get_capability_request_schema("deep_question"),
-    )
+class DeepQuestionCapability(TurnCapability):
+    manifest = builtin_capability_manifest("deep_question")
 
     async def run(self, context: UnifiedContext, stream: StreamBus) -> None:
         from deeptutor.services.llm.config import get_llm_config
-        from deeptutor.services.path_service import get_path_service
 
         llm_config = get_llm_config()
         kb_name = context.knowledge_bases[0] if context.knowledge_bases else None
         turn_id = str(context.metadata.get("turn_id", "") or context.session_id or "deep-question")
-        output_dir = get_path_service().get_task_workspace("deep_question", turn_id)
-        i18n = StatusI18n(self.name, context.language, module="question")
+        i18n = StatusI18n(self.name, context.status_language, module="question")
 
         overrides = context.config_overrides
+        mode = str(overrides.get("mode", "custom") or "custom").strip().lower()
+        topic = str(overrides.get("topic") or context.user_message or "").strip()
+        # Validate user-fixable input before allocating a workspace or invoking
+        # any provider/parser.  This keeps an empty custom request from
+        # surfacing a low-level filesystem error such as ``Operation not
+        # permitted``.
+        if mode == "custom" and not topic:
+            await stream.error(
+                i18n.t(
+                    "topic_required",
+                    "Please provide a topic before generating questions.",
+                ),
+                source=self.name,
+                metadata={"code": "topic_required", "retryable": True},
+            )
+            return
+        runtime_workspace = context.runtime.workspace
+        if runtime_workspace is not None:
+            output_dir = Path(runtime_workspace.output_dir) / "question_generation"
+            output_dir.mkdir(parents=True, exist_ok=True)
+        else:
+            # Direct legacy callers that do not construct a TurnRuntimeContext
+            # retain their historical storage path.
+            from deeptutor.services.path_service import get_path_service
+
+            output_dir = get_path_service().get_task_workspace("deep_question", turn_id)
         followup_question_context = context.metadata.get("question_followup_context", {}) or {}
         if isinstance(followup_question_context, dict) and followup_question_context.get(
             "question"
@@ -191,7 +209,7 @@ class DeepQuestionCapability(BaseCapability):
         from deeptutor.services.parsing.engines.mineru.config import MinerUError
 
         if i18n is None:
-            i18n = StatusI18n(self.name, context.language, module="question")
+            i18n = StatusI18n(self.name, context.status_language, module="question")
         paper_path = str(overrides.get("paper_path", "") or "").strip()
         max_questions = int(overrides.get("max_questions", 10) or 10)
         pdf_attachment = next(
@@ -220,7 +238,8 @@ class DeepQuestionCapability(BaseCapability):
             async with stream.stage("exploring", source=self.name):
                 await stream.thinking(message, source=self.name, stage="exploring")
 
-        if pdf_attachment and pdf_attachment.base64:
+        paper_bytes = await _uploaded_paper_bytes(pdf_attachment, context.session_id)
+        if paper_bytes is not None:
             # Bridge MinerU's progress lines (emitted from the parser worker
             # thread) back onto the event loop so the trace panel streams them
             # live — model downloads and per-page parsing would otherwise look
@@ -243,11 +262,14 @@ class DeepQuestionCapability(BaseCapability):
                         source=self.name,
                         stage="exploring",
                     )
-                    with tempfile.NamedTemporaryFile(suffix=".pdf", delete=True) as temp_pdf:
-                        temp_pdf.write(base64.b64decode(pdf_attachment.base64))
-                        temp_pdf.flush()
+                    # The parser reopens the paper by path. Windows refuses that
+                    # while a delete-on-close NamedTemporaryFile still holds it,
+                    # so write the file and close it before parsing.
+                    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
+                        temp_pdf = Path(temp_dir) / "paper.pdf"
+                        temp_pdf.write_bytes(paper_bytes)
                         templates, _ = await parse_exam_paper_to_templates(
-                            temp_pdf.name,
+                            temp_pdf,
                             max_questions=max_questions,
                             paper_mode="upload",
                             output_dir=output_dir,
@@ -445,3 +467,26 @@ class DeepQuestionCapability(BaseCapability):
                 )
 
         return _trace_bridge
+
+
+async def _uploaded_paper_bytes(attachment: Attachment | None, session_id: str) -> bytes | None:
+    """Bytes of the uploaded exam paper, or ``None`` when the turn has none.
+
+    The turn executor keeps every upload in the attachment store and clears the
+    inline ``base64`` of each document it has extracted, so a paper sent from
+    the web composer arrives here as a stored attachment only.
+    """
+    if attachment is None:
+        return None
+    if attachment.base64:
+        return base64.b64decode(attachment.base64)
+    if not (attachment.id and session_id):
+        return None
+    from deeptutor.services.storage import get_attachment_store
+
+    path = get_attachment_store().resolve_path(
+        session_id=session_id, attachment_id=attachment.id, filename=attachment.filename
+    )
+    if path is None:
+        return None
+    return await asyncio.to_thread(path.read_bytes)

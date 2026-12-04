@@ -13,11 +13,15 @@ import { config as proxyConfig } from "../proxy";
 import {
   CODEX_CALLBACK_API_PATH,
   CODEX_CALLBACK_PATH,
+  HANDOFF_PATH,
   classifyToken,
   isAuthExempt,
   isBackendPath,
   isCodexCallbackPath,
+  isRetiredPagePath,
+  isWebSocketPath,
 } from "../lib/proxy-policy";
+import { prepareBackendForwardHeaders } from "../lib/backend-forward";
 
 function makeToken(payload: Record<string, unknown>): string {
   const encode = (value: unknown) =>
@@ -26,24 +30,31 @@ function makeToken(payload: Record<string, unknown>): string {
 }
 
 test("isBackendPath matches /api and /ws paths only", () => {
-  assert.equal(isBackendPath("/api/v1/knowledge/list"), true);
+  assert.equal(isBackendPath("/api/knowledge-bases"), true);
   assert.equal(isBackendPath("/ws/chat"), true);
-  assert.equal(isBackendPath("/home"), false);
+  assert.equal(isBackendPath("/chat"), false);
   assert.equal(isBackendPath("/apidocs"), false); // no trailing slash → not backend
   assert.equal(isBackendPath("/logo.png"), false);
+  assert.equal(isWebSocketPath("/ws"), true);
+  assert.equal(isWebSocketPath("/ws/books"), true);
+  assert.equal(isWebSocketPath("/ws-extra"), false);
 });
 
 test("large knowledge uploads bypass the buffering proxy", () => {
   const matches = (url: string) =>
     unstable_doesMiddlewareMatch({ config: proxyConfig, url });
 
-  assert.equal(matches("http://localhost/api/v1/knowledge/create"), false);
+  assert.equal(matches("http://localhost/api/knowledge-bases"), false);
+  assert.equal(matches("http://localhost/api/knowledge-bases/list"), true);
   assert.equal(
-    matches("http://localhost/api/v1/knowledge/my%20kb/upload"),
+    matches("http://localhost/api/knowledge-bases/my%20kb/upload"),
     false,
   );
-  assert.equal(matches("http://localhost/api/v1/knowledge/list"), true);
-  assert.equal(matches("http://localhost/home"), true);
+  assert.equal(
+    matches("http://localhost/api/knowledge-bases/my%20kb/files"),
+    true,
+  );
+  assert.equal(matches("http://localhost/chat"), true);
 });
 
 test("backend proxy allows long-running agent requests", () => {
@@ -58,12 +69,19 @@ test("backend proxy allows long-running agent requests", () => {
 
 test("isCodexCallbackPath matches only the exact public callback path", () => {
   assert.equal(CODEX_CALLBACK_PATH, "/auth/callback");
-  assert.equal(CODEX_CALLBACK_API_PATH, "/api/v1/auth/openai-codex/callback");
+  assert.equal(CODEX_CALLBACK_API_PATH, "/api/auth/openai-codex/callback");
   assert.equal(isCodexCallbackPath("/auth/callback"), true);
   assert.equal(isCodexCallbackPath("/auth/callback/"), false);
   assert.equal(isCodexCallbackPath("/auth/callback/extra"), false);
   assert.equal(isCodexCallbackPath("/auth/callback-near"), false);
   assert.equal(isCodexCallbackPath("/Auth/callback"), false);
+});
+
+test("retired pages cannot fall through to colliding dynamic routes", () => {
+  assert.equal(isRetiredPagePath("/partners/groups"), true);
+  assert.equal(isRetiredPagePath("/partners/groups/new"), false);
+  assert.equal(isRetiredPagePath("/partners/groups/group-1"), false);
+  assert.equal(isRetiredPagePath("/partners/group-1"), false);
 });
 
 test("proxy rewrites the exact callback before backend routing and auth gating", () => {
@@ -89,22 +107,103 @@ test("isAuthExempt allows public static assets through the auth gate (issue #599
   assert.equal(isAuthExempt("/logo.png"), true);
   assert.equal(isAuthExempt("/banner.png"), true);
   assert.equal(isAuthExempt("/logo_black.png"), true);
+  assert.equal(isAuthExempt("/brand/color-logo.png"), true);
+  assert.equal(isAuthExempt("/brand/color-word.png"), true);
+  assert.equal(isAuthExempt("/brand/black-logo.png"), true);
+  assert.equal(isAuthExempt("/brand/favicon-32x32.png"), true);
   assert.equal(isAuthExempt("/apple-touch-icon.png"), true);
   assert.equal(isAuthExempt("/provider-icons/openai.svg"), true);
+  assert.equal(isAuthExempt("/pdfjs/wasm/openjpeg.wasm"), true);
 });
 
 test("isAuthExempt allows auth pages and Next internals", () => {
   assert.equal(isAuthExempt("/login"), true);
   assert.equal(isAuthExempt("/register"), true);
-  assert.equal(isAuthExempt("/_next/data/build/home.json"), true);
+  assert.equal(isAuthExempt("/_next/data/build/chat.json"), true);
   assert.equal(isAuthExempt("/favicon-32x32.png"), true);
 });
 
+test("public handoff page is exempt without exposing protected route prefixes", () => {
+  assert.equal(isAuthExempt(HANDOFF_PATH), true);
+  assert.equal(isAuthExempt("/handoff/extra"), false);
+  assert.equal(isAuthExempt("/handoff-lookalike"), false);
+});
+
+test("backend forwarding replaces client identity headers with frontend host", () => {
+  const headers = prepareBackendForwardHeaders(
+    new Headers({
+      connection: "keep-alive, x-remove-me",
+      cookie: "dt_token=session",
+      forwarded: "for=1.2.3.4;host=attacker.example",
+      host: "app.example",
+      "x-forwarded-for": "1.2.3.4",
+      "x-forwarded-host": "attacker.example",
+      "x-forwarded-proto": "https",
+      "x-real-ip": "1.2.3.4",
+      "x-deeptutor-frontend-host": "attacker.example",
+      "x-remove-me": "hop-by-hop",
+    }),
+  );
+
+  assert.equal(headers.get("x-deeptutor-frontend-host"), "app.example");
+  assert.equal(headers.get("cookie"), "dt_token=session");
+  for (const name of [
+    "connection",
+    "forwarded",
+    "x-forwarded-for",
+    "x-forwarded-host",
+    "x-forwarded-proto",
+    "x-real-ip",
+    "x-remove-me",
+  ]) {
+    assert.equal(headers.has(name), false, name);
+  }
+});
+
+test("backend forwarding does not invent a frontend host from the Next URL", () => {
+  const headers = prepareBackendForwardHeaders(new Headers({
+    "x-forwarded-host": "app.example",
+    "x-deeptutor-frontend-host": "app.example",
+  }));
+  assert.equal(headers.has("x-deeptutor-frontend-host"), false);
+});
+
+test("backend forwarding preserves only a valid WebSocket upgrade on /ws", () => {
+  const source = new Headers({
+    connection: "keep-alive, Upgrade, x-remove-me",
+    upgrade: "websocket",
+    host: "app.example",
+    "sec-websocket-key": "test-key",
+    "x-forwarded-for": "1.2.3.4",
+    "x-remove-me": "hop-by-hop",
+  });
+  const websocket = prepareBackendForwardHeaders(source, {
+    allowWebSocketUpgrade: true,
+  });
+  assert.equal(websocket.get("connection"), "Upgrade");
+  assert.equal(websocket.get("upgrade"), "websocket");
+  assert.equal(websocket.get("sec-websocket-key"), "test-key");
+  assert.equal(websocket.get("x-deeptutor-frontend-host"), "app.example");
+  assert.equal(websocket.has("x-forwarded-for"), false);
+  assert.equal(websocket.has("x-remove-me"), false);
+
+  const http = prepareBackendForwardHeaders(source);
+  assert.equal(http.has("connection"), false);
+  assert.equal(http.has("upgrade"), false);
+
+  const invalid = prepareBackendForwardHeaders(
+    new Headers({ connection: "Upgrade", upgrade: "h2c" }),
+    { allowWebSocketUpgrade: true },
+  );
+  assert.equal(invalid.has("connection"), false);
+  assert.equal(invalid.has("upgrade"), false);
+});
+
 test("isAuthExempt does NOT exempt protected app routes", () => {
-  assert.equal(isAuthExempt("/home"), false);
+  assert.equal(isAuthExempt("/chat"), false);
   assert.equal(isAuthExempt("/dashboard"), false);
   assert.equal(isAuthExempt("/space/agents"), false);
-  assert.equal(isAuthExempt("/knowledge"), false);
+  assert.equal(isAuthExempt("/knowledge-bases"), false);
 });
 
 test("classifyToken reports missing for absent or empty cookie", () => {

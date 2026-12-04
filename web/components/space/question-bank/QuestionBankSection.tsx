@@ -1,14 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  AlertTriangle,
-  ClipboardList,
-  Inbox,
-  Loader2,
-  Search,
-} from "lucide-react";
+import { AlertTriangle, ClipboardList, Inbox, Loader2, Search } from "lucide-react";
 import SpaceSectionHeader from "@/components/space/SpaceSectionHeader";
 import BankScopeRail from "./BankScopeRail";
 import BankSelectionBar from "./BankSelectionBar";
@@ -31,12 +25,8 @@ function EmptyState({
       <div className="mb-3 rounded-xl bg-[var(--muted)] p-2.5 text-[var(--muted-foreground)]">
         <Icon size={18} />
       </div>
-      <p className="text-[14px] font-medium text-[var(--foreground)]">
-        {title}
-      </p>
-      <p className="mt-1.5 max-w-xs text-[13px] text-[var(--muted-foreground)]">
-        {hint}
-      </p>
+      <p className="text-[14px] font-medium text-[var(--foreground)]">{title}</p>
+      <p className="mt-1.5 max-w-xs text-[13px] text-[var(--muted-foreground)]">{hint}</p>
     </div>
   );
 }
@@ -50,9 +40,22 @@ function EmptyState({
  * (put questions into a set) — the last one being what the surface used to
  * make impossible: categories could be created but never filled.
  */
-export default function QuestionBankSection() {
+export default function QuestionBankSection({
+  embedded = false,
+  mistakesOnly = false,
+  onPractice,
+  onChanged,
+}: {
+  embedded?: boolean;
+  mistakesOnly?: boolean;
+  onPractice?: (ids: number[]) => void;
+  onChanged?: () => void;
+}) {
   const { t } = useTranslation();
-  const bank = useQuestionBank();
+  const bank = useQuestionBank({ mistakesOnly });
+  useEffect(() => {
+    onChanged?.();
+  }, [bank.stats, onChanged]);
   const [managerOpen, setManagerOpen] = useState(false);
 
   const selectedIds = Array.from(bank.selectedIds);
@@ -60,27 +63,57 @@ export default function QuestionBankSection() {
 
   return (
     <div className="space-y-3">
-      <SpaceSectionHeader
-        icon={ClipboardList}
-        title={t("Question Bank")}
-        description={t(
-          "Review and organize quiz questions across sessions. Bookmark items, group them into categories, and jump back to the original chat.",
-        )}
-        meta={
-          <span className="rounded-full border border-[var(--border)] bg-[var(--card)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--muted-foreground)]">
-            {bank.stats.total} {t("questions.count.suffix")}
-          </span>
-        }
-      />
+      {!embedded && (
+        <SpaceSectionHeader
+          title={t("Question Bank")}
+          description={t(
+            "Review and organize quiz questions across sessions. Bookmark items, group them into categories, and jump back to the original chat.",
+          )}
+          meta={
+            <>
+              <span className="rounded-full border border-[var(--border)] bg-[var(--card)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--muted-foreground)]">
+                {bank.stats.total} {t("questions.count.suffix")}
+              </span>
+            </>
+          }
+        />
+      )}
+
+      {onPractice && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-[var(--muted-foreground)]">
+            {mistakesOnly
+              ? t(
+                  "Mistakes stay here after review. Mark a question resolved to pause its daily reviews.",
+                )
+              : t("Questions from every source, together with your own imports.")}
+          </p>
+          <button
+            type="button"
+            disabled={bank.loading || bank.refreshing || !bank.items.length}
+            onClick={() =>
+              onPractice(selectedIds.length ? selectedIds : bank.items.map(item => item.id))
+            }
+            className="rounded-lg border border-[var(--border)] px-3 py-2 text-sm font-medium hover:bg-[var(--muted)] disabled:opacity-40"
+          >
+            {selectedIds.length
+              ? t("Practice selected ({{count}})", { count: selectedIds.length })
+              : t("Practice this page")}
+          </button>
+        </div>
+      )}
 
       <BankToolbar
         search={bank.searchInput}
         sort={bank.sort}
         refreshing={bank.refreshing}
         managerOpen={managerOpen}
+        filters={bank.reviewFilters}
+        materials={bank.materials}
         onSearchChange={bank.setSearchInput}
         onSortChange={bank.setSort}
-        onToggleManager={() => setManagerOpen((open) => !open)}
+        onFiltersChange={bank.setReviewFilters}
+        onToggleManager={() => setManagerOpen(open => !open)}
       />
 
       {managerOpen && (
@@ -97,6 +130,7 @@ export default function QuestionBankSection() {
         stats={bank.stats}
         categories={bank.categories}
         onSelect={bank.setScope}
+        collectionMode={embedded}
       />
 
       {bank.loading ? (
@@ -111,9 +145,7 @@ export default function QuestionBankSection() {
           <p className="text-[14px] font-medium text-[var(--foreground)]">
             {t("Failed to load entries")}
           </p>
-          <p className="mt-1.5 max-w-xs text-[13px] text-[var(--muted-foreground)]">
-            {bank.error}
-          </p>
+          <p className="mt-1.5 max-w-xs text-[13px] text-[var(--muted-foreground)]">{bank.error}</p>
           <button
             type="button"
             onClick={() => void bank.refresh()}
@@ -127,9 +159,7 @@ export default function QuestionBankSection() {
           <EmptyState
             icon={Search}
             title={t("No matching questions")}
-            hint={t(
-              "Try a different word, or clear the search to see everything.",
-            )}
+            hint={t("Try a different word, or clear the search to see everything.")}
           />
         ) : bank.scope.kind === "uncategorized" ? (
           <EmptyState
@@ -138,11 +168,12 @@ export default function QuestionBankSection() {
             hint={t("No questions are waiting to be sorted into a category.")}
           />
         ) : bank.stats.total === 0 ? (
-          <EmptyState
-            icon={ClipboardList}
-            title={t("No entries yet")}
-            hint={t("Questions from your quizzes will appear here.")}
-          />
+            <EmptyState
+              icon={ClipboardList}
+              title={t("No entries yet")}
+              hint={t("Questions from your quizzes will appear here.")}
+            />
+
         ) : (
           <EmptyState
             icon={ClipboardList}
@@ -157,42 +188,56 @@ export default function QuestionBankSection() {
               bank.refreshing ? "opacity-60" : ""
             }`}
           >
-            {bank.items.map((entry) => (
+            {bank.items.map(entry => (
               <QuestionCard
                 key={entry.id}
                 entry={entry}
+                mistakesOnly={mistakesOnly}
+                collapseAnswers={embedded}
                 categories={bank.categories}
                 selected={bank.selectedIds.has(entry.id)}
                 disabled={bank.pendingIds.has(entry.id)}
                 onToggleSelected={() => bank.toggleSelected(entry.id)}
                 onToggleBookmark={() => void bank.toggleBookmark(entry)}
+                onToggleResolved={() => void bank.toggleResolved(entry)}
                 onDelete={() => {
-                  if (window.confirm(t("Delete this entry?")))
-                    void bank.removeEntry(entry);
+                  if (window.confirm(t("Delete this entry?"))) void bank.removeEntry(entry);
                 }}
-                onFile={(categoryId) =>
-                  bank.fileEntries([entry.id], categoryId)
-                }
-                onUnfile={(categoryId) =>
-                  bank.unfileEntries([entry.id], categoryId)
-                }
-                onCreateAndFile={(name) =>
-                  bank.fileIntoNewCategory([entry.id], name)
-                }
+                onFile={categoryId => bank.fileEntries([entry.id], categoryId)}
+                onUnfile={categoryId => bank.unfileEntries([entry.id], categoryId)}
+                onCreateAndFile={name => bank.fileIntoNewCategory([entry.id], name)}
               />
             ))}
           </ul>
 
-          {bank.total > bank.items.length && (
-            <p className="pt-1 text-center text-[11.5px] text-[var(--muted-foreground)]">
-              {t(
-                "Showing {{shown}} of {{total}} — narrow the view to see the rest.",
-                {
-                  shown: bank.items.length,
-                  total: bank.total,
-                },
-              )}
-            </p>
+          {(bank.total > 60 || bank.page > 0) && (
+            <nav
+              aria-label={t("Question pages")}
+              className="flex items-center justify-center gap-4 py-3 text-sm"
+            >
+              <button
+                type="button"
+                disabled={bank.page === 0 || bank.refreshing}
+                onClick={() => bank.setPage(bank.page - 1)}
+                className="rounded-lg border border-[var(--border)] px-3 py-2 disabled:opacity-40"
+              >
+                {t("Previous page")}
+              </button>
+              <span className="text-[var(--muted-foreground)]">
+                {t("Page {{page}} of {{pages}}", {
+                  page: bank.page + 1,
+                  pages: Math.max(1, Math.ceil(bank.total / 60)),
+                })}
+              </span>
+              <button
+                type="button"
+                disabled={(bank.page + 1) * 60 >= bank.total || bank.refreshing}
+                onClick={() => bank.setPage(bank.page + 1)}
+                className="rounded-lg border border-[var(--border)] px-3 py-2 disabled:opacity-40"
+              >
+                {t("Next page")}
+              </button>
+            </nav>
           )}
 
           <BankSelectionBar
@@ -204,22 +249,19 @@ export default function QuestionBankSection() {
             onClear={bank.clearSelection}
             // Clear the selection only when the write landed — a failed
             // bulk action should leave the rows staged for a retry.
-            onFile={async (categoryId) => {
+            onFile={async categoryId => {
               const ok = await bank.fileEntries(selectedIds, categoryId);
               if (ok) bank.clearSelection();
               return ok;
             }}
-            onCreateAndFile={async (name) => {
+            onCreateAndFile={async name => {
               const ok = await bank.fileIntoNewCategory(selectedIds, name);
               if (ok) bank.clearSelection();
               return ok;
             }}
             onUnfileFromCurrent={async () => {
               if (bank.scope.kind !== "category") return false;
-              const ok = await bank.unfileEntries(
-                selectedIds,
-                bank.scope.categoryId,
-              );
+              const ok = await bank.unfileEntries(selectedIds, bank.scope.categoryId);
               if (ok) bank.clearSelection();
               return ok;
             }}

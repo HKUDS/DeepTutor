@@ -30,9 +30,9 @@ class BookStatus(str, Enum):
     DRAFT = "draft"  # ideation only, no spine yet
     SPINE_READY = "spine_ready"  # spine confirmed, compilation pending
     COMPILING = "compiling"
-    # Compilation stopped itself after repeated provider-level failures (quota
-    # exhausted, credentials revoked, provider down). Everything generated so
-    # far is intact; ``resume_book`` continues from here.
+    # Compilation was stopped by the user or by the provider-failure breaker.
+    # Everything generated so far is intact; only an explicit ``resume_book``
+    # continues from here.
     PAUSED = "paused"
     READY = "ready"
     ERROR = "error"
@@ -178,6 +178,8 @@ class BookInputs(BaseModel):
 
     model_config = ConfigDict(extra="ignore")
 
+    source_refs: list[dict[str, Any]] = Field(default_factory=list)
+    source_context: str = ""
     user_intent: str = ""
     chat_session_id: str = ""  # legacy single-session shorthand
     chat_selections: list[ChatSelection] = Field(default_factory=list)
@@ -206,6 +208,27 @@ class BookProposal(BaseModel):
     target_level: str = ""
     estimated_chapters: int = 0
     rationale: str = ""
+
+
+class BookSourceSummary(BaseModel):
+    """A readable echo of one source a book was created from.
+
+    ``BookInputs`` keeps the full snapshot for the engine, but it is an internal
+    record: the reader never sees it, so a book created from notebook notes
+    looked sourceless everywhere in the UI — the proposal form could only list
+    knowledge bases and fell back to "no knowledge bases selected, the book will
+    rely on general knowledge" (#2762). Carrying the *labels* on the book itself
+    lets every surface say which sources were actually captured.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    kind: str = ""
+    label: str = ""
+    source_id: str = ""
+    #: False when the source could not be read at creation time, so the UI can
+    #: say "selected but unavailable" instead of implying it was used.
+    available: bool = True
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -472,6 +495,18 @@ class Page(BaseModel):
         return None
 
 
+def pages_in_reading_order(pages: list[Page], spine: Spine | None) -> list[Page]:
+    """Follow the saved outline, with page order as a fallback for unlisted pages."""
+    positions = {
+        page_id: (chapter_index, section_index)
+        for chapter_index, chapter in enumerate(spine.chapters if spine else [])
+        for section_index, page_id in enumerate(chapter.page_ids)
+    }
+    return sorted(
+        pages, key=lambda page: (*positions.get(page.id, (page.order, 100000)), page.created_at)
+    )
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Stage 5: Progress
 # ─────────────────────────────────────────────────────────────────────────────
@@ -488,6 +523,7 @@ class QuizAttempt(BaseModel):
     # the reader, and folding "not graded" into "wrong" would both understate
     # their score and mark the chapter weak on nothing but a reveal.
     is_correct: bool | None = None
+    submission_id: str = ""
     timestamp: float = Field(default_factory=_now)
 
 
@@ -517,11 +553,18 @@ class Book(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     id: str = Field(default_factory=lambda: _new_id("bk"))
+    # Optimistic collaboration token. API mutations claim the next revision
+    # before touching a canonical shared book, so two editors cannot silently
+    # start from the same snapshot.
+    revision: int = 1
     title: str = ""
     description: str = ""
     status: BookStatus = BookStatus.DRAFT
     proposal: BookProposal | None = None
     knowledge_bases: list[str] = Field(default_factory=list)
+    #: The non-KB sources this book was created from, as labels. Persisted so a
+    #: reopened book can show what it was built from, not only its KB list.
+    sources: list[BookSourceSummary] = Field(default_factory=list)
     language: str = "en"
     depth: BookDepth = BookDepth.STANDARD
     page_count: int = 0

@@ -9,17 +9,24 @@ isolated chat-format workspace under ``data/partners/{partner_id}/``.
 from __future__ import annotations
 
 import asyncio
+from collections import deque
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
+import errno
 import hashlib
 import logging
+import os
 from pathlib import Path
 import re
 import shutil
-from typing import Any, Awaitable, Callable
+import sys
+import time
+from typing import Any, Awaitable, BinaryIO, Callable, Iterator
 
 import yaml
 
+from deeptutor.core.stream import StreamEventType
 from deeptutor.multi_user.models import CurrentUser
 from deeptutor.partners.config.paths import (
     get_data_dir,
@@ -29,6 +36,9 @@ from deeptutor.partners.config.paths import (
 from deeptutor.services.partners.interaction import forget_partner_stores
 from deeptutor.services.partners.links import forget_partner_links
 from deeptutor.services.partners.runtime import PartnerRunner
+from deeptutor.services.partners.runtime_status import (
+    get_partner_runtime_status_repository,
+)
 from deeptutor.services.partners.sessions import PartnerSessionStore
 from deeptutor.services.partners.workspace import (
     DEFAULT_SOUL,
@@ -38,6 +48,75 @@ from deeptutor.services.partners.workspace import (
 )
 
 logger = logging.getLogger(__name__)
+
+# The outbound lane is serial, so a message that waited this long behind others
+# is what a reader experiences as "the answer arrives long after the turn".
+_OUTBOUND_LAG_WARN_SECONDS = 2.0
+_OUTBOUND_SEND_WARN_SECONDS = 5.0
+
+
+def _send_max_retries(channel_manager: Any) -> int:
+    """Retry budget for ordinary outbound messages on this partner's channels."""
+    configured = getattr(getattr(channel_manager, "channels_config", None), "send_max_retries", 3)
+    try:
+        return max(int(configured), 1)
+    except (TypeError, ValueError):
+        return 3
+
+
+class PartnerTurnBusyError(RuntimeError):
+    """A new message cannot take over an in-flight web conversation."""
+
+
+class PartnerStaleSessionError(RuntimeError):
+    """A browser submitted a key that is no longer selected for its account."""
+
+    def __init__(self, active_session_key: str) -> None:
+        super().__init__("The active conversation changed in another browser.")
+        self.active_session_key = active_session_key
+
+
+def _acquire_web_turn_lock(path: Path) -> BinaryIO:
+    """Hold a per-session process lock for the full streamed web turn."""
+    handle = path.open("a+b")
+    try:
+        handle.seek(0, 2)
+        if handle.tell() == 0:
+            handle.write(b"\0")
+            handle.flush()
+        handle.seek(0)
+        if sys.platform == "win32":  # pragma: no cover - Windows only
+            import msvcrt
+
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return handle
+    except OSError as exc:
+        handle.close()
+        if exc.errno in {errno.EACCES, errno.EAGAIN}:
+            raise PartnerTurnBusyError(
+                "This conversation is already replying. Please wait."
+            ) from exc
+        raise
+
+
+def _release_web_turn_lock(handle: BinaryIO) -> None:
+    try:
+        handle.seek(0)
+        if sys.platform == "win32":  # pragma: no cover - Windows only
+            import msvcrt
+
+            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    finally:
+        handle.close()
+
 
 _RESERVED_NAMES = {"workspace", "media", "sessions", "_souls"}
 _HYPHEN_RUN_RE = re.compile(r"-+")
@@ -184,6 +263,7 @@ class PartnerConfig:
     # predate ownership (and for anything an admin created before this field
     # existed) — those stay admin-managed, which is what they always were.
     owner_id: str = ""
+    workspace_id: str = ""  # Empty keeps the private Partner resource library.
     channels: dict[str, Any] = field(default_factory=dict)
     llm_selection: dict[str, str] | None = None
     # Fallback model: when a turn fails outright on the primary selection
@@ -241,6 +321,7 @@ class LiveTurn:
     done: bool = False
     subscribers: set[asyncio.Queue] = field(default_factory=set, repr=False)
     task: asyncio.Task | None = field(default=None, repr=False)
+    turn_lock: BinaryIO | None = field(default=None, repr=False)
 
     def emit(self, frame: dict[str, Any]) -> None:
         self.events.append(frame)
@@ -254,6 +335,10 @@ class LiveTurn:
             for frame in frames:
                 queue.put_nowait(frame)
         self.subscribers.clear()
+        if self.turn_lock is not None:
+            handle = self.turn_lock
+            self.turn_lock = None
+            _release_web_turn_lock(handle)
 
     def subscribe(self) -> asyncio.Queue:
         """Preload the backlog and register — atomically (no await between) so
@@ -267,6 +352,81 @@ class LiveTurn:
 
 
 @dataclass
+class PartnerActivityFeed:
+    """Per-account broadcast feed for turns arriving from external channels.
+
+    Recent complete turns are retained in memory so a WebUI that finishes its
+    history request while an IM turn is completing can still replay the gap.
+    Persisted ``activity_id`` metadata lets the client discard any overlap with
+    the history snapshot.
+    """
+
+    max_recent: int = 32
+    _recent: dict[str, dict[str, list[dict[str, Any]]]] = field(default_factory=dict, repr=False)
+    _subscribers: dict[str, set[asyncio.Queue]] = field(default_factory=dict, repr=False)
+
+    @staticmethod
+    def _key(actor_id: str | None) -> str:
+        return actor_id or ""
+
+    def publish(self, actor_id: str | None, frame: dict[str, Any]) -> None:
+        key = self._key(actor_id)
+        activity_id = str(frame.get("activity_id") or "").strip()
+        if activity_id:
+            recent = self._recent.setdefault(key, {})
+            if activity_id not in recent:
+                recent[activity_id] = []
+                while len(recent) > self.max_recent:
+                    recent.pop(next(iter(recent)))
+            retained = recent[activity_id]
+            retained.append(dict(frame))
+            if frame.get("type") == "done":
+                # Live subscribers have every frame already. What a late one
+                # replays of a finished turn is the gap before history caught
+                # up — the question and the answer — and history carries the
+                # trace. Holding every streamed delta of 32 turns per person
+                # was most of a busy partner's memory.
+                recent[activity_id] = [
+                    item for item in retained if item.get("type") != "stream_event"
+                ]
+        for queue in tuple(self._subscribers.get(key, ())):
+            queue.put_nowait(dict(frame))
+
+    def subscribe(self, actor_id: str | None) -> asyncio.Queue:
+        return self.subscribe_many((actor_id,))
+
+    def subscribe_many(self, actor_ids: tuple[str | None, ...]) -> asyncio.Queue:
+        queue: asyncio.Queue = asyncio.Queue()
+        for key in dict.fromkeys(self._key(actor_id) for actor_id in actor_ids):
+            for frames in self._recent.get(key, {}).values():
+                for frame in frames:
+                    queue.put_nowait(dict(frame))
+            self._subscribers.setdefault(key, set()).add(queue)
+        return queue
+
+    def unsubscribe(self, actor_id: str | None, queue: asyncio.Queue) -> None:
+        self.unsubscribe_many((actor_id,), queue)
+
+    def unsubscribe_many(self, actor_ids: tuple[str | None, ...], queue: asyncio.Queue) -> None:
+        for key in dict.fromkeys(self._key(actor_id) for actor_id in actor_ids):
+            subscribers = self._subscribers.get(key)
+            if subscribers is None:
+                continue
+            subscribers.discard(queue)
+            if not subscribers:
+                self._subscribers.pop(key, None)
+
+
+@dataclass(slots=True)
+class PartnerGroupTurnResponse:
+    """Private execution result returned only to the Group orchestrator."""
+
+    content: str
+    events: list[dict[str, Any]] = field(default_factory=list)
+    invocation: dict[str, Any] | None = None
+
+
+@dataclass
 class PartnerInstance:
     """A running partner and its runtime objects."""
 
@@ -276,7 +436,7 @@ class PartnerInstance:
     tasks: list[asyncio.Task] = field(default_factory=list, repr=False)
     runner: PartnerRunner | None = None
     channel_manager: Any = None
-    notify_queue: asyncio.Queue = field(default_factory=asyncio.Queue)
+    activity_feed: PartnerActivityFeed = field(default_factory=PartnerActivityFeed)
     channel_bindings: dict[str, str] = field(default_factory=dict)
     reload_lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
     last_reload_error: str | None = None
@@ -310,6 +470,7 @@ class PartnerInstance:
             "name": self.config.name,
             "description": self.config.description,
             "owner_id": self.config.owner_id,
+            "workspace_id": self.config.workspace_id,
             "channels": channels,
             "llm_selection": self.config.llm_selection,
             "backup_llm_selection": self.config.backup_llm_selection,
@@ -335,6 +496,30 @@ class PartnerManager:
         self._partners: dict[str, PartnerInstance] = {}
         self._migrated_legacy = False
         self._rehomed_channel_state = False
+        self.runtime_owner_id = f"process:{os.getpid()}"
+
+    def configure_runtime_owner(self, owner_id: str) -> None:
+        self.runtime_owner_id = str(owner_id or self.runtime_owner_id)
+
+    def _publish_runtime_status(
+        self,
+        partner_id: str,
+        *,
+        running: bool,
+        state: str,
+        instance: PartnerInstance | None = None,
+        last_reload_error: str | None = None,
+    ) -> None:
+        payload = instance.to_dict(mask_secrets=True) if instance is not None else {}
+        get_partner_runtime_status_repository().set(
+            partner_id,
+            owner_id=self.runtime_owner_id,
+            running=running,
+            state=state,
+            payload=payload,
+            started_at=(instance.started_at.isoformat() if instance is not None else None),
+            last_reload_error=last_reload_error,
+        )
 
     # ── Path helpers ──────────────────────────────────────────────
 
@@ -391,6 +576,7 @@ class PartnerManager:
         "name",
         "description",
         "owner_id",
+        "workspace_id",
         "channels",
         "llm_selection",
         "backup_llm_selection",
@@ -415,6 +601,7 @@ class PartnerManager:
                 name=data.get("name", partner_id),
                 description=data.get("description", ""),
                 owner_id=str(data.get("owner_id", "") or ""),
+                workspace_id=str(data.get("workspace_id", "") or ""),
                 channels=strip_legacy_global_delivery(data.get("channels", {}) or {}),
                 llm_selection=data.get("llm_selection"),
                 backup_llm_selection=data.get("backup_llm_selection"),
@@ -450,6 +637,7 @@ class PartnerManager:
             "name": config.name,
             "description": config.description,
             "owner_id": config.owner_id,
+            "workspace_id": config.workspace_id,
             "channels": strip_legacy_global_delivery(config.channels),
             "language": config.language,
             "emoji": config.emoji,
@@ -525,7 +713,20 @@ class PartnerManager:
         from deeptutor.partners.bus.queue import MessageBus
 
         bus = MessageBus()
-        runner = PartnerRunner(partner_id, config, bus, save_config=self.save_config)
+        activity_feed = PartnerActivityFeed()
+
+        async def on_channel_activity(msg: Any, frame: dict[str, Any]) -> None:
+            from deeptutor.services.partners.interaction import personal_actor_id
+
+            activity_feed.publish(personal_actor_id(msg.actor), frame)
+
+        runner = PartnerRunner(
+            partner_id,
+            config,
+            bus,
+            save_config=self.save_config,
+            on_channel_activity=on_channel_activity,
+        )
 
         try:
             channel_manager = self._build_channel_manager(config, bus, partner_id=partner_id)
@@ -538,6 +739,7 @@ class PartnerManager:
             config=config,
             runner=runner,
             channel_manager=channel_manager,
+            activity_feed=activity_feed,
         )
 
         runner_task = asyncio.create_task(runner.run(), name=f"partner:{partner_id}:runner")
@@ -550,7 +752,10 @@ class PartnerManager:
         if channel_manager:
             for ch_name, ch in channel_manager.channels.items():
                 instance.tasks.append(
-                    asyncio.create_task(ch.start(), name=f"partner:{partner_id}:ch:{ch_name}")
+                    asyncio.create_task(
+                        channel_manager._start_channel(ch_name, ch),
+                        name=f"partner:{partner_id}:ch:{ch_name}",
+                    )
                 )
 
         self._partners[partner_id] = instance
@@ -558,49 +763,145 @@ class PartnerManager:
         # lazy start (web chat) of an auto_start:false partner must not
         # silently re-enable auto-start.
         self.save_config(partner_id, config)
+        self._publish_runtime_status(partner_id, running=True, state="running", instance=instance)
         logger.info("Partner '%s' started", partner_id)
         return instance
 
     async def _outbound_router(self, partner_id: str, bus: Any, instance: PartnerInstance) -> None:
-        """Route outbound messages to channels, web notify_queue, and EventBus."""
-        try:
-            from deeptutor.events.event_bus import Event, EventType, get_event_bus
-            from deeptutor.partners.bus.events import OutboundMessage as _OMsg
+        """Route outbound messages to channels, the WebUI feed, and EventBus.
 
+        This is the partner's only outbound lane, and every channel delivery is
+        one blocking HTTP round trip. Left unmerged, a fast model fills the
+        queue faster than Feishu/Telegram can post, so the reply kept arriving
+        long after the turn had finished. Consecutive stream deltas of one
+        segment (and queued narration/tool-hint progress) are therefore merged
+        before delivery — the same contract the channel dispatcher applies — and
+        ordinary messages retry with backoff.
+        """
+        from deeptutor.events.event_bus import Event, EventType, get_event_bus
+        from deeptutor.partners.bus.events import OutboundMessage as _OMsg
+        from deeptutor.partners.channels.manager import (
+            coalesce_progress_messages,
+            coalesce_stream_deltas,
+            send_with_retry,
+        )
+
+        pending: deque[_OMsg] = deque()
+        msg: _OMsg
+
+        try:
             event_bus = get_event_bus()
             while True:
-                msg: _OMsg = await bus.consume_outbound()
-                is_progress = bool(msg.metadata and msg.metadata.get("_progress"))
+                if pending:
+                    msg = pending.popleft()
+                else:
+                    msg = await bus.consume_outbound()
 
-                if instance.channel_manager:
-                    channel = instance.channel_manager.get_channel(msg.channel)
-                    if channel:
-                        try:
-                            await channel.send(msg)
-                        except Exception:
-                            logger.exception(
-                                "Failed to send to channel %s for partner %s",
-                                msg.channel,
-                                partner_id,
+                metadata = msg.metadata or {}
+                if metadata.get("_stream_delta") and not metadata.get("_stream_end"):
+                    msg, extra = coalesce_stream_deltas(bus, msg)
+                    pending.extend(extra)
+                    metadata = msg.metadata or {}
+                elif metadata.get("_progress"):
+                    msg, extra = coalesce_progress_messages(bus, msg)
+                    pending.extend(extra)
+                    metadata = msg.metadata or {}
+                is_stream = bool(metadata.get("_stream_delta") or metadata.get("_stream_end"))
+                is_progress = bool(metadata.get("_progress") or is_stream)
+
+                # One bad message must not kill the lane for the whole partner.
+                try:
+                    # A channel reload swaps the manager, so re-read it per
+                    # message instead of pinning the one this task started with.
+                    channel_manager = instance.channel_manager
+                    if channel_manager:
+                        channel = channel_manager.get_channel(msg.channel)
+                        if channel:
+                            # Stream frames self-heal (the next update carries
+                            # the full text), so a failed one must not hold the
+                            # lane behind backoff sleeps.
+                            queued_at = metadata.get("_enqueued_at")
+                            started = time.monotonic()
+                            await send_with_retry(
+                                channel,
+                                msg,
+                                max_attempts=(
+                                    1 if is_stream else _send_max_retries(channel_manager)
+                                ),
                             )
-                        if not is_progress and msg.chat_id:
-                            instance.channel_bindings[msg.channel] = msg.chat_id
+                            waited = started - queued_at if isinstance(queued_at, float) else 0.0
+                            delivered_in = time.monotonic() - started
+                            if waited >= _OUTBOUND_LAG_WARN_SECONDS:
+                                logger.warning(
+                                    "Outbound backlog for partner %s on %s: message waited %.1fs "
+                                    "in the queue (%s, %d chars)",
+                                    partner_id,
+                                    msg.channel,
+                                    waited,
+                                    "stream" if is_stream else "message",
+                                    len(msg.content or ""),
+                                )
+                            elif delivered_in >= _OUTBOUND_SEND_WARN_SECONDS:
+                                logger.warning(
+                                    "Slow outbound send for partner %s on %s: %.1fs (%s, %d chars)",
+                                    partner_id,
+                                    msg.channel,
+                                    delivered_in,
+                                    "stream" if is_stream else "message",
+                                    len(msg.content or ""),
+                                )
+                            else:
+                                logger.debug(
+                                    "Outbound %s to %s for partner %s delivered in %.2fs "
+                                    "(queue %.2fs, %d chars)",
+                                    "stream" if is_stream else "message",
+                                    msg.channel,
+                                    partner_id,
+                                    delivered_in,
+                                    waited,
+                                    len(msg.content or ""),
+                                )
+                            if not is_progress and msg.chat_id:
+                                instance.channel_bindings[msg.channel] = msg.chat_id
 
-                if not is_progress:
-                    await instance.notify_queue.put(msg.content or "")
-                    await event_bus.publish(
-                        Event(
-                            type=EventType.CAPABILITY_COMPLETE,
-                            task_id=f"partner:{partner_id}:{msg.channel}:{msg.chat_id}",
-                            user_input="",
-                            agent_output=msg.content or "",
-                            metadata={
-                                "source": "partner",
-                                "partner_id": partner_id,
-                                "channel": msg.channel,
-                                "chat_id": msg.chat_id,
-                            },
+                    if not is_progress:
+                        # Normal channel turns are already mirrored with their
+                        # user bubble and full StreamEvent trace by PartnerRunner.
+                        # Keep a final-only proactive frame only for direct
+                        # producers such as cron jobs that bypass the inbound loop.
+                        if not (msg.metadata or {}).get("_web_activity_mirrored"):
+                            instance.activity_feed.publish(
+                                None,
+                                {
+                                    "type": "proactive",
+                                    "content": msg.content or "",
+                                    "scheduled_description": metadata.get("_scheduled_description"),
+                                    "scheduled_job_id": metadata.get("_cron_job_id"),
+                                    "scheduled_trigger": bool(metadata.get("_cron_job_id")),
+                                    "session_key": metadata.get("_cron_session_key"),
+                                },
+                            )
+                        await event_bus.publish(
+                            Event(
+                                type=EventType.CAPABILITY_COMPLETE,
+                                task_id=f"partner:{partner_id}:{msg.channel}:{msg.chat_id}",
+                                user_input="",
+                                agent_output=msg.content or "",
+                                metadata={
+                                    "source": "partner",
+                                    "partner_id": partner_id,
+                                    "channel": msg.channel,
+                                    "chat_id": msg.chat_id,
+                                },
+                            )
                         )
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    logger.exception(
+                        "Failed to deliver outbound message to %s for partner %s",
+                        msg.channel,
+                        partner_id,
                     )
         except asyncio.CancelledError:
             return
@@ -614,15 +915,21 @@ class PartnerManager:
         the persisted intent so host restarts bring the same partners back."""
         instance = self._partners.get(partner_id)
         if not instance:
+            if self.partner_exists(partner_id):
+                self._publish_runtime_status(partner_id, running=False, state="stopped")
             return False
         auto_start = (
             self._load_auto_start(partner_id, default=True) if preserve_auto_start else False
         )
 
-        for task in instance.tasks:
+        tasks = [
+            *instance.tasks,
+            *(turn.task for turn in instance.live_turns.values() if turn.task is not None),
+        ]
+        for task in tasks:
             if not task.done():
                 task.cancel()
-        for task in instance.tasks:
+        for task in tasks:
             try:
                 await asyncio.wait_for(asyncio.shield(task), timeout=5.0)
             except (asyncio.CancelledError, asyncio.TimeoutError):
@@ -636,6 +943,7 @@ class PartnerManager:
 
         self.save_config(partner_id, instance.config, auto_start=auto_start)
         del self._partners[partner_id]
+        self._publish_runtime_status(partner_id, running=False, state="stopped")
         logger.info("Partner '%s' stopped (auto_start=%s)", partner_id, auto_start)
         return True
 
@@ -655,7 +963,7 @@ class PartnerManager:
         self._rehome_shared_channel_state()
         channels_config = ChannelsConfig(**config.channels)
         manager = ChannelManager(channels_config, bus, partner_id=partner_id)
-        if not manager.channels:
+        if not manager.get_status():
             logger.info("No channels matched config for partner '%s'", partner_id)
             return None
         logger.info(
@@ -689,6 +997,13 @@ class PartnerManager:
                 logger.exception("Failed to reload channels for partner '%s'", partner_id)
                 instance.channel_manager = None
                 instance.last_reload_error = f"{type(exc).__name__}: {exc}"
+                self._publish_runtime_status(
+                    partner_id,
+                    running=True,
+                    state="reload_failed",
+                    instance=instance,
+                    last_reload_error=instance.last_reload_error,
+                )
                 raise
 
             instance.channel_manager = channel_manager
@@ -696,13 +1011,19 @@ class PartnerManager:
             if channel_manager:
                 for ch_name, ch in channel_manager.channels.items():
                     instance.tasks.append(
-                        asyncio.create_task(ch.start(), name=f"partner:{partner_id}:ch:{ch_name}")
+                        asyncio.create_task(
+                            channel_manager._start_channel(ch_name, ch),
+                            name=f"partner:{partner_id}:ch:{ch_name}",
+                        )
                     )
                 logger.info(
                     "Reloaded channels for partner '%s': %s",
                     partner_id,
                     list(channel_manager.channels.keys()),
                 )
+            self._publish_runtime_status(
+                partner_id, running=True, state="running", instance=instance
+            )
 
     async def _teardown_channel_listeners(
         self,
@@ -762,6 +1083,7 @@ class PartnerManager:
                 "name": cfg.name if cfg else pid,
                 "description": cfg.description if cfg else "",
                 "owner_id": cfg.owner_id if cfg else "",
+                "workspace_id": cfg.workspace_id if cfg else "",
                 "channels": list(cfg.channels.keys()) if cfg else [],
                 "llm_selection": cfg.llm_selection if cfg else None,
                 "backup_llm_selection": cfg.backup_llm_selection if cfg else None,
@@ -778,6 +1100,24 @@ class PartnerManager:
                 "started_at": None,
             }
 
+        statuses = get_partner_runtime_status_repository().list()
+        for partner_id, status in statuses.items():
+            if partner_id not in result:
+                continue
+            result[partner_id].update(
+                {
+                    key: status[key]
+                    for key in (
+                        "running",
+                        "started_at",
+                        "last_reload_error",
+                        "runtime_owner_id",
+                        "runtime_state",
+                        "runtime_updated_at",
+                    )
+                    if key in status
+                }
+            )
         return list(result.values())
 
     def get_partner(self, partner_id: str) -> PartnerInstance | None:
@@ -799,12 +1139,23 @@ class PartnerManager:
         return f"partner:{partner_id}"
 
     def get_history(
-        self, partner_id: str, *, session_key: str | None = None, limit: int = 100
+        self,
+        partner_id: str,
+        *,
+        session_key: str | None = None,
+        limit: int = 100,
+        include_shared: bool = False,
     ) -> list[dict[str, Any]]:
         store = self.session_store(partner_id)
         if session_key:
             return store.messages(session_key, limit=limit)
-        return store.merged_messages(limit=limit)
+        messages = store.merged_messages(limit=limit)
+        if include_shared:
+            shared = self.session_store(partner_id, actor=None)
+            if shared is not store:
+                messages.extend(shared.merged_messages(limit=limit))
+                messages.sort(key=lambda item: str(item.get("timestamp") or ""))
+        return messages[-limit:]
 
     def get_recent_active_partners(self, limit: int = 3) -> list[dict[str, Any]]:
         activity: list[tuple[str, dict[str, Any]]] = []
@@ -871,6 +1222,80 @@ class PartnerManager:
         )
         return await instance.runner.process_message(msg, on_event=on_event)
 
+    async def send_group_message(
+        self,
+        partner_id: str,
+        content: str,
+        *,
+        session_key: str,
+        group_id: str,
+        group_name: str,
+        group_members: list[dict[str, str]],
+        public_context: str,
+        actor: "CurrentUser | None",
+        allow_invoke_other: bool = True,
+        on_event: Callable[[Any], Awaitable[None]] | None = None,
+    ) -> PartnerGroupTurnResponse:
+        """Run a private Partner turn over a Group's public snapshot.
+
+        The Group owner may observe the same StreamEvents as single-Partner
+        chat, but they remain attached to this speaker and are never inserted
+        into public Group context. Ordinary Partner session messages are not
+        persisted. ``invoke_other`` metadata is only a proposal; the Group
+        orchestrator owns approval and any later turn.
+        """
+        instance = self._partners.get(partner_id)
+        if not instance or not instance.running or not instance.runner:
+            raise RuntimeError(f"Partner '{partner_id}' is not running")
+
+        from deeptutor.partners.bus.events import InboundMessage
+        from deeptutor.services.partners.runtime import PartnerTurnOptions
+
+        msg = InboundMessage(
+            channel="web_group",
+            sender_id="web",
+            chat_id=session_key,
+            content=content,
+            session_key_override=session_key,
+            actor=actor,
+            metadata={"partner_group": group_name},
+        )
+        events: list[dict[str, Any]] = []
+        invocation: dict[str, Any] | None = None
+
+        async def capture(event: Any) -> None:
+            nonlocal invocation
+            if event.type not in {StreamEventType.DONE, StreamEventType.SESSION}:
+                payload = event.to_dict()
+                events.append(payload)
+                tool_metadata = (payload.get("metadata") or {}).get("tool_metadata")
+                candidate = (
+                    tool_metadata.get("partner_invocation")
+                    if isinstance(tool_metadata, dict)
+                    else None
+                )
+                if isinstance(candidate, dict):
+                    invocation = dict(candidate)
+            if on_event is not None:
+                await on_event(event)
+
+        content = await instance.runner.process_message(
+            msg,
+            on_event=capture,
+            options=PartnerTurnOptions(
+                conversation_history=[],
+                shared_context=public_context,
+                group_id=group_id,
+                group_name=group_name,
+                group_members=tuple(dict(member) for member in group_members),
+                allow_invoke_other=allow_invoke_other,
+                persist=False,
+                allow_commands=False,
+                capture_events=False,
+            ),
+        )
+        return PartnerGroupTurnResponse(content=content, events=events, invocation=invocation)
+
     # ── Live web turns (refresh-survivable streaming) ─────────────
 
     def start_web_turn(
@@ -879,25 +1304,76 @@ class PartnerManager:
         session_key: str,
         content: str,
         media: list[str] | None = None,
+        *,
+        account_id: str | None = None,
     ) -> "LiveTurn":
-        """Run a web turn as an instance-owned task and return its LiveTurn.
+        """Run a new web turn, rejecting concurrent sends on the same session.
 
-        If a turn is already in flight for this session, returns it (one at a
-        time per session). The turn keeps running even if every socket detaches.
+        Reconnects use :meth:`subscribe_web_turn`; a fresh send must never
+        receive another browser's answer as if it were its own.
         """
         instance = self._partners.get(partner_id)
         if not instance or not instance.running or not instance.runner:
             raise RuntimeError(f"Partner '{partner_id}' is not running")
         existing = instance.live_turns.get(session_key)
         if existing is not None and not existing.done:
-            return existing
-        turn = LiveTurn(user_content=content)
+            raise PartnerTurnBusyError("This conversation is already replying. Please wait.")
+        lock_path = self.web_turn_lock_path(partner_id, session_key)
+        turn_lock = _acquire_web_turn_lock(lock_path)
+        try:
+            if account_id is not None:
+                from deeptutor.services.partners.web_continuity import (
+                    get_web_continuity,
+                    validate_session_key,
+                )
+
+                state = get_web_continuity(partner_id, account_id)
+                if state["enabled"] and state["session_key"] != validate_session_key(session_key):
+                    raise PartnerStaleSessionError(str(state["session_key"]))
+        except Exception:
+            _release_web_turn_lock(turn_lock)
+            raise
+        turn = LiveTurn(user_content=content, turn_lock=turn_lock)
         instance.live_turns[session_key] = turn
-        turn.task = asyncio.create_task(
-            self._drive_web_turn(partner_id, session_key, content, media or [], turn),
-            name=f"partner:{partner_id}:webturn",
-        )
+        try:
+            turn.task = asyncio.create_task(
+                self._drive_web_turn(partner_id, session_key, content, media or [], turn),
+                name=f"partner:{partner_id}:webturn",
+            )
+
+            def finish_cancelled(task: asyncio.Task) -> None:
+                # A task cancelled before its first step never enters the
+                # driver's try/except, but subscribers and its lease still need
+                # the terminal notification.
+                if task.cancelled() and not turn.done:
+                    turn.finish([{"type": "stopped"}])
+
+            turn.task.add_done_callback(finish_cancelled)
+        except Exception:
+            turn.finish([])
+            instance.live_turns.pop(session_key, None)
+            raise
         return turn
+
+    def web_turn_lock_path(self, partner_id: str, session_key: str) -> Path:
+        return self.session_store(partner_id)._path(session_key).with_suffix(".turn.lock")
+
+    @contextmanager
+    def web_session_idle_lock(self, partner_id: str, session_key: str) -> Iterator[None]:
+        """Exclude in-flight turns while changing or deleting their session."""
+        handle = _acquire_web_turn_lock(self.web_turn_lock_path(partner_id, session_key))
+        try:
+            yield
+        finally:
+            _release_web_turn_lock(handle)
+
+    def web_session_is_busy(self, partner_id: str, session_key: str) -> bool:
+        """Detect a turn owned by this or another backend worker."""
+        try:
+            with self.web_session_idle_lock(partner_id, session_key):
+                return False
+        except PartnerTurnBusyError:
+            return True
 
     def subscribe_web_turn(self, partner_id: str, session_key: str) -> "LiveTurn | None":
         """The in-flight turn for a session, or None (completed turns are read
@@ -951,6 +1427,15 @@ class PartnerManager:
                     {"type": "done"},
                 ]
             )
+        finally:
+            # A finished turn is read back from history, never re-attached
+            # (see ``subscribe_web_turn``), and its subscribers already hold
+            # every frame. Keeping it kept each conversation's last reply —
+            # every streamed delta — for as long as the partner ran.
+            instance = self._partners.get(partner_id)
+            if instance is not None and instance.live_turns.get(session_key) is turn:
+                instance.live_turns.pop(session_key, None)
+            turn.events.clear()
 
     # ── Session lifecycle (web management) ────────────────────────
 
@@ -971,8 +1456,8 @@ class PartnerManager:
     ) -> dict[str, Any] | None:
         return self.session_store(partner_id).branch(source_key, new_key)
 
-    def archive_session(self, partner_id: str, session_key: str) -> None:
-        self.session_store(partner_id).set_archived(session_key, True)
+    def archive_session(self, partner_id: str, session_key: str) -> bool:
+        return self.session_store(partner_id).set_archived(session_key, True)
 
     # ── Boot / shutdown ───────────────────────────────────────────
 
@@ -989,6 +1474,7 @@ class PartnerManager:
                 await self.start_partner(pid, config)
                 logger.info("Auto-started partner '%s'", pid)
             except Exception:
+                self._publish_runtime_status(pid, running=False, state="start_failed")
                 logger.exception("Failed to auto-start partner '%s'", pid)
 
     async def stop_all(self, *, preserve_auto_start: bool = True) -> None:
@@ -999,6 +1485,7 @@ class PartnerManager:
         await self.stop_partner(partner_id, preserve_auto_start=False)
         forget_partner_stores(partner_id)
         forget_partner_links(partner_id)
+        get_partner_runtime_status_repository().delete(partner_id)
         try:
             from deeptutor.services.cron import get_cron_service
 
@@ -1061,24 +1548,45 @@ class PartnerManager:
             except OSError:
                 logger.exception("Failed to migrate TutorBot souls library")
 
-        for entry in legacy_root.iterdir():
+        for entry in sorted(legacy_root.iterdir()):
             if not entry.is_dir() or entry.name in _RESERVED_NAMES | {"bots"}:
                 continue
             legacy_config = entry / "config.yaml"
             if not legacy_config.is_file():
                 continue
-            partner_id = entry.name
+            legacy_name = entry.name
+            # Partner ids ride in ``/partners/<id>`` URLs and must be ASCII/URL-
+            # safe, like every other creation path (see ``slugify_partner_id``).
+            # Carrying the raw legacy directory name across left CJK-named bots
+            # unreachable ("Partner not found").
+            partner_id = slugify_partner_id(legacy_name)
+            origin = {"type": "tutorbot", "id": legacy_name}
+            if (
+                partner_id != legacy_name
+                and (self._partner_dir(legacy_name) / "config.yaml").exists()
+            ):
+                existing = self.load_config(legacy_name)
+                if existing and existing.soul_origin == origin:
+                    continue
+            base_id = partner_id
+            suffix = 1
+            while (self._partner_dir(partner_id) / "config.yaml").exists():
+                existing = self.load_config(partner_id)
+                if existing and existing.soul_origin == origin:
+                    break
+                suffix += 1
+                partner_id = f"{base_id}-{suffix}"
             if (self._partner_dir(partner_id) / "config.yaml").exists():
                 continue
             try:
                 data = yaml.safe_load(legacy_config.read_text(encoding="utf-8")) or {}
                 config = PartnerConfig(
-                    name=data.get("name", partner_id),
+                    name=data.get("name", legacy_name),
                     description=data.get("description", ""),
                     channels=data.get("channels", {}) or {},
                     llm_selection=data.get("llm_selection"),
                     model=data.get("model"),
-                    soul_origin={"type": "tutorbot", "id": partner_id},
+                    soul_origin=origin,
                 )
                 self._ensure_partner_dirs(partner_id)
                 persona = str(data.get("persona", "") or "").strip()
@@ -1306,8 +1814,8 @@ the classroom.
 )
 
 # Verbatim texts of retired seeds (including the TutorBot-era variants).
-# A library entry that still matches one of these — or that sits on a seed
-# id and still mentions TutorBot — is an untouched old seed: safe to swap
+# A library entry that still matches one of these on a known seed
+# id is an untouched old seed: safe to swap
 # for the current template without losing any user writing.
 _TUTORBOT_SEED = (
     "# Soul\n\nI am TutorBot, a personal learning companion.\n\n"
@@ -1355,9 +1863,7 @@ _LEGACY_SOUL_ID_ALIASES = {"default-tutorbot": "companion", "default": "companio
 
 def _is_stale_seed(entry: dict[str, str]) -> bool:
     content = str(entry.get("content") or "")
-    return content.strip() in {c.strip() for c in _SUPERSEDED_SOUL_CONTENTS} or (
-        "tutorbot" in content.lower()
-    )
+    return content.strip() in {c.strip() for c in _SUPERSEDED_SOUL_CONTENTS}
 
 
 def _refresh_stale_default_souls(

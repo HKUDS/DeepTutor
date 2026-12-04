@@ -13,11 +13,12 @@ consumes ``input/*.txt`` regardless of which parser produced the text.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from pathlib import Path
 from typing import Iterable
 
-from deeptutor.services.rag.file_routing import FileTypeRouter
+from deeptutor.utils.file_types import FileTypeRouter
 
 from . import storage
 
@@ -36,11 +37,11 @@ def _unique_txt_path(target_dir: Path, source: Path, used: set[str]) -> Path:
     return target_dir / candidate
 
 
-def _extract_parser_text(path: Path) -> str:
+def _extract_parser_text(path: Path, parse_service=None) -> str:  # noqa: ANN001
     from deeptutor.services.parsing import ParserError, get_parse_service
 
     try:
-        parsed = get_parse_service().parse(path)
+        parsed = (parse_service or get_parse_service()).parse(path)
     except ParserError as exc:
         logger.error("GraphRAG ingestion: failed to parse %s: %s", path.name, exc)
         return ""
@@ -57,15 +58,21 @@ def _extract_parser_text(path: Path) -> str:
     return ""
 
 
-async def prepare_input(file_paths: Iterable[str], root_dir: Path) -> int:
+async def prepare_input(
+    file_paths: Iterable[str],
+    root_dir: Path,
+    *,
+    source_for_input: dict[str, str] | None = None,
+) -> int:
     """Write parsed text for each supported file into ``root_dir/input``.
 
     Returns the number of non-empty text documents written. Parser-backed files
     go through the shared document-parse bridge, so the active settings engine
     (text-only, MinerU, Docling, markitdown) owns conversion before GraphRAG
     sees text.
-    Image files are skipped in this text-first path; unsupported files are
-    logged and ignored.
+    Images go through the active parser when it supports their suffix (for
+    example MinerU); otherwise they are skipped. Unsupported files are logged
+    and ignored.
     """
     target_dir = storage.input_dir(root_dir)
     target_dir.mkdir(parents=True, exist_ok=True)
@@ -76,8 +83,12 @@ async def prepare_input(file_paths: Iterable[str], root_dir: Path) -> int:
 
     for file_path_str in classification.parser_files:
         path = Path(file_path_str)
-        text = _extract_parser_text(path)
-        written += _write_doc(target_dir, path, text, used)
+        # The parser call is synchronous and can block for a long time
+        # (MinerU cloud polling, local parser subprocess waits), so it runs in
+        # a worker thread — the same offload the LlamaIndex path made in #847 —
+        # keeping the event loop free to advance other coroutines (#2255).
+        text = await asyncio.to_thread(_extract_parser_text, path)
+        written += _write_doc(target_dir, path, text, used, source_for_input)
 
     for file_path_str in classification.text_files:
         path = Path(file_path_str)
@@ -86,25 +97,44 @@ async def prepare_input(file_paths: Iterable[str], root_dir: Path) -> int:
         except Exception as exc:  # pragma: no cover - defensive
             logger.error("GraphRAG ingestion: failed to read text %s: %s", path.name, exc)
             text = ""
-        written += _write_doc(target_dir, path, text, used)
+        written += _write_doc(target_dir, path, text, used, source_for_input)
 
     for file_path_str in classification.image_files:
-        logger.warning(
-            "GraphRAG ingestion skips image file (text-only engine): %s",
-            Path(file_path_str).name,
-        )
+        from deeptutor.services.parsing import get_parse_service
+
+        path = Path(file_path_str)
+        parse_service = get_parse_service()
+        supports = getattr(parse_service, "supports", lambda _path: False)
+        if supports(path):
+            # Offloaded for the same reason as the parser_files loop above
+            # (#2255, #847): the shared parser's parse() is synchronous.
+            text = await asyncio.to_thread(_extract_parser_text, path, parse_service)
+            written += _write_doc(target_dir, path, text, used, source_for_input)
+        else:
+            logger.warning(
+                "GraphRAG ingestion skips image unsupported by the active parser: %s",
+                path.name,
+            )
     for file_path_str in classification.unsupported:
         logger.warning("GraphRAG ingestion skips unsupported file: %s", Path(file_path_str).name)
 
     return written
 
 
-def _write_doc(target_dir: Path, source: Path, text: str, used: set[str]) -> int:
+def _write_doc(
+    target_dir: Path,
+    source: Path,
+    text: str,
+    used: set[str],
+    source_for_input: dict[str, str] | None,
+) -> int:
     if not text.strip():
         logger.warning("GraphRAG ingestion: empty document skipped: %s", source.name)
         return 0
     dest = _unique_txt_path(target_dir, source, used)
     dest.write_text(text, encoding="utf-8")
+    if source_for_input is not None:
+        source_for_input[dest.name] = str(source)
     logger.info("GraphRAG ingestion: wrote %s (%d chars)", dest.name, len(text))
     return 1
 

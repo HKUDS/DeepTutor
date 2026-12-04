@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+from hashlib import sha256
 import importlib
 from pathlib import Path
 
@@ -14,12 +16,13 @@ notebook_router = importlib.import_module("deeptutor.api.routers.question_notebo
 sessions_router = importlib.import_module("deeptutor.api.routers.sessions").router
 
 from deeptutor.services.session.sqlite_store import SQLiteSessionStore
+from deeptutor.services.storage.attachment_store import LocalDiskAttachmentStore
 
 
 def _build_app(store: SQLiteSessionStore) -> FastAPI:
     app = FastAPI()
-    app.include_router(notebook_router, prefix="/api/v1/question-notebook")
-    app.include_router(sessions_router, prefix="/api/v1/sessions")
+    app.include_router(notebook_router, prefix="/api/question-notebook")
+    app.include_router(sessions_router, prefix="/api/sessions")
     return app
 
 
@@ -62,11 +65,147 @@ def _quiz_answers():
     ]
 
 
+def _seed_session(
+    store: SQLiteSessionStore,
+    session_id: str,
+    *questions: tuple[str, str, bool],
+) -> str:
+    session = asyncio.run(
+        store.create_session(title=f"Session {session_id}", session_id=session_id)
+    )
+    asyncio.run(store.upsert_notebook_entries(session["id"], _make_items(*questions)))
+    return session["id"]
+
+
+def _make_items(*questions: tuple[str, str, bool]) -> list[dict]:
+    return [
+        {"question_id": question_id, "question": question, "is_correct": is_correct}
+        for question_id, question, is_correct in questions
+    ]
+
+
 def test_list_entries_empty(store: SQLiteSessionStore) -> None:
     with TestClient(_build_app(store)) as client:
-        resp = client.get("/api/v1/question-notebook/entries")
+        resp = client.get("/api/question-notebook/entries")
         assert resp.status_code == 200
         assert resp.json() == {"items": [], "total": 0}
+
+
+def test_upsert_entry_persists_base64_answer_image(
+    store: SQLiteSessionStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = asyncio.run(store.create_session(title="Image answer"))
+    attachment_store = LocalDiskAttachmentStore(root=tmp_path / "attachments")
+    monkeypatch.setattr(
+        "deeptutor.api.routers.question_notebook.get_attachment_store",
+        lambda: attachment_store,
+    )
+
+    with TestClient(_build_app(store)) as client:
+        response = client.post(
+            "/api/question-notebook/entries/upsert",
+            json={
+                "session_id": session["id"],
+                "question_id": "image-question",
+                "question": "Identify the diagram.",
+                "user_answer_images": [
+                    {
+                        "id": "answer-image-1",
+                        "base64": base64.b64encode(b"image-bytes").decode("ascii"),
+                        "filename": "answer.png",
+                        "mime_type": "image/png",
+                    }
+                ],
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.json()["user_answer_images"] == [
+        {
+            "id": "answer-image-1",
+            # Pinned to the originating data scope; default workspace = empty id.
+            "url": (f"/files/attachments/{session['id']}/answer-image-1/answer.png?dt_workspace="),
+            "filename": "answer.png",
+            "mime_type": "image/png",
+        }
+    ]
+    stored_path = attachment_store.resolve_path(
+        session_id=session["id"],
+        attachment_id="answer-image-1",
+        filename="answer.png",
+    )
+    assert stored_path is not None
+    assert stored_path.read_bytes() == b"image-bytes"
+
+
+def test_independent_entry_uses_stable_answer_image_owner_and_cleans_up(
+    store: SQLiteSessionStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    attachment_store = LocalDiskAttachmentStore(root=tmp_path / "attachments")
+    monkeypatch.setattr(
+        "deeptutor.api.routers.question_notebook.get_attachment_store",
+        lambda: attachment_store,
+    )
+    origin_ref = "document:guide.pdf:page-4"
+    owner = (
+        "question-notebook-" + sha256(f"document_analysis:{origin_ref}".encode()).hexdigest()[:24]
+    )
+
+    with TestClient(_build_app(store)) as client:
+        response = client.post(
+            "/api/question-notebook/entries/upsert",
+            json={
+                "origin_type": "document_analysis",
+                "origin_ref": origin_ref,
+                "question_id": "image-question",
+                "question": "Identify the diagram.",
+                "user_answer_images": [
+                    {
+                        "id": "answer-image-1",
+                        "base64": base64.b64encode(b"image-bytes").decode("ascii"),
+                        "filename": "answer.png",
+                        "mime_type": "image/png",
+                    }
+                ],
+            },
+        )
+        assert response.status_code == 200
+        entry_id = response.json()["id"]
+        assert response.json()["user_answer_images"][0]["url"].startswith(
+            f"/files/attachments/{owner}/answer-image-1/"
+        )
+        stored_path = attachment_store.resolve_path(
+            session_id=owner,
+            attachment_id="answer-image-1",
+            filename="answer.png",
+        )
+        assert stored_path is not None and stored_path.read_bytes() == b"image-bytes"
+
+        deleted = client.delete(f"/api/question-notebook/entries/{entry_id}")
+        assert deleted.status_code == 200
+
+    assert not stored_path.exists()
+
+
+def test_list_entries_includes_all_sessions(store: SQLiteSessionStore) -> None:
+    _seed_session(
+        store,
+        "session-a",
+        ("a1", "A one?", False),
+    )
+    _seed_session(
+        store,
+        "session-b",
+        ("b1", "B one?", True),
+    )
+
+    with TestClient(_build_app(store)) as client:
+        response = client.get("/api/question-notebook/entries")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 2
+    assert {item["question_id"] for item in body["items"]} == {"a1", "b1"}
 
 
 def test_quiz_results_populates_notebook(store: SQLiteSessionStore) -> None:
@@ -75,7 +214,7 @@ def test_quiz_results_populates_notebook(store: SQLiteSessionStore) -> None:
 
     with TestClient(_build_app(store)) as client:
         resp = client.post(
-            f"/api/v1/sessions/{sid}/quiz-results",
+            f"/api/sessions/{sid}/quiz-results",
             json={"answers": _quiz_answers()},
         )
         assert resp.status_code == 200
@@ -84,7 +223,7 @@ def test_quiz_results_populates_notebook(store: SQLiteSessionStore) -> None:
         assert body["notebook_count"] == 2
         assert "[Quiz Performance]" in body["content"]
 
-        listing = client.get("/api/v1/question-notebook/entries")
+        listing = client.get("/api/question-notebook/entries")
         assert listing.status_code == 200
         items = listing.json()["items"]
         assert len(items) == 2
@@ -95,13 +234,13 @@ def test_quiz_results_upserts_on_retry(store: SQLiteSessionStore) -> None:
     sid = session["id"]
 
     with TestClient(_build_app(store)) as client:
-        client.post(f"/api/v1/sessions/{sid}/quiz-results", json={"answers": _quiz_answers()})
+        client.post(f"/api/sessions/{sid}/quiz-results", json={"answers": _quiz_answers()})
         updated = _quiz_answers()
         updated[0]["user_answer"] = "B"
         updated[0]["is_correct"] = True
-        client.post(f"/api/v1/sessions/{sid}/quiz-results", json={"answers": updated})
+        client.post(f"/api/sessions/{sid}/quiz-results", json={"answers": updated})
 
-        listing = client.get("/api/v1/question-notebook/entries").json()
+        listing = client.get("/api/question-notebook/entries").json()
         assert listing["total"] == 2
         q1 = next(e for e in listing["items"] if e["question_id"] == "q1")
         assert q1["is_correct"] is True
@@ -126,16 +265,16 @@ def test_bookmark_toggle(store: SQLiteSessionStore) -> None:
 
     with TestClient(_build_app(store)) as client:
         resp = client.patch(
-            f"/api/v1/question-notebook/entries/{eid}",
+            f"/api/question-notebook/entries/{eid}",
             json={"bookmarked": True},
         )
         assert resp.status_code == 200
 
-        bm = client.get("/api/v1/question-notebook/entries?bookmarked=true").json()
+        bm = client.get("/api/question-notebook/entries?bookmarked=true").json()
         assert bm["total"] == 1
 
-        client.patch(f"/api/v1/question-notebook/entries/{eid}", json={"bookmarked": False})
-        bm2 = client.get("/api/v1/question-notebook/entries?bookmarked=true").json()
+        client.patch(f"/api/question-notebook/entries/{eid}", json={"bookmarked": False})
+        bm2 = client.get("/api/question-notebook/entries?bookmarked=true").json()
         assert bm2["total"] == 0
 
 
@@ -156,8 +295,8 @@ def test_delete_entry(store: SQLiteSessionStore) -> None:
     eid = asyncio.run(store.list_notebook_entries())["items"][0]["id"]
 
     with TestClient(_build_app(store)) as client:
-        assert client.delete(f"/api/v1/question-notebook/entries/{eid}").status_code == 200
-        assert client.delete(f"/api/v1/question-notebook/entries/{eid}").status_code == 404
+        assert client.delete(f"/api/question-notebook/entries/{eid}").status_code == 200
+        assert client.delete(f"/api/question-notebook/entries/{eid}").status_code == 404
 
 
 def test_category_crud_and_association(store: SQLiteSessionStore) -> None:
@@ -178,36 +317,36 @@ def test_category_crud_and_association(store: SQLiteSessionStore) -> None:
 
     with TestClient(_build_app(store)) as client:
         cat_resp = client.post(
-            "/api/v1/question-notebook/categories",
+            "/api/question-notebook/categories",
             json={"name": "Math"},
         )
         assert cat_resp.status_code == 201
         cat_id = cat_resp.json()["id"]
 
-        cats = client.get("/api/v1/question-notebook/categories").json()
+        cats = client.get("/api/question-notebook/categories").json()
         assert len(cats) == 1
         assert cats[0]["name"] == "Math"
 
         add_resp = client.post(
-            f"/api/v1/question-notebook/entries/{eid}/categories",
+            f"/api/question-notebook/entries/{eid}/categories",
             json={"category_id": cat_id},
         )
         assert add_resp.status_code == 200
 
-        by_cat = client.get(f"/api/v1/question-notebook/entries?category_id={cat_id}").json()
+        by_cat = client.get(f"/api/question-notebook/entries?category_id={cat_id}").json()
         assert by_cat["total"] == 1
 
-        rm_resp = client.delete(f"/api/v1/question-notebook/entries/{eid}/categories/{cat_id}")
+        rm_resp = client.delete(f"/api/question-notebook/entries/{eid}/categories/{cat_id}")
         assert rm_resp.status_code == 200
-        by_cat2 = client.get(f"/api/v1/question-notebook/entries?category_id={cat_id}").json()
+        by_cat2 = client.get(f"/api/question-notebook/entries?category_id={cat_id}").json()
         assert by_cat2["total"] == 0
 
-        client.patch(f"/api/v1/question-notebook/categories/{cat_id}", json={"name": "Algebra"})
-        cats2 = client.get("/api/v1/question-notebook/categories").json()
+        client.patch(f"/api/question-notebook/categories/{cat_id}", json={"name": "Algebra"})
+        cats2 = client.get("/api/question-notebook/categories").json()
         assert cats2[0]["name"] == "Algebra"
 
-        client.delete(f"/api/v1/question-notebook/categories/{cat_id}")
-        assert client.get("/api/v1/question-notebook/categories").json() == []
+        client.delete(f"/api/question-notebook/categories/{cat_id}")
+        assert client.get("/api/question-notebook/categories").json() == []
 
 
 def test_lookup_entry_by_question(store: SQLiteSessionStore) -> None:
@@ -227,14 +366,14 @@ def test_lookup_entry_by_question(store: SQLiteSessionStore) -> None:
 
     with TestClient(_build_app(store)) as client:
         resp = client.get(
-            "/api/v1/question-notebook/entries/lookup/by-question",
+            "/api/question-notebook/entries/lookup/by-question",
             params={"session_id": session["id"], "question_id": "q1"},
         )
         assert resp.status_code == 200
         assert resp.json()["question_id"] == "q1"
 
         resp404 = client.get(
-            "/api/v1/question-notebook/entries/lookup/by-question",
+            "/api/question-notebook/entries/lookup/by-question",
             params={"session_id": session["id"], "question_id": "nope"},
         )
         assert resp404.status_code == 404
@@ -251,7 +390,7 @@ def test_quiz_state_isolated_per_turn(store: SQLiteSessionStore) -> None:
     with TestClient(_build_app(store)) as client:
         first = _quiz_answers()
         resp1 = client.post(
-            f"/api/v1/sessions/{sid}/quiz-results",
+            f"/api/sessions/{sid}/quiz-results",
             json={"answers": first, "turn_id": "turn_A"},
         )
         assert resp1.status_code == 200
@@ -261,19 +400,19 @@ def test_quiz_state_isolated_per_turn(store: SQLiteSessionStore) -> None:
         second[0]["user_answer"] = ""
         second[0]["is_correct"] = False
         resp2 = client.post(
-            f"/api/v1/sessions/{sid}/quiz-results",
+            f"/api/sessions/{sid}/quiz-results",
             json={"answers": second, "turn_id": "turn_B"},
         )
         assert resp2.status_code == 200
         assert resp2.json()["notebook_count"] == 2
 
-        listing = client.get("/api/v1/question-notebook/entries").json()
+        listing = client.get("/api/question-notebook/entries").json()
         assert listing["total"] == 4
 
         # Looking up q1 scoped to the first turn returns the first quiz's
         # answer, not the second.
         scoped_a = client.get(
-            "/api/v1/question-notebook/entries/lookup/by-question",
+            "/api/question-notebook/entries/lookup/by-question",
             params={"session_id": sid, "question_id": "q1", "turn_id": "turn_A"},
         )
         assert scoped_a.status_code == 200
@@ -282,7 +421,7 @@ def test_quiz_state_isolated_per_turn(store: SQLiteSessionStore) -> None:
 
         # The second turn has no recorded answer for q1.
         scoped_b = client.get(
-            "/api/v1/question-notebook/entries/lookup/by-question",
+            "/api/question-notebook/entries/lookup/by-question",
             params={"session_id": sid, "question_id": "q1", "turn_id": "turn_B"},
         )
         assert scoped_b.status_code == 200
@@ -318,7 +457,7 @@ def test_lookup_without_turn_id_only_matches_legacy_namespace(
     with TestClient(_build_app(store)) as client:
         # Turn-scoped rows are invisible without their turn_id.
         resp = client.get(
-            "/api/v1/question-notebook/entries/lookup/by-question",
+            "/api/question-notebook/entries/lookup/by-question",
             params={"session_id": sid, "question_id": "q1"},
         )
         assert resp.status_code == 404
@@ -339,7 +478,7 @@ def test_lookup_without_turn_id_only_matches_legacy_namespace(
             )
         )
         legacy = client.get(
-            "/api/v1/question-notebook/entries/lookup/by-question",
+            "/api/question-notebook/entries/lookup/by-question",
             params={"session_id": sid, "question_id": "q1"},
         )
         assert legacy.status_code == 200
@@ -352,7 +491,7 @@ def test_lookup_missing_entry_returns_404_by_default(store: SQLiteSessionStore) 
     sid = session["id"]
     with TestClient(_build_app(store)) as client:
         resp = client.get(
-            "/api/v1/question-notebook/entries/lookup/by-question",
+            "/api/question-notebook/entries/lookup/by-question",
             params={"session_id": sid, "question_id": "absent"},
         )
         assert resp.status_code == 404
@@ -363,8 +502,128 @@ def test_lookup_missing_entry_returns_204_when_missing_ok(store: SQLiteSessionSt
     sid = session["id"]
     with TestClient(_build_app(store)) as client:
         resp = client.get(
-            "/api/v1/question-notebook/entries/lookup/by-question",
+            "/api/question-notebook/entries/lookup/by-question",
             params={"session_id": sid, "question_id": "absent", "missing_ok": "true"},
         )
         assert resp.status_code == 204
         assert resp.content == b""
+
+
+def test_assessment_v2_fields_round_trip_and_filters(store: SQLiteSessionStore) -> None:
+    session = asyncio.run(store.create_session(title="Review"))
+    asyncio.run(
+        store.upsert_notebook_entries(
+            session["id"],
+            [
+                {
+                    "question_id": "graded-wrong",
+                    "question": "Wrong?",
+                    "is_correct": False,
+                    "result": "incorrect",
+                    "assessment_type": "quiz",
+                    "source": "mastery_path",
+                    "mastery_path_id": "path-1",
+                    "knowledge_point_id": "kp-1",
+                },
+                {
+                    "question_id": "ungraded",
+                    "question": "Pending?",
+                    "is_correct": False,
+                    "result": "ungraded",
+                    "assessment_type": "review",
+                },
+                {
+                    "question_id": "book-old",
+                    "question": "Chapter?",
+                    "is_correct": False,
+                    "source": "book",
+                    "material_id": "book-1",
+                },
+            ],
+        )
+    )
+
+    with TestClient(_build_app(store)) as client:
+        all_rows = client.get("/api/question-notebook/entries").json()
+        assert all_rows["total"] == 3
+        ungraded = next(item for item in all_rows["items"] if item["question_id"] == "ungraded")
+        assert ungraded["result"] == "ungraded"
+        old_book = next(item for item in all_rows["items"] if item["question_id"] == "book-old")
+        assert old_book["source"] == "book"
+        assert old_book["result"] == "incorrect"
+
+        wrong = client.get("/api/question-notebook/entries", params={"is_correct": "false"}).json()
+        assert {item["question_id"] for item in wrong["items"]} == {"graded-wrong", "book-old"}
+
+        by_type = client.get(
+            "/api/question-notebook/entries", params={"assessment_type": "quiz"}
+        ).json()
+        assert {item["question_id"] for item in by_type["items"]} == {"graded-wrong"}
+
+        by_result = client.get(
+            "/api/question-notebook/entries", params={"result": "ungraded"}
+        ).json()
+        assert {item["question_id"] for item in by_result["items"]} == {"ungraded"}
+
+        by_link = client.get(
+            "/api/question-notebook/entries",
+            params={"mastery_path_id": "path-1", "knowledge_point_id": "kp-1"},
+        ).json()
+        assert {item["question_id"] for item in by_link["items"]} == {"graded-wrong"}
+
+        eid = next(
+            item["id"] for item in all_rows["items"] if item["question_id"] == "graded-wrong"
+        )
+        client.patch(f"/api/question-notebook/entries/{eid}", json={"resolved": True})
+        resolved = client.get("/api/question-notebook/entries", params={"resolved": "true"}).json()
+        assert eid in {item["id"] for item in resolved["items"]}
+        client.patch(f"/api/question-notebook/entries/{eid}", json={"resolved": False})
+        unresolved = client.get(
+            "/api/question-notebook/entries", params={"resolved": "false", "is_correct": "false"}
+        ).json()
+        assert eid in {item["id"] for item in unresolved["items"]}
+
+        client.post(
+            "/api/question-notebook/entries/upsert",
+            json={
+                "session_id": session["id"],
+                "question_id": "graded-wrong",
+                "question": "Wrong?",
+                "is_correct": False,
+                "result": "incorrect",
+                "assessment_type": "quiz",
+                "source": "mastery_path",
+                "mastery_path_id": "path-1",
+                "knowledge_point_id": "kp-1",
+            },
+        )
+        after = client.get("/api/question-notebook/entries").json()
+        assert after["total"] == 3
+
+
+def test_quiz_results_keep_a_judged_result(store: SQLiteSessionStore) -> None:
+    session = asyncio.run(store.create_session())
+    sid = session["id"]
+    answers = _quiz_answers()
+    answers[0].update(question_type="short_answer", options={}, user_answer="")
+    answers[0]["result"] = "ungraded"
+    answers[1]["result"] = "partial"
+    answers[1]["is_correct"] = False
+
+    with TestClient(_build_app(store)) as client:
+        resp = client.post(f"/api/sessions/{sid}/quiz-results", json={"answers": answers})
+        assert resp.status_code == 200
+        assert (
+            "1. [q1] Q: Capital of France? -> Answered: (blank) (Not graded)"
+            in resp.json()["content"]
+        )
+        assert "(Partially correct" in resp.json()["content"]
+        # A pending photo answer is neither right nor wrong in the score.
+        assert resp.json()["content"].endswith("Score: 0/1 (0%), 1 not graded")
+        items = client.get("/api/question-notebook/entries").json()["items"]
+
+    by_id = {item["question_id"]: item for item in items}
+    assert by_id["q1"]["result"] == "ungraded"
+    assert by_id["q2"]["result"] == "partial"
+    # Ungraded is not wrong; partial still counts as needing work.
+    assert asyncio.run(store.question_bank_stats())["wrong"] == 1

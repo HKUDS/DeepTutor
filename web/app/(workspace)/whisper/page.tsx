@@ -6,12 +6,17 @@ import { Ear, Loader2 } from "lucide-react";
 import WhisperComposer from "@/components/whisper/WhisperComposer";
 import WhisperMessageList from "@/components/whisper/WhisperMessageList";
 import WhisperRoomChip from "@/components/whisper/WhisperRoomChip";
-import { useCapabilityFilter } from "@/lib/capabilities-api";
+import { useCapabilityFilter } from "@/features/capabilities/useCapabilityCatalog";
+import { capabilityAvailability } from "@/features/capabilities/availability";
 import {
-  UnifiedWSClient,
-  type StartTurnMessage,
-  type StreamEvent,
-} from "@/lib/unified-ws";
+  SUBMIT_CONNECT_RETRY_INTERVAL_MS,
+  SUBMIT_CONNECT_RETRY_LIMIT,
+} from "@/lib/send-retry";
+import type {
+  StartTurnMessage,
+  StreamEvent,
+} from "@/features/chat/model/protocol";
+import { UnifiedTurnClient } from "@/features/chat/transport/UnifiedTurnClient";
 import {
   filterMessagesForSeat,
   looksLikeCrisisRedirect,
@@ -21,12 +26,7 @@ import {
   type WhisperSeat,
 } from "@/lib/whisper-transcript";
 
-function newMessageId(): string {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-    return crypto.randomUUID();
-  }
-  return `msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-}
+import { randomUuid } from "@/lib/random-uuid";
 
 function looksLikeRoomEnded(text: string): boolean {
   const t = (text || "").toLowerCase();
@@ -50,7 +50,7 @@ export default function WhisperPage() {
   const [connected, setConnected] = useState(false);
   const [everConnected, setEverConnected] = useState(false);
 
-  const clientRef = useRef<UnifiedWSClient | null>(null);
+  const clientRef = useRef<UnifiedTurnClient | null>(null);
   const seatRef = useRef<WhisperSeat>(seat);
   const roomIdRef = useRef<string | null>(roomId);
   const sessionBySeatRef = useRef<Record<WhisperSeat, string | null>>({
@@ -95,7 +95,7 @@ export default function WhisperPage() {
       setMessages((prev) => [
         ...prev,
         {
-          id: newMessageId(),
+          id: randomUuid(),
           role: "system",
           text,
           stage: event.stage,
@@ -112,7 +112,7 @@ export default function WhisperPage() {
     setMessages((prev) => [
       ...prev,
       {
-        id: newMessageId(),
+        id: randomUuid(),
         role: "assistant",
         text,
         stage: event.stage || undefined,
@@ -137,7 +137,7 @@ export default function WhisperPage() {
   }, []);
 
   useEffect(() => {
-    const client = new UnifiedWSClient(handleEvent, () => {
+    const client = new UnifiedTurnClient(handleEvent, () => {
       setBusy(false);
       setConnected(false);
     });
@@ -147,7 +147,7 @@ export default function WhisperPage() {
     // cascaded a render.
     client.connect();
 
-    // Poll readyState until open (UnifiedWSClient has no onOpen hook).
+    // Poll the adapter state until the validated v2 runtime is connected.
     const poll = window.setInterval(() => {
       if (client.connected) {
         setConnected(true);
@@ -183,7 +183,11 @@ export default function WhisperPage() {
   const roomLocked = crisisHit || roomClosed;
   // Typing stays available during busy / trainee-without-room; only Send locks.
   const inputDisabled = roomLocked;
-  const sendBlocked = busy || roomLocked || traineeNeedsRoom;
+  const capabilityFilter = useCapabilityFilter();
+  const capability = seat === "visitor" ? "whisper_visitor" : "whisper_trainee";
+  const availability = capabilityAvailability(capabilityFilter, capability);
+  const sendBlocked =
+    availability !== "available" || busy || roomLocked || traineeNeedsRoom;
 
   function sendWithRetry(payload: StartTurnMessage, attempt = 0) {
     const client = clientRef.current;
@@ -194,12 +198,12 @@ export default function WhisperPage() {
       setEverConnected(true);
       return;
     }
-    if (attempt >= 10) {
+    if (attempt >= SUBMIT_CONNECT_RETRY_LIMIT) {
       setBusy(false);
       setMessages((prev) => [
         ...prev,
         {
-          id: newMessageId(),
+          id: randomUuid(),
           role: "system",
           text: "Connection failed. Please try again.",
         },
@@ -209,7 +213,7 @@ export default function WhisperPage() {
     const timer = setTimeout(() => {
       retryTimersRef.current.delete(timer);
       sendWithRetry(payload, attempt + 1);
-    }, 200);
+    }, SUBMIT_CONNECT_RETRY_INTERVAL_MS);
     retryTimersRef.current.add(timer);
   }
 
@@ -221,7 +225,7 @@ export default function WhisperPage() {
       setMessages((prev) => [
         ...prev,
         {
-          id: newMessageId(),
+          id: randomUuid(),
           role: "user",
           text,
           localSeat: seat,
@@ -239,8 +243,6 @@ export default function WhisperPage() {
     }, 120_000);
     retryTimersRef.current.add(busyWatchdog);
 
-    const capability =
-      seat === "visitor" ? "whisper_visitor" : "whisper_trainee";
     const payload: StartTurnMessage = {
       type: "start_turn",
       content: text,
@@ -287,8 +289,7 @@ export default function WhisperPage() {
   // `Unknown capability: whisper_visitor` (#963), so say so here rather than
   // letting the learner find out one message in. Still loading (`null`) renders
   // the room as usual, so an install that does have the plugin never waits.
-  const capabilityAvailable = useCapabilityFilter();
-  if (capabilityAvailable && !capabilityAvailable("whisper_visitor")) {
+  if (capabilityAvailability(capabilityFilter, "whisper_visitor") === "unavailable") {
     return (
       <div className="flex h-full min-h-0 flex-col items-center justify-center px-6">
         <div className="max-w-md text-center">

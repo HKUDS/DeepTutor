@@ -7,6 +7,7 @@ outage until every chapter is half-generated.
 """
 
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 
@@ -32,6 +33,11 @@ def _engine() -> BookEngine:
     engine = BookEngine.__new__(BookEngine)
     engine._global_lock = asyncio.Lock()
     engine._runtimes = {}
+    engine.storage = type(
+        "_CompilingStorage",
+        (),
+        {"load_book": lambda _self, book_id: Book(id=book_id, status=BookStatus.COMPILING)},
+    )()
     return engine
 
 
@@ -107,6 +113,54 @@ async def test_force_waits_for_the_run_in_flight_then_starts_a_fresh_one() -> No
     release.set()
     await asyncio.gather(plain, forced)
     assert calls == [False, True]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "has_background_worker", "expected_start"),
+    [
+        (BookStatus.READY, False, 86_460.0),
+        (BookStatus.COMPILING, False, 86_460.0),
+        (BookStatus.COMPILING, True, 60.0),
+    ],
+)
+async def test_chapter_retry_uses_the_active_run_clock(
+    monkeypatch, status: BookStatus, has_background_worker: bool, expected_start: float
+) -> None:
+    engine = _engine()
+    book = Book(id="bk", status=status, metadata={"compile_started_at": 60.0})
+    engine.storage = SimpleNamespace(load_book=lambda _book_id: book)
+    now = 86_460.0
+    monkeypatch.setattr("deeptutor.book.engine.time", SimpleNamespace(time=lambda: now))
+    runtime = await engine._get_or_create_runtime(book.id)
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def fake_compile(*, book_id, page_id, stream=None, force=False):
+        started.set()
+        await release.wait()
+        return Page(id=page_id, book_id=book_id, status=PageStatus.READY)
+
+    engine._compile_page_now = fake_compile
+    if has_background_worker:
+        runtime.worker = asyncio.create_task(release.wait())
+    task = asyncio.create_task(engine.compile_page(book_id=book.id, page_id="pg_1", force=True))
+    try:
+        await started.wait()
+        assert engine.generation_overview(book)["started_at"] == expected_start
+        now += 60.0
+        overview = engine.generation_overview(book)
+        assert overview["working"] is True
+        assert overview["started_at"] == expected_start
+        assert book.metadata["compile_started_at"] == 60.0
+    finally:
+        release.set()
+        await task
+        if runtime.worker is not None:
+            await runtime.worker
+
+    assert engine.generation_overview(book)["started_at"] == 60.0
+    assert engine.generation_overview(book)["working"] is False
 
 
 @pytest.mark.asyncio
@@ -211,6 +265,76 @@ async def test_a_page_that_produced_something_resets_the_breaker() -> None:
     assert runtime.consecutive_page_failures == 0
 
 
+@pytest.mark.asyncio
+async def test_compile_is_rejected_while_book_is_paused() -> None:
+    engine = _engine()
+    engine.storage = type(
+        "_PausedStorage",
+        (),
+        {"load_book": lambda _self, book_id: Book(id=book_id, status=BookStatus.PAUSED)},
+    )()
+
+    from deeptutor.book.engine import BookPausedError
+
+    with pytest.raises(BookPausedError):
+        await engine.compile_page(book_id="bk", page_id="pg_1")
+
+
+@pytest.mark.asyncio
+async def test_manual_pause_persists_before_cancelling_and_resets_transient_pages() -> None:
+    engine = _engine()
+    book = Book(id="bk", status=BookStatus.COMPILING)
+    pages = [
+        Page(id="working", book_id="bk", status=PageStatus.GENERATING),
+        Page(id="ready", book_id="bk", status=PageStatus.READY),
+    ]
+    log_ops: list[str] = []
+
+    class _Storage:
+        def load_book(self, book_id):
+            return book
+
+        def load_spine(self, book_id):
+            return object()
+
+        def save_book(self, saved):
+            assert saved.status == BookStatus.PAUSED
+
+        def list_pages(self, book_id):
+            return pages
+
+        def save_page(self, page):
+            return None
+
+        def append_log(self, book_id, message, op="info"):
+            log_ops.append(op)
+
+    engine.storage = _Storage()
+    runtime = _BookRuntime()
+    engine._runtimes["bk"] = runtime
+    started = asyncio.Event()
+
+    async def in_flight():
+        started.set()
+        await asyncio.sleep(60)
+        return pages[0]
+
+    task = asyncio.create_task(in_flight())
+    runtime.in_flight["working"] = task
+    await started.wait()
+
+    result = await engine.pause_book(book_id="bk")
+
+    assert task.cancelled()
+    assert book.status == BookStatus.PAUSED
+    assert book.metadata["pause_kind"] == "user"
+    assert pages[0].status == PageStatus.PENDING
+    assert pages[1].status == PageStatus.READY
+    assert result == pages
+    assert "bk" not in engine._runtimes
+    assert "paused" in log_ops
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Path containment
 # ─────────────────────────────────────────────────────────────────────────────
@@ -220,10 +344,8 @@ def test_book_ids_cannot_escape_the_workspace() -> None:
     """Ids arrive in request bodies and become directory names."""
     from deeptutor.book.storage import _safe_book_id
 
-    assert "/" not in _safe_book_id("../../etc/passwd")
-    assert ".." not in _safe_book_id("bk_1/../../x")
     assert _safe_book_id("bk_7c5634d091") == "bk_7c5634d091"
 
-    for rejected in ("", "   ", "..", "///"):
+    for rejected in ("", "   ", "..", "///", "../../etc/passwd", "bk_1/../../x"):
         with pytest.raises(ValueError):
             _safe_book_id(rejected)

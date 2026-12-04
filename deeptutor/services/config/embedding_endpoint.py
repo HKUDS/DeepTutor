@@ -16,21 +16,6 @@ GEMINI_OPENAI_COMPAT_EMBEDDING_ENDPOINT = (
 GEMINI_API_HOST = "generativelanguage.googleapis.com"
 SENSITIVE_ENDPOINT_QUERY_KEYS = frozenset({"access_token", "api_key", "key", "token"})
 
-# Volcengine Ark (火山方舟) serves text and multimodal embeddings from DIFFERENT
-# endpoints: ``/api/v3/embeddings`` (OpenAI-compatible, text models like
-# ``doubao-embedding-text-*``) and ``/api/v3/embeddings/multimodal`` (native
-# shape, vision models like ``doubao-embedding-vision-*``). Vision models
-# require at least one image in the input — a text-only request is rejected by
-# the service. Keep the per-model routing here so the runtime resolver and the
-# adapter agree on which URL a model actually POSTs to.
-VOLCENGINE_MULTIMODAL_EMBEDDING_ENDPOINT = (
-    "https://ark.cn-beijing.volces.com/api/v3/embeddings/multimodal"
-)
-VOLCENGINE_TEXT_EMBEDDING_ENDPOINT = "https://ark.cn-beijing.volces.com/api/v3/embeddings"
-VOLCENGINE_DEFAULT_EMBEDDING_MODEL = "doubao-embedding-vision-251215"
-VOLCENGINE_VISION_EMBEDDING_DIM = 2048
-VOLCENGINE_TEXT_EMBEDDING_DIM = 1024
-
 
 def redact_embedding_endpoint_for_display(endpoint: str | None) -> str:
     """Hide credential-like query values while retaining endpoint diagnostics."""
@@ -113,41 +98,53 @@ EMBEDDING_PROVIDER_ALIASES = {
 }
 
 EMBEDDING_PROVIDER_LABELS = {
+    "volcengine": "Volcengine Ark",
+    "nvidia_nim": "NVIDIA NIM",
     "openai": "OpenAI",
+    "mistral": "Mistral",
     "gemini": "Gemini",
     "openrouter": "OpenRouter",
-    "orcarouter": "OrcaRouter",
+    "opper": "Opper",
     "jina": "Jina",
     "vllm": "vLLM / LM Studio",
+    "lemonade": "Lemonade Server",
     "siliconflow": "SiliconFlow",
     "ollama": "Ollama",
     "cohere": "Cohere",
-    "volcengine": "Volcengine Ark",
 }
 
+VOLCENGINE_TEXT_ENDPOINT = "https://ark.cn-beijing.volces.com/api/v3/embeddings"
+VOLCENGINE_VISION_ENDPOINT = VOLCENGINE_TEXT_ENDPOINT + "/multimodal"
+
 EMBEDDING_PROVIDER_DEFAULT_ENDPOINTS = {
+    "volcengine": VOLCENGINE_VISION_ENDPOINT,
+    "nvidia_nim": "https://integrate.api.nvidia.com/v1/embeddings",
     "openai": "https://api.openai.com/v1/embeddings",
+    "mistral": "https://api.mistral.ai/v1/embeddings",
     "gemini": gemini_embedding_endpoint(GEMINI_DEFAULT_EMBEDDING_MODEL),
     "openrouter": "https://openrouter.ai/api/v1/embeddings",
-    "orcarouter": "https://api.orcarouter.ai/v1/embeddings",
+    "opper": "https://api.opper.ai/v3/compat/embeddings",
     "cohere": "https://api.cohere.com/v2/embed",
     "jina": "https://api.jina.ai/v1/embeddings",
     "ollama": "http://localhost:11434/api/embed",
     "vllm": "http://localhost:8000/v1/embeddings",
+    "lemonade": "http://localhost:13305/v1/embeddings",
     "siliconflow": "https://api.siliconflow.cn/v1/embeddings",
     "aliyun": (
         "https://dashscope.aliyuncs.com/api/v1/services/embeddings/"
         "multimodal-embedding/multimodal-embedding"
     ),
-    "volcengine": VOLCENGINE_MULTIMODAL_EMBEDDING_ENDPOINT,
 }
 
 EMBEDDING_PROVIDERS_REQUIRING_EMBEDDINGS_PATH = {
+    "nvidia_nim",
     "openai",
+    "mistral",
     "openrouter",
-    "orcarouter",
+    "opper",
     "jina",
     "vllm",
+    "lemonade",
     "siliconflow",
 }
 
@@ -181,39 +178,20 @@ def dashscope_embedding_endpoint(model: str | None) -> str:
     return DASHSCOPE_TEXT_EMBEDDING_ENDPOINT
 
 
-# Volcengine Ark (火山方舟) serves text and multimodal embeddings from DIFFERENT
-# endpoints too: ``/api/v3/embeddings`` (OpenAI-compatible, text models like
-# ``doubao-embedding-text-*``) and ``/api/v3/embeddings/multimodal`` (native
-# shape, vision models like ``doubao-embedding-vision-*``). Vision models
-# require at least one image in the input — a text-only request is rejected by
-# the service. Keep the per-model routing here so the runtime resolver and the
-# adapter agree on which URL a model actually POSTs to.
-VOLCENGINE_MULTIMODAL_EMBEDDING_ENDPOINT = (
-    "https://ark.cn-beijing.volces.com/api/v3/embeddings/multimodal"
-)
-VOLCENGINE_TEXT_EMBEDDING_ENDPOINT = "https://ark.cn-beijing.volces.com/api/v3/embeddings"
-VOLCENGINE_DEFAULT_EMBEDDING_MODEL = "doubao-embedding-vision-251215"
-VOLCENGINE_VISION_EMBEDDING_DIM = 2048
-VOLCENGINE_TEXT_EMBEDDING_DIM = 1024
-
-
 def is_volcengine_vision_embedding_model(model: str | None) -> bool:
-    """Whether a Volcengine Ark embedding model uses the multimodal surface."""
-    return "vision" in str(model or "").strip().lower()
+    return "vision" in str(model or "").lower()
 
 
 def volcengine_embedding_endpoint(model: str | None) -> str:
-    """Return the Ark embedding endpoint a model routes to."""
-    if is_volcengine_vision_embedding_model(model):
-        return VOLCENGINE_MULTIMODAL_EMBEDDING_ENDPOINT
-    return VOLCENGINE_TEXT_EMBEDDING_ENDPOINT
+    return (
+        VOLCENGINE_VISION_ENDPOINT
+        if is_volcengine_vision_embedding_model(model)
+        else VOLCENGINE_TEXT_ENDPOINT
+    )
 
 
 def volcengine_embedding_dim(model: str | None) -> int:
-    """Return the default vector dimension for an Ark embedding model."""
-    if is_volcengine_vision_embedding_model(model):
-        return VOLCENGINE_VISION_EMBEDDING_DIM
-    return VOLCENGINE_TEXT_EMBEDDING_DIM
+    return 2048 if is_volcengine_vision_embedding_model(model) else 1024
 
 
 def canonical_embedding_provider_name(name: str | None) -> str:
@@ -275,6 +253,10 @@ def normalize_embedding_endpoint_for_display(
             return trimmed
         if trimmed.endswith("/v1"):
             return f"{trimmed}/embeddings"
+        if provider_name == "lemonade":
+            parsed = urlparse(trimmed if "://" in trimmed else f"http://{trimmed}")
+            if parsed.scheme and parsed.netloc and parsed.path.rstrip("/") in {"", "/"}:
+                return _same_origin_url(trimmed, "/v1/embeddings")
     if provider_name == "ollama":
         if trimmed.endswith("/api/embed"):
             return trimmed

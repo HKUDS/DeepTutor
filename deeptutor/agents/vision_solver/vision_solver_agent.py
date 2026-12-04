@@ -14,6 +14,7 @@ import re
 from typing import Any
 
 from deeptutor.agents.base_agent import BaseAgent
+from deeptutor.services.prompt.language import append_language_directive
 
 
 class VisionSolverAgent(BaseAgent):
@@ -38,10 +39,16 @@ class VisionSolverAgent(BaseAgent):
             **kwargs,
         )
         self.vision_model = vision_model or model
-        prompt_file = Path(__file__).parent / "prompts" / "geogebra.md"
+        # The static instructions are the system prompt; the question goes in
+        # the user message so every call shares the same cached prefix.
+        prompts_dir = Path(__file__).parent / "prompts"
+        prompt_file = prompts_dir / "geogebra.md"
         self._prompt = prompt_file.read_text(encoding="utf-8") if prompt_file.exists() else ""
         if not self._prompt:
             self.logger.warning("geogebra prompt missing: %s", prompt_file)
+        # Shipped with the package (``**/*.md`` package data); no inline copy
+        # to drift from it.
+        self._user_template = (prompts_dir / "geogebra_user.md").read_text(encoding="utf-8")
 
     # ==================== Public API ====================
 
@@ -100,13 +107,13 @@ class VisionSolverAgent(BaseAgent):
         *,
         repair: bool = False,
     ) -> dict[str, Any]:
-        prompt = self._prompt.replace("{{ question_text }}", question_text or "")
+        prompt = self._user_template.replace("{{ question_text }}", question_text or "")
         if repair:
             prompt += (
                 "\n\n## 修复\n上一次输出未能生成有效的 `commands`。请重新审视图片，"
                 "确保输出合法 JSON，且 `commands` 至少包含一条可执行的 GeoGebra 命令。"
             )
-        response = await self._call_vision_llm(prompt, image_base64)
+        response = await self._call_vision_llm(prompt, image_base64, system_prompt=self._prompt)
         try:
             data = self._extract_json(response)
         except (json.JSONDecodeError, ValueError):
@@ -119,8 +126,14 @@ class VisionSolverAgent(BaseAgent):
         prompt: str,
         image_base64: str,
         temperature: float = 0.3,
+        *,
+        system_prompt: str = "",
     ) -> str:
-        messages = [
+        messages: list[dict[str, Any]] = []
+        messages.append(
+            {"role": "system", "content": append_language_directive(system_prompt, self.language)}
+        )
+        messages.append(
             {
                 "role": "user",
                 "content": [
@@ -128,7 +141,7 @@ class VisionSolverAgent(BaseAgent):
                     {"type": "image_url", "image_url": {"url": image_base64}},
                 ],
             }
-        ]
+        )
         chunks: list[str] = []
         async for chunk in self.stream_llm(
             user_prompt="",
@@ -136,18 +149,34 @@ class VisionSolverAgent(BaseAgent):
             messages=messages,
             temperature=temperature,
             model=self.vision_model or self.get_model(),
-            verbose=False,
         ):
             chunks.append(chunk)
         return "".join(chunks)
 
     @staticmethod
     def _extract_json(response: str) -> dict[str, Any]:
-        """Pull the JSON object out of an LLM response (markdown-fenced or raw)."""
-        matches = re.findall(r"```(?:json)?\s*([\s\S]*?)\s*```", response)
-        json_str = matches[0] if matches else response
+        """Pull the JSON object out of an LLM response.
+
+        Handles the shapes real models produce:
+          * a ```json fenced block (possibly after a ``<think>`` preamble);
+          * bare JSON in the tail of a reasoning-model answer (``<think>``
+            blocks are stripped first — e.g. Qwen3-VL-*-Thinking emits a long
+            thinking preamble before the final JSON object);
+          * prose appended after the object (start at the first object brace
+            and drop everything after the final closing brace);
+          * inline comments and trailing commas, common model slips.
+        """
+        text = re.sub(r"<think>[\s\S]*?</think>", "", response)
+        matches = re.findall(r"```(?:json)?\s*([\s\S]*?)\s*```", text)
+        json_str = matches[-1] if matches else text
         json_str = re.sub(r"//.*?$", "", json_str, flags=re.MULTILINE)
         json_str = re.sub(r"/\*.*?\*/", "", json_str, flags=re.DOTALL)
+        start = json_str.find("{")
+        if start > 0:
+            json_str = json_str[start:]
+        end = json_str.rfind("}")
+        if end >= 0 and end < len(json_str) - 1:
+            json_str = json_str[: end + 1]
         try:
             return json.loads(json_str)
         except json.JSONDecodeError:

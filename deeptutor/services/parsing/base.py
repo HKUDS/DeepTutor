@@ -31,9 +31,8 @@ class ReadinessReport:
 class Parser(Protocol):
     """A document-parsing engine: ``source_path`` in → ``ParsedDocument`` out.
 
-    Concrete engines also expose a ``classmethod is_available() -> bool`` (probed
-    by the factory before instantiation); it is intentionally not part of the
-    instance Protocol.
+    Availability is probed by the factory and by upload/fallback selection before
+    invoking an engine.
     """
 
     name: str
@@ -41,12 +40,22 @@ class Parser(Protocol):
     # Docling). text-only, markitdown, and cloud backends are False.
     needs_local_models: bool
 
+    @classmethod
+    def is_available(cls) -> bool:
+        """Whether this engine's required runtime is installed or configured."""
+        ...
+
     def resolve_config(self) -> Any:
         """Load this engine's effective config slice from runtime settings."""
         ...
 
     def supported_formats(self) -> frozenset[str]:
-        """Lower-case file suffixes (including the dot) this engine can parse."""
+        """Lower-case file suffixes (including the dot) this engine can parse.
+
+        Compound suffixes such as ``.dclg.xml`` and ``.tar.gz`` are allowed.
+        An empty set means the engine performs its own content-based/runtime
+        detection (for example a remote Tika server with custom parsers).
+        """
         ...
 
     def signature(self, config: Any) -> ParserSignature:

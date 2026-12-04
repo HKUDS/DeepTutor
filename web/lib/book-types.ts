@@ -1,3 +1,4 @@
+import type { LearningOrigin } from "@/lib/learning-library";
 // Type definitions mirroring deeptutor.book.models on the backend.
 // Kept loose (Record<string, unknown>) where the payload is block-type
 // specific so we don't have to keep these in lock-step.
@@ -156,13 +157,75 @@ export interface ReadingSummary {
   percent: number;
 }
 
-export interface Book {
+export interface SourceQuality {
+  status: "ready" | "warning" | "failed";
+  requested_kbs: string[];
+  covered_kbs: string[];
+  missing_kbs: string[];
+  coverage: Record<string, number>;
+  chunk_count: number;
+  warnings: string[];
+}
+
+export interface GenerationOverview {
+  status: BookStatus;
+  can_resume: boolean;
+  pause_reason: string;
+  source_quality: SourceQuality | null;
+  /** Something in the backend is compiling this book right now. */
+  working?: boolean;
+  /**
+   * Stored status says `compiling` but no worker is behind it — the process
+   * that was writing this book is gone. Distinct from `paused`, which the
+   * reader or the failure breaker asked for.
+   */
+  interrupted?: boolean;
+  /**
+   * Epoch seconds the current compile run began, stamped by the engine so
+   * every viewer's clock agrees and survives a reload. 0 when none started.
+   */
+  started_at?: number;
+}
+
+export type GenerationTiming = Pick<GenerationOverview, "working" | "interrupted" | "started_at">;
+
+export interface GenerationSummary extends GenerationOverview {
+  book_id: string;
+  pages: Record<string, number> & { total: number };
+  failed_blocks: number;
+  /** Chapters that need the reader to act: failed, plus owed-but-abandoned. */
+  retryable_pages: number;
+  /** Chapters still owed work. Only a problem when nothing is working. */
+  queued_pages?: number;
+  failed_pages?: number;
+  failure_categories: Record<string, number>;
+}
+
+/**
+ * One non-KB source a book was created from, as echoed back by the engine.
+ *
+ * A book built from notes used to look sourceless to every surface: the
+ * proposal form only knew about knowledge bases and fell back to "the book
+ * will rely on general knowledge" (#2762).
+ */
+export interface BookSourceSummary {
+  kind?: string;
+  label?: string;
+  source_id?: string;
+  /** False when the source was selected but could not be read at creation. */
+  available?: boolean;
+}
+
+export interface Book extends LearningOrigin {
   id: string;
+  revision: number;
   title: string;
   description: string;
   status: BookStatus;
   proposal: BookProposal | null;
   knowledge_bases: string[];
+  /** Non-KB sources (notes, chats, documents) this book was created from. */
+  sources?: BookSourceSummary[];
   language: string;
   depth?: BookDepth;
   page_count: number;
@@ -173,9 +236,17 @@ export interface Book {
     page_chat_sessions?: Record<string, string>;
     /** Why compilation paused — set alongside `status: "paused"`. */
     pause_reason?: string;
+    /** Whether the user paused it or the provider-failure breaker did. */
+    pause_kind?: "user" | "provider";
   };
   /** Present on list responses only. */
   reading?: ReadingSummary;
+  /** Permission-aware fields attached by Book APIs. */
+  source?: "own" | "shared";
+  permission?: "none" | "read" | "edit";
+  can_edit?: boolean;
+  can_delete?: boolean;
+  generation?: GenerationOverview;
 }
 
 export interface QuizAttempt {
@@ -234,4 +305,5 @@ export interface BookDetail {
   spine: Spine | null;
   pages: Page[];
   progress: Progress;
+  generation: GenerationSummary;
 }

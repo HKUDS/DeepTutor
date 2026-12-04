@@ -1,8 +1,12 @@
 from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
+import threading
+from typing import Any
 
-from deeptutor.services.config.model_catalog import ModelCatalogService
+import pytest
+
+from deeptutor.services.config.model_catalog import SERVICE_NAMES, ModelCatalogService
 
 
 def test_load_creates_empty_catalog_without_dotenv_hydration(tmp_path: Path):
@@ -105,18 +109,265 @@ def test_load_recovers_invalid_catalog_with_defaults(tmp_path: Path):
 
     catalog = ModelCatalogService(path=catalog_path).load()
 
-    expected_services = {
-        "llm",
-        "embedding",
-        "search",
-        "tts",
-        "stt",
-        "imagegen",
-        "videogen",
-    }
+    # Derived rather than re-listed: a new service should not need this test
+    # edited to keep passing, only the one that describes it.
+    expected_services = set(SERVICE_NAMES)
     assert set(catalog["services"]) == expected_services
     saved = json.loads(catalog_path.read_text(encoding="utf-8"))
     assert set(saved["services"]) == expected_services
+
+
+def test_catalog_migration_read_cannot_overwrite_concurrent_settings_update(tmp_path, monkeypatch):
+    """A runtime read may migrate defaults while the settings endpoint saves."""
+    path = tmp_path / "model_catalog.json"
+    path.write_text(json.dumps({"version": 1, "services": {}}), encoding="utf-8")
+    service = ModelCatalogService(path)
+    read = service._read_existing_catalog
+    captured = threading.Event()
+    release = threading.Event()
+    updating = threading.Event()
+    reader_id = None
+
+    def paused_read():
+        value = read()
+        if threading.get_ident() == reader_id:
+            captured.set()
+            assert release.wait(5)
+        return value
+
+    def reader():
+        nonlocal reader_id
+        reader_id = threading.get_ident()
+        return service.load()
+
+    def writer():
+        updating.set()
+        return service.update(lambda catalog: catalog.update({"saved_selection": "new-model"}))
+
+    monkeypatch.setattr(service, "_read_existing_catalog", paused_read)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        loading = pool.submit(reader)
+        try:
+            assert captured.wait(5)
+            saving = pool.submit(writer)
+            assert updating.wait(5)
+            try:
+                saving.result(timeout=1)
+            except TimeoutError:
+                pass  # Correct serialization waits until the migration read completes.
+        finally:
+            release.set()
+        loading.result(timeout=5)
+        saving.result(timeout=5)
+    assert json.loads(path.read_text())["saved_selection"] == "new-model"
+
+
+@pytest.mark.parametrize("operation", ["load", "update", "apply"])
+@pytest.mark.parametrize("error_type", [OSError, PermissionError])
+def test_catalog_read_error_preserves_existing_file(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    operation: str,
+    error_type: type[OSError],
+) -> None:
+    """An unreadable catalog must not be replaced by an empty catalog."""
+    catalog_path = tmp_path / "model_catalog.json"
+    original = b'{"version": 1, "services": {}, "saved_selection": "retain-me"}'
+    catalog_path.write_bytes(original)
+    read_text = Path.read_text
+
+    def fail_catalog_read(path: Path, *args: Any, **kwargs: Any) -> str:
+        """Fail only the source read while leaving the actual writer usable."""
+        if path == catalog_path:
+            raise error_type("catalog temporarily unreadable")
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", fail_catalog_read)
+    service = ModelCatalogService(path=catalog_path)
+    with pytest.raises(error_type, match="catalog temporarily unreadable"):
+        if operation == "update":
+            service.update(lambda catalog: catalog.update({"new_setting": True}))
+        else:
+            getattr(service, operation)()
+
+    assert catalog_path.read_bytes() == original
+
+
+def test_load_migrates_only_legacy_dashscope_stt_model(tmp_path: Path):
+    catalog_path = tmp_path / "model_catalog.json"
+    catalog_path.write_text(
+        json.dumps(
+            {
+                "services": {
+                    "stt": {
+                        "active_profile_id": "dashscope-profile",
+                        "active_model_id": "dashscope-model",
+                        "profiles": [
+                            {
+                                "id": "dashscope-profile",
+                                "binding": "bailian",
+                                "models": [
+                                    {
+                                        "id": "dashscope-model",
+                                        "name": "paraformer-v2",
+                                        "model": "paraformer-v2",
+                                    },
+                                    {
+                                        "id": "custom-name",
+                                        "name": "My speech model",
+                                        "model": "paraformer-v2",
+                                    },
+                                ],
+                            },
+                            {
+                                "id": "other-profile",
+                                "binding": "openai",
+                                "models": [
+                                    {
+                                        "id": "other-model",
+                                        "name": "paraformer-v2",
+                                        "model": "paraformer-v2",
+                                    }
+                                ],
+                            },
+                        ],
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    loaded = ModelCatalogService(path=catalog_path).load()
+    models = loaded["services"]["stt"]["profiles"]
+    assert models[0]["models"][0]["model"] == "paraformer-realtime-v2"
+    assert models[0]["models"][0]["name"] == "paraformer-realtime-v2"
+    assert models[0]["models"][1]["model"] == "paraformer-realtime-v2"
+    assert models[0]["models"][1]["name"] == "My speech model"
+    assert models[1]["models"][0]["model"] == "paraformer-v2"
+    assert json.loads(catalog_path.read_text(encoding="utf-8")) == loaded
+
+
+def test_load_migrates_legacy_stt_for_effective_provider_refs(tmp_path: Path):
+    catalog_path = tmp_path / "model_catalog.json"
+    catalog_path.write_text(
+        json.dumps(
+            {
+                "connections": [
+                    {"id": "dashscope", "provider": "dashscope"},
+                    {"id": "openai", "provider": "openai"},
+                ],
+                "services": {
+                    "stt": {
+                        "profiles": [
+                            {
+                                "id": "source",
+                                "binding": "dashscope",
+                                "models": [
+                                    {"id": "source-model", "model": "paraformer-realtime-v2"}
+                                ],
+                            },
+                            {
+                                "id": "profile-ref",
+                                "binding": "custom",
+                                "provider_ref": {"connection_id": "dashscope"},
+                                "models": [{"id": "profile-model", "model": "paraformer-v2"}],
+                            },
+                            {
+                                "id": "model-ref",
+                                "binding": "openai",
+                                "models": [
+                                    {
+                                        "id": "model-ref-model",
+                                        "model": "paraformer-v2",
+                                        "provider_ref": {"service": "stt", "profile_id": "source"},
+                                    }
+                                ],
+                            },
+                            {
+                                "id": "model-override",
+                                "binding": "dashscope",
+                                "provider_ref": {"connection_id": "dashscope"},
+                                "models": [
+                                    {
+                                        "id": "other-model",
+                                        "model": "paraformer-v2",
+                                        "provider_ref": {"connection_id": "openai"},
+                                    }
+                                ],
+                            },
+                            {
+                                "id": "profile-override",
+                                "binding": "dashscope",
+                                "provider_ref": {"connection_id": "openai"},
+                                "models": [{"id": "other-profile-model", "model": "paraformer-v2"}],
+                            },
+                        ]
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    loaded = ModelCatalogService(path=catalog_path).load()
+    models = {
+        profile["id"]: profile["models"][0]["model"]
+        for profile in loaded["services"]["stt"]["profiles"]
+    }
+    assert models == {
+        "source": "paraformer-realtime-v2",
+        "profile-ref": "paraformer-realtime-v2",
+        "model-ref": "paraformer-realtime-v2",
+        "model-override": "paraformer-v2",
+        "profile-override": "paraformer-v2",
+    }
+    assert json.loads(catalog_path.read_text(encoding="utf-8")) == loaded
+
+
+def test_load_normalizes_wire_api_to_supported_profile_backends(tmp_path: Path):
+    catalog_path = tmp_path / "model_catalog.json"
+    catalog_path.write_text(
+        json.dumps(
+            {
+                "services": {
+                    "llm": {
+                        "active_profile_id": "azure-profile",
+                        "active_model_id": "azure-model",
+                        "profiles": [
+                            {
+                                "id": "azure-profile",
+                                "name": "Azure",
+                                "binding": "azure_openai",
+                                "wire_api": "responses",
+                                "models": [
+                                    {
+                                        "id": "azure-model",
+                                        "name": "Deployment",
+                                        "model": "deployment-name",
+                                    }
+                                ],
+                            },
+                            {
+                                "id": "custom-profile",
+                                "name": "Custom",
+                                "binding": "custom",
+                                "wire_api": "unknown-protocol",
+                                "models": [],
+                            },
+                        ],
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    loaded = ModelCatalogService(path=catalog_path).load()
+    profiles = loaded["services"]["llm"]["profiles"]
+
+    assert profiles[0]["wire_api"] == "auto"
+    assert profiles[1]["wire_api"] == "auto"
 
 
 def _gemini_embedding_catalog(path: Path, model: str) -> Path:
@@ -244,4 +495,15 @@ def test_atomic_save_leaves_no_temporary_file(tmp_path: Path):
     service.save({"version": 1, "services": {}})
 
     assert catalog_path.exists()
+    assert not list(tmp_path.glob(".model_catalog.json.*"))
+
+
+def test_catalog_lock_is_stable_across_saves(tmp_path):
+    path = tmp_path / "model_catalog.json"
+    service = ModelCatalogService(path=path)
+    service.save({"version": 1, "services": {}})
+    lock = tmp_path / ".locks" / "model_catalog.json.lock"
+    inode = lock.stat().st_ino
+    service.save({"version": 1, "services": {}})
+    assert lock.stat().st_ino == inode
     assert not list(tmp_path.glob(".model_catalog.json.*"))

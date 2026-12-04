@@ -80,6 +80,29 @@ def test_delete_entry_removes_from_persisted_doc(tmp_memory: Path) -> None:
     assert doc.all_entries()[0].id == "m_01HZK5ABCDEFGHJKMNPQRSTVWX"
 
 
+def test_hand_written_bullets_survive_the_next_write(tmp_memory: Path) -> None:
+    s = MemoryStore()
+    md = (
+        "# Preferences\n\n"
+        "## Preferences\n"
+        "- Explain with worked examples\n"
+        "- Kept entry <!--m_01HZK4ABCDEFGHJKMNPQRSTVWX-->\n"
+    )
+    _run(s.overwrite_doc("L3", "preferences", md))
+    saved = s.read_raw("L3", "preferences")
+    assert "- Kept entry <!--m_01HZK4ABCDEFGHJKMNPQRSTVWX-->\n" in saved
+
+    report = _run(
+        s.write_preference(
+            op="add", text="Prefers short answers", trace_id="chat:01HZK4AAAAAAAAAAAAAAAAAAAA"
+        )
+    )
+
+    assert report.accepted
+    texts = [entry.text for entry in s.read_doc("L3", "preferences").all_entries()]
+    assert texts == ["Explain with worked examples", "Kept entry", "Prefers short answers"]
+
+
 def test_write_preference_add(tmp_memory: Path) -> None:
     s = MemoryStore()
     report = _run(
@@ -93,6 +116,72 @@ def test_write_preference_add(tmp_memory: Path) -> None:
     doc = s.read_doc("L3", "preferences")
     assert len(doc.all_entries()) == 1
     assert doc.all_entries()[0].text == "prefers concise answers"
+
+
+@pytest.mark.parametrize("op", ["add", "edit"])
+def test_multiline_preference_preserves_saved_doc(tmp_memory: Path, op: str) -> None:
+    s = MemoryStore()
+    initial = _run(
+        s.write_preference(op="add", text="original", trace_id="chat:01HZK4AAAAAAAAAAAAAAAAAAAA")
+    )
+    before = s.read_raw("L3", "preferences")
+
+    report = _run(
+        s.write_preference(
+            op=op,
+            text="first\nsecond",
+            target_id=initial.results[0].entry_id if op == "edit" else None,
+            trace_id="chat:01HZK4BBBBBBBBBBBBBBBBBBBB",
+        )
+    )
+
+    assert not report.accepted
+    assert s.read_raw("L3", "preferences") == before
+    assert [entry.text for entry in s.read_doc("L3", "preferences").all_entries()] == ["original"]
+
+
+@pytest.mark.parametrize(
+    ("op", "field"),
+    [
+        ("add", "text"),
+        ("add", "section"),
+        ("add", "refs"),
+        ("edit", "new_text"),
+        ("edit", "new_refs"),
+    ],
+)
+def test_multiline_batch_preserves_saved_doc(tmp_memory: Path, op: str, field: str) -> None:
+    s = MemoryStore()
+    ref = "chat:01HZK4AAAAAAAAAAAAAAAAAAAA"
+    initial = _run(
+        s.apply_ops_payload(
+            "L2", "chat", [{"op": "add", "section": "Notes", "text": "original", "refs": [ref]}]
+        )
+    )
+    before = s.read_raw("L2", "chat")
+    bad_op = (
+        {"op": "add", "section": "Notes", "text": "valid", "refs": [ref]}
+        if op == "add"
+        else {
+            "op": "edit",
+            "target_id": initial.results[0].entry_id,
+            "new_text": "valid",
+            "new_refs": [ref],
+        }
+    )
+    bad_op[field] = [ref + "\n"] if field in {"refs", "new_refs"} else "first\nsecond"
+
+    report = _run(
+        s.apply_ops_payload(
+            "L2",
+            "chat",
+            [{"op": "add", "section": "Notes", "text": "would be added", "refs": [ref]}, bad_op],
+        )
+    )
+
+    assert not report.accepted
+    assert report.results == []
+    assert s.read_raw("L2", "chat") == before
 
 
 def test_write_preference_add_is_idempotent(tmp_memory: Path) -> None:
@@ -197,6 +286,7 @@ def test_overview_reports_all_layers(tmp_memory: Path) -> None:
 
 def test_migrate_v1_moves_loose_files(tmp_memory: Path) -> None:
     (tmp_memory / "PROFILE.md").write_text("v1 profile content")
+    (tmp_memory / "SOUL.md").write_text("v1 soul content")
     (tmp_memory / "SUMMARY.md").write_text("v1 summary content")
     (tmp_memory / "stray.md").write_text("untracked")
 
@@ -204,9 +294,11 @@ def test_migrate_v1_moves_loose_files(tmp_memory: Path) -> None:
     assert backup is not None
     assert backup.parent == tmp_memory / "backup"
     assert (backup / "PROFILE.md").read_text() == "v1 profile content"
+    assert (backup / "SOUL.md").read_text() == "v1 soul content"
     assert (backup / "SUMMARY.md").read_text() == "v1 summary content"
     assert (backup / "stray.md").read_text() == "untracked"
     assert not (tmp_memory / "PROFILE.md").exists()
+    assert not (tmp_memory / "SOUL.md").exists()
     assert not (tmp_memory / "SUMMARY.md").exists()
 
 

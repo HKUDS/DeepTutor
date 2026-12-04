@@ -2,8 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { StreamEvent } from "@/lib/unified-ws";
-import { getTraceMeta } from "./TracePanels";
+import type { StreamEvent } from "@/features/chat/model/protocol";
+import { getTraceMeta } from "@/features/chat/trace";
 
 /**
  * A connected subagent's native run, rendered close to how its own CLI shows it:
@@ -17,7 +17,7 @@ import { getTraceMeta } from "./TracePanels";
  * tokens, so it matches the side viewer and follows light/dark theme.
  */
 const MONO_FONT =
-  'Monaco, Menlo, Consolas, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", monospace';
+  'Monaco, Menlo, Consolas, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", monospace';
 const RESULT_PREVIEW_LINES = 3;
 
 export default function SubagentRunTranscript({
@@ -150,8 +150,7 @@ function SubagentLine({ channel, text }: { channel: string; text: string }) {
 }
 
 function ToolResultBlock({ text }: { text: string }) {
-  const { i18n } = useTranslation();
-  const zh = i18n.language?.toLowerCase().startsWith("zh");
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const lines = text.split("\n");
   const overflow = lines.length > RESULT_PREVIEW_LINES;
@@ -174,13 +173,7 @@ function ToolResultBlock({ text }: { text: string }) {
           onClick={() => setOpen(!open)}
           className="mt-1 text-[11px] text-[var(--muted-foreground)]/80 transition-colors hover:text-[var(--foreground)]"
         >
-          {open
-            ? zh
-              ? "收起"
-              : "collapse"
-            : zh
-              ? `… 展开 +${hidden} 行`
-              : `… +${hidden} lines`}
+          {open ? t("collapse") : t("… +{{count}} lines", { count: hidden })}
         </button>
       )}
     </div>

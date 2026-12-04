@@ -3,9 +3,8 @@
 Google retired Gemini CLI on 2026-06-18 and pointed its users at Antigravity
 CLI, so for anyone on a Google AI Pro/Ultra or Gemini Code Assist plan the
 ``gemini`` backend simply stopped having a CLI to detect (#828). This backend is
-the replacement path. The old one is deliberately kept: Gemini CLI still runs
-for anyone holding a Gemini API key, and a working connection must not break on
-upgrade.
+the supported replacement path; the retired Gemini CLI backend is no longer
+registered or offered as a connection.
 
 Invocation is ``agy -p <question> --output-format stream-json``. The event
 vocabulary is the CLI's own and is *not* Gemini CLI's, despite the shared
@@ -20,7 +19,7 @@ in a same-named field:
 
 Sessions resume with ``--conversation <conversation_id>`` (the id the ``init``
 event hands back), the model is pinned with ``--model`` and reasoning depth with
-``--effort low|medium|high``.
+``--effort low|medium|high|xhigh|max``.
 
 Permissions differ from Gemini CLI in a way worth stating: headless ``agy``
 *soft-denies* tools that would need approval rather than blocking on them, so an
@@ -77,7 +76,7 @@ _SKIP_PERMISSION_MODES = frozenset({"bypassPermissions", "acceptEdits"})
 
 # `--effort` accepts exactly these; anything else is dropped rather than passed
 # through to a non-zero exit on an unknown value.
-_EFFORTS = frozenset({"low", "medium", "high"})
+_EFFORTS = frozenset({"low", "medium", "high", "xhigh", "max"})
 
 # Terminal statuses the CLI reports in its `result` event.
 _FAILED_STATUSES = frozenset({"ERROR", "CANCELED", "INTERRUPTED", "INVALID"})

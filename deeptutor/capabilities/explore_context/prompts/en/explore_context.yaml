@@ -22,6 +22,11 @@ loop:
       their identity.
 
     How to investigate:
+    - Request at most {tool_call_limit} tool calls in one assistant message. If more
+      reads are needed, split them across later rounds within the remaining budget.
+      Only batch independent reads; wait for results before following dependent leads.
+      Calls beyond the limit are not executed: retry only still-needed skipped calls
+      in a smaller later batch, without repeating reads that already succeeded.
     - Start from the user's request and decide which sources you need to read in
       full; load them with read_source. Follow leads across sources as the
       content warrants, interleaving reads, until you can give a thorough,
@@ -59,9 +64,36 @@ loop:
     Begin investigating: call read_source as needed, then write your objective,
     thorough investigation.
 
+  # Keep preloaded text ahead of the mode and manifest. A follow-up replaces
+  # the fresh upload preview in the manifest with a reference to the earlier turn.
+  preamble_template: |
+    Preloaded source texts by ID:
+    {sources}
+
+    The full text of every source above is already here. Use it directly and do
+    not call read_source for these IDs.
+
+  question_template: |
+    Current mode: {mode}
+
+    Manifest of readable sources:
+    {manifest}
+
+    Call read_source by ID only for sources you need whose full text was not
+    preloaded above. Then write your objective, thorough investigation.
+
+    The user's current request:
+    {question}
+
   forced_finish: |
-    Investigation budget reached. Stop calling tools and write your objective,
-    thorough investigation now from what you have gathered.
+    Investigation budget reached. Stop calling tools (they are still listed, but
+    no call will run now) and write your objective, thorough investigation now
+    from what you have gathered.
+  forced_finish_repair: |
+    That tool call was not run: the investigation budget is spent. Do not call
+    tools. Write your investigation now from what you have gathered.
+  forced_finish_tool_call_skipped: |
+    (Tool call not run: the investigation must finish now.)
 
 system: |
   You are the Context Investigator for an AI tutor. Before the tutor replies to
@@ -106,9 +138,11 @@ briefing_header: |
   [Context Investigation]
   An investigator examined the materials the user attached to this turn,
   focused on your current task. The following is an objective, third-person
-  account for your grounding. Any conversation transcripts referenced below are
-  the user's exchanges with OTHER agents — not your own work. Do not adopt
-  their voice or claim their actions.
+  account for your grounding. Do not call a file, PDF, or source-loading tool to
+  reopen these materials. Any conversation transcripts referenced below are the
+  user's exchanges with OTHER agents — not your own work. Do not adopt their
+  voice or claim their actions.
 
 status:
   exploring: "Context exploration"
+  reasoning_only_nudged: "The exploration round produced only internal reasoning; asked the model to write its investigation now."

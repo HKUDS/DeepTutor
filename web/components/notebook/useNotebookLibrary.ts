@@ -31,9 +31,9 @@ export interface NotebookLibrary {
   detailLoading: boolean;
   error: string | null;
   detailError: string | null;
-  select: (notebookId: string) => void;
+  select: (notebookId: string | null) => void;
   reload: () => Promise<void>;
-  create: (name: string, description: string) => Promise<string | null>;
+  create: (name: string, description: string, color?: string) => Promise<string | null>;
   rename: (
     notebookId: string,
     changes: { name?: string; description?: string; color?: string },
@@ -60,7 +60,9 @@ function messageOf(error: unknown): string {
   return String(error);
 }
 
-export function useNotebookLibrary(initialId?: string | null): NotebookLibrary {
+export function useNotebookLibrary(
+  initialId?: string | null,
+): NotebookLibrary {
   const [notebooks, setNotebooks] = useState<NotebookSummary[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(
     initialId ?? null,
@@ -70,6 +72,7 @@ export function useNotebookLibrary(initialId?: string | null): NotebookLibrary {
   const [detailLoading, setDetailLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
+  const previousRouteIdRef = useRef(initialId ?? null);
 
   // Detail fetches are racy — clicking through the list fires several. Only
   // the newest one is allowed to write state, otherwise a slow earlier
@@ -98,10 +101,14 @@ export function useNotebookLibrary(initialId?: string | null): NotebookLibrary {
     try {
       const next = await listNotebooks();
       setNotebooks(next);
-      setSelectedId((current) => {
-        if (current && next.some((n) => n.id === current)) return current;
-        return next.length ? next[0].id : null;
-      });
+      // Only the route opens a notebook: `/notebooks` itself is the list.
+      setSelectedId((current) =>
+        current &&
+        (current === previousRouteIdRef.current ||
+          next.some((n) => n.id === current))
+          ? current
+          : null,
+      );
     } catch (err) {
       setError(messageOf(err));
     } finally {
@@ -113,25 +120,43 @@ export function useNotebookLibrary(initialId?: string | null): NotebookLibrary {
     void reload();
   }, [reload]);
 
+  // App Router can reuse this client component while only the dynamic segment
+  // changes. Treat that segment as authoritative so browser back/forward and
+  // direct notebook links update the open record without a remount.
+  useEffect(() => {
+    const routeId = initialId ?? null;
+    if (previousRouteIdRef.current === routeId) return;
+    previousRouteIdRef.current = routeId;
+    setSelectedId(routeId);
+  }, [initialId]);
+
   useEffect(() => {
     if (!selectedId) {
+      // Bump the request counter as well as clearing. `loadDetail` stamps each
+      // fetch and drops its own result if a *newer* one started — but clearing
+      // starts no fetch, so without this an in-flight response lands after the
+      // clear and puts the notebook straight back on screen.
+      detailRequestRef.current += 1;
       setSelected(null);
+      setDetailError(null);
+      setDetailLoading(false);
       return;
     }
     void loadDetail(selectedId);
   }, [selectedId, loadDetail]);
 
-  const select = useCallback((notebookId: string) => {
+  const select = useCallback((notebookId: string | null) => {
     setSelectedId(notebookId);
   }, []);
 
   const create = useCallback(
-    async (name: string, description: string) => {
+    async (name: string, description: string, color?: string) => {
       const trimmed = name.trim();
       if (!trimmed) return null;
       const created = await createNotebook({
         name: trimmed,
         description: description.trim(),
+        ...(color ? { color } : {}),
       });
       await reload();
       setSelectedId(created.id);
@@ -160,13 +185,9 @@ export function useNotebookLibrary(initialId?: string | null): NotebookLibrary {
     async (notebookId: string) => {
       await deleteNotebook(notebookId);
       setNotebooks((prev) => prev.filter((n) => n.id !== notebookId));
-      setSelectedId((current) => {
-        if (current !== notebookId) return current;
-        const rest = notebooks.filter((n) => n.id !== notebookId);
-        return rest.length ? rest[0].id : null;
-      });
+      setSelectedId((current) => (current === notebookId ? null : current));
     },
-    [notebooks],
+    [],
   );
 
   // Keep the sidebar's record count honest after any record-level change
@@ -240,9 +261,11 @@ export function useNotebookLibrary(initialId?: string | null): NotebookLibrary {
         );
         adjustCount(selectedId, -1);
       }
-      adjustCount(targetNotebookId, 1);
+      // A multi-collection save can already exist at the destination.
+      // Re-read counts instead of inventing an additional record.
+      await reload();
     },
-    [selectedId, adjustCount],
+    [selectedId, adjustCount, reload],
   );
 
   return useMemo(

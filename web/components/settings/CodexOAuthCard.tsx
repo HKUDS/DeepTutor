@@ -1,5 +1,6 @@
 "use client";
 
+import { useStagedSettings } from "@/features/settings/store/useStagedSettings";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ExternalLink, RefreshCw, ShieldCheck, Unplug } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -14,29 +15,34 @@ import {
   CodexOAuthApiError,
   codexErrorMessageKey,
   codexStatusMessageKey,
+  completeCodexLogin,
   getCodexStatus,
   isLoopbackHostname,
   logoutCodex,
   refreshCodexModels,
   shouldPollCodexStatus,
   startCodexLogin,
-  setCodexReasoningEffort,
   type CodexLoginStart,
   type CodexOAuthStatus,
   type CodexReasoningModel,
 } from "@/lib/codex-oauth";
 
-import { useSettings } from "./SettingsContext";
+import { useSettings } from "@/features/settings/store/SettingsStore";
 
 export function CodexOAuthCard() {
   const { t } = useTranslation();
   const { catalogEditable, reloadSettings, hasUnsavedChanges, setToast } =
     useSettings();
+  const [liveEfforts, setLiveEfforts] = useState<Record<string, string | null>>({});
+  const [efforts, setEfforts] = useStagedSettings("codex-reasoning", liveEfforts, setLiveEfforts);
   const [status, setStatus] = useState<CodexOAuthStatus | null>(null);
   const [pending, setPending] = useState(false);
   const [errorKey, setErrorKey] = useState<string | null>(null);
   const [pollTick, setPollTick] = useState(0);
   const [loginStart, setLoginStart] = useState<CodexLoginStart | null>(null);
+  // Cleared on submit and when the waiting operation ends, so a callback
+  // address never outlives the login it belongs to.
+  const [callbackUrl, setCallbackUrl] = useState("");
   const reloadedOperation = useRef<string | null>(null);
   const statusRequestSequence = useRef(0);
   const remoteAccess =
@@ -45,12 +51,14 @@ export function CodexOAuthCard() {
 
   const recordStatus = useCallback((nextStatus: CodexOAuthStatus) => {
     setStatus(nextStatus);
+    setLiveEfforts(Object.fromEntries(nextStatus.models.map((model) => [model.model, model.reasoning_effort || null])));
     const terminalOperation =
       nextStatus.operation_state === "completed" ||
       nextStatus.operation_state === "cancelled" ||
       nextStatus.operation_state === "expired" ||
       nextStatus.operation_state === "failed";
     if (!terminalOperation) return;
+    setCallbackUrl("");
     setLoginStart((loginStart) =>
       loginStart && nextStatus.operation_id === loginStart.operation_id
         ? null
@@ -281,21 +289,21 @@ export function CodexOAuthCard() {
     }
   };
 
-  const updateReasoningEffort = async (
-    model: CodexReasoningModel,
-    value: string,
-  ) => {
+  const updateReasoningEffort = (model: CodexReasoningModel, value: string) => {
+    setEfforts((current) => ({ ...current, [model.model]: value || null }));
+
+  };
+
+  const submitCallbackUrl = async () => {
+    const pasted = callbackUrl.trim();
+    if (!pasted) return;
     invalidateStatusRequests();
     setPending(true);
+    setErrorKey(null);
     try {
-      const nextStatus = await setCodexReasoningEffort(
-        model.model,
-        value || null,
-      );
-      invalidateStatusRequests();
+      const nextStatus = await completeCodexLogin(pasted);
       recordStatus(nextStatus);
-      setErrorKey(null);
-      setToast(t("codex.oauth.reasoningSaved"));
+      setCallbackUrl("");
     } catch (error) {
       setErrorKey(
         codexErrorMessageKey(
@@ -349,6 +357,22 @@ export function CodexOAuthCard() {
               {t("codex.oauth.modelCount", { count: status.model_count })}
             </p>
           )}
+          {connected && status?.catalog_client_version && (
+            <p className="mt-1 text-xs text-[var(--muted-foreground)]">
+              {t("codex.oauth.catalogSyncMeta", {
+                version: status.catalog_client_version,
+                source: status.catalog_version_source || "bundled",
+                syncedAt: status.catalog_fetched_at
+                  ? new Date(status.catalog_fetched_at * 1000).toLocaleString()
+                  : "—",
+              })}
+            </p>
+          )}
+          {connected && status?.catalog_last_error_code && !errorKey && (
+            <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
+              {t(codexErrorMessageKey(status.catalog_last_error_code))}
+            </p>
+          )}
           {connected &&
             catalogEditable === false &&
             status.models.length > 0 && (
@@ -372,7 +396,7 @@ export function CodexOAuthCard() {
                         </span>
                         <select
                           className="h-9 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 text-sm text-[var(--foreground)] outline-none focus:border-[var(--ring)] disabled:cursor-not-allowed disabled:opacity-60"
-                          value={model.reasoning_effort || ""}
+                          value={model.model in efforts ? efforts[model.model] || "" : model.reasoning_effort || ""}
                           disabled={pending}
                           onChange={(event) =>
                             void updateReasoningEffort(
@@ -443,6 +467,44 @@ export function CodexOAuthCard() {
                   onClick={() => void cancel()}
                 >
                   {t("codex.oauth.cancel")}
+                </Button>
+              </div>
+            </div>
+          )}
+          {remoteGuidance && (
+            <div className="mt-4 rounded-lg border border-[var(--border)] bg-[var(--background)] p-3">
+              <p className="text-sm font-medium">
+                {t("codex.oauth.callbackRecoveryTitle")}
+              </p>
+              <p className="mt-2 text-xs text-[var(--muted-foreground)]">
+                {t("codex.oauth.callbackRecoveryHint")}
+              </p>
+              <label
+                className="mt-3 block text-xs font-medium"
+                htmlFor="codex-callback-url"
+              >
+                {t("codex.oauth.callbackUrlLabel")}
+              </label>
+              <input
+                id="codex-callback-url"
+                type="url"
+                inputMode="url"
+                autoComplete="off"
+                spellCheck={false}
+                value={callbackUrl}
+                onChange={(event) => setCallbackUrl(event.target.value)}
+                placeholder={remoteGuidance.redirect_uri}
+                className="mt-1 w-full rounded-md border border-[var(--border)] bg-[var(--card)] px-2 py-1.5 text-xs"
+              />
+              <div className="mt-3">
+                <Button
+                  type="button"
+                  size="sm"
+                  loading={pending}
+                  disabled={!callbackUrl.trim()}
+                  onClick={() => void submitCallbackUrl()}
+                >
+                  {t("codex.oauth.completeSignIn")}
                 </Button>
               </div>
             </div>

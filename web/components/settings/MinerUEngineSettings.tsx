@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { CheckCircle2, Loader2, Save, XCircle } from "lucide-react";
+import { useSettings } from "@/features/settings/store/SettingsStore";
+import { useStagedSettings } from "@/features/settings/store/useStagedSettings";
+import { useEffect, useRef, useState } from "react";
+import { CheckCircle2, Eye, EyeOff, Loader2, XCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -32,6 +34,7 @@ const DOWNLOAD_SOURCE_LABELS: Record<MinerUDownloadSource, string> = {
 const DOWNLOAD_TYPES: MinerUDownloadType[] = ["pipeline", "vlm", "all"];
 
 type MinerUSettings = {
+  api_token?: string;
   mode: MinerUMode;
   api_base_url: string;
   local_cli_path: string;
@@ -66,11 +69,11 @@ function normalizeDraft(payload: MinerUPayload): MinerUSettings {
   const s = payload.settings;
   return {
     mode: s.mode === "cloud" ? "cloud" : "local",
-    api_base_url: s.api_base_url || "https://mineru.net",
+    api_base_url: (s.api_base_url || "https://mineru.net").replace(/\/+$/, ""),
     local_cli_path: s.local_cli_path || "",
     model_download_source:
       s.model_download_source === "modelscope" ? "modelscope" : "huggingface",
-    model_download_endpoint: s.model_download_endpoint || "",
+    model_download_endpoint: (s.model_download_endpoint || "").replace(/\/+$/, ""),
     model_version: s.model_version === "vlm" ? "vlm" : "pipeline",
     language: s.language || "auto",
     enable_formula: Boolean(s.enable_formula),
@@ -82,21 +85,20 @@ function normalizeDraft(payload: MinerUPayload): MinerUSettings {
 
 export function MinerUEngineSettings() {
   const { t } = useTranslation();
+  const { draftRevision } = useSettings();
   const [payload, setPayload] = useState<MinerUPayload | null>(null);
-  const [draft, setDraft] = useState<MinerUSettings | null>(null);
-  // Token is write-only: blank field + "set/not set" hint. Only sent on save
-  // when the user actually edits it (tokenTouched).
-  const [tokenDraft, setTokenDraft] = useState("");
-  const [tokenTouched, setTokenTouched] = useState(false);
+  const [liveDraft, setLiveDraft] = useState<MinerUSettings | null>(null);
+  const [draft, setDraft] = useStagedSettings("mineru", liveDraft, setLiveDraft);
+  const tokenDraft = draft?.api_token ?? "";
+  const tokenTouched = draft?.api_token !== undefined;
+  const [showToken, setShowToken] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{
     ok: boolean;
     message: string;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [message, setMessage] = useState("");
   const [download, setDownload] = useState<DownloadStatus | null>(null);
   const [downloadType, setDownloadType] =
     useState<MinerUDownloadType>("pipeline");
@@ -109,7 +111,7 @@ export function MinerUEngineSettings() {
       setLoading(true);
       setError(null);
       try {
-        const response = await apiFetch(apiUrl("/api/v1/settings/mineru"));
+        const response = await apiFetch(apiUrl("/api/settings/mineru"));
         const data = (await response.json().catch(() => ({}))) as
           | MinerUPayload
           | { detail?: string };
@@ -123,9 +125,7 @@ export function MinerUEngineSettings() {
         if (cancelled) return;
         const next = data as MinerUPayload;
         setPayload(next);
-        setDraft(normalizeDraft(next));
-        setTokenDraft("");
-        setTokenTouched(false);
+        setLiveDraft(normalizeDraft(next));
       } catch (err) {
         if (!cancelled)
           setError(err instanceof Error ? err.message : String(err));
@@ -137,68 +137,10 @@ export function MinerUEngineSettings() {
     return () => {
       cancelled = true;
     };
-  }, [t]);
-
-  const dirty = useMemo(() => {
-    if (!payload || !draft) return false;
-    const current = normalizeDraft(payload);
-    return (
-      tokenTouched ||
-      current.mode !== draft.mode ||
-      current.api_base_url !== draft.api_base_url ||
-      current.local_cli_path !== draft.local_cli_path ||
-      current.model_download_source !== draft.model_download_source ||
-      current.model_download_endpoint !== draft.model_download_endpoint ||
-      current.model_version !== draft.model_version ||
-      current.language !== draft.language ||
-      current.enable_formula !== draft.enable_formula ||
-      current.enable_table !== draft.enable_table ||
-      current.is_ocr !== draft.is_ocr ||
-      current.allow_local_model_download !== draft.allow_local_model_download
-    );
-  }, [draft, payload, tokenTouched]);
+  }, [t, draftRevision]);
 
   function patch(next: Partial<MinerUSettings>) {
     setDraft((current) => (current ? { ...current, ...next } : current));
-  }
-
-  async function save() {
-    if (!draft) return;
-    setSaving(true);
-    setError(null);
-    setMessage("");
-    setTestResult(null);
-    try {
-      const body: Record<string, unknown> = {
-        ...draft,
-        api_token: tokenTouched ? tokenDraft : null,
-      };
-      const response = await apiFetch(apiUrl("/api/v1/settings/mineru"), {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const data = (await response.json().catch(() => ({}))) as
-        | MinerUPayload
-        | { detail?: string };
-      if (!response.ok) {
-        throw new Error(
-          "detail" in data && data.detail
-            ? data.detail
-            : t("Failed to save MinerU settings."),
-        );
-      }
-      const next = data as MinerUPayload;
-      setPayload(next);
-      setDraft(normalizeDraft(next));
-      setTokenDraft("");
-      setTokenTouched(false);
-      setMessage(t("MinerU settings saved."));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSaving(false);
-    }
   }
 
   async function testConnection() {
@@ -211,7 +153,7 @@ export function MinerUEngineSettings() {
         ...draft,
         api_token: tokenTouched ? tokenDraft : null,
       };
-      const response = await apiFetch(apiUrl("/api/v1/settings/mineru/test"), {
+      const response = await apiFetch(apiUrl("/api/settings/mineru/test"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
@@ -247,7 +189,7 @@ export function MinerUEngineSettings() {
       try {
         const response = await apiFetch(
           apiUrl(
-            `/api/v1/settings/mineru/models/download/status?cursor=${downloadCursor.current}`,
+            `/api/settings/mineru/models/download/status?cursor=${downloadCursor.current}`,
           ),
         );
         if (!response.ok) return;
@@ -279,7 +221,7 @@ export function MinerUEngineSettings() {
     setStartingDownload(true);
     try {
       const response = await apiFetch(
-        apiUrl("/api/v1/settings/mineru/models/download"),
+        apiUrl("/api/settings/mineru/models/download"),
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -313,7 +255,7 @@ export function MinerUEngineSettings() {
 
   async function cancelDownload() {
     try {
-      await apiFetch(apiUrl("/api/v1/settings/mineru/models/download/cancel"), {
+      await apiFetch(apiUrl("/api/settings/mineru/models/download/cancel"), {
         method: "POST",
       });
     } catch {
@@ -440,7 +382,7 @@ export function MinerUEngineSettings() {
               localCli?.found
                 ? localCli.path
                 : t(
-                    'Install into any Python environment: uv pip install -U "mineru[core]" — then set the CLI path below, or install into the server environment for PATH auto-detection.',
+                    'Install into any Python environment: uv pip install -U "mineru[all]>=3.4.5" — then set the CLI path below, or install into the server environment for PATH auto-detection.',
                   )
             }
             control={renderTestControl(t("Check"))}
@@ -486,6 +428,7 @@ export function MinerUEngineSettings() {
             description={t("ModelScope is usually faster in mainland China.")}
             control={
               <select
+                aria-label={t("Download source")}
                 className={`${nativeSelectClass} w-44`}
                 value={draft.model_download_source}
                 onChange={(e) =>
@@ -529,6 +472,7 @@ export function MinerUEngineSettings() {
             control={
               <div className="flex items-center gap-2">
                 <select
+                  aria-label={`${t("Download models")}: ${t("Type")}`}
                   className={`${nativeSelectClass} w-28`}
                   value={downloadType}
                   onChange={(e) =>
@@ -627,16 +571,36 @@ export function MinerUEngineSettings() {
                 : t("No token saved yet.")
             }
             control={
-              <input
-                type="password"
-                className={`${inputClass} w-[320px] max-w-[48vw]`}
-                placeholder={tokenSet ? TOKEN_MASK : t("Paste API token")}
-                value={tokenDraft}
-                onChange={(e) => {
-                  setTokenDraft(e.target.value);
-                  setTokenTouched(true);
-                }}
-              />
+              <div className="relative inline-flex items-center">
+                <input
+                  id="mineru-api-token"
+                  name="mineru_api_token"
+                  type={showToken ? "text" : "password"}
+                  autoComplete="new-password"
+                  spellCheck={false}
+                  data-1p-ignore="true"
+                  data-lpignore="true"
+                  className={`${inputClass} w-[320px] max-w-[48vw] pr-9 font-mono`}
+                  placeholder={tokenSet ? TOKEN_MASK : t("Paste API token")}
+                  value={tokenDraft}
+                  onChange={(e) => {
+                    const val = e.target.value.trim();
+                    patch({ api_token: val });
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowToken((v) => !v)}
+                  aria-label={showToken ? t("Hide API token") : t("Show API token")}
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-[var(--muted-foreground)] hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+                >
+                  {showToken ? (
+                    <EyeOff className="h-3.5 w-3.5" />
+                  ) : (
+                    <Eye className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              </div>
             }
           />
           <SettingRow
@@ -660,6 +624,7 @@ export function MinerUEngineSettings() {
           )}
           control={
             <select
+              aria-label={t("Model version")}
               className={`${nativeSelectClass} w-40`}
               value={draft.model_version}
               onChange={(e) =>
@@ -720,26 +685,7 @@ export function MinerUEngineSettings() {
         />
       </SettingSection>
 
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-[12px] text-[var(--muted-foreground)]">
-          {message ||
-            t(
-              "MinerU settings are written to data/user/settings/document_parsing.json.",
-            )}
-        </p>
-        <button
-          onClick={save}
-          disabled={saving || !dirty}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--foreground)] px-3 py-1.5 text-[12px] font-medium text-[var(--background)] transition-opacity hover:opacity-80 disabled:opacity-40"
-        >
-          {saving ? (
-            <Loader2 className="h-3 w-3 animate-spin" />
-          ) : (
-            <Save className="h-3 w-3" />
-          )}
-          {t("Save MinerU")}
-        </button>
-      </div>
+
     </>
   );
 }

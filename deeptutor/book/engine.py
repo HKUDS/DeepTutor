@@ -3,7 +3,7 @@ BookEngine
 ==========
 
 Top-level orchestrator for the Book Engine. Sits **parallel** to
-``ChatOrchestrator`` (i.e. it is **not** a ``BaseCapability``) and is the
+``ChatOrchestrator`` (i.e. it is **not** a ``TurnCapability``) and is the
 single public entry point used by the API router, CLI, and SDK.
 
 Lifecycle
@@ -47,15 +47,18 @@ import logging
 import time
 from typing import Any
 
-from deeptutor.core.stream_bus import StreamBus
+from deeptutor.runtime.stream_bus import StreamBus
+from deeptutor.services.workspace.activity import workspace_writer
 
 from . import progress as progress_ops
 from .agents.ideation_agent import IdeationAgent
 from .agents.source_explorer import SourceExplorer
 from .agents.spine_synthesizer import SpineSynthesizer
 from .compiler import BookCompiler, CompilerOptions, systemic_failure_reason
+from .errors import BookPausedError
 from .event_hub import close_book_bus, get_book_bus
 from .inputs import IdeationContext, build_book_inputs
+from .language import resolve_book_language
 from .models import (
     Block,
     BlockStatus,
@@ -64,6 +67,7 @@ from .models import (
     BookDepth,
     BookInputs,
     BookProposal,
+    BookSourceSummary,
     BookStatus,
     Chapter,
     ContentType,
@@ -165,6 +169,85 @@ def _prune_concept_graph(spine: Spine) -> int:
     return dropped
 
 
+def _source_quality_summary(
+    inputs: BookInputs,
+    exploration: ExplorationReport | None,
+    *,
+    error: str = "",
+) -> dict[str, Any]:
+    """Compact, persisted source coverage for management views."""
+
+    requested_kbs = list(dict.fromkeys(inputs.knowledge_bases or []))
+    covered_kbs = sorted(
+        {
+            chunk.kb_name
+            for chunk in (exploration.chunks if exploration else [])
+            if chunk.source == "kb" and chunk.kb_name
+        }
+    )
+    missing_kbs = [name for name in requested_kbs if name not in covered_kbs]
+    requested_non_kb = {
+        "notebook": len(inputs.notebook_refs or []),
+        "chat": len(inputs.chat_selections or []),
+        "questions": len(inputs.question_entries or []) + len(inputs.question_categories or []),
+    }
+    for source in inputs.source_refs:
+        kind = source.get("kind", "")
+        if kind not in {"knowledge_base", "file", "goal"}:
+            requested_non_kb[kind] = requested_non_kb.get(kind, 0) + 1
+    coverage = dict(exploration.coverage) if exploration else {}
+    warnings: list[str] = []
+    if error:
+        warnings.append(f"Source exploration failed: {error[:240]}")
+    if missing_kbs:
+        warnings.append("No retrieved evidence from: " + ", ".join(missing_kbs))
+    requested_any = bool(requested_kbs or any(requested_non_kb.values()))
+    chunk_count = len(exploration.chunks) if exploration else 0
+    if requested_any and chunk_count == 0 and not error:
+        warnings.append("Selected sources produced no reusable evidence chunks.")
+    return {
+        "status": "failed" if error else ("warning" if warnings else "ready"),
+        "requested_kbs": requested_kbs,
+        "covered_kbs": covered_kbs,
+        "missing_kbs": missing_kbs,
+        "requested_non_kb": requested_non_kb,
+        "coverage": coverage,
+        "chunk_count": chunk_count,
+        "warnings": warnings,
+    }
+
+
+def _generation_error_category(message: str) -> str:
+    text = (message or "").lower()
+    if any(token in text for token in ("quota", "insufficient", "credit", "billing")):
+        return "quota"
+    if any(token in text for token in ("unauthorized", "forbidden", "api key", "credential")):
+        return "authentication"
+    if any(token in text for token in ("rate limit", "too many requests", "429")):
+        return "rate_limit"
+    # A block type whose generator needs an optional extra that is not
+    # installed. Distinct from a provider fault: nothing will fix itself on a
+    # retry, and the answer is either to install the extra or to leave that
+    # block type out of the book — so it must not land in "unknown", which is
+    # what the whole animation family was doing.
+    if any(
+        token in text
+        for token in (
+            "requires the optional",
+            "pip install",
+            "modulenotfounderror",
+            "no module named",
+            "not installed",
+        )
+    ):
+        return "missing_dependency"
+    if any(token in text for token in ("timeout", "timed out", "connection", "provider")):
+        return "provider"
+    if any(token in text for token in ("parse", "invalid json", "validation")):
+        return "content"
+    return "unknown"
+
+
 def _is_auto_overview(chapter: Chapter) -> bool:
     """Whether *chapter* is the engine-injected overview.
 
@@ -188,6 +271,68 @@ def _coerce_depth(value: str | BookDepth | None) -> BookDepth:
         return BookDepth.STANDARD
 
 
+def source_summaries(inputs: BookInputs) -> list[BookSourceSummary]:
+    """Project a book's captured inputs into display-ready source labels.
+
+    The inputs snapshot is the durable record of what a book was built from, but
+    it is internal and never sent to the reader. Without this projection a book
+    created from notes looked sourceless: the proposal form only knew about
+    knowledge bases, so it claimed the book would rely on general knowledge
+    while the notes had in fact been captured (#2762).
+
+    Knowledge bases keep their own field (``Book.knowledge_bases``) because they
+    drive drift detection, so they are skipped here to avoid listing them twice.
+    """
+    summaries: list[BookSourceSummary] = []
+    seen: set[tuple[str, str]] = set()
+
+    def add(kind: str, label: str, source_id: str, available: bool) -> None:
+        clean = " ".join(str(label or "").split())
+        if not clean:
+            return
+        key = (kind, clean)
+        if key in seen:
+            return
+        seen.add(key)
+        summaries.append(
+            BookSourceSummary(
+                kind=kind,
+                label=clean,
+                source_id=str(source_id or ""),
+                available=bool(available),
+            )
+        )
+
+    for row in inputs.source_refs or []:
+        if not isinstance(row, dict):
+            continue
+        # ``source_refs`` carries every selected material, including the
+        # knowledge bases that already have their own field. ``BookCreator.tsx``
+        # sends selected KBs through both channels (``hydrateTopicSource`` and
+        # ``knowledge_bases``), so without this filter ``Book.sources`` repeats
+        # every KB beside ``Book.knowledge_bases`` and the proposal form renders
+        # duplicate chips. ``goal`` is excluded for the same reason: it is
+        # bookkeeping, not a citable material.
+        if str(row.get("kind") or "") in {"knowledge_base", "goal"}:
+            continue
+        add(
+            str(row.get("kind") or ""),
+            str(row.get("label") or ""),
+            str(row.get("source_id") or ""),
+            row.get("available", True) is not False,
+        )
+
+    # Notes passed through the legacy ``notebook_refs`` channel carry only ids
+    # (``NotebookRef`` has no title), so they are reported by their notebook id.
+    # Their per-record labels live in the resolved source material, not here.
+    for ref in inputs.notebook_refs or []:
+        notebook_id = str(getattr(ref, "notebook_id", "") or "")
+        if notebook_id:
+            add("notebook", notebook_id, notebook_id, True)
+
+    return summaries
+
+
 @dataclass
 class _BookRuntime:
     """In-process per-book **scheduling** state.
@@ -204,6 +349,7 @@ class _BookRuntime:
     # ``compile_page`` path and the background worker so they can never race
     # into compiling the same page twice.
     in_flight: dict[str, asyncio.Task[Page]] = field(default_factory=dict)
+    in_flight_started_at: dict[str, float] = field(default_factory=dict)
     worker: asyncio.Task[None] | None = None
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     consecutive_page_failures: int = 0
@@ -212,6 +358,26 @@ class _BookRuntime:
 # ─────────────────────────────────────────────────────────────────────────────
 # Engine
 # ─────────────────────────────────────────────────────────────────────────────
+
+
+def _with_book_sources(function):
+    from functools import wraps
+    from inspect import signature
+
+    @wraps(function)
+    async def guarded(self, *args, **kwargs):
+        from deeptutor.services.workspace.knowledge import learning_source_access
+
+        bound = signature(function).bind(self, *args, **kwargs).arguments
+        book_id = bound.get("book_id")
+        book = self.storage.load_book(book_id) if book_id else None
+        refs = book.knowledge_bases if book else bound.get("knowledge_bases") or []
+        from deeptutor.book.generation_context import book_instruction_scope
+
+        with learning_source_access(refs), book_instruction_scope():
+            return await function(self, *args, **kwargs)
+
+    return guarded
 
 
 class BookEngine:
@@ -230,6 +396,12 @@ class BookEngine:
         )
         self._runtimes: dict[str, _BookRuntime] = {}
         self._global_lock = asyncio.Lock()
+        # Books whose current COMPILING run this process started. A run's
+        # ``compile_started_at`` is only its own run's clock while the process
+        # that stamped it is still around; after a restart the stamp belongs to
+        # a run that no longer exists, and a reopened book needs a fresh one.
+        # Membership here is the "same run" test ``resume_book`` uses.
+        self._run_owners: set[str] = set()
 
     # ── Discovery / lifecycle ────────────────────────────────────────────
 
@@ -244,6 +416,16 @@ class BookEngine:
 
     def load_book(self, book_id: str) -> Book | None:
         return self.storage.load_book(book_id)
+
+    def _require_generation_allowed(self, book_id: str, book: Book | None = None) -> Book:
+        current = book or self.storage.load_book(book_id)
+        if current is None:
+            raise ValueError(f"Book {book_id} not found")
+        if current.status == BookStatus.PAUSED:
+            raise BookPausedError(
+                "Book generation is paused. Resume it explicitly before generating content."
+            )
+        return current
 
     def reading_summary(self, book: Book) -> dict[str, Any]:
         """How far the reader has got, cheap enough to compute for a whole shelf.
@@ -286,6 +468,9 @@ class BookEngine:
 
     def delete_book(self, book_id: str) -> bool:
         runtime = self._runtimes.pop(book_id, None)
+        run_owners = getattr(self, "_run_owners", None)
+        if run_owners is not None:
+            run_owners.discard(book_id)
         if runtime is not None:
             if runtime.worker and not runtime.worker.done():
                 runtime.worker.cancel()
@@ -352,10 +537,13 @@ class BookEngine:
 
     # ── Stage 1: Ideation ────────────────────────────────────────────────
 
+    @workspace_writer
+    @_with_book_sources
     async def create_book(
         self,
         *,
         user_intent: str,
+        source_refs: list[dict[str, Any]] | None = None,
         chat_session_id: str = "",
         chat_selections: list[dict[str, Any]] | None = None,
         notebook_refs: list[dict[str, Any]] | None = None,
@@ -363,17 +551,24 @@ class BookEngine:
         question_categories: list[int] | None = None,
         question_entries: list[int] | None = None,
         language: str = "en",
+        fallback_language: str = "en",
         depth: str = BookDepth.STANDARD.value,
         stream: StreamBus | None = None,
     ) -> tuple[Book, BookProposal]:
         """Capture inputs, run IdeationAgent, persist DRAFT book + proposal."""
         bus = stream or StreamBus()
         bstream = BookStream(bus)
+        language = resolve_book_language(
+            user_intent=user_intent,
+            requested_language=language,
+            fallback_language=fallback_language,
+        )
 
         async with bstream.stage(STAGE_IDEATION):
             await bstream.progress("Capturing inputs…", stage=STAGE_IDEATION)
             book_inputs, ideation_ctx = await build_book_inputs(
                 user_intent=user_intent,
+                source_refs=source_refs,
                 chat_session_id=chat_session_id,
                 chat_selections=chat_selections,
                 notebook_refs=notebook_refs,
@@ -395,6 +590,7 @@ class BookEngine:
                 status=BookStatus.DRAFT,
                 proposal=proposal,
                 knowledge_bases=book_inputs.knowledge_bases,
+                sources=source_summaries(book_inputs),
                 language=language,
                 depth=_coerce_depth(depth),
                 chapter_count=proposal.estimated_chapters,
@@ -435,6 +631,8 @@ class BookEngine:
 
     # ── Stage 2: Spine ───────────────────────────────────────────────────
 
+    @workspace_writer
+    @_with_book_sources
     async def confirm_proposal(
         self,
         *,
@@ -462,6 +660,26 @@ class BookEngine:
             language=book.language,
         )
 
+        # Stamp the run before the spine synthesis, not only in confirm_spine.
+        # Issue #2762 reports the clock restarting during "Synthesise the spine",
+        # which is exactly this stretch: nothing had stamped a start yet, so
+        # ``generation.started_at`` was 0 and the reader fell back to
+        # ``progress.startedAt`` (this tab's first event). Confirming the
+        # proposal is when the run visibly begins for the reader, so it owns the
+        # stamp; confirm_spine keeps re-stamping because compiling is a new
+        # stretch of work with its own queue.
+        #
+        # ``_run_owners`` is what makes a later ``resume_book`` keep this clock
+        # instead of resetting it on every open.
+        book.metadata = {
+            **(book.metadata or {}),
+            "compile_started_at": time.time(),
+        }
+        run_owners = getattr(self, "_run_owners", None)
+        if run_owners is not None:
+            run_owners.add(book.id)
+        self.storage.save_book(book)
+
         async with bstream.stage(STAGE_SPINE):
             # ── Sub-stage 1: Source exploration ──────────────────────
             exploration: ExplorationReport | None = None
@@ -479,6 +697,10 @@ class BookEngine:
                         stream=bus,
                     )
                     self.storage.save_exploration(book.id, exploration)
+                    book.metadata = {
+                        **(book.metadata or {}),
+                        "source_quality": _source_quality_summary(inputs, exploration),
+                    }
                     if (book.metadata or {}).get("exploration_failed"):
                         book.metadata = {
                             k: v
@@ -503,6 +725,11 @@ class BookEngine:
                     **(book.metadata or {}),
                     "exploration_failed": True,
                     "exploration_error": str(exc)[:400],
+                    "source_quality": _source_quality_summary(
+                        inputs,
+                        None,
+                        error=str(exc),
+                    ),
                 }
                 self.storage.save_book(book)
                 self.storage.append_log(
@@ -758,6 +985,8 @@ class BookEngine:
 
     # ── Stage 3: confirm spine + create page shells ─────────────────────
 
+    @workspace_writer
+    @_with_book_sources
     async def confirm_spine(
         self,
         *,
@@ -782,7 +1011,6 @@ class BookEngine:
             raise ValueError(f"No spine for book {book_id}")
         if edited_spine is not None:
             spine.book_id = book_id
-            self.storage.save_spine(spine)
 
         # Chapters the reader deleted must not survive on the concept map.
         dropped = _prune_concept_graph(spine)
@@ -795,13 +1023,14 @@ class BookEngine:
 
         # ── Inject Overview chapter (idempotent) ─────────────────────
         spine = await self._ensure_overview_chapter(spine, book, stream=stream)
-        self.storage.save_spine(spine)
 
-        existing = {p.chapter_id: p for p in self.storage.list_pages(book_id)}
+        existing: dict[str, list[Page]] = {}
+        for saved in self.storage.list_pages(book_id):
+            existing.setdefault(saved.chapter_id, []).append(saved)
         pages: list[Page] = []
         for chapter in spine.chapters:
-            page = existing.get(chapter.id)
-            if page is None:
+            chapter_pages = existing.get(chapter.id, [])
+            if not chapter_pages:
                 page = Page(
                     book_id=book_id,
                     chapter_id=chapter.id,
@@ -812,35 +1041,50 @@ class BookEngine:
                     status=PageStatus.PENDING,
                 )
                 self.storage.save_page(page)
-                chapter.page_ids = [page.id]
-                self.storage.save_spine(spine)
-            elif (
-                page.order != chapter.order
-                or page.title != chapter.title
-                or page.content_type != chapter.content_type
-            ):
-                # A re-confirm after editing the spine has to carry the edits
-                # onto pages that already exist, or reordering and renaming
-                # chapters changes nothing the reader can see: pages are sorted
-                # by ``order`` (storage.list_pages) and titled from the page.
+                chapter_pages = [page]
+            for page in chapter_pages:
+                # User-authored sections have their own titles and goals. A
+                # re-confirm must not collapse a chapter back to one page.
+                independent = bool(getattr(page, "section", False))
+                changed = page.order != chapter.order
                 page.order = chapter.order
-                page.title = chapter.title
-                page.content_type = chapter.content_type
-                page.learning_objectives = list(chapter.learning_objectives)
-                page.updated_at = time.time()
-                self.storage.save_page(page)
-            pages.append(page)
-        pages.sort(key=lambda p: (p.order, p.created_at))
+                if not independent and (
+                    page.title != chapter.title or page.content_type != chapter.content_type
+                ):
+                    page.title = chapter.title
+                    page.content_type = chapter.content_type
+                    page.learning_objectives = list(chapter.learning_objectives)
+                    changed = True
+                if changed:
+                    page.updated_at = time.time()
+                    self.storage.save_page(page)
+            chapter.page_ids = [page.id for page in chapter_pages]
+            pages.extend(chapter_pages)
+        # Persist assigned page ids once. Previously the growing spine was
+        # rewritten after every new chapter shell.
+        self.storage.save_spine(spine)
 
         # Build the Overview page eagerly (no LLM, no queue).
         await self._materialize_overview_page(spine, pages, book, stream=stream)
 
         book.page_count = len(pages)
         book.status = BookStatus.COMPILING
-        metadata = {k: v for k, v in (book.metadata or {}).items() if k != "pause_reason"}
+        metadata = {
+            k: v
+            for k, v in (book.metadata or {}).items()
+            if k not in {"pause_reason", "pause_kind"}
+        }
         metadata["lazy_compile"] = not auto_compile
+        # When this run started, durably. The reader's clock used to count
+        # from the first event *their tab* happened to see, so reloading
+        # mid-compile restarted it at zero — a number that measured how long
+        # the page had been open and claimed to measure the run.
+        metadata["compile_started_at"] = time.time()
         book.metadata = metadata
         self.storage.save_book(book)
+        run_owners = getattr(self, "_run_owners", None)
+        if run_owners is not None:
+            run_owners.add(book_id)
         self.storage.append_log(
             book_id,
             f"spine confirmed ({len(pages)} page shells, auto_compile={auto_compile})",
@@ -855,15 +1099,28 @@ class BookEngine:
         """Stop this book's worker and drain its queue, leaving disk untouched."""
         runtime = self._runtimes.get(book_id)
         if runtime is None:
+            # No runtime to stop, but any run this book had is still over.
+            run_owners = getattr(self, "_run_owners", None)
+            if run_owners is not None:
+                run_owners.discard(book_id)
             return
+        current = asyncio.current_task()
+        cancelled: list[asyncio.Task[Any]] = []
         async with runtime.lock:
-            if runtime.worker is not None and not runtime.worker.done():
+            if (
+                runtime.worker is not None
+                and runtime.worker is not current
+                and not runtime.worker.done()
+            ):
                 runtime.worker.cancel()
-                runtime.worker = None
+                cancelled.append(runtime.worker)
+            runtime.worker = None
             for task in runtime.in_flight.values():
-                if not task.done():
+                if task is not current and not task.done():
                     task.cancel()
+                    cancelled.append(task)
             runtime.in_flight.clear()
+            runtime.in_flight_started_at.clear()
             runtime.queued.clear()
             runtime.consecutive_page_failures = 0
             while not runtime.queue.empty():
@@ -871,6 +1128,61 @@ class BookEngine:
                     runtime.queue.get_nowait()
                 except asyncio.QueueEmpty:
                     break
+        if cancelled:
+            await asyncio.gather(*cancelled, return_exceptions=True)
+        # Whatever run this book had is over; the next one starts its own clock.
+        run_owners = getattr(self, "_run_owners", None)
+        if run_owners is not None:
+            run_owners.discard(book_id)
+        async with self._global_lock:
+            if self._runtimes.get(book_id) is runtime:
+                self._runtimes.pop(book_id, None)
+
+    async def pause_book(
+        self,
+        *,
+        book_id: str,
+        reason: str = "Paused by user.",
+    ) -> list[Page]:
+        """Durably pause generation and cancel all work already in flight.
+
+        The manifest is written first, so even a process termination during
+        cancellation cannot make the next ``deeptutor start`` auto-resume the
+        book. Generated blocks remain intact; only pages stranded in transient
+        in-flight states are reset to ``PENDING`` for an explicit resume.
+        """
+        book = self.storage.load_book(book_id)
+        if book is None:
+            raise ValueError(f"Book {book_id} not found")
+        if self.storage.load_spine(book_id) is None:
+            raise ValueError(f"No spine for book {book_id}")
+
+        book.status = BookStatus.PAUSED
+        book.metadata = {
+            **(book.metadata or {}),
+            "pause_reason": reason,
+            "pause_kind": "user",
+        }
+        book.updated_at = time.time()
+        self.storage.save_book(book)
+
+        await self._halt_compilation(book_id)
+
+        pages = self.storage.list_pages(book_id)
+        for page in pages:
+            if page.status in (PageStatus.PLANNING, PageStatus.GENERATING):
+                page.status = PageStatus.PENDING
+                page.error = ""
+                page.updated_at = time.time()
+                self.storage.save_page(page)
+
+        self.storage.append_log(book_id, "compilation paused by user", op="paused")
+        await BookStream(get_book_bus(book_id)).book_event(
+            "compilation_paused",
+            {"book_id": book_id, "reason": reason, "manual": True},
+            stage=STAGE_COMPILATION,
+        )
+        return self.storage.list_pages(book_id)
 
     async def resume_book(
         self,
@@ -910,9 +1222,41 @@ class BookEngine:
             await self._maybe_finalize_book(book_id)
             return pages
 
+        # Resuming starts a new run, but only when it really is a new run.
+        # ``maybe_resume_on_open`` calls this on *every* book open, and the
+        # worker loop retires an idle runtime after two seconds
+        # (``_worker_loop``), so a book whose chapters were queued but not yet
+        # started looked "abandoned" every time the reader navigated back to it.
+        # Re-stamping here made the reader's elapsed-time readout — which counts
+        # from ``compile_started_at`` — restart at zero on every visit, while the
+        # same run kept going.
+        #
+        # ``_run_owners`` separates the two cases honestly: a book this process
+        # is already driving keeps the clock its run started with, while a book
+        # stamped by a process that has since exited (or that never started a
+        # run at all) gets a fresh one.
+        run_owners = getattr(self, "_run_owners", None)
+        same_run = (
+            run_owners is not None
+            and book_id in run_owners
+            and bool((book.metadata or {}).get("compile_started_at"))
+        )
         book.status = BookStatus.COMPILING
-        book.metadata = {k: v for k, v in (book.metadata or {}).items() if k != "pause_reason"}
+        book.metadata = {
+            k: v
+            for k, v in (book.metadata or {}).items()
+            if k not in {"pause_reason", "pause_kind"}
+        }
+        if not same_run:
+            # The clock counts this stretch of work, not the wall time since the
+            # book was first confirmed.
+            book.metadata["compile_started_at"] = time.time()
+        if run_owners is not None:
+            run_owners.add(book_id)
         book.updated_at = time.time()
+        # Resume queues every unfinished page, including in an on-demand book.
+        # Persist that choice so a new process can recover this background run.
+        book.metadata["lazy_compile"] = False
         self.storage.save_book(book)
         self.storage.append_log(
             book_id, f"resume requested ({len(pending)} unfinished pages)", op="resume"
@@ -1021,6 +1365,7 @@ class BookEngine:
         for that run to finish and then starts a clean pass, so a regenerate
         never interleaves with the generation it is meant to replace.
         """
+        self._require_generation_allowed(book_id)
         runtime = await self._get_or_create_runtime(book_id)
 
         while True:
@@ -1036,6 +1381,7 @@ class BookEngine:
                         )
                     )
                     runtime.in_flight[page_id] = task
+                    runtime.in_flight_started_at[page_id] = time.time()
                     task.add_done_callback(partial(self._release_in_flight, runtime, page_id))
                     break
                 if not force:
@@ -1065,7 +1411,10 @@ class BookEngine:
         """
         if runtime.in_flight.get(page_id) is task:
             runtime.in_flight.pop(page_id, None)
+            runtime.in_flight_started_at.pop(page_id, None)
 
+    @workspace_writer
+    @_with_book_sources
     async def _compile_page_now(
         self,
         *,
@@ -1080,6 +1429,7 @@ class BookEngine:
         page = self.storage.load_page(book_id, page_id)
         if book is None or spine is None or page is None:
             raise ValueError(f"Cannot compile page – missing book/spine/page ({book_id}/{page_id})")
+        self._require_generation_allowed(book_id, book)
         if page.status == PageStatus.READY and not force:
             return page
 
@@ -1105,6 +1455,14 @@ class BookEngine:
         if chapter is None:
             raise ValueError(f"Page {page_id} references unknown chapter {page.chapter_id}")
 
+        if getattr(page, "section", False) or len(chapter.page_ids) > 1:
+            chapter = chapter.model_copy(
+                update={
+                    "title": page.title,
+                    "learning_objectives": list(page.learning_objectives),
+                    "summary": f"Section of {chapter.title}. {chapter.summary}",
+                }
+            )
         bus = stream or get_book_bus(book_id)
         bstream = BookStream(bus)
 
@@ -1200,9 +1558,23 @@ class BookEngine:
             return
         if runtime.worker is not None and not runtime.worker.done():
             return
-        runtime.worker = asyncio.create_task(self._worker_loop(book_id))
+        from deeptutor.services.workspace.activity import acquire_activity
+
+        activity = acquire_activity()
+        try:
+            runtime.worker = asyncio.create_task(self._worker_loop(book_id))
+        except BaseException:
+            activity.close()
+            raise
+        runtime.worker.add_done_callback(lambda _done: activity.close())
 
     async def _worker_loop(self, book_id: str) -> None:
+        from deeptutor.services.workspace.activity import data_activity
+
+        with data_activity():
+            await self._worker_loop_active(book_id)
+
+    async def _worker_loop_active(self, book_id: str) -> None:
         runtime = self._runtimes.get(book_id)
         if runtime is None:
             return
@@ -1250,6 +1622,17 @@ class BookEngine:
                 tripped = await self._record_page_outcome(runtime, book_id, compiled)
             except asyncio.CancelledError:
                 raise
+            except BookPausedError:
+                if page is not None and page.status in (
+                    PageStatus.PLANNING,
+                    PageStatus.GENERATING,
+                ):
+                    page.status = PageStatus.PENDING
+                    page.error = ""
+                    page.updated_at = time.time()
+                    self.storage.save_page(page)
+                runtime.worker = None
+                return
             except Exception as exc:
                 logger.warning(
                     f"Background compilation failed for {book_id}/{page_id}: {exc}",
@@ -1303,26 +1686,27 @@ class BookEngine:
         ``PENDING`` so ``resume_book`` can pick them up verbatim once the user
         has fixed their quota or credentials.
         """
-        async with runtime.lock:
-            runtime.queued.clear()
-            while not runtime.queue.empty():
-                try:
-                    runtime.queue.get_nowait()
-                except asyncio.QueueEmpty:
-                    break
-
+        failure_count = runtime.consecutive_page_failures
         book = self.storage.load_book(book_id)
         if book is not None:
             book.status = BookStatus.PAUSED
-            book.metadata = {**(book.metadata or {}), "pause_reason": reason}
+            book.metadata = {
+                **(book.metadata or {}),
+                "pause_reason": reason,
+                "pause_kind": "provider",
+            }
             book.updated_at = time.time()
             self.storage.save_book(book)
+        await self._halt_compilation(book_id)
         self.storage.append_log(
             book_id,
-            f"compilation paused after {runtime.consecutive_page_failures} "
-            f"consecutive provider failures: {reason}",
+            f"compilation paused after {failure_count} consecutive provider failures: {reason}",
             op="paused",
         )
+        # A paused run is finished; resuming it later starts a new clock.
+        run_owners = getattr(self, "_run_owners", None)
+        if run_owners is not None:
+            run_owners.discard(book_id)
         await BookStream(get_book_bus(book_id)).book_event(
             "compilation_paused",
             {"book_id": book_id, "reason": reason},
@@ -1342,9 +1726,15 @@ class BookEngine:
             if book.status != BookStatus.READY:
                 book.status = BookStatus.READY
                 book.metadata = {
-                    k: v for k, v in (book.metadata or {}).items() if k != "pause_reason"
+                    k: v
+                    for k, v in (book.metadata or {}).items()
+                    if k not in {"pause_reason", "pause_kind"}
                 }
                 self.storage.save_book(book)
+                # The run is over: a later open must not inherit its clock.
+                run_owners = getattr(self, "_run_owners", None)
+                if run_owners is not None:
+                    run_owners.discard(book_id)
                 self.storage.append_log(book_id, "all pages ready → status=READY", op="finalize")
                 # Without this the reader never learns the book finished:
                 # the last page event fires while the book is still COMPILING.
@@ -1356,6 +1746,7 @@ class BookEngine:
 
     # ── Block-level controls (Phase 1: regenerate single block) ─────────
 
+    @_with_book_sources
     async def regenerate_block(
         self,
         *,
@@ -1371,6 +1762,7 @@ class BookEngine:
         page = self.storage.load_page(book_id, page_id)
         if book is None or spine is None or page is None:
             return None
+        self._require_generation_allowed(book_id, book)
         chapter = spine.chapter_by_id(page.chapter_id)
         if chapter is None:
             return None
@@ -1439,6 +1831,20 @@ class BookEngine:
             return {"book_id": book_id, "has_drift": False, "missing": True}
         return report.to_dict()
 
+    def check_refresh_kb_fingerprints(self, book_id: str, *, force: bool = False) -> bool:
+        """Raise ``ValueError`` when ``refresh_kb_fingerprints`` would refuse.
+
+        Read-only preflight: the API layer must reject a "mark as seen"
+        *before* claiming the book's canonical revision, or the refused call
+        bumps the revision and the client's ``expected_revision`` loses a
+        race its own failed attempt created. Returns ``False`` when the book
+        does not exist.
+        """
+        from .kb_health import ensure_can_refresh_fingerprints
+
+        book = ensure_can_refresh_fingerprints(book_id, storage=self.storage, force=force)
+        return book is not None
+
     def refresh_kb_fingerprints(
         self, book_id: str, *, force: bool = False
     ) -> dict[str, Any] | None:
@@ -1458,8 +1864,124 @@ class BookEngine:
 
         return scan_log_health(book_id, storage=self.storage).to_dict()
 
+    def is_worker_live(self, book_id: str) -> bool:
+        """Is something in *this process* actually compiling *book_id* right now?
+
+        ``status == COMPILING`` is a stored fact and outlives the process that
+        set it: restart the backend mid-compile and the manifest still claims
+        the book is being written while no queue, worker or task exists. The
+        runtime table is the only honest answer, so callers that want to tell
+        "working" from "abandoned" have to ask it rather than the manifest.
+        """
+
+        # `getattr`: embedders and focused tests build the engine with
+        # ``__new__`` and only wire ``storage``, and a diagnostics read must
+        # not be the thing that raises on them.
+        runtime = (getattr(self, "_runtimes", None) or {}).get(book_id)
+        if runtime is None:
+            return False
+        worker = runtime.worker
+        if worker is not None and not worker.done():
+            return True
+        return any(not task.done() for task in runtime.in_flight.values())
+
+    def generation_overview(self, book: Book) -> dict[str, Any]:
+        """Manifest-only generation state, cheap enough for the library."""
+
+        source_quality = (book.metadata or {}).get("source_quality")
+        compiling = book.status == BookStatus.COMPILING
+        working = compiling and self.is_worker_live(book.id)
+        started_at = float((book.metadata or {}).get("compile_started_at") or 0.0)
+        runtime = (getattr(self, "_runtimes", None) or {}).get(book.id)
+        if (
+            runtime is not None
+            and book.status != BookStatus.PAUSED
+            and (not compiling or runtime.worker is None or runtime.worker.done())
+        ):
+            # Without a whole-book worker, the clock belongs to the active chapters.
+            chapter_start = min(
+                (
+                    runtime.in_flight_started_at[page_id]
+                    for page_id, task in runtime.in_flight.items()
+                    if not task.done() and page_id in runtime.in_flight_started_at
+                ),
+                default=0.0,
+            )
+            if chapter_start:
+                working = True
+                started_at = chapter_start
+        return {
+            "status": book.status.value,
+            "can_resume": book.status
+            in {BookStatus.COMPILING, BookStatus.PAUSED, BookStatus.ERROR},
+            "pause_reason": str((book.metadata or {}).get("pause_reason") or ""),
+            "source_quality": source_quality if isinstance(source_quality, dict) else None,
+            # Live now, versus "says compiling but nobody is compiling it".
+            "working": working,
+            "interrupted": compiling and not working,
+            "started_at": started_at,
+        }
+
+    def generation_summary(
+        self,
+        book_id: str,
+        *,
+        book: Book | None = None,
+        pages: list[Page] | None = None,
+    ) -> dict[str, Any]:
+        """Actionable generation, retry, source, and failure diagnostics."""
+
+        book = book or self.storage.load_book(book_id)
+        if book is None:
+            return {"book_id": book_id, "status": "missing"}
+        pages = pages if pages is not None else self.storage.list_pages(book_id)
+        page_counts = {status.value: 0 for status in PageStatus}
+        failed_blocks = 0
+        categories: dict[str, int] = {}
+        for page in pages:
+            page_counts[page.status.value] += 1
+            errors = [page.error] if page.error else []
+            for block in page.blocks:
+                if block.status == BlockStatus.ERROR:
+                    failed_blocks += 1
+                    if block.error:
+                        errors.append(block.error)
+            for error in errors:
+                category = _generation_error_category(error)
+                categories[category] = categories.get(category, 0) + 1
+
+        overview = self.generation_overview(book)
+        # Chapters still owed work. Queued is not the same as broken: while a
+        # worker is running these are simply the tail of its queue, and
+        # counting them as "retryable" is what made a healthy book announce
+        # "3 chapters can be retried" the moment it started — a failure
+        # warning on zero failures.
+        queued = sum(
+            page_counts[status.value]
+            for status in (PageStatus.PENDING, PageStatus.PLANNING, PageStatus.GENERATING)
+        )
+        failed = page_counts[PageStatus.ERROR.value]
+        # Owed chapters become the reader's problem only when nothing is going
+        # to pick them up: paused, errored, or a compile the process lost.
+        stalled = 0 if overview["working"] else queued
+        retryable = failed + stalled
+        return {
+            "book_id": book.id,
+            **overview,
+            "pages": {"total": len(pages), **page_counts},
+            "failed_blocks": failed_blocks,
+            "retryable_pages": retryable,
+            # Kept apart so the UI can say "2 queued" without an alarm and
+            # "1 failed" with one.
+            "queued_pages": queued,
+            "failed_pages": failed,
+            "can_resume": bool(retryable) and bool(overview["can_resume"]),
+            "failure_categories": categories,
+        }
+
     # ── Block CRUD operations (Phase 3) ────────────────────────────────
 
+    @_with_book_sources
     async def insert_block(
         self,
         *,
@@ -1474,8 +1996,11 @@ class BookEngine:
         """Insert a fresh PENDING block at *position* (default: end)."""
         spine = self.storage.load_spine(book_id)
         page = self.storage.load_page(book_id, page_id)
-        if spine is None or page is None:
+        book = self.storage.load_book(book_id)
+        if spine is None or page is None or book is None:
             return None
+        if compile_now and block_type != BlockType.USER_NOTE:
+            self._require_generation_allowed(book_id, book)
         chapter = spine.chapter_by_id(page.chapter_id)
         if chapter is None:
             return None
@@ -1503,12 +2028,8 @@ class BookEngine:
                     chapter=chapter,
                     page=page,
                     block=block,
-                    language=self.storage.load_book(book_id).language
-                    if self.storage.load_book(book_id)
-                    else "en",
-                    knowledge_bases=self.storage.load_book(book_id).knowledge_bases
-                    if self.storage.load_book(book_id)
-                    else [],
+                    language=book.language,
+                    knowledge_bases=book.knowledge_bases,
                 )
                 bus = stream or get_book_bus(book_id)
                 bstream = BookStream(bus)
@@ -1622,6 +2143,7 @@ class BookEngine:
         params_override: dict[str, Any] | None = None,
         stream: StreamBus | None = None,
     ) -> Block | None:
+        self._require_generation_allowed(book_id)
         spine = self.storage.load_spine(book_id)
         page = self.storage.load_page(book_id, page_id)
         if spine is None or page is None:
@@ -1644,6 +2166,217 @@ class BookEngine:
             book_id=book_id, page_id=page_id, block_id=block_id, stream=stream
         )
 
+    # ── Chapter CRUD operations (post-generation structure editing) ────
+    #
+    # Structural edits mirror the block-CRUD pattern: load → mutate → save,
+    # no compilation. A new chapter is an empty shell whose page compiles on
+    # demand; every page outside the edit keeps its compiled content. Because
+    # ``storage.list_pages`` sorts by ``order`` and titles come from the page,
+    # each edit carries the chapter's order/title onto its pages — otherwise
+    # the reader would see no change (the rule ``confirm_spine`` already uses).
+
+    def check_chapter_mutation(
+        self, book_id: str, chapter_id: str | None = None, *, deleting: bool = False
+    ) -> bool:
+        """Validate a structural edit before its caller claims a book revision."""
+        spine = self.storage.load_spine(book_id)
+        if spine is None or self.storage.load_book(book_id) is None:
+            return False
+        if chapter_id is None:
+            return True
+        chapter = spine.chapter_by_id(chapter_id)
+        if chapter is None:
+            return False
+        if deleting and _is_auto_overview(chapter):
+            raise ValueError("The generated overview chapter cannot be deleted")
+        return True
+
+    def _renumber_chapters(self, book_id: str, spine: Spine) -> None:
+        """Keep ``chapter.order`` sequential and carry it onto each page."""
+        for index, chapter in enumerate(spine.chapters):
+            chapter.order = index
+            for page_id in chapter.page_ids:
+                page = self.storage.load_page(book_id, page_id)
+                if page is not None and page.order != index:
+                    page.order = index
+                    page.updated_at = time.time()
+                    self.storage.save_page(page)
+
+    async def add_chapter(
+        self,
+        *,
+        book_id: str,
+        title: str,
+        position: int | None = None,
+        content_type: ContentType = ContentType.THEORY,
+        learning_objectives: list[str] | None = None,
+        summary: str = "",
+    ) -> Chapter | None:
+        """Append (or insert) a chapter as an empty shell with a pending page."""
+        spine = self.storage.load_spine(book_id)
+        book = self.storage.load_book(book_id)
+        if spine is None or book is None:
+            return None
+
+        chapter = Chapter(
+            title=title,
+            content_type=content_type,
+            learning_objectives=list(learning_objectives or []),
+            summary=summary,
+        )
+        count = len(spine.chapters)
+        index = count if position is None else max(0, min(position, count))
+        spine.chapters.insert(index, chapter)
+        self._renumber_chapters(book_id, spine)
+
+        page = Page(
+            book_id=book_id,
+            chapter_id=chapter.id,
+            title=chapter.title,
+            learning_objectives=list(chapter.learning_objectives),
+            content_type=chapter.content_type,
+            order=chapter.order,
+            status=PageStatus.PENDING,
+        )
+        self.storage.save_page(page)
+        chapter.page_ids = [page.id]
+
+        book.chapter_count = len(spine.chapters)
+        book.page_count = len(self.storage.list_pages(book_id))
+        book.updated_at = time.time()
+        self.storage.save_book(book)
+        self.storage.save_spine(spine)
+        self.storage.append_log(
+            book_id,
+            f"added chapter {chapter.id} at position {index}: {title}",
+            op="add_chapter",
+        )
+        return chapter
+
+    async def rename_chapter(
+        self,
+        *,
+        book_id: str,
+        chapter_id: str,
+        title: str | None = None,
+        summary: str | None = None,
+        learning_objectives: list[str] | None = None,
+    ) -> Chapter | None:
+        """Edit a chapter's descriptive fields and carry them onto its pages."""
+        spine = self.storage.load_spine(book_id)
+        if spine is None:
+            return None
+        chapter = spine.chapter_by_id(chapter_id)
+        if chapter is None:
+            return None
+
+        if title is not None:
+            chapter.title = title
+        if summary is not None:
+            chapter.summary = summary
+        if learning_objectives is not None:
+            chapter.learning_objectives = list(learning_objectives)
+
+        for page_id in chapter.page_ids:
+            page = self.storage.load_page(book_id, page_id)
+            if page is None:
+                continue
+            changed = False
+            if title is not None and not getattr(page, "section", False):
+                page.title = chapter.title
+                changed = True
+            if learning_objectives is not None and not getattr(page, "section", False):
+                page.learning_objectives = list(chapter.learning_objectives)
+                changed = True
+            if changed:
+                page.updated_at = time.time()
+                self.storage.save_page(page)
+
+        self.storage.save_spine(spine)
+        self.storage.append_log(book_id, f"renamed chapter {chapter_id}", op="rename_chapter")
+        return chapter
+
+    async def move_chapter(self, *, book_id: str, chapter_id: str, new_position: int) -> bool:
+        """Reorder a chapter; its pages follow so the reader sees the change."""
+        spine = self.storage.load_spine(book_id)
+        if spine is None:
+            return False
+        index = next((i for i, c in enumerate(spine.chapters) if c.id == chapter_id), -1)
+        if index < 0:
+            return False
+        new_position = max(0, min(len(spine.chapters) - 1, new_position))
+        chapter = spine.chapters.pop(index)
+        spine.chapters.insert(new_position, chapter)
+        self._renumber_chapters(book_id, spine)
+        self.storage.save_spine(spine)
+        self.storage.append_log(
+            book_id,
+            f"moved chapter {chapter_id} → position {new_position}",
+            op="move_chapter",
+        )
+        return True
+
+    async def delete_chapter(self, *, book_id: str, chapter_id: str) -> bool:
+        """Remove a chapter and its pages, leaving every other page compiled.
+
+        The engine-injected Overview is not the reader's to delete: it is the
+        book's front page and concept map, rebuilt by ``confirm_spine``.
+        """
+        spine = self.storage.load_spine(book_id)
+        book = self.storage.load_book(book_id)
+        if spine is None or book is None:
+            return False
+        chapter = spine.chapter_by_id(chapter_id)
+        if chapter is None:
+            return False
+        if _is_auto_overview(chapter):
+            self.storage.append_log(
+                book_id,
+                f"refused to delete overview chapter {chapter_id}",
+                op="delete_chapter",
+            )
+            return False
+
+        removed_page_ids = {
+            p.id for p in self.storage.list_pages(book_id) if p.chapter_id == chapter_id
+        }
+        removed_page_ids.update(chapter.page_ids)
+        for page_id in removed_page_ids:
+            self.storage.delete_page(book_id, page_id)
+
+        spine.chapters = [c for c in spine.chapters if c.id != chapter_id]
+        for other in spine.chapters:
+            if chapter_id in other.prerequisites:
+                other.prerequisites = [p for p in other.prerequisites if p != chapter_id]
+        dropped = _prune_concept_graph(spine)
+        self._renumber_chapters(book_id, spine)
+
+        progress = self.storage.load_progress(book_id)
+        if progress is not None:
+            if progress.current_page_id in removed_page_ids:
+                progress.current_page_id = ""
+            progress.visited_page_ids = [
+                p for p in progress.visited_page_ids if p not in removed_page_ids
+            ]
+            progress.bookmarked_page_ids = [
+                p for p in progress.bookmarked_page_ids if p not in removed_page_ids
+            ]
+            progress.weak_chapters = [c for c in progress.weak_chapters if c != chapter_id]
+            self.storage.save_progress(progress)
+
+        book.chapter_count = len(spine.chapters)
+        book.page_count = len(self.storage.list_pages(book_id))
+        book.updated_at = time.time()
+        self.storage.save_book(book)
+        self.storage.save_spine(spine)
+        self.storage.append_log(
+            book_id,
+            f"deleted chapter {chapter_id} "
+            f"({len(removed_page_ids)} page(s), {dropped} concept node(s))",
+            op="delete_chapter",
+        )
+        return True
+
     # ── Deep-dive sub-page (Phase 3) ──────────────────────────────────
 
     async def create_deep_dive_subpage(
@@ -1662,6 +2395,7 @@ class BookEngine:
         parent = self.storage.load_page(book_id, parent_page_id)
         if book is None or spine is None or parent is None:
             return None
+        self._require_generation_allowed(book_id, book)
 
         # Add a synthetic chapter so the planner has a target
         chapter = Chapter(
@@ -1782,6 +2516,7 @@ class BookEngine:
         blocks per request is expensive enough that a double-click, a retry, or
         a second reader hitting the same wall must not pay for it twice.
         """
+        self._require_generation_allowed(book_id)
         page = self.storage.load_page(book_id, page_id)
         if page is None:
             return None

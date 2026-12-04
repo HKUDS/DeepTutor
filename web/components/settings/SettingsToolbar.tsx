@@ -1,101 +1,103 @@
 "use client";
 
-import { Loader2, Rocket, Save, Wand2 } from "lucide-react";
-import { usePathname } from "next/navigation";
+import Tooltip from "@/shared/ui/Tooltip";
+import { PageContainer } from "@/components/layout/FeaturePage";
+import { Loader2, Save, Undo2, Check } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { useSettings } from "@/features/settings/store/SettingsStore";
 
-import { storagePathFor } from "@/lib/settings-nav";
-import { useSettings } from "./SettingsContext";
-
-// Sticky toolbar above the sub-page content. Save Draft / Apply only show
-// when there's actually something to save — keeps the bar quiet for the
-// majority of sessions that just visit Appearance.
+/** A single, explicit save surface, visible only when there is work to do. */
 export function SettingsToolbar() {
   const { t } = useTranslation();
-  const pathname = usePathname() ?? "";
-  const storagePath = storagePathFor(pathname);
   const {
-    catalogEditable,
-    hasUnsavedChanges,
+    draftState,
     saving,
     applying,
-    saveCatalog,
+    saveDraft,
     applyCatalog,
-    startTour,
+    discardDraft,
     toast,
   } = useSettings();
-
-  if (catalogEditable !== true) {
-    if (!toast) return null;
-    return (
-      <div className="flex items-center justify-end px-1 py-2">
-        <p className="text-[12px] text-[var(--primary)] animate-fade-in">
-          {toast}
-        </p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="flex items-center justify-between gap-3 px-1 py-2">
-      <p
-        className={`min-w-0 truncate text-[12px] ${
-          toast
-            ? "text-[var(--primary)] animate-fade-in"
-            : hasUnsavedChanges
-              ? "text-amber-600 dark:text-amber-400"
-              : "text-[var(--muted-foreground)]"
-        }`}
+  const busy = saving || applying;
+  if (draftState === "clean")
+    return toast ? (
+      <div
+        role="status"
+        className="shrink-0 border-t border-[color-mix(in_srgb,var(--border)_50%,transparent)] px-5 py-3 text-center text-xs text-[var(--muted-foreground)]"
       >
-        {toast ? (
-          toast
-        ) : hasUnsavedChanges ? (
-          t("Draft has unsaved changes")
-        ) : storagePath ? (
-          <>
-            {t("Saved to")}{" "}
-            <span className="font-mono text-[var(--foreground)]/65">
-              {storagePath}
-            </span>
-          </>
-        ) : (
-          t("All changes saved")
-        )}
-      </p>
-      <div className="flex items-center gap-2">
-        <button
-          onClick={startTour}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)]/50 px-3 py-1.5 text-[12px] font-medium text-[var(--muted-foreground)] transition-colors hover:border-[var(--border)] hover:text-[var(--foreground)]"
-        >
-          <Rocket className="h-3 w-3" />
-          {t("Tour")}
-        </button>
-        <button
-          onClick={saveCatalog}
-          disabled={saving || !hasUnsavedChanges}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)]/50 px-3 py-1.5 text-[12px] font-medium text-[var(--muted-foreground)] transition-colors hover:border-[var(--border)] hover:text-[var(--foreground)] disabled:opacity-40"
-        >
-          {saving ? (
-            <Loader2 className="h-3 w-3 animate-spin" />
-          ) : (
-            <Save className="h-3 w-3" />
-          )}
-          {t("Save Draft")}
-        </button>
-        <button
-          data-tour="tour-actions"
-          onClick={applyCatalog}
-          disabled={applying}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--foreground)] px-3 py-1.5 text-[12px] font-medium text-[var(--background)] transition-opacity hover:opacity-80 disabled:opacity-40"
-        >
-          {applying ? (
-            <Loader2 className="h-3 w-3 animate-spin" />
-          ) : (
-            <Wand2 className="h-3 w-3" />
-          )}
-          {t("Apply")}
-        </button>
+        {toast}
       </div>
+    ) : null;
+  return (
+    <div
+      data-tour="tour-actions"
+      // The scroller above reserves `scrollbar-gutter: stable`, which narrows
+      // its content box by the scrollbar width. The toolbar is its sibling, so
+      // it has to reserve the same gutter or its column centers half a
+      // scrollbar off the content it pins under. `overflow-y-auto` with no
+      // overflowing content only makes the box a scroll container so the
+      // gutter applies — it never actually scrolls.
+      className="shrink-0 overflow-y-auto border-t border-[var(--border)] bg-[var(--background)] [scrollbar-gutter:stable]"
+    >
+      {/* Same column as the page it pins under: the toolbar used to span the
+          whole pane while the content was capped and centered, so its status
+          text and Apply button sat ~30-40px outside the content column. */}
+      <PageContainer
+        spacing="toolbar"
+        maxWidth="max-w-[780px]"
+        gutter="px-6 md:px-8"
+        className="flex flex-wrap items-center justify-between gap-3"
+      >
+        <div className="min-w-0" role="status">
+          <p className="text-[13px] font-medium">
+            {draftState === "saved"
+              ? t("Draft not applied yet")
+              : t("Unsaved changes")}
+          </p>
+          <p className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">
+            {toast || t("Applies pending changes across all settings pages.")}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={discardDraft}
+            disabled={busy}
+            className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs text-[var(--muted-foreground)] hover:bg-[var(--accent)] disabled:opacity-40"
+          >
+            <Undo2 size={14} />
+            {t("Discard")}
+          </button>
+          <Tooltip label={t("Store these changes without putting them into effect.")} side="top">
+            <button
+              type="button"
+              onClick={() => void saveDraft()}
+              disabled={busy || draftState !== "unsaved"}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-2 text-xs disabled:opacity-40"
+            >
+              {saving ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <Save size={14} />
+              )}
+              {t("Save draft")}
+            </button>
+          </Tooltip>
+          <button
+            type="button"
+            onClick={applyCatalog}
+            disabled={busy}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--foreground)] px-3 py-2 text-xs font-medium text-[var(--background)] transition-transform duration-150 active:scale-[0.97] disabled:opacity-40 disabled:active:scale-100"
+          >
+            {applying ? (
+              <Loader2 size={14} className="animate-spin" />
+            ) : (
+              <Check size={14} />
+            )}
+            {t("Apply changes")}
+          </button>
+        </div>
+      </PageContainer>
     </div>
   );
 }

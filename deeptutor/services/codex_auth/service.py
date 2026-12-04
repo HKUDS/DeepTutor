@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from copy import deepcopy
 from dataclasses import dataclass
 import hashlib
@@ -14,6 +14,7 @@ import secrets
 import shutil
 import time
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 
@@ -22,6 +23,9 @@ from deeptutor.services.config.runtime_settings import load_system_settings
 
 from .catalog import CodexModelCatalog
 from .constants import (
+    CODEX_AUTO_REFRESH_FAILURE_BACKOFF_SECONDS,
+    CODEX_AUTO_REFRESH_INTERVAL_SECONDS,
+    CODEX_AUTO_REFRESH_LEASE_SECONDS,
     CODEX_CALLBACK_PATH,
     CODEX_CALLBACK_PORTS,
     CODEX_LOGIN_TIMEOUT_SECONDS,
@@ -33,6 +37,7 @@ from .contracts import (
     CodexModel,
     CodexToken,
     decode_codex_jwt,
+    normalize_codex_reasoning_levels,
 )
 from .oauth import (
     CodexOAuthClient,
@@ -71,6 +76,56 @@ class _LoginOperation:
     error_code: str | None = None
     activated: bool = False
     task: asyncio.Task[None] | None = None
+
+
+def parse_oauth_callback_url(
+    raw: str, expected_redirect_uri: str
+) -> tuple[str | None, str | None, str | None]:
+    """Read ``code`` / ``state`` / ``error`` out of a pasted callback address.
+
+    The browser lands on the loopback listener's address. Under Docker that
+    listener is inside the container and the standard compose file publishes
+    only the Web and API ports, so the user can read the address off their
+    address bar while the process never receives it (#1252). Pasting it back
+    is the recovery path — which makes this string untrusted input that is
+    parsed and then dropped. Nothing here fetches the address, stores it, or
+    puts it in a reply.
+
+    It must be *this* login's callback address: same scheme, host, port and
+    path as the redirect URI this process registered with the provider, so a
+    pasted address cannot redirect the exchange anywhere else. A parameter
+    given twice is ambiguous rather than merely untidy, and is refused instead
+    of silently resolved to one of the two.
+    """
+
+    def _fail(message: str) -> CodexAuthError:
+        return CodexAuthError("callback_url_invalid", message, 400)
+
+    try:
+        pasted = urlsplit(raw.strip())
+        expected = urlsplit(expected_redirect_uri)
+    except ValueError as exc:
+        raise _fail("That does not look like a callback address.") from exc
+    if not pasted.scheme or not pasted.netloc:
+        raise _fail("Paste the whole address, including http://.")
+    same_target = (
+        pasted.scheme.lower() == expected.scheme.lower()
+        and (pasted.hostname or "").lower() == (expected.hostname or "").lower()
+        and pasted.port == expected.port
+        and pasted.path.rstrip("/") == expected.path.rstrip("/")
+    )
+    if not same_target:
+        raise _fail("That address is not the callback this sign-in is waiting for.")
+
+    params = parse_qs(pasted.query, keep_blank_values=True)
+    if any(len(values) > 1 for values in params.values()):
+        raise _fail("That address repeats an OAuth parameter.")
+    code = (params.get("code") or [None])[0]
+    state = (params.get("state") or [None])[0]
+    error = (params.get("error") or [None])[0]
+    if not code and not error:
+        raise _fail("That address carries no authorization result.")
+    return code, state, error
 
 
 def ssh_forward_command(callback_port: int, forward_port: int) -> str:
@@ -171,6 +226,17 @@ def _reasoning_efforts(profile: Mapping[str, Any]) -> dict[str, str]:
     return overrides
 
 
+def _managed_reasoning_levels(model: Mapping[str, Any]) -> list[str]:
+    slug = model.get("model")
+    supported = model.get("codex_supported_reasoning_levels")
+    levels = (
+        (level for level in supported if isinstance(level, str))
+        if isinstance(supported, list)
+        else ()
+    )
+    return list(normalize_codex_reasoning_levels(slug if isinstance(slug, str) else "", levels))
+
+
 def reconcile_codex_catalog_update(
     current_catalog: Mapping[str, Any],
     proposed_catalog: Mapping[str, Any],
@@ -222,14 +288,31 @@ def reconcile_codex_catalog_update(
         if isinstance(proposed_profile, Mapping) and same_bound_account
         else _reasoning_efforts(current_profile)
     )
+    if same_bound_account and isinstance(proposed_profile, Mapping):
+        label = proposed_profile.get("user_name")
+        if isinstance(label, str) and label.strip():
+            current_profile["name"] = current_profile["user_name"] = label.strip()
+    named_models = (
+        {
+            m.get("id"): m.get("user_name")
+            for m in (proposed_profile or {}).get("models", [])
+            if isinstance(m, dict)
+        }
+        if same_bound_account
+        else {}
+    )
     for model in current_profile.get("models", []):
         if not isinstance(model, dict):
             continue
+        label = named_models.get(model.get("id"))
+        if isinstance(label, str) and label.strip():
+            model["name"] = model["user_name"] = label.strip()
         model.pop("reasoning_effort", None)
         slug = model.get("model")
-        supported = model.get("codex_supported_reasoning_levels")
+        supported = _managed_reasoning_levels(model)
+        model["codex_supported_reasoning_levels"] = supported
         effort = requested.get(slug) if isinstance(slug, str) else None
-        if isinstance(supported, list) and effort in supported:
+        if effort in supported:
             model["reasoning_effort"] = effort
 
     insert_at = proposed_indexes[0] if proposed_indexes else current_indexes[0]
@@ -281,6 +364,19 @@ def sync_codex_catalog(
             reasoning_efforts,
             account_binding=account_binding,
         )
+        if preserve_overrides and isinstance(existing_profile, Mapping):
+            label = existing_profile.get("user_name")
+            if isinstance(label, str) and label.strip():
+                profile["name"] = profile["user_name"] = label.strip()
+            names = {
+                m.get("id"): m.get("user_name")
+                for m in existing_profile.get("models", [])
+                if isinstance(m, dict)
+            }
+            for model in profile["models"]:
+                label = names.get(model["id"])
+                if isinstance(label, str) and label.strip():
+                    model["name"] = model["user_name"] = label.strip()
         if managed_indexes:
             first_index = managed_indexes[0]
             managed_index_set = set(managed_indexes)
@@ -468,6 +564,29 @@ class CodexOAuthService:
                 )
             operation.callback.submit(OAuthCallbackResult(code=code, state=state, error=error))
 
+    async def complete_login_with_callback_url(self, callback_url: str) -> dict[str, Any]:
+        """Finish a waiting login from the callback address the user pasted.
+
+        The loopback listener is the normal delivery route; this is the one
+        for deployments where the browser can reach the callback address and
+        this process cannot. It resolves against *this* account's operation
+        rather than every login in the process — the request arrives
+        authenticated on the Web origin, so the caller's own pending sign-in
+        is the only one they may finish. ``receive_callback`` then applies the
+        same state check and hands the code to the same exchange, so PKCE, the
+        registered redirect URI and owner binding are unchanged.
+        """
+        operation = self._operation
+        if operation is None or not self._operation_is_active():
+            raise CodexAuthError(
+                "login_not_active",
+                "Codex sign-in is not waiting for a callback.",
+                409,
+            )
+        code, state, error = parse_oauth_callback_url(callback_url, operation.redirect_uri)
+        await self.receive_callback(code, state, error)
+        return self.public_status()
+
     async def _run_login(self, operation: _LoginOperation) -> None:
         try:
             callback = await operation.callback.wait(
@@ -502,7 +621,8 @@ class CodexOAuthService:
                 ):
                     remove_codex_catalog(self._model_catalog)
             operation.operation_state = "fetching_models"
-            await self._catalog.invalidate()
+            # Catalog reads reject another account or credential generation,
+            # while retaining this account's last successful client version.
             snapshot = await self._catalog.get(committed, force=True)
             async with self._catalog_sync_lock:
                 sync_result = sync_codex_catalog(
@@ -568,31 +688,131 @@ class CodexOAuthService:
         return self.public_status()
 
     async def refresh_models(self) -> dict[str, Any]:
+        return await self._refresh_models(
+            CODEX_AUTO_REFRESH_INTERVAL_SECONDS, CODEX_AUTO_REFRESH_FAILURE_BACKOFF_SECONDS
+        )
+
+    async def _refresh_models(
+        self, interval: int, backoff: int, expected_generation: int | None = None
+    ) -> dict[str, Any]:
         async with self._catalog_sync_lock:
-            token = await self.get_token()
-            credentials = self._store.load_credentials()
-            if credentials is None or credentials.generation != token.generation:
-                raise CodexAuthError(
-                    "authentication_changed",
-                    "Codex authentication changed before models could be refreshed.",
-                    409,
+            attempted_at = int(self._clock())
+            generation = self._store.current_generation()
+            if expected_generation is not None and generation != expected_generation:
+                raise self._store._generation_changed()
+            attempt_generation = generation
+            try:
+                token = await self.get_token(expected_generation=expected_generation)
+                attempt_generation = token.generation
+                credentials = self._store.load_credentials()
+                if credentials is None or credentials.generation != attempt_generation:
+                    raise self._store._generation_changed()
+                snapshot = await self._catalog.get(credentials, force=True)
+                # Always acquire model_catalog lock BEFORE store lock (same lock order as
+                # set_reasoning_effort) to prevent cross-process AB-BA deadlocks, and
+                # publish the latest durable cache snapshot so concurrent refreshes never
+                # overwrite a newer managed profile with an older response.
+                with self._model_catalog._interprocess_lock():
+                    with self._store._locked():
+                        if self._store._read_state_unlocked()["generation"] != attempt_generation:
+                            raise self._store._generation_changed()
+                        durable_payload = self._store._read_json(
+                            self._store.catalog_cache_path,
+                            code="catalog_corrupt",
+                            message="Stored Codex model data is invalid.",
+                        )
+                        publish_snapshot = snapshot
+                        if durable_payload is not None:
+                            durable = CatalogSnapshot.from_dict(durable_payload)
+                            if durable.generation == attempt_generation and durable.models_valid:
+                                publish_snapshot = durable
+                        sync_codex_catalog(
+                            self._model_catalog, publish_snapshot, account_id=credentials.account_id
+                        )
+                        self._last_snapshot = publish_snapshot
+                self._store.record_catalog_refresh_result(
+                    generation=attempt_generation,
+                    attempted_at=attempted_at,
+                    next_refresh_at=attempted_at + interval,
+                    succeeded=True,
+                    error_code=None,
+                    client_version=publish_snapshot.client_version,
+                    version_source=publish_snapshot.version_source,
                 )
-            snapshot = await self._catalog.get(credentials, force=True)
-            sync_codex_catalog(
-                self._model_catalog,
-                snapshot,
-                account_id=credentials.account_id,
-            )
-            self._last_snapshot = snapshot
+            except Exception as exc:
+                if isinstance(exc, CodexAuthError) and exc.code in {
+                    "catalog_unauthorized",
+                    "catalog_forbidden",
+                }:
+                    self._last_snapshot = None
+                if not (isinstance(exc, CodexAuthError) and exc.code == "generation_changed"):
+                    with suppress(CodexAuthError, OSError):
+                        self._store.record_catalog_refresh_result(
+                            generation=attempt_generation,
+                            attempted_at=attempted_at,
+                            next_refresh_at=attempted_at + backoff,
+                            succeeded=False,
+                            error_code=exc.code
+                            if isinstance(exc, CodexAuthError)
+                            else "catalog_refresh_failed",
+                        )
+                raise
             return self.public_status()
 
-    async def get_token(self) -> CodexToken:
+    async def refresh_models_if_due(
+        self,
+        *,
+        min_interval_seconds: int = CODEX_AUTO_REFRESH_INTERVAL_SECONDS,
+        failure_backoff_seconds: int = CODEX_AUTO_REFRESH_FAILURE_BACKOFF_SECONDS,
+        lease_owner: str = "scheduler",
+    ) -> bool:
+        owner = f"{lease_owner}:{secrets.token_hex(16)}"
+        acquired = False
+        try:
+            credentials = self._store.load_credentials()
+            if credentials is None or self._store.authentication_rejected(credentials.generation):
+                return False
+            now = int(self._clock())
+            snapshot = self._status_snapshot(credentials)
+            acquired = self._store.try_acquire_catalog_refresh_lease(
+                owner,
+                now,
+                CODEX_AUTO_REFRESH_LEASE_SECONDS,
+                credentials.generation,
+                min_interval_seconds=min_interval_seconds,
+                snapshot_fetched_at=snapshot.fetched_at if snapshot is not None else None,
+            )
+            if not acquired:
+                return False
+            await self._refresh_models(
+                min_interval_seconds, failure_backoff_seconds, credentials.generation
+            )
+            return True
+        except Exception:
+            return False
+        finally:
+            if acquired:
+                self._store.release_catalog_refresh_lease(owner)
+
+    async def get_token(self, *, expected_generation: int | None = None) -> CodexToken:
         async with self._refresh_lock:
             credentials = self._store.load_credentials()
             if credentials is None:
                 raise CodexAuthError(
                     "authentication_required",
                     "Sign in to Codex before using this model.",
+                    401,
+                )
+            if expected_generation is not None and credentials.generation != expected_generation:
+                raise self._store._generation_changed()
+            if self._store.authentication_rejected(credentials.generation):
+                # A refresh was rejected — the stored session no
+                # longer refreshes (revoked, de-authorized). Fail fast with a
+                # terminal error instead of asking the token endpoint again
+                # on this turn, after a cooldown, or after restart (#1454).
+                raise CodexAuthError(
+                    "authentication_required",
+                    "Codex sign-in could not be renewed. Sign in to Codex again.",
                     401,
                 )
             if credentials.expires_at - int(self._clock()) > 300:
@@ -654,7 +874,14 @@ class CodexOAuthService:
         self,
         credentials: CodexCredentials,
     ) -> CodexCredentials:
-        payload = await self._oauth.refresh(credentials.refresh_token)
+        try:
+            payload = await self._oauth.refresh(credentials.refresh_token)
+        except CodexAuthError as exc:
+            # Only a rejected refresh grant means the user must sign in again.
+            # Transport failures and provider 5xx responses are transient.
+            if exc.code == "token_refresh_rejected":
+                self._store.mark_authentication_rejected(credentials.generation)
+            raise
         refreshed = self._credentials_from_payload(
             payload,
             expected_generation=credentials.generation,
@@ -670,7 +897,8 @@ class CodexOAuthService:
             refreshed,
             expected_generation=credentials.generation,
         )
-        await self._catalog.invalidate()
+        # Generation matching invalidates model data without discarding the
+        # same account's successful catalog client version.
         return committed
 
     async def recover_after_unauthorized(self, generation: int) -> None:
@@ -684,6 +912,12 @@ class CodexOAuthService:
                 )
             if credentials.generation != generation:
                 return
+            if self._store.authentication_rejected(generation):
+                raise CodexAuthError(
+                    "authentication_required",
+                    "Codex sign-in could not be renewed. Sign in to Codex again.",
+                    401,
+                )
             await self._refresh_credentials(credentials)
 
     @asynccontextmanager
@@ -714,24 +948,32 @@ class CodexOAuthService:
         try:
             await self.cancel_login()
             async with self._catalog_sync_lock:
-                credentials = self._store.load_credentials()
-                if credentials is not None:
+                # Atomically detach credentials and advance generation before awaiting
+                # remote revocation so a concurrent token rotation in another process
+                # cannot race with clear_credentials or resurrect the signed-out session.
+                detached = self._store.detach_credentials()
+                try:
+                    remove_codex_catalog(self._model_catalog)
                     try:
-                        await self._oauth.revoke(credentials)
+                        await self._catalog.invalidate()
                     except Exception:
                         pass
-                    self._store.clear_credentials(expected_generation=credentials.generation)
-                else:
-                    self._store.clear_credentials(
-                        expected_generation=self._store.current_generation()
-                    )
-                remove_codex_catalog(self._model_catalog)
-                try:
-                    await self._catalog.invalidate()
-                except Exception:
-                    pass
-                self._last_snapshot = None
-                self._operation = None
+                    self._last_snapshot = None
+                    self._operation = None
+                finally:
+                    if detached is not None:
+                        try:
+                            await self._oauth.revoke(detached)
+                        except Exception as exc:
+                            # Never log credential material: record only the error
+                            # kind and status so operators know the remote token
+                            # may still be valid.
+                            logger.warning(
+                                "Codex token revocation failed during logout; the "
+                                "remote token may still be valid (error=%s, http_status=%s)",
+                                getattr(exc, "code", None) or type(exc).__name__,
+                                getattr(exc, "http_status", None),
+                            )
                 return self.public_status()
         finally:
             async with self._inference_lock:
@@ -769,15 +1011,14 @@ class CodexOAuthService:
                 for model in profile.get("models", []):
                     if not isinstance(model, dict) or model.get("model") != model_slug:
                         continue
-                    supported = model.get("codex_supported_reasoning_levels")
-                    if reasoning_effort is not None and (
-                        not isinstance(supported, list) or reasoning_effort not in supported
-                    ):
+                    supported = _managed_reasoning_levels(model)
+                    if reasoning_effort is not None and reasoning_effort not in supported:
                         raise CodexAuthError(
                             "reasoning_effort_unsupported",
                             "The selected Codex model does not support that reasoning effort.",
                             422,
                         )
+                    model["codex_supported_reasoning_levels"] = supported
                     if reasoning_effort is None:
                         model.pop("reasoning_effort", None)
                     else:
@@ -798,12 +1039,18 @@ class CodexOAuthService:
         storage_error: str | None = None
         try:
             credentials = self._store.load_credentials()
+            if credentials is not None and self._store.authentication_rejected(
+                credentials.generation
+            ):
+                storage_error = "authentication_required"
         except CodexAuthError as exc:
             storage_error = exc.code
 
         active_operation = self._operation_is_active()
         if active_operation:
             connection = "authorizing"
+        elif storage_error is not None:
+            connection = "error"
         elif credentials is not None:
             connection = "connected"
         elif operation is not None and operation.operation_state == "failed":
@@ -812,7 +1059,18 @@ class CodexOAuthService:
             connection = "disconnected"
 
         snapshot = self._status_snapshot(credentials)
+        try:
+            refresh_state = self._store.load_catalog_refresh_state() if credentials else {}
+        except CodexAuthError:
+            refresh_state = {}
         return {
+            "catalog_client_version": (snapshot.client_version if snapshot else None)
+            or refresh_state.get("catalog_client_version"),
+            "catalog_version_source": (snapshot.version_source if snapshot else None)
+            or refresh_state.get("catalog_version_source"),
+            "catalog_last_attempt_at": refresh_state.get("catalog_last_attempt_at"),
+            "catalog_last_error_code": refresh_state.get("catalog_last_error_code"),
+            "catalog_next_refresh_at": refresh_state.get("catalog_next_refresh_at"),
             "connection": connection,
             "operation_id": operation.operation_id if operation is not None else None,
             "operation_state": (operation.operation_state if operation is not None else None),
@@ -846,18 +1104,35 @@ class CodexOAuthService:
     ) -> CatalogSnapshot | None:
         if credentials is None:
             return None
-        snapshot = self._last_snapshot
-        if snapshot is not None and snapshot.generation == credentials.generation:
-            return snapshot
         try:
             payload = self._store.load_catalog_cache()
-            if payload is None:
+        except CodexAuthError:
+            self._last_snapshot = None
+            return None
+        if payload is None:
+            # If a real cache file previously existed on disk and was cleared/unlinked,
+            # do not serve a stale in-memory copy. Keep in-memory fallback only for
+            # non-persisting test doubles (e.g. FakeCatalog) that never wrote a file.
+            if getattr(self, "_last_snapshot_persisted", False):
+                self._last_snapshot = None
+                self._last_snapshot_persisted = False
                 return None
+            snapshot = self._last_snapshot
+            if snapshot is not None and snapshot.generation == credentials.generation:
+                return snapshot
+            return None
+        try:
             cached = CatalogSnapshot.from_dict(payload)
         except CodexAuthError:
+            self._last_snapshot = None
+            self._last_snapshot_persisted = False
             return None
-        if cached.generation != credentials.generation:
+        if not cached.models_valid or cached.generation != credentials.generation:
+            self._last_snapshot = None
+            self._last_snapshot_persisted = False
             return None
+        self._last_snapshot = cached
+        self._last_snapshot_persisted = True
         return cached
 
     def _active_codex_model(self) -> str | None:
@@ -907,12 +1182,7 @@ class CodexOAuthService:
             if not isinstance(slug, str) or not slug:
                 continue
             name = model.get("name")
-            supported = model.get("codex_supported_reasoning_levels")
-            levels = (
-                [level for level in supported if isinstance(level, str)]
-                if isinstance(supported, list)
-                else []
-            )
+            levels = _managed_reasoning_levels(model)
             effort = model.get("reasoning_effort")
             result.append(
                 {
