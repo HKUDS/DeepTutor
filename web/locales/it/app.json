@@ -6919,5 +6919,10 @@
   "One API key, every model.": "Una sola chiave API per ogni modello.",
   "Sponsor": "Sponsor",
   "Get ModelGo Key": "Ottieni chiave ModelGo",
-  "Configure in Settings": "Configura nelle impostazioni"
+  "Configure in Settings": "Configura nelle impostazioni",
+  "Skip this knowledge point for now": "Salta questo argomento per ora",
+  "Deferred for now": "Rimandato per ora",
+  "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Confermare la padronanza contribuisce ai progressi e mantiene invariata la valutazione originale.",
+  "Skipping does not count as mastery. You can return to this knowledge point later.": "Saltare non conta come padronanza. Puoi tornare a questo argomento in seguito.",
+  "Optional note": "Nota facoltativa"
 }

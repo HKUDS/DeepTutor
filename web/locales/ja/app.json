@@ -6901,5 +6901,10 @@
   "One API key, every model.": "1つの API キーで主要モデルを利用。",
   "Sponsor": "スポンサー",
   "Get ModelGo Key": "ModelGo キーを取得",
-  "Configure in Settings": "設定へ進む"
+  "Configure in Settings": "設定へ進む",
+  "Skip this knowledge point for now": "この知識ポイントをいったんスキップ",
+  "Deferred for now": "いったん保留",
+  "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "習得を確認すると学習の進捗に反映されます。元の評価結果は変更されません。",
+  "Skipping does not count as mastery. You can return to this knowledge point later.": "スキップしても習得済みにはなりません。この知識ポイントには後で戻れます。",
+  "Optional note": "メモ（任意）"
 }

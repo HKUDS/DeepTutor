@@ -6901,5 +6901,10 @@
   "One API key, every model.": "一個 API Key，暢用主流頂尖模型。",
   "Sponsor": "贊助商",
   "Get ModelGo Key": "取得 ModelGo 金鑰",
-  "Configure in Settings": "前往設定"
+  "Configure in Settings": "前往設定",
+  "Skip this knowledge point for now": "暫時跳過這個知識點",
+  "Deferred for now": "已暫時跳過",
+  "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "確認掌握會計入學習進度，並保留原本的評分結果。",
+  "Skipping does not count as mastery. You can return to this knowledge point later.": "跳過不會計為已掌握，你可以稍後再回來學習這個知識點。",
+  "Optional note": "備註（選填）"
 }

@@ -6937,5 +6937,10 @@
   "Get an API key:": "Отримати API-ключ:",
   "ModelGo website": "Вебсайт ModelGo",
   "Get the provider URL:": "Отримати URL провайдера:",
-  "Configuration documentation": "Документація з налаштування"
+  "Configuration documentation": "Документація з налаштування",
+  "Skip this knowledge point for now": "Поки пропустити цей пункт знань",
+  "Deferred for now": "Поки відкладено",
+  "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Підтвердження опанування зараховується до прогресу та зберігає початкову оцінку.",
+  "Skipping does not count as mastery. You can return to this knowledge point later.": "Пропуск не зараховується як опанування. До цього пункту знань можна повернутися пізніше.",
+  "Optional note": "Примітка (необов’язково)"
 }

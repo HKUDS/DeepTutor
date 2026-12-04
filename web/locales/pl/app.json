@@ -6937,5 +6937,10 @@
   "One API key, every model.": "Jeden klucz API, każdy model.",
   "Sponsor": "Sponsor",
   "Get ModelGo Key": "Uzyskaj klucz ModelGo",
-  "Configure in Settings": "Skonfiguruj w ustawieniach"
+  "Configure in Settings": "Skonfiguruj w ustawieniach",
+  "Skip this knowledge point for now": "Pomiń na razie to zagadnienie",
+  "Deferred for now": "Odłożono na później",
+  "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Potwierdzenie opanowania liczy się do postępów i zachowuje pierwotną ocenę.",
+  "Skipping does not count as mastery. You can return to this knowledge point later.": "Pominięcie nie oznacza opanowania. Możesz wrócić do tego zagadnienia później.",
+  "Optional note": "Opcjonalna notatka"
 }

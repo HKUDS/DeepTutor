@@ -6919,5 +6919,10 @@
   "One API key, every model.": "Uma chave API, todos os modelos.",
   "Sponsor": "Patrocinador",
   "Get ModelGo Key": "Obter chave ModelGo",
-  "Configure in Settings": "Configurar nas definições"
+  "Configure in Settings": "Configurar nas definições",
+  "Skip this knowledge point for now": "Pular este tópico por enquanto",
+  "Deferred for now": "Adiado por enquanto",
+  "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Confirmar o domínio conta para o progresso e mantém a avaliação original inalterada.",
+  "Skipping does not count as mastery. You can return to this knowledge point later.": "Pular não conta como domínio. Você pode voltar a este tópico mais tarde.",
+  "Optional note": "Nota opcional"
 }
