@@ -121,6 +121,11 @@ SEARCH_PROVIDERS: dict[str, SearchProviderSpec] = {
         soft_fallback=False,
         supports_answer=True,
     ),
+    "doubao_custom": SearchProviderSpec(
+        label="Doubao Search Custom",
+        requires_api_key=True,
+        soft_fallback=False,
+    ),
     "bocha": SearchProviderSpec(label="Bocha", requires_api_key=True, soft_fallback=False),
     "zhipu": SearchProviderSpec(label="Zhipu", requires_api_key=True, soft_fallback=False),
     "qianfan": SearchProviderSpec(
