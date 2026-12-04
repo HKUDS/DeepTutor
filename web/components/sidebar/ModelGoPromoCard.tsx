@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { ArrowUpRight, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import ProviderIcon from "@/components/common/ProviderIcon";
+import { browserStorage } from "@/shared/storage";
 
 export const MODELGO_SIDEBAR_DISMISS_KEY =
   "deeptutor.modelgo_sidebar_promo_dismissed_v1";
@@ -13,19 +14,11 @@ export const MODELGO_SIDEBAR_URL =
   "https://modelgo.ai/?utm_source=deeptutor&utm_medium=sponsorship&utm_content=app&campaign_id=deeptutor&ad_group_id=app03";
 
 function isDismissedInStorage(): boolean {
-  try {
-    return window.localStorage.getItem(MODELGO_SIDEBAR_DISMISS_KEY) === "1";
-  } catch {
-    return true;
-  }
+  return browserStorage.readRaw("local", MODELGO_SIDEBAR_DISMISS_KEY) === "1";
 }
 
 function persistDismissedInStorage(): void {
-  try {
-    window.localStorage.setItem(MODELGO_SIDEBAR_DISMISS_KEY, "1");
-  } catch {
-    // Ignore storage errors in restricted browsing modes.
-  }
+  browserStorage.writeRaw("local", MODELGO_SIDEBAR_DISMISS_KEY, "1");
 }
 
 export function ModelGoPromoCard() {

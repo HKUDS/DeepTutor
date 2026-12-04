@@ -92,47 +92,53 @@ function ReasoningFlyout({
         className={`absolute z-50 ${positionClass}`}
       >
         <div className="w-[176px] rounded-xl border border-[var(--border)] bg-[var(--popover)] p-1.5 shadow-lg backdrop-blur-md">
-          <button
-            type="button"
-            role="switch"
-            aria-checked={isThinkingOn}
-            aria-label={t("Reasoning effort")}
-            title={
+          <Tooltip
+            label={
               isThinkingOn
                 ? t("reasoning.toggle.onHint")
                 : t("reasoning.toggle.offHint")
             }
-            onClick={() => {
-              onSelectReasoning(
-                optionSelection,
-                isThinkingOn ? control.offValue : control.onValue,
-              );
-            }}
-            className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] font-medium transition-colors active:scale-[0.98] ${
-              isThinkingOn
-                ? "bg-[var(--primary)]/10 text-[var(--primary)] hover:bg-[var(--primary)]/15"
-                : "text-[var(--foreground)] hover:bg-[var(--muted)]/55"
-            }`}
+            side="top"
+            as="div"
+            className="block w-full"
           >
-            <Brain size={14} strokeWidth={1.8} className="shrink-0" />
-            <span className="min-w-0 flex-1 whitespace-nowrap">
-              {t("reasoning.toggle.label")}
-            </span>
-            <span
-              aria-hidden="true"
-              className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
+            <button
+              type="button"
+              role="switch"
+              aria-checked={isThinkingOn}
+              aria-label={t("Reasoning effort")}
+              onClick={() => {
+                onSelectReasoning(
+                  optionSelection,
+                  isThinkingOn ? control.offValue : control.onValue,
+                );
+              }}
+              className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] font-medium transition-colors active:scale-[0.98] ${
                 isThinkingOn
-                  ? "bg-[var(--primary)]"
-                  : "bg-[var(--muted-foreground)]/30"
+                  ? "bg-[var(--primary)]/10 text-[var(--primary)] hover:bg-[var(--primary)]/15"
+                  : "text-[var(--foreground)] hover:bg-[var(--muted)]/55"
               }`}
             >
+              <Brain size={14} strokeWidth={1.8} className="shrink-0" />
+              <span className="min-w-0 flex-1 whitespace-nowrap">
+                {t("reasoning.toggle.label")}
+              </span>
               <span
-                className={`inline-block h-3 w-3 rounded-full bg-white shadow-xs transition-transform ${
-                  isThinkingOn ? "translate-x-3.5" : "translate-x-0.5"
+                aria-hidden="true"
+                className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
+                  isThinkingOn
+                    ? "bg-[var(--primary)]"
+                    : "bg-[var(--muted-foreground)]/30"
                 }`}
-              />
-            </span>
-          </button>
+              >
+                <span
+                  className={`inline-block h-3 w-3 rounded-full bg-white shadow-xs transition-transform ${
+                    isThinkingOn ? "translate-x-3.5" : "translate-x-0.5"
+                  }`}
+                />
+              </span>
+            </button>
+          </Tooltip>
         </div>
       </div>
     );
