@@ -398,12 +398,6 @@ export default function ModelSelector({
   }, [clearFlyoutTimer, linger]);
 
   useEffect(() => clearFlyoutTimer, [clearFlyoutTimer]);
-  useEffect(() => {
-    if (!open) {
-      clearFlyoutTimer();
-      setHoveredFlyout(null);
-    }
-  }, [open, clearFlyoutTimer]);
 
   useOutsideClick(rootRef, open, closeMenu);
 
@@ -488,12 +482,12 @@ export default function ModelSelector({
           type="button"
           disabled={disabled}
           onClick={() => {
+            if (open) closeMenu();
             if (canRefresh) {
-              setOpen(false);
               onRefresh?.();
-              return;
+            } else if (!open) {
+              setOpen(true);
             }
-            setOpen((current) => !current);
           }}
           aria-label={canRefresh ? t("Refresh models") : t("Select model")}
           aria-expanded={open}
