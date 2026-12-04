@@ -15,6 +15,12 @@ describe("translationTarget", () => {
   it("does not take Japanese for Chinese", () => {
     expect(translationTarget("線の傾きについて", "zh")).toBe("zh");
   });
+
+  it("preserves Traditional Chinese as zh-Hant instead of collapsing to zh", () => {
+    expect(translationTarget("the slope of the line", "zh-tw")).toBe("zh-Hant");
+    expect(translationTarget("the slope of the line", "zh-Hant-TW")).toBe("zh-Hant");
+    expect(translationTarget("直线的斜率", "zh-tw")).toBe("en");
+  });
 });
 
 /** One text-layer span, laid out at `left` px; the column starts at 150. */

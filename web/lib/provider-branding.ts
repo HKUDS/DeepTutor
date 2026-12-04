@@ -41,6 +41,7 @@ export const PROVIDER_ICONS: Readonly<Record<string, ProviderIconSpec>> = {
   minimax: { file: "minimax-color.svg" },
   minimax_anthropic: { file: "minimax-color.svg" },
   mistral: { file: "mistral-color.svg" },
+  modelgo: { file: "modelgo.svg" },
   moonshot: { file: "moonshot.svg", mono: true },
   novita: { file: "novita-official.svg", mono: true },
   nvidia_nim: { file: "nvidia-color.svg" },
@@ -70,6 +71,7 @@ export const PROVIDER_ICONS: Readonly<Record<string, ProviderIconSpec>> = {
   volcengine: { file: "volcengine-color.svg" },
   volcengine_coding_plan: { file: "volcengine-color.svg" },
   volcengine_speech: { file: "volcengine-color.svg" },
+  webrouter: { file: "webrouter.png" },
   xiaomi_mimo: { file: "xiaomimimo.svg", mono: true },
   zhipu: { file: "zhipu-color.svg" },
 };
@@ -125,9 +127,19 @@ const CHINESE_NAMES: Readonly<Record<string, { name: string; labels: string[] }>
   baidu: {"name": "百度", "labels": ["Baidu"]},
 };
 
+const PROVIDER_BADGES: Readonly<Record<string, "Partner" | "Sponsor">> = {
+  siliconflow: "Partner",
+  modelgo: "Sponsor",
+};
+
 export function canonicalProviderBrand(provider?: string | null): string {
   const key = provider?.trim().toLowerCase() ?? "";
   return Object.hasOwn(PROVIDER_ALIASES, key) ? PROVIDER_ALIASES[key] : key;
+}
+
+export function providerBadge(provider?: string | null): "Partner" | "Sponsor" | undefined {
+  const key = canonicalProviderBrand(provider);
+  return Object.hasOwn(PROVIDER_BADGES, key) ? PROVIDER_BADGES[key] : undefined;
 }
 
 export function providerIconSpec(provider?: string | null): ProviderIconSpec | undefined {

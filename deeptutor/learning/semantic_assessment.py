@@ -10,10 +10,10 @@ import asyncio
 import hashlib
 import json
 import re
-from typing import Literal
 import unicodedata
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from deeptutor.core.assessment import Verdict
+from deeptutor.learning.grading import numeric_equivalent
 
 # Only strip known table layout tags. A generic <...> pattern also consumes
 # mathematical inequalities, and Markdown characters may be math operators.
@@ -39,39 +39,6 @@ class AssessmentUnavailable(ValueError):
 
 class SourceQuoteMismatch(AssessmentUnavailable):
     """The verifier returned a quotation that does not occur in its source."""
-
-
-class Verdict(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    result: Literal["correct", "partial", "incorrect", "ungraded"]
-    confidence: float = Field(ge=0, le=1)
-    feedback: str = Field(min_length=1, max_length=2000)
-    reference_answer: str = Field(default="", max_length=6000)
-    # The single most important element still missing or wrong (#2364), so the
-    # tutor can ask exactly for it instead of drifting into side questions.
-    missing: str = ""
-
-    @field_validator("missing", mode="before")
-    @classmethod
-    def _bounded_missing(cls, value):
-        # Optional advisory text: never let its shape invalidate a verdict.
-        return str(value or "").strip()[:1000]
-
-    def receipt(self):
-        final = self.result != "ungraded" and self.confidence >= 0.8
-        result = self.result if final else "ungraded"
-        receipt = {
-            "result": result,
-            "final": final,
-            "needs_clarification": not final,
-            "is_correct": True if result == "correct" else False if result == "incorrect" else None,
-            "feedback": self.feedback,
-            "confidence": self.confidence,
-            **({"reference_answer": self.reference_answer} if self.reference_answer else {}),
-        }
-        if self.missing.strip() and result != "correct":
-            receipt["missing"] = self.missing.strip()
-        return receipt
 
 
 def fingerprint(value) -> str:
@@ -115,14 +82,25 @@ def exact_verdict(question, answer):
                 feedback=question.explanation or "Checked against the stored answer key.",
             )
         return Verdict(result="ungraded", confidence=0, feedback="Choose one unambiguous option.")
+    keys = [question.expected_answer, *question.accepted_answers]
     normalized = answer.strip().casefold()
-    if normalized and normalized in {
-        v.strip().casefold() for v in [question.expected_answer, *question.accepted_answers]
-    }:
+    numeric = [numeric_equivalent(answer, key) for key in keys]
+    if normalized in {v.strip().casefold() for v in keys} or any(n.correct for n in numeric):
         return Verdict(
             result="correct",
             confidence=1,
             feedback=question.explanation or "Matches the stored answer.",
+        )
+    # Only a single short number is final: open answers may explain one, an
+    # ambiguous reading may still be right, and multi-part answers may earn
+    # partial credit, so all of those stay semantic.
+    first = numeric[0]
+    settled = len(first.parts) == 1 and not any(n.ambiguous for n in numeric)
+    if question.question_type == "short" and settled:
+        return Verdict(
+            result="incorrect",
+            confidence=1,
+            feedback=question.explanation or "Does not match the stored numeric answer.",
         )
     return None
 

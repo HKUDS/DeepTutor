@@ -31,6 +31,7 @@ import type { UserReplyPayload } from "@/hooks/use-card-submission";
 import { newCommandId } from "@/contracts/parse/turn-command";
 import { pendingAskUserKeyInMessages } from "@/lib/ask-user-state";
 import { useAppShell } from "@/context/AppShellContext";
+import { effectiveResponseLanguage } from "@/context/app-shell-storage";
 import { getSession } from "@/lib/session-api";
 import {
   ATTACHMENT_ACCEPT,
@@ -520,7 +521,7 @@ export default function BookChatPanel({
       knowledge_bases: book.knowledge_bases || [],
       attachments: attachments.map(outgoingAttachment),
       // The book, not the UI chrome, decides the language of this conversation.
-      language: book.language || appLanguage,
+      language: book.language || effectiveResponseLanguage(appLanguage),
       book_references: [{ book_id: book.id, page_ids: [page.id] }],
     };
     sendWithRetry(client, payload);
@@ -642,7 +643,7 @@ export default function BookChatPanel({
                   {m.role === "assistant" ? (
                     <BookAssistantMessage
                       message={m}
-                      language={book?.language || appLanguage}
+                      language={book?.language || effectiveResponseLanguage(appLanguage)}
                       onSubmit={(reply) => submitUserReply(m.turnId, reply)}
                     />
                   ) : (

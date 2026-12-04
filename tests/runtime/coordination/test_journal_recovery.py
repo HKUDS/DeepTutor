@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 import asyncio
+import sqlite3
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
+from deeptutor.app.service import TurnApplicationService
 from deeptutor.runtime.coordination import MemoryCoordinator
 from deeptutor.runtime.coordination.journal import TurnEventJournal
 from deeptutor.runtime.coordination.recovery import TurnRecoveryService
+from deeptutor.services.session.protocol import ActiveTurnConflict
 from deeptutor.services.session.sqlite_store import SQLiteSessionStore
 
 
@@ -59,6 +63,14 @@ async def test_recovery_preserves_unflushed_events_and_marks_retryable_failure(t
     await asyncio.sleep(0.02)
 
     recovery = TurnRecoveryService(coordinator, repository)
+    with sqlite3.connect(repository.db_path) as conn:
+        conn.execute("""CREATE TRIGGER reject_done BEFORE INSERT ON turn_events
+            WHEN NEW.type = 'done' BEGIN SELECT RAISE(ABORT, 'journal unavailable'); END""")
+    assert await recovery.recover_once() == 0
+    assert (await repository.get_turn(lease.turn_id))["status"] != "failed"
+    assert [event["type"] for event in await repository.get_events(lease.turn_id)] == ["content"]
+    with sqlite3.connect(repository.db_path) as conn:
+        conn.execute("DROP TRIGGER reject_done")
     assert await recovery.recover_once() == 1
 
     turn = await repository.get_turn(lease.turn_id)
@@ -248,15 +260,36 @@ asyncio.run(run())
         ready = await asyncio.wait_for(asyncio.to_thread(process.stdout.readline), 15)
         assert ready == "ready\n", process.stderr.read() if not ready else ready
         store = SQLiteSessionStore(db)
-        recovery = TurnRecoveryService(MemoryCoordinator(), store)
+        coordinator = MemoryCoordinator()
+        recovery = TurnRecoveryService(coordinator, store)
+        runtime = AsyncMock()
+        runtime.start_turn.side_effect = ActiveTurnConflict("Session already has an active turn")
+        application = TurnApplicationService(
+            SimpleNamespace(get=lambda: store), SimpleNamespace(get=lambda _: runtime), coordinator
+        )
         original = await store.get_events("cli-turn")
         for _ in range(3):
             assert await recovery.recover_once() == 0
+        assert not await application.cancel_turn("cli-turn")
+        assert not await application.submit_user_reply("cli-turn", text="continue")
+        session_id = (await store.get_turn("cli-turn"))["session_id"]
+        with pytest.raises(ActiveTurnConflict):
+            await application.start_turn({"session_id": session_id, "content": "next"})
+        runtime.start_turn.assert_awaited_once()
         assert (await store.get_turn("cli-turn"))["status"] == status
         assert await store.get_events("cli-turn") == original
-        process.terminate()
+        process.stdin.write("\n")
+        process.stdin.flush()
         await asyncio.to_thread(process.wait, 5)
-        assert await recovery.recover_once() == 1
+        # Windows keeps a just-exited PID visible to psutil for a few
+        # milliseconds, so a single immediate tick can legitimately defer.
+        recovered = 0
+        for _ in range(100):
+            recovered = await recovery.recover_once()
+            if recovered:
+                break
+            await asyncio.sleep(0.02)
+        assert recovered == 1
         assert (await store.get_turn("cli-turn"))["failure_code"] == "worker_lost"
         assert [event["seq"] for event in await store.get_events("cli-turn")] == [1, 2, 3]
         assert await recovery.recover_once() == 0

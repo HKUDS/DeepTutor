@@ -9,7 +9,7 @@ import { installBundle, bundleConfig, startupRuntime } from './bundles.mjs';
 import { externalURL } from './config.mjs';
 import { mountFileMenu } from './file-menu.mjs';
 import { resolveLanguage, translate } from './i18n.mjs';
-import { WINDOWS, agentMarker, edition, targetId } from './platform.mjs';
+import { WINDOWS, LINUX, agentMarker, edition, targetId } from './platform.mjs';
 import { createContentZoom } from './content-zoom.mjs';
 import { minWindowSize, restoreWindowBounds } from './window-bounds.mjs';
 import { killTree, withinTime } from './processes.mjs';
@@ -34,8 +34,8 @@ const transactionFile = path.join(userRoot, 'upgrade.json');
 const interfaceFile = path.join(runtimeHome, 'data/user/settings/interface.json');
 const seed = app.isPackaged ? path.join(process.resourcesPath, 'seed/runtime.json') : path.join(sourceDirectory, '../.local', targetId(), 'seed/runtime.json');
 const publicKey = await readFile(path.join(sourceDirectory, '../assets/runtime-public.pem'), 'utf8');
-// macOS draws its 44px bar under the traffic lights; Windows uses a 38px WCO bar matching the sidebar tone.
-const HEADER_HEIGHT = WINDOWS ? 38 : 44;
+// The native macOS and Linux frames already exclude the title bar from the content bounds.
+const HEADER_HEIGHT = WINDOWS ? 38 : 0;
 // Once loaded, solid themes use the sampled sidebar color. The glass gradient
 // keeps the fallback color for the window chrome.
 const PALETTE_BACKGROUND = WINDOWS
@@ -45,7 +45,6 @@ const OVERLAY_SYMBOL = { light: '#27272a', dark: '#e4e4e7', glass: '#e9e7f5' };
 const CONTENT_LOAD_TIMEOUT_MS = 60000;
 let contentZoom;
 let zoomWrite = Promise.resolve();
-
 let window;
 let view;
 let contentVisible = false;
@@ -57,6 +56,7 @@ const PRIMARY_LANGUAGES = [
 ];
 
 const MORE_LANGUAGES = [
+  { code: 'zh-tw', label: '繁體中文' },
   { code: 'fr', label: 'Français' },
   { code: 'de', label: 'Deutsch' },
   { code: 'ja', label: '日本語' },
@@ -164,6 +164,7 @@ function persistWindowState(immediate = false) {
 }
 
 function currentChromeBackground() {
+  if (process.platform === 'darwin') return ui.theme === 'dark' ? '#202023' : '#f5f5f7';
   if (!WINDOWS) return ui.theme === 'dark' ? '#161618' : '#ffffff';
   return ui.chromeBg || PALETTE_BACKGROUND[ui.palette] || PALETTE_BACKGROUND.snow;
 }
@@ -207,6 +208,14 @@ function status(next) {
 
 function normalizeAppLanguage(value) {
   const code = String(value ?? '').trim().toLowerCase().replaceAll('_', '-');
+  if (
+    code === 'zh-tw' ||
+    code === 'zh-hk' ||
+    code === 'zh-mo' ||
+    code.startsWith('zh-hant')
+  ) {
+    return 'zh-tw';
+  }
   const base = code.split('-', 1)[0];
   if (base === 'cn') return 'zh';
   if (base === 'ua') return 'uk';
@@ -228,10 +237,20 @@ function resolveChromeTheme(preference) {
   return palette === 'dark' || palette === 'glass' ? 'dark' : 'light';
 }
 
+function resolveMacTheme(preference) {
+  const source = preference === 'system' ? 'system' : resolveChromeTheme(preference);
+  if (nativeTheme.themeSource !== source) nativeTheme.themeSource = source;
+  return nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
+}
+
 async function readInterface() {
   let saved;
   try { saved = await readJSON(interfaceFile) ?? {}; }
   catch { return ui; } // A half-written or hand-edited file keeps the current choice.
+  if (process.platform === 'darwin') {
+    const themePreference = normalizeThemePreference(saved.theme);
+    return { ...ui, language: resolveLanguage(saved.language), themePreference, theme: resolveMacTheme(themePreference) };
+  }
   if (!WINDOWS) {
     const dark = saved.theme === 'dark' || (saved.theme === 'system' && nativeTheme.shouldUseDarkColors);
     return { ...ui, language: resolveLanguage(saved.language), theme: dark ? 'dark' : 'light' };
@@ -261,7 +280,10 @@ function applyThemeChrome() {
 }
 
 async function refreshInterface() {
-  const next = await readInterface();
+  updateInterface(await readInterface());
+}
+
+function updateInterface(next) {
   const paletteChanged = next.palette !== ui.palette;
   if (
     next.language === ui.language
@@ -416,8 +438,8 @@ async function applyLanguagePreference(nextLanguage) {
 
 async function applyThemePreference(nextPreference) {
   const themePreference = normalizeThemePreference(nextPreference);
+  const theme = process.platform === 'darwin' ? resolveMacTheme(themePreference) : resolveChromeTheme(themePreference);
   const palette = resolvePalette(themePreference);
-  const theme = resolveChromeTheme(themePreference);
   ui = { ...ui, themePreference, palette, theme, chromeBg: null };
   buildMenu();
   applyThemeChrome();
@@ -600,7 +622,9 @@ async function openContent(ready, installed) {
     status(ready);
     content.focus();
     if (WINDOWS) buildMenu();
+    return true;
   }
+  return false;
 }
 
 function trustedShell(event) {
@@ -667,6 +691,13 @@ async function recoverInterruptedUpgrade() {
   await writeJSON(transactionFile, { ...transaction, phase: 'recovered' });
 }
 
+async function openAndActivate(ready, installed, transaction) {
+  if (!await openContent(ready, installed) || quitting) return false;
+  await writeJSON(activeFile, installed.manifest);
+  if (transaction) await writeJSON(transactionFile, { ...transaction, phase: 'complete' });
+  return true;
+}
+
 async function logStartupFailure(error) {
   // Bundle extraction can fail before the supervisor creates the runtime log.
   console.error(error);
@@ -724,11 +755,9 @@ async function boot() {
     }
     const ready = await launchRuntime(active);
     if (quitting) return;
-    await writeJSON(activeFile, active.manifest);
-    if (transaction) await writeJSON(transactionFile, { ...transaction, phase: 'complete' });
     watchInterface();
     await refreshInterface();
-    await openContent(ready, active);
+    await openAndActivate(ready, active, transaction);
   } catch (error) {
     if (quitting) return;
     await logStartupFailure(error);
@@ -768,9 +797,7 @@ async function installUpdate() {
     transaction = { phase: 'testing', previous: active.manifest, candidate: next.manifest, backup };
     await writeJSON(transactionFile, transaction);
     const ready = await launchRuntime(next);
-    await openContent(ready, next);
-    await writeJSON(activeFile, next.manifest);
-    await writeJSON(transactionFile, { ...transaction, phase: 'complete' });
+    if (!await openAndActivate(ready, next, transaction)) return;
     active = next;
     buildMenu();
     publish();
@@ -808,13 +835,19 @@ function buildMenu() {
         { type: 'separator' },
         { role: 'quit', label: t('quit') },
       ]
-    : [
-        about,
-        { type: 'separator' },
-        { role: 'hide', label: t('hide') }, { role: 'hideOthers', label: t('hideOthers') }, { role: 'unhide', label: t('showAll') },
-        { type: 'separator' },
-        { role: 'quit', label: t('quit') },
-      ];
+    : LINUX
+      ? [
+          about,
+          { type: 'separator' },
+          { role: 'quit', label: t('quit') },
+        ]
+      : [
+          about,
+          { type: 'separator' },
+          { role: 'hide', label: t('hide') }, { role: 'hideOthers', label: t('hideOthers') }, { role: 'unhide', label: t('showAll') },
+          { type: 'separator' },
+          { role: 'quit', label: t('quit') },
+        ];
 
   const activeMoreLang = MORE_LANGUAGES.find(item => item.code === ui.language);
   const preferencesSubmenu = [
@@ -933,10 +966,12 @@ function buildMenu() {
       { role: 'cut', label: t('cut') }, { role: 'copy', label: t('copy') }, { role: 'paste', label: t('paste') },
       { role: 'selectAll', label: t('selectAll') },
     ];
-    const windowSubmenu = [
-      { role: 'minimize', label: t('minimize') }, { role: 'zoom', label: t('zoom') },
-      { type: 'separator' }, { role: 'front', label: t('front') },
-    ];
+    const windowSubmenu = LINUX
+      ? [{ role: 'minimize', label: t('minimize') }]
+      : [
+          { role: 'minimize', label: t('minimize') }, { role: 'zoom', label: t('zoom') },
+          { type: 'separator' }, { role: 'front', label: t('front') },
+        ];
     Menu.setApplicationMenu(Menu.buildFromTemplate([
       { label: 'Open DeepTutor', submenu: appSubmenu },
       { label: t('edit'), submenu: editSubmenu },
@@ -949,7 +984,12 @@ function buildMenu() {
 
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 else {
-  app.on('second-instance', () => { window?.show(); window?.focus(); });
+  let shellReady = process.platform !== 'darwin';
+  app.on('second-instance', () => {
+    if (!shellReady || quitting) return;
+    window?.show();
+    window?.focus();
+  });
   app.on('before-quit', event => {
     if (exitAllowed) return;
     event.preventDefault();
@@ -972,7 +1012,14 @@ else {
     });
   }
   ui = await readInterface();
-  nativeTheme.on('updated', () => void refreshInterface());
+  nativeTheme.on('updated', () => {
+    if (process.platform !== 'darwin') {
+      void refreshInterface();
+    } else if (ui.themePreference === 'system' && nativeTheme.themeSource === 'system') {
+      // An appearance event can also come from setting themeSource before the preference is saved.
+      updateInterface({ ...ui, theme: nativeTheme.shouldUseDarkColors ? 'dark' : 'light' });
+    }
+  });
   const coreSession = session.fromPartition('persist:deeptutor');
   // The web UI reads this marker to name the client, e.g. "Open DeepTutor for MacOS with Apple Silicon".
   coreSession.setUserAgent(`${coreSession.getUserAgent()} ${agentMarker(app.getVersion())}`);
@@ -989,11 +1036,12 @@ else {
         ...minWindowSize(screen.getDisplayMatching(initialBounds).workArea) }
     : { width: 1360, height: 920, minWidth: 900, minHeight: 620 };
   window = new BrowserWindow({
+    show: shellReady,
     title: 'Open DeepTutor', ...size,
     backgroundColor: currentChromeBackground(),
     ...(WINDOWS
       ? { titleBarStyle: 'hidden', titleBarOverlay: titleBarOverlayOptions(ui.theme) }
-      : { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 16 } }),
+      : {}),
     webPreferences: { preload: path.join(sourceDirectory, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   if (WINDOWS) {
@@ -1042,6 +1090,10 @@ else {
     });
   } else {
     window.on('resize', layout);
+    if (process.platform === "darwin") {
+      window.on("enter-full-screen", layout);
+      window.on("leave-full-screen", layout);
+    }
   }
   window.on('close', event => { if (!exitAllowed) { event.preventDefault(); app.quit(); } });
   ipcMain.on('desktop:status-sync', event => {
@@ -1066,6 +1118,12 @@ else {
   })) ipcMain.handle(`desktop:${channel}`, (event, ...args) => { trustedShell(event); return handler(...args); });
   buildMenu();
   watchInterface();
+  if (!shellReady) {
+    window.once('ready-to-show', () => {
+      shellReady = true;
+      if (!quitting) window.show();
+    });
+  }
   await window.loadURL(shellURL);
   void boot();
   }).catch(async error => {

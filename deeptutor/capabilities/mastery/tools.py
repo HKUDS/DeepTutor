@@ -44,6 +44,7 @@ from deeptutor.capabilities.mastery.mode import (
     tool_is_allowed,
     wrong_mode_message,
 )
+from deeptutor.capabilities.mastery.record_tool import MasteryRecordTool
 from deeptutor.core.tool_protocol import BaseTool, ToolDefinition, ToolParameter, ToolResult
 
 # ``learning.models`` and ``learning.policy`` only depend on pydantic — safe to
@@ -93,6 +94,7 @@ if TYPE_CHECKING:
 # Tool names the pipeline mounts together when a mastery path is active. Kept
 # here so the mount policy and the registration list can't disagree.
 MASTERY_TOOL_NAMES: tuple[str, ...] = (
+    "mastery_record",
     "mastery_prepare_lesson",
     "mastery_status",
     "mastery_quiz",
@@ -2983,7 +2985,7 @@ class MasteryProfileTool(BaseTool):
             )
 
         service = _new_service()
-        from deeptutor.learning.storage import LearningStoreError
+        from deeptutor.learning.storage import LearningConflictError, LearningStoreError
 
         try:
             progress, changed = service.record_learner_profile(
@@ -2997,7 +2999,22 @@ class MasteryProfileTool(BaseTool):
                 clear_fields=clear_fields,
                 clear_request=kwargs.get("clear_request") or "",
             )
-        except (ValueError, LearningStoreError) as exc:
+        except LearningConflictError as exc:
+            return ToolResult(
+                content=f"{exc}. Current path_revision is {exc.actual}.",
+                success=False,
+            )
+        except ValueError as exc:
+            message = str(exc)
+            if "requires the current path revision" in message:
+                try:
+                    current = _load_path(service, path_id)
+                except (ValueError, LearningStoreError):
+                    current = None
+                if current is not None:
+                    message = f"{message}. Current path_revision is {current.version}."
+            return ToolResult(content=message, success=False)
+        except LearningStoreError as exc:
             return ToolResult(content=str(exc), success=False)
         except KeyError:
             return ToolResult(
@@ -4014,6 +4031,7 @@ def _parse_modules(
 
 
 MASTERY_TOOL_TYPES: tuple[type[BaseTool], ...] = (
+    MasteryRecordTool,
     MasteryStatusTool,
     MasteryNoteExplainedTool,
     MasteryQuizTool,
@@ -4033,6 +4051,7 @@ MASTERY_TOOL_TYPES: tuple[type[BaseTool], ...] = (
 
 
 __all__ = [
+    "MasteryRecordTool",
     "MASTERY_TOOL_NAMES",
     "MASTERY_TOOL_TYPES",
     "MasteryAssessTool",
