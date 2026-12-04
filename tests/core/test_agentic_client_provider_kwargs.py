@@ -15,10 +15,16 @@ from deeptutor.runtime.agentic.client import (
     build_openai_client,
     can_use_native_tool_calling,
 )
+from deeptutor.services.llm.exceptions import (
+    LLMProviderError,
+    LLMProviderTransportError,
+)
 from deeptutor.services.llm.provider_core.base import LLMResponse, ToolCallRequest
+from deeptutor.services.llm.request_compat import is_transient_transport_error
 
 
-def test_agentic_kwargs_disable_deepseek_flash_thinking_by_default() -> None:
+def test_agentic_kwargs_leave_deepseek_flash_thinking_to_the_provider() -> None:
+    """Flash is no longer switched off — see ``_THINKING_DISABLED_BY_DEFAULT_MODELS``."""
     kwargs = build_completion_kwargs(
         temperature=0.7,
         model="deepseek-v4-flash",
@@ -28,7 +34,7 @@ def test_agentic_kwargs_disable_deepseek_flash_thinking_by_default() -> None:
 
     assert kwargs["max_tokens"] == 1024
     assert "reasoning_effort" not in kwargs
-    assert kwargs["extra_body"] == {"thinking": {"type": "disabled"}}
+    assert "extra_body" not in kwargs
 
 
 def test_agentic_kwargs_enable_deepseek_pro_thinking_by_default() -> None:
@@ -69,7 +75,7 @@ def test_agentic_kwargs_enable_qwen_thinking_for_custom_binding() -> None:
     assert kwargs["extra_body"] == {"enable_thinking": True}
 
 
-def test_agentic_kwargs_disable_qwen_thinking_for_custom_minimal_reasoning() -> None:
+def test_agentic_kwargs_omit_thinking_for_qwen_instruct() -> None:
     kwargs = build_completion_kwargs(
         temperature=0.7,
         model="Qwen/Qwen3-235B-A22B-Instruct",
@@ -79,7 +85,7 @@ def test_agentic_kwargs_disable_qwen_thinking_for_custom_minimal_reasoning() -> 
     )
 
     assert "reasoning_effort" not in kwargs
-    assert kwargs["extra_body"] == {"enable_thinking": False}
+    assert "extra_body" not in kwargs
 
 
 def test_agentic_kwargs_preserve_legacy_shape_without_binding() -> None:
@@ -118,6 +124,175 @@ async def test_provider_stream_exposes_final_reasoning_content() -> None:
 
     final_choice = chunks[-1].choices[0]
     assert final_choice.provider_specific_fields["reasoning_content"] == "private reasoning"
+    # ``provider_specific_fields`` alone is not enough: the agent loop reads
+    # reasoning off ``delta.reasoning_content``, so a provider that only
+    # reported it on the finished message must still reach that channel.
+    assert _reasoning_of(chunks) == "private reasoning"
+
+
+def _reasoning_of(chunks: list) -> str:
+    """Reasoning the agent loop would collect, read exactly as it reads it."""
+    out = []
+    for chunk in chunks:
+        for choice in chunk.choices or []:
+            delta = getattr(choice, "delta", None)
+            if delta is None:
+                continue
+            text = getattr(delta, "reasoning_content", None) or getattr(delta, "reasoning", None)
+            if text:
+                out.append(text)
+    return "".join(out)
+
+
+def _content_of(chunks: list) -> str:
+    out = []
+    for chunk in chunks:
+        for choice in chunk.choices or []:
+            delta = getattr(choice, "delta", None)
+            if delta is not None and getattr(delta, "content", None):
+                out.append(delta.content)
+    return "".join(out)
+
+
+def _stream_for(provider: object) -> _ProviderOpenAIStream:
+    return _ProviderOpenAIStream(
+        provider=provider,
+        messages=[],
+        tools=None,
+        model="m",
+        max_tokens=32,
+        temperature=0.7,
+        reasoning_effort=None,
+        tool_choice=None,
+        extra_kwargs={},
+    )
+
+
+@pytest.mark.asyncio
+async def test_provider_stream_forwards_reasoning_deltas_as_they_arrive() -> None:
+    """Reasoning streams on its own channel, not just as a final summary.
+
+    The adapter used to accept ``on_content_delta`` only, so an extended
+    thinking model's reasoning never reached the loop at all — neither live nor
+    on the finished message, since the loop does not read the field the
+    summary was left in.
+    """
+    seen: dict[str, object] = {}
+
+    class ThinkingProvider:
+        async def chat_stream(self, *, on_content_delta=None, on_reasoning_delta=None, **_kw):
+            seen["got_reasoning_callback"] = on_reasoning_delta is not None
+            for piece in ("weigh", "ing"):
+                await on_reasoning_delta(piece)
+            for piece in ("the ", "answer"):
+                await on_content_delta(piece)
+            return LLMResponse(
+                content="the answer",
+                finish_reason="stop",
+                reasoning_content="weighing",
+            )
+
+    chunks = [chunk async for chunk in _stream_for(ThinkingProvider())]
+
+    assert seen["got_reasoning_callback"] is True
+    assert _reasoning_of(chunks) == "weighing"
+    assert _content_of(chunks) == "the answer"
+
+
+@pytest.mark.asyncio
+async def test_provider_stream_raises_an_error_response_instead_of_streaming_it() -> None:
+    """A provider's error text must not arrive as though the model wrote it.
+
+    Providers in this family report failure by returning ``finish_reason ==
+    "error"`` with the message in ``content``. Forwarded as a chunk, that
+    string became the reply — and because nothing was raised, no retry ran.
+    """
+
+    class StalledProvider:
+        async def chat_stream(self, **_kwargs):
+            return LLMResponse(
+                content="Error calling LLM: stream stalled for more than 90 seconds",
+                finish_reason="error",
+            )
+
+    stream = _stream_for(StalledProvider())
+
+    with pytest.raises(LLMProviderTransportError) as excinfo:
+        [chunk async for chunk in stream]
+
+    assert "stalled" in str(excinfo.value)
+    # Retryable, and known not to have put a partial answer on screen.
+    assert is_transient_transport_error(excinfo.value) is True
+    assert excinfo.value.partial_response is False
+
+
+@pytest.mark.asyncio
+async def test_closing_native_stream_awaits_provider_cancellation() -> None:
+    import asyncio
+
+    started = asyncio.Event()
+    stopped = asyncio.Event()
+
+    class Provider:
+        async def chat_stream(self, **_kwargs):
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                stopped.set()
+
+    stream = _stream_for(Provider())
+    stream.__aiter__()
+    await started.wait()
+    await stream.close()
+    assert stopped.is_set()
+
+
+def test_agentic_sdk_does_not_multiply_the_loop_retry_budget():
+    # The real SDK constructor pins the absence of its hidden retry ladder.
+    client = agentic_client._build_openai_client(
+        LLMClientConfig(
+            binding="custom", model="test", api_key="k", base_url="https://provider.example/v1"
+        ),
+        disable_ssl_verify=False,
+    )
+    assert client.max_retries == 0
+    import asyncio
+
+    asyncio.run(client.close())
+
+
+@pytest.mark.asyncio
+async def test_provider_stream_marks_an_error_after_output_as_partial() -> None:
+    """An error that interrupts a visible answer must not be replayed."""
+
+    class InterruptedProvider:
+        async def chat_stream(self, *, on_content_delta=None, **_kwargs):
+            await on_content_delta("half an ans")
+            return LLMResponse(content="503 server error", finish_reason="error")
+
+    with pytest.raises(LLMProviderTransportError) as excinfo:
+        [chunk async for chunk in _stream_for(InterruptedProvider())]
+
+    assert excinfo.value.partial_response is True
+
+
+@pytest.mark.asyncio
+async def test_provider_stream_does_not_retry_a_permanent_error() -> None:
+    """An authentication failure is not a transport blip; retrying is waste."""
+
+    class RejectedProvider:
+        async def chat_stream(self, **_kwargs):
+            return LLMResponse(
+                content="Error: invalid x-api-key",
+                finish_reason="error",
+            )
+
+    with pytest.raises(LLMProviderError) as excinfo:
+        [chunk async for chunk in _stream_for(RejectedProvider())]
+
+    assert not isinstance(excinfo.value, LLMProviderTransportError)
+    assert "x-api-key" in str(excinfo.value)
 
 
 @pytest.mark.parametrize("binding", ["moonshot", "openai", "custom"])
@@ -139,6 +314,44 @@ def test_short_k3_override_does_not_match_unrelated_models(model: str) -> None:
         model=model,
         max_tokens=256,
         binding="moonshot",
+    )
+
+    assert kwargs["temperature"] == pytest.approx(0.2)
+
+
+@pytest.mark.parametrize(
+    ("binding", "model"),
+    [
+        ("azure_openai", "gpt-5-mini"),
+        ("azure_openai", "o3-mini"),
+        ("azure_openai", "o4-mini"),
+        ("openai", "gpt-5"),
+        ("custom", "gpt-5-mini"),
+        ("custom", "o3-mini"),
+        ("custom", "o4-mini"),
+    ],
+)
+def test_agentic_kwargs_drop_temperature_for_openai_reasoning_models(
+    binding: str, model: str
+) -> None:
+    """These models reject a non-default temperature with HTTP 400 (#2181)."""
+    kwargs = build_completion_kwargs(
+        temperature=0.2,
+        model=model,
+        max_tokens=256,
+        binding=binding,
+    )
+
+    assert "temperature" not in kwargs
+
+
+@pytest.mark.parametrize("binding", ["azure_openai", "openai", "custom"])
+def test_agentic_kwargs_keep_temperature_for_gpt_4o(binding: str) -> None:
+    kwargs = build_completion_kwargs(
+        temperature=0.2,
+        model="gpt-4o",
+        max_tokens=256,
+        binding=binding,
     )
 
     assert kwargs["temperature"] == pytest.approx(0.2)
@@ -196,16 +409,18 @@ def test_build_openai_client_routes_oauth_backend_through_adapter(monkeypatch) -
             binding="openai_codex",
             model="openai-codex/gpt-5.5",
             api_key="unused",
+            extra_headers={"X-Codex-Turn-Metadata": "fixture"},
             base_url="https://chatgpt.com/backend-api",
         )
     )
 
     assert isinstance(client, _ProviderOpenAIAdapter)
     assert captured["default_model"] == "openai-codex/gpt-5.5"
+    assert captured["extra_headers"] == {"X-Codex-Turn-Metadata": "fixture"}
 
 
 @pytest.mark.asyncio
-async def test_build_openai_client_rotates_api_keys_after_429(monkeypatch) -> None:
+async def test_build_openai_client_tries_every_api_key_after_429(monkeypatch) -> None:
     await agentic_client.close_agentic_client_pool()
     seen_keys: list[str] = []
 
@@ -218,7 +433,7 @@ async def test_build_openai_client_rotates_api_keys_after_429(monkeypatch) -> No
 
         async def create(self, **_kwargs):
             seen_keys.append(self.api_key)
-            if self.api_key == "key-a":
+            if self.api_key != "key-c":
                 raise RateLimitError("rate limited")
             return "ok"
 
@@ -237,7 +452,7 @@ async def test_build_openai_client_rotates_api_keys_after_429(monkeypatch) -> No
         LLMClientConfig(
             binding="openai",
             model="gpt-test",
-            api_key=["key-a", "key-b"],
+            api_key=["key-a", "key-b", "key-c"],
             base_url="https://example.test/v1",
         )
     )
@@ -245,7 +460,7 @@ async def test_build_openai_client_rotates_api_keys_after_429(monkeypatch) -> No
     result = await client.chat.completions.create(model="gpt-test", messages=[])
 
     assert result == "ok"
-    assert seen_keys == ["key-a", "key-b"]
+    assert seen_keys == ["key-a", "key-b", "key-c"]
     await agentic_client.close_agentic_client_pool()
 
 
@@ -417,6 +632,18 @@ def test_registered_cloud_openai_compat_providers_enable_native_tools() -> None:
         "nvidia_nim",
         "aihubmix",
         "atlascloud",
+        "unifically",
+        "cheaperinference",
+        "api_route",
+        "requesty",
+        "futureinfra",
+        "opper",
+        "y_api",
+        "onomeo",
+        "runcrate",
+        "llmtr",
+        "cloudgpu",
+        "standardcompute",
         "edenai",
         "novita",
         "volcengine_coding_plan",
@@ -544,6 +771,7 @@ async def test_agentic_client_pool_reuses_and_bounds_clients(monkeypatch) -> Non
     class FakeClient:
         def __init__(self) -> None:
             self.closed = 0
+            self.chat = SimpleNamespace(completions=SimpleNamespace(create=None))
 
         async def close(self) -> None:
             self.closed += 1
@@ -584,3 +812,22 @@ async def test_agentic_client_pool_reuses_and_bounds_clients(monkeypatch) -> Non
     )
     assert built[0].closed == 1
     await agentic_client.close_agentic_client_pool()
+
+
+@pytest.mark.asyncio
+async def test_provider_stream_reports_signed_thinking_blocks() -> None:
+    """The adapter carries Anthropic's signed blocks back to the loop."""
+    blocks = [{"type": "thinking", "thinking": "weighing", "signature": "sig-1"}]
+
+    class SignedThinkingProvider:
+        async def chat_stream(self, **_kwargs):
+            return LLMResponse(
+                content="done",
+                finish_reason="stop",
+                thinking_blocks=blocks,
+            )
+
+    chunks = [chunk async for chunk in _stream_for(SignedThinkingProvider())]
+
+    final = chunks[-1].choices[0]
+    assert final.provider_specific_fields["thinking_blocks"] == blocks

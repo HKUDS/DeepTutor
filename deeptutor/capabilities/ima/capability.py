@@ -28,6 +28,12 @@ from deeptutor.capabilities.ima.binding import ima_bindings
 from deeptutor.capabilities.ima.tools import BINDINGS_KWARG, IMA_TOOL_NAMES
 from deeptutor.capabilities.protocol import PromptBlock
 from deeptutor.core.context import UnifiedContext
+from deeptutor.services.prompt.language import is_chinese as _is_zh
+from deeptutor.services.prompt.lookup import prompt_text as _prompt_text
+
+
+def _names(bindings, language: str) -> str:
+    return ("、" if _is_zh(language) else ", ").join(binding.name for binding in bindings)
 
 
 class ImaCapability:
@@ -51,12 +57,25 @@ class ImaCapability:
             return None
         override = _prompt_text(prompts, ("ima", "system"))
         content = override or _load_system_prompt(language)
-        names = (
-            "、".join(binding.name for binding in bindings)
-            if _is_zh(language)
-            else ", ".join(binding.name for binding in bindings)
-        )
-        return PromptBlock("ima", content.replace("{kb_names}", names))
+        # Library names vary per turn (which KBs are attached), so they live in
+        # the ``ima_libraries`` snapshot. A custom override that still carries
+        # the legacy placeholder keeps working.
+        return PromptBlock("ima", content.replace("{kb_names}", _names(bindings, language)))
+
+    def runtime_snapshot(
+        self,
+        context: UnifiedContext,
+        *,
+        language: str,
+        prompts: dict[str, Any],
+    ) -> PromptBlock | None:
+        _ = prompts
+        bindings = ima_bindings(context)
+        if not bindings:
+            return None
+        label = "已挂载的 IMA 知识库" if _is_zh(language) else "Attached IMA knowledge bases"
+        sep = "：" if _is_zh(language) else ": "
+        return PromptBlock("ima_libraries", f"{label}{sep}**{_names(bindings, language)}**")
 
     def augment_kwargs(
         self,
@@ -79,19 +98,6 @@ class ImaCapability:
     def pre_loop_seed(self, context: UnifiedContext) -> str:
         _ = context
         return ""
-
-
-def _prompt_text(prompts: dict[str, Any], path: tuple[str, ...]) -> str:
-    value: Any = prompts
-    for key in path:
-        if not isinstance(value, dict):
-            return ""
-        value = value.get(key)
-    return value if isinstance(value, str) and value else ""
-
-
-def _is_zh(language: str) -> bool:
-    return str(language or "en").lower().startswith("zh")
 
 
 def _load_system_prompt(language: str) -> str:

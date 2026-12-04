@@ -30,10 +30,19 @@ from typing import Any, Protocol
 
 from deeptutor.runtime.agentic.labeled_step import LabeledStepResult, run_labeled_step
 from deeptutor.runtime.agentic.labels import LABEL_UNKNOWN, find_inline_labels
-from deeptutor.runtime.agentic.messages import assistant_message_with_tool_calls
-from deeptutor.runtime.agentic.tool_dispatch import DispatchOutcome
+from deeptutor.runtime.agentic.messages import (
+    assistant_message,
+    assistant_message_with_tool_calls,
+    extend_transient_model_messages,
+    with_transient_model_messages,
+)
+from deeptutor.runtime.agentic.tool_dispatch import (
+    DispatchOutcome,
+    refuse_truncated_tool_calls,
+)
 from deeptutor.runtime.agentic.usage import UsageTracker
 from deeptutor.runtime.stream_bus import StreamBus
+from deeptutor.services.llm import finish_was_truncated
 
 
 @dataclass(frozen=True)
@@ -209,6 +218,10 @@ async def run_agentic_loop(
     iterations don't spawn empty "Reasoning…" cards.
     """
     messages = initial_messages
+    # Retrieved image bytes are request-local. They must never enter the
+    # durable conversation (where a synthetic user message would be persisted
+    # and displayed as if the person authored it).
+    transient_model_messages: list[dict[str, Any]] = []
     aggregated_sources: list[dict[str, Any]] = []
     final_text = ""
     final_label_seen = ""
@@ -217,7 +230,9 @@ async def run_agentic_loop(
     max_iter = max(1, max_iterations)
 
     for iteration in range(max_iter):
-        await host.guard_context_window(messages)
+        await host.guard_context_window(
+            with_transient_model_messages(messages, transient_model_messages)
+        )
         before_iteration = getattr(host, "before_iteration", None)
         if before_iteration is not None:
             await before_iteration(
@@ -226,11 +241,12 @@ async def run_agentic_loop(
                 max_iterations=max_iter,
             )
         iter_meta, final_meta = host.build_iteration_trace_meta(iteration)
+        request_messages = with_transient_model_messages(messages, transient_model_messages)
 
         step = await run_labeled_step(
             client=client,
             model=model,
-            messages=messages,
+            messages=request_messages,
             completion_kwargs=completion_kwargs,
             tool_schemas=tool_schemas,
             allowed_labels=protocol.allowed,
@@ -259,7 +275,7 @@ async def run_agentic_loop(
             )
             _append_repair_messages(
                 messages=messages,
-                iteration_text=step.text,
+                step=step,
                 violation=violation,
                 host=host,
             )
@@ -279,7 +295,7 @@ async def run_agentic_loop(
                     )
                     _append_repair_messages(
                         messages=messages,
-                        iteration_text=step.text,
+                        step=step,
                         violation=violation,
                         host=host,
                     )
@@ -295,13 +311,39 @@ async def run_agentic_loop(
             break
 
         if protocol.tool_label is not None and step.label == protocol.tool_label:
-            messages.append(assistant_message_with_tool_calls(step.text, step.tool_calls))
+            # The reasoning rides along. A thinking model's provider requires
+            # the round's own reasoning on the assistant turn that issued the
+            # tool calls, and this loop used to drop it — so the second round
+            # of any DeepSeek thinking turn was rejected outright.
+            messages.append(
+                assistant_message_with_tool_calls(
+                    step.text,
+                    step.tool_calls,
+                    reasoning_content=step.reasoning_content,
+                    thinking_blocks=list(step.thinking_blocks) or None,
+                )
+            )
+            if step.tool_calls and finish_was_truncated(step.finish_reason):
+                # A batch the provider cut off mid-arguments is never repaired
+                # and never dispatched. A round truncated after the TOOL label
+                # with zero parsed calls falls through to protocol repair: an
+                # empty tool-calls assistant message would be invalid history.
+                messages.extend(
+                    await refuse_truncated_tool_calls(
+                        tool_calls=step.tool_calls,
+                        stream=stream,
+                        source=source,
+                        stage=stage,
+                    )
+                )
+                continue
             outcome = await host.dispatch_tools(
                 iteration=iteration,
                 tool_calls=step.tool_calls,
             )
             aggregated_sources.extend(outcome.sources)
             messages.extend(outcome.tool_messages)
+            extend_transient_model_messages(transient_model_messages, outcome.model_messages)
             if outcome.pause:
                 resumed = await host.resolve_pause(outcome)
                 if not resumed:
@@ -324,7 +366,13 @@ async def run_agentic_loop(
             if step.label in protocol.final and step.text and not stream_body_live:
                 await host.emit_final(step.text, final_meta)
             if step.text:
-                messages.append({"role": "assistant", "content": step.text})
+                messages.append(
+                    assistant_message(
+                        step.text,
+                        reasoning_content=step.reasoning_content,
+                        thinking_blocks=list(step.thinking_blocks) or None,
+                    )
+                )
             # Optional hook for capabilities that attach side-effects to
             # intermediate labels (e.g. research's ``APPEND`` mutates the
             # topic queue). When the hook returns a non-empty string we
@@ -348,7 +396,7 @@ async def run_agentic_loop(
         )
         _append_repair_messages(
             messages=messages,
-            iteration_text=step.text,
+            step=step,
             violation="unknown_action",
             host=host,
         )
@@ -419,17 +467,30 @@ _REPAIR_PREVIEW_CHARS = 500
 def _append_repair_messages(
     *,
     messages: list[dict[str, Any]],
-    iteration_text: str,
+    step: LabeledStepResult,
     violation: str,
     host: LoopHost,
 ) -> None:
     """Preserve the model's unlabeled draft as assistant context, then add
-    a correction prompt that tells the next iteration what to do."""
-    clipped = str(iteration_text or "").strip()
-    if clipped:
+    a correction prompt that tells the next iteration what to do.
+
+    Takes the whole step rather than its text so the round's reasoning travels
+    with the draft: a repair round is still a round, and a thinking model's
+    provider rejects a history that lost it.
+    """
+    clipped = str(step.text or "").strip()
+    if clipped or step.reasoning_content or step.thinking_blocks:
         if len(clipped) > _REPAIR_PREVIEW_CHARS:
             clipped = clipped[:_REPAIR_PREVIEW_CHARS].rstrip() + "\n...[truncated]"
-        messages.append({"role": "assistant", "content": clipped})
+        # A reasoning-only response has no visible draft, but it still
+        # produced an assistant turn whose provider state belongs in history.
+        messages.append(
+            assistant_message(
+                clipped,
+                reasoning_content=step.reasoning_content,
+                thinking_blocks=list(step.thinking_blocks) or None,
+            )
+        )
     messages.append({"role": "user", "content": host.protocol_repair_message(violation)})
 
 

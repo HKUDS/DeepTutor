@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import importlib
 import json
+import logging
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from starlette.routing import Match
 
+from deeptutor.api.routers.auth import _learning_surface_for_path
 from deeptutor.multi_user.context import (
     get_current_user_or_none,
     reset_current_user,
@@ -22,6 +26,7 @@ from deeptutor.services.rag.pipelines.ima.client import (
     ImaRateLimitError,
 )
 import deeptutor.services.rag.pipelines.ima.config as ima_config_module
+from deeptutor.services.rag.pipelines.ima.models import ImaDocument, ImaFolder, ImaKnowledgePage
 
 try:
     from fastapi import FastAPI, HTTPException
@@ -48,6 +53,94 @@ def _build_app() -> FastAPI:
     app = FastAPI()
     app.include_router(router, prefix="/api")
     return app
+
+
+def _materialized_routes(app: "FastAPI"):
+    """Flatten app routes, materializing new-fastapi lazy ``_IncludedRouter``.
+
+    Recent FastAPI (>=0.130) turns ``include_router`` into lazy wrappers whose
+    ``original_router``/``include_context`` carry the prefix; ``app.routes``
+    only exposes real routes after mounting. Same flatten pattern as
+    ``tests/video_learning/test_router.py``. Method matching is not modelled —
+    every surface checked here is a GET reading route.
+    """
+    from starlette.routing import compile_path
+
+    for route in app.router.routes:
+        nested = getattr(route, "original_router", None)
+        if nested is None:
+            yield route
+            continue
+        ctx = getattr(route, "include_context", None)
+        prefix = str(getattr(ctx, "prefix", "") or "")
+        for inner in nested.routes:
+            template = prefix + str(getattr(inner, "path", ""))
+            path_regex, _, _ = compile_path(template)
+
+            def _matches(scope, _rx=path_regex):
+                if _rx.match(scope.get("path", "")):
+                    return (Match.FULL, {})
+                return (Match.NONE, None)
+
+            yield SimpleNamespace(path=template, matches=_matches)
+
+
+@pytest.mark.parametrize(
+    ("path", "route_path", "surface"),
+    [
+        ("/api/knowledge-bases", "/api/knowledge-bases", "reading"),
+        (
+            "/api/knowledge-bases/list",
+            "/api/knowledge-bases/list",
+            "reading",
+        ),
+        ("/api/knowledge-bases/demo", "/api/knowledge-bases/{kb_name}", "reading"),
+        ("/api/knowledge-bases/demo/files", "/api/knowledge-bases/{kb_name}/files", "reading"),
+        (
+            "/api/knowledge-bases/demo/files/a.pdf",
+            "/api/knowledge-bases/{kb_name}/files/{filename:path}",
+            "reading",
+        ),
+        (
+            "/api/knowledge-bases/demo/file-preview-text/a.pdf",
+            "/api/knowledge-bases/{kb_name}/file-preview-text/{filename:path}",
+            "reading",
+        ),
+        (
+            "/api/knowledge-bases/demo/visual-assets/abc123",
+            "/api/knowledge-bases/{kb_name}/visual-assets/{asset_id}",
+            "reading",
+        ),
+        (
+            "/api/knowledge-bases/demo/progress",
+            "/api/knowledge-bases/{kb_name}/progress",
+            "reading",
+        ),
+        ("/api/knowledge-bases/health", "/api/knowledge-bases/health", ""),
+        ("/api/knowledge-bases/configs", "/api/knowledge-bases/configs", ""),
+        (
+            "/api/knowledge-bases/rag-pipelines/lightrag/config",
+            "/api/knowledge-bases/rag-pipelines/lightrag/config",
+            "",
+        ),
+        ("/api/knowledge-bases/demo/config", "/api/knowledge-bases/{kb_name}/config", ""),
+        (
+            "/api/knowledge-bases/demo/github-sources",
+            "/api/knowledge-bases/{kb_name}/github-sources",
+            "",
+        ),
+    ],
+)
+def test_learner_surface_uses_actual_kb_route_template(
+    path: str, route_path: str, surface: str
+) -> None:
+    app = _build_app()
+    scope = {"type": "http", "method": "GET", "path": path, "root_path": ""}
+    matched = next(
+        route for route in _materialized_routes(app) if route.matches(scope)[0] is Match.FULL
+    )
+    assert matched.path == route_path
+    assert _learning_surface_for_path(path, "GET", route_path=matched.path) == surface
 
 
 def test_knowledge_source_error_translation_is_consistent_and_sanitized() -> None:
@@ -254,6 +347,72 @@ class _ImaListStub:
         if self.error is not None:
             raise self.error
         return self.result
+
+
+def test_browse_ima_files_uses_bound_library_and_paginates(monkeypatch) -> None:
+    def resolve(ref):
+        assert ref == "admin:kb:course"
+        return SimpleNamespace(name="course")
+
+    manager = SimpleNamespace(
+        config={
+            "knowledge_bases": {
+                "course": {
+                    "type": "ima",
+                    "knowledge_base_id": "bound-ima-kb",
+                    "client_id": "private-client",
+                    "api_key": "private-key",
+                }
+            }
+        }
+    )
+
+    manager._load_config = lambda: manager.config
+
+    class StubClient:
+        def __init__(self, config, *, timeout):
+            assert config.knowledge_base_id == "bound-ima-kb"
+            assert config.api_key == "private-key"
+
+        async def get_knowledge_list(self, *, folder_id, cursor, limit):
+            assert limit == 50
+            if not folder_id:
+                assert not cursor
+                return ImaKnowledgePage(
+                    folders=(ImaFolder("sub", "Notes"),),
+                    documents=(ImaDocument("root-file", "Syllabus.md"),),
+                    is_end=True,
+                )
+            assert folder_id == "sub"
+            if not cursor:
+                return ImaKnowledgePage(
+                    documents=(ImaDocument("first", "Limits.md"),),
+                    next_cursor="next",
+                )
+            assert cursor == "next"
+            return ImaKnowledgePage(
+                documents=(ImaDocument("last", "Series.md"),),
+                next_cursor="ignored",
+                is_end=True,
+            )
+
+    monkeypatch.setattr(knowledge_router_module, "resolve_kb", resolve)
+    monkeypatch.setattr(knowledge_router_module, "manager_for_resource", lambda _resource: manager)
+    monkeypatch.setattr(knowledge_router_module, "ImaClient", StubClient)
+    with TestClient(_build_app()) as client:
+        url = "/api/knowledge-bases/admin:kb:course/ima-files"
+        root = client.get(url)
+        assert root.status_code == 200
+        assert root.json() == {
+            "folders": [{"id": "sub", "name": "Notes"}],
+            "files": [{"id": "root-file", "name": "Syllabus.md"}],
+            "next_cursor": "",
+        }
+        assert "private-key" not in root.text
+        assert client.get(url, params={"folder_id": "sub"}).json()["next_cursor"] == "next"
+        last = client.get(url, params={"folder_id": "sub", "cursor": "next"}).json()
+        assert last["files"] == [{"id": "last", "name": "Series.md"}]
+        assert last["next_cursor"] == ""
 
 
 def test_list_ima_returns_normalized_page(monkeypatch) -> None:
@@ -564,42 +723,28 @@ def test_set_rag_provider_mode_persists_validates_and_reflects() -> None:
         )
 
 
-def test_supported_file_types_returns_upload_policy() -> None:
+def test_supported_file_types_returns_upload_policy(monkeypatch) -> None:
+    monkeypatch.setattr(
+        knowledge_router_module.FileTypeRouter,
+        "accepted_upload_extensions",
+        classmethod(lambda cls: {".pdf", ".md", ".docx"}),
+    )
     with TestClient(_build_app()) as client:
         response = client.get("/api/knowledge-bases/supported-file-types")
-
     assert response.status_code == 200
     payload = response.json()
-    assert ".pdf" in payload["extensions"]
-    assert ".docx" in payload["extensions"]
-    assert ".xlsx" in payload["extensions"]
-    assert ".pptx" in payload["extensions"]
-    assert ".md" in payload["extensions"]
-    assert ".png" in payload["extensions"]
-    assert ".pages" in payload["extensions"]
-    assert ".mp4" in payload["extensions"]
-    assert ".dclg.xml" in payload["extensions"]
-    assert ".tar.gz" in payload["extensions"]
-    assert ".ipynb" in payload["extensions"]
-    assert ".cbz" in payload["extensions"]
-    assert ".key" in payload["extensions"]
-    assert ".vsdx" in payload["extensions"]
-    assert ".sqlite3" in payload["extensions"]
+    assert payload["extensions"] == [".docx", ".md", ".pdf"]
     assert payload["max_file_size_bytes"] > 0
-    assert "max_pdf_size_bytes" not in payload
     assert ".pdf" in payload["accept"]
-    assert ".docx" in payload["accept"]
-    assert ".png" in payload["accept"]
-    assert ".tar.gz" in payload["accept"]
-    assert "image/png" in payload["accept"]
+    assert ".doc" not in payload["extensions"]
     assert payload["allow_any_extension"] is False
 
 
 def test_supported_file_types_can_delegate_all_extensions(monkeypatch) -> None:
     monkeypatch.setattr(
         knowledge_router_module.FileTypeRouter,
-        "active_parser_accepts_any_format",
-        classmethod(lambda cls: True),
+        "accepted_upload_extensions",
+        classmethod(lambda cls: set()),
     )
 
     with TestClient(_build_app()) as client:
@@ -685,11 +830,12 @@ def test_create_kb_does_not_require_llm_precheck(monkeypatch, tmp_path: Path) ->
     manager = _FakeKBManager(tmp_path / "knowledge_bases")
     monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)
     monkeypatch.setattr(knowledge_router_module, "KnowledgeBaseInitializer", _FakeInitializer)
+    # Patch the source module, not the router's namespace: the router does not
+    # import this symbol at all, so a `raising=False` patch on it would create
+    # an attribute nobody reads and the guard would pass no matter what.
     monkeypatch.setattr(
-        knowledge_router_module,
-        "get_llm_config",
+        "deeptutor.services.llm.config.get_llm_config",
         lambda: (_ for _ in ()).throw(RuntimeError("should not be called")),
-        raising=False,
     )
 
     async def _noop_init_task(*_args, **_kwargs):
@@ -987,6 +1133,65 @@ def test_upload_task_marks_provider_failures_as_error(monkeypatch, tmp_path: Pat
     assert "parse failed loudly" in entry["last_error"]
     assert entry["progress"]["stage"] == "error"
     assert entry["progress"]["indexed_count"] == 0
+
+
+def test_upload_task_bootstraps_empty_llamaindex_kb(monkeypatch, tmp_path: Path) -> None:
+    """An empty LlamaIndex KB (no version-N) must accept its first upload (#1481)."""
+    base_dir = tmp_path / "knowledge_bases"
+    kb_dir = base_dir / "kb"
+    raw_dir = kb_dir / "raw"
+    raw_dir.mkdir(parents=True)
+    (kb_dir / "metadata.json").write_text(
+        json.dumps({"rag_provider": "llamaindex", "needs_reindex": False}),
+        encoding="utf-8",
+    )
+    (base_dir / "kb_config.json").write_text(
+        json.dumps(
+            {
+                "knowledge_bases": {
+                    "kb": {
+                        "path": "kb",
+                        "rag_provider": "llamaindex",
+                        "status": "ready",
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    source = tmp_path / "README.md"
+    source.write_text("hello", encoding="utf-8")
+
+    class _SuccessfulRagService:
+        def __init__(self, *_args, **_kwargs) -> None:
+            pass
+
+        async def add_documents(self, *_args, **_kwargs) -> bool:
+            return True
+
+    monkeypatch.setattr(
+        "deeptutor.knowledge.add_documents.RAGService",
+        _SuccessfulRagService,
+    )
+
+    asyncio.run(
+        knowledge_router_module.run_upload_processing_task(
+            kb_name="kb",
+            base_dir=str(base_dir),
+            uploaded_file_paths=[str(source)],
+            task_id="upload-empty-kb-bootstrap",
+            rag_provider="llamaindex",
+        )
+    )
+
+    persisted = json.loads((base_dir / "kb_config.json").read_text(encoding="utf-8"))
+    entry = persisted["knowledge_bases"]["kb"]
+    assert entry["status"] == "ready"
+    assert "last_error" not in entry
+    assert entry.get("last_indexed_count") == 1
+    assert entry.get("last_indexed_action") == "upload"
+    metadata = json.loads((kb_dir / "metadata.json").read_text(encoding="utf-8"))
+    assert metadata.get("file_hashes")
 
 
 def test_upload_task_with_folder_root_preserves_subfolder_structure(
@@ -1552,7 +1757,18 @@ def test_reindex_error_status_bypasses_existing_match_noop(monkeypatch, tmp_path
     assert manager.config["knowledge_bases"]["failed-kb"]["status"] == "initializing"
 
 
-def test_reindex_task_persists_completed_progress(monkeypatch, tmp_path: Path) -> None:
+@pytest.mark.parametrize("embedding_changed", [False, True])
+def test_reindex_task_persists_completed_progress(
+    monkeypatch, tmp_path: Path, embedding_changed: bool
+) -> None:
+    from deeptutor.services.embedding.config import EmbeddingConfig
+    from deeptutor.services.rag.pipelines.lightrag import storage
+
+    embedding = EmbeddingConfig(model="original", dim=3, api_key="test-key")
+    monkeypatch.setattr("deeptutor.services.embedding.get_embedding_config", lambda: embedding)
+    monkeypatch.setattr(
+        "deeptutor.services.rag.pipelines.lightrag.engine.installed_version", lambda: "1.5.7rc2"
+    )
     base_dir = tmp_path / "knowledge_bases"
     raw_dir = base_dir / "kb" / "raw"
     raw_dir.mkdir(parents=True)
@@ -1580,6 +1796,15 @@ def test_reindex_task_persists_completed_progress(monkeypatch, tmp_path: Path) -
 
         async def initialize(self, *_args, **kwargs) -> bool:
             kwargs["progress_callback"](1, 1)
+            version = base_dir / "kb" / "version-1"
+            version.mkdir()
+            (version / "kv_store_doc_status.json").write_text(
+                json.dumps({"fixture": {"status": "processed"}}), encoding="utf-8"
+            )
+            storage.write_meta(version)
+            kwargs["indexed_file_callback"]([str(raw_dir / "fixture.txt")])
+            if embedding_changed:
+                embedding.model = "later-default"
             return True
 
     rag_service_module = importlib.import_module("deeptutor.services.rag.service")
@@ -1632,8 +1857,75 @@ def test_reindex_task_persists_completed_progress(monkeypatch, tmp_path: Path) -
     assert "progress" not in entry
     assert entry["last_indexed_count"] == 1
     assert entry["last_indexed_action"] == "reindex"
-    assert entry["needs_reindex"] is False
-    assert "embedding_mismatch" not in entry
+    assert bool(entry.get("needs_reindex")) is embedding_changed
+    assert bool(entry.get("embedding_mismatch")) is embedding_changed
+    metadata = json.loads((base_dir / "kb" / "metadata.json").read_text(encoding="utf-8"))
+    assert metadata["file_hashes"] == {
+        "fixture.txt": hashlib.sha256(b"synthetic fixture").hexdigest()
+    }
+
+
+def test_reindex_records_only_files_confirmed_in_llamaindex(monkeypatch, tmp_path: Path) -> None:
+    """A reindexed file is a duplicate; one skipped by parsing remains retryable (#1481)."""
+    from deeptutor.knowledge.add_documents import DocumentAdder
+
+    base_dir = tmp_path / "knowledge_bases"
+    kb_dir = base_dir / "kb"
+    raw_dir = kb_dir / "raw"
+    raw_dir.mkdir(parents=True)
+    indexed = raw_dir / "indexed.txt"
+    skipped = raw_dir / "skipped.txt"
+    indexed.write_text("indexed content", encoding="utf-8")
+    skipped.write_text("parse failed", encoding="utf-8")
+    (kb_dir / "metadata.json").write_text(
+        json.dumps({"file_hashes": {"removed.txt": "stale"}}), encoding="utf-8"
+    )
+    (base_dir / "kb_config.json").write_text(
+        json.dumps(
+            {
+                "knowledge_bases": {
+                    "kb": {"path": "kb", "rag_provider": "llamaindex", "status": "processing"}
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    class _SuccessfulRagService:
+        def __init__(self, *_args, **_kwargs) -> None:
+            pass
+
+        async def initialize(self, *_args, **kwargs) -> bool:
+            kwargs["indexed_file_callback"]([str(indexed)])
+            _write_ready_llamaindex_version(kb_dir)
+            return True
+
+    rag_service_module = importlib.import_module("deeptutor.services.rag.service")
+    monkeypatch.setattr(rag_service_module, "RAGService", _SuccessfulRagService)
+
+    asyncio.run(
+        knowledge_router_module.run_reindex_task(
+            kb_name="kb",
+            base_dir=str(base_dir),
+            task_id="reindex-hashes-test",
+            signature_hash="sig",
+        )
+    )
+
+    metadata = json.loads((kb_dir / "metadata.json").read_text(encoding="utf-8"))
+    assert metadata["file_hashes"] == {
+        "indexed.txt": hashlib.sha256(b"indexed content").hexdigest()
+    }
+    assert metadata["last_indexed_count"] == 1
+    progress = json.loads((kb_dir / ".progress.json").read_text(encoding="utf-8"))
+    assert progress["indexed_count"] == 1
+    adder = DocumentAdder("kb", base_dir=str(base_dir), rag_provider="llamaindex")
+    duplicate = tmp_path / "indexed.txt"
+    duplicate.write_text("indexed content", encoding="utf-8")
+    retry = tmp_path / "skipped.txt"
+    retry.write_text("parse failed", encoding="utf-8")
+    assert adder.add_documents([str(duplicate)]) == []
+    assert adder.add_documents([str(retry)]) == [skipped]
 
 
 def test_reindex_task_preserves_prepublication_failure(monkeypatch, tmp_path: Path) -> None:
@@ -1680,6 +1972,72 @@ def test_reindex_task_preserves_prepublication_failure(monkeypatch, tmp_path: Pa
     assert task is not None
     assert task["status"] == "error"
     assert task["error"] == "original indexing failure"
+
+
+def test_reindex_task_surfaces_failed_error_progress_write(
+    monkeypatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A failing error-progress write must not vanish silently.
+
+    The rebuild's task-level failure stays authoritative; the router logs the
+    degraded progress write instead of swallowing it with ``except: pass``.
+    """
+    base_dir = tmp_path / "knowledge_bases"
+    raw_dir = base_dir / "kb" / "raw"
+    raw_dir.mkdir(parents=True)
+    (raw_dir / "fixture.txt").write_text("fixture", encoding="utf-8")
+    (base_dir / "kb_config.json").write_text(
+        json.dumps(
+            {
+                "knowledge_bases": {
+                    "kb": {
+                        "path": "kb",
+                        "rag_provider": "lightrag",
+                        "status": "processing",
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    class _FailingRagService:
+        def __init__(self, *_args, **_kwargs) -> None:
+            pass
+
+        async def initialize(self, *_args, **_kwargs) -> bool:
+            raise RuntimeError("original indexing failure")
+
+    rag_service_module = importlib.import_module("deeptutor.services.rag.service")
+    monkeypatch.setattr(rag_service_module, "RAGService", _FailingRagService)
+
+    class _ErrorWriteFailsTracker(knowledge_router_module.ProgressTracker):
+        def update(self, stage, *args, **kwargs):
+            if stage is knowledge_router_module.ProgressStage.ERROR:
+                raise OSError("synthetic error progress write failure")
+            return super().update(stage, *args, **kwargs)
+
+    monkeypatch.setattr(knowledge_router_module, "ProgressTracker", _ErrorWriteFailsTracker)
+
+    task_id = knowledge_router_module._build_unique_task_id("kb_reindex", "error-progress")
+    with caplog.at_level(logging.WARNING, logger="deeptutor.api.routers.knowledge"):
+        asyncio.run(
+            knowledge_router_module.run_reindex_task(
+                kb_name="kb",
+                base_dir=str(base_dir),
+                task_id=task_id,
+                signature_hash="lightrag",
+            )
+        )
+
+    task = knowledge_router_module.TaskIDManager.get_instance().get_task_metadata(task_id)
+    assert task is not None
+    assert task["status"] == "error"
+    assert task["error"] == "original indexing failure"
+    warnings = [
+        record.getMessage() for record in caplog.records if record.levelno >= logging.WARNING
+    ]
+    assert any("error progress" in message and "kb" in message for message in warnings), warnings
 
 
 @pytest.mark.parametrize("failed_sink", ["progress_file", "central_config"])
@@ -2244,6 +2602,10 @@ def test_create_pageindex_oss_persists_optional_mode(monkeypatch, tmp_path: Path
 
 
 def test_create_mode_aware_kb_persists_per_kb_search_mode(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(
+        "deeptutor.services.rag.pipelines.lightrag.indexing_policy.bind_target",
+        lambda snapshot, _kb_dir, **_kwargs: snapshot,
+    )
     manager = _FakeKBManager(tmp_path / "knowledge_bases")
     snapshot = SimpleNamespace(
         persisted_policy=lambda: {
@@ -2286,9 +2648,13 @@ def test_create_mode_aware_kb_persists_per_kb_search_mode(monkeypatch, tmp_path:
     assert manager.config["knowledge_bases"]["kb-light"]["search_mode"] == "hybrid"
 
 
-def test_create_empty_lightrag_kb_persists_redacted_pending_policy(
+def test_create_empty_lightrag_kb_does_not_persist_creation_time_policy(
     monkeypatch, tmp_path: Path
 ) -> None:
+    monkeypatch.setattr(
+        "deeptutor.services.rag.pipelines.lightrag.indexing_policy.bind_target",
+        lambda snapshot, _kb_dir, **_kwargs: snapshot,
+    )
     manager = _FakeKBManager(tmp_path / "knowledge_bases")
     snapshot = SimpleNamespace(
         persisted_policy=lambda: {
@@ -2299,17 +2665,11 @@ def test_create_empty_lightrag_kb_persists_redacted_pending_policy(
             "vision_available": True,
         }
     )
-    seen: list[str] = []
-
-    def freeze_form(raw: str):
-        seen.append(raw)
-        return {"profile_id": "profile-1", "model_id": "model-1"}, snapshot
-
     monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)
     monkeypatch.setattr(knowledge_router_module, "KnowledgeBaseInitializer", _FakeInitializer)
     monkeypatch.setattr(knowledge_router_module, "_kb_base_dir", manager.base_dir)
     monkeypatch.setattr(knowledge_router_module, "_assert_provider_ready", lambda _provider: None)
-    monkeypatch.setattr(knowledge_router_module, "_freeze_indexing_llm_form", freeze_form)
+    monkeypatch.setattr(knowledge_router_module, "_freeze_default_indexing_llm", lambda: snapshot)
 
     with TestClient(_build_app()) as client:
         response = client.post(
@@ -2317,16 +2677,12 @@ def test_create_empty_lightrag_kb_persists_redacted_pending_policy(
             data={
                 "name": "kb-pending",
                 "rag_provider": "lightrag",
-                "indexing_llm": json.dumps({"profile_id": "profile-1", "model_id": "model-1"}),
             },
         )
 
     assert response.status_code == 200
-    assert len(seen) == 1
-    pending = manager.config["knowledge_bases"]["kb-pending"]["pending_indexing_policy"]
-    assert pending["policy"] == "pending_pinned"
-    assert pending["fingerprint"] == "a" * 64
-    assert pending["selection"] == {"profile_id": "profile-1", "model_id": "model-1"}
+    assert response.json()["task_id"] is None
+    assert "pending_indexing_policy" not in manager.config["knowledge_bases"]["kb-pending"]
     assert not list((manager.base_dir / "kb-pending").glob("version-*"))
 
 
@@ -2351,7 +2707,9 @@ def test_create_rejects_indexing_selection_for_other_provider_before_registratio
     assert manager.config["knowledge_bases"] == {}
 
 
-def test_empty_lightrag_kb_can_update_pending_indexing_policy(monkeypatch, tmp_path: Path) -> None:
+def test_empty_lightrag_kb_rejects_obsolete_pending_model_edits(
+    monkeypatch, tmp_path: Path
+) -> None:
     manager = _FakeKBManager(tmp_path / "knowledge_bases")
     manager.config["knowledge_bases"]["empty"] = {
         "rag_provider": "lightrag",
@@ -2390,9 +2748,9 @@ def test_empty_lightrag_kb_can_update_pending_indexing_policy(monkeypatch, tmp_p
             },
         )
 
-    assert response.status_code == 200
-    assert response.json()["indexing_policy"] == policy
-    assert manager.config["knowledge_bases"]["empty"]["pending_indexing_policy"] == policy
+    assert response.status_code == 409
+    assert "Settings" in response.json()["detail"]
+    assert "pending_indexing_policy" not in manager.config["knowledge_bases"]["empty"]
 
 
 @pytest.mark.parametrize("reason", ["published", "documents", "active"])
@@ -2434,6 +2792,10 @@ def test_reindex_passes_frozen_lightrag_snapshot_to_background_task(
         "status": "ready",
     }
     (manager.base_dir / "kb" / "raw").mkdir(parents=True)
+    monkeypatch.setattr(
+        "deeptutor.services.rag.pipelines.lightrag.indexing_policy.bind_target",
+        lambda snapshot, _kb_dir, **_kwargs: snapshot,
+    )
     snapshot = object()
     captured: dict[str, object] = {}
 
@@ -2445,15 +2807,21 @@ def test_reindex_passes_frozen_lightrag_snapshot_to_background_task(
     monkeypatch.setattr(knowledge_router_module, "_assert_provider_ready", lambda _provider: None)
     monkeypatch.setattr(
         knowledge_router_module,
-        "_freeze_indexing_llm_form",
-        lambda _raw: ({"profile_id": "profile-1", "model_id": "model-1"}, snapshot),
+        "_freeze_default_indexing_llm",
+        lambda: snapshot,
     )
     monkeypatch.setattr(knowledge_router_module, "run_reindex_task", capture_task)
+    monkeypatch.setattr(
+        "deeptutor.services.rag.pipelines.lightrag.indexing_policy.public_rebuild_config",
+        lambda accepted, selection=None: (
+            {"fingerprint": "confirmed"} if accepted is snapshot else {}
+        ),
+    )
 
     with TestClient(_build_app()) as client:
         response = client.post(
             "/api/knowledge-bases/kb/reindex",
-            data={"indexing_llm": json.dumps({"profile_id": "profile-1", "model_id": "model-1"})},
+            data={"config_fingerprint": "confirmed"},
         )
 
     assert response.status_code == 200
@@ -2572,6 +2940,7 @@ def test_lightrag_config_endpoint_round_trips_the_indexing_knobs(
 
     initial = client.get("/api/knowledge-bases/rag-pipelines/lightrag/config")
     assert initial.status_code == 200
+    assert initial.json()["reranker_model"] == ""
     for key in ("top_k", "response_type", "max_concurrent_files", "llm_model_max_async"):
         assert key in initial.json(), f"{key} missing from the payload the UI reads"
 
@@ -2580,6 +2949,7 @@ def test_lightrag_config_endpoint_round_trips_the_indexing_knobs(
         json={
             "top_k": 42,
             "response_type": "Single Paragraph",
+            "reranker_model": " BAAI/bge-reranker-base ",
             "max_concurrent_files": 4,
             "llm_model_max_async": 8,
             "entity_extract_max_gleaning": 2,
@@ -2595,6 +2965,14 @@ def test_lightrag_config_endpoint_round_trips_the_indexing_knobs(
     assert again["max_concurrent_files"] == 4
     assert again["entity_extract_max_gleaning"] == 2
     assert again["top_k"] == 42
+    assert again["reranker_model"] == "BAAI/bge-reranker-base"
+
+    cleared = client.put(
+        "/api/knowledge-bases/rag-pipelines/lightrag/config", json={"reranker_model": ""}
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["reranker_model"] == ""
+    assert cleared.json()["top_k"] == 42
 
 
 def test_lightrag_server_defaults_are_redacted_and_reused_for_probe(
@@ -2718,6 +3096,7 @@ def test_lightrag_config_validates_dedicated_llm_selection(monkeypatch, tmp_path
     from deeptutor.services.config.model_catalog import ModelCatalogService
 
     settings_service = RuntimeSettingsService(tmp_path, process_env={})
+    settings_service.save_lightrag({"version": 1})
     catalog_service = ModelCatalogService(tmp_path / "model_catalog.json")
     catalog_service.save(
         {
@@ -2760,3 +3139,307 @@ def test_lightrag_config_validates_dedicated_llm_selection(monkeypatch, tmp_path
         json={"llm_profile_id": "", "llm_model_id": ""},
     )
     assert cleared.status_code == 200
+
+
+@pytest.mark.parametrize("role, expected", [("user", 403), ("admin", 200)])
+def test_shared_lightrag_settings_require_admin_over_http(monkeypatch, tmp_path, role, expected):
+    auth = importlib.import_module("deeptutor.api.routers.auth")
+    service = RuntimeSettingsService(tmp_path, process_env={})
+    monkeypatch.setattr(config_module, "get_runtime_settings_service", lambda: service)
+    monkeypatch.setattr(auth, "AUTH_ENABLED", True)
+    app = _build_app()
+
+    async def authenticated():
+        return SimpleNamespace(role=role)
+
+    app.dependency_overrides[auth.require_auth] = authenticated
+    before = service.load_lightrag()
+    response = TestClient(app).put(
+        "/api/knowledge-bases/rag-pipelines/lightrag/config", json={"top_k": 31}
+    )
+    assert response.status_code == expected
+    assert service.load_lightrag()["top_k"] == (31 if role == "admin" else before["top_k"])
+
+
+def test_lightrag_role_settings_validate_before_save(monkeypatch, tmp_path):
+    from deeptutor.services.rag.pipelines.lightrag import roles
+
+    service = RuntimeSettingsService(tmp_path, process_env={})
+    monkeypatch.setattr(config_module, "get_runtime_settings_service", lambda: service)
+    observed = []
+
+    def validate(models):
+        observed.append(models)
+        if models.base.model_id == "deleted":
+            raise ValueError("Selected model is unavailable.")
+
+    monkeypatch.setattr(roles, "validate_models", validate)
+    client = TestClient(_build_app())
+    url = "/api/knowledge-bases/rag-pipelines/lightrag/config"
+    fresh = client.get(url).json()
+    assert fresh["version"] == 2
+    assert (
+        client.put(url, json={"llm_profile_id": "public", "llm_model_id": "ok"}).status_code == 422
+    )
+    assert client.get(url).json() == fresh
+    models = {
+        "base": {"profile_id": "public", "model_id": "ok"},
+        "query": {"mode": "inherit", "reasoning_effort": "adaptive"},
+    }
+    response = client.put(url, json={"role_models": models})
+    assert response.status_code == 200
+    before = client.get(url).json()
+    assert before["role_models"]["query"]["reasoning_effort"] == "adaptive"
+    assert before["role_models"]["vlm"]["mode"] == "disabled"
+    assert len(observed) == 1
+    for invalid in (
+        {"role_models": {**models, "base": {"profile_id": "public", "model_id": "deleted"}}},
+        {"role_models": {**models, "vlm": {"mode": "disabled", "selection": models["base"]}}},
+        {"role_models": None},
+        {"llm_profile_id": "other", "llm_model_id": "other"},
+    ):
+        assert client.put(url, json=invalid).status_code == 422
+        assert client.get(url).json() == before
+
+
+def test_lightrag_retry_requires_confirmed_rebuild(monkeypatch, tmp_path: Path) -> None:
+    manager = _FakeKBManager(tmp_path / "knowledge_bases")
+    manager.config["knowledge_bases"]["failed-kb"] = {
+        "path": "failed-kb",
+        "status": "error",
+        "rag_provider": "lightrag",
+    }
+    monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)
+    calls = []
+
+    async def reindex(*args, **kwargs):
+        calls.append((args, kwargs))
+
+    monkeypatch.setattr(knowledge_router_module, "reindex_knowledge_base", reindex)
+    with TestClient(_build_app()) as client:
+        response = client.post("/api/knowledge-bases/failed-kb/retry")
+    assert response.status_code == 409
+    assert "confirm" in response.json()["detail"]
+    assert calls == []
+    assert manager.config["knowledge_bases"]["failed-kb"]["status"] == "error"
+
+
+def test_delete_by_body_reaches_a_name_the_path_route_cannot(monkeypatch, tmp_path: Path) -> None:
+    """A slash in the name breaks path addressing, not the manager.
+
+    uvicorn percent-decodes the request path before routing, so ``%2F`` is a
+    real separator by the time Starlette matches ``{kb_name}`` — compiled to
+    ``[^/]+``, which cannot span it. Names like this were registered before
+    the ``register_*`` methods validated one, and the only way out was hand
+    editing ``kb_config.json``. Deleting by body sidesteps the path entirely.
+    """
+    manager = _real_manager(monkeypatch, tmp_path)
+    # Written straight into the config: registering it through the manager is
+    # exactly what is refused now, and the point is to clean up what predates
+    # that guard.
+    manager.config.setdefault("knowledge_bases", {})["数学/物理"] = {
+        "path": "数学/物理",
+        "type": "weknora",
+        "server_url": "http://localhost:8080",
+        "knowledge_base_id": "kb-1",
+    }
+    manager._save_config()
+
+    with TestClient(_build_app()) as client:
+        stranded = client.delete("/api/knowledge-bases/数学/物理")
+        assert stranded.status_code == 404
+
+        removed = client.post("/api/knowledge-bases/delete", json={"name": "数学/物理"})
+
+    assert removed.status_code == 200
+    assert "数学/物理" not in manager._load_config().get("knowledge_bases", {})
+
+
+def test_delete_reports_a_missing_knowledge_base_as_404(monkeypatch, tmp_path: Path) -> None:
+    """The catch-all used to swallow the 404 and answer 500 with it inside."""
+    _real_manager(monkeypatch, tmp_path)
+    with TestClient(_build_app()) as client:
+        response = client.post("/api/knowledge-bases/delete", json={"name": "never-created"})
+    assert response.status_code == 404
+
+
+def test_delete_kb_file_success_and_traversal(monkeypatch, tmp_path: Path) -> None:
+    manager = _real_manager(monkeypatch, tmp_path)
+    kb_dir = tmp_path / "kbs" / "chem"
+    kb_dir.mkdir(parents=True, exist_ok=True)
+    raw_dir = kb_dir / "raw"
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    test_file = raw_dir / "notes.txt"
+    test_file.write_text("chemical reaction formulas")
+    manager.config.setdefault("knowledge_bases", {})["chem"] = {
+        "rag_provider": "llamaindex",
+        "status": "ready",
+    }
+    manager._save_config()
+
+    with TestClient(_build_app()) as client:
+        # Non-existent file
+        res_404 = client.delete("/api/knowledge-bases/chem/files/nonexistent.txt")
+        assert res_404.status_code == 404
+
+        # Successful deletion
+        res_ok = client.delete("/api/knowledge-bases/chem/files/notes.txt")
+        assert res_ok.status_code == 200
+        assert res_ok.json()["status"] == "ok"
+        assert not test_file.exists()
+
+
+@pytest.mark.parametrize("first_upload_fails", [False, True])
+def test_create_empty_llamaindex_kb_then_upload_and_retry(
+    monkeypatch, tmp_path, first_upload_fails
+):
+    """The Web's empty-KB workflow can index, retry, and add another file (#1458)."""
+    from fastapi import BackgroundTasks
+
+    from deeptutor.knowledge.manager import KnowledgeBaseManager
+    from deeptutor.knowledge.progress_tracker import ProgressTracker
+
+    base = tmp_path / "knowledge_bases"
+    base.mkdir()
+    manager = KnowledgeBaseManager(base_dir=str(base))
+    monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)
+    monkeypatch.setattr(knowledge_router_module, "_current_kb_base_dir", lambda: base)
+    monkeypatch.setattr(knowledge_router_module, "_assert_provider_ready", lambda *_a, **_k: None)
+    calls = []
+
+    class Rag:
+        def __init__(self, *_a, **_k):
+            pass
+
+        async def add_documents(self, kb_name, files, **_kwargs):
+            calls.append(list(files))
+            if first_upload_fails and len(calls) == 1:
+                raise RuntimeError("temporary indexing failure")
+            version = base / kb_name / "version-1"
+            version.mkdir(exist_ok=True)
+            for name in ("docstore.json", "index_store.json"):
+                (version / name).write_text("{}")
+            (version / "meta.json").write_text(
+                json.dumps({"provider": "llamaindex", "version": "version-1"})
+            )
+            return True
+
+    monkeypatch.setattr("deeptutor.knowledge.add_documents.RAGService", Rag)
+
+    async def workflow():
+        await knowledge_router_module.create_knowledge_base(
+            BackgroundTasks(),
+            name="Medicine",
+            files=[],
+            rag_provider="llamaindex",
+            pageindex_mode="",
+            search_mode="",
+            rel_paths=None,
+            indexing_llm="",
+        )
+        kb_dir = base / "Medicine"
+        assert not (kb_dir / "version-1").exists()
+        source = kb_dir / "raw" / "first.txt"
+        source.write_text("First document", encoding="utf-8")
+
+        async def upload(file, task):
+            await knowledge_router_module.run_upload_processing_task(
+                "Medicine", str(base), [str(file)], task, rag_provider="llamaindex"
+            )
+
+        await upload(source, "empty-kb-first")
+        if first_upload_fails:
+            assert ProgressTracker("Medicine", base).get_progress()["stage"] == "error"
+            metadata = json.loads((kb_dir / "metadata.json").read_text())
+            assert not metadata.get("file_hashes", {}).get("first.txt")
+            await upload(source, "empty-kb-retry")
+        assert ProgressTracker("Medicine", base).get_progress()["stage"] == "completed"
+        second = kb_dir / "raw" / "second.txt"
+        second.write_text("Second document", encoding="utf-8")
+        await upload(second, "empty-kb-second")
+        assert ProgressTracker("Medicine", base).get_progress()["stage"] == "completed"
+        metadata = json.loads((kb_dir / "metadata.json").read_text())
+        assert set(metadata["file_hashes"]) == {"first.txt", "second.txt"}
+        assert len(calls) == (3 if first_upload_fails else 2)
+
+    asyncio.run(workflow())
+
+
+@pytest.mark.asyncio
+async def test_slow_catalog_read_leaves_event_loop_responsive(monkeypatch):
+    """The single-worker API can serve other work during disk probes (#1711)."""
+    import asyncio
+    from contextvars import ContextVar
+    from threading import Event
+
+    started, release = Event(), Event()
+    request_scope = ContextVar("test_catalog_scope", default="missing")
+
+    def slow_list():
+        assert request_scope.get() == "workspace-user"
+        started.set()
+        assert release.wait(timeout=2)
+        return []
+
+    monkeypatch.setattr(knowledge_router_module, "_list_knowledge_bases", slow_list)
+    token = request_scope.set("workspace-user")
+    task = asyncio.create_task(knowledge_router_module.list_knowledge_bases())
+    try:
+        await asyncio.wait_for(asyncio.to_thread(started.wait), timeout=1)
+        # This await must run while the filesystem worker is still blocked.
+        await asyncio.sleep(0)
+        assert not task.done()
+    finally:
+        release.set()
+        request_scope.reset(token)
+    assert await task == []
+
+
+@pytest.mark.asyncio
+async def test_health_counts_registry_without_constructing_index_manager(tmp_path, monkeypatch):
+    config = tmp_path / "kb_config.json"
+    config.write_text(json.dumps({"knowledge_bases": {"one": {}, "two": {}}}))
+    monkeypatch.setattr(knowledge_router_module, "current_kb_base_dir", lambda: tmp_path)
+
+    def unexpected_manager():
+        raise AssertionError("health must not initialize or probe indexes")
+
+    monkeypatch.setattr(knowledge_router_module, "get_kb_manager", unexpected_manager)
+    result = await knowledge_router_module.health_check()
+    assert result["status"] == "ok"
+    assert result["knowledge_bases_count"] == 2
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "/api/knowledge-bases/missing-kb"),
+        ("DELETE", "/api/knowledge-bases/missing-kb"),
+        ("PUT", "/api/knowledge-bases/default/missing-kb"),
+        ("GET", "/api/knowledge-bases/missing-kb/progress"),
+        ("POST", "/api/knowledge-bases/missing-kb/progress/clear"),
+        ("POST", "/api/knowledge-bases/missing-kb/reindex"),
+        ("POST", "/api/knowledge-bases/missing-kb/retry"),
+        ("GET", "/api/knowledge-bases/missing-kb/linked-folders"),
+        ("DELETE", "/api/knowledge-bases/missing-kb/linked-folders/x"),
+        ("POST", "/api/knowledge-bases/missing-kb/sync-folder/x"),
+        ("GET", "/api/knowledge-bases/missing-kb/github-sources"),
+        ("DELETE", "/api/knowledge-bases/missing-kb/github-source/x"),
+        ("POST", "/api/knowledge-bases/missing-kb/sync-github"),
+        ("GET", "/api/knowledge-bases/missing-kb/web-sources"),
+        ("GET", "/api/knowledge-bases/missing-kb/web-source-sync"),
+        ("DELETE", "/api/knowledge-bases/missing-kb/web-source/x"),
+        ("POST", "/api/knowledge-bases/missing-kb/web-source/x/cancel"),
+        ("GET", "/api/knowledge-bases/missing-kb/web-source/x/pairings"),
+        ("POST", "/api/knowledge-bases/missing-kb/web-source/x/retry"),
+        ("POST", "/api/knowledge-bases/missing-kb/sync-web"),
+    ],
+)
+def test_missing_kb_returns_404_instead_of_500(method: str, path: str) -> None:
+    """The resolver raises ``AccessError``; the routes' re-raise guards must let it
+    reach the app handler instead of their ``except Exception`` turning it into 500."""
+    from deeptutor.api.main import app
+
+    response = TestClient(app, raise_server_exceptions=False).request(method, path, json={})
+
+    assert response.status_code == 404, response.text

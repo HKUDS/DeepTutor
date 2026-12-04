@@ -57,7 +57,9 @@
           "type": "array"
         }
       },
-      "required": ["book_id"],
+      "required": [
+        "book_id"
+      ],
       "title": "BookReference",
       "type": "object"
     },
@@ -86,7 +88,11 @@
           "type": "string"
         }
       },
-      "required": ["turn_id", "command_id", "protocol_version"],
+      "required": [
+        "turn_id",
+        "command_id",
+        "protocol_version"
+      ],
       "title": "CancelTurnCommand",
       "type": "object"
     },
@@ -110,7 +116,10 @@
           "type": "string"
         }
       },
-      "required": ["session_id", "protocol_version"],
+      "required": [
+        "session_id",
+        "protocol_version"
+      ],
       "title": "CheckActiveTurnCommand",
       "type": "object"
     },
@@ -127,7 +136,11 @@
           "type": "string"
         },
         "command_type": {
-          "enum": ["cancel_turn", "submit_user_reply", "user_input"],
+          "enum": [
+            "cancel_turn",
+            "submit_user_reply",
+            "user_input"
+          ],
           "title": "Command Type",
           "type": "string"
         },
@@ -159,7 +172,11 @@
           "type": "string"
         }
       },
-      "required": ["command_id", "command_type", "accepted"],
+      "required": [
+        "command_id",
+        "command_type",
+        "accepted"
+      ],
       "title": "CommandAckEvent",
       "type": "object"
     },
@@ -192,7 +209,10 @@
           "type": "boolean"
         }
       },
-      "required": ["error_code", "message"],
+      "required": [
+        "error_code",
+        "message"
+      ],
       "title": "ErrorEnvelope",
       "type": "object"
     },
@@ -206,10 +226,104 @@
         "profile_id": {
           "title": "Profile Id",
           "type": "string"
+        },
+        "reasoning_effort": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reasoning Effort"
         }
       },
-      "required": ["profile_id", "model_id"],
+      "required": [
+        "profile_id",
+        "model_id"
+      ],
       "title": "LLMSelection",
+      "type": "object"
+    },
+    "MasteryCardAnswer": {
+      "additionalProperties": false,
+      "description": "An answer submitted from a mastery question card.\n\nThe card outlives the turn that posed it — posing a question ends that\nturn — so the answer arrives as the next turn's message. This says which\nquestion the message is answering, letting the runtime commit it to the\nengine before the tutor's first token instead of asking the model to\nrecover the pairing from prose.",
+      "properties": {
+        "answers": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "maxProperties": 4,
+              "minProperties": 1,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Answers"
+        },
+        "question_id": {
+          "minLength": 1,
+          "title": "Question Id",
+          "type": "string"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "question_id",
+        "text"
+      ],
+      "title": "MasteryCardAnswer",
+      "type": "object"
+    },
+    "MasteryCardSkip": {
+      "additionalProperties": false,
+      "description": "A question the learner dropped instead of answering.\n\nThe same shape of problem as :class:`MasteryCardAnswer`: the card outlives\nthe turn that posed it, so \"not this one\" also arrives as the next turn's\nmessage. Naming the question is what keeps the runtime from abandoning\nwhatever happens to be open by the time the turn starts.",
+      "properties": {
+        "question_id": {
+          "minLength": 1,
+          "title": "Question Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "question_id"
+      ],
+      "title": "MasteryCardSkip",
+      "type": "object"
+    },
+    "NoteGeneration": {
+      "additionalProperties": false,
+      "description": "The learning block on the open note page this turn fills in.\n\nSent by the note companion when a block's own \"Generate\" runs. The server\nowns the instructions that follow from it, so the learner's message stays\nexactly what they see in the conversation.",
+      "properties": {
+        "block_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "title": "Block Id",
+          "type": "string"
+        },
+        "kind": {
+          "default": "",
+          "maxLength": 32,
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "block_id"
+      ],
+      "title": "NoteGeneration",
       "type": "object"
     },
     "NotebookReference": {
@@ -227,7 +341,9 @@
           "type": "array"
         }
       },
-      "required": ["notebook_id"],
+      "required": [
+        "notebook_id"
+      ],
       "title": "NotebookReference",
       "type": "object"
     },
@@ -258,6 +374,18 @@
           "default": null,
           "title": "Filename"
         },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
         "mime_type": {
           "anyOf": [
             {
@@ -287,7 +415,9 @@
           "title": "Url"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "title": "OutgoingAttachment",
       "type": "object"
     },
@@ -306,7 +436,9 @@
           "type": "string"
         }
       },
-      "required": ["protocol_version"],
+      "required": [
+        "protocol_version"
+      ],
       "title": "PingCommand",
       "type": "object"
     },
@@ -369,7 +501,10 @@
           "type": "string"
         }
       },
-      "required": ["error_code", "message"],
+      "required": [
+        "error_code",
+        "message"
+      ],
       "title": "ProtocolErrorEvent",
       "type": "object"
     },
@@ -393,7 +528,10 @@
           "type": "integer"
         }
       },
-      "required": ["material_id", "revision"],
+      "required": [
+        "material_id",
+        "revision"
+      ],
       "title": "ReadingReference",
       "type": "object"
     },
@@ -424,6 +562,19 @@
           ],
           "default": null,
           "title": "Selection"
+        },
+        "time_seconds": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Time Seconds"
         }
       },
       "title": "ReadingViewport",
@@ -454,7 +605,10 @@
           "type": "string"
         }
       },
-      "required": ["session_id", "protocol_version"],
+      "required": [
+        "session_id",
+        "protocol_version"
+      ],
       "title": "RegenerateCommand",
       "type": "object"
     },
@@ -484,7 +638,10 @@
           "type": "string"
         }
       },
-      "required": ["turn_id", "protocol_version"],
+      "required": [
+        "turn_id",
+        "protocol_version"
+      ],
       "title": "ResumeTurnCommand",
       "type": "object"
     },
@@ -492,7 +649,10 @@
       "additionalProperties": false,
       "properties": {
         "coordination_mode": {
-          "enum": ["memory", "redis"],
+          "enum": [
+            "memory",
+            "redis"
+          ],
           "title": "Coordination Mode",
           "type": "string"
         },
@@ -559,7 +719,11 @@
           "type": "boolean"
         },
         "redis_status": {
-          "enum": ["ok", "unavailable", "not_configured"],
+          "enum": [
+            "ok",
+            "unavailable",
+            "not_configured"
+          ],
           "title": "Redis Status",
           "type": "string"
         },
@@ -651,7 +815,10 @@
           "title": "Updated At"
         }
       },
-      "required": ["id", "title"],
+      "required": [
+        "id",
+        "title"
+      ],
       "title": "SessionDetail",
       "type": "object"
     },
@@ -702,13 +869,29 @@
           "title": "Updated At"
         }
       },
-      "required": ["id", "title"],
+      "required": [
+        "id",
+        "title"
+      ],
       "title": "SessionSummary",
       "type": "object"
     },
     "StartTurnCommand": {
       "additionalProperties": false,
       "properties": {
+        "answer_by": {
+          "anyOf": [
+            {
+              "pattern": "^(partner|subagent):\\S.*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Answer By"
+        },
         "attachments": {
           "items": {
             "$ref": "#/$defs/OutgoingAttachment"
@@ -747,16 +930,31 @@
           "default": "chat",
           "title": "Capability"
         },
+        "capability_once": {
+          "default": false,
+          "title": "Capability Once",
+          "type": "boolean"
+        },
+        "client_submission_id": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Submission Id"
+        },
         "config": {
           "additionalProperties": true,
           "title": "Config",
           "type": "object"
         },
-        "content": {
-          "title": "Content",
-          "type": "string"
-        },
-        "course_id": {
+        "consult_partner_id": {
           "anyOf": [
             {
               "type": "string"
@@ -766,7 +964,24 @@
             }
           ],
           "default": null,
-          "title": "Course Id"
+          "title": "Consult Partner Id"
+        },
+        "content": {
+          "title": "Content",
+          "type": "string"
+        },
+        "create_target": {
+          "anyOf": [
+            {
+              "pattern": "^$|^[a-z][a-z0-9_]{0,31}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Create Target"
         },
         "followup_question_context": {
           "anyOf": [
@@ -818,6 +1033,17 @@
           ],
           "default": null
         },
+        "mastery_answer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MasteryCardAnswer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "mastery_path_id": {
           "anyOf": [
             {
@@ -835,13 +1061,73 @@
           "title": "Mastery Path Lease Managed",
           "type": "boolean"
         },
+        "mastery_session_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mastery Session Mode"
+        },
+        "mastery_skip": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MasteryCardSkip"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "mcp": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Mcp",
+          "type": "array"
+        },
         "memory_references": {
           "items": {
-            "enum": ["recent", "profile", "scope", "preferences", "summary"],
+            "enum": [
+              "recent",
+              "profile",
+              "scope",
+              "preferences",
+              "summary"
+            ],
             "type": "string"
           },
           "title": "Memory References",
           "type": "array"
+        },
+        "note_document_id": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{8,32}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note Document Id"
+        },
+        "note_generation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NoteGeneration"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "notebook_references": {
           "items": {
@@ -861,6 +1147,18 @@
           ],
           "default": null,
           "title": "Parent Message Id"
+        },
+        "partner_discussion_group_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partner Discussion Group Id"
         },
         "partner_group_references": {
           "items": {
@@ -886,6 +1184,11 @@
           ],
           "default": null,
           "title": "Persona"
+        },
+        "preserve_session_preferences": {
+          "default": false,
+          "title": "Preserve Session Preferences",
+          "type": "boolean"
         },
         "protocol_version": {
           "const": "2.0",
@@ -965,11 +1268,26 @@
               "type": "integer"
             },
             {
+              "type": "string"
+            },
+            {
               "type": "null"
             }
           ],
           "default": null,
           "title": "Regenerated From Message Id"
+        },
+        "reply_language_override": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reply Language Override"
         },
         "selection_tutor_context": {
           "anyOf": [
@@ -1068,9 +1386,24 @@
         },
         "type": {
           "default": "start_turn",
-          "enum": ["message", "start_turn"],
+          "enum": [
+            "message",
+            "start_turn"
+          ],
           "title": "Type",
           "type": "string"
+        },
+        "workspace_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Workspace Id"
         },
         "workspace_mode": {
           "anyOf": [
@@ -1085,7 +1418,10 @@
           "title": "Workspace Mode"
         }
       },
-      "required": ["content", "protocol_version"],
+      "required": [
+        "content",
+        "protocol_version"
+      ],
       "title": "StartTurnCommand",
       "type": "object"
     },
@@ -1142,7 +1478,10 @@
           "$ref": "#/$defs/StreamEventType"
         }
       },
-      "required": ["type", "timestamp"],
+      "required": [
+        "type",
+        "timestamp"
+      ],
       "title": "StreamEvent",
       "type": "object"
     },
@@ -1219,7 +1558,11 @@
           "type": "string"
         }
       },
-      "required": ["turn_id", "command_id", "protocol_version"],
+      "required": [
+        "turn_id",
+        "command_id",
+        "protocol_version"
+      ],
       "title": "SubmitUserReplyCommand",
       "type": "object"
     },
@@ -1249,7 +1592,10 @@
           "type": "string"
         }
       },
-      "required": ["session_id", "protocol_version"],
+      "required": [
+        "session_id",
+        "protocol_version"
+      ],
       "title": "SubscribeSessionCommand",
       "type": "object"
     },
@@ -1279,7 +1625,10 @@
           "type": "string"
         }
       },
-      "required": ["turn_id", "protocol_version"],
+      "required": [
+        "turn_id",
+        "protocol_version"
+      ],
       "title": "SubscribeTurnCommand",
       "type": "object"
     },
@@ -1292,7 +1641,9 @@
           "type": "number"
         }
       },
-      "required": ["time_seconds"],
+      "required": [
+        "time_seconds"
+      ],
       "title": "TimedMediaViewport",
       "type": "object"
     },
@@ -1422,7 +1773,11 @@
           "title": "Updated At"
         }
       },
-      "required": ["id", "session_id", "status"],
+      "required": [
+        "id",
+        "session_id",
+        "status"
+      ],
       "title": "TurnSummary",
       "type": "object"
     },
@@ -1465,7 +1820,9 @@
           "type": "string"
         }
       },
-      "required": ["protocol_version"],
+      "required": [
+        "protocol_version"
+      ],
       "title": "UnsubscribeCommand",
       "type": "object"
     },
@@ -1483,12 +1840,15 @@
           "type": "string"
         }
       },
-      "required": ["questionId"],
+      "required": [
+        "questionId"
+      ],
       "title": "UserAnswer",
       "type": "object"
     },
     "UserInputCommand": {
       "additionalProperties": false,
+      "description": "A message for a turn that is still running, read at its next step.",
       "properties": {
         "command_id": {
           "minLength": 1,
@@ -1514,9 +1874,26 @@
           "default": "user_input",
           "title": "Type",
           "type": "string"
+        },
+        "withdraw": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Withdraw"
         }
       },
-      "required": ["turn_id", "content", "command_id", "protocol_version"],
+      "required": [
+        "turn_id",
+        "content",
+        "command_id",
+        "protocol_version"
+      ],
       "title": "UserInputCommand",
       "type": "object"
     }

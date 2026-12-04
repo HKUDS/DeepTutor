@@ -19,12 +19,14 @@ import threading
 from types import SimpleNamespace
 from typing import Any
 
-from openai import AsyncAzureOpenAI, AsyncOpenAI
-
 from deeptutor.services.config import load_system_settings
 from deeptutor.services.keypool import KeyPool, primary_api_key
 from deeptutor.services.llm import get_token_limit_kwargs, supports_tools
 from deeptutor.services.llm.capabilities import catalog_capability_override
+from deeptutor.services.llm.exceptions import (
+    LLMProviderError,
+    LLMProviderTransportError,
+)
 from deeptutor.services.llm.openai_http_client import (
     openai_sdk_client_kwargs,
     sanitize_invalid_ssl_env,
@@ -56,7 +58,9 @@ _NATIVE_TOOL_BLOCKED_BINDINGS: frozenset[str] = frozenset(
 # backend needs an adapter branch, or tool schemas would be attached to a plain
 # AsyncOpenAI client pointed at a non-OpenAI wire format. github_copilot is
 # adapter-routed but deliberately excluded from this set.
-_NATIVE_TOOL_BACKENDS: frozenset[str] = frozenset({"anthropic", "openai_codex", "codebuddy"})
+_NATIVE_TOOL_BACKENDS: frozenset[str] = frozenset(
+    {"anthropic", "openai_codex", "codebuddy", "claude_code"}
+)
 _AGENTIC_CLIENT_POOL_MAXSIZE = 2
 _agentic_client_pool: "OrderedDict[tuple[Any, ...], Any]" = OrderedDict()
 _agentic_client_pool_lock = threading.RLock()
@@ -102,6 +106,12 @@ def _client_cache_key(
     serialized_key = json.dumps(config.api_key or "", ensure_ascii=False, separators=(",", ":"))
     secret = hashlib.sha256(serialized_key.encode("utf-8")).hexdigest()[:16]
     headers = json.dumps(config.extra_headers or {}, sort_keys=True, separators=(",", ":"))
+    owner_identity = ""
+    spec = find_by_name(config.binding)
+    if spec and spec.backend == "github_copilot":
+        from deeptutor.services.github_copilot_storage import get_github_copilot_storage
+
+        owner_identity = str(get_github_copilot_storage().credentials_path)
     return (
         loop,
         config.binding,
@@ -113,14 +123,28 @@ def _client_cache_key(
         config.wire_api,
         config.api_format,
         disable_ssl_verify,
+        owner_identity,
     )
+
+
+def AsyncOpenAI(**kwargs: Any) -> Any:
+    """Lazy SDK constructor; native turns need only the parameter helpers."""
+    from openai import AsyncOpenAI as Client
+
+    return Client(**kwargs)
+
+
+def AsyncAzureOpenAI(**kwargs: Any) -> Any:
+    from openai import AsyncAzureOpenAI as Client
+
+    return Client(**kwargs)
 
 
 def _build_openai_client(
     config: LLMClientConfig,
     *,
     disable_ssl_verify: bool,
-    sdk_max_retries: int | None = None,
+    sdk_max_retries: int | None = 0,
 ) -> Any:
     # A stale SSL_CERT_FILE (common with cloned conda envs) makes httpx's
     # create_ssl_context raise FileNotFoundError mid-__init__, aborting client
@@ -170,12 +194,39 @@ def _build_openai_client(
     )
     if config.binding == "azure_openai" or (config.binding == "openai" and config.api_version):
         sdk_kwargs.pop("base_url", None)
-        return AsyncAzureOpenAI(
-            azure_endpoint=config.base_url,
-            api_version=config.api_version,
-            **sdk_kwargs,
+        return _sanitize_chat_client(
+            AsyncAzureOpenAI(
+                azure_endpoint=config.base_url,
+                api_version=config.api_version,
+                **sdk_kwargs,
+            )
         )
-    return AsyncOpenAI(**sdk_kwargs)
+    return _sanitize_chat_client(AsyncOpenAI(**sdk_kwargs))
+
+
+def _sanitize_chat_client(client: Any) -> Any:
+    """Project internal replay state before a raw SDK request crosses the wire.
+
+    Agent loops call the SDK directly, bypassing the services provider's
+    request builder. Reuse its projection so strict compatible endpoints do
+    not receive private fields, while thinking models retain their reasoning.
+    Native/Responses adapters return above and keep their own replay format.
+    """
+    create = client.chat.completions.create
+
+    async def create_chat_completion(**kwargs: Any) -> Any:
+        from deeptutor.services.llm.provider_core.openai_compat_provider import (
+            OpenAICompatProvider,
+        )
+
+        request = dict(kwargs)
+        request.pop("deeptutor_session_id", None)
+        if "messages" in request:
+            request["messages"] = OpenAICompatProvider._sanitize_messages(request["messages"])
+        return await create(**request)
+
+    client.chat.completions.create = create_chat_completion
+    return client
 
 
 class _KeyRotatingCompletions:
@@ -184,7 +235,8 @@ class _KeyRotatingCompletions:
         self._clients = clients
 
     async def create(self, **kwargs: Any) -> Any:
-        for attempt in range(2):
+        attempts = max(2, len(self._key_pool))
+        for attempt in range(attempts):
             api_key = self._key_pool.next()
             try:
                 return await self._clients[api_key].chat.completions.create(**kwargs)
@@ -195,7 +247,7 @@ class _KeyRotatingCompletions:
                 if status != 429:
                     raise
                 self._key_pool.mark_429(api_key)
-                if attempt:
+                if attempt == attempts - 1:
                     raise
         raise RuntimeError("LLM key rotation exhausted")
 
@@ -203,6 +255,9 @@ class _KeyRotatingCompletions:
 class _KeyRotatingClient:
     def __init__(self, key_pool: KeyPool, clients: dict[str, Any]) -> None:
         self._clients = clients
+        self._threads_session_id = any(
+            getattr(client, "_threads_session_id", False) for client in clients.values()
+        )
         self.chat = SimpleNamespace(completions=_KeyRotatingCompletions(key_pool, clients))
 
     async def close(self) -> None:
@@ -233,11 +288,17 @@ def build_openai_client(config: LLMClientConfig) -> Any:
     handle itself owns an HTTP connection pool, so reusing it is both faster
     and prevents a new allocator/socket high-water mark on every turn.
     """
+    from deeptutor.services.llm.metrics import instrument_client
+
     disable_ssl_verify = bool(load_system_settings()["disable_ssl_verify"])
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
-        return _build_openai_client(config, disable_ssl_verify=disable_ssl_verify)
+        return instrument_client(
+            _build_openai_client(config, disable_ssl_verify=disable_ssl_verify),
+            model=config.model or "",
+            provider=config.binding,
+        )
 
     key = _client_cache_key(config, loop, disable_ssl_verify)
     with _agentic_client_pool_lock:
@@ -245,7 +306,11 @@ def build_openai_client(config: LLMClientConfig) -> Any:
         if cached is not None:
             _agentic_client_pool.move_to_end(key)
             return cached
-        client = _build_openai_client(config, disable_ssl_verify=disable_ssl_verify)
+        client = instrument_client(
+            _build_openai_client(config, disable_ssl_verify=disable_ssl_verify),
+            model=config.model or "",
+            provider=config.binding,
+        )
         _agentic_client_pool[key] = client
         _agentic_client_pool.move_to_end(key)
         while len(_agentic_client_pool) > _AGENTIC_CLIENT_POOL_MAXSIZE:
@@ -279,6 +344,32 @@ def reset_agentic_client_pool() -> None:
         _schedule_client_close(client, loop)
 
 
+def evict_agentic_clients_for_owner(owner_identity: str) -> None:
+    """Retire only cached agentic clients bound to ``owner_identity`` on their owning loop."""
+    if not owner_identity:
+        return
+    with _agentic_client_pool_lock:
+        matching_keys = [key for key in _agentic_client_pool if key and key[-1] == owner_identity]
+        evicted: list[tuple[asyncio.AbstractEventLoop, Any]] = [
+            (key[0], _agentic_client_pool.pop(key)) for key in matching_keys
+        ]
+    if not evicted:
+        return
+    try:
+        current_loop: asyncio.AbstractEventLoop | None = asyncio.get_running_loop()
+    except RuntimeError:
+        current_loop = None
+    for owner_loop, client in evicted:
+        if owner_loop is current_loop and current_loop is not None:
+            _schedule_client_close(client, current_loop)
+        elif owner_loop.is_running() and not owner_loop.is_closed():
+            with contextlib.suppress(RuntimeError):
+                owner_loop.call_soon_threadsafe(_schedule_client_close, client, owner_loop)
+        elif current_loop is None:
+            with contextlib.suppress(Exception):
+                asyncio.run(_close_client(client))
+
+
 def agentic_client_pool_size() -> int:
     with _agentic_client_pool_lock:
         return len(_agentic_client_pool)
@@ -286,13 +377,15 @@ def agentic_client_pool_size() -> int:
 
 def _build_anthropic_adapter(config: LLMClientConfig, spec: Any) -> Any:
     from deeptutor.services.llm.provider_core import AnthropicProvider
+    from deeptutor.services.llm.provider_core.anthropic_provider import DEFAULT_ANTHROPIC_MODEL
 
     anthropic_provider = AnthropicProvider(
         api_key=primary_api_key(config.api_key),
         api_base=config.base_url or spec.default_api_base_for(config.api_format) or None,
-        default_model=config.model or "claude-sonnet-4-20250514",
+        default_model=config.model or DEFAULT_ANTHROPIC_MODEL,
         extra_headers=config.extra_headers,
         supports_prompt_caching=spec.supports_prompt_caching,
+        binding=spec.name,
     )
     return _ProviderOpenAIAdapter(anthropic_provider)
 
@@ -303,6 +396,7 @@ def _build_codex_adapter(config: LLMClientConfig, spec: Any) -> Any:
 
     oauth_provider = OpenAICodexProvider(
         default_model=config.model or CODEX_DEFAULT_MODEL_ID,
+        extra_headers=config.extra_headers,
     )
     return _ProviderOpenAIAdapter(oauth_provider)
 
@@ -328,6 +422,12 @@ def _build_codebuddy_adapter(config: LLMClientConfig, spec: Any) -> Any:
     return _ProviderOpenAIAdapter(codebuddy_provider)
 
 
+def _build_claude_code_adapter(config: LLMClientConfig, spec: Any) -> Any:
+    from deeptutor.services.llm.provider_core import ClaudeCodeProvider
+
+    return _ProviderOpenAIAdapter(ClaudeCodeProvider(default_model=config.model or None))
+
+
 def _build_direct_openai_adapter(config: LLMClientConfig, spec: Any) -> Any:
     from deeptutor.services.llm.provider_core import OpenAICompatProvider
 
@@ -348,6 +448,7 @@ _NATIVE_ADAPTER_BUILDERS: dict[str, Callable[[LLMClientConfig, Any], Any]] = {
     "openai_codex": _build_codex_adapter,
     "github_copilot": _build_copilot_adapter,
     "codebuddy": _build_codebuddy_adapter,
+    "claude_code": _build_claude_code_adapter,
 }
 
 
@@ -384,6 +485,7 @@ class _ProviderOpenAIAdapter:
 
     def __init__(self, provider: Any):
         self._provider = provider
+        self._threads_session_id = provider.__class__.__name__ != "AnthropicProvider"
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create_completion))
 
     async def close(self) -> None:
@@ -402,6 +504,18 @@ class _ProviderOpenAIAdapter:
         if max_tokens is None:
             max_tokens = kwargs.pop("max_tokens", 4096)
         reasoning_effort = kwargs.pop("reasoning_effort", None)
+        if getattr(self._provider, "_binding", "") in {"minimax", "minimax_anthropic"} and (
+            model or self._provider.default_model
+        ).lower() in {"minimax-m3.1-flash", "minimax-m3"}:
+            # Convert the facade's OpenAI-only controls back to intent before
+            # the native Anthropic provider builds its protocol-specific body.
+            extra_body = dict(kwargs.pop("extra_body", None) or {})
+            thinking = extra_body.pop("thinking", None)
+            extra_body.pop("reasoning_split", None)
+            if thinking and reasoning_effort is None:
+                reasoning_effort = "none" if thinking.get("type") == "disabled" else "adaptive"
+            if extra_body:
+                kwargs["extra_body"] = extra_body
         kwargs.pop("stream_options", None)
 
         if stream:
@@ -436,6 +550,8 @@ class _ProviderOpenAIAdapter:
                             _openai_tool_call(tool_call, index=index)
                             for index, tool_call in enumerate(response.tool_calls or [])
                         ],
+                        reasoning_content=response.reasoning_content,
+                        thinking_blocks=response.thinking_blocks,
                         provider_specific_fields=response.provider_specific_fields,
                     ),
                     finish_reason=(
@@ -445,6 +561,25 @@ class _ProviderOpenAIAdapter:
             ],
             usage=response.usage or None,
         )
+
+
+def _provider_streams_tool_args(provider: Any) -> bool:
+    """Whether *provider* declares the live tool-argument callback.
+
+    Probed rather than passed unconditionally: every provider in this family
+    forwards its unknown keyword arguments into the request body, so handing
+    the callback to one that does not name it would serialise a function into
+    an API call. A provider that has not opted in simply keeps the old
+    behaviour — its tool calls arrive whole.
+    """
+    chat_stream = getattr(provider, "chat_stream", None)
+    if not callable(chat_stream):
+        return False
+    try:
+        parameters = inspect.signature(chat_stream).parameters
+    except (TypeError, ValueError):
+        return False
+    return "on_tool_args_delta" in parameters
 
 
 class _ProviderOpenAIStream:
@@ -472,28 +607,77 @@ class _ProviderOpenAIStream:
         self._extra_kwargs = extra_kwargs
         self._queue: asyncio.Queue[Any] | None = None
         self._task: asyncio.Task[None] | None = None
+        self._closed = False
         self._emitted_content = False
+        self._emitted_reasoning = False
 
     def __aiter__(self) -> "_ProviderOpenAIStream":
-        if self._queue is None:
+        if self._queue is None and not self._closed:
             self._queue = asyncio.Queue()
             self._task = asyncio.create_task(self._run())
         return self
 
     async def __anext__(self) -> Any:
+        if self._closed:
+            raise StopAsyncIteration
         if self._queue is None:
             self.__aiter__()
         assert self._queue is not None
         item = await self._queue.get()
-        if item is None:
+        if self._closed or item is None:
+            self._closed = True
+            # Keep the terminal marker available to other pending readers.
+            self._queue.put_nowait(None)
             raise StopAsyncIteration
         if isinstance(item, Exception):
+            self._closed = True
+            self._queue.put_nowait(None)
             raise item
         return item
 
     async def close(self) -> None:
+        already_closed = self._closed
+        self._closed = True
+        if self._queue is not None:
+            # Cancellation before _run starts cannot execute its finally block.
+            self._queue.put_nowait(None)
         if self._task and not self._task.done():
-            self._task.cancel()
+            if not already_closed:
+                self._task.cancel()
+            await asyncio.gather(self._task, return_exceptions=True)
+
+    def _raise_for_error_response(self, response: Any) -> None:
+        """Turn an error-shaped response back into the exception it describes.
+
+        Providers in this family do not raise; they *return* ``finish_reason ==
+        "error"`` with an operator-facing string in ``content`` (see
+        ``LLMProvider._handle_error`` and the stream-stall branch of
+        ``AnthropicProvider.chat_stream``). Forwarded as an ordinary chunk,
+        that string streams into the reply as if the model had written it —
+        "Error calling LLM: stream stalled for more than 90 seconds" arriving
+        as the tutor's answer — and because nothing was raised, neither the
+        provider's own retry nor the loop's transport retry ever ran.
+
+        Retrying is left to the caller rather than done here: the loop already
+        knows whether this round put text on the wire, and replaying a stream
+        that half-succeeded would splice a second attempt onto the visible
+        first one.
+        """
+        if str(getattr(response, "finish_reason", "") or "") != "error":
+            return
+        message = str(getattr(response, "content", "") or "").strip()
+        detail = message or "The model provider returned an error."
+        # A provider may narrow the marker list; fall back to the shared one
+        # rather than treating an unclassifiable failure as permanent, which
+        # would skip a retry that the base policy would have granted.
+        is_transient = getattr(self._provider, "_is_transient_error", None)
+        if not callable(is_transient):
+            from deeptutor.services.llm.provider_core.base import LLMProvider
+
+            is_transient = LLMProvider._is_transient_error
+        if is_transient(message):
+            raise LLMProviderTransportError(detail, partial_response=self._emitted_content)
+        raise LLMProviderError(detail)
 
     async def _run(self) -> None:
         assert self._queue is not None
@@ -502,6 +686,32 @@ class _ProviderOpenAIStream:
             if text:
                 self._emitted_content = True
                 await self._queue.put(_openai_stream_chunk(content=text))
+
+        async def _on_reasoning_delta(text: str) -> None:
+            if text:
+                self._emitted_reasoning = True
+                await self._queue.put(_openai_stream_chunk(reasoning_content=text))
+
+        async def _on_tool_args_delta(call_id: str, name: str, arguments: str) -> None:
+            # A side channel, not the call itself: the finished tool call is
+            # still queued whole below. Consumers that do not know the field
+            # see an ordinary chunk with an empty delta and skip it, so this
+            # cannot double-count arguments in a tool-call accumulator.
+            await self._queue.put(
+                _openai_stream_chunk(
+                    provider_specific_fields={
+                        "tool_args_preview": {
+                            "id": call_id,
+                            "name": name,
+                            "arguments": arguments,
+                        }
+                    }
+                )
+            )
+
+        extra_call_kwargs: dict[str, Any] = {}
+        if _provider_streams_tool_args(self._provider):
+            extra_call_kwargs["on_tool_args_delta"] = _on_tool_args_delta
 
         try:
             response = await self._provider.chat_stream(
@@ -513,8 +723,17 @@ class _ProviderOpenAIStream:
                 reasoning_effort=self._reasoning_effort,
                 tool_choice=self._tool_choice,
                 on_content_delta=_on_content_delta,
+                on_reasoning_delta=_on_reasoning_delta,
+                **extra_call_kwargs,
                 **self._extra_kwargs,
             )
+            self._raise_for_error_response(response)
+            # A provider that reports reasoning only on the finished message
+            # still gets it onto the thinking channel, once.
+            if response.reasoning_content and not self._emitted_reasoning:
+                await self._queue.put(
+                    _openai_stream_chunk(reasoning_content=response.reasoning_content)
+                )
             if response.content and not self._emitted_content:
                 await self._queue.put(_openai_stream_chunk(content=response.content))
             for index, tool_call in enumerate(response.tool_calls or []):
@@ -522,6 +741,12 @@ class _ProviderOpenAIStream:
             provider_fields = dict(response.provider_specific_fields or {})
             if response.reasoning_content:
                 provider_fields["reasoning_content"] = response.reasoning_content
+            if response.thinking_blocks:
+                # Anthropic requires the *signed* thinking blocks of a turn to
+                # be replayed verbatim on the next request. The provider parsed
+                # them out, but nothing carried them back, so the loop had no
+                # way to return them and every round dropped its signature.
+                provider_fields["thinking_blocks"] = response.thinking_blocks
             await self._queue.put(
                 _openai_stream_chunk(
                     finish_reason=(
@@ -557,6 +782,7 @@ def _openai_tool_call(tool_call: Any, *, index: int) -> Any:
 def _openai_stream_chunk(
     *,
     content: str | None = None,
+    reasoning_content: str | None = None,
     tool_call: Any | None = None,
     index: int = 0,
     finish_reason: str | None = None,
@@ -566,10 +792,16 @@ def _openai_stream_chunk(
     tool_calls = None
     if tool_call is not None:
         tool_calls = [_openai_tool_call(tool_call, index=index)]
+    # ``reasoning_content`` is read off the delta by the agent loop, the same
+    # way an OpenAI-compatible reasoning model reports it. Only set the
+    # attribute when there is one, so a plain chunk stays plain.
+    delta_fields: dict[str, Any] = {"content": content, "tool_calls": tool_calls}
+    if reasoning_content is not None:
+        delta_fields["reasoning_content"] = reasoning_content
     return SimpleNamespace(
         choices=[
             SimpleNamespace(
-                delta=SimpleNamespace(content=content, tool_calls=tool_calls),
+                delta=SimpleNamespace(**delta_fields),
                 finish_reason=finish_reason,
                 provider_specific_fields=provider_specific_fields,
             )
@@ -585,11 +817,12 @@ def build_completion_kwargs(
     max_tokens: int,
     binding: str | None = None,
     reasoning_effort: str | None = None,
+    context_window: int | None = None,
 ) -> dict[str, Any]:
     """Compose temperature + per-model token-limit kwargs into one dict."""
     kwargs: dict[str, Any] = {"temperature": temperature}
     if model:
-        kwargs.update(get_token_limit_kwargs(model, max_tokens))
+        kwargs.update(get_token_limit_kwargs(model, max_tokens, context_window=context_window))
     kwargs.update(
         build_provider_extra_kwargs(
             binding=binding,

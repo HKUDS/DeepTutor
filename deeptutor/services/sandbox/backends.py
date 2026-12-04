@@ -47,6 +47,30 @@ class SandboxBackend:
         return True, ""
 
 
+def _active_python_prefix(*, inherit: bool) -> tuple[Path | None, bool]:
+    """Return DeepTutor's Python prefix, including a base Conda environment.
+
+    ``sys.prefix != sys.base_prefix`` detects venv/uv environments but is false
+    for Conda.  In that case the interpreter still lives below ``sys.prefix``
+    and its ``bin``/``Scripts`` directory must lead PATH; otherwise a model can
+    run system ``python3`` with a different ``pip`` and install incompatible
+    binary wheels.  The boolean reports whether a separate base-Python runtime
+    may also need mounting (the uv/venv case).
+    """
+    if not inherit:
+        return None, False
+    prefix = Path(sys.prefix).resolve()
+    uses_external_runtime = sys.prefix != sys.base_prefix
+    if not uses_external_runtime:
+        executable = Path(sys.executable).resolve()
+        try:
+            executable.relative_to(prefix)
+        except ValueError:
+            return None, False
+    bin_dir = prefix / ("Scripts" if sys.platform == "win32" else "bin")
+    return (prefix, uses_external_runtime) if bin_dir.is_dir() else (None, False)
+
+
 class RunnerSidecarBackend(SandboxBackend):
     """Delegate execution to the runner sidecar over HTTP."""
 
@@ -128,18 +152,19 @@ class BwrapBackend(SandboxBackend):
         inherit_virtualenv: bool = True,
     ) -> None:
         self._bwrap = bwrap_path
-        detected_virtualenv = (
-            venv_path is None and inherit_virtualenv and sys.prefix != sys.base_prefix
-        )
+        detected_prefix, uses_external_runtime = _active_python_prefix(inherit=inherit_virtualenv)
         if venv_path is not None:
             candidate = Path(venv_path).resolve()
-        elif detected_virtualenv:
-            candidate = Path(sys.prefix).resolve()
+            uses_external_runtime = False
+        elif detected_prefix is not None:
+            candidate = detected_prefix
         else:
             candidate = None
         self._venv_path = candidate if candidate is not None and candidate.is_dir() else None
         self._python_runtime_mounts = (
-            self._detect_python_runtime_mounts() if self._venv_path and detected_virtualenv else ()
+            self._detect_python_runtime_mounts()
+            if self._venv_path and uses_external_runtime
+            else ()
         )
 
     @classmethod
@@ -244,10 +269,17 @@ class BwrapBackend(SandboxBackend):
             return False, "bwrap not installed"
         # bwrap needs unprivileged user namespaces; a default-seccomp Docker
         # container blocks them, so confirm a trivial sandbox actually runs.
+        # A non-zero exit with empty ``error`` still means the sandbox cannot
+        # run (Ubuntu 24.04 loopback RTM_NEWADDR denial is the usual case).
         probe = ExecRequest(command="true")
         result = await self.exec(probe)
-        if result.error:
-            return False, result.error
+        if result.error or result.exit_code != 0 or result.timed_out:
+            detail = (
+                result.error
+                or (result.stderr.strip() if result.stderr else "")
+                or f"bwrap probe exited with code {result.exit_code}"
+            )
+            return False, detail
         return True, "bwrap functional"
 
 
@@ -256,7 +288,12 @@ class RestrictedSubprocessBackend(SandboxBackend):
 
     level = IsolationLevel.APPLICATION
 
-    _SAFE_ENV_KEYS = ("PATH", "PATHEXT", "HOME", "LANG", "LC_ALL", "TMPDIR", "SYSTEMROOT")
+    # USERPROFILE/TEMP/TMP are the Windows HOME/TMPDIR: without them Path.home()
+    # raises, "~" stays unexpanded, and temp files land in C:\Windows\Temp.
+    _SAFE_ENV_KEYS = (
+        *("PATH", "PATHEXT", "HOME", "LANG", "LC_ALL", "TMPDIR", "SYSTEMROOT"),
+        *("USERPROFILE", "TEMP", "TMP"),
+    )
 
     def __init__(
         self,
@@ -274,8 +311,8 @@ class RestrictedSubprocessBackend(SandboxBackend):
         """
         if venv_path is not None:
             candidate = Path(venv_path).resolve()
-        elif inherit_virtualenv and sys.prefix != sys.base_prefix:
-            candidate = Path(sys.prefix).resolve()
+        elif inherit_virtualenv:
+            candidate, _uses_external_runtime = _active_python_prefix(inherit=True)
         else:
             candidate = None
         self._venv_path = candidate if candidate is not None and candidate.is_dir() else None
@@ -412,9 +449,8 @@ async def _capture_limited(
 
 
 async def _terminate_process_tree(process: asyncio.subprocess.Process) -> None:
-    if process.returncode is not None:
-        return
-
+    # A leader can exit while its descendants keep stdout/stderr open.
+    # Its POSIX group must still be terminated on timeout or cancellation.
     if sys.platform != "win32":
         killed_group = False
         try:
@@ -422,8 +458,11 @@ async def _terminate_process_tree(process: asyncio.subprocess.Process) -> None:
             killed_group = True
         except (ProcessLookupError, PermissionError):
             pass
-        if not killed_group:
+        if not killed_group and process.returncode is None:
             process.kill()
+        return
+
+    if process.returncode is not None:
         return
 
     # ``Process.kill`` only terminates powershell.exe; taskkill's /T flag also
@@ -459,13 +498,15 @@ async def _communicate(
             asyncio.gather(wait_task, stdout_task, stderr_task),
             timeout=timeout_s,
         )
-    except asyncio.TimeoutError:
+    except (asyncio.TimeoutError, asyncio.CancelledError) as exc:
         for task in (wait_task, stdout_task, stderr_task):
             task.cancel()
         await asyncio.gather(wait_task, stdout_task, stderr_task, return_exceptions=True)
         await _terminate_process_tree(process)
         with suppress(asyncio.TimeoutError):
             await asyncio.wait_for(process.wait(), timeout=5.0)
+        if isinstance(exc, asyncio.CancelledError):
+            raise
         return ExecResult(timed_out=True, exit_code=124)
     return ExecResult(
         stdout=_decode_process_output(stdout),

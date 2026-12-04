@@ -33,10 +33,11 @@ import asyncio
 import logging
 from typing import Any
 
-from deeptutor.agents.base_agent import BaseAgent
+from deeptutor.book.generation_context import BookAgent, with_workspace_instructions
 from deeptutor.core.context import UnifiedContext
 from deeptutor.runtime.stream_bus import StreamBus
-from deeptutor.utils.json_parser import parse_json_response
+from deeptutor.services.llm.structured_retry import json_with_reasoning_retry
+from deeptutor.services.llm.types import StreamOutcome
 
 from ..models import (
     BookInputs,
@@ -144,7 +145,7 @@ _FALLBACK_SUMMARY_USER = (
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-class SourceExplorer(BaseAgent):
+class SourceExplorer(BookAgent):
     """Two-LLM-call agent that produces an ``ExplorationReport``."""
 
     def __init__(
@@ -297,23 +298,32 @@ class SourceExplorer(BaseAgent):
             extra_context=extra_context,
         )
 
-        try:
+        async def _run(reasoning_effort: str | None) -> str:
             chunks: list[str] = []
+            outcome = StreamOutcome()
             async for piece in self.stream_llm(
                 user_prompt=user_prompt,
                 system_prompt=system_prompt,
                 response_format={"type": "json_object"},
                 stage="explore_queries",
+                reasoning_effort=reasoning_effort,
+                outcome=outcome,
             ):
                 chunks.append(piece)
-            raw = "".join(chunks)
+            if outcome.truncated:
+                return ""
+            return "".join(chunks)
+
+        try:
+            payload = await json_with_reasoning_retry(
+                _run,
+                expected_key="queries",
+                logger_instance=self.logger,
+            )
         except Exception as exc:
             logger.warning(f"SourceExplorer query LLM failed: {exc}")
             return []
 
-        payload = parse_json_response(raw, logger_instance=self.logger, fallback={})
-        if not isinstance(payload, dict):
-            return []
         queries_raw = payload.get("queries")
         if not isinstance(queries_raw, list):
             return []
@@ -530,7 +540,7 @@ class SourceExplorer(BaseAgent):
             try:
                 result = await read_pageindex_with_agent(
                     kb_name=kb,
-                    system_prompt=(
+                    system_prompt=with_workspace_instructions(
                         "You are the SourceExplorer for a book workflow. Build a dense evidence "
                         "brief that later planning and block-generation stages can reuse. Cover "
                         "the supplied research questions, preserve concrete facts and page "
@@ -570,6 +580,19 @@ class SourceExplorer(BaseAgent):
 
     def _collect_non_kb_chunks(self, inputs: BookInputs) -> list[SourceChunk]:
         chunks: list[SourceChunk] = []
+
+        # The captured text remains available when later stages run in the
+        # destination workspace; references never move the original material.
+        if inputs.source_context:
+            for index, start in enumerate(range(0, len(inputs.source_context), 3000)):
+                chunks.append(
+                    SourceChunk(
+                        chunk_id=f"selected::{index}",
+                        source="notebook",
+                        ref="Selected materials",
+                        text=inputs.source_context[start : start + 3000],
+                    )
+                )
 
         # Notebook records
         try:
@@ -656,7 +679,7 @@ class SourceExplorer(BaseAgent):
         if not chunks:
             return ("", [], [])
 
-        from ..blocks._language import language_directive
+        from deeptutor.services.prompt.language import language_directive
 
         system_prompt = self.get_prompt("summary_system") or _FALLBACK_SUMMARY_SYSTEM
         system_prompt = system_prompt.rstrip() + language_directive(self.language)
@@ -681,22 +704,30 @@ class SourceExplorer(BaseAgent):
             chunks_block=chunks_block,
         )
 
-        try:
+        async def _run(reasoning_effort: str | None) -> str:
             buf: list[str] = []
+            outcome = StreamOutcome()
             async for piece in self.stream_llm(
                 user_prompt=user_prompt,
                 system_prompt=system_prompt,
                 response_format={"type": "json_object"},
                 stage="explore_summary",
+                reasoning_effort=reasoning_effort,
+                outcome=outcome,
             ):
                 buf.append(piece)
-            raw = "".join(buf)
+            if outcome.truncated:
+                return ""
+            return "".join(buf)
+
+        try:
+            payload = await json_with_reasoning_retry(
+                _run,
+                expected_key="summary",
+                logger_instance=self.logger,
+            )
         except Exception as exc:
             logger.warning(f"SourceExplorer summary LLM failed: {exc}")
-            return ("", [], [])
-
-        payload = parse_json_response(raw, logger_instance=self.logger, fallback={})
-        if not isinstance(payload, dict):
             return ("", [], [])
 
         summary = _clip(str(payload.get("summary") or ""), 2400)

@@ -13,15 +13,16 @@ Three format families:
     the chat composer accepts every format the knowledge-base pipeline
     already ingests. Decoded with the same multi-encoding fallback chain.
 
-Design mirrors ``nanobot/nanobot/utils/document.py`` but works on bytes
-instead of file paths so the server never touches disk.
+Design mirrors ``nanobot/nanobot/utils/document.py`` but accepts attachment
+bytes directly.
 """
 
 from __future__ import annotations
 
 import base64
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from hashlib import sha256
 from html.parser import HTMLParser
 import io
 import logging
@@ -32,10 +33,17 @@ from typing import Any
 from urllib.parse import unquote
 import zipfile
 
-from defusedxml import ElementTree as DefusedElementTree
-from defusedxml.common import DefusedXmlException
-
-from deeptutor.services.rag.file_routing import FileTypeRouter
+from deeptutor.utils.document_images import (
+    EmbeddedImage,
+    build_marker,
+    extract_docx_rich,
+    extract_pdf_images,
+    extract_pptx_rich,
+    image_index_from_name,
+    ordered_pptx_slide_members,
+    render_docx_text,
+)
+from deeptutor.utils.file_types import FileTypeRouter
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +73,13 @@ MAX_DOC_BYTES = 20 * 1024 * 1024
 MAX_TOTAL_DOC_BYTES = 25 * 1024 * 1024
 MAX_EXTRACTED_CHARS_PER_DOC = 200_000
 MAX_EXTRACTED_CHARS_TOTAL = 150_000
+
+# Embedded images harvested from document attachments are emitted as extra
+# image-type records and injected into the LLM request. Per-document caps live
+# in ``document_images``; these bound what one chat turn may carry in total so
+# a deck of image-heavy slides cannot balloon the request payload without end.
+MAX_EMBEDDED_IMAGES_PER_TURN = 16
+MAX_EMBEDDED_IMAGE_BYTES_PER_TURN = 12 * 1024 * 1024
 
 
 def _current_limits() -> tuple[int, int, int, int]:
@@ -96,6 +111,8 @@ _PDF_MAGIC = b"%PDF-"
 _OOXML_MAGIC = b"PK\x03\x04"
 
 _EPUB_CONTENT_EXTENSIONS: frozenset[str] = frozenset({".xhtml", ".html", ".htm"})
+#: Where an EPUB declares its package document, relative to the book root.
+_EPUB_CONTAINER_PATH = "META-INF/container.xml"
 _EPUB_MAX_MEMBERS = 4096
 _EPUB_MAX_MEMBER_BYTES = 20 * 1024 * 1024
 _EPUB_MAX_TOTAL_UNCOMPRESSED_BYTES = 200 * 1024 * 1024
@@ -112,6 +129,8 @@ _EPUB_BLOCK_TAGS: frozenset[str] = frozenset(
         "h6",
         "li",
         "blockquote",
+        "td",
+        "th",
         "tr",
         "table",
         "section",
@@ -174,6 +193,8 @@ class EpubOutlineItem:
     locator: int
     title: str
     level: int = 1
+    source_href: str = ""
+    source_anchor: str = ""
 
 
 def is_document_extension(filename: str) -> bool:
@@ -231,6 +252,13 @@ def extract_text_from_bytes(
     the same parsers with its larger upload policy while chat keeps the
     stricter per-turn limit.
     """
+    text, _ = _extract_document(filename, data, max_bytes=max_bytes, max_chars=max_chars)
+    return text
+
+
+def _extract_document(
+    filename: str, data: bytes, *, max_bytes: int | None, max_chars: int | None
+) -> tuple[str, tuple[EmbeddedImage, ...] | None]:
     if not data:
         raise EmptyDocumentError(f"{filename} is empty", filename=filename)
     if max_bytes is not None and len(data) > max_bytes:
@@ -247,8 +275,9 @@ def extract_text_from_bytes(
 
     _check_magic(ext, data, filename)
 
+    images = None
     if ext == ".pdf":
-        text = _extract_pdf(data, filename)
+        text, images = _extract_pdf(data, filename)
     elif ext == ".docx":
         text = _extract_docx(data, filename)
     elif ext == ".xlsx":
@@ -264,19 +293,25 @@ def extract_text_from_bytes(
 
     if not text.strip():
         raise EmptyDocumentError(f"{filename}: no extractable text", filename=filename)
-    return _truncate(text, max_chars) if max_chars is not None else text
+    return (_truncate(text, max_chars) if max_chars is not None else text), images
 
 
 def extract_text_from_path(
     file_path: str | Path,
     *,
+    filename_hint: str | None = None,
     max_bytes: int | None = MAX_DOC_BYTES,
     max_chars: int | None = MAX_EXTRACTED_CHARS_PER_DOC,
 ) -> str:
-    """Extract text from a file path using the same bytes-based parsers."""
+    """Extract text from a path, optionally using a logical filename.
+
+    Immutable workspace snapshots use content hashes as their physical names.
+    ``filename_hint`` preserves the original extension so format routing never
+    depends on that private storage detail.
+    """
     path = Path(file_path)
     return extract_text_from_bytes(
-        path.name,
+        filename_hint or path.name,
         path.read_bytes(),
         max_bytes=max_bytes,
         max_chars=max_chars,
@@ -286,6 +321,7 @@ def extract_text_from_path(
 async def extract_text_from_path_isolated(
     file_path: str | Path,
     *,
+    filename_hint: str | None = None,
     max_bytes: int | None = MAX_DOC_BYTES,
     max_chars: int | None = MAX_EXTRACTED_CHARS_PER_DOC,
     timeout: float = 120.0,
@@ -303,7 +339,11 @@ async def extract_text_from_path_isolated(
             "deeptutor.runtime.worker_tasks:extract_document_text",
             str(path),
             timeout=timeout,
-            kwargs={"max_bytes": max_bytes, "max_chars": max_chars},
+            kwargs={
+                "filename_hint": filename_hint,
+                "max_bytes": max_bytes,
+                "max_chars": max_chars,
+            },
         )
     except IsolatedWorkerError as exc:
         error_types: dict[str, type[DocumentExtractionError]] = {
@@ -318,7 +358,7 @@ async def extract_text_from_path_isolated(
         }
         error_type = error_types.get(exc.remote_type)
         if error_type is not None:
-            filename = str(exc.remote_attrs.get("filename") or path.name)
+            filename = str(exc.remote_attrs.get("filename") or filename_hint or path.name)
             raise error_type(str(exc), filename=filename) from exc
         if exc.remote_module == "builtins" and exc.remote_type in {
             "OSError",
@@ -329,13 +369,13 @@ async def extract_text_from_path_isolated(
         raise
     if not isinstance(result, str):
         raise DocumentExtractionError(
-            f"{path.name}: isolated extractor returned invalid output",
-            filename=path.name,
+            f"{filename_hint or path.name}: isolated extractor returned invalid output",
+            filename=filename_hint or path.name,
         )
     return result
 
 
-def _extract_pdf(data: bytes, filename: str) -> str:
+def _extract_pdf(data: bytes, filename: str) -> tuple[str, tuple[EmbeddedImage, ...] | None]:
     global fitz, PdfReader, _PypdfNotDecryptedError
     if fitz is _NOT_LOADED:
         try:
@@ -355,7 +395,21 @@ def _extract_pdf(data: bytes, filename: str) -> str:
                 pages = [
                     f"--- Page {i} ---\n{page.get_text() or ''}" for i, page in enumerate(doc, 1)
                 ]
-            return "\n\n".join(pages)
+            pdf_images = extract_pdf_images(data)
+            if pdf_images.collection.images:
+                marker_by_page: dict[int, list[str]] = {}
+                for page_number, indices in pdf_images.page_map:
+                    marker_by_page[page_number] = [
+                        build_marker(pdf_images.collection.images[index]) for index in indices
+                    ]
+                pages = [
+                    page_text + ("\n" + "\n".join(marker_by_page[i]) if i in marker_by_page else "")
+                    for i, page_text in enumerate(pages, 1)
+                ]
+                note = pdf_images.collection.summary_note()
+                if note:
+                    pages.append(note)
+            return "\n\n".join(pages), pdf_images.collection.images
         except CorruptDocumentError:
             raise
         except Exception as exc:
@@ -387,7 +441,7 @@ def _extract_pdf(data: bytes, filename: str) -> str:
             f"--- Page {i} ---\n{page.extract_text() or ''}"
             for i, page in enumerate(reader.pages, 1)
         ]
-        return "\n\n".join(pages)
+        return "\n\n".join(pages), None
     except CorruptDocumentError:
         raise
     except _PypdfNotDecryptedError as exc:
@@ -401,6 +455,27 @@ def _extract_pdf(data: bytes, filename: str) -> str:
 
 
 def _extract_docx(data: bytes, filename: str) -> str:
+    """Body text with inline ``[图片 N: name]`` markers where images sit.
+
+    The rich OOXML walk is primary: it sees table text that ``doc.paragraphs``
+    misses, and it is the only variant that knows where the pictures are. The
+    python-docx / raw-OOXML paths remain as fallbacks for documents the safe
+    XML parser refuses.
+    """
+    try:
+        rich = extract_docx_rich(data)
+    except Exception as exc:
+        rich = None
+        logger.info("docx rich extraction failed on %s; falling back: %s", filename, exc)
+
+    if rich is not None:
+        text = "\n\n".join(rich.paragraphs)
+        note = rich.collection.summary_note()
+        if note:
+            text = f"{text}\n\n{note}" if text else note
+        if text.strip():
+            return text
+
     global DocxDocument
     if DocxDocument is _NOT_LOADED:
         try:
@@ -422,7 +497,11 @@ def _extract_docx(data: bytes, filename: str) -> str:
             logger.info("python-docx failed on %s; falling back to raw OOXML: %s", filename, exc)
 
     fallback = _extract_docx_ooxml(data, filename)
-    if fallback.strip() and (not primary_text.strip() or len(fallback) > len(primary_text) * 1.2):
+    # The raw OOXML path shares the namespace-aware renderer used by rich
+    # extraction, so it preserves native math and table content that
+    # python-docx's ``Paragraph.text`` can silently flatten or omit. Prefer it
+    # whenever it succeeds; length is not a correctness signal for equations.
+    if fallback.strip():
         return fallback
     if primary_text.strip():
         return primary_text
@@ -463,21 +542,39 @@ def _extract_xlsx(data: bytes, filename: str) -> str:
         ) from exc
     try:
         sheets: list[str] = []
-        for sheet_name in wb.sheetnames:
-            ws = wb[sheet_name]
+        for ws in wb.worksheets:
             rows: list[str] = []
             for row in ws.iter_rows(values_only=True):
                 row_text = "\t".join(str(cell) if cell is not None else "" for cell in row)
                 if row_text.strip():
                     rows.append(row_text)
             if rows:
-                sheets.append(f"--- Sheet: {sheet_name} ---\n" + "\n".join(rows))
+                sheets.append(f"--- Sheet: {ws.title} ---\n" + "\n".join(rows))
         return "\n\n".join(sheets)
     finally:
         wb.close()
 
 
 def _extract_pptx(data: bytes, filename: str) -> str:
+    """Slide text with image markers, then the legacy text-only paths."""
+    try:
+        rich = extract_pptx_rich(data)
+    except Exception as exc:
+        rich = None
+        logger.info("pptx rich extraction failed on %s; falling back: %s", filename, exc)
+
+    if rich is not None and any(slide.strip() for slide in rich.slides):
+        rich_slides = [
+            f"--- Slide {index} ---\n{slide}".rstrip()
+            for index, slide in enumerate(rich.slides, 1)
+            if slide.strip()
+        ]
+        text = "\n\n".join(rich_slides)
+        note = rich.collection.summary_note()
+        if note:
+            text += f"\n\n{note}"
+        return text
+
     global PptxPresentation
     if PptxPresentation is _NOT_LOADED:
         try:
@@ -631,29 +728,61 @@ def _epub_html_members(names: list[str]) -> list[str]:
     return [name for name in names if _ext(name) in _EPUB_CONTENT_EXTENSIONS]
 
 
+def _epub_is_packaging_residue(name: str) -> bool:
+    """Whether an archive member is packaging leftovers, not book content.
+
+    macOS writes a ``__MACOSX/`` tree of AppleDouble resource forks (``._x``)
+    alongside the real files. They carry the content file's extension while
+    holding binary metadata, so a fallback that matches on extension alone
+    reads them as chapters.
+    """
+    return any(part == "__MACOSX" or part.startswith(".") for part in name.split("/") if part)
+
+
+def _epub_open_package(
+    zf: zipfile.ZipFile,
+    filename: str,
+) -> tuple[list[str], str, Any | None]:
+    """Locate an EPUB's package document: content members, OPF path, OPF root.
+
+    The standard chain is ``META-INF/container.xml`` -> ``rootfile`` -> OPF.
+    Finder's "Compress" wraps the selection in a folder, which puts that whole
+    chain one level down; looking only at the archive root made every such
+    book fall back to extension matching, losing spine order and picking up
+    ``__MACOSX`` resource forks as chapters (#1447). Resolving the wrapper
+    here keeps both readers of the package — spine and navigation — agreeing
+    on where the book is.
+    """
+    names = [name for name in zf.namelist() if not _epub_is_packaging_residue(name)]
+    container = next((name for name in names if name.endswith(_EPUB_CONTAINER_PATH)), "")
+    if not container:
+        return names, "", None
+    prefix = container[: -len(_EPUB_CONTAINER_PATH)]
+
+    container_root = _epub_parse_member(zf, container, filename)
+    if container_root is None:
+        return names, "", None
+
+    rootfile = ""
+    for node in container_root.iter():
+        if _local_name(node.tag) == "rootfile":
+            rootfile = node.get("full-path") or ""
+            break
+    opf_path = f"{prefix}{rootfile}" if rootfile else ""
+    if not opf_path or opf_path not in set(names):
+        return names, "", None
+
+    return names, opf_path, _epub_parse_member(zf, opf_path, filename)
+
+
 def _epub_content_files(zf: zipfile.ZipFile, filename: str) -> list[str]:
     """Resolve the XHTML content documents of an EPUB in reading order.
 
-    Follows the standard chain ``META-INF/container.xml`` -> OPF package
-    document -> spine ``itemref`` order. Falls back to every HTML/XHTML
-    member in archive order when package metadata is missing or unusable.
+    Falls back to every HTML/XHTML member in archive order when package
+    metadata is missing or unusable.
     """
-    names = zf.namelist()
+    names, opf_path, opf_root = _epub_open_package(zf, filename)
     name_set = set(names)
-
-    container_root = _epub_parse_member(zf, "META-INF/container.xml", filename)
-    if container_root is None:
-        return _epub_html_members(names)
-
-    opf_path = ""
-    for node in container_root.iter():
-        if _local_name(node.tag) == "rootfile":
-            opf_path = node.get("full-path") or ""
-            break
-    if not opf_path or opf_path not in name_set:
-        return _epub_html_members(names)
-
-    opf_root = _epub_parse_member(zf, opf_path, filename)
     if opf_root is None:
         return _epub_html_members(names)
 
@@ -695,20 +824,7 @@ def _epub_package_navigation(
     spine_members: list[str],
 ) -> list[EpubOutlineItem]:
     """Read EPUB3 nav or EPUB2 NCX entries and map them to spine locators."""
-    container_root = _epub_parse_member(zf, "META-INF/container.xml", filename)
-    if container_root is None:
-        return []
-    opf_path = next(
-        (
-            str(node.get("full-path") or "")
-            for node in container_root.iter()
-            if _local_name(node.tag) == "rootfile"
-        ),
-        "",
-    )
-    if not opf_path:
-        return []
-    opf_root = _epub_parse_member(zf, opf_path, filename)
+    _, opf_path, opf_root = _epub_open_package(zf, filename)
     if opf_root is None:
         return []
 
@@ -740,10 +856,15 @@ def _epub_package_navigation(
 
     locator_by_member = {member: index for index, member in enumerate(spine_members, start=1)}
 
-    def resolve_locator(href: str, base_member: str) -> int:
-        path = unquote(href.split("#", 1)[0])
+    def resolve_target(href: str, base_member: str) -> tuple[int, str, str]:
+        raw_path, separator, raw_anchor = href.partition("#")
+        path = unquote(raw_path)
         member = posixpath.normpath(posixpath.join(posixpath.dirname(base_member), path))
-        return locator_by_member.get(member, 0)
+        return (
+            locator_by_member.get(member, 0),
+            member,
+            unquote(raw_anchor) if separator else "",
+        )
 
     rows: list[EpubOutlineItem] = []
     if nav_member:
@@ -774,9 +895,19 @@ def _epub_package_navigation(
                         )
                         href = str(link.get("href") or "") if link is not None else ""
                         title = _epub_element_text(link) if link is not None else ""
-                        locator = resolve_locator(href, nav_member) if href else 0
+                        locator, source_href, source_anchor = (
+                            resolve_target(href, nav_member) if href else (0, "", "")
+                        )
                         if locator and title:
-                            rows.append(EpubOutlineItem(locator, title, max(1, level)))
+                            rows.append(
+                                EpubOutlineItem(
+                                    locator,
+                                    title,
+                                    max(1, level),
+                                    source_href,
+                                    source_anchor,
+                                )
+                            )
                         for item in child:
                             if _local_name(item.tag) == "ol":
                                 walk_nav(item, level + 1)
@@ -804,9 +935,19 @@ def _epub_package_navigation(
                     )
                     title = _epub_element_text(label) if label is not None else ""
                     href = str(content.get("src") or "") if content is not None else ""
-                    locator = resolve_locator(href, ncx_member) if href else 0
+                    locator, source_href, source_anchor = (
+                        resolve_target(href, ncx_member) if href else (0, "", "")
+                    )
                     if locator and title:
-                        rows.append(EpubOutlineItem(locator, title, max(1, level)))
+                        rows.append(
+                            EpubOutlineItem(
+                                locator,
+                                title,
+                                max(1, level),
+                                source_href,
+                                source_anchor,
+                            )
+                        )
                     walk_ncx(point, level + 1)
 
             nav_map = next(
@@ -847,6 +988,67 @@ def extract_epub_spine(
             units.append(EpubSpineUnit(href=member, text=text, title=heading))
         outline = _epub_package_navigation(zf, filename, members)
     return tuple(units), tuple(outline)
+
+
+def normalize_epub_archive(data: bytes, filename: str) -> bytes:
+    """Return an EPUB archive that browser OCF readers can open directly.
+
+    The text extractor understands Finder-style packages with a top-level
+    directory and ``__MACOSX`` residue. Browser EPUB readers are stricter: they
+    expect ``META-INF/container.xml`` at the archive root. Repack only those
+    non-conforming archives so ordinary books keep their original bytes.
+    """
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            _validate_epub_archive(zf, filename)
+            infos = [info for info in zf.infolist() if not info.is_dir()]
+            useful = [info for info in infos if not _epub_is_packaging_residue(info.filename)]
+            has_residue = len(useful) != len(infos)
+            container = next(
+                (info.filename for info in useful if info.filename.endswith(_EPUB_CONTAINER_PATH)),
+                "",
+            )
+            prefix = container[: -len(_EPUB_CONTAINER_PATH)] if container else ""
+            if prefix and not all(info.filename.startswith(prefix) for info in useful):
+                # A package document buried among unrelated root files is not
+                # a wrapped book. Leave it for the extractor's fallback path.
+                prefix = ""
+            if not prefix and not has_residue:
+                return data
+
+            output = io.BytesIO()
+            with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as normalized:
+                mimetype_name = f"{prefix}mimetype"
+                mimetype_info = next(
+                    (info for info in useful if info.filename == mimetype_name), None
+                )
+                if mimetype_info is None:
+                    normalized.writestr(
+                        "mimetype",
+                        b"application/epub+zip",
+                        compress_type=zipfile.ZIP_STORED,
+                    )
+                else:
+                    normalized.writestr(
+                        "mimetype",
+                        zf.read(mimetype_info),
+                        compress_type=zipfile.ZIP_STORED,
+                    )
+
+                for info in useful:
+                    name = info.filename[len(prefix) :] if prefix else info.filename
+                    if not name or name == "mimetype":
+                        continue
+                    normalized.writestr(name, zf.read(info), compress_type=zipfile.ZIP_DEFLATED)
+            return output.getvalue()
+    except zipfile.BadZipFile as exc:
+        raise CorruptDocumentError(
+            f"{filename}: failed to open Office ZIP package ({exc})", filename=filename
+        ) from exc
+    except OSError as exc:
+        raise CorruptDocumentError(
+            f"{filename}: failed to normalize EPUB archive ({exc})", filename=filename
+        ) from exc
 
 
 def _extract_epub(data: bytes, filename: str) -> str:
@@ -902,6 +1104,9 @@ def _parse_xml_member(zf: zipfile.ZipFile, member: str, filename: str) -> Any | 
         raw = zf.read(member)
     except KeyError:
         return None
+    from defusedxml import ElementTree as DefusedElementTree
+    from defusedxml.common import DefusedXmlException
+
     try:
         return DefusedElementTree.fromstring(raw)
     except (DefusedElementTree.ParseError, DefusedXmlException) as exc:
@@ -923,17 +1128,19 @@ def _collect_ooxml_text(node: Any) -> str:
     return "".join(parts).strip()
 
 
-def _extract_paragraph_text(root: Any) -> list[str]:
+def _extract_paragraph_text(
+    root: Any, *, renderer: Callable[[Any], str] = _collect_ooxml_text
+) -> list[str]:
     paragraphs: list[str] = []
     for node in root.iter():
         if _local_name(node.tag) != "p":
             continue
-        text = _collect_ooxml_text(node)
+        text = renderer(node).strip()
         if text:
             paragraphs.append(text)
     if paragraphs:
         return paragraphs
-    text = _collect_ooxml_text(root)
+    text = renderer(root).strip()
     return [text] if text else []
 
 
@@ -954,8 +1161,25 @@ def _extract_docx_ooxml(data: bytes, filename: str) -> str:
             root = _parse_xml_member(zf, member, filename)
             if root is None:
                 continue
-            chunks.extend(_extract_paragraph_text(root))
+            chunks.extend(_extract_paragraph_text(root, renderer=render_docx_text))
         return "\n\n".join(chunks)
+
+
+def _xlsx_string_item_text(node: Any) -> str:
+    """Text of a SpreadsheetML string item (``<si>`` or ``<is>``).
+
+    Only the plain ``<t>`` and rich-text ``<r><t>`` runs are cell text.
+    ``<rPh>`` runs hold phonetic readings (furigana) for East Asian text and
+    are not part of the value, matching what openpyxl and Excel show.
+    """
+    parts: list[str] = []
+    for child in node:
+        name = _local_name(child.tag)
+        if name == "t":
+            parts.append(child.text or "")
+        elif name == "r":
+            parts.extend(sub.text or "" for sub in child if _local_name(sub.tag) == "t")
+    return "".join(parts).strip()
 
 
 def _xlsx_shared_strings(zf: zipfile.ZipFile, filename: str) -> list[str]:
@@ -966,30 +1190,44 @@ def _xlsx_shared_strings(zf: zipfile.ZipFile, filename: str) -> list[str]:
     for node in root:
         if _local_name(node.tag) != "si":
             continue
-        strings.append(_collect_ooxml_text(node))
+        strings.append(_xlsx_string_item_text(node))
     return strings
 
 
-def _xlsx_sheet_names(zf: zipfile.ZipFile, filename: str) -> dict[str, str]:
+def _xlsx_sheet_names(zf: zipfile.ZipFile, filename: str) -> dict[str, str] | None:
+    """Resolve worksheet parts and titles in workbook order, when available."""
     root = _parse_xml_member(zf, "xl/workbook.xml", filename)
-    if root is None:
-        return {}
+    rels = _parse_xml_member(zf, "xl/_rels/workbook.xml.rels", filename)
+    if root is None or rels is None:
+        return None
+    targets = {
+        node.get("Id"): node.get("Target", "")
+        for node in rels
+        if _local_name(node.tag) == "Relationship" and node.get("TargetMode") != "External"
+    }
+    members = set(zf.namelist())
     out: dict[str, str] = {}
-    index = 1
     for node in root.iter():
         if _local_name(node.tag) != "sheet":
             continue
-        sheet_name = node.attrib.get("name") or f"sheet{index}"
-        sheet_id = node.attrib.get("sheetId") or str(index)
-        out[f"xl/worksheets/sheet{sheet_id}.xml"] = sheet_name
-        index += 1
+        rid = node.get("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id")
+        target = targets.get(rid, "")
+        if not target:
+            continue
+        member = posixpath.normpath(
+            target.lstrip("/") if target.startswith("/") else f"xl/{target}"
+        )
+        if member in members:
+            out[member] = node.get("name") or f"sheet{len(out) + 1}"
     return out
 
 
 def _xlsx_cell_text(cell: Any, shared_strings: list[str]) -> str:
     cell_type = cell.attrib.get("t", "")
     if cell_type == "inlineStr":
-        return _collect_ooxml_text(cell)
+        return "".join(
+            _xlsx_string_item_text(child) for child in cell if _local_name(child.tag) == "is"
+        )
 
     value = ""
     for child in cell:
@@ -1009,15 +1247,18 @@ def _extract_xlsx_ooxml(data: bytes, filename: str) -> str:
     with _open_ooxml(data, filename) as zf:
         shared_strings = _xlsx_shared_strings(zf, filename)
         sheet_names = _xlsx_sheet_names(zf, filename)
-        sheet_members = sorted(
-            (name for name in zf.namelist() if re.match(r"xl/worksheets/sheet\d+\.xml$", name)),
-            key=lambda name: [
-                int(part) if part.isdigit() else part for part in re.split(r"(\d+)", name)
-            ],
-        )
+        if sheet_names is None:
+            # Keep best-effort extraction for archives without workbook metadata.
+            sheet_members = sorted(
+                (name for name in zf.namelist() if re.match(r"xl/worksheets/sheet\d+\.xml$", name)),
+                key=lambda name: [
+                    int(part) if part.isdigit() else part for part in re.split(r"(\d+)", name)
+                ],
+            )
+            sheet_names = {member: f"sheet{index}" for index, member in enumerate(sheet_members, 1)}
 
         sheets: list[str] = []
-        for index, member in enumerate(sheet_members, 1):
+        for member, sheet_name in sheet_names.items():
             root = _parse_xml_member(zf, member, filename)
             if root is None:
                 continue
@@ -1025,28 +1266,34 @@ def _extract_xlsx_ooxml(data: bytes, filename: str) -> str:
             for row in root.iter():
                 if _local_name(row.tag) != "row":
                     continue
-                cells = [
-                    _xlsx_cell_text(cell, shared_strings)
-                    for cell in row
-                    if _local_name(cell.tag) == "c"
-                ]
+                cells: list[str] = []
+                for cell in row:
+                    if _local_name(cell.tag) != "c":
+                        continue
+                    reference = re.fullmatch(r"([A-Za-z]{1,3})[1-9]\d*", cell.get("r", ""))
+                    column = 0
+                    if reference:
+                        for letter in reference.group(1).upper():
+                            column = column * 26 + ord(letter) - ord("A") + 1
+                    text = _xlsx_cell_text(cell, shared_strings)
+                    # XFD is the final Excel column. Invalid/missing references
+                    # keep the legacy sequential fallback without huge padding.
+                    if 1 <= column <= 16384:
+                        cells.extend([""] * max(0, column - len(cells)))
+                        cells[column - 1] = text
+                    else:
+                        cells.append(text)
                 row_text = "\t".join(cells)
                 if row_text.strip():
                     rows.append(row_text)
             if rows:
-                sheet_name = sheet_names.get(member, f"sheet{index}")
                 sheets.append(f"--- Sheet: {sheet_name} ---\n" + "\n".join(rows))
         return "\n\n".join(sheets)
 
 
 def _extract_pptx_ooxml(data: bytes, filename: str) -> str:
     with _open_ooxml(data, filename) as zf:
-        slide_members = sorted(
-            (name for name in zf.namelist() if re.match(r"ppt/slides/slide\d+\.xml$", name)),
-            key=lambda name: [
-                int(part) if part.isdigit() else part for part in re.split(r"(\d+)", name)
-            ],
-        )
+        slide_members = ordered_pptx_slide_members(zf)
         slides: list[str] = []
         for index, member in enumerate(slide_members, 1):
             root = _parse_xml_member(zf, member, filename)
@@ -1079,8 +1326,52 @@ def _collect_pptx_shape_text(shape, out: list[str]) -> None:
         out.append(text)
 
 
+def _embedded_images_for_document(filename: str, data: bytes) -> tuple[EmbeddedImage, ...]:
+    """Best-effort embedded-image harvest for the chat attachment path.
+
+    Re-parses the document after the text pass (the shared text API stays
+    text-only for its many callers). Failures never fail the message — the
+    text extraction result stands on its own.
+    """
+    ext = _ext(filename)
+    try:
+        if ext == ".docx":
+            return extract_docx_rich(data).collection.images
+        if ext == ".pptx":
+            return extract_pptx_rich(data).collection.images
+        if ext == ".pdf":
+            return extract_pdf_images(data).collection.images
+    except Exception:
+        logger.info("embedded image extraction failed for %s", filename, exc_info=True)
+    return ()
+
+
+async def extract_chat_documents(records: list[dict]) -> tuple[list[str], list[dict]]:
+    """Keep native PDF text and image extraction off the API event loop."""
+    if not any(
+        _ext(str(record.get("filename") or "")) == ".pdf" and record.get("base64")
+        for record in records
+    ):
+        return extract_documents_from_records(records)
+
+    from deeptutor.runtime.isolated_worker import run_in_isolated_process
+
+    # Keep the full batch together so quotas and embedded image ordering match
+    # the in-process extraction. Resolve the policy in the caller's workspace.
+    # Image-heavy PDFs can take several minutes even with attachment size caps.
+    return await run_in_isolated_process(
+        "deeptutor.utils.document_extractor:extract_documents_from_records",
+        records,
+        timeout=600.0,
+        kwargs={"limits": _current_limits(), "retain_native_pdf_markdown": True},
+    )
+
+
 def extract_documents_from_records(
     records: Iterable[dict],
+    *,
+    limits: tuple[int, int, int, int] | None = None,
+    retain_native_pdf_markdown: bool = False,
 ) -> tuple[list[str], list[dict]]:
     """Process a list of attachment records from the WS payload.
 
@@ -1089,6 +1380,12 @@ def extract_documents_from_records(
     records:
         Raw attachment records as parsed by the turn runtime
         (``{"type", "url", "base64", "filename", "mime_type"}``).
+    limits:
+        Optional caller-resolved per-file and total byte and text quotas,
+        in the same order as ``_current_limits()``.
+    retain_native_pdf_markdown:
+        Include the complete native Markdown and source digest for the chat
+        parser to consume before saving attachment records.
 
     Returns
     -------
@@ -1101,13 +1398,23 @@ def extract_documents_from_records(
         stored under ``extracted_text`` so the chat UI can preview office
         documents without re-running the parser. Image / non-document
         records are returned unchanged.
+
+        Documents with embedded pictures additionally emit image-type
+        records (one per extracted picture, base64-filled, ``embedded``
+        flag set) immediately after the document's own record; callers
+        persist them so the multimodal pipeline forwards the pictures to
+        vision-capable models and the UI previews them inline.
     """
     doc_texts: list[str] = []
     updated: list[dict] = []
-    max_file_bytes, max_total_bytes, max_chars_per_doc, max_chars_total = _current_limits()
+    max_file_bytes, max_total_bytes, max_chars_per_doc, max_chars_total = (
+        limits if limits is not None else _current_limits()
+    )
     total_bytes = 0
     total_chars = 0
     over_quota = False
+    embedded_images = 0
+    embedded_image_bytes = 0
 
     for raw in records:
         record = dict(raw)
@@ -1146,13 +1453,14 @@ def extract_documents_from_records(
             continue
 
         total_bytes += len(data)
+        retain_markdown = retain_native_pdf_markdown and _ext(filename) == ".pdf"
 
         try:
-            text = extract_text_from_bytes(
+            text, images = _extract_document(
                 filename,
                 data,
                 max_bytes=max_file_bytes,
-                max_chars=max_chars_per_doc,
+                max_chars=None if retain_markdown else max_chars_per_doc,
             )
         except DocumentExtractionError as exc:
             logger.info("Document extraction failed for %s: %s", filename, exc)
@@ -1170,10 +1478,54 @@ def extract_documents_from_records(
             updated.append(record)
             continue
 
+        if retain_markdown:
+            if len(text) <= max_chars_per_doc:
+                # Capture parser output before chat truncation and image notices.
+                record["_native_pdf_markdown"] = (sha256(data).hexdigest(), text)
+            else:
+                text = _truncate(text, max_chars_per_doc)
+
         if len(text) > remaining_budget:
             text = (
                 text[:remaining_budget]
                 + f"... (truncated, {len(text)} chars total; turn quota hit)"
+            )
+
+        # Harvest embedded pictures and emit them as image-type records right
+        # after the document, so vision models see what the text refers to and
+        # the UI previews them like any pasted screenshot.
+        doc_id = str(record.get("id") or "")
+        stem = filename[: -len(_ext(filename))] or filename
+        # The PDF text pass already harvested the pictures for its page markers.
+        if images is None:
+            images = _embedded_images_for_document(filename, data)
+        emitted: list[EmbeddedImage] = []
+        for image in images:
+            if embedded_images >= MAX_EMBEDDED_IMAGES_PER_TURN:
+                break
+            if embedded_image_bytes + len(image.data) > MAX_EMBEDDED_IMAGE_BYTES_PER_TURN:
+                break
+            ext = f".{image.name.rsplit('.', 1)[-1]}" if "." in image.name else ".png"
+            embedded_images += 1
+            embedded_image_bytes += len(image.data)
+            emitted.append(image)
+            updated.append(
+                {
+                    "type": "image",
+                    "url": "",
+                    "base64": base64.b64encode(image.data).decode("ascii"),
+                    "filename": f"{stem}-图{image_index_from_name(image.name)}{ext}",
+                    "mime_type": image.mime_type,
+                    "id": f"{doc_id}-e{image_index_from_name(image.name):02d}" if doc_id else "",
+                    "embedded": True,
+                }
+            )
+        if images and len(emitted) < len(images):
+            text += f"\n[本文件还有 {len(images) - len(emitted)} 张图片因数量/大小上限未随消息提供]"
+        if emitted:
+            text += (
+                f"\n[本文件内嵌 {len(emitted)} 张图片，已作为图片附件随本条消息提供，"
+                "编号与本文件文本中的 [图片 N] 标记对应]"
             )
 
         total_chars += len(text)

@@ -8,18 +8,26 @@ may call it; it is not gated by per-user LLM grants.
 
 from __future__ import annotations
 
-import io
+import base64
+from collections.abc import AsyncGenerator
+from contextlib import aclosing
+import json
 import logging
-import wave
 
-from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile, status
+from fastapi import APIRouter, File, Form, HTTPException, Request, Response, UploadFile, status
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
+from starlette.types import Receive, Scope, Send
 
+from deeptutor.multi_user.context import get_current_user
 from deeptutor.services.voice import (
     VoiceProviderError,
+    synthesize_for_playback,
     synthesize_speech,
     transcribe_audio,
 )
+from deeptutor.services.voice.audio import _parse_pcm_content_type, _pcm16_to_wav
+from deeptutor.services.voice.base import PLAYBACK_SAMPLE_RATE, VoiceProviderTimeout
 
 logger = logging.getLogger(__name__)
 
@@ -27,9 +35,6 @@ router = APIRouter()
 
 # Guard against pathological uploads (the providers cap well below this anyway).
 _MAX_AUDIO_BYTES = 25 * 1024 * 1024  # 25 MB, matching OpenAI's limit.
-_DEFAULT_PCM_SAMPLE_RATE = 24_000
-_DEFAULT_PCM_CHANNELS = 1
-_PCM16_SAMPLE_WIDTH = 2
 
 
 class TTSRequest(BaseModel):
@@ -40,52 +45,65 @@ class TTSRequest(BaseModel):
     format: str | None = None
 
 
-def _parse_pcm_content_type(content_type: str) -> tuple[int, int] | None:
-    """Return ``(sample_rate, channels)`` when a provider sent raw PCM audio."""
-    media_type, *params = (content_type or "").split(";")
-    if media_type.strip().lower() not in {"audio/pcm", "audio/x-pcm", "audio/l16"}:
-        return None
-    sample_rate = _DEFAULT_PCM_SAMPLE_RATE
-    channels = _DEFAULT_PCM_CHANNELS
-    for item in params:
-        key, sep, value = item.strip().partition("=")
-        if not sep:
-            continue
-        key = key.strip().lower()
-        value = value.strip().strip('"')
+class _PlaybackResponse(StreamingResponse):
+    def __init__(self, first: bytes, chunks: AsyncGenerator[bytes, None]) -> None:
+        self.chunks = chunks
+        super().__init__(
+            self._events(first),
+            media_type="application/x-ndjson",
+            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+        )
+
+    @staticmethod
+    def _audio_event(chunk: bytes) -> str:
+        pcm = base64.b64encode(chunk).decode("ascii")
+        return json.dumps({"pcm": pcm, "sample_rate": PLAYBACK_SAMPLE_RATE}) + "\n"
+
+    async def _events(self, first: bytes) -> AsyncGenerator[str, None]:
+        yield self._audio_event(first)
         try:
-            parsed = int(value)
-        except ValueError:
-            continue
-        if key in {"rate", "sample-rate", "samplerate"} and parsed > 0:
-            sample_rate = parsed
-        elif key in {"channels", "channel"} and parsed > 0:
-            channels = parsed
-    return sample_rate, channels
+            async for chunk in self.chunks:
+                yield self._audio_event(chunk)
+        except VoiceProviderError:
+            # Headers have been sent. Signal an incomplete stream without
+            # exposing provider response bodies.
+            logger.warning("Streaming TTS failed")
+            yield '{"error":"Speech synthesis failed."}\n'
+            return
+        yield '{"done":true}\n'
 
-
-def _pcm16_to_wav(audio: bytes, *, sample_rate: int, channels: int) -> bytes:
-    """Wrap provider PCM16 bytes in a WAV container browsers can play."""
-    buffer = io.BytesIO()
-    with wave.open(buffer, "wb") as wav:
-        wav.setnchannels(channels)
-        wav.setsampwidth(_PCM16_SAMPLE_WIDTH)
-        wav.setframerate(sample_rate)
-        wav.writeframes(audio)
-    return buffer.getvalue()
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        # Also close a primed provider stream when sending headers/audio fails.
+        async with aclosing(self.chunks):
+            await super().__call__(scope, receive, send)
 
 
 @router.post("/tts")
-async def text_to_speech(payload: TTSRequest) -> Response:
+async def text_to_speech(payload: TTSRequest, request: Request) -> Response:
     """Synthesize ``text`` to audio using the active TTS provider."""
     try:
-        audio, content_type = await synthesize_speech(
-            payload.text,
-            voice=payload.voice,
-            response_format=payload.format,
-        )
+        accepted = [part.strip().lower() for part in request.headers.get("accept", "").split(",")]
+        if payload.format is None and "application/x-ndjson" in accepted:
+            result = await synthesize_for_playback(
+                payload.text, voice=payload.voice, replay_for_user=get_current_user().id
+            )
+            if not isinstance(result, tuple):
+                first = await anext(result, None)
+                if first is None:
+                    raise VoiceProviderError("Speech provider returned empty audio.")
+                return _PlaybackResponse(first, result)
+            audio, content_type = result
+        else:
+            audio, content_type = await synthesize_speech(
+                payload.text,
+                voice=payload.voice,
+                response_format=payload.format,
+                replay_for_user=get_current_user().id,
+            )
     except ValueError as exc:  # missing/invalid configuration
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except VoiceProviderTimeout as exc:
+        raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail=str(exc)) from exc
     except VoiceProviderError as exc:
         logger.warning("TTS provider error: %s", exc)
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc

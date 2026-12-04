@@ -37,9 +37,11 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 import logging
+import re
 import time
 from typing import Any
 
+from deeptutor.services.prompt.language import is_chinese as _is_zh
 from deeptutor.services.singleflight_cache import AsyncSingleFlightTTLCache
 
 logger = logging.getLogger(__name__)
@@ -234,10 +236,6 @@ _SYSTEM_ZH = """你要写出学习者此刻**可以问导师的一个问题**。
 差："路由是按意图选工具，对吧？"  <- 把答案说出来了"""
 
 
-def _is_zh(language: str) -> bool:
-    return str(language or "en").lower().startswith("zh")
-
-
 def _render(material: _Material, zh: bool) -> str:
     lines: list[str] = []
     if zh:
@@ -289,11 +287,20 @@ def _sanitize(raw: str, language: str) -> str:
     signal that the model wrote a question rather than the answer it was told
     not to write.
     """
-    text = " ".join(str(raw or "").split())
-    # Models reach for a fence or a leading bullet even when told not to.
-    for fence in ("```", "「", "」", '"', "'", "“", "”", "‘", "’"):
-        text = text.replace(fence, "")
-    text = text.lstrip("-•*# ").strip()
+    text = " ".join(str(raw or "").replace("```", " ").split())
+    # Models reach for a fence, a leading bullet or wrapping quotes even when
+    # told not to. A marker needs trailing space: "-3", "*args" and "#include"
+    # are text. Strip it before unwrapping, so '- "Why?"' still ends in "?".
+    text = re.sub(r"^(?:•\s*|[-*#]+\s+)+", "", text).strip()
+    # Only unwrap the outer quote pair: inner quotes and apostrophes are text.
+    if len(text) >= 2 and (text[0], text[-1]) in {
+        ('"', '"'),
+        ("'", "'"),
+        ("“", "”"),
+        ("‘", "’"),
+        ("「", "」"),
+    }:
+        text = text[1:-1].strip()
     if not text:
         return ""
     # A model that ignored "the question alone" usually answers first and asks
@@ -325,11 +332,11 @@ async def _generate(path_id: str, session_id: str, key_hint: str) -> AskHint:
 
     try:
         from deeptutor.services.llm import complete
-        from deeptutor.services.model_selection.tasks import task_llm_scope
+        from deeptutor.services.model_selection.tasks import TaskKind, task_llm_scope
 
         # Same call class as titles and starter lines — short, frequent, and
         # nobody asked for it — so it runs on the task model when one is set.
-        with task_llm_scope():
+        with task_llm_scope(TaskKind.MASTERY_ASK_HINT):
             raw = await asyncio.wait_for(
                 complete(
                     prompt=_render(material, zh),

@@ -11,6 +11,7 @@ import yaml
 
 from deeptutor.runtime.home import PACKAGE_ROOT
 from deeptutor.services.config import parse_language
+from deeptutor.services.prompt.shared import clear_shared_cache, expand_shared
 
 
 class PromptManager:
@@ -32,6 +33,7 @@ class PromptManager:
         "question",
         "co_writer",
         "math_animator",
+        "video_lesson",
         "book",
         "notebook",
         "visualize",
@@ -44,6 +46,10 @@ class PromptManager:
         "book": "book",
         "co_writer": "co_writer",
         "capabilities": "capabilities",
+        # A capability that owns a whole loop keeps its prompt pack beside its
+        # code rather than under agents/, so the pack and the tools it
+        # describes are read and reviewed together.
+        "mastery": "capabilities/mastery",
     }
 
     def __new__(cls) -> "PromptManager":
@@ -112,10 +118,13 @@ class PromptManager:
                 if prompt_file and prompt_file.exists():
                     try:
                         with open(prompt_file, encoding="utf-8") as f:
-                            return yaml.safe_load(f) or {}
+                            data = yaml.safe_load(f) or {}
                     except Exception as e:
                         print(f"Warning: Failed to load {prompt_file}: {e}")
                         continue
+                    # Outside the try: a broken {{shared:...}} marker is a bug
+                    # in the pack and must not silently load another language.
+                    return expand_shared(data, lang)
 
         print(f"Warning: No prompt file found for {module_name}/{agent_name}")
         return {}
@@ -136,8 +145,11 @@ class PromptManager:
     def _candidate_prompt_dirs(self, module_name: str) -> list[Path]:
         """Return legacy and current prompt roots for a module."""
         if module_name in self.NON_AGENT_MODULES:
-            legacy_dir = PACKAGE_ROOT / "src" / module_name / "prompts"
-            current_dir = PACKAGE_ROOT / "deeptutor" / module_name / "prompts"
+            # The mapped value is the on-disk path, which is not always the
+            # module name (a capability-owned pack lives one level deeper).
+            component = self.NON_AGENT_MODULES[module_name]
+            legacy_dir = PACKAGE_ROOT / "src" / component / "prompts"
+            current_dir = PACKAGE_ROOT / "deeptutor" / component / "prompts"
             return [legacy_dir, current_dir]
 
         legacy_dir = PACKAGE_ROOT / "src" / "agents" / module_name / "prompts"
@@ -221,6 +233,9 @@ class PromptManager:
                 del self._cache[key]
         else:
             self._cache.clear()
+        # Packs are cached with their fragments already expanded; a cleared
+        # pack must also pick up edits to fragments/*.yaml.
+        clear_shared_cache()
 
     def reload_prompts(
         self,
@@ -235,6 +250,7 @@ class PromptManager:
 
         if cache_key in self._cache:
             del self._cache[cache_key]
+        clear_shared_cache()
 
         return self.load_prompts(module_name, agent_name, language, subdirectory)
 

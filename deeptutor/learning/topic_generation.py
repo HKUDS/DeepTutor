@@ -247,6 +247,17 @@ async def ground_topic_sources(
     query = f"{str(name or '').strip()}\n{str(goal or '').strip()}".strip()[:2_000]
 
     async def ground(source: TopicSource) -> TopicSource:
+        from deeptutor.services.workspace.knowledge import learning_source_access
+
+        refs = (
+            [source.source_id]
+            if source.kind == TopicSourceKind.KNOWLEDGE_BASE
+            else [source.metadata.get("kb_name", "")]
+        )
+        with learning_source_access(refs):
+            return await ground_one(source)
+
+    async def ground_one(source: TopicSource) -> TopicSource:
         if source.kind == TopicSourceKind.FILE:
             return await _ground_file_source(source)
         return await _ground_knowledge_base_source(source, query=query)
@@ -259,6 +270,29 @@ async def ground_topic_sources(
             )
         )
     )
+
+
+#: Keys a model reaches for when asked for a module's purpose. The prompt asks
+#: for ``objective``; the rest are what models substitute for it in practice,
+#: and a purpose written under the wrong key is still a purpose.
+_MODULE_OBJECTIVE_KEYS = ("objective", "goal", "purpose", "summary", "description")
+#: One sentence. Long enough to state a purpose, short enough that a whole
+#: outline's worth of them still fits beside the map.
+_MAX_MODULE_OBJECTIVE = 300
+
+
+def _module_objective(raw_module: dict[str, Any]) -> str:
+    """The one-sentence purpose a module was designed around, if it has one.
+
+    Never raises and never blocks a module: an outline without objectives is
+    the pre-existing shape, so a missing one degrades to empty rather than
+    failing generation that would otherwise have succeeded.
+    """
+    for key in _MODULE_OBJECTIVE_KEYS:
+        value = raw_module.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()[:_MAX_MODULE_OBJECTIVE]
+    return ""
 
 
 def _new_entity_id(prefix: str, reserved: set[str]) -> str:
@@ -278,6 +312,7 @@ def materialize_modules(
     strict: bool = False,
     existing_module_ids: set[str] | None = None,
     existing_objective_ids: set[str] | None = None,
+    existing_objective_counts: dict[str, int] | None = None,
     discarded_modules: list[dict[str, Any]] | None = None,
     module_limit: int = DEFAULT_MODULE_LIMIT,
 ) -> list[LearningModule]:
@@ -296,6 +331,9 @@ def materialize_modules(
     Position is presentation state, not identity. Existing ids are accepted
     only when the caller proves they belong to this topic; every new entity gets
     a collision-proof id so a deleted objective's evidence can never be reused.
+
+    An existing region may retain its stored waypoint count when that exceeds
+    the generation limit. This edit budget does not apply to new regions.
     """
     cap = max(1, min(int(module_limit or DEFAULT_MODULE_LIMIT), MAX_MODULE_LIMIT))
     if strict and len(raw_modules) > cap:
@@ -327,6 +365,7 @@ def materialize_modules(
                 raise TopicGenerationError(f"Route region {module_index + 1} needs a name")
             record_discard(module_index, "module name is missing")
             continue
+        module_objective = _module_objective(raw_module)
         requested_module_id = str(raw_module.get("id") or "").strip()
         if requested_module_id in allowed_modules and requested_module_id not in used_modules:
             module_id = requested_module_id
@@ -349,12 +388,15 @@ def materialize_modules(
             raise TopicGenerationError(
                 f"Route region {module_index + 1} needs at least one waypoint"
             )
-        if strict and len(raw_kps) > _MAX_OBJECTIVES_PER_MODULE:
+        objective_limit = _MAX_OBJECTIVES_PER_MODULE
+        if module_id in allowed_modules and existing_objective_counts is not None:
+            objective_limit = max(objective_limit, existing_objective_counts.get(module_id, 0))
+        if strict and len(raw_kps) > objective_limit:
             raise TopicGenerationError(
                 f"Route region {module_index + 1} may have at most "
-                f"{_MAX_OBJECTIVES_PER_MODULE} waypoints; it has {len(raw_kps)}"
+                f"{objective_limit} waypoints; it has {len(raw_kps)}"
             )
-        for kp_index, raw_kp in enumerate(raw_kps[:_MAX_OBJECTIVES_PER_MODULE]):
+        for kp_index, raw_kp in enumerate(raw_kps[:objective_limit]):
             if not isinstance(raw_kp, dict):
                 if strict:
                     raise TopicGenerationError(
@@ -402,6 +444,7 @@ def materialize_modules(
                     name=module_name,
                     order=len(modules),
                     pass_threshold=0.7,
+                    objective=module_objective,
                     knowledge_points=knowledge_points,
                 )
             )

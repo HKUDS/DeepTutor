@@ -1,4 +1,7 @@
 import { apiFetch, apiUrl } from "@/lib/api";
+import { filenameFromDisposition } from "@/lib/content-disposition";
+
+export { filenameFromDisposition } from "@/lib/content-disposition";
 
 // ── Immersive reading (materials under data/user/workspace/reading) ──
 //
@@ -65,6 +68,8 @@ export interface OutlineRow {
   title: string;
   level: number;
   synthesised: boolean;
+  source_href?: string;
+  source_anchor?: string;
 }
 
 export interface MaterialDetail extends MaterialInfo {
@@ -113,6 +118,12 @@ export interface AnnotationItem {
   rects: NormalisedRect[];
   source_anchor: string;
   selectors?: ReadingTextSelector[];
+  /**
+   * Selector validity against the current content revision. Backend revision
+   * migration marks rows "unresolved" or "ambiguous" when the stored quote
+   * no longer identifies exactly one passage in the new text.
+   */
+  resolution?: "resolved" | "unresolved" | "ambiguous";
   /** "user" or "assistant" — the model can annotate too. */
   author: string;
   created_at: number;
@@ -194,6 +205,7 @@ export interface ReadingExtensionManifest {
 }
 
 export interface ReadingExtensionResult {
+  quiz_help?: { question_id: string; hints_used: number };
   type: "card" | "quiz" | "feedback" | "browser_speech";
   title: string;
   message: string;
@@ -277,6 +289,68 @@ export async function getUnitText(
   );
 }
 
+export interface MaterialMediaItem {
+  name: string;
+  locator: number;
+  mime: string;
+  bytes: number;
+}
+
+/** Embedded images (DOCX/PPTX) with the locator each belongs to. */
+export async function getMaterialMedia(
+  materialId: string,
+): Promise<MaterialMediaItem[]> {
+  const payload: unknown = await unwrap(
+    await apiFetch(apiUrl(`${BASE}/materials/${materialId}/media`), {
+      cache: "no-store",
+    }),
+  );
+  if (!Array.isArray(payload)) return [];
+  return payload.filter(
+    (row): row is MaterialMediaItem =>
+      Boolean(row) &&
+      typeof row === "object" &&
+      typeof (row as MaterialMediaItem).name === "string" &&
+      Number.isFinite((row as MaterialMediaItem).locator),
+  );
+}
+
+/** Public URL for one stored embedded image. */
+export function materialMediaUrl(materialId: string, name: string): string {
+  return apiUrl(
+    `${BASE}/materials/${encodeURIComponent(materialId)}/media/${encodeURIComponent(name)}`,
+  );
+}
+
+export interface ReadingTranscript {
+  material_id: string;
+  revision: number;
+  unit_count: number;
+  truncated: boolean;
+  segments: {
+    locator: number;
+    text: string;
+    title: string;
+    source_href: string;
+  }[];
+}
+
+/**
+ * Every transcript segment of a timed material in one round trip.
+ *
+ * Segments follow the speaker's sentences, so a lecture has hundreds of them —
+ * one request each would be hundreds of requests to draw a single panel.
+ */
+export async function getReadingTranscript(
+  materialId: string,
+): Promise<ReadingTranscript> {
+  return unwrap(
+    await apiFetch(apiUrl(`${BASE}/materials/${materialId}/transcript`), {
+      cache: "no-store",
+    }),
+  );
+}
+
 export async function listReadingExtensions(): Promise<
   ReadingExtensionManifest[]
 > {
@@ -301,6 +375,8 @@ export async function runReadingExtension(
     locator: number;
     selection?: string;
     locale?: string;
+    question_id?: string;
+    help_request_id?: string;
   },
 ): Promise<ReadingExtensionResult> {
   return unwrap(
@@ -317,9 +393,122 @@ export async function runReadingExtension(
   );
 }
 
+/**
+ * Fetch natural speech for a stored reading unit.
+ *
+ * The request deliberately carries no text: the server re-reads the material
+ * unit and is the only side that can decide what restricted learners may hear.
+ */
+export async function readReadingAloudAudio(
+  materialId: string,
+  context: { locator: number },
+): Promise<Blob> {
+  const response = await apiFetch(
+    apiUrl(`${BASE}/materials/${materialId}/read-aloud`),
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(context),
+    },
+  );
+  if (response.ok) return response.blob();
+
+  let detail = `Request failed: ${response.status}`;
+  try {
+    const body = (await response.json()) as { detail?: unknown };
+    if (typeof body?.detail === "string" && body.detail) detail = body.detail;
+    else if (typeof body?.detail === "object" && body.detail !== null && "message" in body.detail) {
+      detail = String((body.detail as { message: unknown }).message);
+    }
+  } catch {
+    // Binary and proxy error bodies both fall back to the status message.
+  }
+  throw new Error(detail);
+}
+
+export interface ReadingQuizAnswer {
+  question_id: string;
+  selected_index: number;
+}
+
+export interface ReadingQuizAnswerVerdict {
+  question_id: string;
+  is_correct: boolean;
+  result: "correct" | "incorrect" | "partial" | "ungraded";
+}
+
+export interface ReadingQuizReward {
+  locator: number;
+  stars: number;
+  updated_at: number;
+  awarded: boolean;
+}
+
+/**
+ * Persist a reading Focus-Check on the server.
+ *
+ * The browser sends only the chosen index and shows the server's verdict
+ * after the answer has been saved successfully.
+ */
+export async function submitReadingQuizAnswers(
+  materialId: string,
+  payload: {
+    locator: number;
+    source_anchor?: string;
+    section_title?: string;
+    session_id?: string;
+    turn_id?: string;
+    submission_id?: string;
+    answers: ReadingQuizAnswer[];
+  },
+): Promise<{
+  answers: ReadingQuizAnswerVerdict[];
+  reward?: ReadingQuizReward;
+}> {
+  const data = await unwrap<{
+    answers?: ReadingQuizAnswerVerdict[];
+    reward?: ReadingQuizReward;
+  }>(
+    await apiFetch(
+      apiUrl(`${BASE}/materials/${materialId}/extensions/quiz/answers`),
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          locator: payload.locator,
+          source_anchor: payload.source_anchor || "",
+          section_title: payload.section_title || "",
+          session_id: payload.session_id || "",
+          turn_id: payload.turn_id || "",
+          submission_id: payload.submission_id || "",
+          answers: payload.answers.map((row) => ({
+            question_id: row.question_id,
+            selected_index: row.selected_index,
+          })),
+        }),
+      },
+    ),
+  );
+  return { answers: data.answers ?? [], reward: data.reward };
+}
+
+export async function listReadingQuizRewards(
+  materialId: string,
+): Promise<{ rewards: ReadingQuizReward[]; total_stars: number }> {
+  return unwrap(
+    await apiFetch(apiUrl(`${BASE}/materials/${materialId}/quiz/rewards`), {
+      cache: "no-store",
+    }),
+  );
+}
+
 /** URL of the original bytes. Served with Range support so pdf.js can stream. */
 export function rawMaterialUrl(materialId: string): string {
   return apiUrl(`${BASE}/materials/${materialId}/raw`);
+}
+
+export function renderMaterialUrl(materialId: string): string {
+  return apiUrl(`${BASE}/materials/${materialId}/render`);
 }
 
 export async function getReadingPosition(
@@ -336,7 +525,7 @@ export async function getReadingPosition(
 
 export async function saveReadingPosition(
   materialId: string,
-  position: Pick<ReadingPosition, "locator" | "source_anchor" | "percentage">,
+  position: Pick<ReadingPosition, "locator" | "source_anchor"> & Partial<Pick<ReadingPosition, "percentage">>,
 ): Promise<ReadingPosition> {
   return parseReadingPosition(
     await unwrap(
@@ -445,27 +634,4 @@ export async function fetchExport(
       response.headers.get("content-disposition"),
     ),
   };
-}
-
-/**
- * Parse a filename out of a Content-Disposition header.
- *
- * Prefers the RFC 5987 `filename*` form so non-ASCII titles (a Chinese paper,
- * say) keep their name instead of arriving as the stripped ASCII fallback.
- */
-export function filenameFromDisposition(
-  header: string | null,
-  fallback = "export",
-): string {
-  if (!header) return fallback;
-  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(header);
-  if (encoded?.[1]) {
-    try {
-      return decodeURIComponent(encoded[1].trim());
-    } catch {
-      // Malformed percent-encoding — fall through to the plain form.
-    }
-  }
-  const plain = /filename="?([^";]+)"?/i.exec(header);
-  return plain?.[1]?.trim() || fallback;
 }

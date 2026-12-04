@@ -13,9 +13,7 @@ import {
   MessageSquare,
   Microscope,
   PenLine,
-  Signpost,
   Sparkles,
-  Youtube,
   type LucideIcon,
 } from "lucide-react";
 
@@ -25,7 +23,7 @@ export type ToolName =
   | "brainstorm"
   | "geogebra_analysis"
   | "web_search"
-  | "code_execution"
+  | "exec"
   | "reason"
   | "paper_search"
   | "imagegen"
@@ -41,7 +39,7 @@ export const ALL_TOOLS: ToolDef[] = [
   { name: "brainstorm", label: "Brainstorm", icon: Lightbulb },
   { name: "geogebra_analysis", label: "GeoGebra", icon: Compass },
   { name: "web_search", label: "Web Search", icon: Globe },
-  { name: "code_execution", label: "Code", icon: Code2 },
+  { name: "exec", label: "Execute", icon: Code2 },
   { name: "reason", label: "Reason", icon: Sparkles },
   { name: "paper_search", label: "Arxiv Search", icon: FileSearch },
   { name: "imagegen", label: "Image Gen", icon: ImageIcon },
@@ -76,7 +74,7 @@ export const CHAT_CAPABILITIES: ChatCapabilityDef[] = [
       "brainstorm",
       "geogebra_analysis",
       "web_search",
-      "code_execution",
+      "exec",
       "reason",
       "paper_search",
       "imagegen",
@@ -89,8 +87,8 @@ export const CHAT_CAPABILITIES: ChatCapabilityDef[] = [
     label: "Solve",
     description: "Multi-step reasoning & problem solving",
     icon: BrainCircuit,
-    allowedTools: ["web_search", "code_execution", "reason"],
-    defaultTools: ["web_search", "code_execution", "reason"],
+    allowedTools: ["web_search", "exec", "reason"],
+    defaultTools: ["web_search", "exec", "reason"],
     secondary: true,
   },
   {
@@ -102,7 +100,7 @@ export const CHAT_CAPABILITIES: ChatCapabilityDef[] = [
       "brainstorm",
       "geogebra_analysis",
       "web_search",
-      "code_execution",
+      "exec",
       "reason",
       "paper_search",
       "imagegen",
@@ -115,16 +113,16 @@ export const CHAT_CAPABILITIES: ChatCapabilityDef[] = [
     label: "Quiz",
     description: "Auto-validated question generation",
     icon: PenLine,
-    allowedTools: ["web_search", "code_execution"],
-    defaultTools: ["web_search", "code_execution"],
+    allowedTools: ["web_search", "exec"],
+    defaultTools: ["web_search", "exec"],
   },
   {
     value: "deep_research",
     label: "Research",
     description: "Comprehensive multi-agent research",
     icon: Microscope,
-    allowedTools: ["web_search", "paper_search", "code_execution"],
-    defaultTools: ["web_search", "paper_search", "code_execution"],
+    allowedTools: ["web_search", "paper_search", "exec"],
+    defaultTools: ["web_search", "paper_search", "exec"],
     secondary: true,
   },
   {
@@ -137,20 +135,11 @@ export const CHAT_CAPABILITIES: ChatCapabilityDef[] = [
     defaultTools: [],
   },
   {
-    value: "immersive_watching",
-    label: "Immersive Watching",
-    description: "Learn from YouTube with timestamp-grounded tutoring",
-    icon: Youtube,
-    allowedTools: ["web_search", "code_execution", "reason"],
-    defaultTools: [],
-    secondary: true,
-  },
-  {
-    value: "course_study",
-    label: "Course Study",
-    description: "See where a course stands and what to do next",
-    icon: Signpost,
-    allowedTools: ["web_search", "code_execution", "reason"],
+    value: "video_lesson",
+    label: "Video Lesson",
+    description: "Turn a question into an animated explainer you can play",
+    icon: Clapperboard,
+    allowedTools: [],
     defaultTools: [],
   },
   {
@@ -158,15 +147,31 @@ export const CHAT_CAPABILITIES: ChatCapabilityDef[] = [
     label: "Mastery Path",
     description: "Mastery-based tutoring with a hard gate",
     icon: GraduationCap,
-    allowedTools: ["web_search", "code_execution"],
+    // The tutor runs its own loop, but on the same tool surface a chat turn
+    // gets: entering a course must not quietly take away a tool the learner
+    // turned on for themselves. Keep this in step with Chat's list above.
+    allowedTools: [
+      "brainstorm",
+      "geogebra_analysis",
+      "web_search",
+      "exec",
+      "reason",
+      "paper_search",
+      "imagegen",
+      "videogen",
+    ],
     defaultTools: [],
+    // Not offered in Home's action menu: it is the Mastery workspace's own
+    // loop, selected by being there rather than picked from a list.
     legacy: true,
   },
 ];
 
+/** The Mastery workspace's own action — the only one that screen runs. */
+export const MASTERY_CAPABILITY_VALUE = "mastery_path";
+
 export const VISIBLE_CHAT_CAPABILITIES = CHAT_CAPABILITIES.filter(
   (capability) =>
-    capability.value !== "course_study" &&
     capability.value !== "immersive_reading" &&
     !capability.legacy,
 );
@@ -174,9 +179,7 @@ export const VISIBLE_CHAT_CAPABILITIES = CHAT_CAPABILITIES.filter(
 /** Actions offered inside Reading and Mastery; workspace identity is separate. */
 export const WORKSPACE_CHAT_CAPABILITIES = CHAT_CAPABILITIES.filter(
   (capability) =>
-    capability.value !== "course_study" &&
-    capability.value !== "mastery_path" &&
-    capability.value !== "immersive_watching",
+    capability.value !== "mastery_path",
 );
 
 export function getChatCapability(value: string | null): ChatCapabilityDef {
@@ -223,11 +226,19 @@ export function mergeCapabilityPresentations(
           defaultTools: [...known.defaultTools],
         };
       }
-      const label =
-        typeof capability.manifest?.name === "string" &&
-        capability.manifest.name.trim()
+      // Extension manifests routinely set ``name`` to the capability id, so
+      // preferring the manifest outright surfaced rows reading "math_animator".
+      // A manifest name only wins when it says something the id does not; the
+      // humanized form ("Math Animator") is also what the locale files key on.
+      const humanized = humanizeCapabilityId(capability.id);
+      const manifestName =
+        typeof capability.manifest?.name === "string"
           ? capability.manifest.name.trim()
-          : humanizeCapabilityId(capability.id);
+          : "";
+      const label =
+        manifestName && manifestName !== capability.id
+          ? manifestName
+          : humanized;
       return {
         ...UNKNOWN_PRESENTATION,
         value: capability.id,
@@ -252,7 +263,6 @@ export function visibleCapabilityPresentations(
   return capabilities
     .filter(
       (capability) =>
-        capability.value !== "course_study" &&
         capability.value !== "immersive_reading" &&
         !capability.legacy,
     )

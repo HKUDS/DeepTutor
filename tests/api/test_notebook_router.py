@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+from hashlib import sha256
 import importlib
 from pathlib import Path
 
@@ -14,6 +16,7 @@ notebook_router = importlib.import_module("deeptutor.api.routers.question_notebo
 sessions_router = importlib.import_module("deeptutor.api.routers.sessions").router
 
 from deeptutor.services.session.sqlite_store import SQLiteSessionStore
+from deeptutor.services.storage.attachment_store import LocalDiskAttachmentStore
 
 
 def _build_app(store: SQLiteSessionStore) -> FastAPI:
@@ -35,18 +38,6 @@ def store(tmp_path: Path, monkeypatch) -> SQLiteSessionStore:
         lambda: instance,
     )
     return instance
-
-
-@pytest.fixture
-def course_service(tmp_path: Path, monkeypatch):
-    from deeptutor.services.courses import CourseService
-
-    service = CourseService(root=tmp_path / "courses")
-    monkeypatch.setattr(
-        "deeptutor.services.courses.get_course_service",
-        lambda: service,
-    )
-    return service
 
 
 def _quiz_answers():
@@ -74,26 +65,19 @@ def _quiz_answers():
     ]
 
 
-def _seed_course_session(
+def _seed_session(
     store: SQLiteSessionStore,
-    course_id: str,
     session_id: str,
     *questions: tuple[str, str, bool],
 ) -> str:
     session = asyncio.run(
-        store.create_session(title=f"Course session {session_id}", session_id=session_id)
+        store.create_session(title=f"Session {session_id}", session_id=session_id)
     )
-    asyncio.run(
-        store.update_session_preferences(
-            session["id"],
-            {"course_id": course_id},
-        )
-    )
-    asyncio.run(store.upsert_notebook_entries(session["id"], _make_course_items(*questions)))
+    asyncio.run(store.upsert_notebook_entries(session["id"], _make_items(*questions)))
     return session["id"]
 
 
-def _make_course_items(*questions: tuple[str, str, bool]) -> list[dict]:
+def _make_items(*questions: tuple[str, str, bool]) -> list[dict]:
     return [
         {"question_id": question_id, "question": question, "is_correct": is_correct}
         for question_id, question, is_correct in questions
@@ -107,70 +91,110 @@ def test_list_entries_empty(store: SQLiteSessionStore) -> None:
         assert resp.json() == {"items": [], "total": 0}
 
 
-def test_list_entries_filters_by_course_and_total(
-    store: SQLiteSessionStore, course_service
+def test_upsert_entry_persists_base64_answer_image(
+    store: SQLiteSessionStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    course_a = course_service.create(name="Course A")
-    course_b = course_service.create(name="Course B")
-    session_a = _seed_course_session(
-        store,
-        course_a.id,
-        "session-a",
-        ("a1", "A one?", False),
-        ("a2", "A two?", True),
-    )
-    _seed_course_session(
-        store,
-        course_b.id,
-        "session-b",
-        ("b1", "B one?", False),
+    session = asyncio.run(store.create_session(title="Image answer"))
+    attachment_store = LocalDiskAttachmentStore(root=tmp_path / "attachments")
+    monkeypatch.setattr(
+        "deeptutor.api.routers.question_notebook.get_attachment_store",
+        lambda: attachment_store,
     )
 
     with TestClient(_build_app(store)) as client:
-        response = client.get(
-            "/api/question-notebook/entries",
-            params={"course_id": course_a.id},
+        response = client.post(
+            "/api/question-notebook/entries/upsert",
+            json={
+                "session_id": session["id"],
+                "question_id": "image-question",
+                "question": "Identify the diagram.",
+                "user_answer_images": [
+                    {
+                        "id": "answer-image-1",
+                        "base64": base64.b64encode(b"image-bytes").decode("ascii"),
+                        "filename": "answer.png",
+                        "mime_type": "image/png",
+                    }
+                ],
+            },
         )
 
     assert response.status_code == 200
-    body = response.json()
-    assert body["total"] == 2
-    assert {item["question_id"] for item in body["items"]} == {"a1", "a2"}
-    assert {item["session_id"] for item in body["items"]} == {session_a}
+    assert response.json()["user_answer_images"] == [
+        {
+            "id": "answer-image-1",
+            # Pinned to the originating data scope; default workspace = empty id.
+            "url": (f"/files/attachments/{session['id']}/answer-image-1/answer.png?dt_workspace="),
+            "filename": "answer.png",
+            "mime_type": "image/png",
+        }
+    ]
+    stored_path = attachment_store.resolve_path(
+        session_id=session["id"],
+        attachment_id="answer-image-1",
+        filename="answer.png",
+    )
+    assert stored_path is not None
+    assert stored_path.read_bytes() == b"image-bytes"
 
 
-def test_list_entries_for_course_without_sessions_is_empty(
-    store: SQLiteSessionStore, course_service
+def test_independent_entry_uses_stable_answer_image_owner_and_cleans_up(
+    store: SQLiteSessionStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    empty_course = course_service.create(name="Empty course")
-    other_course = course_service.create(name="Other course")
-    _seed_course_session(
-        store,
-        other_course.id,
-        "other-session",
-        ("other", "Other course question?", False),
+    attachment_store = LocalDiskAttachmentStore(root=tmp_path / "attachments")
+    monkeypatch.setattr(
+        "deeptutor.api.routers.question_notebook.get_attachment_store",
+        lambda: attachment_store,
+    )
+    origin_ref = "document:guide.pdf:page-4"
+    owner = (
+        "question-notebook-" + sha256(f"document_analysis:{origin_ref}".encode()).hexdigest()[:24]
     )
 
     with TestClient(_build_app(store)) as client:
-        response = client.get(
-            "/api/question-notebook/entries",
-            params={"course_id": empty_course.id},
+        response = client.post(
+            "/api/question-notebook/entries/upsert",
+            json={
+                "origin_type": "document_analysis",
+                "origin_ref": origin_ref,
+                "question_id": "image-question",
+                "question": "Identify the diagram.",
+                "user_answer_images": [
+                    {
+                        "id": "answer-image-1",
+                        "base64": base64.b64encode(b"image-bytes").decode("ascii"),
+                        "filename": "answer.png",
+                        "mime_type": "image/png",
+                    }
+                ],
+            },
         )
+        assert response.status_code == 200
+        entry_id = response.json()["id"]
+        assert response.json()["user_answer_images"][0]["url"].startswith(
+            f"/files/attachments/{owner}/answer-image-1/"
+        )
+        stored_path = attachment_store.resolve_path(
+            session_id=owner,
+            attachment_id="answer-image-1",
+            filename="answer.png",
+        )
+        assert stored_path is not None and stored_path.read_bytes() == b"image-bytes"
 
-    assert response.status_code == 200
-    assert response.json() == {"items": [], "total": 0}
+        deleted = client.delete(f"/api/question-notebook/entries/{entry_id}")
+        assert deleted.status_code == 200
+
+    assert not stored_path.exists()
 
 
-def test_list_entries_without_course_id_remains_unfiltered(store: SQLiteSessionStore) -> None:
-    _seed_course_session(
+def test_list_entries_includes_all_sessions(store: SQLiteSessionStore) -> None:
+    _seed_session(
         store,
-        "course-a",
         "session-a",
         ("a1", "A one?", False),
     )
-    _seed_course_session(
+    _seed_session(
         store,
-        "course-b",
         "session-b",
         ("b1", "B one?", True),
     )
@@ -182,17 +206,6 @@ def test_list_entries_without_course_id_remains_unfiltered(store: SQLiteSessionS
     body = response.json()
     assert body["total"] == 2
     assert {item["question_id"] for item in body["items"]} == {"a1", "b1"}
-
-
-def test_list_entries_missing_course_returns_404(store: SQLiteSessionStore, course_service) -> None:
-    with TestClient(_build_app(store)) as client:
-        response = client.get(
-            "/api/question-notebook/entries",
-            params={"course_id": "course-missing"},
-        )
-
-    assert response.status_code == 404
-    assert response.json()["detail"] == "Course not found"
 
 
 def test_quiz_results_populates_notebook(store: SQLiteSessionStore) -> None:
@@ -494,3 +507,123 @@ def test_lookup_missing_entry_returns_204_when_missing_ok(store: SQLiteSessionSt
         )
         assert resp.status_code == 204
         assert resp.content == b""
+
+
+def test_assessment_v2_fields_round_trip_and_filters(store: SQLiteSessionStore) -> None:
+    session = asyncio.run(store.create_session(title="Review"))
+    asyncio.run(
+        store.upsert_notebook_entries(
+            session["id"],
+            [
+                {
+                    "question_id": "graded-wrong",
+                    "question": "Wrong?",
+                    "is_correct": False,
+                    "result": "incorrect",
+                    "assessment_type": "quiz",
+                    "source": "mastery_path",
+                    "mastery_path_id": "path-1",
+                    "knowledge_point_id": "kp-1",
+                },
+                {
+                    "question_id": "ungraded",
+                    "question": "Pending?",
+                    "is_correct": False,
+                    "result": "ungraded",
+                    "assessment_type": "review",
+                },
+                {
+                    "question_id": "book-old",
+                    "question": "Chapter?",
+                    "is_correct": False,
+                    "source": "book",
+                    "material_id": "book-1",
+                },
+            ],
+        )
+    )
+
+    with TestClient(_build_app(store)) as client:
+        all_rows = client.get("/api/question-notebook/entries").json()
+        assert all_rows["total"] == 3
+        ungraded = next(item for item in all_rows["items"] if item["question_id"] == "ungraded")
+        assert ungraded["result"] == "ungraded"
+        old_book = next(item for item in all_rows["items"] if item["question_id"] == "book-old")
+        assert old_book["source"] == "book"
+        assert old_book["result"] == "incorrect"
+
+        wrong = client.get("/api/question-notebook/entries", params={"is_correct": "false"}).json()
+        assert {item["question_id"] for item in wrong["items"]} == {"graded-wrong", "book-old"}
+
+        by_type = client.get(
+            "/api/question-notebook/entries", params={"assessment_type": "quiz"}
+        ).json()
+        assert {item["question_id"] for item in by_type["items"]} == {"graded-wrong"}
+
+        by_result = client.get(
+            "/api/question-notebook/entries", params={"result": "ungraded"}
+        ).json()
+        assert {item["question_id"] for item in by_result["items"]} == {"ungraded"}
+
+        by_link = client.get(
+            "/api/question-notebook/entries",
+            params={"mastery_path_id": "path-1", "knowledge_point_id": "kp-1"},
+        ).json()
+        assert {item["question_id"] for item in by_link["items"]} == {"graded-wrong"}
+
+        eid = next(
+            item["id"] for item in all_rows["items"] if item["question_id"] == "graded-wrong"
+        )
+        client.patch(f"/api/question-notebook/entries/{eid}", json={"resolved": True})
+        resolved = client.get("/api/question-notebook/entries", params={"resolved": "true"}).json()
+        assert eid in {item["id"] for item in resolved["items"]}
+        client.patch(f"/api/question-notebook/entries/{eid}", json={"resolved": False})
+        unresolved = client.get(
+            "/api/question-notebook/entries", params={"resolved": "false", "is_correct": "false"}
+        ).json()
+        assert eid in {item["id"] for item in unresolved["items"]}
+
+        client.post(
+            "/api/question-notebook/entries/upsert",
+            json={
+                "session_id": session["id"],
+                "question_id": "graded-wrong",
+                "question": "Wrong?",
+                "is_correct": False,
+                "result": "incorrect",
+                "assessment_type": "quiz",
+                "source": "mastery_path",
+                "mastery_path_id": "path-1",
+                "knowledge_point_id": "kp-1",
+            },
+        )
+        after = client.get("/api/question-notebook/entries").json()
+        assert after["total"] == 3
+
+
+def test_quiz_results_keep_a_judged_result(store: SQLiteSessionStore) -> None:
+    session = asyncio.run(store.create_session())
+    sid = session["id"]
+    answers = _quiz_answers()
+    answers[0].update(question_type="short_answer", options={}, user_answer="")
+    answers[0]["result"] = "ungraded"
+    answers[1]["result"] = "partial"
+    answers[1]["is_correct"] = False
+
+    with TestClient(_build_app(store)) as client:
+        resp = client.post(f"/api/sessions/{sid}/quiz-results", json={"answers": answers})
+        assert resp.status_code == 200
+        assert (
+            "1. [q1] Q: Capital of France? -> Answered: (blank) (Not graded)"
+            in resp.json()["content"]
+        )
+        assert "(Partially correct" in resp.json()["content"]
+        # A pending photo answer is neither right nor wrong in the score.
+        assert resp.json()["content"].endswith("Score: 0/1 (0%), 1 not graded")
+        items = client.get("/api/question-notebook/entries").json()["items"]
+
+    by_id = {item["question_id"]: item for item in items}
+    assert by_id["q1"]["result"] == "ungraded"
+    assert by_id["q2"]["result"] == "partial"
+    # Ungraded is not wrong; partial still counts as needing work.
+    assert asyncio.run(store.question_bank_stats())["wrong"] == 1

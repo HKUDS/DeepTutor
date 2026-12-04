@@ -2,6 +2,17 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
 
+// jsdom has no layout/ResizeObserver implementation. Geometry-specific tests
+// replace this with a controlled observer; unrelated component tests need only
+// the browser API shape so mounting the shared scroll hook remains possible.
+if (typeof globalThis.ResizeObserver === "undefined") {
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
+
 Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
   configurable: true,
   value: true,
@@ -46,6 +57,28 @@ Object.defineProperty(globalThis, "localStorage", {
 Object.defineProperty(globalThis, "sessionStorage", {
   configurable: true,
   value: new MemoryStorage(),
+});
+
+Object.defineProperty(window, "matchMedia", {
+  configurable: true,
+  value: vi.fn((query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(() => false),
+  })),
+});
+
+// jsdom intentionally leaves canvas rendering unimplemented and logs an error
+// every time a component probes for a 2D context. Tests that need drawing
+// provide their own mock; the shared default keeps unrelated render tests quiet.
+Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
+  configurable: true,
+  value: vi.fn(() => null),
 });
 
 const originalConsoleError = console.error;

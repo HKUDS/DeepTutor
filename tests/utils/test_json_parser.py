@@ -64,6 +64,17 @@ class TestParseJsonResponseMarkdown:
         result = parse_json_response(response)
         assert result == {"a": 1}
 
+    def test_code_snippet_block_before_json_block(self) -> None:
+        response = (
+            "The question uses this snippet:\n```python\nprint(len([1, 2]))\n```\n"
+            'Here is the result:\n```json\n{"answer": 2}\n```'
+        )
+        assert parse_json_response(response) == {"answer": 2}
+
+    def test_malformed_json_block_after_code_snippet_is_repaired(self) -> None:
+        response = '```python\nx = 1\n```\n```json\n{"answer": 2,}\n```'
+        assert parse_json_response(response) == {"answer": 2}
+
     def test_fenced_code_inside_json_string_is_not_extracted(self) -> None:
         payload = {
             "content": "Use this example:\n```python\nprint('hello')\n```",
@@ -71,6 +82,16 @@ class TestParseJsonResponseMarkdown:
         }
 
         assert parse_json_response(json.dumps(payload)) == payload
+
+    @pytest.mark.parametrize("opener", ["```json\n", "```\n", "Here it is:\n```json\n"])
+    def test_fenced_code_inside_fenced_json_string_is_kept(self, opener: str) -> None:
+        payload = {
+            "explanation": "Use a loop.",
+            "code": "```python\nfor i in range(3):\n    print(i)\n```",
+        }
+        response = opener + json.dumps(payload, indent=2) + "\n```"
+
+        assert parse_json_response(response) == payload
 
 
 # ---------------------------------------------------------------------------
@@ -199,6 +220,31 @@ class TestParseJsonResponseThinkTags:
         response = '<think>reasoning here</think>\n```json\n{"answer": 42}\n```'
         assert parse_json_response(response) == {"answer": 42}
 
+    def test_fence_inside_think_block_is_not_the_payload(self) -> None:
+        """A JSON draft fenced inside the reasoning must not shadow the real object."""
+        response = '<think>Maybe ```json\n{"draft": 1}\n``` first</think>\n{"answer": 42}'
+        assert parse_json_response(response) == {"answer": 42}
+
+    def test_unlabeled_fence_inside_think_block_is_not_the_payload(self) -> None:
+        response = '<think>shape:\n```\n{"draft": 1}\n```</think>\n{"answer": 42}'
+        assert parse_json_response(response) == {"answer": 42}
+
+    def test_fence_in_string_after_think_draft_with_same_prefix(self) -> None:
+        """The truncated fenced block also occurs in the draft; decode the real block."""
+        response = (
+            '<think>```json\n{"code":"wrong"}\n```</think>\n'
+            '```json\n{"code":"```python\nright"}\n```'
+        )
+        assert parse_json_response(response) == {"code": "```python\nright"}
+
+    def test_escaped_fence_in_string_after_think_draft_with_same_prefix(self) -> None:
+        payload = {"code": "```python\nprint(1)\n```"}
+        response = (
+            '<think>```json\n{"code": "draft"}\n```</think>\n'
+            "```json\n" + json.dumps(payload) + "\n```"
+        )
+        assert parse_json_response(response) == payload
+
     def test_think_tag_case_insensitive(self) -> None:
         response = '<THINK>step by step</THINK>{"ok": true}'
         assert parse_json_response(response) == {"ok": True}
@@ -222,3 +268,13 @@ class TestParseJsonResponseThinkTags:
     def test_unclosed_think_prelude_without_braces(self) -> None:
         response = '<think>reasoning here, no JSON yet\n{"real":1}'
         assert parse_json_response(response, fallback=None) == {"real": 1}
+
+
+def test_explicit_json_fence_wins_over_unlabeled_example() -> None:
+    response = '```\n{"example": "longer example value"}\n```\n```JSON\n{"answer": 2}\n```'
+    assert parse_json_response(response) == {"answer": 2}
+
+
+def test_other_language_fences_are_not_json_candidates() -> None:
+    response = '```javascript\n{"example": "longer example value"}\n```\n{"answer": 2}'
+    assert parse_json_response(response) == {"answer": 2}

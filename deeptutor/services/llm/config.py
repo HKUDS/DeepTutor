@@ -16,7 +16,7 @@ from pathlib import Path
 import re
 from typing import TYPE_CHECKING, TypedDict
 
-from deeptutor.services.config import resolve_llm_runtime_config
+from deeptutor.services.config import get_model_catalog_service, resolve_llm_runtime_config
 from deeptutor.services.keypool import primary_api_key
 from deeptutor.services.provider_registry import (
     api_format_for_provider,
@@ -96,6 +96,9 @@ def _setup_openai_env_vars_early() -> None:
     environment regardless of entrypoint.
     """
     try:
+        # Imports in isolated workers must not create a catalog in the default home.
+        if not get_model_catalog_service().path.is_file():
+            return
         resolved = resolve_llm_runtime_config()
     except Exception:
         return
@@ -195,20 +198,24 @@ def _get_llm_config_from_resolver() -> LLMConfig:
     resolved = resolve_llm_runtime_config()
     if not resolved.model:
         raise LLMConfigError(
-            "No active LLM model is configured. Please set it in Settings > Catalog."
+            "No active LLM model is configured. Please set it in Settings > Language models."
         )
     if not resolved.effective_url and resolved.provider_mode != "oauth":
         raise LLMConfigError(
             "No effective LLM endpoint resolved. Please configure base_url or provider defaults."
         )
-    is_placeholder_key = resolved.api_key in {"", "no-key", "sk-no-key-required"}
+    # api_key may be a list (key pool); only the resolved primary key counts
+    # for the placeholder check — set membership on the raw list raises
+    # TypeError for unhashable list (PR #962 semantics).
+    primary_key = primary_api_key(resolved.api_key)
+    is_placeholder_key = primary_key in {None, "", "no-key", "sk-no-key-required"}
     if (
         resolved.provider_name == "openai"
         and resolved.provider_mode == "standard"
         and is_placeholder_key
     ):
         raise LLMConfigError(
-            "OpenAI API key is not configured. Set it in Settings > Catalog, "
+            "OpenAI API key is not configured. Set it in Settings > Providers, "
             "or select a local provider such as Ollama."
         )
     return LLMConfig(
@@ -309,17 +316,24 @@ def uses_max_completion_tokens(model: str) -> bool:
     return False
 
 
-def get_token_limit_kwargs(model: str, max_tokens: int) -> dict[str, int]:
+def get_token_limit_kwargs(
+    model: str, max_tokens: int, *, context_window: int | None = None
+) -> dict[str, int]:
     """
     Get the appropriate token limit parameter for the model.
 
     Args:
         model: The model name
-        max_tokens: The desired token limit
+        max_tokens: The desired token limit; lowered to the model's known output
+            limit and to half of ``context_window`` (see ``output_limits``)
+        context_window: The configured or detected context window, if any
 
     Returns:
         Dictionary with either {"max_tokens": value} or {"max_completion_tokens": value}
     """
+    from deeptutor.services.llm.output_limits import cap_output_tokens
+
+    max_tokens = cap_output_tokens(max_tokens, model=model, context_window=context_window)
     if uses_max_completion_tokens(model):
         return {"max_completion_tokens": max_tokens}
     return {"max_tokens": max_tokens}

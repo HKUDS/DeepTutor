@@ -18,7 +18,10 @@ from pydantic import TypeAdapter, ValidationError
 from deeptutor.api.contracts.turn_protocol import (
     PROTOCOL_VERSION,
     ClientCommand,
+    StartTurnCommand,
 )
+from deeptutor.services.session.protocol import NoLlmAccess
+from deeptutor.services.workspace.models import WorkspaceError
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -204,7 +207,14 @@ async def unified_websocket(ws: WebSocket) -> None:
                 )
                 continue
 
-            msg = command.model_dump(mode="python")
+            # A continuing turn omits workspace_id to inherit its binding.
+            # Filling defaults here would turn that omission into an explicit
+            # null (and also turn an omitted parent into a root-branch edit).
+            msg = (
+                command.to_payload()
+                if isinstance(command, StartTurnCommand)
+                else command.model_dump(mode="python")
+            )
 
             msg_type = msg.get("type")
 
@@ -217,7 +227,14 @@ async def unified_websocket(ws: WebSocket) -> None:
                             if key not in {"type", "protocol_version"}
                         }
                     )
-                except RuntimeError as exc:
+                except NoLlmAccess as exc:
+                    await send_protocol_error(
+                        str(exc),
+                        error_code="no_llm_access",
+                        session_id=str(msg.get("session_id") or ""),
+                    )
+                    continue
+                except (RuntimeError, WorkspaceError) as exc:
                     await send_error(
                         str(exc),
                         error_code="start_turn_rejected",
@@ -281,7 +298,10 @@ async def unified_websocket(ws: WebSocket) -> None:
                 if not turn_id:
                     await send_error("Missing turn_id.", error_code="missing_turn_id")
                     continue
-                accepted = await turns.cancel_turn(turn_id, command_id=str(msg["command_id"]))
+                # A successful Stop ACK must mean ownership has been released.
+                accepted = await turns.cancel_turn_and_wait(
+                    turn_id, command_id=str(msg["command_id"])
+                )
                 if not accepted:
                     await send_command_ack(
                         msg,
@@ -324,7 +344,7 @@ async def unified_websocket(ws: WebSocket) -> None:
                 overrides = msg.get("overrides") if isinstance(msg.get("overrides"), dict) else None
                 try:
                     _, turn = await turns.regenerate_last_turn(session_id, overrides=overrides)
-                except RuntimeError as exc:
+                except (RuntimeError, WorkspaceError) as exc:
                     await send_error(
                         str(exc),
                         error_code="regenerate_rejected",
@@ -346,6 +366,7 @@ async def unified_websocket(ws: WebSocket) -> None:
                     turn_id,
                     str(msg.get("content") or ""),
                     command_id=str(msg["command_id"]),
+                    withdraw=str(msg.get("withdraw") or "") or None,
                 )
                 if not accepted:
                     await send_command_ack(

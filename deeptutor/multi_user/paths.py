@@ -17,6 +17,7 @@ in place by :func:`migrate_legacy_multi_user_tree`.
 from __future__ import annotations
 
 from contextlib import contextmanager
+from contextvars import ContextVar
 import logging
 import os
 from pathlib import Path
@@ -40,6 +41,9 @@ LEGACY_MULTI_USER_ROOT = PROJECT_ROOT / "multi-user"
 USER_SECRETS_DIRNAME = "user-secrets"
 
 _path_services: dict[str, PathService] = {}
+_prepared_paths: ContextVar[tuple[UserScope, PathService] | None] = ContextVar(
+    "prepared_account_paths", default=None
+)
 
 _legacy_migration_lock = threading.Lock()
 _legacy_migration_done = False
@@ -150,15 +154,24 @@ def get_admin_path_service() -> PathService:
     return get_path_service_for_scope(admin_scope())
 
 
-def get_current_path_service() -> PathService:
+def get_account_path_service() -> PathService:
     from .context import get_current_user_or_none
 
     user = get_current_user_or_none()
     if user is None:
         return PathService.get_instance()
+    prepared = _prepared_paths.get()
+    if prepared is not None and prepared[0] is user.scope:
+        return prepared[1]
     if user.scope.kind == "user":
         ensure_scope_workspace(user.scope)
     return get_path_service_for_scope(user.scope)
+
+
+def get_current_path_service() -> PathService:
+    from deeptutor.services.workspace.context import scoped_path_service
+
+    return scoped_path_service(get_account_path_service())
 
 
 def _resolve_owner() -> tuple[str, PathService]:
@@ -173,7 +186,7 @@ def _resolve_owner() -> tuple[str, PathService]:
     "give up and assume admin" fallback fails open onto the most privileged
     account there is).
     """
-    from deeptutor.services.partners.scope import is_partner_user_id
+    from deeptutor.core.identities import is_partner_user_id
 
     from .context import get_current_user_or_none
 
@@ -208,7 +221,7 @@ def get_owner_path_service() -> PathService:
     return _resolve_owner()[1]
 
 
-def owner_secrets_dir(owner_id: str) -> Path:
+def owner_secrets_dir(owner_id: str, *, system_root: Path | None = None) -> Path:
     """Secrets directory of a *named* owner, independent of the request scope.
 
     Needed because not every reader runs inside a request: an MCP connection
@@ -217,7 +230,7 @@ def owner_secrets_dir(owner_id: str) -> Path:
     whoever happens to be current.
     """
     # SYSTEM_ROOT is read per call so a monkey-patched root (tests) is honored.
-    secrets_root = SYSTEM_ROOT / USER_SECRETS_DIRNAME
+    secrets_root = (system_root if system_root is not None else SYSTEM_ROOT) / USER_SECRETS_DIRNAME
     owner_dir = secrets_root / (owner_id or LOCAL_ADMIN_ID)
     owner_dir.mkdir(parents=True, exist_ok=True)
     # Re-asserted rather than assumed from ``ensure_system_dirs``: this is the
@@ -229,7 +242,7 @@ def owner_secrets_dir(owner_id: str) -> Path:
     return owner_dir.resolve()
 
 
-def get_owner_secrets_dir() -> Path:
+def get_owner_secrets_dir(*, runtime_home: Path | None = None) -> Path:
     """Owner-private directory for secrets the sandbox must never see.
 
     ``data/system`` is the one branch of the tree the sandbox runner does not
@@ -241,8 +254,13 @@ def get_owner_secrets_dir() -> Path:
 
     Laid out like a user root (``private/<asset>/``) so a store written against
     one can be pointed here without changing what it knows about its own files.
+    An explicit ``runtime_home`` supports callers such as ``init --home`` that
+    switch homes after this module's deployment paths have been initialized.
     """
-    return owner_secrets_dir(current_owner_id())
+    return owner_secrets_dir(
+        current_owner_id(),
+        system_root=runtime_home / "data" / "system" if runtime_home is not None else None,
+    )
 
 
 def current_owner_id() -> str:
@@ -251,11 +269,20 @@ def current_owner_id() -> str:
 
 
 @contextmanager
-def user_context(user: CurrentUser) -> Iterator[None]:
+def user_context(user: CurrentUser, *, prepare_paths: bool = False) -> Iterator[None]:
+    """Bind an account, optionally preparing its directories once for a batch of operations."""
+    from deeptutor.services.workspace.context import account_workspace_context
+
     from .context import reset_current_user, set_current_user
 
     token = set_current_user(user)
+    paths_token = None
     try:
-        yield
+        with account_workspace_context(user.scope.root):
+            if prepare_paths:
+                paths_token = _prepared_paths.set((user.scope, get_account_path_service()))
+            yield
     finally:
+        if paths_token is not None:
+            _prepared_paths.reset(paths_token)
         reset_current_user(token)

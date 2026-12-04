@@ -11,15 +11,110 @@ import pytest
 
 from deeptutor.capabilities.mastery.choices import (
     canonical_labels,
-    format_options,
     has_option_bodies,
     is_readable_choice_answer,
+    labelled_options,
     option_label_intent,
     parse_options,
+    read_option_objects,
     recover_options_from_turn,
     resolve_answer,
     resolve_choice_submission,
+    split_label_and_body,
 )
+
+# ── read_option_objects ─────────────────────────────────────────────────────
+
+
+def test_read_option_objects_defers_plain_strings_to_the_legacy_path():
+    """A list of strings needs group inference, which parse_options owns."""
+    assert read_option_objects(["A: first", "B: second"]) is None
+
+
+def test_read_option_objects_reads_the_structured_shape():
+    assert read_option_objects(
+        [{"label": "A", "body": "first answer"}, {"label": "B", "body": "second answer"}]
+    ) == ([{"label": "A", "body": "first answer"}, {"label": "B", "body": "second answer"}], [])
+
+
+def test_read_option_objects_reads_ask_users_key_names():
+    """`description` is ask_user's word for the same field; models mix them up."""
+    assert read_option_objects(
+        [{"label": "A", "description": "first answer"}, {"label": "b)", "description": "second"}]
+    ) == ([{"label": "A", "body": "first answer"}, {"label": "B", "body": "second"}], [])
+
+
+def test_read_option_objects_splits_a_label_that_carries_the_answer():
+    """The description beside it describes the choice; the card must not show it."""
+    assert read_option_objects(
+        [
+            {"label": "A: overwrite the old value", "description": "the reducer never ran"},
+            {"label": "B: concatenate both lists", "description": "the reducer ran"},
+        ]
+    ) == (
+        [
+            {"label": "A", "body": "overwrite the old value"},
+            {"label": "B", "body": "concatenate both lists"},
+        ],
+        [],
+    )
+
+
+def test_read_option_objects_leaves_an_unlabelled_body_unlabelled():
+    """Position decides the label — see labelled_options."""
+    assert read_option_objects([{"body": "first"}, "second"]) == (
+        [{"label": "", "body": "first"}, {"label": "", "body": "second"}],
+        [],
+    )
+
+
+def test_read_option_objects_keeps_a_bare_label_with_no_body():
+    """So registration rejects it as a bare label, not as an unreadable entry."""
+    assert read_option_objects([{"label": "A"}, {"label": "B", "body": "second"}]) == (
+        [{"label": "A", "body": ""}, {"label": "B", "body": "second"}],
+        [],
+    )
+
+
+def test_read_option_objects_reads_a_label_to_body_mapping():
+    assert read_option_objects({"A": "first", "B": "second"}) == (
+        [{"label": "A", "body": "first"}, {"label": "B", "body": "second"}],
+        [],
+    )
+
+
+def test_read_option_objects_reads_numeric_options():
+    assert read_option_objects([1, 2.5]) == (
+        [{"label": "", "body": "1"}, {"label": "", "body": "2.5"}],
+        [],
+    )
+
+
+@pytest.mark.parametrize("raw", ["A: first, B: second", 3, {"A": {"body": "first"}}])
+def test_read_option_objects_returns_none_for_a_payload_that_is_not_options(raw):
+    assert read_option_objects(raw) is None
+
+
+def test_read_option_objects_hands_back_what_it_cannot_read():
+    """So the rejection can name the shape the model actually sent."""
+    assert read_option_objects([{"foo": "bar"}, {"label": "B", "body": "second"}]) == (
+        [{"label": "B", "body": "second"}],
+        [{"foo": "bar"}],
+    )
+
+
+def test_labelled_options_fills_in_positions_and_keeps_given_labels():
+    assert labelled_options([{"label": "", "body": "first"}, {"label": "B", "body": "second"}]) == [
+        {"label": "A", "body": "first"},
+        {"label": "B", "body": "second"},
+    ]
+
+
+def test_split_label_and_body_leaves_unlabelled_text_whole():
+    assert split_label_and_body("A) first") == ("A", "first")
+    assert split_label_and_body("x - 1 = 0") == ("X", "1 = 0")
+    assert split_label_and_body("first answer") == ("", "first answer")
+
 
 # ── parse_options ────────────────────────────────────────────────────────────
 
@@ -102,14 +197,6 @@ def test_has_option_bodies_false_when_fewer_than_two():
     assert has_option_bodies({"A": "only one"}) is False
 
 
-# ── format_options ───────────────────────────────────────────────────────────
-
-
-def test_format_options_round_trips_with_parse():
-    options = {"A": "first", "B": "second"}
-    assert parse_options(format_options(options)) == options
-
-
 # ── resolve_answer ───────────────────────────────────────────────────────────
 
 
@@ -153,6 +240,38 @@ def test_resolve_answer_blank_when_ambiguous():
 
 def test_resolve_answer_blank_when_empty():
     assert resolve_answer("", {"A": "x", "B": "y"}) == ""
+
+
+def test_resolve_answer_tolerates_spacing_and_formatting_wrappers():
+    assert resolve_answer("x + 1", {"A": "x+1", "B": "x-1"}) == "A"
+    assert resolve_answer("梯度 下降", {"A": "梯度下降", "B": "牛顿法"}) == "A"
+    assert resolve_answer("$x^2 + 1$", {"A": "x^2 + 1", "B": "x^2 - 1"}) == "A"
+    assert resolve_answer("f(x)=2x", {"A": "$f(x) = 2x$", "B": "$f(x) = 3x$"}) == "A"
+    assert (
+        resolve_answer(
+            "**alpha** and `beta`",
+            {"A": "alpha and beta", "B": "gamma and delta"},
+        )
+        == "A"
+    )
+    assert resolve_answer("__alpha__", {"A": "alpha", "B": "beta"}) == "A"
+    assert resolve_answer(r"\(x + 1\)", {"A": "x+1", "B": "x-1"}) == "A"
+
+
+def test_resolve_answer_prefers_exact_normalized_over_substring_and_keeps_ambiguity():
+    assert resolve_answer("x + 1", {"A": "x+1", "B": "x + 10"}) == "A"
+    assert resolve_answer("$x$", {"A": "$x$", "B": "$x + 1$"}) == "A"
+    assert resolve_answer("$x$", {"A": "$x + 1$", "B": "$x + 2$"}) == ""
+    assert resolve_answer("$x$", {"A": "x", "B": "`x`"}) == ""
+    for wrapper_only in ("$", "**", "` `", "__"):
+        assert resolve_answer(wrapper_only, {"A": "$x$", "B": "y"}) == ""
+
+
+def test_resolve_answer_does_not_match_normalized_substrings():
+    assert resolve_answer("$e$", {"A": "the derivative", "B": "梯度下降"}) == ""
+    assert resolve_answer("$n$", {"A": "Newton's method", "B": "梯度"}) == ""
+    assert resolve_answer("$x$", {"A": "max value", "B": "梯度"}) == ""
+    assert resolve_answer("2**3", {"A": "23", "B": "8"}) == ""
 
 
 def test_resolve_choice_submission_accepts_label_or_exact_body_only():
@@ -273,4 +392,4 @@ def test_public_pending_question_decodes_unicode_escapes() -> None:
     )
     public = public_pending_question(pending)
     assert public.prompt == "「数制转换」"
-    assert public.to_ask_user_dict()["prompt"] == "「数制转换」"
+    assert public.to_dict()["prompt"] == "「数制转换」"
