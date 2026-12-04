@@ -3558,6 +3558,7 @@
   "Goal": "Goal",
   "Choose sources": "Choose sources",
   "Map workshop": "Map workshop",
+  "This outline was just edited in another session. Reload the topic to pick up the latest changes, then apply yours again.": "This outline was just edited in another session. Reload the topic to pick up the latest changes, then apply yours again.",
   "Renaming preserves existing evidence. Removing a knowledge point also removes its mastery, review schedule, and manual override. Confirm the structure before saving.": "Renaming preserves existing evidence. Removing a knowledge point also removes its mastery, review schedule, and manual override. Confirm the structure before saving.",
   "All complete": "All complete",
   "The learning map could not be loaded": "The learning map could not be loaded",

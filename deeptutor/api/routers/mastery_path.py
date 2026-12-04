@@ -289,6 +289,10 @@ class ConfirmTopicRequest(GenerateTopicDraftRequest):
 
 class EditTopicMapRequest(BaseModel):
     modules: list[ModuleInput] = Field(..., min_length=1, max_length=MAX_MODULE_LIMIT)
+    # The revision the editor loaded the outline from. A write that races
+    # another session (or a tutor turn) must be rejected instead of silently
+    # overwriting the newer outline and progress (#3223).
+    base_revision: int = Field(..., ge=0)
 
 
 class LearnerOverrideRequest(BaseModel):
@@ -904,6 +908,16 @@ async def edit_topic_map(path_id: str, body: EditTopicMapRequest):
         progress = await asyncio.to_thread(store.load, path_id)
         if progress is None:
             raise HTTPException(status_code=404, detail="Mastery topic not found")
+        if progress.version != body.base_revision:
+            raise HTTPException(
+                status_code=409,
+                # Mirrors LearningConflictError so the editor can offer a reload.
+                detail=(
+                    f"Mastery path {path_id!r} changed concurrently "
+                    f"(expected revision {body.base_revision}, "
+                    f"current revision {progress.version})"
+                ),
+            )
         existing_module_ids = {module.id for module in progress.modules}
         existing_objective_ids = {
             point.id for module in progress.modules for point in module.knowledge_points

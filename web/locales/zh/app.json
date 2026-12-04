@@ -3558,6 +3558,7 @@
   "Goal": "目标",
   "Choose sources": "选择资料",
   "Map workshop": "地图工坊",
+  "This outline was just edited in another session. Reload the topic to pick up the latest changes, then apply yours again.": "这份大纲刚在另一个会话中被修改过。请重新加载该主题以获取最新改动，再重新应用你的修改。",
   "Renaming preserves existing evidence. Removing a knowledge point also removes its mastery, review schedule, and manual override. Confirm the structure before saving.": "只改名会保留已有证据；删除知识点会同时移除它的掌握度、复习计划和手动标记。保存前请确认结构。",
   "All complete": "全部完成",
   "The learning map could not be loaded": "学习地图读取失败",

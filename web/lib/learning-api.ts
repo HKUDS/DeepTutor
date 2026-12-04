@@ -5,6 +5,7 @@ export interface ModuleInit {
   id: string;
   name: string;
   order: number;
+  objective?: string;
   pass_threshold?: number;
   knowledge_points: {
     id: string;
@@ -824,13 +825,14 @@ export function createMasteryTopic(
 export function updateMasteryTopicMap(
   pathId: string,
   modules: ModuleInit[],
+  baseRevision: number,
 ): Promise<MasteryTopic> {
   return masteryJson(
     `/api/mastery-paths/topics/${encodeURIComponent(pathId)}/map`,
     {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ modules }),
+      body: JSON.stringify({ modules, base_revision: baseRevision }),
     },
     "update route",
   );
