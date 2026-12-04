@@ -1,4 +1,5 @@
 {
+  "PaddleOCR AI Studio": "PaddleOCR AI Studio",
   "AI Studio access token": "AI Studio access token",
   "Send PDFs and images to PaddleOCR AI Studio for layout-aware Markdown extraction.": "Send PDFs and images to PaddleOCR AI Studio for layout-aware Markdown extraction.",
   "Choose a future run time.": "Choose a future run time.",

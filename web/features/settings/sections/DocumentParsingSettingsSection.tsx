@@ -208,7 +208,7 @@ export default function DocumentParsingSettingsPage() {
           {data.engine === "mineru" && <MinerUEngineSettings />}
 
           {data.engine === "paddle" && (
-            <SettingSection title="PaddleOCR AI Studio">
+            <SettingSection title={t("PaddleOCR AI Studio")}>
               <SettingRow
                 title={t("AI Studio access token")}
                 description={t("Send PDFs and images to PaddleOCR AI Studio for layout-aware Markdown extraction.")}

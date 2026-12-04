@@ -1,4 +1,5 @@
 {
+  "PaddleOCR AI Studio": "飞桨 AI Studio",
   "AI Studio access token": "AI Studio 访问令牌",
   "Send PDFs and images to PaddleOCR AI Studio for layout-aware Markdown extraction.": "将 PDF 和图片发送到飞桨 AI Studio，按原页面布局提取 Markdown。",
   "Choose a future run time.": "请选择未来的运行时间。",
