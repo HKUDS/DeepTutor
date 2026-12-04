@@ -56,6 +56,46 @@ export function scopedUrl(path: string, workspaceId = activeWorkspaceId()): stri
   return absolute ? url.toString() : `${url.pathname}${url.search}${url.hash}`
 }
 
+/**
+ * The same scope, as an absolute `ws:`/`wss:` URL.
+ *
+ * Older browsers reject relative WebSocket URLs before starting a handshake
+ * (#2404). An absolute socket URL works across browser versions and keeps the
+ * workspace query added by `scopedUrl`.
+ *
+ * The scheme follows the target's origin. A same-origin socket follows the
+ * page, so an `https:` document gets `wss:`. A target on another origin keeps
+ * that origin and takes its scheme from its own protocol, which means an
+ * `http:` target stays `ws:` even on a TLS page: the caller named a plaintext
+ * endpoint. Existing `ws:` and `wss:` URLs keep their scheme. Bare words and
+ * URLs with other schemes, such as `data:`, pass through unchanged.
+ *
+ * Fragments are dropped. The constructor rejects any URL carrying one, with
+ * `SyntaxError: The URL contains a fragment identifier`, and a fragment is
+ * meaningless to a socket in any case.
+ */
+export function scopedSocketUrl(path: string, workspaceId = activeWorkspaceId()): string {
+  if (typeof window === 'undefined') return scopedUrl(path, workspaceId)
+  const scoped = scopedUrl(path, workspaceId)
+  // Already a socket URL: keep it, minus any fragment the constructor rejects.
+  if (/^wss?:\/\//i.test(scoped)) return scoped.split('#')[0]
+  const absolute = /^https?:\/\//i.test(scoped)
+  // Only a relative socket path is ours to complete; a bare word or a
+  // non-http scheme is left to the caller.
+  if (!absolute && !scoped.startsWith('/')) return scoped
+  const url = new URL(scoped, window.location.origin)
+  // A cross-origin target decides its own security from its own scheme; a
+  // same-origin one inherits the page's, so a TLS page stays on `wss:`.
+  const secure =
+    url.origin === window.location.origin
+      ? window.location.protocol === 'https:'
+      : url.protocol === 'https:'
+  url.protocol = secure ? 'wss:' : 'ws:'
+  // The constructor rejects a fragment outright, and a socket cannot use one.
+  url.hash = ''
+  return url.toString()
+}
+
 let navigate: ((path: string) => void) | undefined
 let navigationVersion = 0
 
