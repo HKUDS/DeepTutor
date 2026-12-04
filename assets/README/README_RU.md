@@ -29,7 +29,7 @@
   <a href="README_PL.md"><img alt="Polski" height="40" src="https://img.shields.io/badge/Polski-CDCFD4"></a>
 </p>
 
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](../../LICENSE) [![GitHub release](https://img.shields.io/github/v/release/HKUDS/DeepTutor?style=flat-square&color=brightgreen)](https://github.com/HKUDS/DeepTutor/releases) [![arXiv](https://img.shields.io/badge/arXiv-2604.26962-b31b1b?style=flat-square&logo=arxiv&logoColor=white)](https://arxiv.org/abs/2604.26962) [![Discord](https://img.shields.io/badge/Discord-Community-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/eRsjPgMU4t) [![Feishu](https://img.shields.io/badge/Feishu-Group-00D4AA?style=flat-square&logo=feishu&logoColor=white)](../../Communication.md) [![WeChat](https://img.shields.io/badge/WeChat-Group-07C160?style=flat-square&logo=wechat&logoColor=white)](https://github.com/HKUDS/DeepTutor/issues/78)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](../../LICENSE) [![GitHub release](https://img.shields.io/github/v/release/HKUDS/DeepTutor?style=flat-square&color=brightgreen)](https://github.com/HKUDS/DeepTutor/releases) [![arXiv](https://img.shields.io/badge/arXiv-2604.26962-b31b1b?style=flat-square&logo=arxiv&logoColor=white)](https://arxiv.org/abs/2604.26962) [![Discord](https://img.shields.io/badge/Discord-Community-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/eRsjPgMU4t) [![Feishu](https://img.shields.io/badge/Feishu-Group-00D4AA?style=flat-square&logo=feishu&logoColor=white)](../../assets/figs/community/feishu-group.png) [![WeChat](https://img.shields.io/badge/WeChat-Group-07C160?style=flat-square&logo=wechat&logoColor=white)](https://ucn26x8r4a7l.feishu.cn/wiki/DmEJwWEowimznCkcdeycLGhunCg?from=from_copylink)
 
 [Возможности](#-ключевые-возможности) · [Начать](#-начало-работы) · [Исследовать](#-обзор-deeptutor) · [CLI](#%EF%B8%8F-deeptutor-cli--интерфейс-для-агентов) · [Экосистема](#-экосистема--eduhub-и-сообщество-навыков) · [Сообщество](#-сообщество)
 
@@ -42,6 +42,49 @@
 <div align="center">
 <img src="../../assets/figs/web-dev/overview.png" alt="Главная страница DeepTutor и навигация по рабочему пространству" width="900">
 </div>
+
+### Спонсоры и партнёры
+
+#### Спонсоры
+
+<table>
+  <tr>
+    <td width="240" align="center" valign="middle">
+      <a href="https://modelgo.ai/?utm_source=deeptutor&amp;utm_medium=sponsorship&amp;utm_content=readme&amp;campaign_id=deeptutor&amp;ad_group_id=readme">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="../../assets/figs/partners/modelgo-dark.svg">
+          <source media="(prefers-color-scheme: light)" srcset="../../assets/figs/partners/modelgo.svg">
+          <img src="../../assets/figs/partners/modelgo.svg" alt="ModelGo" height="38">
+        </picture>
+      </a>
+    </td>
+    <td valign="middle">ModelGo — это платформа ИИ API, предоставляющая единый доступ к основным моделям, включая Claude, GPT, Gemini и DeepSeek (скидка 40% на v4.1 Flash). <a href="https://modelgo.ai/?utm_source=deeptutor&amp;utm_medium=sponsorship&amp;utm_content=readme&amp;campaign_id=deeptutor&amp;ad_group_id=readme">Зарегистрируйтесь</a> и получите бонус до $25 при пополнении счёта.</td>
+  </tr>
+</table>
+
+#### Партнёры
+
+<p align="center">
+  <a href="https://modelscope.cn/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../../assets/figs/partners/modelscope-dark.png">
+      <source media="(prefers-color-scheme: light)" srcset="../../assets/figs/partners/modelscope.png">
+      <img src="../../assets/figs/partners/modelscope.png" alt="ModelScope" height="26">
+    </picture>
+  </a>
+  &nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://www.siliconflow.cn/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../../assets/figs/partners/siliconflow-dark.svg">
+      <source media="(prefers-color-scheme: light)" srcset="../../assets/figs/partners/siliconflow.svg">
+      <img src="../../assets/figs/partners/siliconflow.svg" alt="SiliconFlow" height="26">
+    </picture>
+  </a>
+</p>
+
+<p align="center">
+  <a href="#политика-в-отношении-спонсоров-и-партнёров">Почему я это вижу?</a>
+</p>
 
 ### 📰 Новости
 
@@ -68,6 +111,18 @@ DeepTutor — это агентная учебная рабочая среда, 
 
 Выберите способ установки, соответствующий тому, как вы хотите использовать DeepTutor. Установки через терминал используют один домашний каталог среды выполнения: приватные настройки хранятся в `data/user/settings/` в директории запуска либо в `DEEPTUTOR_HOME` / `deeptutor start --home`, если они заданы явно. После запуска приложения настройте провайдера и модель в разделах **Настройки → Провайдеры** и **Языковые модели**.
 
+### Поручите настройку вашему агенту
+
+Скопируйте этот промпт агенту с доступом к терминалу вашей установки DeepTutor, например Codex или Claude Code:
+
+```text
+Help me configure my existing DeepTutor installation: https://github.com/HKUDS/DeepTutor.
+First read SKILL.md and docs-for-dev/AGENT_SETUP.md in the matching checkout (or in that repository if no local source is available).
+Identify the installation, version, running instance, account, and runtime home. Reuse my environment and preserve existing files, settings, and pending drafts.
+Help me connect a provider and select a chat model; configure embedding, search, and other services only as needed. Ask for missing model choices or credential sources; do not ask me to paste API keys into chat or print them.
+Follow the guide and the installed CLI's --help to configure and verify this same instance. Finish with what changed, actual check results, and any remaining steps.
+```
+
 <details>
 <summary><b>Desktop — macOS и Windows (предварительная версия)</b></summary>
 
@@ -80,6 +135,7 @@ DeepTutor — это агентная учебная рабочая среда, 
 | **Mac с Apple Silicon** | `macos-arm64` | Откройте DMG и перетащите **Open DeepTutor** в **Applications**. |
 | **Mac с Intel** | `macos-x64` | Откройте DMG и перетащите **Open DeepTutor** в **Applications**. |
 | **Windows x64** | `windows-x64` | Запустите установочный `.exe` либо распакуйте переносимый ZIP и запустите `Open DeepTutor.exe`. |
+| **Linux x64** | `linux-x64` | Запустите `.AppImage` или установите пакет `.deb`. |
 
 Предварительные сборки Windows не подписаны и могут вызывать предупреждение SmartScreen. Сведения о подписании, локальных данных и сборке из исходного кода приведены в [руководстве по desktop](../../apps/desktop/README.md).
 
@@ -277,6 +333,8 @@ Learning — учебная область текущего рабочего п�
 </div>
 
 Book превращает выбранные источники в интерактивную **живую книгу** — не статический PDF, а среду чтения, построенную из типизированных блоков. Книга может начинаться с баз знаний, Favorites, банков вопросов или истории чата; процесс создания предлагает план глав перед генерацией содержания, поэтому вы проверяете структуру вместо того, чтобы принимать слепой одноразовый результат.
+
+Если вы введёте только тему, Book использует общие знания настроенной модели. Чтобы включить актуальную информацию из интернета, сначала попросите Chat исследовать тему с помощью Web Search, а затем выберите этот разговор в качестве источника при создании книги. Book не запускает Web Search или Web Fetch автоматически при вводе темы.
 
 <p align="center">
 <img src="../../assets/figs/web-dev/book-quiz.png" alt="Блок викторины книги" width="31%">
@@ -664,6 +722,11 @@ deeptutor chat                              # restart the CLI; use start for an 
 
 </details>
 
+### Плагин для агента
+
+Codex может установить [`plugins/deeptutor`](../../plugins/deeptutor) из [маркетплейса плагинов](../../.agents/plugins/marketplace.json). Плагин включает [навык CLI](../../SKILL.md) под именем `deeptutor-cli` и добавляет
+`deeptutor-setup` (на основе [AGENT_SETUP.md](../../docs-for-dev/AGENT_SETUP.md)) и `deeptutor-knowledge-bases`.
+
 ## 🧩 Экосистема — EduHub и Сообщество Навыков
 
 Навыки DeepTutor используют открытый формат **Agent-Skills** — папку с плейбуком `SKILL.md` (YAML frontmatter + Markdown) и необязательными справочными файлами. В нём нет ничего специфичного для DeepTutor, поэтому любой реестр, поддерживающий этот формат, становится источником для вашей библиотеки. DeepTutor поставляется с **[EduHub](https://eduhub.deeptutor.info/)** — нашим собственным образовательным реестром навыков — встроенным в качестве хаба по умолчанию.
@@ -726,28 +789,9 @@ deeptutor skill install clawhub:udiedrichsen/stock-analysis
 
 </details>
 
-## 🤝 Партнёры по открытому коду
+## Политика в отношении спонсоров и партнёров
 
-<p align="center">
-  <a href="https://github.com/VectifyAI/PageIndex" target="_blank">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="../../assets/figs/partners/pageindex-mark-dark.svg">
-      <source media="(prefers-color-scheme: light)" srcset="../../assets/figs/partners/pageindex-mark.svg">
-      <img src="../../assets/figs/partners/pageindex-mark.svg" alt="PageIndex" height="38">
-    </picture>
-  </a>
-  &nbsp;&nbsp;&nbsp;
-  <a href="https://www.siliconflow.cn/">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="../../web/public/partners/powered-by-siliconflow-dark.svg">
-      <img src="../../web/public/partners/powered-by-siliconflow.svg" alt="Powered by SiliconFlow" height="38">
-    </picture>
-  </a>
-</p>
-
-<p align="center">
-  Используйте код: <b><code>DEEPTUTOR20</code></b> — скидка $20 на первую <a href="https://developer.pageindex.ai/">подписку PageIndex</a>!
-</p>
+Мы надеемся, что DeepTutor сможет развиваться независимо, свободно и эффективно, и наши спонсоры делают это возможным. Мы приветствуем спонсорство в любой форме и предлагаем спонсорам любую доступную видимость и поддержку. Мы также рады партнёрам по открытому коду. Через сотрудничество и обсуждения с open-source сообществом мы надеемся и дальше находить ценные направления развития и вместе строить полезную экосистему. Материалы, предоставленные спонсорами или партнёрами, всегда чётко помечены соответствующим образом.
 
 ## 🌐 Сообщество
 
@@ -758,6 +802,17 @@ deeptutor skill install clawhub:udiedrichsen/stock-analysis
     <td align="center"><a href="https://github.com/pancacake"><img src="https://avatars.githubusercontent.com/u/150592536?v=4&s=80" width="80" height="80" alt="Bingxi Zhao"><br><strong>Bingxi Zhao</strong></a></td>
     <td align="center"><a href="https://github.com/TyrionH-is-coding"><img src="https://avatars.githubusercontent.com/u/275607548?v=4&s=80" width="80" height="80" alt="Xingyu Hou"><br><strong>Xingyu Hou</strong></a></td>
     <td align="center"><a href="https://github.com/zzhtx258"><img src="https://avatars.githubusercontent.com/u/175302980?v=4&s=80" width="80" height="80" alt="Jiahao Zhang"><br><strong>Jiahao Zhang</strong></a></td>
+    <td align="center"><a href="https://github.com/ZQR1101"><img src="https://avatars.githubusercontent.com/u/278034003?v=4&s=80" width="80" height="80" alt="ZQR1101"><br><strong>ZQR1101</strong></a></td>
+    <td align="center"><a href="https://github.com/zszz3"><img src="https://avatars.githubusercontent.com/u/91608029?v=4&s=80" width="80" height="80" alt="zszz3"><br><strong>zszz3</strong></a></td>
+    <td align="center"><a href="https://github.com/AleFlyX"><img src="https://avatars.githubusercontent.com/u/167876494?v=4&s=80" width="80" height="80" alt="AleFlyX"><br><strong>AleFlyX</strong></a></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="https://github.com/Qiuner"><img src="https://avatars.githubusercontent.com/u/149919158?v=4&s=80" width="80" height="80" alt="Qiuner"><br><strong>Qiuner</strong></a></td>
+    <td align="center"><a href="https://github.com/OrdoAbChao7"><img src="https://avatars.githubusercontent.com/u/58732249?v=4&s=80" width="80" height="80" alt="OrdoAbChao7"><br><strong>OrdoAbChao7</strong></a></td>
+    <td align="center"><a href="https://github.com/JinhangHE126"><img src="https://avatars.githubusercontent.com/u/92627816?v=4&s=80" width="80" height="80" alt="JinhangHE126"><br><strong>JinhangHE126</strong></a></td>
+    <td align="center"><a href="https://github.com/panghufattiger996-maker"><img src="https://avatars.githubusercontent.com/u/273328597?v=4&s=80" width="80" height="80" alt="panghufattiger996-maker"><br><strong>panghufattiger996-maker</strong></a></td>
+    <td align="center"><a href="https://github.com/LIziak112"><img src="https://avatars.githubusercontent.com/u/129184753?v=4&s=80" width="80" height="80" alt="LIziak112"><br><strong>LIziak112</strong></a></td>
+    <td align="center"><a href="https://github.com/Frant1cc"><img src="https://avatars.githubusercontent.com/u/159453313?v=4&s=80" width="80" height="80" alt="Frant1cc"><br><strong>Frant1cc</strong></a></td>
   </tr>
 </table>
 

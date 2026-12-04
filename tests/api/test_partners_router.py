@@ -610,6 +610,39 @@ class TestSoulLibraryEndpoints:
         assert "library" in body and "personas" in body
 
 
+def test_partner_scheduled_task_edit_round_trip(client, isolated_root, monkeypatch):
+    from deeptutor.services.cron import service as cron
+
+    _create(client)
+    store = isolated_root / "partners" / "ada" / "sessions"
+    store.mkdir(parents=True, exist_ok=True)
+    for key in ("web-first", "web-other"):
+        (store / f"{key}.jsonl").write_text(json.dumps({"role": "user", "content": "Hello"}) + "\n")
+    service = cron.CronService(store_path=isolated_root / "cron.sqlite3")
+    monkeypatch.setattr(cron, "get_cron_service", lambda: service)
+    path = "/api/partners/ada/scheduled-tasks"
+    query = {"session_key": "web-first"}
+    task = {
+        "name": "Practice",
+        "message": "One question",
+        "schedule": {"kind": "every", "every_seconds": 60},
+    }
+    created = client.post(path, params=query, json=task)
+    assert created.status_code == 201, created.text
+    job_id = created.json()["id"]
+    item = f"{path}/{job_id}"
+    task["message"] = "Two questions"
+    assert client.put(item, params={"session_key": "web-other"}, json=task).status_code == 404
+    task["schedule"]["every_seconds"] = 120
+    assert client.put(item, params=query, json=task).status_code == 200
+    saved = client.get(item, params=query).json()
+    assert saved["message"] == "Two questions"
+    assert saved["schedule"]["every_seconds"] == 120
+    assert len(cron.CronService(store_path=isolated_root / "cron.sqlite3").list_jobs()) == 1
+    task["schedule"]["every_seconds"] = 1
+    assert client.put(item, params=query, json=task).status_code == 422
+
+
 class TestHistory:
     def test_history_reads_session_store(self, client, isolated_root):
         _create(client)
