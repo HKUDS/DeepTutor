@@ -247,6 +247,142 @@ async def test_quote_must_be_exact_and_nontrivial(lesson):
     assert not lesson.store.load("p").explained_objectives
 
 
+# Issue #2862: the model quotes what it streamed but with the benign typing
+# marks it reshaped (bold, code and LaTeX delimiters, CJK line-wrap spacing)
+# already stripped; the recorded teaching must still resolve to the events
+# that carried the words.
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("published", "quote"),
+    [
+        # LaTeX delimiter dropped around the ">" relation.
+        (
+            "從散佈圖可以看出，高分組選答人數 $>$ 低分組選答人數，兩組的差距在期末測驗尤為明顯。",
+            "從散佈圖可以看出，高分組選答人數 > 低分組選答人數，兩組的差距在期末測驗尤為明顯。",
+        ),
+        # Bold markers stripped from the streamed text.
+        (
+            "在分類時首先採用**某原則**作為判準，學生依據這個原則將試題歸入對應的類別。",
+            "在分類時首先採用某原則作為判準，學生依據這個原則將試題歸入對應的類別。",
+        ),
+        # Code delimiter and underscore emphasis together.
+        (
+            "Using the `gather` step keeps the flow simple to follow.",
+            "Using the gather step keeps the flow simple to follow.",
+        ),
+    ],
+)
+async def test_quote_tolerates_typing_marks_stripped_from_streamed_text(lesson, published, quote):
+    bus = StreamBus(assign_seq=True)
+    await bus.content(published, source="mastery_path", stage="responding")
+    result = await tools.MasteryNoteExplainedTool().execute(
+        _mastery_path_id="p",
+        _session_id="s",
+        _turn_id="t",
+        knowledge_point_id="kp",
+        summary="Faithful excerpt with the typing marks reshaped.",
+        explanation_quote=quote,
+        _teaching_delivery=delivery(bus),
+    )
+    assert result.success, result.content
+    recorded = lesson.store.load("p").explained_objectives["kp"]
+    assert recorded["delivery"]["event_seq_range"] == [1, 1]
+
+
+@pytest.mark.asyncio
+async def test_tolerant_match_keeps_span_across_fragmented_segments(lesson):
+    bus = StreamBus(assign_seq=True)
+    await bus.content("細胞膜 separates ", source="mastery_path", stage="responding")
+    await bus.content("**the inside**", source="mastery_path", stage="responding")
+    await bus.content(
+        " of the cell from its surroundings.", source="mastery_path", stage="responding"
+    )
+    result = await tools.MasteryNoteExplainedTool().execute(
+        _mastery_path_id="p",
+        _session_id="s",
+        _turn_id="t",
+        knowledge_point_id="kp",
+        summary="Explained the boundary with emphasis on the inside.",
+        explanation_quote="細胞膜 separates the inside of the cell from its surroundings.",
+        _teaching_delivery=delivery(bus),
+    )
+    assert result.success, result.content
+    recorded = lesson.store.load("p").explained_objectives["kp"]
+    assert (
+        recorded["explanation_quote"]
+        == "細胞膜 separates the inside of the cell from its surroundings."
+    )
+    assert recorded["delivery"]["event_seq_range"] == [1, 3]
+
+
+@pytest.mark.asyncio
+async def test_lone_operator_marks_are_not_folded_away(lesson):
+    published = "The rule holds because 2 * 3 equals 6 in every base ten case."
+    bus = StreamBus(assign_seq=True)
+    await bus.content(published, source="mastery_path", stage="responding")
+    # Dropping a lone `*` would silently rewrite the maths, so this quote
+    # (with the operator gone) must stay rejected.
+    result = await tools.MasteryNoteExplainedTool().execute(
+        _mastery_path_id="p",
+        _session_id="s",
+        _turn_id="t",
+        knowledge_point_id="kp",
+        summary="A quote that dropped the multiplication operator.",
+        explanation_quote="The rule holds because 2 3 equals 6 in every base ten case.",
+        _teaching_delivery=delivery(bus),
+    )
+    assert not result.success
+    assert not lesson.store.load("p").explained_objectives
+
+
+@pytest.mark.asyncio
+async def test_genuinely_undelivered_quote_is_still_rejected(lesson):
+    bus = StreamBus(assign_seq=True)
+    await bus.content(EXPLANATION, source="mastery_path", stage="responding")
+    result = await tools.MasteryNoteExplainedTool().execute(
+        _mastery_path_id="p",
+        _session_id="s",
+        _turn_id="t",
+        knowledge_point_id="kp",
+        summary="A polished explanation that was never streamed.",
+        explanation_quote="Osmosis moves water across membranes until equilibrium is reached.",
+        _teaching_delivery=delivery(bus),
+    )
+    assert not result.success
+    assert not lesson.store.load("p").explained_objectives
+
+
+@pytest.mark.asyncio
+async def test_empty_delivery_names_the_same_message_requirement(lesson):
+    bus = StreamBus(assign_seq=True)
+    result = await tools.MasteryNoteExplainedTool().execute(
+        _mastery_path_id="p",
+        _session_id="s",
+        _turn_id="t",
+        knowledge_point_id="kp",
+        summary="A planned teaching record.",
+        explanation_quote=EXPLANATION,
+        _teaching_delivery=delivery(bus),
+    )
+    assert not result.success
+    # The distinct message points at the actual fix: deliver visible text
+    # first, then record it (#2862).
+    assert "visible" in result.content.lower()
+    assert "mastery_note_explained" in result.content
+    assert not lesson.store.load("p").explained_objectives
+
+
+@pytest.mark.asyncio
+async def test_tool_description_states_the_same_message_delivery_rule(lesson):
+    definition = tools.MasteryNoteExplainedTool().get_definition()
+    description = definition.description
+    assert "same message" in description or "same turn" in description
+    assert "visible" in description
+    quote_field = next(p for p in definition.parameters if p.name == "explanation_quote")
+    assert "visible" in quote_field.description
+    assert "streamed" in quote_field.description
+
+
 @pytest.mark.asyncio
 async def test_unknown_objective_cannot_gain_delivered_record(lesson):
     bus = StreamBus(assign_seq=True)
