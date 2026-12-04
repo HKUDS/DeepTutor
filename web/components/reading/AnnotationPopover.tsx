@@ -18,6 +18,9 @@ import { ANNOTATION_COLORS, ANNOTATION_SWATCH, type AnnotationColor } from '@/li
 import { PlayAudioButton } from '@/components/voice/SpeechButton'
 
 const AddToNote = dynamic(() => import('@/features/notes/components/AddToNote'), { ssr: false })
+const MarkdownEditor = dynamic(() => import('@/features/editor/components/MarkdownEditor'), {
+  ssr: false,
+})
 
 export interface AnnotationPopoverProps {
   /** Viewport coordinates of the selection's end. */
@@ -151,7 +154,8 @@ export function AnnotationPopover({
       }
     }
     const onPointerDown = (event: PointerEvent) => {
-      if (!ref.current?.contains(event.target as Node)) onDismiss()
+      const target = event.target as Node | null
+      if (!ref.current?.contains(target)) onDismiss()
     }
     document.addEventListener('keydown', onKey)
     // Capture phase: the reader's own mouseup handler would otherwise clear the
@@ -273,19 +277,20 @@ export function AnnotationPopover({
           <p className="mb-1 line-clamp-2 px-1 text-[11px] italic text-[var(--muted-foreground)]">
             “{quote}”
           </p>
-          <textarea
+          <MarkdownEditor
+            mode="compact"
             autoFocus
             value={note}
-            onChange={event => setNote(event.target.value)}
-            onKeyDown={event => {
-              if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-                event.preventDefault()
-                onNote(note, color)
-              }
-            }}
-            rows={3}
+            onChange={nextMarkdown => setNote(nextMarkdown)}
+            onSubmit={() => onNote(note, color)}
+            onCancel={onDismiss}
             placeholder={t('Your note…')}
-            className="w-full resize-none rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 py-1.5 text-[12px] leading-relaxed text-[var(--foreground)] outline-none transition focus:border-[var(--ring)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--ring)_20%,transparent)]"
+            ariaLabel={t('Your note…')}
+            minHeight={72}
+            maxHeight={160}
+            enableSearch={false}
+            enableSourceMode={false}
+            className="rounded-lg border border-[var(--border)] bg-[var(--background)] transition focus-within:border-[var(--ring)] focus-within:ring-2 focus-within:ring-[color-mix(in_srgb,var(--ring)_20%,transparent)]"
           />
           <div className="mt-1 flex items-center justify-end gap-1.5">
             <button

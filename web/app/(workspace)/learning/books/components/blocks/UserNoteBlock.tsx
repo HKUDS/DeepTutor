@@ -1,12 +1,18 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
+import { useEffect, useState } from "react";
 import { Check, Loader2, Pencil, StickyNote, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import MarkdownRenderer from "@/components/common/MarkdownRenderer";
 import type { Block } from "@/lib/book-types";
 import Tooltip from "@/shared/ui/Tooltip";
+
+const MarkdownEditor = dynamic(
+  () => import("@/features/editor/components/MarkdownEditor"),
+  { ssr: false },
+);
 
 export interface UserNoteBlockProps {
   block: Block;
@@ -35,20 +41,11 @@ export default function UserNoteBlock({
   const [editing, setEditing] = useState(autoEdit && editable);
   const [draft, setDraft] = useState(body);
   const [saving, setSaving] = useState(false);
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Re-sync when the block changes underneath us (a refresh, another device).
   useEffect(() => {
     if (!editing) setDraft(body);
   }, [body, editing]);
-
-  useEffect(() => {
-    if (!editing) return;
-    const node = textareaRef.current;
-    if (!node) return;
-    node.focus();
-    node.setSelectionRange(node.value.length, node.value.length);
-  }, [editing]);
 
   const commit = async () => {
     if (!onSave || saving) return;
@@ -90,25 +87,22 @@ export default function UserNoteBlock({
 
         {editing ? (
           <div className="space-y-1.5">
-            <textarea
-              ref={textareaRef}
+            <MarkdownEditor
+              mode="compact"
+              autoFocus
               value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") {
-                  event.preventDefault();
-                  cancel();
-                } else if (
-                  event.key === "Enter" &&
-                  (event.metaKey || event.ctrlKey)
-                ) {
-                  event.preventDefault();
-                  void commit();
-                }
+              onChange={(nextMarkdown) => setDraft(nextMarkdown)}
+              onSubmit={() => {
+                void commit();
               }}
-              rows={4}
+              onCancel={cancel}
               placeholder={t("Markdown supported. ⌘/Ctrl + Enter to save.")}
-              className="w-full resize-y dt-soft-input rounded-lg bg-[var(--background)] px-2 py-1.5 text-sm text-[var(--foreground)] outline-none placeholder:text-[var(--muted-foreground)]/60"
+              ariaLabel={t("Your note")}
+              minHeight={88}
+              maxHeight={260}
+              enableSearch={false}
+              enableSourceMode={false}
+              className="dt-soft-input rounded-lg bg-[var(--background)]"
             />
             <div className="flex items-center justify-end gap-1.5">
               <button

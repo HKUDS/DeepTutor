@@ -37,6 +37,11 @@ const MarkdownRenderer = dynamic(
   { ssr: false },
 );
 
+const MarkdownEditor = dynamic(
+  () => import("@/features/editor/components/MarkdownEditor"),
+  { ssr: false },
+);
+
 // ── Types ────────────────────────────────────────────────────────────
 
 type Layer = "L2" | "L3";
@@ -1439,12 +1444,15 @@ function DocPane({
       </div>
       <div className="px-5 py-4">
         {editing ? (
-          <textarea
-            value={editorValue}
-            onChange={(e) => onEditValue(e.target.value)}
-            spellCheck={false}
-            className="min-h-[420px] w-full resize-none rounded-lg border border-[var(--border)] bg-transparent p-3 font-mono text-[13px] leading-6 outline-none focus:border-[var(--ring)]"
-          />
+          <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--background)] transition-colors focus-within:border-[var(--ring)]">
+            <MarkdownEditor
+              mode="document"
+              value={editorValue}
+              onChange={(nextMarkdown) => onEditValue(nextMarkdown)}
+              ariaLabel={t("Edit")}
+              minHeight={420}
+            />
+          </div>
         ) : content.trim() ? (
           <div onClick={onEntityLinkClick}>
             <MarkdownRenderer

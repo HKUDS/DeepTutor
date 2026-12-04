@@ -48,7 +48,6 @@ async function openMenu(blocks: NoteBlock[] | null) {
       page={page(blocks)}
       pages={[]}
       invalidParents={new Set()}
-      status="Saved"
       busy={false}
       embedded
       treeOpen={false}

@@ -2,12 +2,12 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ArrowLeft, Bookmark, Check, ChevronRight, CornerUpRight, FileDown, FileText, Pin, PinOff } from 'lucide-react'
+import { ArrowLeft, Bookmark, Check, ChevronRight, CornerUpRight, FileDown, FileText, Pin, PinOff, Search } from 'lucide-react'
 import type { NotePage, NoteSummary } from '@/lib/notes-api'
 import { pageHasFlashcards } from '../model/flashcards'
 
 export default function NotePageMenu({
-  page, pages, invalidParents, busy, onClose, onMetadata, onInsertFavorite, onExport,
+  page, pages, invalidParents, busy, onClose, onMetadata, onInsertFavorite, onOpenSearch, onExport,
 }: {
   page: NotePage
   pages: NoteSummary[]
@@ -16,6 +16,7 @@ export default function NotePageMenu({
   onClose: () => void
   onMetadata: (patch: Partial<NotePage>) => void
   onInsertFavorite: () => void
+  onOpenSearch?: () => void
   onExport: (format: 'md' | 'docx' | 'anki') => void
 }) {
   const { t } = useTranslation()
@@ -117,6 +118,23 @@ export default function NotePageMenu({
             <Bookmark size={14} />
             {t('Insert favorite')}
           </button>
+          {onOpenSearch && (
+            <>
+              <div className="dt-menu-divider" />
+              <button
+                role="menuitem"
+                className="dt-menu-item"
+                aria-keyshortcuts="Control+F"
+                onClick={() => {
+                  onClose()
+                  onOpenSearch()
+                }}
+              >
+                <Search size={14} />
+                <span className="flex-1">{t('Find and replace')}</span>
+              </button>
+            </>
+          )}
           <div className="dt-menu-divider" />
           <button
             role="menuitem"

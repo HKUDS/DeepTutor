@@ -5,8 +5,10 @@ import Link from 'next/link'
 import dynamic from 'next/dynamic'
 import { useTranslation } from 'react-i18next'
 import {
+  BookOpen,
   MoreHorizontal,
   PanelLeft,
+  PenLine,
   Pin,
   Sparkles,
 } from 'lucide-react'
@@ -43,13 +45,15 @@ export default function NoteTopBar({
   page,
   pages,
   invalidParents,
-  status,
   busy,
   embedded,
   treeOpen,
   companionOpen,
+  readingMode = false,
   onToggleTree,
   onToggleCompanion,
+  onToggleReadingMode,
+  onOpenSearch,
   onNavigate,
   onOpenPage,
   onCreatePage,
@@ -60,13 +64,15 @@ export default function NoteTopBar({
   page: NotePage | null
   pages: NoteSummary[]
   invalidParents: Set<string>
-  status: NoteSaveStatus
   busy: boolean
   embedded: boolean
   treeOpen: boolean
   companionOpen: boolean
+  readingMode?: boolean
   onToggleTree: () => void
   onToggleCompanion: () => void
+  onToggleReadingMode?: () => void
+  onOpenSearch?: () => void
   onNavigate: (event: MouseEvent<HTMLAnchorElement>, id: string) => void
   /** Opens another page from the page switcher, saving this one first. */
   onOpenPage: (id: string) => void
@@ -153,12 +159,6 @@ export default function NoteTopBar({
           </span>
         )}
       </nav>
-      <span
-        className={`dt-note-status ${status === 'Save failed' ? 'is-error' : ''} ${status === 'Saved' ? 'is-idle' : ''}`}
-        role="status"
-      >
-        {t(status)}
-      </span>
       <button
         className={`dt-note-ask ${companionOpen ? 'is-active' : ''}`}
         aria-pressed={companionOpen}
@@ -167,6 +167,25 @@ export default function NoteTopBar({
         <Sparkles size={14} strokeWidth={1.8} />
         {t('Ask Dito')}
       </button>
+      {onToggleReadingMode && page && (
+        <Tooltip
+          label={t(readingMode ? 'Editing view' : 'Reading view')}
+          side="bottom"
+        >
+          <button
+            className="dt-note-icon-button"
+            aria-label={t(readingMode ? 'Switch to editing view' : 'Switch to reading view')}
+            aria-pressed={readingMode}
+            onClick={onToggleReadingMode}
+          >
+            {readingMode ? (
+              <PenLine size={16} strokeWidth={1.7} />
+            ) : (
+              <BookOpen size={16} strokeWidth={1.7} />
+            )}
+          </button>
+        </Tooltip>
+      )}
       <div ref={menu} className="relative">
         <Tooltip label={t('More')} side="bottom" suppressed={open}>
           <button
@@ -189,6 +208,7 @@ export default function NoteTopBar({
             onClose={() => setOpen(false)}
             onMetadata={onMetadata}
             onInsertFavorite={onInsertFavorite}
+            onOpenSearch={onOpenSearch}
             onExport={onExport}
           />
         )}

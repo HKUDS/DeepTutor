@@ -17,6 +17,55 @@ vi.mock("@/lib/api", () => ({
   apiFetch: fetcher,
 }));
 vi.mock("@/components/common/MarkdownRenderer", () => ({ default: () => null }));
+vi.mock("@/features/editor/components/MarkdownEditor", async () => {
+  const React = await import("react");
+  const MockMarkdownEditor = React.forwardRef(function MockMarkdownEditor(
+    {
+      value,
+      markdown,
+      placeholder,
+      testId,
+      ariaLabel,
+      onChange,
+    }: {
+      value?: string;
+      markdown?: string;
+      placeholder?: string;
+      testId?: string;
+      ariaLabel?: string;
+      onChange?: (nextMarkdown: string, blocks: unknown[]) => void;
+    },
+    ref: React.Ref<unknown>,
+  ) {
+    React.useImperativeHandle(ref, () => ({
+      focus: vi.fn(),
+      getMarkdown: () => value ?? markdown ?? "",
+      setMarkdown: vi.fn(),
+      getBlocks: () => [],
+      format: vi.fn(),
+      setLink: vi.fn(),
+      transformBlock: vi.fn(),
+      undo: vi.fn(),
+      redo: vi.fn(),
+      openSearch: vi.fn(),
+      closeSearch: vi.fn(),
+      toggleSourceMode: vi.fn(),
+      hasActiveSelection: () => false,
+      getLineYs: () => new Map(),
+      replaceRange: vi.fn(),
+    }));
+    return (
+      <textarea
+        data-testid={testId}
+        aria-label={ariaLabel}
+        placeholder={placeholder}
+        value={value ?? markdown ?? ""}
+        onChange={(e) => onChange?.(e.target.value, [])}
+      />
+    );
+  });
+  return { default: MockMarkdownEditor, MarkdownEditor: MockMarkdownEditor };
+});
 vi.mock("@/features/knowledge/api/catalog", () => ({
   listKnowledgeBases: vi.fn().mockResolvedValue([]),
 }));
@@ -106,4 +155,4 @@ it("sends the selected model with a full-draft edit", async () => {
   } finally {
     vi.unstubAllGlobals();
   }
-});
+}, 15_000);

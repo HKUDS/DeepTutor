@@ -2,9 +2,11 @@
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react'
+import { AlertCircle, BookOpen, Check, Code2, Loader2, PenLine } from 'lucide-react'
 import type { NoteCompanionProps } from './note-companion-props'
 import { useRouter } from 'next/navigation'
 import { useTranslation } from 'react-i18next'
+import { useMenuPopover } from '@/shared/ui/useMenuPopover'
 import {
   getNote,
   saveNote,
@@ -19,11 +21,11 @@ import {
   type NoteSummary,
   type NoteSuggestion,
 } from '@/lib/notes-api'
-import { exportCoWriterDocx } from '@/lib/co-writer-api'
 import { notifyCoWriterChanged } from '@/lib/co-writer-events'
 import { browserStorage } from '@/shared/storage'
 import { useAuthStatus } from '@/hooks/useAuthStatus'
 import { researchOutline } from '../model/research'
+import { findNoteBlockElement } from '../model/block-dom'
 import type { NoteAsk, NoteEditorHandle } from './NoteEditor'
 import './note-workspace.css'
 import NoteTopBar, { type NoteSaveStatus } from './NoteTopBar'
@@ -33,6 +35,7 @@ import { useNoteThreads } from './useNoteThreads'
 import { pageDescendants } from '../model/page-tree'
 import { inlineText } from '../model/threads'
 import { learningKind } from '../model/learning-kinds'
+import { countNoteText } from '../model/stats'
 const Editor = dynamic(() => import('./NoteEditor'), {
   ssr: false,
   loading: () => <div className="dt-note-editor-loading" aria-hidden />,
@@ -68,6 +71,35 @@ export default function NoteWorkspace({
   const setOutlineOpen = (open: boolean) => {
     setOutlineOpenState(open)
     if (owner) browserStorage.writeRaw('local', `deeptutor.notes.outline:${owner}`, String(open))
+  }
+  const [viewMode, setViewModeState] = useState<'live' | 'source' | 'reading'>('live')
+  const lastEditModeRef = useRef<'live' | 'source'>('live')
+  const [modeMenuOpen, setModeMenuOpen] = useState(false)
+  const modeMenuRef = useMenuPopover<HTMLDivElement>(modeMenuOpen, setModeMenuOpen)
+  useEffect(() => {
+    setViewModeState('live')
+    lastEditModeRef.current = 'live'
+    setModeMenuOpen(false)
+  }, [docId])
+  const sourceMode = viewMode === 'source'
+  const readingMode = viewMode === 'reading'
+  const selectViewMode = (nextMode: 'live' | 'source' | 'reading') => {
+    setModeMenuOpen(false)
+    if (nextMode === 'source') {
+      lastEditModeRef.current = 'source'
+      setViewModeState('source')
+      editor.current?.toggleSourceMode?.(true)
+    } else if (nextMode === 'live') {
+      lastEditModeRef.current = 'live'
+      setViewModeState('live')
+      editor.current?.toggleSourceMode?.(false)
+    } else {
+      if (viewMode !== 'reading') {
+        lastEditModeRef.current = viewMode
+      }
+      setViewModeState('reading')
+      editor.current?.toggleSourceMode?.(false)
+    }
   }
   const [mainEl, setMainEl] = useState<HTMLElement | null>(null)
   // How much margin the page column leaves: room for the open outline, for
@@ -286,13 +318,12 @@ export default function NoteWorkspace({
     [findBlock, t]
   )
   const scrollToBlock = useCallback((blockId: string, flash = true) => {
-    const el = root.current?.querySelector<HTMLElement>(
-      `.dt-note-editor .bn-block-outer[data-id="${CSS.escape(blockId)}"]`
-    )
+    const scope = root.current?.querySelector('.dt-note-editor') || root.current
+    const el = scope ? findNoteBlockElement(scope, blockId) : null
     if (!el) return
     el.scrollIntoView({ block: 'center', behavior: 'smooth' })
     if (flash)
-      el.querySelector('.bn-block-content')?.animate(
+      (el.querySelector('.bn-block-content') || el)?.animate(
         [{ backgroundColor: 'var(--dt-note-anchor-flash)' }, { backgroundColor: 'transparent' }],
         { duration: 1400, easing: 'ease-out' }
       )
@@ -489,7 +520,10 @@ export default function NoteWorkspace({
       const doc = latest.current!
       const blob =
         format === 'docx'
-          ? await exportCoWriterDocx({ title: doc.title, content: doc.content })
+          ? await (await import('@/lib/co-writer-api')).exportCoWriterDocx({
+              title: doc.title,
+              content: doc.content,
+            })
           : format === 'anki'
             ? await exportNoteFlashcards(doc.id)
             : new Blob([doc.content], { type: 'text/markdown' })
@@ -539,10 +573,24 @@ export default function NoteWorkspace({
       }
     }
   }
+  const noteStats = page ? countNoteText(page.blocks, page.title) : null
   return (
     <div
       ref={root}
       className="dt-note-workspace"
+      data-embedded={embedded ? 'true' : undefined}
+      onKeyDown={event => {
+        if (event.defaultPrevented) return
+        const hasModifier = event.ctrlKey || event.metaKey
+        if (!hasModifier || event.altKey) return
+        if (event.key.toLowerCase() === 'f' && !sourceMode) {
+          event.preventDefault()
+          editor.current?.openSearch?.()
+        } else if (event.key === '/') {
+          event.preventDefault()
+          editor.current?.toggleSourceMode?.()
+        }
+      }}
       onClickCapture={event => {
         const link = (event.target as HTMLElement).closest<HTMLAnchorElement>('a[data-note-source]')
         if (
@@ -574,13 +622,17 @@ export default function NoteWorkspace({
         page={page}
         pages={pages}
         invalidParents={invalidParents}
-        status={status}
         busy={mutating}
         embedded={embedded}
         treeOpen={tree}
         companionOpen={Boolean(threads.open)}
+        readingMode={readingMode}
         onToggleTree={() => setTree(!tree)}
         onToggleCompanion={() => (threads.open ? foldPanel() : askAtCursor())}
+        onToggleReadingMode={() =>
+          selectViewMode(readingMode ? lastEditModeRef.current : 'reading')
+        }
+        onOpenSearch={() => editor.current?.openSearch?.()}
         onNavigate={navigate}
         onOpenPage={id => void openPage(id)}
         onCreatePage={() => void createPage()}
@@ -641,7 +693,8 @@ export default function NoteWorkspace({
             onCreate={createPage}
           />
         )}
-        <main className="dt-note-main" ref={setMainEl}>
+        <div className="dt-note-main-wrap">
+          <main className="dt-note-main" ref={setMainEl}>
           {page && margin !== 'none' && (
             <NoteOutline
               blocks={page.blocks}
@@ -656,7 +709,7 @@ export default function NoteWorkspace({
             <div className="dt-note-document">
               <NotePageHead
                 page={page}
-                disabled={mutating}
+                disabled={mutating || readingMode}
                 onTitle={title => {
                   setPage({ ...page, title })
                   changed({ title })
@@ -691,6 +744,17 @@ export default function NoteWorkspace({
                 onOpenThread={openThread}
                 onDeleteThread={threads.removeThread}
                 onFocusBlock={threads.open && !embedded ? focusBlock : undefined}
+                embedded={embedded}
+                readOnly={readingMode}
+                onSourceModeChange={enabled => {
+                  if (enabled) {
+                    lastEditModeRef.current = 'source'
+                    setViewModeState('source')
+                  } else if (viewMode === 'source') {
+                    lastEditModeRef.current = 'live'
+                    setViewModeState('live')
+                  }
+                }}
               />
               {!!backlinks.length && (
                 <section className="dt-note-backlinks" aria-label={t('Linked from')}>
@@ -705,7 +769,8 @@ export default function NoteWorkspace({
               )}
             </div>
           )}
-        </main>
+          </main>
+        </div>
         {threads.open && owner && Companion && (
           <div ref={slot} className="dt-note-companion-slot">
             <Companion
@@ -768,6 +833,101 @@ export default function NoteWorkspace({
           </div>
         )}
       </div>
+      {page && noteStats && (
+        <footer className="dt-note-statusbar" aria-live="off">
+          <div className="dt-note-statusbar-right">
+            {backlinks.length > 0 && (
+              <button
+                type="button"
+                className="dt-note-statusbar-item"
+                onClick={() =>
+                  mainEl
+                    ?.querySelector('.dt-note-backlinks')
+                    ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+                }
+              >
+                {backlinks.length === 1
+                  ? t('1 backlink')
+                  : t('{{count}} backlinks', { count: backlinks.length })}
+              </button>
+            )}
+            <span className="dt-note-statusbar-count">
+              {t('{{words}} words  {{chars}} characters', {
+                words: noteStats.words,
+                chars: noteStats.characters,
+              })}
+            </span>
+            <div ref={modeMenuRef} className="relative">
+              <button
+                type="button"
+                className="dt-note-statusbar-item is-mode"
+                aria-haspopup="menu"
+                aria-expanded={modeMenuOpen}
+                onClick={() => setModeMenuOpen(open => !open)}
+              >
+                {readingMode ? (
+                  <BookOpen size={12} strokeWidth={1.8} />
+                ) : sourceMode ? (
+                  <Code2 size={12} strokeWidth={1.8} />
+                ) : (
+                  <PenLine size={12} strokeWidth={1.8} />
+                )}
+                <span>
+                  {t(
+                    readingMode
+                      ? 'Reading view'
+                      : sourceMode
+                        ? 'Source mode'
+                        : 'Live Preview'
+                  )}
+                </span>
+              </button>
+              {modeMenuOpen && (
+                <div
+                  className="dt-popover dt-note-mode-menu"
+                  role="menu"
+                  aria-label={t('Editor view mode')}
+                >
+                  {(
+                    [
+                      ['reading', BookOpen, 'Reading view'],
+                      ['source', Code2, 'Source mode'],
+                      ['live', PenLine, 'Live Preview'],
+                    ] as const
+                  ).map(([modeKey, IconComp, label]) => (
+                    <button
+                      key={modeKey}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={viewMode === modeKey}
+                      className="dt-menu-item"
+                      onClick={() => selectViewMode(modeKey)}
+                    >
+                      <IconComp size={14} strokeWidth={1.7} />
+                      <span className="flex-1">{t(label)}</span>
+                      {viewMode === modeKey && <Check size={14} />}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <span
+              className={`dt-note-statusbar-save ${status === 'Save failed' ? 'is-error' : ''} ${status === 'Saved' ? 'is-saved' : ''}`}
+              role="status"
+              aria-label={t(status)}
+              title={t(status)}
+            >
+              {status === 'Save failed' ? (
+                <AlertCircle size={13} strokeWidth={2} />
+              ) : status === 'Saved' ? (
+                <Check size={13} strokeWidth={2} />
+              ) : (
+                <Loader2 size={13} strokeWidth={2} className="animate-spin" />
+              )}
+            </span>
+          </div>
+        </footer>
+      )}
       {sources && (
         <SourcePicker
           onClose={() => setSources(false)}

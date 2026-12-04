@@ -1,37 +1,42 @@
 'use client'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FileText, Search, CornerDownLeft } from 'lucide-react'
-import {
-  useExtension,
-  type DefaultReactSuggestionItem,
-  type SuggestionMenuProps,
-} from '@blocknote/react'
-import NoteBlockPreview from './NoteBlockPreview'
 import type { BlockPreviewKind } from '../model/block-previews'
-import { SuggestionMenu } from '@blocknote/core/extensions'
-export type NoteMenuItem = DefaultReactSuggestionItem & {
+
+export type NoteMenuItem = {
   key?: string
+  title: string
+  subtext?: string
+  group?: string
+  aliases?: string[]
+  icon?: ReactNode
   shortcut?: string
   preview: BlockPreviewKind
   previewTitle?: string
+  onItemClick: () => void
 }
+
 export default function NoteInsertMenu({
   items,
   selectedIndex,
-  loadingState,
+  loadingState = 'loaded',
   onItemClick,
-}: SuggestionMenuProps<NoteMenuItem>) {
+  onClose,
+}: {
+  items: NoteMenuItem[]
+  selectedIndex?: number
+  loadingState?: 'loading' | 'loaded'
+  onItemClick?: (item: NoteMenuItem) => void
+  onClose?: () => void
+}) {
   const { t } = useTranslation()
-  const extension = useExtension(SuggestionMenu)
   const root = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const [hover, setHover] = useState<{ index: number; signature: string } | null>(null)
-  const [previewSide, setPreviewSide] = useState('inline')
   const signature = items.map(item => item.title).join('\n')
   const hoverIndex = hover?.signature === signature ? hover.index : null
   const index = Math.min(hoverIndex ?? selectedIndex ?? 0, items.length - 1)
-  const selected = items[index]
   useEffect(() => {
     const reveal = () =>
       list.current
@@ -54,29 +59,10 @@ export default function NoteInsertMenu({
     document.addEventListener('keydown', keyboard, true)
     return () => document.removeEventListener('keydown', keyboard, true)
   }, [hoverIndex, items, onItemClick])
-  useEffect(() => {
-    const measure = () => {
-      const rect = root.current?.getBoundingClientRect()
-      if (rect)
-        setPreviewSide(
-          window.innerWidth - rect.right > 246 ? 'right' : rect.left > 246 ? 'left' : 'inline'
-        )
-    }
-    measure()
-    const observer = new ResizeObserver(measure)
-    if (root.current) observer.observe(root.current)
-    window.addEventListener('resize', measure)
-    window.addEventListener('scroll', measure, true)
-    return () => {
-      observer.disconnect()
-      window.removeEventListener('resize', measure)
-      window.removeEventListener('scroll', measure, true)
-    }
-  }, [])
   return (
     <div
       ref={root}
-      className={`dt-note-insert-menu preview-${previewSide}`}
+      className="dt-note-insert-menu preview-inline"
       onMouseLeave={() => setHover(null)}
     >
       <div className="dt-note-menu-hint">
@@ -124,7 +110,7 @@ export default function NoteInsertMenu({
         ))}
       </div>
       <footer>
-        <button onMouseDown={e => e.preventDefault()} onClick={() => extension.closeMenu()}>
+        <button onMouseDown={e => e.preventDefault()} onClick={() => onClose?.()}>
           {t('Close menu')}
           <kbd>{t('esc')}</kbd>
         </button>
@@ -133,15 +119,6 @@ export default function NoteInsertMenu({
           {t('Select')}
         </span>
       </footer>
-      {selected && (
-        <aside className={`dt-note-menu-preview ${previewSide}`} aria-hidden="true">
-          <div className="dt-note-preview-example" data-preview-kind={selected.preview}>
-            <NoteBlockPreview kind={selected.preview} title={selected.previewTitle} />
-          </div>
-          <strong>{selected.title}</strong>
-          <p>{selected.subtext || t('Insert this block at the cursor.')}</p>
-        </aside>
-      )}
     </div>
   )
 }

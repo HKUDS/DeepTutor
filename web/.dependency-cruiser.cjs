@@ -41,8 +41,8 @@ module.exports = {
     },
   ],
   options: {
-    doNotFollow: { path: "node_modules" },
-    exclude: "(^|/)node_modules/|(^|/)\\.next/",
+    doNotFollow: { path: "node_modules|^vendor/" },
+    exclude: "(^|/)node_modules/|(^|/)\\.next/|^vendor/",
     tsConfig: { fileName: "tsconfig.json" },
     tsPreCompilationDeps: true,
     enhancedResolveOptions: {

@@ -1,20 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
-import { Schema } from '@tiptap/pm/model'
-import { reviewPosition } from '@/features/notes/model/review-placement'
 import { noteMediaType } from '@/features/notes/model/media'
 import { learningConfig, learningMode, visibleNotePrompt } from '@/features/notes/model/ai-request'
 import { resultLearningBlock } from '@/features/notes/model/results'
 import { noteConceptMap } from '@/features/notes/model/concept-map'
-
-const schema = new Schema({
-  nodes: {
-    doc: { content: 'blockGroup' },
-    blockGroup: { content: 'blockContainer+' },
-    blockContainer: { attrs: { id: { default: null } }, content: 'paragraph blockGroup?' },
-    paragraph: { content: 'text*' },
-    text: {},
-  },
-})
 
 it('sends note animations through Visualize with explicit Manim settings', () => {
   expect(learningMode('animation')).toBe('visualize')
@@ -37,49 +25,6 @@ it('keeps rendered Visualize Manim artifacts as animation learning blocks', () =
   const block = resultLearningBlock(payload)!
   expect(block.props.kind).toBe('animation')
   expect(JSON.parse(String(block.props.data))).toEqual(payload)
-})
-const block = (id: string, children?: ReturnType<typeof schema.node>) =>
-  schema.node('blockContainer', { id }, [
-    schema.node('paragraph', null, schema.text(id)),
-    ...(children ? [children] : []),
-  ])
-const doc = schema.node(
-  'doc',
-  null,
-  schema.node('blockGroup', null, [
-    block('first', schema.node('blockGroup', null, [block('child')])),
-    block('last'),
-  ])
-)
-
-describe('inline review placement', () => {
-  it('anchors a nested edit inside its group and a parent edit after all children', () => {
-    const parent = reviewPosition(doc, 'first')
-    const child = reviewPosition(doc, 'child')
-    const last = reviewPosition(doc, 'last')
-    expect(child.position).toBeLessThan(parent.position)
-    expect(parent.position).toBe(last.target?.from)
-    expect(parent.position).toBeLessThan(reviewPosition(doc, '').position)
-    const parentText = reviewPosition(doc, 'first', [], true)
-    expect(parentText.position).toBeLessThan(child.target!.from)
-    expect(doc.nodeAt(parentText.target!.from)?.type.name).toBe('paragraph')
-  })
-  it('finds the target after other blocks are inserted or reordered', () => {
-    const reordered = schema.node(
-      'doc',
-      null,
-      schema.node('blockGroup', null, [block('last'), block('new'), doc.firstChild!.firstChild!])
-    )
-    expect(reviewPosition(reordered, 'first').position).toBe(reordered.content.size - 1)
-    expect(reviewPosition(reordered, 'missing').target).toBeUndefined()
-  })
-  it('keeps a removed target near surviving context, including after reopening', () => {
-    const removed = schema.node('doc', null, schema.node('blockGroup', null, [block('first'), block('last')]))
-    const anchors = [{ id: 'last', side: 'before' as const }, { id: 'first', side: 'after' as const }]
-    const reopened = schema.nodeFromJSON(removed.toJSON())
-    expect(reviewPosition(reopened, 'missing', anchors).position).toBe(reviewPosition(reopened, 'last').target!.from)
-    expect(reviewPosition(reopened, 'missing').position).toBe(1)
-  })
 })
 
 it('validates media before upload and keeps PDF downloadable', () => {

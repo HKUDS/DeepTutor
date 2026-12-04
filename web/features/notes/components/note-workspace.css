@@ -14,17 +14,44 @@
   background: var(--background);
   color: var(--foreground);
 }
+.dt-note-workspace[data-embedded='true'] {
+  --note-gutter: 16px;
+}
+.dt-note-workspace[data-embedded='true'] .dt-note-head-body {
+  padding-top: 18px;
+}
+.dt-note-workspace[data-embedded='true'] .dt-note-document {
+  padding-bottom: 48px;
+}
 .dt-note-body {
   display: flex;
   flex: 1;
   min-height: 0;
 }
-.dt-note-main {
+.dt-note-main-wrap {
   position: relative;
+  display: flex;
+  flex-direction: column;
   flex: 1;
   min-width: 0;
+  min-height: 0;
+}
+.dt-note-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
   overflow-y: auto;
   scrollbar-gutter: stable;
+}
+.dt-note-workspace .dt-editor-shell {
+  position: static;
+}
+.dt-note-workspace .dt-editor-searchbar {
+  position: absolute;
+  top: 8px;
+  right: 16px;
+  margin: 0;
+  z-index: 40;
 }
 .dt-note-document {
   width: 100%;
@@ -366,11 +393,11 @@ a.dt-note-crumb:hover {
   overflow: hidden;
   background: transparent;
   outline: none;
-  font-family: var(--font-serif), Georgia, serif;
-  font-size: 38px;
-  font-weight: 600;
-  line-height: 1.22;
-  letter-spacing: -0.01em;
+  font-family: inherit;
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.28;
+  letter-spacing: -0.02em;
   color: var(--foreground);
   text-wrap: pretty;
 }
@@ -1038,4 +1065,71 @@ button.dt-note-tree-toggle:hover {
 }
 .dt-note-outline li[data-level='1'] .dt-note-outline-text {
   color: var(--foreground);
+}
+
+/* ---- Obsidian-style fixed bottom status bar --------------------------- */
+.dt-note-statusbar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  height: 28px;
+  padding: 0 14px;
+  border-top: 1px solid color-mix(in srgb, var(--border) 62%, transparent);
+  background: var(--background);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+  user-select: none;
+}
+.dt-note-statusbar-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+.dt-note-statusbar-count {
+  white-space: nowrap;
+}
+.dt-note-statusbar-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.dt-note-statusbar-item:hover {
+  background: color-mix(in srgb, var(--foreground) 7%, transparent);
+  color: var(--foreground);
+}
+.dt-note-statusbar-save {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  color: var(--muted-foreground);
+}
+.dt-note-statusbar-save.is-saved {
+  opacity: 0.72;
+}
+.dt-note-statusbar-save.is-error {
+  color: #dc2626;
+}
+.dt-popover.dt-note-mode-menu {
+  position: absolute;
+  top: auto;
+  left: auto;
+  right: 0;
+  bottom: calc(100% + 6px);
+  min-width: 168px;
+  transform-origin: bottom right;
+  z-index: 60;
 }
