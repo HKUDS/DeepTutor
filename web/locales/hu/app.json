@@ -6988,5 +6988,10 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Az elsajátítás megerősítése beleszámít a haladásba, az eredeti értékelés változatlan marad.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "A kihagyás nem számít elsajátításnak. Később visszatérhetsz ehhez a tudásponthoz.",
   "Optional note": "Megjegyzés (opcionális)",
-  "Retry grading": "Értékelés újrapróbálása"
+  "Retry grading": "Értékelés újrapróbálása",
+  "Nocturne": "Nocturne",
+  "Nocturne stays on one dark surface and follows the sun: cool at dawn, neutral at noon, warm at night. It changes with your local time — there is no light or dark switch inside it.": "A Nocturne egyetlen sötét felületen marad, és követi a napot: hajnalban hűvös, délben semleges, éjjel meleg. A helyi időhöz igazodik, és nincs benne világos/sötét kapcsoló.",
+  "Show password": "Jelszó megjelenítése",
+  "Hide password": "Jelszó elrejtése",
+  "Caps Lock is on.": "A Caps Lock be van kapcsolva."
 }

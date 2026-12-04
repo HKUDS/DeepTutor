@@ -6988,5 +6988,10 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Confirming mastery counts toward progress and keeps the original assessment unchanged.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Skipping does not count as mastery. You can return to this knowledge point later.",
   "Optional note": "Optional note",
-  "Retry grading": "Retry grading"
+  "Retry grading": "Retry grading",
+  "Nocturne": "Nocturne",
+  "Nocturne stays on one dark surface and follows the sun: cool at dawn, neutral at noon, warm at night. It changes with your local time — there is no light or dark switch inside it.": "Nocturne stays on one dark surface and follows the sun: cool at dawn, neutral at noon, warm at night. It changes with your local time — there is no light or dark switch inside it.",
+  "Show password": "Show password",
+  "Hide password": "Hide password",
+  "Caps Lock is on.": "Caps Lock is on."
 }

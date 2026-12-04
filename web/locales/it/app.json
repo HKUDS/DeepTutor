@@ -7006,5 +7006,10 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Confermare la padronanza contribuisce ai progressi e mantiene invariata la valutazione originale.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Saltare non conta come padronanza. Puoi tornare a questo argomento in seguito.",
   "Optional note": "Nota facoltativa",
-  "Retry grading": "Riprova la valutazione"
+  "Retry grading": "Riprova la valutazione",
+  "Nocturne": "Nocturne",
+  "Nocturne stays on one dark surface and follows the sun: cool at dawn, neutral at noon, warm at night. It changes with your local time — there is no light or dark switch inside it.": "Nocturne resta su un’unica superficie scura e segue il sole: freddo all’alba, neutro a mezzogiorno, caldo di notte. Cambia con l’ora locale — non c’è un interruttore chiaro/scuro al suo interno.",
+  "Show password": "Mostra parola d’ordine",
+  "Hide password": "Nascondi parola d’ordine",
+  "Caps Lock is on.": "Il blocco maiuscole è attivo."
 }

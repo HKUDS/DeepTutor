@@ -13111,7 +13111,8 @@
               "light",
               "dark",
               "glass",
-              "snow"
+              "snow",
+              "nocturne"
             ],
             "title": "Theme",
             "type": "string"
@@ -14214,7 +14215,8 @@
                   "light",
                   "dark",
                   "glass",
-                  "snow"
+                  "snow",
+                  "nocturne"
                 ],
                 "type": "string"
               },
