@@ -402,6 +402,23 @@ async def module_unavailable_handler(request: Request, exc: ModuleUnavailable):
     return JSONResponse(status_code=409, content={"detail": str(exc)})
 
 
+try:
+    from deeptutor.knowledge.catalog import KnowledgeBaseDeletionInProgress
+except ImportError:  # knowledge distribution not installed; no such writes
+    pass
+else:
+    # One status for one condition. The write routes reach this type from
+    # several layers — config service, manager, initializer — and each has its
+    # own ``ValueError`` handling that would otherwise turn "already being
+    # deleted" into a 400, 404 or 500. Mapping it here keeps every route
+    # consistent for clients and retries.
+    @app.exception_handler(KnowledgeBaseDeletionInProgress)
+    async def kb_deletion_in_progress_handler(
+        request: Request, exc: KnowledgeBaseDeletionInProgress
+    ):
+        return JSONResponse(status_code=409, content={"detail": str(exc)})
+
+
 app.add_middleware(WorkspaceActivityMiddleware)
 
 

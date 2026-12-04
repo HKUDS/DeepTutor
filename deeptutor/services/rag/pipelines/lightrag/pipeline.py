@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
+import inspect
 import logging
 from pathlib import Path
 import shutil
@@ -33,6 +34,37 @@ from .worker import OwnerLoopBridge, run_in_worker_loop
 
 logger = logging.getLogger(__name__)
 DEFAULT_KB_BASE_DIR = str(get_runtime_data_root() / "knowledge_bases")
+
+
+async def _run_before_publish(hook, root_dir) -> None:
+    """Run a publish hook, supporting both sync and async callbacks.
+
+    The hook persists the KB's terminal state, which touches the shared
+    catalog lock. Awaiting an async hook keeps that work off the event loop —
+    a synchronous hook would run its lock section inline, and this pipeline
+    publishes from inside ``async def`` methods.
+    """
+    if hook is None:
+        return
+    result = hook(root_dir)
+    if inspect.isawaitable(result):
+        await result
+
+
+async def _finish_catalog_write(write, *args) -> None:
+    """Keep write ownership until the worker has finished, even on cancellation."""
+    worker = asyncio.create_task(asyncio.to_thread(write, *args))
+    try:
+        await asyncio.shield(worker)
+    except asyncio.CancelledError:
+        while not worker.done():
+            try:
+                await asyncio.wait({worker})
+            except asyncio.CancelledError:
+                continue
+        if not worker.cancelled():
+            worker.exception()
+        raise
 
 
 @dataclass(frozen=True)
@@ -385,7 +417,7 @@ class LightRagPipeline:
         kb_dir = resolve_kb_dir(self.kb_base_dir, kb_name)
         with write_ownership(kb_dir):
             if validate_binding := kwargs.pop("validate_embedding_binding", None):
-                validate_binding()
+                await asyncio.to_thread(validate_binding)
             snapshot = kwargs.get("indexing_snapshot") or kwargs.get("accepted_indexing_snapshot")
             if snapshot is not None:
                 indexing_policy.validate_target(snapshot, kb_dir)
@@ -451,16 +483,15 @@ class LightRagPipeline:
                 raise RuntimeError(f"LightRAG did not produce a ready index for {kb_name!r}")
             policy = dict(outcome.indexing_policy)
             policy["vlm_used"] = outcome.vlm_used
-            before_publish = kwargs.get("before_publish")
-            if before_publish is not None:
-                before_publish(root_dir)
-            self._publish_new_version(
+            await _run_before_publish(kwargs.get("before_publish"), root_dir)
+            await _finish_catalog_write(
+                self._publish_new_version,
                 root_dir,
                 policy,
                 snapshot.embedding_config,
                 kwargs.get("publish_embedding_binding") if outcome.complete else None,
             )
-            self._clear_pending_policy(kb_name)
+            await _finish_catalog_write(self._clear_pending_policy, kb_name)
             if outcome.complete and (indexed_file_callback := kwargs.get("indexed_file_callback")):
                 # Reconciliation confirmed every requested file as processed
                 # before publication, so these paths can be hashed (#1481).
@@ -482,7 +513,7 @@ class LightRagPipeline:
         kb_dir = resolve_kb_dir(self.kb_base_dir, kb_name)
         with write_ownership(kb_dir):
             if validate_binding := kwargs.pop("validate_embedding_binding", None):
-                validate_binding()
+                await asyncio.to_thread(validate_binding)
             if kwargs.get("indexing_snapshot") is not None and (
                 storage.latest_published_root(kb_dir) is not None or list_kb_versions(kb_dir)
             ):
@@ -523,7 +554,8 @@ class LightRagPipeline:
         compatibility_config = getattr(accepted_snapshot, "embedding_config", None)
         if existing is not None:
             storage.require_compatible_embedding(existing, compatibility_config or embedding_config)
-        snapshot = accepted_snapshot or resolve_write_snapshot(
+        snapshot = accepted_snapshot or await asyncio.to_thread(
+            resolve_write_snapshot,
             kb_dir,
             base_dir=self.kb_base_dir,
             kb_name=kb_name,
@@ -553,22 +585,21 @@ class LightRagPipeline:
             previous_policy = storage.read_published_policy(existing) or {}
             policy["vlm_used"] = outcome.vlm_used or previous_policy.get("vlm_used") is True
             if not is_update:
-                before_publish = kwargs.get("before_publish")
-                if before_publish is not None:
-                    before_publish(root_dir)
-                self._publish_new_version(
+                await _run_before_publish(kwargs.get("before_publish"), root_dir)
+                await _finish_catalog_write(
+                    self._publish_new_version,
                     root_dir,
                     policy,
                     snapshot.embedding_config,
                     kwargs.get("publish_embedding_binding") if outcome.complete else None,
                 )
-                self._clear_pending_policy(kb_name)
+                await _finish_catalog_write(self._clear_pending_policy, kb_name)
             else:
                 try:
                     storage.write_meta(
                         root_dir, indexing_policy=policy, embedding_config=snapshot.embedding_config
                     )
-                    self._clear_pending_policy(kb_name)
+                    await _finish_catalog_write(self._clear_pending_policy, kb_name)
                 except Exception:
                     self.logger.warning(
                         "LightRAG append completed but metadata refresh failed; preserving the "
@@ -578,7 +609,7 @@ class LightRagPipeline:
                 if outcome.complete and (
                     publish_binding := kwargs.get("publish_embedding_binding")
                 ):
-                    publish_binding()
+                    await _finish_catalog_write(publish_binding)
             return outcome.complete
         except LightRagBatchError as exc:
             if not is_update and exc.outcome.accepted == 0:
@@ -592,13 +623,16 @@ class LightRagPipeline:
     def _clear_pending_policy(self, kb_name: str) -> None:
         """Best-effort cleanup after version metadata became authoritative."""
         try:
+            from deeptutor.knowledge.catalog import kb_catalog
             from deeptutor.knowledge.manager import KnowledgeBaseManager
 
             manager = KnowledgeBaseManager(base_dir=self.kb_base_dir)
-            entry = manager.config.get("knowledge_bases", {}).get(kb_name) or {}
-            if "pending_indexing_policy" in entry:
-                entry.pop("pending_indexing_policy", None)
-                manager._save_config()
+            with kb_catalog(manager.base_dir).lock:
+                manager.config = manager._load_config()
+                entry = manager.config.get("knowledge_bases", {}).get(kb_name) or {}
+                if "pending_indexing_policy" in entry:
+                    entry.pop("pending_indexing_policy", None)
+                    manager._save_config()
         except Exception:
             self.logger.warning(
                 "Published LightRAG policy for %s but could not clear pending cache",

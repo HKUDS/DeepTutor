@@ -103,6 +103,68 @@ def test_detect_reports_backends(client):
     assert backends["codex"]["available"] is False
 
 
+def test_disconnect_returns_conflict_while_kb_delete_is_running(client, monkeypatch):
+    from deeptutor.knowledge.catalog import KnowledgeBaseDeletionInProgress
+
+    manager = subagents_module.account_kb_manager()
+    manager.register_subagent_connection("MyClaude", "claude_code")
+
+    def busy(name, *, confirm):
+        raise KnowledgeBaseDeletionInProgress(name)
+
+    monkeypatch.setattr(manager, "delete_knowledge_base", busy)
+    response = client.delete("/api/subagents/connections/MyClaude")
+
+    assert response.status_code == 409
+    assert manager.get_metadata("MyClaude")["type"] == "subagent"
+
+
+def test_connect_returns_conflict_while_the_name_is_being_deleted(client, monkeypatch):
+    """Connecting is a catalog write, so a reserved name is a 409, not a 500.
+
+    ``register_subagent_connection`` reaches the move-id guard, which raises
+    ``KnowledgeBaseDeletionInProgress``. That type no longer subclasses
+    ``ValueError``, so it fell through to this route's catch-all and answered
+    500 — telling the client to stop retrying a transient condition.
+    """
+    from deeptutor.knowledge.catalog import KnowledgeBaseDeletionInProgress
+
+    manager = subagents_module.account_kb_manager()
+
+    def busy(*args, **kwargs):
+        raise KnowledgeBaseDeletionInProgress("MyClaude")
+
+    monkeypatch.setattr(manager, "register_subagent_connection", busy)
+    response = client.post(
+        "/api/subagents/connections",
+        json={"name": "MyClaude", "agent_kind": "claude_code"},
+    )
+
+    assert response.status_code == 409
+    assert "already being deleted" in response.json()["detail"]
+
+
+def test_move_guard_rejects_a_reserved_name(tmp_path):
+    """The manager itself, not a stub, refuses a name that is being deleted.
+
+    ``register_subagent_connection`` runs the move-id guard before writing, so
+    this is where a connect actually loses the race with a delete.
+    """
+    from deeptutor.knowledge.catalog import KnowledgeBaseDeletionInProgress, kb_catalog
+    from deeptutor.knowledge.manager import KnowledgeBaseManager
+
+    manager = KnowledgeBaseManager(base_dir=str(tmp_path / "kbs"))
+
+    with kb_catalog(manager.base_dir).reserve_deletion("MyClaude"):
+        with pytest.raises(KnowledgeBaseDeletionInProgress, match="already being deleted"):
+            manager.register_subagent_connection("MyClaude", "claude_code")
+
+    assert manager.get_kb_entry("MyClaude") is None
+    # Once the delete finishes the name is usable again.
+    entry = manager.register_subagent_connection("MyClaude", "claude_code")
+    assert entry["type"] == "subagent"
+
+
 def test_connect_list_and_disconnect_roundtrip(client, tmp_path):
     created = client.post(
         "/api/subagents/connections",

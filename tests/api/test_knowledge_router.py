@@ -989,7 +989,8 @@ def test_initialization_task_installs_owner_scope_and_restores_caller(
         if fail:
             raise RuntimeError("indexing failed")
 
-    tracker = SimpleNamespace(task_id=None, update=lambda *_args, **_kwargs: None)
+    tracker = knowledge_router_module.ProgressTracker("kb", manager.base_dir)
+    monkeypatch.setattr(tracker, "update", lambda *_args, **_kwargs: None)
     initializer = SimpleNamespace(
         owner=owner,
         progress_tracker=tracker,
@@ -3263,6 +3264,183 @@ def test_delete_reports_a_missing_knowledge_base_as_404(monkeypatch, tmp_path: P
     assert response.status_code == 404
 
 
+@pytest.mark.parametrize("by_name", [False, True])
+@pytest.mark.asyncio
+async def test_delete_knowledge_base_keeps_event_loop_responsive(
+    monkeypatch, tmp_path: Path, by_name: bool
+) -> None:
+    from contextvars import ContextVar
+    from threading import Event, get_ident
+
+    from deeptutor.knowledge import manager as manager_module
+
+    manager = _real_manager(monkeypatch, tmp_path)
+    kb_dir = manager.base_dir / "slow-kb"
+    kb_dir.mkdir()
+    manager.config["knowledge_bases"]["slow-kb"] = {"rag_provider": "llamaindex"}
+    manager._save_config()
+
+    request_scope = ContextVar("delete_workspace")
+    request_scope.set("workspace-a")
+    loop_thread = get_ident()
+    started, release = Event(), Event()
+    observed = []
+    real_rmtree = manager_module.shutil.rmtree
+
+    def slow_rmtree(path, *args, **kwargs):
+        if path == kb_dir:
+            observed.append((get_ident(), request_scope.get()))
+            started.set()
+            release.wait(timeout=2)
+        return real_rmtree(path, *args, **kwargs)
+
+    monkeypatch.setattr(manager_module.shutil, "rmtree", slow_rmtree)
+    if by_name:
+        payload = knowledge_router_module.DeleteKnowledgeBaseRequest(name="slow-kb")
+        delete = knowledge_router_module.delete_knowledge_base_by_name(payload)
+    else:
+        delete = knowledge_router_module.delete_knowledge_base("slow-kb")
+    task = asyncio.create_task(delete)
+    try:
+        assert await asyncio.to_thread(started.wait, 3)
+        assert not task.done()
+        [(worker_thread, workspace)] = observed
+        assert worker_thread != loop_thread
+        assert workspace == "workspace-a"
+    finally:
+        release.set()
+        result = await task
+
+    assert result == {"message": "Knowledge base 'slow-kb' deleted successfully"}
+    assert not kb_dir.exists()
+
+
+@pytest.mark.asyncio
+async def test_duplicate_delete_cannot_release_name_during_authorization(monkeypatch, tmp_path):
+    import asyncio
+    from threading import Event
+
+    manager = _real_manager(monkeypatch, tmp_path)
+    kb_dir = manager.base_dir / "demo"
+    kb_dir.mkdir()
+    manager.config["knowledge_bases"]["demo"] = {"rag_provider": "llamaindex"}
+    manager._save_config()
+
+    deleting, may_delete, disk_done = Event(), Event(), Event()
+    resolved, may_reserve = Event(), Event()
+    delete = manager._delete_knowledge_base
+    writable = knowledge_router_module._writable_kb
+
+    def hold_delete(name, *, confirm):
+        deleting.set()
+        assert may_delete.wait(5)
+        result = delete(name, confirm=confirm)
+        disk_done.set()
+        return result
+
+    def hold_duplicate(name):
+        target = writable(name)
+        if deleting.is_set():
+            resolved.set()
+            assert may_reserve.wait(5)
+        return target
+
+    monkeypatch.setattr(manager, "_delete_knowledge_base", hold_delete)
+    monkeypatch.setattr(knowledge_router_module, "_writable_kb", hold_duplicate)
+    first = asyncio.create_task(knowledge_router_module.delete_knowledge_base("demo"))
+    duplicate = None
+    try:
+        assert await asyncio.to_thread(deleting.wait, 3)
+        duplicate = asyncio.create_task(
+            knowledge_router_module.delete_knowledge_base_by_name(
+                knowledge_router_module.DeleteKnowledgeBaseRequest(name="demo")
+            )
+        )
+        assert await asyncio.to_thread(resolved.wait, 3)
+        may_delete.set()
+        assert await asyncio.to_thread(disk_done.wait, 3)
+        assert "demo" in manager.list_knowledge_bases()
+        may_reserve.set()
+        with pytest.raises(HTTPException) as error:
+            await duplicate
+        assert error.value.status_code == 409
+    finally:
+        may_delete.set()
+        may_reserve.set()
+        await asyncio.gather(first, *([duplicate] if duplicate else []), return_exceptions=True)
+
+    assert first.result() == {"message": "Knowledge base 'demo' deleted successfully"}
+    assert "demo" not in manager.list_knowledge_bases()
+
+
+@pytest.mark.parametrize("route", ["connect-marginnote4", "connect-obsidian"])
+def test_connect_during_delete_answers_409_on_every_route(monkeypatch, tmp_path: Path, route: str):
+    """One condition, one status: a busy name is not a bad payload.
+
+    ``KnowledgeBaseDeletionInProgress`` used to subclass ``ValueError``, so each
+    connect route translated it with its own handler and answered 400. A client
+    could not tell "fix your request" from "retry in a moment".
+    """
+    from deeptutor.knowledge.catalog import kb_catalog
+
+    manager = _real_manager(monkeypatch, tmp_path)
+    payload = (
+        {"name": "busy-kb", "vault_path": str(tmp_path)}
+        if route == "connect-obsidian"
+        else {"name": "busy-kb"}
+    )
+
+    with kb_catalog(manager.base_dir).reserve_deletion("busy-kb"):
+        with TestClient(_build_app()) as client:
+            response = client.post(f"/api/knowledge-bases/{route}", json=payload)
+
+    assert response.status_code == 409
+    assert "already being deleted" in response.json()["detail"]
+    assert "busy-kb" not in manager._load_config().get("knowledge_bases", {})
+
+
+def test_upload_during_delete_answers_409_not_500(monkeypatch, tmp_path: Path):
+    """The upload route has already read the name; a busy name is a conflict.
+
+    Without an explicit mapping its ``except Exception`` reported 500, which
+    tells the client to stop retrying.
+    """
+    from deeptutor.knowledge.catalog import kb_catalog
+
+    manager = _real_manager(monkeypatch, tmp_path)
+    # The KB directory exists but has no raw/ yet, so any file this request
+    # writes is residue the delete will not clean up.
+    kb_dir = manager.base_dir / "busy-kb"
+    kb_dir.mkdir(parents=True)
+    manager.config["knowledge_bases"]["busy-kb"] = {
+        "rag_provider": "llamaindex",
+        "path": "busy-kb",
+        "status": "ready",
+    }
+    manager._save_config()
+    # Upload reads the accepted extension set before it touches the catalog.
+    # Pin it so this test fails only on the status mapping, not on whichever
+    # parser backend the environment happens to have installed.
+    monkeypatch.setattr(
+        knowledge_router_module.FileTypeRouter,
+        "accepted_upload_extensions",
+        classmethod(lambda cls: {".txt"}),
+    )
+
+    with kb_catalog(manager.base_dir).reserve_deletion("busy-kb"):
+        with TestClient(_build_app()) as client:
+            response = client.post(
+                "/api/knowledge-bases/busy-kb/upload",
+                files={"files": ("note.txt", b"hello", "text/plain")},
+            )
+
+    assert response.status_code == 409
+    assert "already being deleted" in response.json()["detail"]
+    # Rejected before the write, not after it: the delete has already removed
+    # this name's config row, so anything written here would be orphaned.
+    assert not (kb_dir / "raw").exists()
+
+
 def test_delete_kb_file_success_and_traversal(monkeypatch, tmp_path: Path) -> None:
     manager = _real_manager(monkeypatch, tmp_path)
     kb_dir = tmp_path / "kbs" / "chem"
@@ -3393,6 +3571,56 @@ async def test_slow_catalog_read_leaves_event_loop_responsive(monkeypatch):
         release.set()
         request_scope.reset(token)
     assert await task == []
+
+
+@pytest.mark.asyncio
+async def test_default_kb_routes_leave_catalog_wait_off_loop(tmp_path, monkeypatch):
+    import asyncio
+    from threading import Event, Thread
+
+    from deeptutor.knowledge.manager import KnowledgeBaseManager
+
+    manager = KnowledgeBaseManager(base_dir=str(tmp_path))
+    (tmp_path / "first" / "raw").mkdir(parents=True)
+    manager.register_knowledge_base("first")
+    other = KnowledgeBaseManager(base_dir=str(tmp_path))
+    monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)
+    list_started = Event()
+    list_names = manager.list_knowledge_bases
+
+    def list_while_contended():
+        list_started.set()
+        return list_names()
+
+    monkeypatch.setattr(manager, "list_knowledge_bases", list_while_contended)
+
+    for call in (
+        knowledge_router_module.get_default_kb,
+        lambda: knowledge_router_module.set_default_kb("first"),
+    ):
+        acquired, release = Event(), Event()
+        list_started.clear()
+
+        def hold_catalog():
+            with other._catalog_lock:
+                acquired.set()
+                release.wait(timeout=3)
+
+        holder = Thread(target=hold_catalog)
+        holder.start()
+        try:
+            assert await asyncio.to_thread(acquired.wait, 2)
+            task = asyncio.create_task(call())
+            try:
+                assert await asyncio.to_thread(list_started.wait, 2)
+                assert not task.done()
+            finally:
+                release.set()
+                result = await task
+        finally:
+            release.set()
+            await asyncio.to_thread(holder.join)
+        assert result["default_kb"] == "first"
 
 
 @pytest.mark.asyncio

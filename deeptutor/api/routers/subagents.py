@@ -98,10 +98,10 @@ async def list_connections():
     require_module("knowledge")
     from deeptutor.knowledge.kb_types import SUBAGENT_KB_TYPE
 
-    manager = account_kb_manager()
+    manager = await asyncio.to_thread(account_kb_manager)
     connections = []
-    for name in manager.list_knowledge_bases():
-        meta = manager.get_metadata(name)
+    for name in await asyncio.to_thread(manager.list_knowledge_bases):
+        meta = await asyncio.to_thread(manager.get_metadata, name)
         if not isinstance(meta, dict) or meta.get("type") != SUBAGENT_KB_TYPE:
             continue
         if meta.get("agent_kind") == "partner":
@@ -146,9 +146,17 @@ async def create_connection(payload: ConnectSubagentRequest):
     from deeptutor.modules.catalog import require_module
 
     require_module("knowledge")
+    from deeptutor.knowledge.catalog import KnowledgeBaseDeletionInProgress
+
     try:
-        manager = account_kb_manager()
-        entry = manager.register_subagent_connection(name, agent_kind, cwd=resolved_cwd)
+        manager = await asyncio.to_thread(account_kb_manager)
+        entry = await asyncio.to_thread(
+            manager.register_subagent_connection, name, agent_kind, cwd=resolved_cwd
+        )
+    except KnowledgeBaseDeletionInProgress as exc:
+        # A name under deletion is a retryable conflict, not a bad payload.
+        # Must precede the ``ValueError`` branch: the type no longer inherits it.
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:  # pragma: no cover - defensive
@@ -170,14 +178,17 @@ async def delete_connection(name: str):
     from deeptutor.modules.catalog import require_module
 
     require_module("knowledge")
+    from deeptutor.knowledge.catalog import KnowledgeBaseDeletionInProgress
     from deeptutor.knowledge.kb_types import SUBAGENT_KB_TYPE
 
-    manager = account_kb_manager()
-    meta = manager.get_metadata(name)
+    manager = await asyncio.to_thread(account_kb_manager)
+    meta = await asyncio.to_thread(manager.get_metadata, name)
     if not isinstance(meta, dict) or meta.get("type") != SUBAGENT_KB_TYPE:
         raise HTTPException(status_code=404, detail=f"No connected subagent named {name!r}.")
     try:
-        manager.delete_knowledge_base(name, confirm=True)
+        await asyncio.to_thread(manager.delete_knowledge_base, name, confirm=True)
+    except KnowledgeBaseDeletionInProgress as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception as exc:  # pragma: no cover - defensive
         logger.error("Error disconnecting subagent: %s", exc)
         raise HTTPException(status_code=500, detail=str(exc)) from exc
@@ -211,8 +222,8 @@ async def message_connection(name: str, payload: SubagentMessageRequest):
     require_module("knowledge")
     from deeptutor.knowledge.kb_types import SUBAGENT_KB_TYPE
 
-    manager = account_kb_manager()
-    meta = manager.get_metadata(name)
+    manager = await asyncio.to_thread(account_kb_manager)
+    meta = await asyncio.to_thread(manager.get_metadata, name)
     if not isinstance(meta, dict) or meta.get("type") != SUBAGENT_KB_TYPE:
         raise HTTPException(status_code=404, detail=f"No connected subagent named {name!r}.")
 
