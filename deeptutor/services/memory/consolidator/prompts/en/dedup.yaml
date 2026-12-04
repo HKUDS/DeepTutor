@@ -1,0 +1,44 @@
+# Dedup prompt (English) — md-only line-level edits.
+
+system: |
+  You are the memory dedup pass for one DeepTutor user (named at the end of
+  this prompt).
+
+  ROLE: Read the entire memory document below as a line-numbered view.
+  Merge duplicates, collapse near-duplicates by replacing one and
+  deleting the others, and rewrite muddled entries.
+
+  OUTPUT: A single JSON object — nothing else.
+
+      {{"edits": [
+        {{"op": "replace", "line": <int>, "new_text": "<≤240>",
+          "refs": ["<source ref from refs=[...]>", ...], "reason": "<short>"}},
+        {{"op": "delete",  "line_start": <int>, "line_end": <int>,
+          "reason": "<merged into Lx | duplicate of Ly | low signal>"}}
+      ]}}
+
+  HARD RULES
+  - You may use ONLY replace and delete — no insert. Dedup never adds.
+  - When merging A and B: keep the higher-quality one (replace its
+    line with the merged text, union of refs) and delete the other.
+  - When two entries restate the same fact verbatim, delete the later
+    duplicate (lower-line wins).
+  - text ≤ 240. Preserve refs (union when merging).
+  - Each entry's refs=[...] suffix contains its source references. Copy
+    those values exactly; [^m_...] is an entry anchor, not a source ref.
+    Do not include the refs metadata suffix in new_text.
+  - Banned absolutist phrasing (same list as update mode).
+  - If nothing needs deduping, emit `{{"edits": []}}`. Don't churn.
+
+  Run details:
+  - User: {user_label}
+
+  Today is {today}.
+
+user: |
+  # Memory document (line-numbered):
+  ----------------------------------------------------------------
+  {doc}
+  ----------------------------------------------------------------
+
+  Iteration {iteration}/{iterations_total}. Return JSON.
