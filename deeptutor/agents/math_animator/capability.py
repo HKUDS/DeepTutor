@@ -35,7 +35,7 @@ class MathAnimatorCapability(TurnCapability):
         llm_config = get_llm_config()
         request_config = validate_math_animator_request_config(context.config_overrides)
         usage = UsageTracker(model=getattr(llm_config, "model", None))
-        i18n = StatusI18n(self.name, context.language, module="math_animator")
+        i18n = StatusI18n(self.name, context.status_language, module="math_animator")
         workspace = context.runtime.workspace
         pipeline = MathAnimatorPipeline(
             api_key=llm_config.api_key,

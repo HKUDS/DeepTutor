@@ -1,0 +1,7 @@
+# 多个提示词包共用的规则。每条只在这里写一次，提示词 YAML 里用
+# {{shared:<name>}} 引用，PromptManager 加载时展开；代码里拼的提示词用
+# deeptutor.services.prompt.shared_fragment(name, language)。
+# 片段里不能有 "{" 或 "}"：展开后的文本可能还会经过 str.format()。
+
+math_latex: >-
+  数学一律用 LaTeX 写在美元定界符里：行内 $...$，行间 $$...$$。不要把公式放进反引号，也不要裸写 \frac 这类命令——两种写法读者都只会看到源码。

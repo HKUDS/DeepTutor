@@ -355,8 +355,9 @@ class LoopPromptAssembler:
             "loop.finish_exhausted",
             default=(
                 "The round budget ran out before every gap was closed. Stop "
-                "calling tools and answer now with what you have, noting "
-                "briefly what remains uncertain."
+                "calling tools (they are still listed, but no call will run "
+                "now) and answer now with what you have, noting briefly what "
+                "remains uncertain."
             ),
         )
 

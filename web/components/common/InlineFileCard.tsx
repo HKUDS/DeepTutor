@@ -1,11 +1,11 @@
 "use client";
 
-import { createContext, useContext, useMemo, type ReactNode } from "react";
+import { createContext, useContext, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { fromMarkdown } from "mdast-util-from-markdown";
 
 import type { MessageAttachment } from "@/features/chat/ChatStateAdapter";
 import { docIconFor } from "@/lib/doc-attachments";
-import { isChatFileLink } from "@/lib/chat-file-link";
+import { chatFilePath } from "@/lib/chat-file-link";
 import { ChatFileLink } from "./ChatFileLink";
 import { langForFilename } from "@/lib/code-languages";
 import type { StreamEvent } from "@/features/chat/model/protocol";
@@ -430,12 +430,15 @@ export function unlinkedGeneratedFiles(
 
 interface InlineFileCardValue {
   files: MessageAttachment[];
+  origin?: string;
   resolve: (name: string) => MessageAttachment | undefined;
   onOpen?: (attachment: MessageAttachment) => void;
   unresolvedRelativeLinksAsText: boolean;
 }
 
 const InlineFileCardContext = createContext<InlineFileCardValue | null>(null);
+// The page origin is constant for the document and becomes known after hydration.
+const subscribeToOrigin = () => () => {};
 
 export function useInlineFileCardContext(): InlineFileCardValue | null {
   return useContext(InlineFileCardContext);
@@ -464,6 +467,7 @@ export function InlineFileCardProvider({
   unresolvedRelativeLinksAsText?: boolean;
   children: ReactNode;
 }) {
+  const origin = useSyncExternalStore(subscribeToOrigin, () => window.location.origin, () => undefined);
   const files = useMemo(
     () => mergeGeneratedFiles(attachments, events),
     [attachments, events],
@@ -487,8 +491,8 @@ export function InlineFileCardProvider({
       if (direct) return direct;
       return base.get(norm(basename(name)));
     };
-    return { files, resolve, onOpen, unresolvedRelativeLinksAsText };
-  }, [files, onOpen, unresolvedRelativeLinksAsText]);
+    return { files, origin, resolve, onOpen, unresolvedRelativeLinksAsText };
+  }, [files, origin, onOpen, unresolvedRelativeLinksAsText]);
   return (
     <InlineFileCardContext.Provider value={value}>
       {children}
@@ -507,10 +511,10 @@ export function ChatFileReference({
 }) {
   const context = useInlineFileCardContext();
   if (!context?.onOpen || !href) return fallback;
-  const serveFile = isChatFileLink(href);
+  const filePath = chatFilePath(href, context.origin);
   const filename = decode(href.split(/[?#]/, 1)[0].split("/").pop() ?? "");
   if (
-    !serveFile &&
+    !filePath &&
     (/^(?:[a-z][a-z\d+.-]*:|\/|[?#])/i.test(href) ||
       (!/\.[a-z\d][a-z\d_-]*$/i.test(filename) && !langForFilename(filename)))
   ) {
@@ -518,14 +522,14 @@ export function ChatFileReference({
   }
   return (
     <ChatFileLink
-      attachment={(serveFile && context.files.find((file) => file.url === href)) || {
-        filename: serveFile && href.startsWith("/files/workspace-items/") ? undefined : filename,
+      attachment={(filePath && context.files.find((file) => file.url === filePath)) || {
+        filename: filePath?.startsWith("/files/workspace-items/") ? undefined : filename,
         type: "file",
-        url: serveFile ? href : undefined,
-        id: serveFile ? undefined : `unavailable:${href}`,
+        url: filePath,
+        id: filePath ? undefined : `unavailable:${href}`,
       }}
       onOpen={context.onOpen}
-      unavailableReference={serveFile ? undefined : href}
+      unavailableReference={filePath ? undefined : href}
       className="text-[var(--primary)] underline decoration-[var(--primary)]/40 underline-offset-2"
     >
       {label}

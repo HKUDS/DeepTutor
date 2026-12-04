@@ -74,6 +74,16 @@ def _abandon_objective_question(tx: LearningTransaction, kp_id: str) -> bool:
     return abandoned
 
 
+def _unresolved_choice_reply(question: PendingQuestion, reply: str) -> bool:
+    from deeptutor.learning.pending import is_readable_choice_answer
+
+    return (
+        question.question_type == "choice"
+        and bool(question.choice_map)
+        and not is_readable_choice_answer(reply, question.choice_map)
+    )
+
+
 def _source_page_key(source: dict) -> tuple | None:
     """Conservative physical-page identity, shared by native visual/lesson refs."""
     ref = source.get("source_ref") or source.get("ref") or source
@@ -942,7 +952,9 @@ class LearningService:
                     row["question_id"] for row in (active.result or {}).get("results", [])
                 }
                 if (set(active.answers) - reviewed_ids) or (
-                    not active.question.questions and active.status == InteractionStatus.ANSWERED
+                    not active.question.questions
+                    and active.status == InteractionStatus.ANSWERED
+                    and not _unresolved_choice_reply(active.question, active.user_answer)
                 ):
                     raise MasteryInteractionError(
                         "Assess the previous session's committed answers before starting a new question."
@@ -1123,6 +1135,9 @@ class LearningService:
                     session_id=interaction.session_id,
                     turn_id=interaction.turn_id,
                 )
+                return interaction
+            # Composer follow-ups remain in chat until the learner selects an option.
+            if _unresolved_choice_reply(interaction.question, answer):
                 return interaction
             if interaction.status in {
                 InteractionStatus.REGISTERED,

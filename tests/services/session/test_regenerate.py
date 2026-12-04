@@ -500,7 +500,7 @@ class TestRegenerateLastTurn:
         assert remaining[-1]["content"] == "4"
         assert asyncio.run(store.get_active_turn(sid)) is None
 
-    def test_replacement_deletion_failure_keeps_old_answer_and_aborts_launch(
+    def test_startup_failure_preserves_old_answer_after_reopen(
         self,
         store: SQLiteSessionStore,
         monkeypatch: pytest.MonkeyPatch,
@@ -508,18 +508,103 @@ class TestRegenerateLastTurn:
         sid, user_id, assistant_id = _seed_session(store)
         runtime = TurnRuntimeManager(store=store)
 
-        async def refuse_delete(_message_id: int | str) -> bool:
-            return False
+        from deeptutor.services.workspace.activity import acquire_activity
 
-        monkeypatch.setattr(store, "delete_message", refuse_delete)
-        with pytest.raises(RuntimeError, match="Unable to replace the previous assistant"):
+        thread = asyncio.run(store.create_session())
+        asyncio.run(
+            store.update_session_preferences(
+                thread["id"],
+                {"parent_session_id": sid, "tutor_source_message_id": str(assistant_id)},
+            )
+        )
+
+        def refuse_activity(**kwargs):
+            if kwargs:
+                return acquire_activity(**kwargs)
+            raise RuntimeError("execution startup failed")
+
+        monkeypatch.setattr(
+            "deeptutor.services.workspace.activity.acquire_activity", refuse_activity
+        )
+        with pytest.raises(RuntimeError, match="execution startup failed"):
             asyncio.run(runtime.regenerate_last_turn(sid))
 
-        assert [message["id"] for message in asyncio.run(store.get_messages(sid))] == [
+        reopened = SQLiteSessionStore(store.db_path)
+        remaining = asyncio.run(reopened.get_messages(sid))
+        preferences = asyncio.run(reopened.get_session(thread["id"]))["preferences"]
+        assert preferences["tutor_source_message_id"] == str(assistant_id)
+        assert remaining[-1]["content"] == "4"
+        assert [message["id"] for message in remaining] == [
             user_id,
             assistant_id,
         ]
         assert asyncio.run(store.get_active_turn(sid)) is None
+
+    @pytest.mark.parametrize("replay_snapshot", [False, True])
+    @pytest.mark.parametrize(
+        ("changes", "expected"),
+        [
+            ({}, {"selection": "saved passage", "locator": 7}),
+            ({"reading_material_id": "cafebabe"}, None),
+            ({"reading_material_revision": 4}, None),
+            ({"reading_viewport": {}}, {}),
+            ({"reading_viewport": {"selection": "new passage"}}, {"selection": "new passage"}),
+        ],
+    )
+    def test_reading_selection_survives_replay_of_same_revision(
+        self, store, replay_snapshot, changes, expected
+    ):
+        from deeptutor.services.session._turn_runtime_shared import _request_snapshot_metadata
+
+        metadata = _request_snapshot_metadata(
+            payload={
+                "reading_material_id": "deadbeef",
+                "reading_material_revision": 3,
+                "reading_viewport": {"selection": "saved passage", "locator": 7},
+            },
+            content="Explain this",
+            capability="chat",
+            config={},
+            attachments=[],
+            notebook_references=[],
+            history_references=[],
+            partner_group_references=[],
+            question_notebook_references=[],
+            book_references=[],
+            persona="",
+            memory_references=[],
+            llm_selection=None,
+        )
+        sid, _, _ = _seed_session(store, user_content="Explain this", user_metadata=metadata)
+        runtime = TurnRuntimeManager(store=store)
+        with patch.object(runtime, "start_turn", new=_FakeStartTurnRecorder(store)) as recorder:
+            asyncio.run(
+                runtime.regenerate_last_turn(
+                    sid, overrides={"replay_snapshot": replay_snapshot, **changes}
+                )
+            )
+        assert recorder.calls[0].get("reading_viewport") == expected
+
+    def test_sqlite_replacement_rolls_back_if_anchor_update_fails(self, store, monkeypatch):
+        sid, user_id, assistant_id = _seed_session(store)
+
+        def fail(*args):
+            raise RuntimeError("anchor update failed")
+
+        monkeypatch.setattr(store, "_detach_threads_for_messages_sync", fail)
+        with pytest.raises(RuntimeError, match="anchor update failed"):
+            asyncio.run(
+                store.add_message(
+                    sid,
+                    "assistant",
+                    "replacement",
+                    parent_message_id=user_id,
+                    replace_assistant_message_id=assistant_id,
+                )
+            )
+        remaining = asyncio.run(SQLiteSessionStore(store.db_path).get_messages(sid))
+        assert [row["id"] for row in remaining] == [user_id, assistant_id]
+        assert remaining[-1]["content"] == "4"
 
     def test_replays_book_references_from_request_snapshot(self, store: SQLiteSessionStore) -> None:
         sid, _, _ = _seed_session(
@@ -643,12 +728,17 @@ class TestRegenerateLastTurn:
         """
         store = SQLiteSessionStore(tmp_path / "regen_e2e.db")
         runtime = TurnRuntimeManager(store)
+        input_history = []
 
         class FakeContextBuilder:
             def __init__(self, *_args, **_kwargs) -> None:
                 pass
 
-            async def build(self, **_kwargs):
+            async def build(self, **kwargs):
+                rows = await store.get_messages_for_context(
+                    kwargs["session_id"], leaf_message_id=kwargs["leaf_message_id"]
+                )
+                input_history.append([row["content"] for row in rows])
                 return SimpleNamespace(
                     conversation_history=[],
                     conversation_summary="",
@@ -740,6 +830,7 @@ class TestRegenerateLastTurn:
         assert [m["role"] for m in after] == ["user", "assistant"]
         assert after[0]["id"] == original_user_id
         assert after[1]["content"] == "regenerated answer"
+        assert input_history[-1] == ["what is 2+2?"]
         # Memory refresh count must not increase on regenerate.
         assert len(refresh_calls) == first_turn_refresh_count
         assert (
