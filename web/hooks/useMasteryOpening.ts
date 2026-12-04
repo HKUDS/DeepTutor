@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { consumePendingPrompt } from "@/lib/pending-prompt";
 import {
-  MASTERY_OPENING_SCOPE,
+  masteryOpeningScope,
   masteryOpeningMessage,
   type MasteryMode,
 } from "@/lib/mastery-mode";
@@ -35,8 +35,12 @@ export function useMasteryOpening({
     if (!topicReady || hasMessages || sessionLoading || sessionError)
       return;
     if (isStreaming || openingSentRef.current === pathId) return;
+    // The slot is keyed by goal, so this screen only ever reads a hand-off
+    // that was written for it. A goal-bound message left stranded by a guard
+    // (an existing conversation, a refused send) can no longer resurface in
+    // another topic's conversation (#3224).
     const opening =
-      consumePendingPrompt(MASTERY_OPENING_SCOPE).trim() ||
+      consumePendingPrompt(masteryOpeningScope(pathId)).trim() ||
       masteryOpeningMessage(sessionMode, t);
     // Study mode has no automatic opening. Latch only after submitting.
     if (opening && submit(opening)) openingSentRef.current = pathId;

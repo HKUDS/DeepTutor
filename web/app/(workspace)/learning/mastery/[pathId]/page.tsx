@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 
 import {
-  MASTERY_OPENING_SCOPE,
+  masteryOpeningScope,
   masteryOpeningMessage,
   masterySessionRoute,
 } from "@/lib/mastery-mode";
@@ -406,7 +406,9 @@ export default function MasteryTopicPage() {
       masteryOpeningMessage("review", t as Translate, {
         dueTitles: [knowledgePointName],
       }),
-      MASTERY_OPENING_SCOPE,
+      // Keyed to this goal: a message this route fails to deliver must not
+      // surface in another topic's conversation (#3224).
+      masteryOpeningScope(pathId),
     );
     setSelectedId(objectiveId);
     router.push(masterySessionRoute(pathId, "review"));
@@ -603,15 +605,23 @@ export default function MasteryTopicPage() {
                         ? [topic.next.knowledge_point_name]
                         : [],
                     }),
-                    MASTERY_OPENING_SCOPE,
+                    // Keyed to this goal: a message this route fails to
+                    // deliver must not surface in another topic's
+                    // conversation (#3224).
+                    masteryOpeningScope(pathId),
                   );
                 }
               }}
               href={
-                continuationSessionId
-                  ? existingMasterySessionRoute(pathId, continuationSessionId)
-                  : topic.next.action === "review"
-                    ? masterySessionRoute(pathId, "review")
+                topic.next.action === "review"
+                  ? // A review CTA is a new review session, not the old
+                    // continuation session: routing it to the last session
+                    // keeps the message queued until the token is found,
+                    // and can strand it in someone else's conversation
+                    // (#3224).
+                    masterySessionRoute(pathId, "review")
+                  : continuationSessionId
+                    ? existingMasterySessionRoute(pathId, continuationSessionId)
                     : masterySessionsRoute(pathId)
               }
               className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[var(--primary)] px-3.5 text-[13px] font-medium text-[var(--primary-foreground)] transition hover:opacity-90"
@@ -646,7 +656,7 @@ export default function MasteryTopicPage() {
                 onClick={() =>
                   setPendingPrompt(
                     masteryOpeningMessage("outline", t),
-                    MASTERY_OPENING_SCOPE,
+                    masteryOpeningScope(pathId),
                   )
                 }
                 href={masterySessionRoute(pathId, "outline")}
