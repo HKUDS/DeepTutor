@@ -3,6 +3,8 @@
 import { useTranslation } from "react-i18next";
 import { Bookmark, CheckCircle2, FolderOpen, Inbox, LayoutGrid, XCircle } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import type { ReactNode } from "react";
+import { barTags } from "@/components/coco/bank/pinLogic";
 import type { NotebookCategory, QuestionBankStats } from "@/lib/notebook-api";
 import type { BankScope } from "./useQuestionBank";
 
@@ -11,6 +13,10 @@ interface BankScopeRailProps {
   scope: BankScope;
   stats: QuestionBankStats;
   categories: NotebookCategory[];
+  /** CoCo: only these tags (and the one being viewed) sit on the bar. */
+  pinnedIds?: number[] | null;
+  /** CoCo: the 「标签 ▾」 picker that holds every tag. */
+  tagPicker?: ReactNode;
   onSelect: (scope: BankScope) => void;
 }
 
@@ -54,9 +60,13 @@ export default function BankScopeRail({
   scope,
   stats,
   categories,
+  pinnedIds = null,
+  tagPicker = null,
   onSelect,
 }: BankScopeRailProps) {
   const { t } = useTranslation();
+  const activeId = scope.kind === "category" ? scope.categoryId : null;
+  const shown = pinnedIds ? barTags(categories, pinnedIds, activeId) : categories;
 
   const chipClass = (active: boolean) =>
     `inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12.5px] transition-colors ${
@@ -66,7 +76,9 @@ export default function BankScopeRail({
     }`;
 
   return (
-    <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+    <div className="flex items-center gap-1">
+    {/* The picker sits outside the scroller so its list is not clipped. */}
+    <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto pb-0.5">
       {STATUS_SCOPES.filter(
         item => !collectionMode || !["wrong", "unresolved"].includes(item.kind),
       ).map(({ kind, label, icon: Icon, count }) => {
@@ -94,9 +106,11 @@ export default function BankScopeRail({
         );
       })}
 
-      {categories.length > 0 && <span className="mx-1 h-4 w-px shrink-0 bg-[var(--border)]" />}
+      {shown.length > 0 && (
+        <span className="mx-1 h-4 w-px shrink-0 bg-[var(--border)]" />
+      )}
 
-      {categories.map(category => {
+      {shown.map(category => {
         const active = scope.kind === "category" && scope.categoryId === category.id;
         return (
           <button
@@ -120,6 +134,8 @@ export default function BankScopeRail({
           </button>
         );
       })}
+    </div>
+    {tagPicker}
     </div>
   );
 }

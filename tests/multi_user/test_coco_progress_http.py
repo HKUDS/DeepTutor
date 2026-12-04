@@ -312,3 +312,17 @@ def test_lesson_import_is_admin_only_and_validates_input(setup, tmp_path, monkey
         headers=_auth("root"),
     )
     assert no_root.status_code == 400
+
+
+def test_bank_pins_are_kept_per_account(setup) -> None:
+    client, _users = setup
+    pins = "/api/reading/coco/bank/pins"
+    assert client.get(pins, headers=_auth("coco")).json() == {"pinned": []}
+    saved = client.put(pins, json={"pinned": [3, 1, 3]}, headers=_auth("coco"))
+    assert saved.status_code == 200 and saved.json() == {"pinned": [3, 1]}
+    assert client.get(pins, headers=_auth("coco")).json() == {"pinned": [3, 1]}
+    # The parent's bar is separate from hers.
+    assert client.get(pins, headers=_auth("root")).json() == {"pinned": []}
+    for bad in ([0], ["x"], list(range(1, 300))):
+        assert client.put(pins, json={"pinned": bad}, headers=_auth("coco")).status_code == 422
+    assert client.get(pins).status_code == 401

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, Pencil, Plus, Trash2, X } from "lucide-react";
 import type { NotebookCategory } from "@/lib/notebook-api";
@@ -11,6 +12,8 @@ interface CategoryManagerProps {
   onCreate: (name: string) => Promise<boolean>;
   onRename: (id: number, name: string) => Promise<boolean>;
   onDelete: (id: number) => Promise<boolean>;
+  /** CoCo: extra buttons per tag (pin to the tag bar, move along it). */
+  renderActions?: (category: NotebookCategory) => ReactNode;
 }
 
 /**
@@ -25,6 +28,7 @@ export default function CategoryManager({
   onCreate,
   onRename,
   onDelete,
+  renderActions,
 }: CategoryManagerProps) {
   const { t } = useTranslation();
   const [newName, setNewName] = useState("");
@@ -106,6 +110,7 @@ export default function CategoryManager({
                     {category.entry_count}
                   </span>
                 </span>
+                {renderActions?.(category)}
                 <Tooltip label={t("Rename")}>
                   <button
                     type="button"

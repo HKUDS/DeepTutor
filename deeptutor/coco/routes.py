@@ -22,6 +22,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from deeptutor.coco.accounts import learner_accounts, learner_databases
+from deeptutor.coco.bank_pins import MAX_PINS, load_pins, pins_path, save_pins
 from deeptutor.coco.daily import redemption_text
 from deeptutor.coco.notify import notify_soon
 from deeptutor.coco.points import points_report, redeem
@@ -126,6 +127,23 @@ async def think_card(payload: ThinkCardRequest) -> dict[str, Any]:
         return asdict(NO_CARD)
     card = await make_card(payload.text, payload.previous, payload.image)
     return asdict(card)
+
+
+class PinsRequest(BaseModel):
+    # Validated again in save_pins (positive ints); the cap bounds the body.
+    pinned: list[int] = Field(max_length=MAX_PINS)
+
+
+@router.get("/bank/pins")
+async def my_bank_pins() -> dict[str, list[int]]:
+    """Question-bank tags pinned to the tag bar, in bar order."""
+    return {"pinned": await _run(load_pins, pins_path(get_current_path_service()))}
+
+
+@router.put("/bank/pins")
+async def save_bank_pins(payload: PinsRequest) -> dict[str, list[int]]:
+    path = pins_path(get_current_path_service())
+    return {"pinned": await _run(save_pins, path, list(payload.pinned))}
 
 
 # -- parent -----------------------------------------------------------------

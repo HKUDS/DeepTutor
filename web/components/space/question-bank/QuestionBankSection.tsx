@@ -10,6 +10,9 @@ import BankToolbar from "./BankToolbar";
 import CategoryManager from "./CategoryManager";
 import QuestionCard from "./QuestionCard";
 import { useQuestionBank } from "./useQuestionBank";
+import PinActions from "@/components/coco/bank/PinActions";
+import TagPicker from "@/components/coco/bank/TagPicker";
+import { usePinnedTags } from "@/components/coco/bank/usePinnedTags";
 
 function EmptyState({
   icon: Icon,
@@ -57,6 +60,14 @@ export default function QuestionBankSection({
     onChanged?.();
   }, [bank.stats, onChanged]);
   const [managerOpen, setManagerOpen] = useState(false);
+  // CoCo: only pinned tags sit on the bar; tags she creates are pinned.
+  const pins = usePinnedTags();
+  const createPinned = async (name: string, create: () => Promise<boolean>) => {
+    const isNew = !bank.categories.some(c => c.name === name.trim());
+    const ok = await create();
+    if (ok && isNew) pins.pinWhenCreated(name);
+    return ok;
+  };
 
   const selectedIds = Array.from(bank.selectedIds);
   const searching = bank.searchInput.trim().length > 0;
@@ -119,9 +130,22 @@ export default function QuestionBankSection({
       {managerOpen && (
         <CategoryManager
           categories={bank.categories}
-          onCreate={bank.addCategory}
+          onCreate={name => createPinned(name, () => bank.addCategory(name))}
           onRename={bank.renameExistingCategory}
           onDelete={bank.removeCategory}
+          renderActions={
+            pins.pinnedIds
+              ? category => (
+                  <PinActions
+                    id={category.id}
+                    name={category.name}
+                    pinnedIds={pins.pinnedIds ?? []}
+                    onToggle={pins.toggle}
+                    onMove={pins.move}
+                  />
+                )
+              : undefined
+          }
         />
       )}
 
@@ -129,9 +153,22 @@ export default function QuestionBankSection({
         scope={bank.scope}
         stats={bank.stats}
         categories={bank.categories}
+        pinnedIds={pins.pinnedIds}
+        tagPicker={
+          pins.pinnedIds && bank.categories.length > 0 ? (
+            <TagPicker
+              categories={bank.categories}
+              pinnedIds={pins.pinnedIds}
+              activeId={bank.scope.kind === "category" ? bank.scope.categoryId : null}
+              onSelect={categoryId => bank.setScope({ kind: "category", categoryId })}
+              onTogglePin={pins.toggle}
+            />
+          ) : null
+        }
         onSelect={bank.setScope}
         collectionMode={embedded}
       />
+      {pins.error && <p className="text-[12px] text-red-500">{pins.error}</p>}
 
       {bank.loading ? (
         <div className="flex min-h-[300px] items-center justify-center">
@@ -205,7 +242,9 @@ export default function QuestionBankSection({
                 }}
                 onFile={categoryId => bank.fileEntries([entry.id], categoryId)}
                 onUnfile={categoryId => bank.unfileEntries([entry.id], categoryId)}
-                onCreateAndFile={name => bank.fileIntoNewCategory([entry.id], name)}
+                onCreateAndFile={name =>
+                  createPinned(name, () => bank.fileIntoNewCategory([entry.id], name))
+                }
               />
             ))}
           </ul>
@@ -255,7 +294,9 @@ export default function QuestionBankSection({
               return ok;
             }}
             onCreateAndFile={async name => {
-              const ok = await bank.fileIntoNewCategory(selectedIds, name);
+              const ok = await createPinned(name, () =>
+                bank.fileIntoNewCategory(selectedIds, name),
+              );
               if (ok) bank.clearSelection();
               return ok;
             }}
