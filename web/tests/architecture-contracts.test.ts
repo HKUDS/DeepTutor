@@ -35,6 +35,8 @@ const allSources = sourceRoots.flatMap(sourceFiles);
 test("browser storage methods stay behind the shared boundary", () => {
   const violations = allSources
     .filter((file) => !portablePath(file).endsWith("components/ThemeScript.tsx"))
+    // CoCo: also an inline pre-hydration script; it cannot import the helper.
+    .filter((file) => !portablePath(file).endsWith("components/coco/ChunkReloadScript.tsx"))
     .filter((file) => !portablePath(file).includes("shared/storage/"))
     .filter((file) =>
       /(?:window\.)?(?:localStorage|sessionStorage)\.(?:getItem|setItem|removeItem)/.test(
