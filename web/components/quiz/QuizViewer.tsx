@@ -186,17 +186,21 @@ function getUserAnswer(question: QuizQuestion, answer: AnswerState): string {
   return answer.typed.trim();
 }
 
+function resolveObjectiveChoiceKey(question: QuizQuestion): string {
+  const correct = question.correct_answer.trim();
+  const options = question.options!;
+  const resolved = resolveChoiceAnswerKey(correct, options);
+  if (Object.hasOwn(options, resolved)) return resolved;
+  const first = correct.charAt(0).toUpperCase();
+  return Object.hasOwn(options, first) ? first : "";
+}
+
 function isAnswerCorrect(question: QuizQuestion, answer: AnswerState): boolean {
   const userAnswer = getUserAnswer(question, answer);
   if (!userAnswer) return false;
   const correct = question.correct_answer.trim();
   if (isMultipleChoice(question)) {
-    const correctChoiceKey = resolveChoiceAnswerKey(correct, question.options);
-    return (
-      userAnswer.toUpperCase() === correctChoiceKey ||
-      userAnswer.toUpperCase() === correct.toUpperCase() ||
-      userAnswer.toUpperCase() === correct.charAt(0).toUpperCase()
-    );
+    return userAnswer.toUpperCase() === resolveObjectiveChoiceKey(question);
   }
   if (isConceptQuizQuestion(question.question_type)) {
     const correctTF = resolveConceptAnswer(correct);
@@ -218,7 +222,7 @@ function hasObjectiveKey(question: QuizQuestion): boolean {
   const key = question.correct_answer.trim();
   if (!key) return false;
   if (isMultipleChoice(question)) {
-    return resolveChoiceAnswerKey(key, question.options) in question.options!;
+    return resolveObjectiveChoiceKey(question) !== "";
   }
   if (isConceptQuizQuestion(question.question_type)) {
     return resolveConceptAnswer(key) !== "";
@@ -998,18 +1002,30 @@ export default function QuizViewer({
               </span>
             )}
             <span className="rounded-md bg-[var(--muted)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--muted-foreground)]">
-              {t(QUIZ_TYPE_LABEL_KEYS[normalizeQuizQuestionType(q.question_type)])}
+              {t(
+                QUIZ_TYPE_LABEL_KEYS[
+                  normalizeQuizQuestionType(q.question_type)
+                ],
+              )}
             </span>
           </div>
 
           {ans.submitted && (
             <div className="relative flex items-center gap-1">
-              <Tooltip label={currentBookmarked ? t("Unmark question") : t("Mark question")}>
+              <Tooltip
+                label={
+                  currentBookmarked ? t("Unmark question") : t("Mark question")
+                }
+              >
                 <button
                   type="button"
                   onClick={handleToggleBookmark}
                   disabled={!currentEntryId}
-                  aria-label={currentBookmarked ? t("Unmark question") : t("Mark question")}
+                  aria-label={
+                    currentBookmarked
+                      ? t("Unmark question")
+                      : t("Mark question")
+                  }
                   className={`rounded-lg p-1.5 transition-all disabled:opacity-30 ${
                     currentBookmarked
                       ? "scale-110 text-amber-500 dark:text-amber-400"
