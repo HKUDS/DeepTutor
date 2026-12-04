@@ -41,7 +41,7 @@ import {
 } from "@/components/space/learning/format";
 import { PathTitle } from "@/components/space/learning/PathTitle";
 import { MasteryPathCrumb } from "@/components/layout/instance-crumbs";
-import { ReviewTrail } from "@/components/space/learning/ReviewTrail";
+import { ReviewTrail, type StrategySaveOutcome } from "@/components/space/learning/ReviewTrail";
 import { SessionCamp } from "@/components/space/learning/SessionCamp";
 import { useMasteryPathActivity } from "@/hooks/useMasteryPathActivity";
 import {
@@ -272,29 +272,62 @@ export default function MasteryTopicPage() {
     }
   };
 
+  /**
+   * Saves the strategy editor and reports the outcome back (#3227). When
+   * creating succeeds but binding the new template fails, the outcome carries
+   * the created template id so the editor's next save updates and rebinds it
+   * instead of creating a second template with the same settings.
+   */
   const handleStrategySave = async (
     input: ReviewStrategyInput,
     templateId?: string,
-  ) => {
+  ): Promise<StrategySaveOutcome> => {
     setStrategyBusy(true);
     setStrategyError(null);
     try {
       const savedStrategy = templateId
         ? await updateMasteryReviewStrategy(templateId, input)
         : await createMasteryReviewStrategy(input);
-      const savedTopic = await bindMasteryReviewStrategy(
-        pathId,
-        savedStrategy.template_id,
-      );
-      setTopic(savedTopic);
-      await loadStrategies();
-      activity.refresh();
+      try {
+        const savedTopic = await bindMasteryReviewStrategy(
+          pathId,
+          savedStrategy.template_id,
+        );
+        setTopic(savedTopic);
+        await loadStrategies();
+        activity.refresh();
+        return { ok: true };
+      } catch (error) {
+        // The template exists; surface the bind failure to the editor with
+        // the template id so a retry reuses it rather than recreating it.
+        setStrategyError(
+          error instanceof Error
+            ? error.message
+            : t("Could not save review strategy. Try again."),
+        );
+        return {
+          ok: false,
+          template_id: savedStrategy.template_id,
+          message:
+            error instanceof Error && error.message
+              ? error.message
+              : t("Could not save review strategy. Try again."),
+        };
+      }
     } catch (error) {
+      // Creation itself failed — nothing to rebind, the editor stays open.
       setStrategyError(
         error instanceof Error
           ? error.message
           : t("Could not save review strategy. Try again."),
       );
+      return {
+        ok: false,
+        message:
+          error instanceof Error && error.message
+            ? error.message
+            : t("Could not save review strategy. Try again."),
+      };
     } finally {
       setStrategyBusy(false);
     }
