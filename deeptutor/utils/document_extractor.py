@@ -1291,6 +1291,28 @@ def _extract_xlsx_ooxml(data: bytes, filename: str) -> str:
         return "\n\n".join(sheets)
 
 
+def _pptx_ooxml_lines(node: Any) -> Iterable[str]:
+    """Preserve slide paragraphs and the column position of table cells."""
+    name = _local_name(node.tag)
+    if name == "tbl":
+        for row in node:
+            if _local_name(row.tag) == "tr":
+                cells = [
+                    "\n".join(_extract_paragraph_text(cell)).strip()
+                    for cell in row
+                    if _local_name(cell.tag) == "tc"
+                ]
+                if any(cells):
+                    yield "\t".join(cells).rstrip("\t")
+    elif name == "p":
+        text = _collect_ooxml_text(node)
+        if text:
+            yield text
+    else:
+        for child in node:
+            yield from _pptx_ooxml_lines(child)
+
+
 def _extract_pptx_ooxml(data: bytes, filename: str) -> str:
     with _open_ooxml(data, filename) as zf:
         slide_members = ordered_pptx_slide_members(zf)
@@ -1299,7 +1321,7 @@ def _extract_pptx_ooxml(data: bytes, filename: str) -> str:
             root = _parse_xml_member(zf, member, filename)
             if root is None:
                 continue
-            paragraphs = _extract_paragraph_text(root)
+            paragraphs = list(_pptx_ooxml_lines(root)) or _extract_paragraph_text(root)
             if paragraphs:
                 slides.append(f"--- Slide {index} ---\n" + "\n".join(paragraphs))
         return "\n\n".join(slides)
@@ -1316,9 +1338,10 @@ def _collect_pptx_shape_text(shape, out: list[str]) -> None:
     if getattr(shape, "has_table", False):
         for row in shape.table.rows:
             cells = [cell.text.strip() for cell in row.cells]
-            line = "\t".join(cell for cell in cells if cell)
-            if line:
-                out.append(line)
+            # Keep empty cells so each value stays under its column header;
+            # empty cells at the end of a row shift nothing, so they go.
+            if any(cells):
+                out.append("\t".join(cells).rstrip("\t"))
         return
 
     text = getattr(shape, "text", "")
