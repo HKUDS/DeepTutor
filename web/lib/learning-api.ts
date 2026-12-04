@@ -234,6 +234,7 @@ export async function fetchProgressEvents(
 // Mirrors deeptutor/learning/policy.py objective_report.
 
 export interface ObjectiveAttempt {
+  result?: LearningEvidence["result"];
   independent?: boolean;
   question_id: string;
   prompt: string;
