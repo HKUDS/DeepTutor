@@ -36,6 +36,7 @@ import zipfile
 from deeptutor.utils.document_images import (
     EmbeddedImage,
     build_marker,
+    docx_paragraphs,
     extract_docx_rich,
     extract_pdf_images,
     extract_pptx_rich,
@@ -1161,7 +1162,10 @@ def _extract_docx_ooxml(data: bytes, filename: str) -> str:
             root = _parse_xml_member(zf, member, filename)
             if root is None:
                 continue
-            chunks.extend(_extract_paragraph_text(root, renderer=render_docx_text))
+            for paragraph in docx_paragraphs(root):
+                text = render_docx_text(paragraph, nested_paragraphs=False).strip()
+                if text:
+                    chunks.append(text)
         return "\n\n".join(chunks)
 
 

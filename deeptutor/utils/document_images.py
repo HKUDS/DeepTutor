@@ -26,6 +26,7 @@ text keeps an unnumbered note so their existence is not silently erased.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 import io
 import logging
@@ -428,8 +429,13 @@ def _render_omml(node: Any) -> str:
     return f"[unsupported equation: {flattened}]"
 
 
-def render_docx_text(node: Any) -> str:
-    """Render text below one DOCX node without flattening OMML structure."""
+def render_docx_text(node: Any, *, nested_paragraphs: bool = True) -> str:
+    """Render text below one DOCX node without flattening OMML structure.
+
+    With
+    ``nested_paragraphs=False`` a paragraph inside ``node``, such as a text
+    box's, is left out: the caller reads it as a paragraph of its own.
+    """
     name = _local_name(node.tag)
     namespace = _namespace(node.tag)
     if namespace == MATH_NS:
@@ -440,7 +446,11 @@ def render_docx_text(node: Any) -> str:
         return "\t"
     if name in {"br", "cr"}:
         return "\n"
-    return "".join(render_docx_text(child) for child in node)
+    return "".join(
+        render_docx_text(child, nested_paragraphs=nested_paragraphs)
+        for child in _docx_children(node)
+        if nested_paragraphs or _local_name(child.tag) != "p"
+    )
 
 
 def fit_inline_image(ext: str, data: bytes, *, max_edge: int) -> tuple[str, bytes]:
@@ -532,12 +542,10 @@ def extract_docx_rich(data: bytes, *, budget: ImageBudget | None = None) -> Docx
         root = _parse_xml(zf.read("word/document.xml"))
 
         paragraphs: list[str] = []
-        for node in root.iter():
-            if _local_name(node.tag) != "p":
-                continue
+        for node in docx_paragraphs(root):
             markers: list[str] = []
             seen_rids: set[str] = set()
-            for child in node.iter():
+            for child in _docx_walk(node, into_paragraphs=False):
                 name = _local_name(child.tag)
                 if name == "blip":
                     rid = _blip_embed_rid(child)
@@ -553,7 +561,7 @@ def extract_docx_rich(data: bytes, *, budget: ImageBudget | None = None) -> Docx
                             by_target[target] = image
                     if image is not None:
                         markers.append(build_marker(image))
-            paragraph = render_docx_text(node).strip()
+            paragraph = render_docx_text(node, nested_paragraphs=False).strip()
             if markers:
                 paragraph = (paragraph + "\n" if paragraph else "") + "\n".join(markers)
             if paragraph:
@@ -563,6 +571,46 @@ def extract_docx_rich(data: bytes, *, budget: ImageBudget | None = None) -> Docx
         paragraphs=tuple(paragraphs),
         collection=_collection_from(budget, images),
     )
+
+
+def _docx_children(node: Any) -> Iterator[Any]:
+    """Select one readable representation and skip tracked deletions and move origins."""
+    if _local_name(node.tag) == "AlternateContent":
+        fallback = None
+        for child in node:
+            name = _local_name(child.tag)
+            if name == "Choice" and any(
+                (_local_name(item.tag) == "t" and item.text) or _local_name(item.tag) == "blip"
+                for item in child.iter()
+            ):
+                yield child
+                return
+            if name == "Fallback":
+                fallback = child
+        if fallback is not None:
+            yield fallback
+        return
+    yield from (child for child in node if _local_name(child.tag) not in {"moveFrom", "del"})
+
+
+def docx_paragraphs(root: Any) -> Iterator[Any]:
+    """Iterate paragraphs, including text boxes, in the visible document."""
+    return (node for node in _docx_walk(root, into_paragraphs=True) if _local_name(node.tag) == "p")
+
+
+def _docx_walk(node: Any, *, into_paragraphs: bool) -> Iterator[Any]:
+    """Yield ``node`` and its descendants in document order.
+
+    With
+    ``into_paragraphs=False`` the walk does not enter a paragraph nested
+    inside ``node``: a text box's paragraphs sit inside the body paragraph
+    that anchors the box, and are emitted as paragraphs of their own.
+    """
+    yield node
+    for child in _docx_children(node):
+        if _local_name(child.tag) == "p" and not into_paragraphs:
+            continue
+        yield from _docx_walk(child, into_paragraphs=into_paragraphs)
 
 
 def _blip_embed_rid(blip: Any) -> str:
