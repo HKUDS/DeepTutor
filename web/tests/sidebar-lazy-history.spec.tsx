@@ -81,11 +81,9 @@ it("loads conversation history while navigation remains usable, then preserves s
   expect(scroller).not.toContainElement(
     screen.getByRole("tab", { name: "navigation.home" }),
   );
-  // Settings lives in the header's workspace menu, outside the history scroller.
-  fireEvent.click(screen.getByRole("button", { name: /General workspace/ }));
-  expect(scroller).not.toContainElement(
-    screen.getByRole("menuitem", { name: "Settings" }),
-  );
+  const settings = screen.getByRole("link", { name: "Settings" });
+  expect(settings).toHaveAttribute("href", "/settings");
+  expect(scroller).not.toContainElement(settings);
 
   fireEvent.click(await screen.findByText("Retained session"));
   expect(onSelect).toHaveBeenCalledWith("session-1");
