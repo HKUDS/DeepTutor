@@ -87,8 +87,8 @@ def comment(number, message, create=True):
         repo_api(f"issues/{number}/comments", "-X", "POST", "-f", f"body={body}")
 
 
-def wrangler(*args, cwd=None):
-    return subprocess.check_output(["npx", "--yes", "wrangler@4.135.0", *args], cwd=cwd, text=True)
+def wrangler(*args, cwd=None, env=None):
+    subprocess.run(["npx", "--yes", "wrangler@4.135.0", *args], cwd=cwd, env=env, check=True)
 
 
 def cleanup(number):
@@ -142,10 +142,28 @@ def publish(number, run, directory):
         "previews": {},
     }
     (directory / "wrangler.json").write_text(json.dumps(config))
-    output = wrangler(
-        "preview", "--name", f"pr-{number}", "--ignore-base-config", "--json", cwd=directory
+    # Static asset upload progress can share stdout with Wrangler's --json output.
+    output_path = directory / "wrangler-output.jsonl"
+    wrangler(
+        "preview",
+        "--name",
+        f"pr-{number}",
+        "--ignore-base-config",
+        "--json",
+        cwd=directory,
+        env={**os.environ, "WRANGLER_OUTPUT_FILE_PATH": str(output_path)},
     )
-    url = json.loads(output)["preview"]["urls"][0]
+    with output_path.open(encoding="utf-8") as output:
+        for line in output:
+            record = json.loads(line)
+            if record["type"] == "preview":
+                urls = record["preview_urls"]
+                break
+        else:
+            raise RuntimeError("Wrangler did not report a preview deployment")
+    if not urls:
+        raise RuntimeError("Wrangler did not report a preview URL")
+    url = urls[0]
     parsed = urlsplit(url)
     if (
         parsed.scheme != "https"

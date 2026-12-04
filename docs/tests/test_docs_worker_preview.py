@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from subprocess import CompletedProcess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -130,16 +131,27 @@ class WorkerPreviewTest(unittest.TestCase):
             site = directory / "site"
             site.mkdir()
             (site / "index.html").touch()
-            with (
-                patch.object(preview.subprocess, "run") as download,
-                patch.object(
-                    preview,
-                    "wrangler",
-                    return_value=json.dumps({"preview": {"urls": ["https://example.workers.dev"]}}),
-                ),
-            ):
-                self.assertEqual(preview.publish(17, RUN, directory), "https://example.workers.dev")
-                self.assertIn("docs-preview-1", download.call_args.args[0])
+            url = "https://example.workers.dev"
+
+            def run_command(args, **kwargs):
+                if args[0] == "gh":
+                    return CompletedProcess(args, 0)
+                output_file = (kwargs.get("env") or {}).get("WRANGLER_OUTPUT_FILE_PATH")
+                if output_file:
+                    records = (
+                        {"type": "wrangler-session", "version": 1},
+                        {"type": "preview", "version": 1, "preview_urls": [url]},
+                    )
+                    Path(output_file).write_text(
+                        "".join(json.dumps(record) + "\n" for record in records),
+                        encoding="utf-8",
+                    )
+                stdout = "Building list of assets...\n" + json.dumps({"preview": {"urls": [url]}})
+                return CompletedProcess(args, 0, stdout=stdout)
+
+            with patch.object(preview.subprocess, "run", side_effect=run_command) as run:
+                self.assertEqual(preview.publish(17, RUN, directory), url)
+                self.assertIn("docs-preview-1", run.call_args_list[0].args[0])
                 self.assertEqual(
                     json.loads((directory / "wrangler.json").read_text())["assets"],
                     {"directory": "./site"},
