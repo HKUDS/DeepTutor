@@ -1,0 +1,54 @@
+name: Docs Worker preview
+
+on:
+  workflow_run:
+    workflows: [Docs]
+    types: [completed]
+  pull_request_target:
+    types: [closed]
+  schedule:
+    - cron: "27 3 * * *"
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Closed PR number to clean up (empty to sweep)
+        required: false
+        type: string
+
+permissions: {}
+
+jobs:
+  reconcile:
+    if: >-
+      vars.DOCS_WORKER_PREVIEWS == 'true' &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.path == '.github/workflows/docs.yml' &&
+        github.event.workflow_run.conclusion == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: docs-preview
+    # Queue the daily sweep and close events alongside uploads so none can race.
+    concurrency:
+      group: docs-worker-preview
+      queue: max
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - name: Reconcile Cloudflare preview with current PR state
+        run: python3 .github/scripts/docs_worker_preview.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DOCS_PREVIEW_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.DOCS_PREVIEW_ACCOUNT_ID }}
+          DOCS_PREVIEW_WORKER: ${{ vars.DOCS_PREVIEW_WORKER }}
+          DOCS_COMPATIBILITY_DATE: ${{ vars.DOCS_PREVIEW_COMPATIBILITY_DATE }}
