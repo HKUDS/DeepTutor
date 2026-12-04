@@ -224,6 +224,20 @@
     }
   }
 
+  /* The grade is decorative. Users who ask for more contrast, or whose OS
+     forces a high-contrast palette, keep the plain Nocturne surface. */
+  @media (prefers-contrast: more) {
+    .circadian-layer {
+      display: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .circadian-layer {
+      display: none;
+    }
+  }
+
   @media print {
     .circadian-layer {
       display: none;
