@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { ArrowUpRight, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import ProviderIcon from "@/components/common/ProviderIcon";
@@ -13,8 +13,10 @@ export const MODELGO_SIDEBAR_DISMISS_KEY =
 export const MODELGO_SIDEBAR_URL =
   "https://modelgo.ai/?utm_source=deeptutor&utm_medium=sponsorship&utm_content=app&campaign_id=deeptutor&ad_group_id=app03";
 
-function isDismissedInStorage(): boolean {
-  return browserStorage.readRaw("local", MODELGO_SIDEBAR_DISMISS_KEY) === "1";
+const subscribeToNothing = () => () => {};
+
+function shouldShowPromo(): boolean {
+  return browserStorage.readRaw("local", MODELGO_SIDEBAR_DISMISS_KEY) !== "1";
 }
 
 function persistDismissedInStorage(): void {
@@ -23,19 +25,14 @@ function persistDismissedInStorage(): void {
 
 export function ModelGoPromoCard() {
   const { t } = useTranslation();
-  const [visible, setVisible] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+  const visible = useSyncExternalStore(subscribeToNothing, shouldShowPromo, () => false);
 
-  useEffect(() => {
-    if (!isDismissedInStorage()) {
-      setVisible(true);
-    }
-  }, []);
-
-  if (!visible) return null;
+  if (dismissed || !visible) return null;
 
   const handleDismiss = () => {
     persistDismissedInStorage();
-    setVisible(false);
+    setDismissed(true);
   };
 
   return (
