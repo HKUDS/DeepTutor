@@ -303,7 +303,7 @@ jobs:
       - name: Verify native process ownership and hidden launch on Windows
         if: runner.os == 'Windows'
         run: |
-          python -m pip install pytest pytest-asyncio pywin32
+          python -m pip install pytest pytest-asyncio pytest-timeout pywin32
           # -rA and --durations make a failure triageable without the job log:
           # without them this step reported only "exit code 1", and the 2026-11-30
           # failures could not be attributed to a test or a timing margin.
@@ -353,7 +353,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements/full.txt
           pip install -r requirements/partners.txt
-          pip install pytest pytest-asyncio
+          pip install pytest pytest-asyncio pytest-timeout
 
       - name: Install optional fastapi-guard
         run: pip install -r requirements/guard.txt
@@ -415,7 +415,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements/full.txt
           pip install -r requirements/partners.txt
-          pip install pytest pytest-asyncio
+          pip install pytest pytest-asyncio pytest-timeout
 
       - name: Create minimal runtime config
         shell: bash

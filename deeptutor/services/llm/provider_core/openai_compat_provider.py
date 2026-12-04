@@ -25,8 +25,10 @@ from openai import AsyncOpenAI
 from deeptutor.services.keypool import KeyPool
 from deeptutor.services.llm.capabilities import (
     disable_forced_tool_choice_at_runtime,
+    disable_reasoning_params_at_runtime,
     disable_response_format_at_runtime,
     is_forced_tool_choice_disabled_at_runtime,
+    is_reasoning_params_disabled_at_runtime,
 )
 from deeptutor.services.llm.exceptions import LLMConfigError, LLMOperationPaused
 from deeptutor.services.llm.openai_http_client import openai_sdk_client_kwargs
@@ -47,8 +49,11 @@ from deeptutor.services.llm.provider_core.openai_stream import managed_openai_st
 from deeptutor.services.llm.provider_core.response_recovery import guarded_responses
 from deeptutor.services.llm.reasoning_params import (
     build_openai_compatible_reasoning_kwargs,
+    has_reasoning_kwargs,
+    strip_reasoning_kwargs,
 )
 from deeptutor.services.llm.request_compat import (
+    classify_reasoning_param_error,
     is_forced_tool_choice_unsupported,
     is_response_format_unsupported,
 )
@@ -610,14 +615,17 @@ class OpenAICompatProvider(LLMProvider):
             else:
                 kwargs[key] = value
 
-        kwargs.update(
-            build_openai_compatible_reasoning_kwargs(
-                spec=spec,
-                binding=getattr(spec, "name", None),
-                model=model_name,
-                reasoning_effort=reasoning_effort,
+        if not is_reasoning_params_disabled_at_runtime(
+            self._binding_name(), model_name, self._endpoint_base()
+        ):
+            kwargs.update(
+                build_openai_compatible_reasoning_kwargs(
+                    spec=spec,
+                    binding=getattr(spec, "name", None),
+                    model=model_name,
+                    reasoning_effort=reasoning_effort,
+                )
             )
-        )
 
         if tools:
             kwargs["tools"] = tools
@@ -898,7 +906,26 @@ class OpenAICompatProvider(LLMProvider):
         return is_response_format_unsupported(exc)
 
     def _binding_name(self) -> str:
-        return self._provider_name or (self._spec.name if self._spec else "openai")
+        provider_name = getattr(self, "_provider_name", None)
+        spec = getattr(self, "_spec", None)
+        return provider_name or (spec.name if spec else "openai")
+
+    def _endpoint_base(self) -> str:
+        client = getattr(self, "_client", None)
+        client_base = getattr(client, "base_url", None) if client is not None else None
+        if isinstance(client_base, str) or (
+            client_base is not None
+            and hasattr(type(client_base), "scheme")
+            and hasattr(type(client_base), "host")
+        ):
+            base_text = str(client_base).strip()
+            if base_text:
+                return base_text
+        effective = getattr(self, "_effective_base", None) or getattr(self, "api_base", None)
+        if effective:
+            return str(effective)
+        spec = getattr(self, "_spec", None)
+        return str(getattr(spec, "default_api_base", None) or "")
 
     def _effective_tool_choice(
         self,
@@ -953,7 +980,7 @@ class OpenAICompatProvider(LLMProvider):
         """Whether Responses requests may send ``prompt_cache_key`` for *model_name*."""
         if not getattr(self, "_prompt_cache_key_supported", False):
             return False
-        rejected = getattr(self, "_responses_without_prompt_cache_models", set())
+        rejected: set[str] = getattr(self, "_responses_without_prompt_cache_models", set())
         return str(model_name or "").strip().lower() not in rejected
 
     def _supports_explicit_prompt_cache(self, model_name: str) -> bool:
@@ -1240,6 +1267,79 @@ class OpenAICompatProvider(LLMProvider):
             or re.search(r"invalid.*parameter.*function", text) is not None
         )
 
+    async def _create_chat_completion_with_compat_retry(
+        self,
+        request_kwargs: dict[str, Any],
+        *,
+        streaming: bool = False,
+    ) -> Any:
+        """Issue ``chat.completions.create`` with bounded parameter-compatibility retries.
+
+        Handles providers that reject ``response_format`` and/or reasoning
+        parameters sequentially (at most one strip per compatibility class,
+        capped at 2 degradation retries so malformed requests never loop).
+        """
+        current_kwargs = dict(request_kwargs)
+        if is_reasoning_params_disabled_at_runtime(
+            self._binding_name(), current_kwargs.get("model"), self._endpoint_base()
+        ):
+            current_kwargs = strip_reasoning_kwargs(current_kwargs)
+
+        stripped_response_format = False
+        stripped_reasoning = False
+
+        for _ in range(3):
+            try:
+                return await self._create_with_key_rotation(
+                    self._client.chat.completions.create, current_kwargs
+                )
+            except Exception as exc:
+                if (
+                    not stripped_response_format
+                    and current_kwargs.get("response_format") is not None
+                    and self._is_response_format_error(exc)
+                ):
+                    disable_response_format_at_runtime(
+                        self._binding_name(), current_kwargs.get("model")
+                    )
+                    current_kwargs = dict(current_kwargs)
+                    current_kwargs.pop("response_format", None)
+                    stripped_response_format = True
+                    continue
+
+                if (
+                    not stripped_reasoning
+                    and has_reasoning_kwargs(current_kwargs)
+                    and (reasoning_rejection := classify_reasoning_param_error(exc))
+                ):
+                    mode = "streaming model" if streaming else "model"
+                    if reasoning_rejection == "param":
+                        disable_reasoning_params_at_runtime(
+                            self._binding_name(),
+                            current_kwargs.get("model"),
+                            self._endpoint_base(),
+                        )
+                        logger.warning(
+                            "provider rejected reasoning parameters for {}={}; retrying without reasoning params. error={}",
+                            mode,
+                            current_kwargs.get("model"),
+                            str(exc)[:200],
+                        )
+                    else:
+                        logger.warning(
+                            "provider rejected reasoning parameter value for {}={}; retrying once without reasoning params. error={}",
+                            mode,
+                            current_kwargs.get("model"),
+                            str(exc)[:200],
+                        )
+                    current_kwargs = strip_reasoning_kwargs(current_kwargs)
+                    stripped_reasoning = True
+                    continue
+
+                raise
+
+        raise RuntimeError("chat completion compatibility retries exhausted")
+
     async def chat(
         self,
         messages: list[dict[str, Any]],
@@ -1292,26 +1392,11 @@ class OpenAICompatProvider(LLMProvider):
                 tool_choice,
             )
             request_kwargs.update({k: v for k, v in extra_kwargs.items() if v is not None})
-            try:
-                return self._parse(
-                    await self._create_with_key_rotation(
-                        self._client.chat.completions.create, request_kwargs
-                    )
+            return self._parse(
+                await self._create_chat_completion_with_compat_retry(
+                    request_kwargs, streaming=False
                 )
-            except Exception as exc:
-                if request_kwargs.get(
-                    "response_format"
-                ) is not None and self._is_response_format_error(exc):
-                    binding = self._provider_name or (self._spec.name if self._spec else "openai")
-                    disable_response_format_at_runtime(binding, request_kwargs.get("model"))
-                    retry_kwargs = dict(request_kwargs)
-                    retry_kwargs.pop("response_format", None)
-                    return self._parse(
-                        await self._create_with_key_rotation(
-                            self._client.chat.completions.create, retry_kwargs
-                        )
-                    )
-                raise
+            )
         except Exception as e:
             retry_extra_kwargs = (
                 {**extra_kwargs, "deeptutor_session_id": session_id} if session_id else extra_kwargs
@@ -1525,23 +1610,9 @@ class OpenAICompatProvider(LLMProvider):
             request_kwargs["stream"] = True
             if self._spec is None or self._spec.supports_stream_options:
                 request_kwargs["stream_options"] = {"include_usage": True}
-            try:
-                stream = await self._create_with_key_rotation(
-                    self._client.chat.completions.create, request_kwargs
-                )
-            except Exception as exc:
-                if request_kwargs.get(
-                    "response_format"
-                ) is not None and self._is_response_format_error(exc):
-                    binding = self._provider_name or (self._spec.name if self._spec else "openai")
-                    disable_response_format_at_runtime(binding, request_kwargs.get("model"))
-                    retry_kwargs = dict(request_kwargs)
-                    retry_kwargs.pop("response_format", None)
-                    stream = await self._create_with_key_rotation(
-                        self._client.chat.completions.create, retry_kwargs
-                    )
-                else:
-                    raise
+            stream = await self._create_chat_completion_with_compat_retry(
+                request_kwargs, streaming=True
+            )
 
             async with managed_openai_stream(stream):
                 chunks: list[Any] = []
