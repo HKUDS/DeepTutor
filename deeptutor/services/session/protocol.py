@@ -17,6 +17,15 @@ SUBMISSION_ASSISTANT_FIELD = "_submission_assistant_message_id"
 SUBMISSION_PREVIOUS_TURN_FIELD = "_submission_previous_turn_id"
 
 
+class NoLlmAccess(RuntimeError):
+    """The current user has no usable LLM assigned."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "No LLM model is assigned to your account. Please contact an administrator."
+        )
+
+
 class ActiveTurnConflict(RuntimeError):
     """A session already owns a turn that has not reached a terminal state.
 
@@ -79,7 +88,7 @@ class SessionRepository(Protocol):
         self, limit: int = 50, offset: int = 0
     ) -> list[dict[str, Any]]: ...
 
-    async def delete_session(self, session_id: str) -> bool: ...
+    async def delete_session(self, session_id: str, *, raise_on_error: bool = False) -> bool: ...
 
 
 @runtime_checkable
@@ -141,6 +150,7 @@ class MessageRepository(Protocol):
         attachments: list[dict[str, Any]] | None = None,
         metadata: dict[str, Any] | None = None,
         parent_message_id: int | str | None = None,
+        replace_assistant_message_id: int | str | None = None,
     ) -> int | str: ...
 
     async def get_messages(self, session_id: str) -> list[dict[str, Any]]: ...
@@ -201,7 +211,7 @@ class SessionStoreProtocol(SessionRepository, TurnRepository, MessageRepository,
         self, limit: int = 50, offset: int = 0
     ) -> list[dict[str, Any]]: ...
 
-    async def delete_session(self, session_id: str) -> bool: ...
+    async def delete_session(self, session_id: str, *, raise_on_error: bool = False) -> bool: ...
 
     async def add_message(
         self,
@@ -213,6 +223,7 @@ class SessionStoreProtocol(SessionRepository, TurnRepository, MessageRepository,
         attachments: list[dict[str, Any]] | None = None,
         metadata: dict[str, Any] | None = None,
         parent_message_id: int | str | None = None,
+        replace_assistant_message_id: int | str | None = None,
     ) -> int | str: ...
 
     async def delete_message(self, message_id: int | str) -> bool: ...
@@ -226,7 +237,7 @@ class SessionStoreProtocol(SessionRepository, TurnRepository, MessageRepository,
     async def get_messages(self, session_id: str) -> list[dict[str, Any]]: ...
 
     async def get_messages_for_context(
-        self, session_id: str, leaf_message_id: int | None = None
+        self, session_id: str, leaf_message_id: int | str | None = None
     ) -> list[dict[str, Any]]: ...
 
     async def list_sessions(

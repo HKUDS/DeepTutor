@@ -5,6 +5,14 @@ import type { LLMSelection } from "@/features/chat/model/protocol";
 const LLM_OPTIONS_CACHE_KEY = "llm-options:list";
 const DEFAULT_LLM_OPTIONS_TIMEOUT_MS = 30_000;
 
+export interface BackendReasoningControl {
+  mode: "none" | "toggle" | "levels";
+  levels?: string[];
+  off_value?: string;
+  on_value?: string;
+  default_on?: boolean;
+}
+
 export interface LLMOption extends LLMSelection {
   profile_name: string;
   model_name: string;
@@ -14,7 +22,11 @@ export interface LLMOption extends LLMSelection {
   provider_label?: string;
   context_window?: number;
   reasoning_effort?: string;
-  supported_reasoning_efforts?: string[];
+  supported_reasoning_efforts?: string[] | null;
+  /** Server-resolved reasoning control capability (single source of truth). */
+  reasoning_control?: BackendReasoningControl;
+  /** The model's own Settings declaration of reasoning support, when present. */
+  declared_reasoning?: boolean;
   supports_vision?: boolean;
   is_active_default: boolean;
 }
@@ -34,6 +46,18 @@ export function sameLLMSelection(
   b: LLMSelection | null | undefined,
 ) {
   return llmSelectionKey(a) === llmSelectionKey(b);
+}
+
+/** The most recent option list any `listLLMOptions` call fetched — no TTL.
+ *
+ *  Synchronous, so a send path can validate its `llm_selection` against the
+ *  catalog without awaiting (or firing) a request (#641): empty until the
+ *  first successful load, which callers treat as "option unresolved".
+ */
+let lastKnownOptions: LLMOption[] = [];
+
+export function readLastKnownLLMOptions(): LLMOption[] {
+  return lastKnownOptions;
 }
 
 /** List the configured model profiles.
@@ -63,9 +87,10 @@ export async function listLLMOptions(options?: {
           throw new Error(`Failed to load LLM options: ${response.status}`);
         }
         const data = (await response.json()) as LLMOptionsResponse;
+        lastKnownOptions = Array.isArray(data.options) ? data.options : [];
         return {
           active: data.active ?? null,
-          options: Array.isArray(data.options) ? data.options : [],
+          options: lastKnownOptions,
         };
       } finally {
         clearTimeout(timeout);

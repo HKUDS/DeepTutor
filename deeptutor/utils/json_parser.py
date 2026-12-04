@@ -107,13 +107,36 @@ def parse_json_response(
     except (json.JSONDecodeError, TypeError) as parse_error:
         log.debug(f"Complete response JSON parse failed: {parse_error}")
 
-    # Extract from markdown code blocks if present.
+    # Explicit JSON fences take precedence over unlabeled examples. Consume
+    # every fence so a closing delimiter cannot masquerade as another opener.
     extracted_response = response
+    # Offset in *response* where the chosen fenced block begins, if any.
+    block_start = -1
     if "```" in response:
-        json_match = re.search(r"```(?:json)?\s*\n?(.*?)```", response, re.DOTALL)
-        if json_match:
-            extracted_response = json_match.group(1).strip()
+        fence = re.compile(r"```([A-Za-z0-9_-]*)[ \t]*\n?(.*?)```", re.DOTALL)
+        matches = list(fence.finditer(response))
+        # A fence drafted inside <think> reasoning is not the payload; leave it
+        # for the <think> stripping below instead of picking it here.
+        think_spans = [
+            m.span()
+            for m in re.finditer(
+                r"<think\b[^>]*>.*?</think>", response, flags=re.DOTALL | re.IGNORECASE
+            )
+        ]
+        candidates = [
+            m for m in matches if not any(start <= m.start() < end for start, end in think_spans)
+        ]
+        blocks = [m for m in candidates if m[1].lower() == "json"]
+        if not blocks:
+            blocks = [m for m in candidates if not m[1]]
+        if blocks:
+            chosen = next((m for m in blocks if m[2].lstrip().startswith(("{", "["))), blocks[0])
+            extracted_response = chosen[2].strip()
+            block_start = chosen.start(2) + len(chosen[2]) - len(chosen[2].lstrip())
             log.debug("Extracted JSON from markdown code block")
+        elif matches:
+            # Other languages are examples, not candidate response payloads.
+            extracted_response = fence.sub("", response)
 
     # Parse an extracted fence before any <think> stripping.
     try:
@@ -159,6 +182,16 @@ def parse_json_response(
         decoded = _decode_longest_json_value(extracted_response)
         if decoded is not _UNSET:
             return decoded
+        # A fence inside a JSON string value ends the fenced block early, so
+        # decode the value from where the chosen block starts in the full
+        # response. Use the match offset rather than searching for the block
+        # text, which can also occur earlier, e.g. in a <think> draft. Code
+        # in such a value often carries raw newlines, so decode non-strictly.
+        if block_start > 0 and response.startswith(("{", "["), block_start):
+            try:
+                return json.JSONDecoder(strict=False).raw_decode(response, block_start)[0]
+            except (json.JSONDecodeError, RecursionError):
+                pass
 
     # Strategy 2: Try json-repair if available
     if repair_json is None:

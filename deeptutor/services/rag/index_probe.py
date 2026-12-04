@@ -256,7 +256,7 @@ def _inspect_lightrag(storage_dir: Path) -> ProviderIndexProbe:
         str(storage_dir),
         ready,
         failure_summary="" if ready else failure,
-        doc_count=_lightrag_doc_count(storage_dir),
+        doc_count=storage.doc_count(storage_dir),
     )
 
 
@@ -264,7 +264,17 @@ def _inspect_lightrag(storage_dir: Path) -> ProviderIndexProbe:
 # it is the dominant cost of a LlamaIndex readiness probe. The count only
 # changes when the file itself changes, so it is cached keyed on size +
 # mtime_ns (same freshness convention as storage._freshness_token).
-_DOCSTORE_COUNT_CACHE_SIZE = 128
+#
+# The cache is keyed per ``version-N`` directory, and a catalogue sweep
+# (``list_knowledge_bases`` / ``get_info``) probes every historical version of
+# every KB because the UI renders readiness per version. The capacity must
+# therefore cover the total number of version directories across all KBs, not
+# one KB's worth: at 128 slots a real installation (#2772: 13 KBs, 310 version
+# directories) evicted exactly what it had just read, so the hit rate stayed at
+# a permanent 0% and every navigation re-parsed every multi-MB docstore. Each
+# entry is only a path plus an int, so a capacity far above the working set
+# costs about a megabyte.
+_DOCSTORE_COUNT_CACHE_SIZE = 4096
 
 
 @lru_cache(maxsize=_DOCSTORE_COUNT_CACHE_SIZE)
@@ -282,27 +292,6 @@ def _llamaindex_doc_count(docstore_path: Path) -> int | None:
     except OSError:
         return None
     return _llamaindex_doc_count_cached(str(docstore_path), stat.st_size, stat.st_mtime_ns)
-
-
-def _lightrag_doc_count(storage_dir: Path) -> int | None:
-    payload = _read_json(storage_dir / "kv_store_doc_status.json")
-    if not isinstance(payload, dict):
-        return None
-    count = 0
-    for item in payload.values():
-        if not isinstance(item, dict):
-            continue
-        chunks = item.get("chunks_list")
-        status = str(item.get("status") or "").lower()
-        if (isinstance(chunks, list) and chunks) or status in {
-            "processed",
-            "completed",
-            "done",
-            "success",
-            "indexed",
-        }:
-            count += 1
-    return count
 
 
 def _read_json(path: Path) -> dict[str, Any] | None:

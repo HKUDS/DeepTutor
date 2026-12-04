@@ -45,6 +45,7 @@ from deeptutor.runtime.agentic.labels import (
     classify_label,
     strip_label_probe_prefix,
 )
+from deeptutor.runtime.agentic.prompt_caching import apply_gateway_prompt_caching
 from deeptutor.runtime.agentic.think_stream import InlineThinkFilter
 from deeptutor.runtime.agentic.tool_call_stream import ToolCallAccumulator
 from deeptutor.runtime.agentic.usage import (
@@ -53,12 +54,14 @@ from deeptutor.runtime.agentic.usage import (
     record_streamed_usage,
 )
 from deeptutor.runtime.stream_bus import StreamBus
-from deeptutor.services.llm import clean_thinking_tags
+from deeptutor.services.llm import LLMProviderTransportError, clean_thinking_tags
 from deeptutor.services.llm.multimodal import should_degrade_to_text, strip_image_parts_inplace
 from deeptutor.services.llm.request_compat import (
     is_image_input_unsupported,
+    is_reasoning_effort_tools_incompatible,
     is_stream_options_unsupported,
     is_tool_schema_unsupported,
+    without_reasoning_effort,
 )
 
 # Reasoning models (Qwen, Deepseek-R1 via certain proxies, etc.) sometimes
@@ -84,6 +87,8 @@ _THINK_CLOSE_RE = re.compile(
 # We keep at most this many trailing chars of the prelude unsent so a close
 # tag that arrives split across chunks is still detectable.
 _THINK_CLOSE_TAIL_GUARD = 24
+# Match the chat loop's idle watchdog before a complete answer is available.
+_STREAM_IDLE_TIMEOUT_S = 90.0
 # Once a provider has explicitly sent ``finish_reason`` the text generation is
 # done. Some OpenAI-compatible gateways keep the SSE connection open while
 # waiting for an optional usage trailer; wait briefly for that frame, then
@@ -117,7 +122,9 @@ class LabeledStepResult:
     # the previous assistant turn's reasoning ("the reasoning_content in the
     # thinking mode must be passed back to the API"), and quiz, research and
     # explore_context are all multi-round.
-    reasoning_content: str = ""
+    # None means the provider omitted the field. An explicit empty string is
+    # still part of the assistant message in a DeepSeek tool conversation.
+    reasoning_content: str | None = None
     # Anthropic's signed thinking blocks, which must be replayed verbatim and
     # cannot be reconstructed from text.
     thinking_blocks: tuple[dict[str, Any], ...] = ()
@@ -192,6 +199,10 @@ async def run_labeled_step(
     if tool_schemas:
         kwargs["tools"] = tool_schemas
         kwargs["tool_choice"] = "auto"
+    # The research, question and page-index loops all run through here and
+    # call the SDK client directly, so add the gateway cache breakpoints the
+    # provider path would have added (#3087).
+    apply_gateway_prompt_caching(kwargs, binding)
 
     label: str | None = None
     label_buf = ""
@@ -213,6 +224,7 @@ async def run_labeled_step(
     # label just as readily as before it. The pre-label case is handled by the
     # prelude state machine below; this splitter covers the post-label body.
     post_label_think = InlineThinkFilter()
+    final_content_seen = False
     tc_acc = ToolCallAccumulator()
     # Kept for replay on the next round's assistant message, not for display.
     reasoning_acc: list[str] = []
@@ -276,12 +288,15 @@ async def run_labeled_step(
           with any inline ``<think>`` block split off to the reasoning trace.
         * Non-final labels: streamed into the reasoning sub-trace.
         """
-        nonlocal output_chars_seen
+        nonlocal output_chars_seen, final_content_seen
         if not text:
             return
         output_chars_seen += len(text)
         content_acc.append(text)
         if label in final_labels:
+            # Recompute with the return-value cleanup: a split thinking opener
+            # can turn apparently visible text back into reasoning-only output.
+            final_content_seen = bool(clean_thinking_tags("".join(content_acc), binding, model))
             if final_meta is not None:
                 await _emit_final_segments(post_label_think.feed(text))
             return
@@ -457,6 +472,10 @@ async def run_labeled_step(
                 retry_kwargs = dict(kwargs)
                 retry_kwargs.pop("stream_options", None)
                 return await client.chat.completions.create(**retry_kwargs)
+            if tool_schemas and is_reasoning_effort_tools_incompatible(exc):
+                retry_kwargs = without_reasoning_effort(kwargs)
+                if retry_kwargs is not None:
+                    return await client.chat.completions.create(**retry_kwargs)
             if tool_schemas and is_tool_schema_unsupported(exc):
                 await stream.progress(
                     "Provider rejected native tool schemas; retrying without tools.",
@@ -491,35 +510,37 @@ async def run_labeled_step(
                 return await client.chat.completions.create(**kwargs)
             raise
 
-    response_stream = await _create_response_stream()
+    try:
+        response_stream = await asyncio.wait_for(
+            _create_response_stream(), timeout=_STREAM_IDLE_TIMEOUT_S
+        )
+    except asyncio.TimeoutError:
+        raise LLMProviderTransportError("The model provider connection timed out.") from None
     try:
         stream_iter = response_stream.__aiter__()
         while True:
-            timeout: float | None = None
+            timeout = _STREAM_IDLE_TIMEOUT_S
             if finish_reason_seen:
                 if usage is not None and usage_seen is None and not usage_trailer_waited:
                     timeout = _USAGE_TRAILER_GRACE_TIMEOUT_S
                     usage_trailer_waited = True
                 else:
                     break
-            elif label in final_labels and content_acc:
+            elif label in final_labels and final_content_seen:
                 timeout = _FINAL_LABEL_IDLE_TIMEOUT_S
             try:
-                if timeout is None:
-                    chunk = await stream_iter.__anext__()
-                else:
-                    chunk = await asyncio.wait_for(stream_iter.__anext__(), timeout=timeout)
+                chunk = await asyncio.wait_for(stream_iter.__anext__(), timeout=timeout)
             except StopAsyncIteration:
                 break
             except asyncio.TimeoutError:
                 # Terminal enough for the chat UI: the model already sent a
                 # final-label answer (or an explicit finish_reason), but the
                 # gateway is holding the connection open.
-                if finish_reason_seen or label in final_labels:
+                if finish_reason_seen or (label in final_labels and final_content_seen):
                     if not finish_reason_seen:
                         stream_idle_timeout = True
                     break
-                raise
+                raise LLMProviderTransportError("The model provider stream timed out.") from None
             if getattr(chunk, "usage", None):
                 usage_seen = chunk.usage
             choices = getattr(chunk, "choices", None) or []
@@ -553,13 +574,14 @@ async def run_labeled_step(
             # prelude uses, so both flavors of reasoning model surface
             # identically. ``saw_pre_label_think`` forces the final cleanup
             # path to run even when ``binding`` is unset.
-            reasoning_text = getattr(delta, "reasoning_content", None) or getattr(
-                delta, "reasoning", None
-            )
+            reasoning_text = getattr(delta, "reasoning_content", None)
+            reasoning_alias = getattr(delta, "reasoning", None)
+            if not reasoning_text and reasoning_alias is not None:
+                reasoning_text = reasoning_alias
             # Accumulated for every label, not only the pre-label prelude: the
             # provider wants the whole round's reasoning back, and whether the
             # trace UI showed it is a display question.
-            if reasoning_text:
+            if reasoning_text is not None:
                 reasoning_acc.append(str(reasoning_text))
             if reasoning_text and label is None:
                 output_chars_seen += len(reasoning_text)
@@ -642,9 +664,11 @@ async def run_labeled_step(
     # pre-label thinking.
     if binding or saw_pre_label_think:
         text = clean_thinking_tags(text, binding, model)
-    ordered_tool_calls = tc_acc.ordered()
-    ordered_tool_calls = [tc for tc in ordered_tool_calls if tc.get("name")]
-    reasoning_acc_text = "".join(reasoning_acc)
+    # ``collected`` filters unnamed parts and applies the id / arguments
+    # fallbacks, so a provider that streams a tool call without an ``id`` still
+    # yields a correlatable call (matching the other accumulator consumers).
+    ordered_tool_calls = tc_acc.collected()
+    reasoning_acc_text = "".join(reasoning_acc) if reasoning_acc else None
     return LabeledStepResult(
         label=label,
         text=text,

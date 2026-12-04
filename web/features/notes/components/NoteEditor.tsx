@@ -1426,6 +1426,9 @@ export default function NoteEditor({
       </div>
     )
   }
+  const activeThreadContent = activeThread
+    ? `.dt-note-editor .bn-block-outer[data-id="${CSS.escape(activeThread.blockId)}"] > .bn-block > .bn-block-content`
+    : null
   return (
     <div
       ref={attachContainer}
@@ -1555,9 +1558,17 @@ export default function NoteEditor({
           onDelete={onDeleteThread}
           onAsk={blockId => latest.current.onAI({ blockId })}
         />
-        {activeThread && (
+        {activeThreadContent && (
           // The line the open conversation is about stays marked while it is open.
-          <style>{`.dt-note-editor .bn-block-outer[data-id="${CSS.escape(activeThread.blockId)}"] > .bn-block > .bn-block-content { background: var(--dt-note-anchor-bg); box-shadow: -6px 0 0 var(--dt-note-anchor-bg), 6px 0 0 var(--dt-note-anchor-bg); border-radius: 4px; }`}</style>
+          <style>{`
+            ${activeThreadContent} {
+              box-shadow: -6px 0 0 var(--dt-note-anchor-bg), 6px 0 0 var(--dt-note-anchor-bg);
+              border-radius: 4px;
+            }
+            ${activeThreadContent}:not([data-content-type='codeBlock']) {
+              background: var(--dt-note-anchor-bg);
+            }
+          `}</style>
         )}
         <NoteInlineReviews
           editor={editor}

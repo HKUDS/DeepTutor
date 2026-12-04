@@ -4,12 +4,14 @@
 <h1 align="center">DeepTutor: Tutoría Personalizada de Por Vida</h1>
 
 <p align="center">
-  <a href="https://deeptutor.info" target="_blank"><img alt="Documentación — deeptutor.info" src="https://img.shields.io/badge/Docs-deeptutor.info%20%E2%86%97-0A0A0A?style=for-the-badge&labelColor=F5F5F4" height="36"></a>&nbsp;
-  <a href="https://deeptutor.info/collaborate/" target="_blank"><img alt="Colabora — trabaja con nosotros" src="https://img.shields.io/badge/Collaborate-work%20with%20us%20%E2%86%97-0A0A0A?style=for-the-badge&labelColor=F5F5F4" height="36"></a>
+<a href="https://www.star-history.com/hkuds/deeptutor"><picture><source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=HKUDS/DeepTutor&amp;type=trending&amp;theme=dark" /><source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/badge?repo=HKUDS/DeepTutor&amp;type=trending" /><img alt="Repositorio destacado del día en GitHub" src="https://api.star-history.com/badge?repo=HKUDS/DeepTutor&amp;type=trending" height="55" /></picture></a>&#32;<a href="https://trendshift.io/repositories/17099"><img src="https://trendshift.io/api/badge/trendshift/repositories/17099/daily" alt="HKUDS/DeepTutor | Trendshift" width="250" height="55"></a>&#32;<a href="https://www.star-history.com/hkuds/deeptutor"><picture><source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=HKUDS/DeepTutor&amp;theme=dark"><source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/badge?repo=HKUDS/DeepTutor"><img alt="Clasificación del historial de estrellas" src="https://api.star-history.com/badge?repo=HKUDS/DeepTutor" width="185" height="55"></picture></a>
 </p>
 
 <p align="center">
-<a href="https://www.star-history.com/hkuds/deeptutor"><picture><source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=HKUDS/DeepTutor&amp;type=trending&amp;theme=dark" /><source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/badge?repo=HKUDS/DeepTutor&amp;type=trending" /><img alt="Repositorio destacado del día en GitHub" src="https://api.star-history.com/badge?repo=HKUDS/DeepTutor&amp;type=trending" height="55" /></picture></a>&#32;<a href="https://trendshift.io/repositories/17099"><img src="https://trendshift.io/api/badge/trendshift/repositories/17099/daily" alt="HKUDS/DeepTutor | Trendshift" width="250" height="55"></a>&#32;<a href="https://www.star-history.com/hkuds/deeptutor"><picture><source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=HKUDS/DeepTutor&amp;theme=dark"><source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/badge?repo=HKUDS/DeepTutor"><img alt="Clasificación del historial de estrellas" src="https://api.star-history.com/badge?repo=HKUDS/DeepTutor" width="185" height="55"></picture></a>
+  <a href="https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-MacOS-Apple-Silicon.dmg"><img alt="Descargar para macOS (Apple Silicon)" src="../../assets/figs/badges/download-macos-apple-silicon.svg" height="32"></a>&nbsp;
+  <a href="https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-MacOS-Intel.dmg"><img alt="Descargar para macOS (Intel)" src="../../assets/figs/badges/download-macos-intel.svg" height="32"></a>&nbsp;
+  <a href="https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-Windows-Setup.exe"><img alt="Descargar para Windows (x64)" src="../../assets/figs/badges/download-windows.svg" height="32"></a>&nbsp;
+  <a href="https://deeptutor.info" target="_blank"><img alt="Documentación — deeptutor.info" src="../../assets/figs/badges/docs.svg" height="32"></a>
 </p>
 
 <p align="center">
@@ -27,15 +29,7 @@
   <a href="README_PL.md"><img alt="Polski" height="40" src="https://img.shields.io/badge/Polski-CDCFD4"></a>
 </p>
 
-[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/downloads/)
-[![Next.js 16](https://img.shields.io/badge/Next.js-16-000000?style=flat-square&logo=next.js&logoColor=white)](https://nextjs.org/)
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](../../LICENSE)
-[![GitHub release](https://img.shields.io/github/v/release/HKUDS/DeepTutor?style=flat-square&color=brightgreen)](https://github.com/HKUDS/DeepTutor/releases)
-[![arXiv](https://img.shields.io/badge/arXiv-2604.26962-b31b1b?style=flat-square&logo=arxiv&logoColor=white)](https://arxiv.org/abs/2604.26962)
-
-[![Discord](https://img.shields.io/badge/Discord-Community-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/eRsjPgMU4t)
-[![Feishu](https://img.shields.io/badge/Feishu-Group-00D4AA?style=flat-square&logo=feishu&logoColor=white)](../../Communication.md)
-[![WeChat](https://img.shields.io/badge/WeChat-Group-07C160?style=flat-square&logo=wechat&logoColor=white)](https://github.com/HKUDS/DeepTutor/issues/78)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](../../LICENSE) [![GitHub release](https://img.shields.io/github/v/release/HKUDS/DeepTutor?style=flat-square&color=brightgreen)](https://github.com/HKUDS/DeepTutor/releases) [![arXiv](https://img.shields.io/badge/arXiv-2604.26962-b31b1b?style=flat-square&logo=arxiv&logoColor=white)](https://arxiv.org/abs/2604.26962) [![Discord](https://img.shields.io/badge/Discord-Community-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/eRsjPgMU4t) [![Feishu](https://img.shields.io/badge/Feishu-Group-00D4AA?style=flat-square&logo=feishu&logoColor=white)](../../assets/figs/community/feishu-group.png) [![WeChat](https://img.shields.io/badge/WeChat-Group-07C160?style=flat-square&logo=wechat&logoColor=white)](https://ucn26x8r4a7l.feishu.cn/wiki/DmEJwWEowimznCkcdeycLGhunCg?from=from_copylink)
 
 [Características](#-características-principales) · [Comenzar](#-comenzar) · [Explorar](#-explorar-deeptutor) · [CLI](#️-deeptutor-cli--interfaz-nativa-de-agentes) · [Ecosistema](#-ecosistema--eduhub-y-la-comunidad-de-skills) · [Comunidad](#-comunidad)
 
@@ -43,7 +37,54 @@
 
 ---
 
-> 🤝 **¡Damos la bienvenida a cualquier tipo de contribución!** Vota en los elementos del roadmap o propone nuevos en [`Roadmap`](https://github.com/HKUDS/DeepTutor/issues/498), y consulta nuestra [Guía de Contribución](../../CONTRIBUTING.md) para conocer la estrategia de ramas, los estándares de código y cómo comenzar.
+> 🤝 **¡Buscamos nuevos mantenedores!** Consulta la [Guía de Contribución](../../CONTRIBUTING.md#join-the-team) para conocer las funciones, los requisitos y cómo postularte.
+
+<div align="center">
+<img src="../../assets/figs/web-dev/overview.png" alt="Inicio de DeepTutor y navegación del espacio de trabajo" width="900">
+</div>
+
+### Patrocinadores y Socios
+
+#### Patrocinadores
+
+<table>
+  <tr>
+    <td width="240" align="center" valign="middle">
+      <a href="https://modelgo.ai/?utm_source=deeptutor&amp;utm_medium=sponsorship&amp;utm_content=readme&amp;campaign_id=deeptutor&amp;ad_group_id=readme">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="../../assets/figs/partners/modelgo-dark.svg">
+          <source media="(prefers-color-scheme: light)" srcset="../../assets/figs/partners/modelgo.svg">
+          <img src="../../assets/figs/partners/modelgo.svg" alt="ModelGo" height="38">
+        </picture>
+      </a>
+    </td>
+    <td valign="middle">ModelGo es una plataforma de API de IA que ofrece acceso unificado a modelos principales, incluidos Claude, GPT, Gemini y DeepSeek (40% de descuento en v4.1 Flash). <a href="https://modelgo.ai/?utm_source=deeptutor&amp;utm_medium=sponsorship&amp;utm_content=readme&amp;campaign_id=deeptutor&amp;ad_group_id=readme">Regístrate</a> y recibe hasta $25 de bonificación al recargar.</td>
+  </tr>
+</table>
+
+#### Socios
+
+<p align="center">
+  <a href="https://modelscope.cn/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../../assets/figs/partners/modelscope-dark.png">
+      <source media="(prefers-color-scheme: light)" srcset="../../assets/figs/partners/modelscope.png">
+      <img src="../../assets/figs/partners/modelscope.png" alt="ModelScope" height="26">
+    </picture>
+  </a>
+  &nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://www.siliconflow.cn/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../../assets/figs/partners/siliconflow-dark.svg">
+      <source media="(prefers-color-scheme: light)" srcset="../../assets/figs/partners/siliconflow.svg">
+      <img src="../../assets/figs/partners/siliconflow.svg" alt="SiliconFlow" height="26">
+    </picture>
+  </a>
+</p>
+
+<p align="center">
+  <a href="#políticas-de-patrocinadores-y-socios">¿Por qué veo esto?</a>
+</p>
 
 ### 📰 Noticias
 
@@ -70,18 +111,31 @@ DeepTutor es un espacio de trabajo de aprendizaje nativo de agentes que conecta 
 
 Elige la ruta de instalación que se adapte a cómo quieres usar DeepTutor. Las instalaciones desde la terminal comparten un mismo hogar de ejecución: la configuración privada se guarda en `data/user/settings/` bajo el directorio de inicio, o bajo `DEEPTUTOR_HOME` / `deeptutor start --home` cuando se establece explícitamente. Después de iniciar la aplicación, configura un proveedor y un modelo en **Settings → Providers** y **Language models**.
 
+### Deja que tu agente lo configure por ti
+
+Copia este prompt en un agente con acceso a la terminal de tu instalación de DeepTutor, como Codex o Claude Code:
+
+```text
+Help me configure my existing DeepTutor installation: https://github.com/HKUDS/DeepTutor.
+First read SKILL.md and docs-for-dev/AGENT_SETUP.md in the matching checkout (or in that repository if no local source is available).
+Identify the installation, version, running instance, account, and runtime home. Reuse my environment and preserve existing files, settings, and pending drafts.
+Help me connect a provider and select a chat model; configure embedding, search, and other services only as needed. Ask for missing model choices or credential sources; do not ask me to paste API keys into chat or print them.
+Follow the guide and the installed CLI's --help to configure and verify this same instance. Finish with what changed, actual check results, and any remaining steps.
+```
+
 <details>
 <summary><b>Escritorio — macOS y Windows (vista previa)</b></summary>
 
-**Open DeepTutor** incluye Python, Node.js y el espacio de trabajo de aprendizaje completo, por lo que no necesitas una terminal ni instalar runtimes por separado. Las vistas previas de escritorio están disponibles en `dev`; la **versión v1.7.0 no incluye instaladores de escritorio**.
+**Open DeepTutor** incluye Python, Node.js y el espacio de trabajo de aprendizaje completo, por lo que no necesitas una terminal ni instalar runtimes por separado. Descarga las compilaciones de escritorio publicadas desde la [última versión de GitHub](https://github.com/HKUDS/DeepTutor/releases/latest) y elige el instalador correspondiente a tu equipo en la tabla siguiente.
 
-Abre una ejecución correcta del [workflow Desktop Release](https://github.com/HKUDS/DeepTutor/actions/workflows/desktop-release.yml?query=branch%3Adev), desplázate hasta **Artifacts** y descarga el destino correspondiente. Debes iniciar sesión en GitHub y los artefactos caducan a los siete días.
+Para las vistas previas de desarrollo, abre una ejecución correcta del [workflow Desktop Release](https://github.com/HKUDS/DeepTutor/actions/workflows/desktop-release.yml?query=branch%3Adev) y descarga el **Artifact** correspondiente. Estas vistas previas requieren iniciar sesión en GitHub y caducan a los siete días; las descargas de versiones publicadas no.
 
 | Tu equipo | Destino de descarga | Instalador |
 | --- | --- | --- |
 | **Mac con Apple Silicon** | `macos-arm64` | Abre el DMG y arrastra **Open DeepTutor** a **Applications**. |
 | **Mac con Intel** | `macos-x64` | Abre el DMG y arrastra **Open DeepTutor** a **Applications**. |
 | **Windows x64** | `windows-x64` | Ejecuta el Setup `.exe`, o extrae el ZIP portátil e inicia `Open DeepTutor.exe`. |
+| **Linux x64** | `linux-x64` | Ejecuta el `.AppImage` o instala el paquete `.deb`. |
 
 Las compilaciones de vista previa para Windows no están firmadas y pueden mostrar una advertencia de SmartScreen. Consulta la [guía de escritorio](../../apps/desktop/README.md) para obtener información sobre firma, datos locales y compilaciones desde el código fuente.
 
@@ -172,10 +226,6 @@ Empieza con un **espacio de trabajo** para cada materia o proyecto. Inicio, Apre
 | **Partners** | Cuenta | Compañeros persistentes, Partner Groups, acceso a recursos y canales de IM |
 | **Personalización** | Cuenta | Mis Agentes, Personas, Skills, Servicios MCP, Aplicaciones CLI, Memory y Settings |
 
-<div align="center">
-<img src="../../assets/figs/web-dev/overview.png" alt="Inicio de DeepTutor y navegación del espacio de trabajo" width="900">
-</div>
-
 <details>
 <summary><b>🏗️ Arquitectura del sistema</b></summary>
 
@@ -207,7 +257,23 @@ El tutor llama a herramientas según las necesite y puede detenerse para hacer p
 
 Las herramientas activables por el usuario son `brainstorm`, `web_search`, `paper_search`, `zotero_search`, `reason` y `geogebra_analysis` — más `imagegen` y `videogen` una vez que configures el modelo de generación correspondiente. Las herramientas contextuales como `rag`, `kb_files`, `knowledge_frontier`, `read_source`, `read_memory`, `write_memory`, `read_skill`, `load_tools`, `exec`, `web_fetch`, `ask_user`, `list_favorites`, `save_favorite`, `write_note`, `search_notes`, `question_bank`, `github`, `consult_subagent`, `workspace_list`, `workspace_read`, `workspace_search`, `workspace_present` y `workspace_export` se montan automáticamente cuando el turno tiene el contexto adecuado.
 
-El contexto es de dos tipos: el **contexto de sesión persistente** (capacidad, espacio de trabajo o curso, herramientas, bases de conocimiento, persona, modelo y estado de Reading / Mastery) se conserva entre turnos; las **referencias** (archivos, historial de chat, libros, secciones de lectura, cuadernos, entradas seleccionadas del banco de preguntas, agentes importados) proceden del menú `+` y se aplican a un solo turno por defecto, o a todos los turnos cuando se fijan. El botón de voz solo transcribe el mensaje actual.
+El contexto es de dos tipos: el **contexto de sesión persistente** (capacidad, espacio de trabajo o curso, herramientas, bases de conocimiento, persona, modelo y esfuerzo de razonamiento compatible, y estado de Reading / Mastery) se conserva entre turnos; las **referencias** (archivos, historial de chat, libros, secciones de lectura, cuadernos, entradas seleccionadas del banco de preguntas, agentes importados) proceden del menú `+` y se aplican a un solo turno por defecto, o a todos los turnos cuando se fijan. El botón de voz solo transcribe el mensaje actual.
+
+**Límites de salida ocupados solo por razonamiento.** El bucle de agente compartido reintenta una vez cuando el razonamiento interno agota el presupuesto de salida sin producir una respuesta ni una acción de herramienta. La estrategia predeterminada `prompt` mantiene el mismo presupuesto. Para detenerse inmediatamente, establece `strategy: stop` dentro de `capabilities.chat.reasoning_budget_recovery` en el archivo `settings/agents.yaml` del runtime. Un presupuesto explícitamente mayor puede ayudar a los modelos que necesitan más espacio, a cambio de una posible mayor latencia y consumo:
+
+```yaml
+capabilities:
+  chat:
+    responding:
+      max_tokens: 8000
+    reasoning_budget_recovery:
+      strategy: increase_output_budget
+      max_tokens: 16000
+```
+
+El límite de recuperación debe superar el límite normal de salida y ser como máximo 131072; elige un valor compatible con tu modelo. Solo se aplica a una llamada de recuperación, conserva los límites existentes de rondas y tiempos de espera de solicitudes y no modifica el esfuerzo de razonamiento. La traza registra la política, los límites anteriores y nuevos, los presupuestos efectivos por llamada y el consumo acumulado. El truncamiento de respuestas visibles mantiene su continuación habitual. Con el runtime experimental `typescript-native`, las políticas explícitas `stop` o `increase_output_budget` seleccionan el host de efectos compartido de Python con el planificador de TypeScript antes de iniciar el turno; el resultado indica ese motivo de compatibilidad.
+
+El constructor de historial de Python también aplica su plan de historial después de la condensación. Si un intercambio completo conservado sigue superando ese presupuesto, el turno se detiene con `history_budget_exceeded` antes de generar la respuesta. Los mensajes guardados y los pares de llamadas a herramientas y resultados permanecen intactos; inicia una conversación nueva o acorta el intercambio anterior demasiado extenso para continuar. Este presupuesto de historial es independiente de la capacidad total de la ventana de contexto del modelo.
 
 Con el perfil completo, Inicio mantiene **Chat**, **Ask Questions**, **Quiz**, **Visualize** y **Video Lesson** a un clic; **Research** para informes con citas y **Solve** para razonamiento desarrollado se encuentran en *Más capacidades*. Selecciona texto en una respuesta para abrir **Little Tutor**, un hilo centrado en la barra lateral que permanece anidado bajo la conversación de origen. Con al menos tres mensajes enviados, el margen izquierdo muestra una marca para cada pregunta cuando hay espacio; pasa el cursor para obtener una vista previa, haz clic para volver a ella o usa **Alt/Option + ↑/↓** para desplazarte entre preguntas.
 
@@ -268,6 +334,8 @@ Aprendizaje es el área de estudio del espacio de trabajo actual. Crea una activ
 
 Book convierte las fuentes seleccionadas en un **libro vivo** interactivo — no un PDF estático, sino un entorno de lectura construido a partir de bloques tipados. Un libro puede comenzar desde bases de conocimiento, Favoritos, bancos de preguntas o historial de chat; el flujo de creación propone un esquema de capítulos antes de que se genere el contenido, así revisas la estructura en lugar de aceptar una salida de un solo intento sin verla antes.
 
+Si introduces solo un tema, Book usa el conocimiento general del modelo configurado. Para incluir información actual de la web, pide primero a Chat que investigue el tema con Web Search y luego selecciona esa conversación como fuente al crear el libro. Book no ejecuta Web Search ni Web Fetch automáticamente cuando introduces un tema.
+
 <p align="center">
 <img src="../../assets/figs/web-dev/book-quiz.png" alt="Bloque de quiz en Book" width="31%">
 &nbsp;
@@ -276,7 +344,7 @@ Book convierte las fuentes seleccionadas en un **libro vivo** interactivo — no
 <img src="../../assets/figs/web-dev/book-widget.png" alt="Bloque de widget interactivo en Book" width="31%">
 </p>
 
-Cada capítulo se compila en bloques tipados editables — texto, callouts, quizzes, tarjetas flash, líneas de tiempo, código, figuras, HTML interactivo, animaciones, gráficos de conceptos, profundizaciones y notas de usuario — con su propio Page Chat. Inserta, mueve, regenera, reescribe o cambia el tipo de un bloque; los pasajes seleccionados entran en una bandeja revisable de capturas de aprendizaje. El progreso, los marcadores, los intentos de quiz, las capturas y Page Chat se mantienen privados para cada lector incluso cuando un libro del administrador se comparte en modo de solo lectura o edición colaborativa; la eliminación de libros compartidos sigue siendo exclusiva del administrador. Cualquier libro se exporta a Markdown, las compilaciones largas se pausan y reanudan, `deeptutor book health` señala divergencias en las fuentes y `deeptutor book refresh-fingerprints` actualiza la referencia de las fuentes.
+Cada capítulo se compila en bloques tipados editables — texto, callouts, quizzes, tarjetas flash, líneas de tiempo, código, figuras, HTML interactivo, animaciones, gráficos de conceptos, profundizaciones y notas de usuario — con su propio Page Chat. Revisa y deshaz las ediciones de capítulos o secciones; inserta, mueve, regenera, reescribe o cambia bloques; los pasajes seleccionados entran en una bandeja de capturas de aprendizaje. El progreso, los marcadores, los intentos de quiz, las capturas y Page Chat se mantienen privados para cada lector incluso cuando un libro del administrador se comparte en modo de solo lectura o edición colaborativa; la eliminación de libros compartidos sigue siendo exclusiva del administrador. Cualquier libro se exporta a Markdown, las compilaciones largas se pausan y reanudan, `deeptutor book health` señala divergencias en las fuentes y `deeptutor book refresh-fingerprints` actualiza la referencia de las fuentes.
 
 </details>
 
@@ -307,6 +375,8 @@ Al crear una KB, puedes **crear nueva** (subir e indexar documentos), **vincular
 El motor LightRAG integrado se instala con `pip install 'deeptutor[rag-lightrag]'`. Ese extra contiene el SDK de LightRAG compatible pero no instala MinerU. Elige MinerU de forma independiente en Document Parsing y configura su modo en la nube o instala su CLI local vigente cuando se desee un análisis estructurado. MinerU acepta PDF, imágenes rasterizadas comunes, DOCX, PPTX y XLSX; el comando heredado `magic-pdf` sigue limitado a PDF. Text-only y los demás motores de análisis no requieren MinerU.
 
 Las consultas nativas de LightRAG y la indexación incremental requieren la configuración de embeddings registrada por el índice publicado, incluyendo el modelo, la dimensión y la identidad del endpoint. Si cambia, restaura la configuración original o reconstruye con el embedding actual; los índices sin una identidad de embeddings registrada requieren una reconstrucción. Las vistas de detalle de la base de conocimiento y de versión de índice muestran orientación de recuperación, mientras los archivos permanecen disponibles para visualización y descarga.
+
+Las respuestas HTTP de embeddings compatibles con OpenAI que incluyen índices de vector explícitos se restauran al orden de entrada. Los índices repetidos, ausentes o no válidos se rechazan antes de que los vectores lleguen a la indexación; las respuestas de proxy sin índices conservan el orden posicional. Si una pasarela devolvía anteriormente vectores indexados en un orden distinto, reconstruye los índices afectados para sustituir sus antiguas asociaciones entre texto y vector. Los archivos de índice existentes se conservan.
 
 **Evaluar una base de conocimiento.** Con varios motores disponibles, «¿cuál recupera mejor aquí?» es una pregunta empírica, y `deeptutor kb eval` permite responderla. Escribe un conjunto de preguntas y respuestas (un objeto JSON por línea: una `query` y los pasajes `gold` que debería devolver una recuperación ideal), y evalúa la KB con `deeptutor kb eval <name> --dataset qa.jsonl --top-k 5 [--mode hybrid] [--save baseline.json]`. Cada caso se recupera por la misma ruta que usa un turno de chat; sus citas ordenadas se comparan con los pasajes de referencia mediante coincidencia exacta de texto o solapamiento léxico (los umbrales se ajustan con `--min-ratio`; no se evalúa la equivalencia semántica), y la ejecución informa de **Recall@k / Precision@k / nDCG@k / MRR / MAP / Hit@k**. Las métricas son funciones puras sobre la clasificación; ningún modelo juzga la salida. Compara informes guardados con `deeptutor kb eval-diff baseline.json candidate.json` para ver los cambios por métrica y por caso. Usa `--rewrite off` o `--rewrite standalone` en `kb eval` para comparar consultas originales y reescritas; los informes conservan la procedencia de la reescritura. Los casos cuya búsqueda falla (por un índice ausente o credenciales incorrectas) no reciben puntuación y se informan por separado, en lugar de reducir las medias. PageIndex usa el razonamiento para recuperar y no devuelve fragmentos ordenados, por lo que se excluye.
 
@@ -375,7 +445,7 @@ Personalización acompaña a la cuenta entre espacios de trabajo. Elige cómo de
 <img src="../../assets/figs/web-dev/agents.png" alt="Espacio de trabajo de Mis Agentes DeepTutor" width="900">
 </div>
 
-**Conecta un agente en vivo** — Claude Code, Codex, Grok CLI, Antigravity, Kimi, opencode, MiMo Code, Hermes Agent, OpenClaw, DeepSeek Harness o un Partner — y consúltalo desde un turno de Chat. DeepTutor ejecuta el agente seleccionado y transmite su trabajo al panel de Activity mediante `consult_subagent`; el chip Agent o `@` mantiene la conexión vinculada a la sesión. Los entornos locales usan su propia autenticación, directorio de trabajo y almacenamiento de sesiones.
+**Conecta un agente en vivo** — Claude Code, Codex, Grok CLI, Antigravity, Kimi, opencode, MiMo Code, Hermes Agent, OpenClaw, DeepSeek Harness, un agente ACP configurado o un Partner — y consúltalo desde un turno de Chat. DeepTutor ejecuta el agente seleccionado y transmite su trabajo al panel de Activity mediante `consult_subagent`; el chip Agent o `@` mantiene la conexión vinculada a la sesión. Los entornos locales usan su propia autenticación, directorio de trabajo y almacenamiento de sesiones.
 
 **Importa conversaciones anteriores** de ChatGPT, Claude Code y Codex como referencias buscables y reanudables. ChatGPT usa una exportación oficial `conversations.json`; el historial de Claude se selecciona por proyecto o directorio de trabajo, y el de Codex por fecha. Haz referencia a una conversación importada mediante `+` → Mis Agentes sin convertirla en la voz propia de DeepTutor.
 
@@ -422,10 +492,14 @@ Settings es el panel de control operativo y se abre en **General**, donde se con
 
 **Vietnamita:** en **Settings → General**, elige **Tiếng Việt** para **Idioma de la interfaz** y selecciona **Aplicar cambios**. **Idioma de salida del modelo** es independiente: elige **Tiếng Việt** allí para recibir respuestas en vietnamita, o conserva otro idioma de respuesta mientras usas la interfaz en vietnamita. La calidad de las respuestas depende de la compatibilidad con el vietnamita del modelo seleccionado.
 
+**Embeddings de NVIDIA NIM:** selecciona **NVIDIA NIM** en **Settings → Embedding** para recuperar texto con `nvidia/nemotron-3.5-embed-8b`. El endpoint predeterminado es `https://integrate.api.nvidia.com/v1/embeddings`; un endpoint completo personalizado se utiliza tal como se introduce. La indexación envía `input_type=passage`, la recuperación envía `input_type=query` y las comprobaciones de conexión usan passage por defecto. El modelo alojado utiliza 4096 dimensiones por defecto y admite una dimensión configurada entre 1 y 4096. Esta integración solo admite texto; los embeddings de imágenes y las opciones específicas de modelos autoalojados quedan fuera de su alcance. Los perfiles existentes compatibles con OpenAI conservan su comportamiento anterior; selecciona la integración NIM y vuelve a indexar si cambias una base de conocimiento existente. Consulta el [contrato de la API de NVIDIA](https://docs.api.nvidia.com/nim/reference/nvidia-nemotron-3_5-embed-8b-infer).
+
 **Voz de Xiaomi MiMo.** Añade un proveedor Xiaomi MiMo con `https://api.xiaomimimo.com/v1` y su clave API; después añade `mimo-v2.5-tts` en Settings → Voz. Elige una voz predefinida como `mimo_default`, `冰糖` o `苏打`, usa salida `wav` o `pcm16` y escúchala antes de aplicar los cambios. Las instrucciones de voz controlan el estilo y la velocidad del habla. Este adaptador solo admite voces predefinidas; el diseño y la clonación de voces requieren modelos separados y no son compatibles. Si un modelo de voz anterior de MiMo estaba configurado mediante el adaptador genérico compatible con OpenAI, vuelve a crear su entrada de voz usando el proveedor Xiaomi MiMo para que utilice el protocolo chat-completions. Consulta la [guía oficial de voz de MiMo](https://mimo.mi.com/docs/zh-CN/quick-start/usage-guide/audio/speech-synthesis-v2.5).
 
 **Voz de MiniMax** — en Settings → Voz, elige MiniMax para texto a voz y selecciona `speech-2.8-hd`. Configura una clave API de MiniMax y selecciona explícitamente una voz del sistema o introduce un ID de voz personalizado. La base de API predeterminada es `https://api.minimax.io/v1`; para la región de China usa `https://api.minimaxi.com/v1`. La lectura en voz alta y las previsualizaciones de voz usan el endpoint nativo de voz, con salida MP3, WAV, FLAC o PCM, y controles de frecuencia de muestreo, velocidad e idioma. Consulta la [API de voz de MiniMax](https://platform.minimax.io/docs/api-reference/speech-t2a-http) para conocer los IDs de voz y la disponibilidad por cuenta.
 
+
+**Lectura del texto seleccionado:** selecciona una palabra o un pasaje en Chat, Mastery Path o Reading y pulsa **Leer en voz alta** en la barra de herramientas cercana. Pulsa **Detener** para cancelar la síntesis o la reproducción. Solo se lee la selección, con el proveedor TTS activo y la voz configurada en **Settings → Voz**, sin enviar un turno de chat. Seleccionar texto por sí solo nunca inicia la reproducción. Se requiere un servicio de voz operativo; esta función no instala ni selecciona uno por ti.
 
 **Video Learning** en Settings → Aprendizaje y conversación configura los subtítulos de YouTube y el acceso a Invidious para Reading. Para usar Invidious, establece el origen de su API de backend gestionado por el administrador (por ejemplo `http://127.0.0.1:3000`) y su origen público accesible desde el navegador, prueba la conexión, selecciona Invidious y guarda. **Browse Invidious** en el diálogo de Reading para añadir material permite buscar vídeos y acceder a las suscripciones y listas de reproducción conectadas. La reproducción de YouTube usa el reproductor oficial con privacidad mejorada; la falta de subtítulos se indica y limita la evidencia disponible para el tutor, sin bloquear la reproducción nativa. En un checkout de código fuente, ejecuta `python scripts/install_extras.py video-learning` para el cargador predeterminado de subtítulos de YouTube. Los enlaces existentes de Watching se migran a Reading conservando el historial de conversaciones, las transcripciones compatibles, las notas y el progreso; las nuevas notas con marcas de tiempo son anotaciones de Reading. Bilibili usa su propia ruta de reproducción y subtítulos.
 
@@ -634,6 +708,11 @@ La familia de paquetes 1.7.0 utiliza versiones coincidentes en los wheels del n�
 
 </details>
 
+### Plugin de agente
+
+Codex puede instalar [`plugins/deeptutor`](../../plugins/deeptutor) desde el [mercado de plugins](../../.agents/plugins/marketplace.json). El plugin incluye la [skill de la CLI](../../SKILL.md) como `deeptutor-cli` y añade
+`deeptutor-setup` (basada en [AGENT_SETUP.md](../../docs-for-dev/AGENT_SETUP.md)) y `deeptutor-knowledge-bases`.
+
 ## 🧩 Ecosistema — EduHub y la Comunidad de Skills
 
 Las skills de DeepTutor usan el formato abierto **Agent-Skills** — una carpeta con una guía `SKILL.md` (frontmatter YAML + Markdown) y archivos de referencia opcionales. No hay nada específico de DeepTutor en ello, así que cualquier registro que hable el formato se convierte en una fuente para tu biblioteca. DeepTutor incluye **[EduHub](https://eduhub.deeptutor.info/)** — nuestro propio registro de skills centrado en la educación — conectado como hub predeterminado.
@@ -695,21 +774,9 @@ Añade más registros en `data/user/settings/skill_hubs.json`: una entrada `type
 
 </details>
 
-## 🤝 Socios de Código Abierto
+## Políticas de Patrocinadores y Socios
 
-<p align="center">
-  <a href="https://github.com/VectifyAI/PageIndex" target="_blank">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="../../assets/figs/partners/pageindex-mark-dark.svg">
-      <source media="(prefers-color-scheme: light)" srcset="../../assets/figs/partners/pageindex-mark.svg">
-      <img src="../../assets/figs/partners/pageindex-mark.svg" alt="PageIndex" height="38">
-    </picture>
-  </a>
-</p>
-
-<p align="center">
-  Usando el código: <b><code>DEEPTUTOR20</code></b> — ¡obtén $20 de descuento en tu primera <a href="https://developer.pageindex.ai/">suscripción a PageIndex</a>!
-</p>
+Esperamos que DeepTutor pueda iterar de forma independiente, libre y eficiente, y nuestros patrocinadores lo hacen posible. Damos la bienvenida al patrocinio en cualquier forma y ofrecemos a los patrocinadores toda la visibilidad o apoyo que esté a nuestro alcance. También damos la bienvenida a socios de código abierto. Mediante la colaboración y el diálogo con la comunidad de código abierto, esperamos seguir encontrando direcciones valiosas para iterar y trabajar juntos para construir un ecosistema valioso. El contenido proporcionado por patrocinadores o socios siempre está claramente etiquetado como tal.
 
 ## 🌐 Comunidad
 
@@ -720,6 +787,17 @@ Añade más registros en `data/user/settings/skill_hubs.json`: una entrada `type
     <td align="center"><a href="https://github.com/pancacake"><img src="https://avatars.githubusercontent.com/u/150592536?v=4&s=80" width="80" height="80" alt="Bingxi Zhao"><br><strong>Bingxi Zhao</strong></a></td>
     <td align="center"><a href="https://github.com/TyrionH-is-coding"><img src="https://avatars.githubusercontent.com/u/275607548?v=4&s=80" width="80" height="80" alt="Xingyu Hou"><br><strong>Xingyu Hou</strong></a></td>
     <td align="center"><a href="https://github.com/zzhtx258"><img src="https://avatars.githubusercontent.com/u/175302980?v=4&s=80" width="80" height="80" alt="Jiahao Zhang"><br><strong>Jiahao Zhang</strong></a></td>
+    <td align="center"><a href="https://github.com/ZQR1101"><img src="https://avatars.githubusercontent.com/u/278034003?v=4&s=80" width="80" height="80" alt="ZQR1101"><br><strong>ZQR1101</strong></a></td>
+    <td align="center"><a href="https://github.com/zszz3"><img src="https://avatars.githubusercontent.com/u/91608029?v=4&s=80" width="80" height="80" alt="zszz3"><br><strong>zszz3</strong></a></td>
+    <td align="center"><a href="https://github.com/AleFlyX"><img src="https://avatars.githubusercontent.com/u/167876494?v=4&s=80" width="80" height="80" alt="AleFlyX"><br><strong>AleFlyX</strong></a></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="https://github.com/Qiuner"><img src="https://avatars.githubusercontent.com/u/149919158?v=4&s=80" width="80" height="80" alt="Qiuner"><br><strong>Qiuner</strong></a></td>
+    <td align="center"><a href="https://github.com/OrdoAbChao7"><img src="https://avatars.githubusercontent.com/u/58732249?v=4&s=80" width="80" height="80" alt="OrdoAbChao7"><br><strong>OrdoAbChao7</strong></a></td>
+    <td align="center"><a href="https://github.com/JinhangHE126"><img src="https://avatars.githubusercontent.com/u/92627816?v=4&s=80" width="80" height="80" alt="JinhangHE126"><br><strong>JinhangHE126</strong></a></td>
+    <td align="center"><a href="https://github.com/panghufattiger996-maker"><img src="https://avatars.githubusercontent.com/u/273328597?v=4&s=80" width="80" height="80" alt="panghufattiger996-maker"><br><strong>panghufattiger996-maker</strong></a></td>
+    <td align="center"><a href="https://github.com/LIziak112"><img src="https://avatars.githubusercontent.com/u/129184753?v=4&s=80" width="80" height="80" alt="LIziak112"><br><strong>LIziak112</strong></a></td>
+    <td align="center"><a href="https://github.com/Frant1cc"><img src="https://avatars.githubusercontent.com/u/159453313?v=4&s=80" width="80" height="80" alt="Frant1cc"><br><strong>Frant1cc</strong></a></td>
   </tr>
 </table>
 

@@ -13,7 +13,7 @@ import re
 import subprocess
 import threading
 import time
-from typing import Any, Mapping
+from typing import Any, Literal, Mapping
 
 from deeptutor.core.capability_protocol import (
     CapabilityManifest,
@@ -28,6 +28,7 @@ from deeptutor.core.tool_protocol import (
     ToolParameter,
     ToolResult,
 )
+from deeptutor.plugins.environment import plugin_environment
 from deeptutor.plugins.manifest import PluginManifestData
 from deeptutor.plugins.registry import (
     PluginInstallation,
@@ -388,6 +389,8 @@ class PluginWorkerCapability(TurnCapability):
 
 def load_enabled_workers(
     registry: PluginRegistry | None = None,
+    *,
+    extension_type: Literal["tool", "capability"] | None = None,
 ) -> tuple[BaseTool | TurnCapability, ...]:
     """Build tool/capability adapters only for approved managed installations."""
     registry = registry or get_plugin_registry()
@@ -397,6 +400,8 @@ def load_enabled_workers(
         if record.status != "enabled" or record.manifest is None or record.installation is None:
             continue
         for extension in record.manifest.extensions:
+            if extension_type is not None and extension.type != extension_type:
+                continue
             try:
                 if extension.type == "tool":
                     extensions.append(
@@ -427,14 +432,20 @@ def load_enabled_workers(
 
 
 def load_enabled_tools(registry: PluginRegistry | None = None) -> tuple[BaseTool, ...]:
-    return tuple(item for item in load_enabled_workers(registry) if isinstance(item, BaseTool))
+    return tuple(
+        item
+        for item in load_enabled_workers(registry, extension_type="tool")
+        if isinstance(item, BaseTool)
+    )
 
 
 def load_enabled_capabilities(
     registry: PluginRegistry | None = None,
 ) -> tuple[TurnCapability, ...]:
     return tuple(
-        item for item in load_enabled_workers(registry) if isinstance(item, TurnCapability)
+        item
+        for item in load_enabled_workers(registry, extension_type="capability")
+        if isinstance(item, TurnCapability)
     )
 
 
@@ -513,8 +524,7 @@ def _stream_event(raw: Any, *, source: str) -> StreamEvent:
 
 
 def _clean_env() -> dict[str, str]:
-    keep = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "SSL_CERT_FILE", "SSL_CERT_DIR")
-    return {key: os.environ[key] for key in keep if key in os.environ}
+    return plugin_environment()
 
 
 def _http_response(raw: Any) -> PluginHttpResponse:

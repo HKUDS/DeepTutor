@@ -72,6 +72,7 @@ class TestCallVisionLlmKwargs:
 
     def test_stream_llm_receives_no_verbose_kwarg(self) -> None:
         agent = VisionSolverAgent.__new__(VisionSolverAgent)
+        agent.language = "en"
         agent.vision_model = None
         agent.get_model = lambda: "main-model"  # type: ignore[method-assign]
 
@@ -97,5 +98,60 @@ class TestCallVisionLlmKwargs:
         assert "verbose" not in captured
         # The multimodal message shape must still be built and routed.
         assert captured["model"] == "main-model"
-        content = captured["messages"][0]["content"]
+        content = captured["messages"][-1]["content"]
         assert any(part.get("type") == "image_url" for part in content)
+
+
+class TestPromptCacheLayout:
+    """The static GeoGebra instructions are the system prompt; the question,
+    the image and the repair note ride in the user message, so every call
+    shares the same cached prefix."""
+
+    def _agent(self, monkeypatch: pytest.MonkeyPatch) -> VisionSolverAgent:
+        import logging
+
+        from deeptutor.agents.base_agent import BaseAgent
+
+        def fake_init(self, **_kwargs: Any) -> None:
+            self.logger = logging.getLogger("test-vision-solver")
+            self.language = _kwargs["language"]
+
+        monkeypatch.setattr(BaseAgent, "__init__", fake_init)
+        agent = VisionSolverAgent(model="vision-model")
+        agent.get_model = lambda: "vision-model"  # type: ignore[method-assign]
+        return agent
+
+    def test_system_prompt_is_identical_across_questions(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        agent = self._agent(monkeypatch)
+        calls: list[list[dict[str, Any]]] = []
+
+        async def fake_stream_llm(**kwargs: Any):
+            calls.append(kwargs["messages"])
+            yield '{"commands": []}'
+
+        agent.stream_llm = fake_stream_llm  # type: ignore[method-assign]
+
+        async def run() -> None:
+            await agent.process("如图，求三角形 ABC 的面积", "data:image/png;base64,AAAA")
+            await agent.process("已知 A(-3,0)，B(2,0)", "data:image/png;base64,BBBB")
+
+        asyncio.run(run())
+
+        # Two questions, each with a first pass and a repair pass.
+        assert len(calls) == 4
+        systems = {messages[0]["content"] for messages in calls}
+        assert len(systems) == 1
+        system = systems.pop()
+        assert all(messages[0]["role"] == "system" for messages in calls)
+        assert "{{ question_text }}" not in system
+        assert "三角形 ABC" not in system and "修复" not in system
+        assert "GeoGebra 命令参考" in system
+
+        first_user = calls[0][1]["content"][0]["text"]
+        assert "如图，求三角形 ABC 的面积" in first_user
+        assert "## 图片" in first_user
+        assert "## 修复" in calls[1][1]["content"][0]["text"]
+        assert "A(-3,0)" in calls[2][1]["content"][0]["text"]
+        assert calls[0][1]["content"][1]["type"] == "image_url"

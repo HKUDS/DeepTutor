@@ -13,8 +13,8 @@ Three format families:
     the chat composer accepts every format the knowledge-base pipeline
     already ingests. Decoded with the same multi-encoding fallback chain.
 
-Design mirrors ``nanobot/nanobot/utils/document.py`` but works on bytes
-instead of file paths so the server never touches disk.
+Design mirrors ``nanobot/nanobot/utils/document.py`` but accepts attachment
+bytes directly.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from __future__ import annotations
 import base64
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from hashlib import sha256
 from html.parser import HTMLParser
 import io
 import logging
@@ -128,6 +129,8 @@ _EPUB_BLOCK_TAGS: frozenset[str] = frozenset(
         "h6",
         "li",
         "blockquote",
+        "td",
+        "th",
         "tr",
         "table",
         "section",
@@ -249,6 +252,13 @@ def extract_text_from_bytes(
     the same parsers with its larger upload policy while chat keeps the
     stricter per-turn limit.
     """
+    text, _ = _extract_document(filename, data, max_bytes=max_bytes, max_chars=max_chars)
+    return text
+
+
+def _extract_document(
+    filename: str, data: bytes, *, max_bytes: int | None, max_chars: int | None
+) -> tuple[str, tuple[EmbeddedImage, ...] | None]:
     if not data:
         raise EmptyDocumentError(f"{filename} is empty", filename=filename)
     if max_bytes is not None and len(data) > max_bytes:
@@ -265,8 +275,9 @@ def extract_text_from_bytes(
 
     _check_magic(ext, data, filename)
 
+    images = None
     if ext == ".pdf":
-        text = _extract_pdf(data, filename)
+        text, images = _extract_pdf(data, filename)
     elif ext == ".docx":
         text = _extract_docx(data, filename)
     elif ext == ".xlsx":
@@ -282,7 +293,7 @@ def extract_text_from_bytes(
 
     if not text.strip():
         raise EmptyDocumentError(f"{filename}: no extractable text", filename=filename)
-    return _truncate(text, max_chars) if max_chars is not None else text
+    return (_truncate(text, max_chars) if max_chars is not None else text), images
 
 
 def extract_text_from_path(
@@ -364,7 +375,7 @@ async def extract_text_from_path_isolated(
     return result
 
 
-def _extract_pdf(data: bytes, filename: str) -> str:
+def _extract_pdf(data: bytes, filename: str) -> tuple[str, tuple[EmbeddedImage, ...] | None]:
     global fitz, PdfReader, _PypdfNotDecryptedError
     if fitz is _NOT_LOADED:
         try:
@@ -398,7 +409,7 @@ def _extract_pdf(data: bytes, filename: str) -> str:
                 note = pdf_images.collection.summary_note()
                 if note:
                     pages.append(note)
-            return "\n\n".join(pages)
+            return "\n\n".join(pages), pdf_images.collection.images
         except CorruptDocumentError:
             raise
         except Exception as exc:
@@ -430,7 +441,7 @@ def _extract_pdf(data: bytes, filename: str) -> str:
             f"--- Page {i} ---\n{page.extract_text() or ''}"
             for i, page in enumerate(reader.pages, 1)
         ]
-        return "\n\n".join(pages)
+        return "\n\n".join(pages), None
     except CorruptDocumentError:
         raise
     except _PypdfNotDecryptedError as exc:
@@ -531,15 +542,14 @@ def _extract_xlsx(data: bytes, filename: str) -> str:
         ) from exc
     try:
         sheets: list[str] = []
-        for sheet_name in wb.sheetnames:
-            ws = wb[sheet_name]
+        for ws in wb.worksheets:
             rows: list[str] = []
             for row in ws.iter_rows(values_only=True):
                 row_text = "\t".join(str(cell) if cell is not None else "" for cell in row)
                 if row_text.strip():
                     rows.append(row_text)
             if rows:
-                sheets.append(f"--- Sheet: {sheet_name} ---\n" + "\n".join(rows))
+                sheets.append(f"--- Sheet: {ws.title} ---\n" + "\n".join(rows))
         return "\n\n".join(sheets)
     finally:
         wb.close()
@@ -1155,6 +1165,23 @@ def _extract_docx_ooxml(data: bytes, filename: str) -> str:
         return "\n\n".join(chunks)
 
 
+def _xlsx_string_item_text(node: Any) -> str:
+    """Text of a SpreadsheetML string item (``<si>`` or ``<is>``).
+
+    Only the plain ``<t>`` and rich-text ``<r><t>`` runs are cell text.
+    ``<rPh>`` runs hold phonetic readings (furigana) for East Asian text and
+    are not part of the value, matching what openpyxl and Excel show.
+    """
+    parts: list[str] = []
+    for child in node:
+        name = _local_name(child.tag)
+        if name == "t":
+            parts.append(child.text or "")
+        elif name == "r":
+            parts.extend(sub.text or "" for sub in child if _local_name(sub.tag) == "t")
+    return "".join(parts).strip()
+
+
 def _xlsx_shared_strings(zf: zipfile.ZipFile, filename: str) -> list[str]:
     root = _parse_xml_member(zf, "xl/sharedStrings.xml", filename)
     if root is None:
@@ -1163,30 +1190,44 @@ def _xlsx_shared_strings(zf: zipfile.ZipFile, filename: str) -> list[str]:
     for node in root:
         if _local_name(node.tag) != "si":
             continue
-        strings.append(_collect_ooxml_text(node))
+        strings.append(_xlsx_string_item_text(node))
     return strings
 
 
-def _xlsx_sheet_names(zf: zipfile.ZipFile, filename: str) -> dict[str, str]:
+def _xlsx_sheet_names(zf: zipfile.ZipFile, filename: str) -> dict[str, str] | None:
+    """Resolve worksheet parts and titles in workbook order, when available."""
     root = _parse_xml_member(zf, "xl/workbook.xml", filename)
-    if root is None:
-        return {}
+    rels = _parse_xml_member(zf, "xl/_rels/workbook.xml.rels", filename)
+    if root is None or rels is None:
+        return None
+    targets = {
+        node.get("Id"): node.get("Target", "")
+        for node in rels
+        if _local_name(node.tag) == "Relationship" and node.get("TargetMode") != "External"
+    }
+    members = set(zf.namelist())
     out: dict[str, str] = {}
-    index = 1
     for node in root.iter():
         if _local_name(node.tag) != "sheet":
             continue
-        sheet_name = node.attrib.get("name") or f"sheet{index}"
-        sheet_id = node.attrib.get("sheetId") or str(index)
-        out[f"xl/worksheets/sheet{sheet_id}.xml"] = sheet_name
-        index += 1
+        rid = node.get("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id")
+        target = targets.get(rid, "")
+        if not target:
+            continue
+        member = posixpath.normpath(
+            target.lstrip("/") if target.startswith("/") else f"xl/{target}"
+        )
+        if member in members:
+            out[member] = node.get("name") or f"sheet{len(out) + 1}"
     return out
 
 
 def _xlsx_cell_text(cell: Any, shared_strings: list[str]) -> str:
     cell_type = cell.attrib.get("t", "")
     if cell_type == "inlineStr":
-        return _collect_ooxml_text(cell)
+        return "".join(
+            _xlsx_string_item_text(child) for child in cell if _local_name(child.tag) == "is"
+        )
 
     value = ""
     for child in cell:
@@ -1206,15 +1247,18 @@ def _extract_xlsx_ooxml(data: bytes, filename: str) -> str:
     with _open_ooxml(data, filename) as zf:
         shared_strings = _xlsx_shared_strings(zf, filename)
         sheet_names = _xlsx_sheet_names(zf, filename)
-        sheet_members = sorted(
-            (name for name in zf.namelist() if re.match(r"xl/worksheets/sheet\d+\.xml$", name)),
-            key=lambda name: [
-                int(part) if part.isdigit() else part for part in re.split(r"(\d+)", name)
-            ],
-        )
+        if sheet_names is None:
+            # Keep best-effort extraction for archives without workbook metadata.
+            sheet_members = sorted(
+                (name for name in zf.namelist() if re.match(r"xl/worksheets/sheet\d+\.xml$", name)),
+                key=lambda name: [
+                    int(part) if part.isdigit() else part for part in re.split(r"(\d+)", name)
+                ],
+            )
+            sheet_names = {member: f"sheet{index}" for index, member in enumerate(sheet_members, 1)}
 
         sheets: list[str] = []
-        for index, member in enumerate(sheet_members, 1):
+        for member, sheet_name in sheet_names.items():
             root = _parse_xml_member(zf, member, filename)
             if root is None:
                 continue
@@ -1243,9 +1287,30 @@ def _extract_xlsx_ooxml(data: bytes, filename: str) -> str:
                 if row_text.strip():
                     rows.append(row_text)
             if rows:
-                sheet_name = sheet_names.get(member, f"sheet{index}")
                 sheets.append(f"--- Sheet: {sheet_name} ---\n" + "\n".join(rows))
         return "\n\n".join(sheets)
+
+
+def _pptx_ooxml_lines(node: Any) -> Iterable[str]:
+    """Preserve slide paragraphs and the column position of table cells."""
+    name = _local_name(node.tag)
+    if name == "tbl":
+        for row in node:
+            if _local_name(row.tag) == "tr":
+                cells = [
+                    "\n".join(_extract_paragraph_text(cell)).strip()
+                    for cell in row
+                    if _local_name(cell.tag) == "tc"
+                ]
+                if any(cells):
+                    yield "\t".join(cells).rstrip("\t")
+    elif name == "p":
+        text = _collect_ooxml_text(node)
+        if text:
+            yield text
+    else:
+        for child in node:
+            yield from _pptx_ooxml_lines(child)
 
 
 def _extract_pptx_ooxml(data: bytes, filename: str) -> str:
@@ -1256,7 +1321,7 @@ def _extract_pptx_ooxml(data: bytes, filename: str) -> str:
             root = _parse_xml_member(zf, member, filename)
             if root is None:
                 continue
-            paragraphs = _extract_paragraph_text(root)
+            paragraphs = list(_pptx_ooxml_lines(root)) or _extract_paragraph_text(root)
             if paragraphs:
                 slides.append(f"--- Slide {index} ---\n" + "\n".join(paragraphs))
         return "\n\n".join(slides)
@@ -1304,8 +1369,32 @@ def _embedded_images_for_document(filename: str, data: bytes) -> tuple[EmbeddedI
     return ()
 
 
+async def extract_chat_documents(records: list[dict]) -> tuple[list[str], list[dict]]:
+    """Keep native PDF text and image extraction off the API event loop."""
+    if not any(
+        _ext(str(record.get("filename") or "")) == ".pdf" and record.get("base64")
+        for record in records
+    ):
+        return extract_documents_from_records(records)
+
+    from deeptutor.runtime.isolated_worker import run_in_isolated_process
+
+    # Keep the full batch together so quotas and embedded image ordering match
+    # the in-process extraction. Resolve the policy in the caller's workspace.
+    # Image-heavy PDFs can take several minutes even with attachment size caps.
+    return await run_in_isolated_process(
+        "deeptutor.utils.document_extractor:extract_documents_from_records",
+        records,
+        timeout=600.0,
+        kwargs={"limits": _current_limits(), "retain_native_pdf_markdown": True},
+    )
+
+
 def extract_documents_from_records(
     records: Iterable[dict],
+    *,
+    limits: tuple[int, int, int, int] | None = None,
+    retain_native_pdf_markdown: bool = False,
 ) -> tuple[list[str], list[dict]]:
     """Process a list of attachment records from the WS payload.
 
@@ -1314,6 +1403,12 @@ def extract_documents_from_records(
     records:
         Raw attachment records as parsed by the turn runtime
         (``{"type", "url", "base64", "filename", "mime_type"}``).
+    limits:
+        Optional caller-resolved per-file and total byte and text quotas,
+        in the same order as ``_current_limits()``.
+    retain_native_pdf_markdown:
+        Include the complete native Markdown and source digest for the chat
+        parser to consume before saving attachment records.
 
     Returns
     -------
@@ -1335,7 +1430,9 @@ def extract_documents_from_records(
     """
     doc_texts: list[str] = []
     updated: list[dict] = []
-    max_file_bytes, max_total_bytes, max_chars_per_doc, max_chars_total = _current_limits()
+    max_file_bytes, max_total_bytes, max_chars_per_doc, max_chars_total = (
+        limits if limits is not None else _current_limits()
+    )
     total_bytes = 0
     total_chars = 0
     over_quota = False
@@ -1379,13 +1476,14 @@ def extract_documents_from_records(
             continue
 
         total_bytes += len(data)
+        retain_markdown = retain_native_pdf_markdown and _ext(filename) == ".pdf"
 
         try:
-            text = extract_text_from_bytes(
+            text, images = _extract_document(
                 filename,
                 data,
                 max_bytes=max_file_bytes,
-                max_chars=max_chars_per_doc,
+                max_chars=None if retain_markdown else max_chars_per_doc,
             )
         except DocumentExtractionError as exc:
             logger.info("Document extraction failed for %s: %s", filename, exc)
@@ -1403,6 +1501,13 @@ def extract_documents_from_records(
             updated.append(record)
             continue
 
+        if retain_markdown:
+            if len(text) <= max_chars_per_doc:
+                # Capture parser output before chat truncation and image notices.
+                record["_native_pdf_markdown"] = (sha256(data).hexdigest(), text)
+            else:
+                text = _truncate(text, max_chars_per_doc)
+
         if len(text) > remaining_budget:
             text = (
                 text[:remaining_budget]
@@ -1414,7 +1519,9 @@ def extract_documents_from_records(
         # the UI previews them like any pasted screenshot.
         doc_id = str(record.get("id") or "")
         stem = filename[: -len(_ext(filename))] or filename
-        images = _embedded_images_for_document(filename, data)
+        # The PDF text pass already harvested the pictures for its page markers.
+        if images is None:
+            images = _embedded_images_for_document(filename, data)
         emitted: list[EmbeddedImage] = []
         for image in images:
             if embedded_images >= MAX_EMBEDDED_IMAGES_PER_TURN:

@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-import hashlib
-import json
 from typing import Any
 
 import httpx
@@ -17,6 +15,7 @@ from deeptutor.services.llm.exceptions import LLMProviderTransportError
 from deeptutor.services.llm.openai_http_client import disable_ssl_verify_enabled
 from deeptutor.services.llm.provider_core.base import LLMProvider, LLMResponse, ToolCallRequest
 from deeptutor.services.llm.provider_core.openai_responses import (
+    build_prompt_cache_key,
     consume_sse,
     convert_messages,
     convert_tool_choice,
@@ -36,9 +35,14 @@ class CodexHTTPError(RuntimeError):
 class OpenAICodexProvider(LLMProvider):
     """Use OpenAI Codex OAuth tokens to call the Responses API."""
 
-    def __init__(self, default_model: str = CODEX_DEFAULT_MODEL_ID):
+    def __init__(
+        self,
+        default_model: str = CODEX_DEFAULT_MODEL_ID,
+        extra_headers: dict[str, str] | None = None,
+    ):
         super().__init__(api_key=None, api_base=None)
         self.default_model = default_model
+        self.extra_headers = dict(extra_headers or {})
 
     async def _load_token(self) -> CodexToken:
         return await get_codex_oauth_service().get_token()
@@ -52,6 +56,7 @@ class OpenAICodexProvider(LLMProvider):
         tool_choice: str | dict[str, Any] | None,
         on_content_delta: Callable[[str], Awaitable[None]] | None = None,
         session_id: str | None = None,
+        extra_headers: dict[str, str] | None = None,
     ) -> LLMResponse:
         model_name = model or self.default_model
         model_slug = _strip_model_prefix(model_name)
@@ -85,9 +90,21 @@ class OpenAICodexProvider(LLMProvider):
             try:
                 token = await self._load_token()
                 service.validate_runtime_profile(token, model_slug, reasoning_effort)
+                resolved_effort = _runtime_reasoning_effort(model_slug, reasoning_effort)
+                if resolved_effort:
+                    body["reasoning"] = {"effort": resolved_effort}
                 headers = _build_headers(
-                    token.account_id, token.access_token, session_id=prompt_cache_key
+                    token.account_id,
+                    token.access_token,
+                    session_id=prompt_cache_key,
+                    extra_headers={**self.extra_headers, **(extra_headers or {})},
                 )
+                usage: dict[str, int] = {}
+
+                def _collect_provider_event(kind: str, payload: dict[str, Any]) -> None:
+                    if kind == "usage" and payload:
+                        usage.update(payload)
+
                 try:
                     content, tool_calls, finish_reason = await _request_codex(
                         CODEX_RESPONSES_URL,
@@ -95,6 +112,7 @@ class OpenAICodexProvider(LLMProvider):
                         body,
                         verify=not disable_ssl_verify_enabled(),
                         on_content_delta=on_content_delta,
+                        on_provider_event=_collect_provider_event,
                     )
                 except CodexHTTPError as exc:
                     if exc.status_code == 401:
@@ -118,6 +136,7 @@ class OpenAICodexProvider(LLMProvider):
                     content=content,
                     tool_calls=tool_calls,
                     finish_reason=finish_reason,
+                    usage=usage,
                 )
             except CodexHTTPError as exc:
                 return LLMResponse(
@@ -157,7 +176,13 @@ class OpenAICodexProvider(LLMProvider):
         del max_tokens, temperature
         session_id = _pop_session_id(kwargs)
         return await self._call_codex(
-            messages, tools, model, reasoning_effort, tool_choice, session_id=session_id
+            messages,
+            tools,
+            model,
+            reasoning_effort,
+            tool_choice,
+            session_id=session_id,
+            extra_headers=kwargs.pop("extra_headers", None),
         )
 
     async def chat_stream(
@@ -183,10 +208,42 @@ class OpenAICodexProvider(LLMProvider):
             tool_choice,
             on_content_delta,
             session_id=session_id,
+            extra_headers=kwargs.pop("extra_headers", None),
         )
 
     def get_default_model(self) -> str:
         return self.default_model
+
+
+def _normalize_reasoning_effort(requested: str | None, supported_levels: object) -> str | None:
+    """Honor low-reasoning callers without sending an unsupported off switch."""
+    if requested not in {"none", "minimal"} or not isinstance(supported_levels, (list, tuple)):
+        return requested
+    if requested in supported_levels:
+        return requested
+    for effort in ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"):
+        if effort in supported_levels:
+            return effort
+    return requested
+
+
+def _runtime_reasoning_effort(model_slug: str, requested: str | None) -> str | None:
+    # Book blocks request "none" to favor visible output. Codex model support
+    # varies; use the owner's advertised capabilities after account validation.
+    if requested not in {"none", "minimal"}:
+        return requested
+    from deeptutor.multi_user.personal_models import owner_catalog_service
+
+    catalog = owner_catalog_service().load()
+    for profile in catalog.get("services", {}).get("llm", {}).get("profiles", []):
+        if profile.get("managed_by") != "openai_codex_oauth":
+            continue
+        for model in profile.get("models", []):
+            if model.get("model") == model_slug:
+                return _normalize_reasoning_effort(
+                    requested, model.get("codex_supported_reasoning_levels")
+                )
+    return requested
 
 
 def _strip_model_prefix(model: str) -> str:
@@ -195,7 +252,12 @@ def _strip_model_prefix(model: str) -> str:
     return model
 
 
-def _build_headers(account_id: str, token: str, session_id: str | None = None) -> dict[str, str]:
+def _build_headers(
+    account_id: str,
+    token: str,
+    session_id: str | None = None,
+    extra_headers: dict[str, str] | None = None,
+) -> dict[str, str]:
     if not token:
         raise RuntimeError(
             "OpenAI Codex is not logged in. Run `deeptutor provider login openai-codex`."
@@ -212,6 +274,29 @@ def _build_headers(account_id: str, token: str, session_id: str | None = None) -
         headers["chatgpt-account-id"] = str(account_id)
     if session_id:
         headers["session-id"] = session_id
+    # OAuth identity and the request's transport/session contract belong to
+    # this adapter. Other profile/call headers follow HTTP's case-insensitive
+    # override rules, matching the SDK-backed providers.
+    managed = {
+        "authorization",
+        "chatgpt-account-id",
+        "cookie",
+        "cookie2",
+        "host",
+        "content-length",
+        "connection",
+        "transfer-encoding",
+        "accept",
+        "content-type",
+        "session-id",
+    }
+    for name, value in (extra_headers or {}).items():
+        if name.lower() in managed:
+            continue
+        for existing in list(headers):
+            if existing.lower() == name.lower():
+                del headers[existing]
+        headers[name] = value
     return headers
 
 
@@ -221,6 +306,7 @@ async def _request_codex(
     body: dict[str, Any],
     verify: bool,
     on_content_delta: Callable[[str], Awaitable[None]] | None = None,
+    on_provider_event: Callable[[str, dict[str, Any]], None] | None = None,
 ) -> tuple[str, list[ToolCallRequest], str]:
     async with httpx.AsyncClient(timeout=60.0, verify=verify) as client:
         async with client.stream("POST", url, headers=headers, json=body) as response:
@@ -237,28 +323,14 @@ async def _request_codex(
                     response.status_code,
                     _friendly_error(response.status_code),
                 )
-            return await consume_sse(response, on_content_delta)
+            return await consume_sse(response, on_content_delta, on_provider_event)
 
 
 def _pop_session_id(kwargs: dict[str, Any]) -> str | None:
     return str(kwargs.pop("deeptutor_session_id", "") or "").strip() or None
 
 
-def _prompt_cache_key(messages: list[dict[str, Any]], session_id: str | None = None) -> str:
-    # Routing affinity must survive ordinary history growth. A conversation id,
-    # when the caller supplies one, scopes the key to that conversation so two
-    # chats sharing the same system prompt do not share a cache route; it is
-    # hashed so the raw id is not sent upstream. Without one, fall back to the
-    # first system message, which identifies the reusable instructions. Later
-    # system messages (e.g. a rolling summary) can change between calls and
-    # must not move the key. The provider still verifies all tokens.
-    if session_id:
-        return hashlib.sha256(f"session:{session_id}".encode()).hexdigest()
-    prefix = []
-    if messages and messages[0].get("role") == "system":
-        prefix.append({"role": "system", "content": messages[0].get("content")})
-    raw = json.dumps(prefix, ensure_ascii=True, sort_keys=True)
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+_prompt_cache_key = build_prompt_cache_key
 
 
 def _friendly_error(status_code: int) -> str:

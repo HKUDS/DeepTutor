@@ -369,7 +369,16 @@ class PartnerRunner:
                             inbound_meta.get("chat_type") or inbound_meta.get("channel_type") or ""
                         ),
                     ),
-                    metadata=activity_meta,
+                    metadata=(
+                        {
+                            **(activity_meta or {}),
+                            "scheduled_description": inbound_meta["_scheduled_description"],
+                            "scheduled_job_id": inbound_meta["_cron_job_id"],
+                        }
+                        if inbound_meta.get("_cron_job_id")
+                        and "_scheduled_description" in inbound_meta
+                        else activity_meta
+                    ),
                     attachments=list(inbound_meta.get("_attachment_records") or []),
                 )
                 if final:
@@ -718,7 +727,7 @@ class PartnerRunner:
         # Assemble resource context in the same scope the turn's tools use.
         # The Soul remains in the Partner's private store in either mode.
         with partner_content_context(self.partner_id, self.config):
-            skills_manifest = self._build_skills_manifest()
+            active_skills, skills_manifest = self._build_skill_context()
             kb_names = self._list_kb_names()
             workspace_runtime = None
             if getattr(self.config, "workspace_id", ""):
@@ -843,6 +852,7 @@ class PartnerRunner:
             language=self._language(),
             persona_context=persona_context,
             skills_manifest=skills_manifest,
+            active_skills_context=active_skills,
             source_manifest=source_manifest,
             metadata=metadata,
         )
@@ -884,11 +894,12 @@ class PartnerRunner:
             return None
         return [str(name) for name in configured]
 
-    def _build_skills_manifest(self) -> str:
+    def _build_skill_context(self) -> tuple[str, str]:
+        """``(active_skills, skills_manifest)``, split like chat's executor."""
         if getattr(self.config, "workspace_id", ""):
-            from deeptutor.services.skill.runtime import skill_manifest
+            from deeptutor.services.skill.runtime import skill_context
 
-            return skill_manifest()
+            return skill_context()
         try:
             from deeptutor.services.skill.service import (
                 get_skill_service,
@@ -897,15 +908,12 @@ class PartnerRunner:
 
             service = get_skill_service()
             entries = service.summary_entries()
-            always_block = service.load_always_for_context()
-            return "\n\n".join(
-                part for part in (always_block, render_skills_manifest(entries)) if part
-            )
+            return service.load_always_for_context(), render_skills_manifest(entries)
         except Exception:
             logger.warning(
                 "Failed to build skills manifest for partner %s", self.partner_id, exc_info=True
             )
-            return ""
+            return "", ""
 
     def _list_kb_names(self) -> list[str]:
         if getattr(self.config, "workspace_id", ""):
