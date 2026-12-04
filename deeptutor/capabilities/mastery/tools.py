@@ -2134,6 +2134,8 @@ class MasteryAssessTool(BaseTool):
                 "mastery_quiz + mastery_grade instead. "
                 "Against an incomplete objective-scoped teaching packet only its covered facets "
                 "are assessed, and the result records that limit. "
+                "Grading evidence is prepared with mastery_prepare_lesson for the whole objective "
+                "without a focus; a focused packet is refused as assessment evidence. "
                 "A non-passing result may carry `next_step`: ask for exactly the missing element "
                 "it names (explain it first if it was not taught yet), not other sub-questions. "
                 "A `coverage_gap` result records nothing: follow its `instruction`, do not rebuild "
@@ -4078,7 +4080,7 @@ class MasteryPrepareLessonTool(BaseTool):
     def get_definition(self) -> ToolDefinition:
         return ToolDefinition(
             name="mastery_prepare_lesson",
-            description="Privately prepare source evidence for the next teaching or practice step within an objective; this does not display source pages to the learner. To intentionally show a teaching image, use rag with an exact source view and presentation=teaching; use presentation=reveal after an answer. Reuses validated evidence. A partial packet supports teaching only its covered material and alone does not authorize assessment; use a specific focus to resolve the evidence needed for a question and its key. For requested exam questions, focus on actual questions and solutions in the selected question bank, not merely topic summaries. Administrative discussion, learner feedback and outline edits do not require preparation. Uses only the path's selected materials.",
+            description="Privately prepare source evidence for the next teaching or practice step within an objective; this does not display source pages to the learner. To intentionally show a teaching image, use rag with an exact source view and presentation=teaching; use presentation=reveal after an answer. Reuses validated evidence. A partial packet supports teaching only its covered material and alone does not authorize assessment. To grade a concept/design objective with mastery_assess, call this once for the objective without a focus: only that objective-scoped packet is kept for grading, and a focused packet is refused as assessment evidence. Use a specific focus to resolve the evidence needed for teaching or for a question and its key. For requested exam questions, focus on actual questions and solutions in the selected question bank, not merely topic summaries. Administrative discussion, learner feedback and outline edits do not require preparation. Uses only the path's selected materials.",
             parameters=[
                 ToolParameter(
                     name="knowledge_point_id",
