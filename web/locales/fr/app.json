@@ -1140,6 +1140,8 @@
   "Target level": "Niveau cible",
   "Estimated chapters": "Chapitres estimés",
   "Knowledge bases used": "Bases de connaissances utilisées",
+  "Sources used": "Sources utilisées",
+  "Selected, but could not be read when this book was created.": "Sélectionnée, mais illisible lors de la création de ce livre.",
   "No knowledge bases selected. The book will rely on general knowledge.": "Aucune base de connaissances sélectionnée. Le livre s'appuiera sur les connaissances générales.",
   "Loading spine…": "Chargement de la structure…",
   "All books": "Tous les livres",
