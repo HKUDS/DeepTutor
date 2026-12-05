@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
+import pytest
+
 from deeptutor.co_writer.storage import CoWriterStorage
 from deeptutor.notes.anki_export import (
     ANKI_HEADERS,
@@ -180,6 +182,31 @@ def test_latex_becomes_anki_mathjax_and_markdown_inline_is_html():
     assert "<code>" in code
     italic = markdown_to_anki_html("say *this*")
     assert "<i>this</i>" in italic
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "It costs $5 and $10 total",
+        "Cost: $5. Price: $7.",
+        "From $3 to $4.50 a share",
+        "Between $5-$10 per hour",
+        "Write the $ sign before amounts in US$",
+    ],
+)
+def test_dollar_amounts_stay_literal_text(text):
+    # Pandoc's rule: no space just inside the delimiters and no digit right
+    # after the closing one, so prices are never read as inline math.
+    html = markdown_to_anki_html(text)
+    assert r"\(" not in html
+    assert html == f"<p>{text}</p>"
+
+
+def test_inline_math_still_converts_next_to_a_price():
+    html = markdown_to_anki_html("Let $x$ be the cost, about $5 each, and $e^{i\\pi}+1=0$.")
+    assert r"\(x\)" in html
+    assert r"\(e^{i\pi}+1=0\)" in html
+    assert "about $5 each" in html
 
 
 def test_fenced_code_language_is_not_part_of_the_code_body():
