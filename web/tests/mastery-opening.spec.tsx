@@ -12,7 +12,7 @@ import { setPendingPrompt } from "@/lib/pending-prompt";
 import {
   setPendingLLMSelection,
 } from "@/lib/pending-llm-selection";
-import { MASTERY_OPENING_SCOPE } from "@/lib/mastery-mode";
+import { masteryOpeningScope } from "@/lib/mastery-mode";
 import { initI18n } from "@/i18n/init";
 
 initI18n("en");
@@ -152,7 +152,7 @@ describe("mastery opening binding", () => {
   it("waits for an empty topic's draft and sends exactly once with its path", async () => {
     const pending = deferred<ReturnType<typeof topic>>();
     mocks.topic.mockReturnValue(pending.promise);
-    setPendingPrompt("Design my outline", MASTERY_OPENING_SCOPE);
+    setPendingPrompt("Design my outline", masteryOpeningScope("topic_created", "outline"));
     render(view("topic_created"));
     expect(starts()).toHaveLength(0);
     expect(screen.getByTestId("loading")).toHaveTextContent("true");
@@ -318,7 +318,7 @@ describe("mastery opening binding", () => {
 
   it("sends a picked llm_selection on the very first start_turn once", async () => {
     mocks.topic.mockResolvedValue(topic("topic_llm_pick"));
-    setPendingPrompt("Design my outline", MASTERY_OPENING_SCOPE);
+    setPendingPrompt("Design my outline", masteryOpeningScope("topic_llm_pick", "outline"));
     setPendingLLMSelection(
       "mastery.outline.topic_llm_pick",
       { profile_id: "profile_pick", model_id: "model_m" },
@@ -334,7 +334,7 @@ describe("mastery opening binding", () => {
 
   it("keeps llm_selection null without a pending pick", async () => {
     mocks.topic.mockResolvedValue(topic("topic_llm_none"));
-    setPendingPrompt("Design my outline", MASTERY_OPENING_SCOPE);
+    setPendingPrompt("Design my outline", masteryOpeningScope("topic_llm_none", "outline"));
     render(view("topic_llm_none"));
     await waitFor(() => expect(starts()).toHaveLength(1));
     expect(starts()[0].llm_selection).toBeNull();
@@ -347,7 +347,7 @@ describe("mastery opening binding", () => {
     mocks.topic.mockImplementation((id: string) =>
       id === "topic_llm_old" ? old.promise : next.promise,
     );
-    setPendingPrompt("Design my outline", MASTERY_OPENING_SCOPE);
+    setPendingPrompt("Design my outline", masteryOpeningScope("topic_llm_old", "outline"));
     setPendingLLMSelection(
       "mastery.outline.topic_llm_old",
       { profile_id: "profile_old", model_id: "model_m" },
@@ -375,7 +375,7 @@ describe("mastery opening binding", () => {
         llm_selection: { profile_id: "profile_saved", model_id: "model_n" },
       },
     });
-    setPendingPrompt("Design my outline", MASTERY_OPENING_SCOPE);
+    setPendingPrompt("Design my outline", masteryOpeningScope("topic_llm_saved", "outline"));
     setPendingLLMSelection(
       "mastery.outline.topic_llm_saved",
       { profile_id: "profile_saved", model_id: "model_m" },
