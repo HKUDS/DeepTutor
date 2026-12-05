@@ -1,4 +1,5 @@
 {
+  "Retrieved figure": "Знайдена ілюстрація",
   "Scheduled task": "Заплановане завдання",
   "{{task}} triggered": "{{task}} запущено",
   "Your account changed. Reload settings before applying learning text.": "Ваш обліковий запис змінився. Перезавантажте налаштування перед застосуванням параметрів навчального тексту.",
@@ -2229,6 +2230,9 @@
   "Remote Apache Tika server. Broad format support, no local install or model downloads. Point at an existing tika-server container.": "Віддалений сервер Apache Tika. Широка підтримка форматів, без локального встановлення чи завантаження моделей. Вкажіть наявний контейнер tika-server.",
   "A key is saved. Type to replace it; leave blank to keep it.": "Ключ збережено. Введіть новий, щоб замінити; залиште порожнім, щоб зберегти поточний.",
   "Choose where parsing runs: the in-process docling package (local) or a Docling Serve server (remote).": "Оберіть, де виконується розбір: внутрішньопроцесний пакет docling (локально) чи сервер Docling Serve (віддалено).",
+  "PaddleOCR AI Studio": "PaddleOCR AI Studio",
+  "AI Studio access token": "Токен доступу до AI Studio",
+  "Send PDFs and images to PaddleOCR AI Studio for layout-aware Markdown extraction.": "Надсилайте PDF-файли та зображення до PaddleOCR AI Studio, щоб отримати вміст у форматі Markdown з урахуванням макета сторінки.",
   "Docling backend": "Бекенд Docling",
   "Docling (local)": "Docling (локально)",
   "Documents are sent to a Docling Serve server for conversion.": "Документи надсилаються на сервер Docling Serve для перетворення.",

@@ -157,7 +157,10 @@ def extract_material(path: str | Path, *, data: bytes | None = None) -> Extracti
     elif suffix == ".pptx":
         extraction = _extract_slides(source)
     elif suffix in MARKDOWN_SUFFIXES:
+        from deeptutor.reading.latex_delimit import delimit_bare_latex
+
         units, outline = split_markdown_by_headings(_shared_extract(source))
+        units = tuple(delimit_bare_latex(unit) for unit in units)
         extraction = Extraction(units=units, unit="section", extractor="text", outline=outline)
     else:
         extraction = _extract_sections(source)
