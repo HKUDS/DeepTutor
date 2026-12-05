@@ -854,3 +854,21 @@ async def test_media_ingestion_failure_is_logged_and_persisted(
     assert failed is not None
     assert failed.status is IngestionStatus.FAILED
     assert "Reading media ingestion failed" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("value", "seconds"),
+    [("82", 82), ("1m2s", 62), ("²", 0), ("³⁴", 0), ("١٢", 12), ("1.5", 0)],
+)
+def test_parse_timestamp_ignores_digit_like_characters_int_rejects(
+    value: str, seconds: int
+) -> None:
+    # A superscript digit passes str.isdigit() but int() rejects it.
+    assert ingestion_module.parse_timestamp(value) == seconds
+
+
+def test_parse_youtube_url_ignores_a_superscript_timestamp() -> None:
+    request = parse_youtube_url("https://youtu.be/dQw4w9WgXcQ?t=²")
+
+    assert request.video_id == "dQw4w9WgXcQ"
+    assert request.entry_time_seconds == 0
