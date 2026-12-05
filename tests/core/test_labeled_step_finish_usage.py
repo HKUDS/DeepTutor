@@ -257,17 +257,19 @@ async def test_stalled_connection_raises_transport_error(
 async def test_incomplete_stream_resets_idle_timeout_for_each_chunk(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(labeled_step_module, "_STREAM_IDLE_TIMEOUT_S", 0.03)
+    # Windows timer granularity is ~15ms, so keep one order of magnitude of
+    # headroom: five chunks at 30ms must outlast a single 100ms idle window.
+    monkeypatch.setattr(labeled_step_module, "_STREAM_IDLE_TIMEOUT_S", 0.1)
 
     class SlowStream(_Stream):
         async def __anext__(self) -> SimpleNamespace:
-            await asyncio.sleep(0.01)
+            await asyncio.sleep(0.03)
             return await super().__anext__()
 
     stream = SlowStream([_chunk(text) for text in ["``THINK``\n", "a", "b", "c", "d"]])
 
     result = await asyncio.wait_for(
-        _run_step(_Client([stream]), UsageTracker(model="gpt-test")), timeout=0.5
+        _run_step(_Client([stream]), UsageTracker(model="gpt-test")), timeout=5
     )
 
     assert result.label == "THINK"

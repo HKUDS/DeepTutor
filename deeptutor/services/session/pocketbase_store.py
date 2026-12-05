@@ -1099,7 +1099,12 @@ class PocketBaseSessionStore:
                     1,
                     query_params={
                         "filter": filter_str,
-                        "sort": "-msg_created_at",
+                        # Two messages written inside one clock tick share a
+                        # ``msg_created_at``; Windows' coarser clock makes that
+                        # common. The record id breaks the tie in the same
+                        # direction as creation, matching the other readers in
+                        # this store.
+                        "sort": "-msg_created_at,-created",
                     },
                 )
             )
