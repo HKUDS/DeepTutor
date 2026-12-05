@@ -404,6 +404,26 @@ def test_heading_splitter_does_not_open_a_fence_on_inline_backticks() -> None:
     assert [row.title for row in outline] == ["Guide", "Next"]
 
 
+@pytest.mark.parametrize(
+    ("heading", "title"),
+    [
+        ("# Intro to C#", "Intro to C#"),
+        ("# Why F#", "Why F#"),
+        ("# Closed heading ##", "Closed heading"),
+        ("# Closed heading #   ", "Closed heading"),
+        ("# Tagged #topic", "Tagged #topic"),
+    ],
+)
+def test_heading_title_keeps_a_trailing_hash_that_is_not_a_closing_sequence(
+    heading: str, title: str
+) -> None:
+    # CommonMark only treats trailing #s as a closing sequence after a space,
+    # so `C#` and `F#` keep theirs.
+    _units, outline = split_markdown_by_headings(f"{heading}\n\nbody\n\n## Next\n\nmore")
+
+    assert [row.title for row in outline] == [title, "Next"]
+
+
 def test_heading_splitter_falls_back_when_only_the_page_title_exists() -> None:
     markdown = "# Article title\n\nA flat article paragraph.\n\nAnother paragraph."
 
