@@ -56,7 +56,7 @@ class _Coordinator:
 async def test_health_endpoints_distinguish_liveness_and_readiness() -> None:
     assert await health_live() == {"status": "alive"}
     state = SimpleNamespace(ready=False)
-    request = SimpleNamespace(app=SimpleNamespace(state=state))
+    request = SimpleNamespace(app=SimpleNamespace(state=state), headers={})
 
     not_started = await health_ready(request)
     assert not_started.status_code == 503
@@ -68,3 +68,19 @@ async def test_health_endpoints_distinguish_liveness_and_readiness() -> None:
 
     state.application_container.coordinator = _Coordinator(True)
     assert await health_ready(request) == {"status": "ready"}
+
+
+@pytest.mark.asyncio
+async def test_desktop_readiness_includes_identity_when_coordinator_is_unavailable(monkeypatch):
+    from deeptutor.api import chatgpt_plan_origin
+
+    monkeypatch.setattr(chatgpt_plan_origin, "desktop_ready_proof", lambda challenge: "fixture")
+    state = SimpleNamespace(
+        ready=True, application_container=SimpleNamespace(coordinator=_Coordinator(False))
+    )
+    request = SimpleNamespace(
+        app=SimpleNamespace(state=state), headers={"x-deeptutor-ready-challenge": "fixture"}
+    )
+    response = await health_ready(request)
+    assert response.status_code == 503
+    assert response.headers["x-deeptutor-ready-proof"] == "fixture"
