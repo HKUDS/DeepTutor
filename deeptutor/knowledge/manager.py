@@ -2494,21 +2494,29 @@ class KnowledgeBaseManager:
         """Scan every KB and return (kb_name, source_dict) pairs."""
         result = []
         for kb_name in self.list_knowledge_bases():
-            for source in self.get_web_sources(kb_name):
+            # An unreadable inventory must not reconcile away this owner's jobs.
+            metadata = self._read_kb_metadata(
+                self.base_dir / kb_name / "metadata.json", strict=True
+            )
+            for source in metadata.get("web_sources", []):
                 result.append((kb_name, source))
         return result
 
     @staticmethod
-    def _read_kb_metadata(metadata_file):
-        """Load metadata.json, returning {} on absence or parse error."""
-        if not metadata_file.exists():
-            return {}
+    def _read_kb_metadata(metadata_file, *, strict=False):
+        """Load optional metadata. Inventory scans need read and parse failures to propagate."""
         try:
             with open(metadata_file, encoding="utf-8") as f:
                 data = json.load(f)
-        except Exception:
+            if not isinstance(data, dict):
+                raise ValueError(f"Expected a metadata object in {metadata_file}")
+            return data
+        except FileNotFoundError:
             return {}
-        return data if isinstance(data, dict) else {}
+        except Exception:
+            if strict:
+                raise
+            return {}
 
 
 def main():

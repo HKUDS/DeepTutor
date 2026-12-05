@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -95,5 +96,9 @@ def test_get_all_web_sources_across_kbs(tmp_path: Path) -> None:
     manager.add_web_source("kb-a", "https://a.com/docs")
     manager.add_web_source("kb-b", "https://b.com/docs")
 
-    kb_names = {kb_name for kb_name, _source in manager.get_all_web_sources()}
+    with patch.object(
+        manager, "list_knowledge_bases", wraps=manager.list_knowledge_bases
+    ) as list_kbs:
+        kb_names = {kb_name for kb_name, _source in manager.get_all_web_sources()}
     assert kb_names == {"kb-a", "kb-b"}
+    list_kbs.assert_called_once_with()
