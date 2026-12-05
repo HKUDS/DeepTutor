@@ -15,6 +15,14 @@ from deeptutor.services.path_service import PathService
 OutputAppFactory = Callable[[dict[str, TokenPayload | None], bool], tuple[TestClient, Path, Path]]
 
 
+def _symlink_or_skip(link: Path, target: Path, *, target_is_directory: bool = False) -> None:
+    """Windows denies symlink creation without SeCreateSymbolicLinkPrivilege."""
+    try:
+        link.symlink_to(target, target_is_directory=target_is_directory)
+    except OSError as exc:
+        pytest.skip(f"symlink creation is not available on this host: {exc}")
+
+
 @pytest.fixture
 def output_app(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> OutputAppFactory:
     from deeptutor.api.routers import auth as auth_router
@@ -218,7 +226,7 @@ def test_symlink_outside_user_root_is_rejected(output_app, tmp_path: Path) -> No
     external.write_bytes(b"other user's data")
     link = _write_output(users_root / "u_alice", relative_path, b"placeholder")
     link.unlink()
-    link.symlink_to(external)
+    _symlink_or_skip(link, external)
 
     with client:
         client.cookies.set("dt_token", "alice-token")
@@ -242,5 +250,5 @@ def test_absolute_parent_and_symlink_escapes_are_rejected(tmp_path: Path) -> Non
 
     link = public_root / "workspace" / "chat" / "chat" / "session-1" / "exec" / "link.pdf"
     link.parent.mkdir(parents=True, exist_ok=True)
-    link.symlink_to(external)
+    _symlink_or_skip(link, external)
     assert service.resolve_public_output_path(link.absolute()) is None
