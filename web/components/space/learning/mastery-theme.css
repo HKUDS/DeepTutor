@@ -34,6 +34,17 @@
   overflow-clip-margin: 8px;
 }
 
+/* Keep wide equations scrollable inside the reply's paint boundary. A
+   full-width minimum preserves KaTeX's centering for equations that fit. */
+.mastery-shell [data-chat-column] [data-chat-message-role="assistant"] .katex-display {
+  overflow-x: auto;
+}
+
+.mastery-shell [data-chat-column] [data-chat-message-role="assistant"] .katex-display > .katex {
+  inline-size: max-content;
+  min-inline-size: 100%;
+}
+
 .mastery-map-paper {
   background-color: var(--mastery-paper);
   color: var(--mastery-ink);
