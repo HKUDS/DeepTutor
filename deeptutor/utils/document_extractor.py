@@ -30,6 +30,7 @@ from pathlib import Path, PurePosixPath
 import posixpath
 import re
 from typing import Any
+import unicodedata
 from urllib.parse import unquote
 import zipfile
 
@@ -376,6 +377,68 @@ async def extract_text_from_path_isolated(
     return result
 
 
+def _pdf_spans_are_out_of_order(page: Any) -> bool:
+    """Whether a number span stores its glyphs in a non-visual order.
+
+    ``Microsoft: Print To PDF`` and some equation editors write a run such as
+    ``7,0`` as glyphs at x=134, 140 and 143 but emit them in the content
+    stream as ``0``, ``,``, ``7``. PyMuPDF's ``get_text`` follows stream
+    order, so the number comes out reversed. A left-to-right span whose
+    glyph origins run backwards is the signal; right-to-left text is left
+    alone.
+    """
+    try:
+        raw = page.get_text("rawdict")
+    except Exception:
+        return False
+    for block in raw.get("blocks", []):
+        for line in block.get("lines", []):
+            for span in line.get("spans", []):
+                chars = [char for char in span.get("chars", []) if char.get("c", "").strip()]
+                if len(chars) < 2:
+                    continue
+                text = "".join(char["c"] for char in chars)
+                if any(unicodedata.bidirectional(char) in {"R", "AL"} for char in text):
+                    continue
+                xs = [char["origin"][0] for char in chars]
+                if any(right < left - 0.01 for left, right in zip(xs, xs[1:])):
+                    return True
+    return False
+
+
+_PAGE_MARKER_LINE = re.compile(r"^(--- Page \d+ ---)$", re.MULTILINE)
+
+
+def _escape_page_markers(text: str) -> str:
+    """Escape literal page markers so only generated ones split pages.
+
+    The extractor joins pages with ``--- Page N ---`` lines. A document that
+    prints the same line in its body would otherwise create a fake boundary
+    and let the real page overwrite the text that follows the literal marker.
+    """
+    return _PAGE_MARKER_LINE.sub(r"\\\1", text)
+
+
+def _pdfplumber_pages(data: bytes, page_numbers: list[int] | None = None) -> dict[int, str]:
+    """Read selected pages with pdfplumber, which orders glyphs by position."""
+    try:
+        import pdfplumber
+    except ImportError:  # pragma: no cover - declared parsing dependency
+        return {}
+    try:
+        with pdfplumber.open(io.BytesIO(data)) as pdf:
+            if page_numbers:
+                return {
+                    number: pdf.pages[number - 1].extract_text() or ""
+                    for number in sorted(set(page_numbers))
+                    if 0 < number <= len(pdf.pages)
+                }
+            return {i: page.extract_text() or "" for i, page in enumerate(pdf.pages, 1)}
+    except Exception as exc:
+        logger.warning("pdfplumber layout fallback failed: %s", exc)
+        return {}
+
+
 def _extract_pdf(data: bytes, filename: str) -> tuple[str, tuple[EmbeddedImage, ...] | None]:
     global fitz, PdfReader, _PypdfNotDecryptedError
     if fitz is _NOT_LOADED:
@@ -393,9 +456,25 @@ def _extract_pdf(data: bytes, filename: str) -> tuple[str, tuple[EmbeddedImage, 
                     raise CorruptDocumentError(
                         f"{filename} is encrypted and cannot be read", filename=filename
                     )
-                pages = [
-                    f"--- Page {i} ---\n{page.get_text() or ''}" for i, page in enumerate(doc, 1)
-                ]
+                page_texts: list[str] = []
+                out_of_order: list[int] = []
+                for i, page in enumerate(doc, 1):
+                    # Keep spatial order on pages the fallback does not touch;
+                    # sort=True fixes block/line order but not glyph order
+                    # inside a reversed span.
+                    page_texts.append(page.get_text(sort=True) or "")
+                    if _pdf_spans_are_out_of_order(page):
+                        out_of_order.append(i)
+            if out_of_order:
+                fallback = _pdfplumber_pages(data, out_of_order)
+                for i in out_of_order:
+                    text = fallback.get(i, "")
+                    if text.strip():
+                        page_texts[i - 1] = text
+            pages = [
+                f"--- Page {i} ---\n{_escape_page_markers(page_text)}"
+                for i, page_text in enumerate(page_texts, 1)
+            ]
             pdf_images = extract_pdf_images(data)
             if pdf_images.collection.images:
                 marker_by_page: dict[int, list[str]] = {}
@@ -439,7 +518,7 @@ def _extract_pdf(data: bytes, filename: str) -> tuple[str, tuple[EmbeddedImage, 
                 f"{filename} is encrypted and cannot be read", filename=filename
             )
         pages = [
-            f"--- Page {i} ---\n{page.extract_text() or ''}"
+            f"--- Page {i} ---\n{_escape_page_markers(page.extract_text() or '')}"
             for i, page in enumerate(reader.pages, 1)
         ]
         return "\n\n".join(pages), None
