@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
-import { cp, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
+import { restoreWorkspace, snapshotWorkspace } from '../src/snapshot.mjs';
 
 const main = await readFile(new URL('../src/main.mjs', import.meta.url), 'utf8');
 const functions = [...main.matchAll(/^async function (writeJSON|readJSON|recoverInterruptedUpgrade|openAndActivate|boot|installUpdate)\([^]*?^\}/gm)]
@@ -25,7 +26,8 @@ function run(root, command, openContent) {
   return runInNewContext(`${functions}\n${command}`, {
     userRoot: root, runtimeHome, activeFile: path.join(root, 'active.json'),
     transactionFile: path.join(root, 'upgrade.json'),
-    path, mkdir, readFile, writeFile, rename, cp, openContent,
+    path, mkdir, readFile, writeFile, rename, openContent,
+    restoreWorkspace, snapshotWorkspace, logBackupFailure(error) { throw error; },
     busy: false, quitting: false, active: { manifest: previous }, publicKey: '',
     window: {}, t: key => key, buildMenu() {}, publish() {}, status() {}, stopWorker() {},
     dialog: {
