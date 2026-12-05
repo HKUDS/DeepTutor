@@ -98,3 +98,49 @@ Update the relevant handbook topic and README links when a public behavior
 changes. Put reusable executable examples under this handbook's
 [`examples/`](examples/learning_echo/README.md). Keep command examples usable
 from the repository root and avoid personal machine paths.
+
+### Conversation reasoning levels
+
+Language-model settings can store `enabled_reasoning_efforts` on each model.
+This list controls choices in the conversation composer, including Chat, Deep
+Research, Question Generation, and Deep Solve; it does not set a fixed effort
+for every request. An empty list leaves requests on the provider default. Interactive capability turns use provider defaults when no effort is selected;
+background and indexing callers retain the legacy default. A conversation's explicit choice is checked against
+the enabled list and any managed catalog declaration before dispatch. Manually
+selecting a level is not evidence that an API endpoint supports it. Known native
+MiniMax M4 and M3.1-Flash connections expose only low, medium, high, xhigh, and
+max; their always-on thinking cannot be disabled. Auto leaves the effort unset
+in both Chat Completions and Messages. The UI and runtime apply the same limits,
+including when an older saved model configuration contains an off value.
+
+The language-model connection test also reads explicit reasoning-level metadata from
+compatible provider model endpoints or the managed Codex catalog. Results show
+their source and are offered for manual adoption into `enabled_reasoning_efforts`;
+testing never changes the catalog automatically. Missing or unavailable metadata
+is unknown, not an empty supported list. A compatible gateway may provide
+explicit levels through a model list or an individual model record; the test
+can read the latter when the list contains no usable metadata. Both requests
+share a bounded time budget, use the same connection, and never follow redirects.
+Built-in model defaults, including documented native OpenAI and Claude levels,
+are presented as recommendations rather than live provider declarations.
+The setup and conversation controls use the maintained defaults when no explicit
+selection exists; adopting a recommendation is a separate user action.
+Successful generation responses are not treated as provider declarations. No
+additional per-level generation requests are sent. Read-only models keep their managed
+settings flow.
+The declared model levels stay visible. Adoption is limited to the active
+transport's representable levels, which are shown separately when narrower,
+so a binary thinking switch is not presented as several distinct efforts.
+Background task-model diagnostics retain their separate, short connection probe.
+Metadata is collected independently before the generation probe. If generation
+fails, that failure remains visible while known, usable metadata can still be
+adopted to help correct the settings.
+
+For supported Anthropic effort-based families, explicit selections are sent as
+`output_config.effort` alongside adaptive thinking. Budget-based or unknown
+Anthropic families retain manual configuration; an unsupported effort capability
+alone does not imply that thinking controls are unavailable.
+
+Research and question-generation pipelines inherit the turn-scoped model config.
+Existing step-specific recovery calls may lower reasoning when recovering from
+an exhausted output budget; the conversation preference remains unchanged.

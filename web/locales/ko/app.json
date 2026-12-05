@@ -783,5 +783,15 @@
   "PaddleOCR AI Studio": "PaddleOCR AI Studio",
   "AI Studio access token": "AI Studio 액세스 토큰",
   "Send PDFs and images to PaddleOCR AI Studio for layout-aware Markdown extraction.": "PDF와 이미지를 PaddleOCR AI Studio로 보내 페이지 레이아웃을 반영한 Markdown을 추출합니다.",
-  "Configure in Settings": "설정에서 구성"
+  "Configure in Settings": "설정에서 구성",
+  "Supported reasoning levels": "지원되는 추론 강도",
+  "Use detected levels": "감지된 단계 적용",
+  "No configurable reasoning levels reported.": "설정 가능한 추론 단계가 보고되지 않았습니다.",
+  "Managed model catalog": "관리형 모델 목록",
+  "Provider model metadata": "제공업체 모델 메타데이터",
+  "Enable reasoning in model capabilities to use these levels.": "이 단계를 사용하려면 모델 기능에서 추론을 활성화하세요.",
+  "Reasoning levels could not be determined. Keep your manual selection.": "추론 단계를 확인할 수 없습니다. 수동 선택을 유지하세요.",
+  "Selectable through this connection: {{levels}}": "이 연결에서 선택 가능한 단계: {{levels}}",
+  "Built-in model defaults (not verified by this connection)": "내장 모델 기본값(이 연결에서 확인되지 않음)",
+  "Use recommended levels": "권장 단계 사용"
 }

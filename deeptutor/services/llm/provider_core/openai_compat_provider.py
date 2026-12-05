@@ -49,6 +49,7 @@ from deeptutor.services.llm.provider_core.openai_stream import managed_openai_st
 from deeptutor.services.llm.provider_core.response_recovery import guarded_responses
 from deeptutor.services.llm.reasoning_params import (
     build_openai_compatible_reasoning_kwargs,
+    documented_reasoning_efforts,
     has_reasoning_kwargs,
     strip_reasoning_kwargs,
 )
@@ -1048,9 +1049,13 @@ class OpenAICompatProvider(LLMProvider):
                 body.pop(key, None)
             else:
                 body[key] = value
-        if reasoning_effort and reasoning_effort.lower() != "none":
+        documented = documented_reasoning_efforts(self._binding_name(), model_name)
+        if reasoning_effort and (
+            reasoning_effort.lower() != "none" or "none" in (documented or ())
+        ):
             body["reasoning"] = {"effort": reasoning_effort}
-            body["include"] = ["reasoning.encrypted_content"]
+            if reasoning_effort.lower() != "none":
+                body["include"] = ["reasoning.encrypted_content"]
         if tools:
             body["tools"] = convert_tools(
                 tools,

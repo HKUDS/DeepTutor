@@ -26,6 +26,31 @@ test("MiniMax Flash exposes adaptive effort levels and preserves saved values", 
   }
 });
 
+test("MiniMax M4 exposes five native levels and rejects invalid selections", () => {
+  for (const provider of ["minimax", "minimax_anthropic"]) {
+    const model = "MiniMax-M4";
+    assert.deepEqual(values(provider, model), ["", "low", "medium", "high", "xhigh", "max"]);
+    assert.deepEqual(supportedReasoningEffortValues({ provider, model }), ["low", "medium", "high", "xhigh", "max"]);
+    const option = { provider, model, enabled_reasoning_efforts: ["none", "minimal", "low", "max"] };
+    assert.deepEqual(supportedReasoningEffortValues(option), ["low", "max"]);
+    assert.equal(effectiveReasoningEffort(option, "none"), null);
+  }
+});
+
+test("explicit levels cannot override the backend-resolved restriction", () => {
+  const option = {
+    provider: "custom",
+    model: "test-model",
+    enabled_reasoning_efforts: ["low", "high", "max"],
+    reasoning_control: { mode: "levels" as const, levels: ["low", "high"] },
+  };
+  assert.deepEqual(supportedReasoningEffortValues(option), ["low", "high"]);
+  assert.equal(effectiveReasoningEffort(option, "max"), null);
+  assert.deepEqual(supportedReasoningEffortValues({
+    ...option, reasoning_control: { mode: "toggle", off_value: "none", on_value: "high" },
+  }), ["high"]);
+});
+
 test("MiniMax-M3 Thinking toggle sends a value the composer validation keeps", () => {
   for (const provider of ["minimax", "minimax_anthropic"]) {
     // Backend-resolved control (mirrors resolve_reasoning_control).
@@ -115,15 +140,16 @@ test("provider aliases resolve to the canonical adapter", () => {
     "high",
     "xhigh",
   ]);
-  assert.deepEqual(values("claude", "claude-opus-5"), ["", "none", "adaptive"]);
+  assert.deepEqual(values("claude", "claude-opus-5"), ["", "low", "medium", "high", "xhigh", "max"]);
 });
 
 test("effort-based Claude families offer adaptive, older ones do not", () => {
-  // Opus 4.7+ reject enabled+budget_tokens and every real level collapses to
-  // adaptive; the older families 400 on adaptive instead.
-  for (const model of ["claude-opus-4-7", "claude-opus-5", "claude-haiku-5", "claude-fable-5"]) {
-    assert.deepEqual(values("anthropic", model), ["", "none", "adaptive"]);
+  // Documented adaptive families have distinct effort levels; an unverified
+  // Haiku variant retains its previous controls.
+  for (const model of ["claude-opus-4-7", "claude-opus-5", "claude-fable-5"]) {
+    assert.deepEqual(values("anthropic", model), ["", "low", "medium", "high", "xhigh", "max"]);
   }
+  assert.deepEqual(values("anthropic", "claude-haiku-5"), ["", "none", "adaptive"]);
   assert.equal(
     values("anthropic", "claude-opus-4-6").includes("adaptive"),
     false,
@@ -602,4 +628,13 @@ test("supportedReasoningEffortValues and dropUnvalidatedReasoningEffort align wi
       ["", "none", "low", "medium", "high"],
     );
   }
+});
+
+test("built-in GPT-6 templates show documented defaults without constraining gateway aliases", () => {
+  assert.deepEqual(values("openai", "gpt-6.2-sol"), ["", "low", "medium", "high", "xhigh", "max"]);
+  assert.deepEqual(values("openai", "gpt-6-luna"), ["", "none", "low", "medium", "high", "xhigh", "max"]);
+  assert.deepEqual(values("anthropic", "claude-haiku-5-5"), ["", "low", "medium", "high", "xhigh", "max"]);
+  assert.deepEqual(supportedReasoningEffortValues({
+    provider: "custom", model: "vendor/alias", supported_reasoning_efforts: ["low", "max"],
+  }), ["low", "max"]);
 });

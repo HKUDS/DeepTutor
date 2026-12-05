@@ -79,6 +79,52 @@ _THINKING_DISABLED_BY_DEFAULT_MODELS: tuple[str, ...] = ()
 _THINKING_DISABLED_BY_DEFAULT: tuple[tuple[str, str], ...] = ()
 
 
+MINIMAX_ADAPTIVE_EFFORT_MODELS = frozenset({"minimax-m3.1-flash", "minimax-m4"})
+MINIMAX_ADAPTIVE_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
+# Only published model IDs (and dated snapshots) get these defaults.
+# References: https://developers.openai.com/api/docs/guides/reasoning
+# and https://platform.claude.com/docs/en/build-with-claude/effort.
+_GPT6_ALWAYS_REASONING = frozenset(
+    {
+        "gpt-6-astra",
+        "gpt-6.1-sol",
+        "gpt-6.2-astra",
+        "gpt-6.2-sol",
+    }
+)
+_GPT6_OPTIONAL_REASONING = frozenset({"gpt-6-sol", "gpt-6-luna", "gpt-6.1-terra"})
+_CLAUDE_DOCUMENTED_EFFORT = frozenset(
+    {
+        "claude-opus-4-7",
+        "claude-opus-4-8",
+        "claude-opus-5",
+        "claude-sonnet-5",
+        "claude-fable-5",
+        "claude-mythos-5",
+        "claude-opus-5-5",
+        "claude-sonnet-5-5",
+        "claude-haiku-5-5",
+        "claude-fable-5-1",
+        "claude-fable-5-2",
+    }
+)
+_DOCUMENTED_MULTI_LEVEL_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
+
+def documented_reasoning_efforts(provider: str, model: str) -> tuple[str, ...] | None:
+    """Known native defaults, not proof about a gateway's advertised model."""
+    name = re.sub(r"-(?:\d{4}-\d{2}-\d{2}|\d{8}|latest)$", "", model.strip().lower())
+    if provider in {"openai", "azure_openai"}:
+        if name in _GPT6_ALWAYS_REASONING:
+            return _DOCUMENTED_MULTI_LEVEL_EFFORTS
+        if name in _GPT6_OPTIONAL_REASONING:
+            return ("none", *_DOCUMENTED_MULTI_LEVEL_EFFORTS)
+    elif provider == "anthropic" and name.removeprefix("anthropic/") in _CLAUDE_DOCUMENTED_EFFORT:
+        return _DOCUMENTED_MULTI_LEVEL_EFFORTS
+    return None
+
+
 def minimax_reasoning_kwargs(
     model: str, effort: str, *, anthropic: bool = False
 ) -> dict[str, Any] | None:
@@ -88,7 +134,7 @@ def minimax_reasoning_kwargs(
     https://platform.minimax.io/docs/api-reference/text-anthropic-api.
     """
     name = model.lower()
-    if name not in {"minimax-m3.1-flash", "minimax-m3"}:
+    if name not in MINIMAX_ADAPTIVE_EFFORT_MODELS and name != "minimax-m3":
         return None
     if name == "minimax-m3":
         if not effort and not anthropic:
@@ -98,7 +144,7 @@ def minimax_reasoning_kwargs(
         enabled = effort not in {"none", "minimal", "minimum"} if effort else not anthropic
         thinking = {"type": "adaptive" if enabled else "disabled"}
         return {"thinking": thinking} if anthropic else {"extra_body": {"thinking": thinking}}
-    # Flash always uses adaptive reasoning. Saved off/binary values fall back
+    # M4 and Flash always use adaptive reasoning. Saved off/binary values fall back
     # to the vendor default effort rather than sending an unsupported mode.
     thinking = {"type": "adaptive"}
     result: dict[str, Any] = (
@@ -106,7 +152,7 @@ def minimax_reasoning_kwargs(
         if anthropic
         else {"extra_body": {"thinking": thinking, "reasoning_split": True}}
     )
-    if effort in {"low", "medium", "high", "xhigh", "max"}:
+    if effort in MINIMAX_ADAPTIVE_EFFORTS:
         if anthropic:
             result["output_config"] = {"effort": effort}
         else:
@@ -205,6 +251,8 @@ def build_openai_compatible_reasoning_kwargs(
     ``custom`` bindings need model-family inference because their endpoint is
     user supplied and therefore cannot be identified by provider name alone.
     """
+    if reasoning_effort == "":
+        return {}
     provider_name = _spec_name(spec, binding)
     model_name = model or ""
     if provider_name == "minimax":
@@ -223,8 +271,6 @@ def build_openai_compatible_reasoning_kwargs(
         and model_name.lower() == "minimax/minimax-m3.1-flash:free"
         and reasoning_effort in {"none", "minimal", "minimum"}
     ):
-        return {}
-    if reasoning_effort == "":
         return {}
     thinking_style = str(getattr(spec, "thinking_style", "") or "")
     patterns = tuple(getattr(spec, "reasoning_model_patterns", ()) or ())
@@ -402,6 +448,7 @@ def resolve_reasoning_control(
     model: str | None,
     *,
     supported_reasoning_efforts: list[str] | tuple[str, ...] | None = None,
+    enabled_reasoning_efforts: list[str] | tuple[str, ...] | None = None,
     declared_reasoning: bool | None = None,
     configured_effort: str | None = None,
 ) -> dict[str, Any]:
@@ -415,6 +462,31 @@ def resolve_reasoning_control(
     if declared_reasoning is False:
         return {"mode": "none"}
 
+    canonical = (provider or "").strip().lower().replace("-", "_")
+    resolved_provider = _REASONING_CONTROL_ALIASES.get(canonical, canonical)
+    model_name = (model or "").strip().lower()
+
+    # These native models always think and support only their five effort
+    # values. Explicit settings and live metadata can narrow that contract.
+    if (
+        resolved_provider in {"minimax", "minimax_anthropic"}
+        and model_name in MINIMAX_ADAPTIVE_EFFORT_MODELS
+    ):
+        supported_reasoning_efforts = [
+            level
+            for level in MINIMAX_ADAPTIVE_EFFORTS
+            if supported_reasoning_efforts is None or level in supported_reasoning_efforts
+        ]
+
+    # Explicit selections restrict the conversation menu. Live capabilities
+    # still cap the user's selection; inferred defaults apply only when unset.
+    if enabled_reasoning_efforts is not None:
+        enabled = {str(raw).strip().lower() for raw in enabled_reasoning_efforts}
+        source = supported_reasoning_efforts
+        if source is None:
+            source = enabled_reasoning_efforts
+        supported_reasoning_efforts = [raw for raw in source if str(raw).strip().lower() in enabled]
+
     # 1. Live provider-advertised levels (e.g. OpenAI Codex OAuth) always win.
     if supported_reasoning_efforts is not None:
         levels: list[str] = []
@@ -426,19 +498,16 @@ def resolve_reasoning_control(
             return {"mode": "none"}
         return {"mode": "levels", "levels": levels}
 
-    canonical = (provider or "").strip().lower().replace("-", "_")
-    resolved_provider = _REASONING_CONTROL_ALIASES.get(canonical, canonical)
-    model_name = (model or "").strip().lower()
-
     # Qwen Instruct variants never emit thinking controls on OpenAI-compatible
     # paths; hide the toggle unless the user explicitly declared reasoning=True.
     if declared_reasoning is not True and _is_qwen_instruct(model_name):
         return {"mode": "none"}
 
     # 2. Known multi-level model families.
+    documented = documented_reasoning_efforts(resolved_provider, model_name)
+    if documented is not None:
+        return {"mode": "levels", "levels": list(documented)}
     if resolved_provider in {"minimax", "minimax_anthropic"}:
-        if model_name == "minimax-m3.1-flash":
-            return {"mode": "levels", "levels": ["low", "medium", "high", "xhigh", "max"]}
         if model_name == "minimax-m3":
             # The vendor table is none/adaptive, but "adaptive" is not a legal
             # turn wire value. Off is "none" (matching the table) and on is

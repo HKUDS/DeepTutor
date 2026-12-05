@@ -111,6 +111,7 @@ def redacted_model_access(user_id: str | None = None) -> dict[str, list[dict[str
                 "provider": effective.get("binding") or "",
                 "profile_name": effective.get("name") or profile_id,
                 "reasoning_effort": (model or {}).get("reasoning_effort"),
+                "enabled_reasoning_efforts": (model or {}).get("enabled_reasoning_efforts"),
                 **{
                     f"declared_{key}": value
                     for key, value in ((model or {}).get("capabilities") or {}).items()
@@ -172,11 +173,13 @@ def allowed_llm_options() -> dict[str, Any]:
             "label": item.get("name") or model_name or item.get("model_id"),
             "model": model_name,
             "provider": provider,
+            "enabled_reasoning_efforts": item.get("enabled_reasoning_efforts"),
             **{key: item[key] for key in ("declared_reasoning", "declared_vision") if key in item},
             "reasoning_control": resolve_reasoning_control(
                 provider,
                 model_name,
                 supported_reasoning_efforts=supported_levels,
+                enabled_reasoning_efforts=item.get("enabled_reasoning_efforts"),
                 declared_reasoning=item.get("declared_reasoning"),
                 configured_effort=reasoning_effort,
             ),
