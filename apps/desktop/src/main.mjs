@@ -1,4 +1,5 @@
-import { app, BrowserWindow, WebContentsView, Menu, ipcMain, shell, dialog, session, nativeTheme, screen } from 'electron';
+import { app, BrowserWindow, WebContentsView, Menu, ipcMain, shell, dialog, session, nativeTheme, screen, powerMonitor } from 'electron';
+import { onWake, recoverAfterWake } from './wake.mjs';
 import { fork } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { watch } from 'node:fs';
@@ -1096,6 +1097,21 @@ else {
     }
   }
   window.on('close', event => { if (!exitAllowed) { event.preventDefault(); app.quit(); } });
+  // A sleeping display leaves the content view unpainted and can hand back a
+  // minimized window; the runtime also needs to know, so its health monitor
+  // does not reboot a core that only needs a moment to answer again (#2846).
+  onWake(powerMonitor, () => {
+    const outcome = recoverAfterWake({
+      window,
+      view,
+      layout,
+      invalidate: () => view?.webContents?.invalidate?.(),
+    });
+    if (outcome !== 'recovered') void logStartupFailure(new Error(`wake recovery: ${outcome}`));
+    // The runtime lives in the supervisor child, so forward the wake over IPC.
+    try { worker?.connected && worker.send({ type: 'wake' }); }
+    catch { /* A stopped worker is fine: nothing to tell. */ }
+  });
   ipcMain.on('desktop:status-sync', event => {
     trustedShell(event);
     event.returnValue = snapshot();
