@@ -5,6 +5,7 @@ import {
   BookMarked,
   BookOpen,
   Bot,
+  Camera,
   ChevronRight,
   Database,
   Paperclip,
@@ -254,6 +255,23 @@ export default memo(function ChatSpaceMenu({
               : "space-y-1"
         }
       >
+        {variant === "resources" && (
+          <label
+            htmlFor="camera-input"
+            className="md:hidden col-span-2 flex w-full items-center gap-2.5 px-3 py-2 text-left text-[12px] hover:bg-[var(--muted)]/40"
+          >
+            <Camera
+              size={15}
+              strokeWidth={1.7}
+              className="shrink-0 text-[var(--muted-foreground)]"
+            />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-medium text-[var(--foreground)]">
+                {t("Take photo")}
+              </span>
+            </span>
+          </label>
+        )}
         {items.map(({ key, label, description, icon: Icon }, idx) => {
           const count = countFor(key as SelectableSpaceKey, selectedCounts);
           const isActive = isMention && idx === activeIdx;

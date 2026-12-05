@@ -1431,6 +1431,16 @@ export default memo(function ChatComposer({
             aria-hidden="true"
             tabIndex={-1}
           />
+          <input
+            id="camera-input"
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={handleFileInputChange}
+            className="hidden"
+            aria-hidden="true"
+            tabIndex={-1}
+          />
 
           {inputHeader}
           {composerAnswers.length > 0 ? (
