@@ -1277,7 +1277,10 @@ class MasteryQuizTool(BaseTool):
                 "next message and you grade it with mastery_grade. "
                 "CONCEPT / DESIGN cards are practice only: their "
                 "qualitative gate still requires the learner's own explanation "
-                "assessed through mastery_assess; quiz correctness cannot open it."
+                "assessed through mastery_assess; quiz correctness cannot open it. "
+                "When a learner answers a statement-choice card whose correct option is "
+                "the full explanation, call mastery_assess with their label: the server "
+                "grades the statement they selected, so never ask them to retype formulas."
             ),
             parameters=[
                 ToolParameter(
@@ -1731,8 +1734,11 @@ class MasteryQuizTool(BaseTool):
             notice += (
                 " The CONCEPT / DESIGN objectives in this practice are gated qualitatively: "
                 "grading their answers will not open their qualitative gate, however right "
-                "the answers are. Use the cards to probe, then have the learner explain the idea in "
-                "their own words and record that with mastery_assess."
+                "the answers are. When the card's correct option is a full statement of the "
+                "objective, have the learner select it and then call mastery_assess with their "
+                "label — the server grades the selected statement, so do not ask them to "
+                "retype formulas. Otherwise use the cards to probe, then have the learner "
+                "explain the idea in their own words and record that with mastery_assess."
             )
 
         metadata = {"mastery_quiz": payload, QUESTION_CARD_KEY: card}
@@ -2259,6 +2265,42 @@ class MasteryGradeTool(BaseTool):
         )
 
 
+_OPTION_LABEL_RE = re.compile(r"^[A-Za-z]$")
+
+
+def _choice_statement(store: Any, path_id: str, kp_id: str, label: str) -> str:
+    """The full statement behind a bare option label.
+
+    A statement-choice card sends only the label as the learner's message
+    (`"C"`). Assessing that as the Feynman explanation always fails: the
+    server never sees what the learner actually selected. The question and its
+    option bodies are already stored server-side, so resolve the label against
+    the learner's most recent choice on this objective and return the
+    statement. The semantic assessor still grades the statement; this only
+    replaces an unusable one-letter answer with the text the learner picked.
+    """
+    normalized = label.strip()
+    if not _OPTION_LABEL_RE.match(normalized):
+        return ""
+    wanted = normalized.upper()
+    for interaction in store.list_interactions(path_id, limit=25):
+        question = interaction.question
+        if question.knowledge_point_id != kp_id:
+            continue
+        if (interaction.user_answer or "").strip().upper() != wanted:
+            continue
+        options = list(question.options or [])
+        for child in question.questions or []:
+            options.extend(child.options or [])
+        for option in options:
+            if str(option.label or "").strip().upper() != wanted:
+                continue
+            body = str(option.body or "").strip()
+            if body:
+                return body
+    return ""
+
+
 class MasteryAssessTool(BaseTool):
     """Record the qualitative (CONCEPT / DESIGN) gate from a Feynman check."""
 
@@ -2268,6 +2310,8 @@ class MasteryAssessTool(BaseTool):
             description=(
                 "Assess a CONCEPT or DESIGN objective after the "
                 "learner explains it in their own words (a Feynman-style check). "
+                "If the learner answers a statement-choice card, pass their label: the server "
+                "replaces it with the full statement they selected before grading. "
                 "The server evaluates the actual learner explanation against the objective and current sources; "
                 "a model-supplied pass flag cannot grant mastery. This is the gate for these "
                 "objective types. For MEMORY / PROCEDURE objectives use "
@@ -2344,6 +2388,14 @@ class MasteryAssessTool(BaseTool):
                 ),
                 success=False,
             )
+        # A statement-choice card sends only its label back as the learner's
+        # message; grade the statement they picked, not the letter.
+        if learner_answer:
+            statement = await asyncio.to_thread(
+                _choice_statement, service.store, path_id, kp_id, learner_answer
+            )
+            if statement:
+                learner_answer = statement
         from deeptutor.learning.lesson_evidence import (
             COVERED_SOURCES,
             CoverageGap,

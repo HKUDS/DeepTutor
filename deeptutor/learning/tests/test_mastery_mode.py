@@ -214,6 +214,72 @@ async def test_review_may_re_examine_something_already_mastered_even_when_not_du
     assert again.success is True
 
 
+@pytest.mark.asyncio
+async def test_a_choice_label_is_assessed_as_the_statement_the_learner_picked(path_id, monkeypatch):
+    """A statement-choice card sends only its label as the learner message.
+
+    Grading that letter as the Feynman explanation always fails. The stored
+    option body is what the learner actually chose, so the assessor must see
+    the statement instead.
+    """
+    from deeptutor.learning import semantic_assessment
+    from deeptutor.learning.models import (
+        InteractionStatus,
+        MasteryInteraction,
+        PendingOption,
+        PendingQuestion,
+    )
+
+    await _build(path_id)
+    kp = f"{path_id}_m0_kp0"
+    question = PendingQuestion(
+        question_id="choice-1",
+        knowledge_point_id=kp,
+        question_type="choice",
+        prompt="Which statement is fully correct?",
+        expected_answer="C",
+        options=[
+            PendingOption(label="A", body="A statement with a sign error."),
+            PendingOption(
+                label="C",
+                body="The complete correct statement the learner selected.",
+            ),
+        ],
+    )
+    interaction = MasteryInteraction(
+        interaction_id="choice-1",
+        path_id=path_id,
+        question=question,
+        status=InteractionStatus.GRADED,
+        user_answer="C",
+        result={"is_correct": True, "result": "correct"},
+    )
+    store = LearningStore()
+    store.mutate(path_id, lambda tx: tx.put_interaction(interaction))
+
+    seen: list[str] = []
+
+    async def judge(_config, items):
+        seen.extend(item["answer"] for item in items)
+        return {
+            item["question_id"]: semantic_assessment.Verdict(
+                result="correct", confidence=0.99, feedback="ok"
+            )
+            for item in items
+        }
+
+    monkeypatch.setattr(semantic_assessment, "judge_answers", judge)
+    result = await MasteryAssessTool().execute(
+        _mastery_path_id=path_id,
+        _mastery_session_mode=STUDY,
+        knowledge_point_id=kp,
+        _learner_message="C",
+    )
+
+    assert result.success, result.content
+    assert seen == ["The complete correct statement the learner selected."]
+
+
 # ── switching ──────────────────────────────────────────────────────────────
 
 
