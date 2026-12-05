@@ -291,6 +291,12 @@ class EditTopicMapRequest(BaseModel):
     modules: list[ModuleInput] = Field(..., min_length=1, max_length=MAX_MODULE_LIMIT)
 
 
+class EditTopicSourcesRequest(BaseModel):
+    #: The non-goal materials the learner wants this goal to teach from. The
+    #: goal row is owned by the topic metadata and is never replaced here.
+    sources: list[TopicSourceRequest] = Field(default_factory=list, max_length=16)
+
+
 class LearnerOverrideRequest(BaseModel):
     mastered: bool
     note: str = Field(default="", max_length=500)
@@ -657,6 +663,44 @@ async def create_topic(body: ConfirmTopicRequest):
 @router.get("/topics/{path_id}")
 async def get_topic(path_id: str):
     _validate_book_id(path_id)
+    return await asyncio.to_thread(_topic_payload, LearningStore(), path_id)
+
+
+@router.put("/topics/{path_id}/sources")
+async def edit_topic_sources(path_id: str, body: EditTopicSourcesRequest):
+    """Replace the materials an existing goal teaches from.
+
+    Sources were write-once at creation: a goal pointed at a conversation or a
+    knowledge base forever, even after the material was deleted or the learner
+    realised only part of a library was still relevant. The goal row itself is
+    preserved from the topic metadata; everything else is replaced in one
+    transaction, so the outline and the mastery evidence are untouched.
+    """
+    _validate_book_id(path_id)
+    if not await asyncio.to_thread(LearningStore().exists, path_id):
+        raise HTTPException(status_code=404, detail="Mastery topic not found")
+    async with _exclusive_path_mutation(path_id):
+        store = LearningStore()
+        progress = await asyncio.to_thread(store.load, path_id)
+        if progress is None:
+            raise HTTPException(status_code=404, detail="Mastery topic not found")
+        topic = await asyncio.to_thread(store.get_topic, path_id, progress=progress)
+        if topic is None:  # pragma: no cover - a loaded path always synthesizes metadata
+            raise HTTPException(status_code=404, detail="Mastery topic not found")
+        goal_sources = [source for source in topic.sources if source.kind is TopicSourceKind.GOAL]
+        incoming = [
+            source
+            for source in _topic_sources(body.sources)
+            if source.kind is not TopicSourceKind.GOAL
+        ]
+        sources = [*goal_sources, *incoming]
+        for position, source in enumerate(sources):
+            source.position = position
+
+        def update(tx):
+            tx.put_topic(topic.metadata, sources)
+
+        await asyncio.to_thread(store.mutate, path_id, update)
     return await asyncio.to_thread(_topic_payload, LearningStore(), path_id)
 
 
