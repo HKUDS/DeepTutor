@@ -190,11 +190,14 @@ class SpacedRepetitionScheduler:
         self, state: RepetitionState, knowledge_type: KnowledgeType
     ) -> float:
         rounds = self._rounds(knowledge_type)
-        if state.review_count == 0 and rounds[0] == 0:
+        # Only reviews that actually rescheduled advance the round index; quick
+        # same-session repeats bump ``review_count`` without scheduling (#3225).
+        round_index = state.scheduled_rounds
+        if round_index == 0 and rounds[0] == 0:
             return 0.0
         interval_days = self._interval_from_stability(state.stability, state.desired_retention)
         if self._uses_custom_intervals(knowledge_type):
-            configured = float(rounds[min(state.review_count, len(rounds) - 1)])
+            configured = float(rounds[min(round_index, len(rounds) - 1)])
             target = self._interval_from_stability(
                 self._stability_from_interval(configured, DEFAULT_DESIRED_RETENTION),
                 state.desired_retention,
@@ -215,6 +218,12 @@ class SpacedRepetitionScheduler:
         Does not change ``next_review_at``: the stored due time remains the
         source of truth for already-scheduled items.
         """
+        if state.scheduled_rounds == 0 and state.review_count > 0:
+            # State persisted before #3225 only carries the combined attempt
+            # counter. The round index cannot recover the same-session repeats
+            # it absorbed, so fall back to ``review_count`` rather than
+            # restarting the sequence at round 0.
+            state.scheduled_rounds = state.review_count
         if state.stability > 0:
             if state.difficulty <= 0:
                 state.difficulty = _TYPE_DIFFICULTY.get(knowledge_type, 0.3)
@@ -375,6 +384,7 @@ class SpacedRepetitionScheduler:
                 state.consecutive_correct = 0
 
         state.review_count += 1
+        state.scheduled_rounds += 1
         state.last_review_at = moment
         state.last_scheduled_at = moment
         state.scheduled_after_failure = quality < _FAIL_QUALITY

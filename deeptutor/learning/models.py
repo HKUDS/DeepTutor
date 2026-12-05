@@ -227,6 +227,11 @@ class RepetitionState(BaseModel):
     retrievability: float = 1.0
     desired_retention: float = 0.9
     review_count: int = 0
+    # Number of *scheduled* reviews (rounds that rescheduled ``next_review_at``).
+    # ``review_count`` keeps counting every recorded attempt, including quick
+    # same-session repeats that never reschedule; only this counter indexes the
+    # configured interval sequence (#3225).
+    scheduled_rounds: int = 0
     lapse_count: int = 0
     last_review_at: float | None = None
     # The review (or initial schedule) that set ``next_review_at``. Practice
