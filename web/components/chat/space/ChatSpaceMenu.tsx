@@ -57,6 +57,8 @@ interface ChatSpaceMenuProps {
   agentsAvailable?: boolean;
   /** Show imported Reading materials on surfaces that wire its picker. */
   readingAvailable?: boolean;
+  /** DOM id of the camera file input rendered by the composer. */
+  cameraInputId?: string;
   onSelectItem: (key: SelectableSpaceKey) => void;
 }
 
@@ -111,6 +113,7 @@ export default memo(function ChatSpaceMenu({
   personaAvailable = true,
   agentsAvailable = true,
   readingAvailable = false,
+  cameraInputId,
   onSelectItem,
 }: ChatSpaceMenuProps) {
   const { t } = useTranslation();
@@ -255,9 +258,9 @@ export default memo(function ChatSpaceMenu({
               : "space-y-1"
         }
       >
-        {variant === "resources" && (
+        {variant === "resources" && cameraInputId && (
           <label
-            htmlFor="camera-input"
+            htmlFor={cameraInputId}
             className="md:hidden col-span-2 flex w-full items-center gap-2.5 px-3 py-2 text-left text-[12px] hover:bg-[var(--muted)]/40"
           >
             <Camera
