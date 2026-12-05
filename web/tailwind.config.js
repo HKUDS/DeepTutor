@@ -47,6 +47,20 @@ module.exports = {
           'system-ui',
           'sans-serif',
         ],
+        // Code stays on the system mono faces. Hangul is not in those faces,
+        // so the same subset used for prose is the fallback before the
+        // generic `monospace`, which otherwise substitutes a Chinese font.
+        mono: [
+          'ui-monospace',
+          'SFMono-Regular',
+          'Menlo',
+          'Monaco',
+          'Consolas',
+          '"Liberation Mono"',
+          '"Courier New"',
+          'var(--font-hangul)',
+          'monospace',
+        ],
         serif: [
           'var(--font-serif)',
           'var(--font-hangul)',
