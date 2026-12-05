@@ -6908,5 +6908,17 @@
   "Sponsor": "贊助商",
   "Get ModelGo Key": "取得 ModelGo 金鑰",
   "Configure in Settings": "前往設定",
-  "partners.invocationDeclined": "已拒絕"
+  "partners.invocationDeclined": "已拒絕",
+  "Enabled reasoning levels": "啟用的推理強度",
+  "Enable the levels your model accepts, then choose one in chat. No selection uses the provider default.": "勾選模型支援的級別，並在聊天中選擇。未選擇時使用提供方的預設值。",
+  "Provider reasoning mode": "提供方推理模式",
+  "Other tasks: default reasoning": "其他任務的預設推理強度",
+  "Supported reasoning levels": "支援的推理強度",
+  "Use detected levels": "採用偵測到的級別",
+  "No configurable reasoning levels reported.": "未回報可設定的推理級別。",
+  "Managed model catalog": "託管模型目錄",
+  "Provider model metadata": "提供方模型中繼資料",
+  "Enable reasoning in model capabilities to use these levels.": "請在模型能力中啟用推理，再採用這些級別。",
+  "Reasoning levels could not be determined. Keep your manual selection.": "暫時無法確定推理級別，請保留手動選擇。",
+  "Selectable through this connection: {{levels}}": "此連線可採用的級別：{{levels}}"
 }

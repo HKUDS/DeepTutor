@@ -205,6 +205,8 @@ def build_openai_compatible_reasoning_kwargs(
     ``custom`` bindings need model-family inference because their endpoint is
     user supplied and therefore cannot be identified by provider name alone.
     """
+    if reasoning_effort == "":
+        return {}
     provider_name = _spec_name(spec, binding)
     model_name = model or ""
     if provider_name == "minimax":
@@ -223,8 +225,6 @@ def build_openai_compatible_reasoning_kwargs(
         and model_name.lower() == "minimax/minimax-m3.1-flash:free"
         and reasoning_effort in {"none", "minimal", "minimum"}
     ):
-        return {}
-    if reasoning_effort == "":
         return {}
     thinking_style = str(getattr(spec, "thinking_style", "") or "")
     patterns = tuple(getattr(spec, "reasoning_model_patterns", ()) or ())
@@ -402,6 +402,7 @@ def resolve_reasoning_control(
     model: str | None,
     *,
     supported_reasoning_efforts: list[str] | tuple[str, ...] | None = None,
+    enabled_reasoning_efforts: list[str] | tuple[str, ...] | None = None,
     declared_reasoning: bool | None = None,
     configured_effort: str | None = None,
 ) -> dict[str, Any]:
@@ -414,6 +415,15 @@ def resolve_reasoning_control(
     """
     if declared_reasoning is False:
         return {"mode": "none"}
+
+    # Explicit selections restrict the conversation menu. Live capabilities
+    # still cap the user's selection; inferred defaults apply only when unset.
+    if enabled_reasoning_efforts is not None:
+        enabled = {str(raw).strip().lower() for raw in enabled_reasoning_efforts}
+        source = supported_reasoning_efforts
+        if source is None:
+            source = enabled_reasoning_efforts
+        supported_reasoning_efforts = [raw for raw in source if str(raw).strip().lower() in enabled]
 
     # 1. Live provider-advertised levels (e.g. OpenAI Codex OAuth) always win.
     if supported_reasoning_efforts is not None:

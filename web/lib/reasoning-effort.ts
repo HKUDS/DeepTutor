@@ -333,6 +333,7 @@ export interface ReasoningEffortModelOption {
   model?: string | null;
   reasoning_effort?: string | null;
   supported_reasoning_efforts?: string[] | null;
+  enabled_reasoning_efforts?: string[] | null;
   reasoning_control?: BackendReasoningControl | null;
   declared_reasoning?: boolean | null;
 }
@@ -442,6 +443,10 @@ export function supportedReasoningEffortValues(
   option: ReasoningEffortModelOption | null | undefined,
 ): string[] {
   if (!option || option.declared_reasoning === false) return [];
+  if (Array.isArray(option.enabled_reasoning_efforts)) {
+    const control = resolveReasoningControl(option);
+    return control.kind === "levels" ? validOptionValues(control.options) : [];
+  }
 
   if (
     !option.reasoning_control &&
@@ -510,6 +515,22 @@ export function dropUnvalidatedReasoningEffort<
   return rest as T;
 }
 
+/** Settings and chat must show the same choices before a legacy catalog is edited. */
+export function configuredReasoningLevels(model: {
+  model: string;
+  enabled_reasoning_efforts?: string[];
+  codex_supported_reasoning_levels?: string[];
+  capabilities?: { reasoning?: boolean | null };
+}, binding?: string): string[] {
+  return supportedReasoningEffortValues({
+    model: model.model,
+    provider: binding,
+    enabled_reasoning_efforts: model.enabled_reasoning_efforts,
+    supported_reasoning_efforts: model.codex_supported_reasoning_levels,
+    declared_reasoning: model.capabilities?.reasoning,
+  });
+}
+
 export type ReasoningControlMode =
   | { kind: "none" }
   | { kind: "toggle"; offValue: string; onValue: string; defaultOn: boolean }
@@ -529,6 +550,16 @@ export function resolveReasoningControl(
 ): ReasoningControlMode {
   if (!option || option.declared_reasoning === false) {
     return NONE_CONTROL;
+  }
+
+  // Explicit user-selected levels override inferred defaults, but never a
+  // published provider capability restriction.
+  if (Array.isArray(option.enabled_reasoning_efforts)) {
+    const enabled = option.enabled_reasoning_efforts;
+    const declared = option.supported_reasoning_efforts;
+    return toLevelsControl([...VALID_REASONING_EFFORTS].filter(
+      level => enabled.includes(level) && (!Array.isArray(declared) || declared.includes(level)),
+    ));
   }
 
   const provider = canonicalProvider(option.provider);

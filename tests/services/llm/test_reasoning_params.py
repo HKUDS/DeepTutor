@@ -384,3 +384,22 @@ def test_gemini_3_8_selector_offers_none_not_minimal() -> None:
         "mode": "levels",
         "levels": ["none"],
     }
+
+
+@pytest.mark.parametrize(
+    "binding,model",
+    [
+        ("minimax", "minimax-m3.1-flash"),
+        ("deepseek", "deepseek-reasoner"),
+        ("gemini", "gemini-3-pro"),
+    ],
+)
+def test_explicit_auto_omits_implicit_reasoning_parameters(binding, model):
+    from deeptutor.services.provider_registry import find_by_name
+
+    assert (
+        build_openai_compatible_reasoning_kwargs(
+            spec=find_by_name(binding), binding=binding, model=model, reasoning_effort=""
+        )
+        == {}
+    )
