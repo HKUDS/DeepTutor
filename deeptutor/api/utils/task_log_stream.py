@@ -214,13 +214,15 @@ class KnowledgeTaskStreamManager:
 
         overflow = len(self._buffers) - self._MAX_RETAINED_TASKS
         if overflow > 0:
-            candidates = sorted(
-                (
-                    (terminal_at, task_id)
-                    for task_id, terminal_at in self._terminal_at.items()
-                    if not self._subscribers.get(task_id)
-                )
-            )
+            # ``sorted`` is stable, so tasks that terminated within the same
+            # clock tick (coarse timer resolutions, e.g. Windows) keep their
+            # registration order instead of falling back to task-id order.
+            candidates = [
+                (terminal_at, task_id)
+                for task_id, terminal_at in self._terminal_at.items()
+                if not self._subscribers.get(task_id)
+            ]
+            candidates.sort(key=lambda item: item[0])
             for _, task_id in candidates[:overflow]:
                 self._drop_task_locked(task_id)
 
