@@ -6914,5 +6914,6 @@
   "Selected, but could not be read when this book was created.": "已选择，但创建本书时无法读取。",
   "PaddleOCR AI Studio": "飞桨 AI Studio",
   "AI Studio access token": "AI Studio 访问令牌",
-  "Send PDFs and images to PaddleOCR AI Studio for layout-aware Markdown extraction.": "将 PDF 和图片发送到飞桨 AI Studio，按原页面布局提取 Markdown。"
+  "Send PDFs and images to PaddleOCR AI Studio for layout-aware Markdown extraction.": "将 PDF 和图片发送到飞桨 AI Studio，按原页面布局提取 Markdown。",
+  "partners.invocationDeclined": "已拒绝"
 }

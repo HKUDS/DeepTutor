@@ -6932,5 +6932,6 @@
   "Selected, but could not be read when this book was created.": "Selecionada, mas não pôde ser lida ao criar este livro.",
   "PaddleOCR AI Studio": "PaddleOCR no AI Studio",
   "AI Studio access token": "Token de acesso ao AI Studio",
-  "Send PDFs and images to PaddleOCR AI Studio for layout-aware Markdown extraction.": "Envie arquivos PDF e imagens ao PaddleOCR AI Studio para extrair o conteúdo em Markdown levando em conta o layout."
+  "Send PDFs and images to PaddleOCR AI Studio for layout-aware Markdown extraction.": "Envie arquivos PDF e imagens ao PaddleOCR AI Studio para extrair o conteúdo em Markdown levando em conta o layout.",
+  "partners.invocationDeclined": "Recusado"
 }

@@ -494,12 +494,13 @@ export function ReadingWorkspacePage() {
       onStart={() => toggleCompanion(true)}
     >
     <WorkspaceMenuContext.Provider value={menuHost}>
-    <main
+    <div
       ref={mainRef}
       data-learning={learning ? "true" : undefined}
       data-reading-workspace=""
       className="reading-v2 dt-reading-desk flex h-full min-h-0 flex-col overflow-hidden bg-[var(--background)] text-[var(--foreground)] dark:bg-[var(--background)] dark:text-[var(--foreground)]"
     >
+      <h1 className="sr-only">{workspace.title || t("Reading")}</h1>
 
       {/* One desk: the bar sits over the document columns only, and a docked
           companion runs the full height beside them as a sheet of its own. */}
@@ -827,7 +828,7 @@ export function ReadingWorkspacePage() {
           onClose={() => setOrganizedNotes(null)}
         />
       )}
-    </main>
+    </div>
     </WorkspaceMenuContext.Provider>
     </ReadingActionsProvider>
   );

@@ -3030,7 +3030,7 @@
   "Not now": "Pas maintenant",
   "Waiting for {{name}}": "En attente de {{name}}",
   "Discussed": "Discuté",
-  "Declined": "Refusé",
+  "Declined": "En baisse",
   "Unrecognized: {{names}}": "Non reconnu : {{names}}",
   "Following up on {{name}}": "Suite à {{name}}",
   "{{done}} of {{total}} answered": "{{done}} sur {{total}} ont répondu",
@@ -6932,5 +6932,6 @@
   "Get an API key:": "Obtenir une clé API :",
   "ModelGo website": "Site officiel de ModelGo",
   "Get the provider URL:": "Obtenir l'URL du fournisseur :",
-  "Configuration documentation": "Documentation de configuration"
+  "Configuration documentation": "Documentation de configuration",
+  "partners.invocationDeclined": "Refusé"
 }

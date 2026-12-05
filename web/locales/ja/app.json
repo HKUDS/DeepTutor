@@ -6914,5 +6914,6 @@
   "One API key, every model.": "1つの API キーで主要モデルを利用。",
   "Sponsor": "スポンサー",
   "Get ModelGo Key": "ModelGo キーを取得",
-  "Configure in Settings": "設定へ進む"
+  "Configure in Settings": "設定へ進む",
+  "partners.invocationDeclined": "却下"
 }

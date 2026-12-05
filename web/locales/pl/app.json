@@ -6950,5 +6950,6 @@
   "One API key, every model.": "Jeden klucz API, każdy model.",
   "Sponsor": "Sponsor",
   "Get ModelGo Key": "Uzyskaj klucz ModelGo",
-  "Configure in Settings": "Skonfiguruj w ustawieniach"
+  "Configure in Settings": "Skonfiguruj w ustawieniach",
+  "partners.invocationDeclined": "Odrzucono"
 }

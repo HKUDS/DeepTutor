@@ -6914,5 +6914,6 @@
   "One API key, every model.": "Một khóa API cho mọi mô hình.",
   "Sponsor": "Nhà tài trợ",
   "Get ModelGo Key": "Lấy khóa ModelGo",
-  "Configure in Settings": "Cấu hình trong Cài đặt"
+  "Configure in Settings": "Cấu hình trong Cài đặt",
+  "partners.invocationDeclined": "Đã từ chối"
 }
