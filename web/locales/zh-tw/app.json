@@ -6907,5 +6907,6 @@
   "One API key, every model.": "一個 API Key，暢用主流頂尖模型。",
   "Sponsor": "贊助商",
   "Get ModelGo Key": "取得 ModelGo 金鑰",
-  "Configure in Settings": "前往設定"
+  "Configure in Settings": "前往設定",
+  "partners.invocationDeclined": "已拒絕"
 }

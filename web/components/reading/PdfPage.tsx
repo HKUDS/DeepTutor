@@ -35,6 +35,8 @@ export interface PdfPageProps {
   onAnnotationClick?: (annotation: AnnotationItem) => void
   /** Trim the page's own white side margins so the text block fills the pane. */
   cropMargins?: boolean
+  /** A pre-measured ink box, used to lay the page out correctly on first paint. */
+  initialInkBox?: NormalisedBox | null
   /**
    * Reports this page's share of the page its visible strip covers, so the
    * reader can measure "one zoom stop" from the size actually on screen. The
@@ -108,6 +110,7 @@ export function PdfPage({
   flashRects,
   onAnnotationClick,
   cropMargins = false,
+  initialInkBox,
   onCropRatio,
   onImageClick,
   inkKey = `${doc ? 'doc' : 'none'}:${locator}`,
@@ -135,7 +138,11 @@ export function PdfPage({
   const [inkState, setInkState] = useState<{
     key: string
     box: NormalisedBox | null
-  } | null>(null)
+  } | null>(
+    initialInkBox === undefined
+      ? null
+      : { key: inkKey, box: initialInkBox }
+  )
   const inkBox = !cropMargins ? null : inkState?.key === inkKey ? inkState.box : undefined
   // "Not measured yet" is a state of its own, not the same thing as "measured,
   // nothing to crop": both used to resolve to the uncropped layout, so the
