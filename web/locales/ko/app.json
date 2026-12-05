@@ -783,5 +783,8 @@
   "PaddleOCR AI Studio": "PaddleOCR AI Studio",
   "AI Studio access token": "AI Studio 액세스 토큰",
   "Send PDFs and images to PaddleOCR AI Studio for layout-aware Markdown extraction.": "PDF와 이미지를 PaddleOCR AI Studio로 보내 페이지 레이아웃을 반영한 Markdown을 추출합니다.",
-  "Configure in Settings": "설정에서 구성"
+  "Configure in Settings": "설정에서 구성",
+  "Edit materials": "자료 편집",
+  "Changes apply from the next turn. Modules and progress are unchanged.": "변경 사항은 다음 턴부터 적용됩니다. 모듈과 진행 상황은 변경되지 않습니다.",
+  "Some attached materials are no longer available and will be removed when you save:": "첨부된 일부 자료를 더 이상 사용할 수 없으며 저장 시 제거됩니다:"
 }

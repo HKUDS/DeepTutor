@@ -651,6 +651,121 @@ class TestTopicProductApi:
         listed = client.get("/api/mastery-paths/topics").json()["topics"]
         assert [item["path_id"] for item in listed] == [topic["path_id"]]
 
+    def test_edit_topic_sources_replaces_materials_and_keeps_the_outline(self, client):
+        created = client.post(
+            "/api/mastery-paths/topics",
+            json={
+                "name": "Two remaining subjects",
+                "goal": "Study the two subjects that are still open",
+                "sources": [
+                    {
+                        "kind": "notebook",
+                        "source_id": "old-notes",
+                        "label": "Old notes",
+                    }
+                ],
+                "modules": [_module_payload("m1", "kp1")],
+            },
+        ).json()
+        path_id = created["path_id"]
+        before_total = created["map"]["counts"]["total"]
+
+        response = client.put(
+            f"/api/mastery-paths/topics/{path_id}/sources",
+            json={
+                "sources": [
+                    {
+                        "kind": "knowledge_base",
+                        "source_id": "model-kb",
+                        "label": "Model and data",
+                    },
+                    {
+                        "kind": "file",
+                        "source_id": "risk.pdf",
+                        "label": "risk.pdf",
+                        "metadata": {"kb_name": "risk-kb", "path": "risk.pdf"},
+                    },
+                ]
+            },
+        )
+
+        assert response.status_code == 200
+        payload = response.json()
+        assert [source["kind"] for source in payload["sources"]] == [
+            "knowledge_base",
+            "file",
+        ]
+        assert [source["source_id"] for source in payload["sources"]] == [
+            "model-kb",
+            "risk.pdf",
+        ]
+        assert payload["sources"][1]["metadata"]["kb_name"] == "risk-kb"
+        assert payload["map"]["counts"]["total"] == before_total
+
+        persisted = client.get(f"/api/mastery-paths/topics/{path_id}").json()
+        assert [source["label"] for source in persisted["sources"]] == [
+            "Model and data",
+            "risk.pdf",
+        ]
+
+    def test_edit_topic_sources_preserves_the_goal_row(self, client):
+        created = client.post(
+            "/api/mastery-paths/topics",
+            json={
+                "name": "Goal stays",
+                "goal": "The stated goal",
+                "sources": [
+                    {
+                        "kind": "goal",
+                        "label": "Learning goal",
+                        "excerpt": "The stated goal",
+                    },
+                    {"kind": "notebook", "source_id": "n1", "label": "Notes"},
+                ],
+                "modules": [],
+            },
+        ).json()
+        path_id = created["path_id"]
+
+        response = client.put(
+            f"/api/mastery-paths/topics/{path_id}/sources",
+            json={
+                "sources": [
+                    # A client that echoes the goal back must not be able to
+                    # rewrite it: the goal belongs to the topic metadata.
+                    {"kind": "goal", "label": "Hijacked goal"},
+                    {"kind": "book", "source_id": "b1", "label": "Book"},
+                ]
+            },
+        )
+
+        assert response.status_code == 200
+        sources = response.json()["sources"]
+        assert [source["kind"] for source in sources] == ["goal", "book"]
+        assert sources[0]["label"] == "Learning goal"
+        assert sources[0]["excerpt"] == "The stated goal"
+
+    def test_edit_topic_sources_allows_clearing_and_404s_for_unknown_topics(self, client):
+        created = client.post(
+            "/api/mastery-paths/topics",
+            json={
+                "name": "Clearable",
+                "goal": "Clear the materials",
+                "sources": [{"kind": "notebook", "source_id": "n1", "label": "Notes"}],
+                "modules": [],
+            },
+        ).json()
+
+        response = client.put(
+            f"/api/mastery-paths/topics/{created['path_id']}/sources",
+            json={"sources": []},
+        )
+        assert response.status_code == 200
+        assert response.json()["sources"] == []
+
+        missing = client.put("/api/mastery-paths/topics/missing/sources", json={"sources": []})
+        assert missing.status_code == 404
+
     def test_topic_atlas_excludes_archived_topics(self, client, app):
         active = client.post(
             "/api/mastery-paths/topics",
