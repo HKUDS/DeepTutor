@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import builtins
 import hashlib
 import importlib
+from importlib import metadata
 import json
 import logging
 from pathlib import Path
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -3036,6 +3039,93 @@ def test_lightrag_server_defaults_are_redacted_and_reused_for_probe(
 
     assert probed.status_code == 200
     assert calls == [("http://localhost:9621", "private-key")]
+
+
+@pytest.mark.parametrize(
+    ("package_metadata", "effective_profile"),
+    [
+        pytest.param(b"Version: 0.7.1\n", "hybrid", id="installed"),
+        pytest.param(None, "vector", id="not-installed"),
+        pytest.param(b"\xff", "vector", id="corrupt-metadata"),
+        pytest.param(b"", "vector", id="empty-metadata"),
+        pytest.param(b"Version: invalid\n", "vector", id="invalid-version"),
+        pytest.param(b"Name: llama-index-retrievers-bm25\n", "vector", id="missing-version"),
+        pytest.param(b"Version: \n", "vector", id="empty-version"),
+        pytest.param(PermissionError("unreadable metadata"), "vector", id="unreadable-metadata"),
+    ],
+)
+def test_llamaindex_status_uses_metadata_without_importing_retrievers(
+    monkeypatch, tmp_path, package_metadata, effective_profile
+):
+    service = RuntimeSettingsService(tmp_path, process_env={})
+    monkeypatch.setattr(config_module, "get_runtime_settings_service", lambda: service)
+
+    dist_info = tmp_path / "llama_index_retrievers_bm25-0.7.1.dist-info"
+    dist_info.mkdir()
+    if isinstance(package_metadata, bytes):
+        (dist_info / "METADATA").write_bytes(package_metadata)
+
+    original_distribution = metadata.distribution
+
+    def distribution(name):
+        if name != "llama-index-retrievers-bm25":
+            return original_distribution(name)
+        if package_metadata is None:
+            raise metadata.PackageNotFoundError(name)
+        if isinstance(package_metadata, OSError):
+            raise package_metadata
+        return metadata.PathDistribution(dist_info)
+
+    monkeypatch.setattr(metadata, "distribution", distribution)
+    forbidden_modules = (
+        "deeptutor.services.rag.pipelines.llamaindex.retrievers",
+        "llama_index.core",
+        "numpy",
+    )
+    attempted = []
+    original_import = builtins.__import__
+    original_import_module = importlib.import_module
+
+    def reject_heavy_import(name):
+        if any(name == target or name.startswith(target + ".") for target in forbidden_modules):
+            attempted.append(name)
+            raise ImportError(f"Status checks must not import {name}")
+
+    def guarded_import(name, globals=None, locals=None, fromlist=(), level=0):
+        package = (globals or {}).get("__package__")
+        qualified = importlib.util.resolve_name("." * level + name, package) if package else name
+        reject_heavy_import(qualified)
+        for member in fromlist or ():
+            reject_heavy_import(f"{qualified}.{member}")
+        return original_import(name, globals, locals, fromlist, level)
+
+    def guarded_import_module(name, package=None):
+        if name.startswith(".") and package:
+            reject_heavy_import(importlib.util.resolve_name(name, package))
+        else:
+            reject_heavy_import(name)
+        return original_import_module(name, package)
+
+    # Cover import attempts even when the modules were cached by earlier tests.
+    monkeypatch.setattr(builtins, "__import__", guarded_import)
+    monkeypatch.setattr(importlib, "import_module", guarded_import_module)
+    for name in (
+        "deeptutor.services.rag.pipelines.llamaindex.config",
+        "deeptutor.services.rag.preflight",
+    ):
+        if name in sys.modules:
+            importlib.reload(sys.modules[name])
+
+    client = TestClient(_build_app())
+    config = client.get("/api/knowledge-bases/rag-pipelines/llamaindex/config")
+    preflight = client.get("/api/knowledge-bases/rag-pipelines/llamaindex/preflight")
+    assert attempted == []
+    assert config.status_code == 200
+    assert config.json()["effective_retrieval_profile"] == effective_profile
+
+    assert preflight.status_code == 200
+    bm25 = next(check for check in preflight.json()["checks"] if check["key"] == "bm25")
+    assert bm25["ok"] is (effective_profile == "hybrid")
 
 
 def test_llamaindex_config_endpoint_round_trips_vector_index_knobs(

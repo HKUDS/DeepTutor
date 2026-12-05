@@ -19,7 +19,6 @@ from .config import (
     HYBRID_PROFILE,
     VECTOR_PROFILE,
     RetrievalConfig,
-    normalize_retrieval_profile,
     retrieval_config_from_settings,
 )
 from .rerank import rerank_nodes
@@ -131,26 +130,8 @@ def _corpus_size(index: Any) -> int | None:
 
 
 def bm25_available() -> bool:
-    """Whether LlamaIndex's BM25 retriever package is importable.
-
-    Exposed so status surfaces can distinguish the *configured* retrieval
-    profile from the *effective* one: on Python 3.14 the BM25 dependency is
-    marker-excluded, and a deployment configured for hybrid then runs
-    vector-only without any signal otherwise (#1792).
-    """
+    """Whether the BM25 retriever can be imported at retrieval time."""
     return _import_bm25_retriever() is not None
-
-
-def effective_retrieval_profile(profile: str | None) -> str:
-    """The retrieval profile that would actually run, given BM25 availability.
-
-    A hybrid configuration degrades to vector-only when the BM25 package is
-    missing; vector-only configurations are unaffected.
-    """
-    normalized = normalize_retrieval_profile(profile)
-    if normalized == HYBRID_PROFILE and not bm25_available():
-        return VECTOR_PROFILE
-    return normalized
 
 
 @lru_cache(maxsize=4)
@@ -505,7 +486,6 @@ __all__ = [
     "build_bm25_retriever",
     "has_complete_bm25_sidecar",
     "build_retriever",
-    "effective_retrieval_profile",
     "persist_bm25_retriever",
     "retrieve_nodes",
 ]

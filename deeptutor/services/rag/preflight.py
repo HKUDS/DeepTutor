@@ -53,6 +53,8 @@ def _active_embedding() -> tuple[str | None, int]:
 
 
 def _llamaindex_preflight() -> dict:
+    from .pipelines.llamaindex.config import bm25_installed
+
     emb_model, emb_dim = _active_embedding()
     if not emb_model:
         embedding_detail = "Configure one in the model catalog."
@@ -69,12 +71,7 @@ def _llamaindex_preflight() -> dict:
             embedding_detail,
         )
     ]
-    try:
-        from .pipelines.llamaindex.retrievers import _import_bm25_retriever
-
-        bm25_ok = _import_bm25_retriever() is not None
-    except Exception:
-        bm25_ok = False
+    bm25_ok = bm25_installed()
     checks.append(
         _check(
             "bm25",
