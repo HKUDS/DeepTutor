@@ -6,5 +6,5 @@ export {
   PlayAudioButton,
   RoughActionButton,
   UserMessage,
-  getModeBadgeLabel,
 } from "./ChatMessageList";
+export { getModeBadgeLabel } from "./mode-badge";

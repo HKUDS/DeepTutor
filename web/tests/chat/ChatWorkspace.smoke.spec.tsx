@@ -498,6 +498,7 @@ describe('ChatWorkspace smoke', () => {
       ],
     })
     view.rerender(<ChatWorkspace />)
+    await screen.findByTestId('message-list')
 
     expect(screen.getByTestId('message-list')).toHaveAttribute('data-streaming', 'true')
     expect(
@@ -566,6 +567,7 @@ describe('ChatWorkspace smoke', () => {
       ],
     })
     view.rerender(<ChatWorkspace />)
+    await screen.findByTestId('message-list')
 
     const banner = screen.getByRole('alert')
     expect(banner).toHaveAttribute('data-submission-error', 'true')
@@ -625,6 +627,7 @@ describe('ChatWorkspace smoke', () => {
       messages: [{ id: 1, role: 'user', content: 'Explain photosynthesis' }],
     })
     view.rerender(<ChatWorkspace />)
+    await screen.findByTestId('message-list')
     await waitFor(() => expect(fixture.listProps?.onDetachThread).toBeTypeOf('function'))
 
     const thread = {
@@ -666,6 +669,7 @@ describe('ChatWorkspace smoke', () => {
       messages: [{ id: 1, role: 'user', content: 'Explain photosynthesis' }],
     })
     view.rerender(<ChatWorkspace />)
+    await screen.findByTestId('message-list')
     await waitFor(() => expect(fixture.listProps?.onDeleteTurn).toBeTypeOf('function'))
 
     await act(async () => {
@@ -745,6 +749,7 @@ describe('ChatWorkspace quiz settings sheet', () => {
 
   it('does not open the settings sheet when a stored quiz session loads', async () => {
     const view = openStoredQuizSession('quiz-1')
+    await screen.findByTestId('message-list')
     await waitFor(() => expect(fixture.listProps?.messages).toHaveLength(2))
     expect(fixture.viewer.focusActivityHome).not.toHaveBeenCalled()
     expect(viewerProps()?.open).toBe(false)

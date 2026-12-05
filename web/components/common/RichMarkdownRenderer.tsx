@@ -28,6 +28,12 @@ import {
   useInlineFileCardContext,
 } from "@/components/common/InlineFileCard";
 import MarkdownImage from "@/components/common/MarkdownImage";
+import {
+  getMarkdownMathPlugins,
+  preloadMarkdownMath,
+  resetMarkdownMathAfterFailure,
+} from "@/components/common/markdown-math-loader";
+
 import type { MarkdownRendererProps } from "./markdown-renderer-types";
 import { rehypeDirAuto } from "@/lib/rehype-dir-auto";
 import {
@@ -52,10 +58,63 @@ const LazyMermaid = dynamic(() => import("@/components/Mermaid"), {
   loading: () => <MermaidLoading />,
 });
 
-const LazyCodeBlock = dynamic(() => import("./RichCodeBlock"), {
-  ssr: false,
-  loading: () => null,
-});
+const LazyCodeBlock = React.lazy(() => import("./RichCodeBlock"));
+
+/**
+ * The highlighter chunk arrives a frame or two after the prose. Match its
+ * box (padding, font, line height) with plain code text while it loads so the
+ * transcript does not grow when tokens arrive. Unknown languages keep this
+ * same fallback permanently (the highlighter catches them internally).
+ */
+function CodeBlockFallback({
+  raw,
+  lang,
+  className,
+}: {
+  raw: string;
+  lang: string;
+  className?: string;
+}) {
+  const plain = !lang || ["text", "txt", "plain", "plaintext", "none"].includes(lang);
+  return (
+    <div
+      className={`md-code-block overflow-hidden rounded-xl border border-[var(--border)] ${
+        className || ""
+      }`}
+      style={{ backgroundColor: "#1f2937", color: "#e5e7eb" }}
+    >
+      {plain ? null : (
+        <div
+          className="border-b border-[var(--border)] px-3 py-2 text-[11px] font-medium uppercase tracking-wider"
+          style={{ color: "#e5e7eb", opacity: 0.8 }}
+        >
+          {lang}
+        </div>
+      )}
+      <pre
+        style={{
+          margin: 0,
+          background: "#1f2937",
+          color: "#e5e7eb",
+          padding: "1rem",
+          fontSize: "0.875rem",
+          lineHeight: 1.7,
+          overflowX: "auto",
+          whiteSpace: "pre",
+        }}
+      >
+        <code
+          style={{
+            fontFamily:
+              'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
+          }}
+        >
+          {raw}
+        </code>
+      </pre>
+    </div>
+  );
+}
 
 const GeogebraOpenCTA = dynamic(
   () => import("@/components/common/GeogebraOpenCTA"),
@@ -130,7 +189,9 @@ export default function RichMarkdownRenderer({
         : normalizeMarkdownForDisplay(content),
     [content, trackSourceLines],
   );
-  const [plugins, setPlugins] = useState<PluginBundle>({});
+  const [plugins, setPlugins] = useState<PluginBundle>(
+    () => getMarkdownMathPlugins() ?? {},
+  );
   const isTrace = variant === "trace";
   const gap = isTrace ? "my-1" : variant === "compact" ? "my-2" : "my-4";
   const cellPad = isTrace
@@ -148,12 +209,19 @@ export default function RichMarkdownRenderer({
       const nextPlugins: PluginBundle = {};
 
       if (enableMath) {
-        const [remarkMathModule, rehypeKatexModule] = await Promise.all([
-          import("remark-math"),
-          import("rehype-katex"),
-        ]);
-        nextPlugins.remarkMath = remarkMathModule.default;
-        nextPlugins.rehypeKatex = rehypeKatexModule.default;
+        let math = getMarkdownMathPlugins();
+        if (!math) {
+          try {
+            await preloadMarkdownMath();
+            math = getMarkdownMathPlugins();
+          } catch {
+            resetMarkdownMathAfterFailure();
+          }
+        }
+        if (math) {
+          nextPlugins.remarkMath = math.remarkMath;
+          nextPlugins.rehypeKatex = math.rehypeKatex;
+        }
       }
 
       if (allowHtml) {
@@ -490,13 +558,21 @@ export default function RichMarkdownRenderer({
       if (isMultiline && enableCode) {
         return (
           <div className="learning-text-excluded" {...lineProps}>
-            <LazyCodeBlock raw={raw} lang={lang || "text"} className={gap} />
+            <React.Suspense
+              fallback={<CodeBlockFallback raw={raw} lang={lang || "text"} className={gap} />}
+            >
+              <LazyCodeBlock raw={raw} lang={lang || "text"} className={gap} />
+            </React.Suspense>
           </div>
         );
       }
 
       if (lang && enableCode) {
-        return <LazyCodeBlock raw={raw} lang={lang} className={gap} />;
+        return (
+          <React.Suspense fallback={<CodeBlockFallback raw={raw} lang={lang} className={gap} />}>
+            <LazyCodeBlock raw={raw} lang={lang} className={gap} />
+          </React.Suspense>
+        );
       }
 
       if (isMultiline) {

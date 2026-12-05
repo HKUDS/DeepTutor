@@ -152,6 +152,19 @@ describe("RichCodeBlock preferences", () => {
     });
   });
 
+  it("renders an unregistered language as readable plain code", async () => {
+    setCodeBlockPreferences({
+      theme: "oneDark",
+      showLineNumbers: false,
+      wrapLongLines: false,
+    });
+    const { container } = renderCodeBlock("++[>++<-]", "brainfuck");
+    await waitFor(() => {
+      expect(container.querySelector(".md-code-block")).not.toBeNull();
+      expect(container.textContent).toContain("++[>++<-]");
+    });
+  });
+
   it("does not let line-number flex wrappers defeat overflow wrapping", async () => {
     setCodeBlockPreferences({
       theme: "oneLight",
