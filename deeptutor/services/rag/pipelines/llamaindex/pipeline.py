@@ -513,6 +513,7 @@ class LlamaIndexPipeline:
 
         signature = self._current_signature()
         plan = storage.resolve_add_storage_plan(kb_dir, signature)
+        previous_storage = None
 
         try:
             await self._verify_embedding_connectivity()
@@ -541,6 +542,7 @@ class LlamaIndexPipeline:
                     worker_key=str(kb_dir.resolve()),
                 )
                 self.logger.info(f"Added {num_added} documents to existing index")
+                previous_storage = plan.existing_storage
 
             else:
                 self.logger.info(f"Creating new index with {len(documents)} documents...")
@@ -554,7 +556,9 @@ class LlamaIndexPipeline:
                 )
                 self.logger.info(f"Created new index with {num_added} documents")
 
-            await self._publish_verified(kb_dir, plan.storage_dir, signature, documents)
+            await self._publish_verified(
+                kb_dir, plan.storage_dir, signature, documents, previous_storage=previous_storage
+            )
             _notify_indexed_files(documents, kwargs.get("indexed_file_callback"))
             self.logger.info(f"Successfully added documents to KB '{kb_name}'")
             return True
@@ -570,13 +574,19 @@ class LlamaIndexPipeline:
         finally:
             set_progress_callback(None)
 
-    async def _publish_verified(self, kb_dir, storage_dir, signature, documents):
+    async def _publish_verified(
+        self, kb_dir, storage_dir, signature, documents, previous_storage=None
+    ):
         from deeptutor.knowledge.indexing_run import current_run
         from deeptutor.services.file_io import atomic_write_json
+
+        from . import multivector
 
         run = current_run()
         if run:
             run.phase("verifying")
+        # Multi-vector embeddings per node, before the version is published (multivector.py)
+        await asyncio.to_thread(multivector.build_store, storage_dir, previous=previous_storage)
         await asyncio.to_thread(storage.verify_persisted_index, storage_dir)
         if run:
             await asyncio.to_thread(run.verify_sources)

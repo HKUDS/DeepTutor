@@ -231,6 +231,11 @@ class EmbeddingProviderSpec:
     max_batch_items: int = 256
     # Whether the active default model supports multimodal `contents` input.
     multimodal: bool = False
+    # Whether the server also speaks the multi-vector API (`/v1/multivector`,
+    # docs-for-dev/MULTI_VECTOR_EMBEDDING.md). LlamaIndex knowledge bases then
+    # store each chunk's vectors and retrieve by MaxSim
+    # (services/rag/pipelines/llamaindex/multivector.py).
+    multi_vector: bool = False
 
 
 EMBEDDING_PROVIDERS: dict[str, EmbeddingProviderSpec] = {
@@ -318,6 +323,20 @@ EMBEDDING_PROVIDERS: dict[str, EmbeddingProviderSpec] = {
         default_api_base=EMBEDDING_PROVIDER_DEFAULT_ENDPOINTS["lemonade"],
         keywords=("lemonade",),
         is_local=True,
+    ),
+    "omnievie": EmbeddingProviderSpec(
+        label="OmniEVIE (multi-vector)",
+        mode="local",
+        default_api_base=EMBEDDING_PROVIDER_DEFAULT_ENDPOINTS["omnievie"],
+        keywords=("omnievie",),
+        is_local=True,
+        default_model="omnievie-4b",
+        default_dim=64,
+        # One sequence per forward pass (padding changes its linear-attention
+        # layers' outputs), so batching buys nothing and a long batch on a CPU
+        # server would outlast the 60 s request timeout.
+        max_batch_items=1,
+        multi_vector=True,
     ),
     "siliconflow": EmbeddingProviderSpec(
         label="SiliconFlow",

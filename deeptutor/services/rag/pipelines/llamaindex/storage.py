@@ -753,7 +753,7 @@ def retrieve_nodes(
     if document_keys is None:
         return retrievers.retrieve_nodes(index, Path(storage_dir), query, top_k=top_k)
     return retrievers.retrieve_scoped_nodes(
-        index, query, document_keys, top_k=top_k, raw_root=raw_root
+        index, query, document_keys, top_k=top_k, raw_root=raw_root, storage_dir=Path(storage_dir)
     )
 
 

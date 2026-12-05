@@ -28,6 +28,7 @@ describe('provider branding', () => {
       'google_browser_scraper', 'xai', // No bundled verified xAI brand asset yet.
       'litellm', // No bundled verified LiteLLM brand asset yet.
       'local',
+      'omnievie', // A model on the user's own server, not a vendor; no bundled Tencent asset.
     ])
     expect(ids.size).toBeGreaterThan(50)
     for (const id of ids) {
