@@ -3,10 +3,15 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { MasteryQuestionCard } from "@/components/chat/home/MasteryQuestionCard";
+import { buildMasteryCardSubmission } from "@/features/chat/controllers/mastery-card-submission";
 import { initI18n } from "@/i18n/init";
-import type { MasteryQuestion } from "@/lib/mastery-question";
+import type { MasteryCardSubmission, MasteryQuestion } from "@/lib/mastery-question";
 
 initI18n("en");
+
+vi.mock("@/lib/attachment-limits", () => ({
+  useAttachmentLimits: () => ({ maxFileBytes: 3 * 1024 * 1024, maxTotalBytes: 12 * 1024 * 1024 }),
+}));
 
 const question = (overrides: Partial<MasteryQuestion> = {}): MasteryQuestion => ({
   questionId: "q-free",
@@ -21,6 +26,30 @@ const question = (overrides: Partial<MasteryQuestion> = {}): MasteryQuestion => 
 });
 
 describe("MasteryQuestionCard", () => {
+  it("submits a photo for the exact question without typing and reopens after rejection", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn((_payload: MasteryCardSubmission) => true);
+    const props = { question: question(), grade: null, answered: false, submittedAnswer: "", onSubmit };
+    const { rerender } = render(<MasteryQuestionCard {...props} />);
+    const submit = screen.getByRole("button", { name: "Submit" });
+    expect(submit).toBeDisabled();
+    const photo = new File(["photo"], "work.png", { type: "image/png" });
+    await user.upload(screen.getByLabelText("Attach image", { selector: "input" }), photo);
+    expect(screen.getByText("work.png")).toBeInTheDocument();
+    await user.click(submit);
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
+      images: [{ questionId: "q-free", file: photo }],
+    }));
+    const sent = onSubmit.mock.calls[0][0];
+    const wire = await buildMasteryCardSubmission({ ...sent, text: sent.text ?? "", questionId: "q-free", answers: undefined });
+    expect(wire.masteryAnswer.image_answers).toEqual({ "q-free": 0 });
+    expect(wire.attachments).toEqual([{
+      type: "image", filename: "work.png", mime_type: "image/png", base64: "cGhvdG8=",
+    }]);
+    expect(submit).toBeDisabled();
+    rerender(<MasteryQuestionCard {...props} rejectionKey="photo-rejected" />);
+    expect(submit).toBeEnabled();
+  });
   it("shows original evidence and assisted meaning without exposing a reference key", () => {
     render(<MasteryQuestionCard question={question({ visual: { task: "identification", answerCues: "visible", keyStatus: "unverified", hintsUsed: 1, sources: [{ imageUrl: "/api/knowledge-bases/kb/visual-assets/known", url: "/api/knowledge-bases/kb/files/book.pdf#page=4", sourcePath: "book.pdf", page: 4 }] } })} grade={null} answered={false} submittedAnswer="" onSubmit={() => true} />);
     expect(screen.getByRole("img", { name: "Original source evidence" })).toHaveAttribute("src", "/api/knowledge-bases/kb/visual-assets/known");

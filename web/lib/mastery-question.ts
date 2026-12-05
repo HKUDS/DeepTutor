@@ -299,3 +299,14 @@ export function collectMasteryAnswerRejections(
   }
   return rejected;
 }
+
+export interface MasteryCardSubmission {
+  text?: string;
+  answers?: Array<{ questionId: string; text: string }>;
+  images?: Array<{ questionId: string; file: File }>;
+}
+
+export interface MasteryCardTurnAnswer extends MasteryCardSubmission {
+  questionId: string;
+  text: string;
+}

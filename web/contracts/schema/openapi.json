@@ -7797,6 +7797,23 @@
             "default": null,
             "title": "Answers"
           },
+          "image_answers": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "maxProperties": 4,
+                "minProperties": 1,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Image Answers"
+          },
           "question_id": {
             "minLength": 1,
             "title": "Question Id",

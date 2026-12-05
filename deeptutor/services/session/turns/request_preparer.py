@@ -944,7 +944,11 @@ class TurnRequestPreparer:
                 )
                 mastery_lease_acquired = True
                 card_answer = payload.get("mastery_answer") or {}
-                if isinstance(card_answer, dict) and card_answer.get("question_id"):
+                if (
+                    isinstance(card_answer, dict)
+                    and card_answer.get("question_id")
+                    and not card_answer.get("image_answers")
+                ):
                     # Commit before the loop starts so the tutor's first
                     # mastery_status already reports this answer.
                     await self._commit_mastery_card_answer(
