@@ -2,10 +2,14 @@ import { expect, it, vi } from 'vitest'
 import { UnifiedTurnClient } from '@/features/chat/transport/UnifiedTurnClient'
 import type { ServerEvent } from '@/contracts/generated/turn-protocol'
 
-const fixture = vi.hoisted(() => ({ receive: (_event: ServerEvent) => {} }))
+const fixture = vi.hoisted(() => ({ receive: (_event: ServerEvent) => {}, retry: vi.fn() }))
 vi.mock('@/features/chat/transport/TurnRuntimeClient', () => ({
   TurnRuntimeClient: class {
     constructor(options: { onEvent: (event: ServerEvent) => void }) { fixture.receive = options.onEvent }
+    connect() {}
+    stop() {}
+    setResumeCursor() {}
+    manualRetry() { fixture.retry() }
   },
 }))
 
@@ -24,4 +28,16 @@ it('surfaces a replay failure without declaring the backend turn finished', () =
   new UnifiedTurnClient(onEvent)
   fixture.receive({ type: 'protocol_error', protocol_version: '2.0', error_code: 'subscription_failed', message: 'Retry subscription', retryable: true, session_id: 'chat', turn_id: 'turn' })
   expect(onEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', metadata: expect.objectContaining({ turn_terminal: false }) }))
+})
+
+
+it('retries an idle chat connection when the Desktop runtime recovers', () => {
+  fixture.retry.mockClear()
+  const client = new UnifiedTurnClient(vi.fn())
+  client.connect()
+  window.dispatchEvent(new Event('deeptutor:runtime-recovered'))
+  expect(fixture.retry).toHaveBeenCalledTimes(1)
+  client.disconnect()
+  window.dispatchEvent(new Event('deeptutor:runtime-recovered'))
+  expect(fixture.retry).toHaveBeenCalledTimes(1)
 })
