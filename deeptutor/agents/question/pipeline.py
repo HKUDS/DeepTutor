@@ -49,6 +49,7 @@ from deeptutor.agents._shared.tool_runtime import (
     fallback_task_dir_from_metadata,
 )
 from deeptutor.core.context import Attachment, UnifiedContext
+from deeptutor.core.reasoning_efforts import normalize_reasoning_effort
 from deeptutor.core.trace import (
     build_trace_metadata,
     derive_trace_metadata,
@@ -80,7 +81,7 @@ from deeptutor.runtime.stream_bus import StreamBus
 from deeptutor.services.config import parse_language
 from deeptutor.services.config.loader import get_capability_params
 from deeptutor.services.llm import get_llm_config, prepare_multimodal_messages
-from deeptutor.services.llm.reasoning_params import RETRY_REASONING_EFFORT
+from deeptutor.services.llm.reasoning_params import RETRY_REASONING_EFFORT, THINKING_OFF_EFFORTS
 from deeptutor.services.llm.request_compat import is_stream_options_unsupported
 from deeptutor.services.prompt import get_prompt_manager
 from deeptutor.services.prompt.language import append_language_directive
@@ -1852,6 +1853,12 @@ class QuestionPipeline:
     def _completion_kwargs(
         self, max_tokens: int, reasoning_effort: str | None = None
     ) -> dict[str, Any]:
+        # A structured retry may lower thinking, but must not turn it back on.
+        if (
+            reasoning_effort == RETRY_REASONING_EFFORT
+            and normalize_reasoning_effort(self.reasoning_effort) in THINKING_OFF_EFFORTS
+        ):
+            reasoning_effort = None
         return build_completion_kwargs(
             temperature=self._temperature,
             model=self.model,
