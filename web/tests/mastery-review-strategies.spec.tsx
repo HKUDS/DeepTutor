@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 import { ReviewTrail } from '@/components/space/learning/ReviewTrail'
@@ -109,5 +109,94 @@ describe('ReviewTrail strategies (#1908)', () => {
       ),
     ).toBeTruthy()
     expect(onStrategySave).not.toHaveBeenCalled()
+  })
+})
+
+describe('ReviewTrail strategy retry (#3227)', () => {
+  const submit = async (name: string, count = 1) => {
+    const button = screen.getByRole('button', { name })
+    await act(async () => {
+      for (let i = 0; i < count; i += 1) {
+        fireEvent.click(
+          // Re-query: earlier successes close the editor between saves.
+          screen.queryByRole('button', { name }) ?? button,
+        )
+      }
+    })
+  }
+
+  it('keeps the editor open with the learner input when the save fails', async () => {
+    const onStrategySave = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, template_id: 'tpl-1', message: 'bind failed' })
+      .mockResolvedValueOnce({ ok: false, message: 'create failed' })
+    renderTrail({ onStrategySave })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit strategy' }))
+    fireEvent.change(screen.getByLabelText('Name'), {
+      target: { value: 'My plan' },
+    })
+    await submit('Save as custom')
+
+    // Bind failed: the editor stays open, the input is preserved and the
+    // failure is visible inside the editor.
+    expect(await screen.findByText('bind failed')).toBeTruthy()
+    expect(screen.getByLabelText('Name')).toHaveProperty('value', 'My plan')
+    expect(
+      screen.getByRole('button', { name: 'Save as custom' }),
+    ).toBeTruthy()
+
+    // A second failing save does not close the editor either.
+    await submit('Save as custom')
+    expect(await screen.findByText('create failed')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Save as custom' })).toBeTruthy()
+  })
+
+  it('retries with the created template id instead of creating a duplicate', async () => {
+    const onStrategySave = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, template_id: 'tpl-1', message: 'bind failed' })
+      .mockResolvedValueOnce({ ok: true })
+    renderTrail({ onStrategySave })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit strategy' }))
+    await submit('Save as custom')
+    await screen.findByText('bind failed')
+
+    await submit('Save as custom')
+
+    // The second save carries the template id created by the first attempt.
+    expect(onStrategySave).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ name: 'Default copy' }),
+      'tpl-1',
+    )
+    // Success closes the editor.
+    expect(await screen.findByText('No custom strategies yet')).toBeTruthy()
+    expect(
+      screen.queryByRole('button', { name: 'Save as custom' }),
+    ).toBeNull()
+  })
+
+  it('bounds the created template only until the editor is toggled', async () => {
+    const onStrategySave = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, template_id: 'tpl-1', message: 'bind failed' })
+      .mockResolvedValue({ ok: true })
+    renderTrail({ onStrategySave })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit strategy' }))
+    await submit('Save as custom')
+    await screen.findByText('bind failed')
+
+    // Close and reopen the editor: the stale template binding is forgotten.
+    fireEvent.click(screen.getByRole('button', { name: 'Close strategy editor' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit strategy' }))
+    await submit('Save as custom')
+
+    expect(onStrategySave).toHaveBeenLastCalledWith(
+      expect.objectContaining({ name: 'Default copy' }),
+      undefined,
+    )
   })
 })

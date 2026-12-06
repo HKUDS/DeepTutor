@@ -40,6 +40,19 @@ const BASELINE_INTERVALS: Record<ReviewIntervalType, number[]> = {
   design: [14, 28],
 };
 
+/**
+ * The result of saving a strategy from the editor, which decides whether the
+ * editor may close (#3227). When the strategy was created but binding it to
+ * the topic failed, ``template_id`` carries the created template back so a
+ * retry updates and binds it instead of creating another one.
+ */
+export type StrategySaveOutcome = {
+  ok: boolean;
+  template_id?: string;
+  /** Learner-facing reason the save did not finish; shown inside the editor. */
+  message?: string;
+};
+
 type StrategyForm = {
   name: string;
   intervals: Record<ReviewIntervalType, string>;
@@ -113,7 +126,7 @@ export function ReviewTrail({
   onStrategySave: (
     input: ReviewStrategyInput,
     templateId?: string,
-  ) => Promise<void>;
+  ) => Promise<StrategySaveOutcome>;
   onStrategyDuplicate: (templateId: string, name: string) => Promise<void>;
   onStrategyDelete: (templateId: string) => Promise<void>;
   zh: boolean;
@@ -127,6 +140,14 @@ export function ReviewTrail({
     formFromStrategy(undefined),
   );
   const [formError, setFormError] = useState<string | null>(null);
+  /**
+   * Template created in an earlier save whose binding failed (#3227). While
+   * it is set, retrying the save updates this template instead of creating a
+   * duplicate one.
+   */
+  const [createdTemplateId, setCreatedTemplateId] = useState<string | null>(
+    null,
+  );
   const selectedStrategy = strategies.find(
     (strategy) => strategy.template_id === selectedStrategyId,
   );
@@ -153,7 +174,21 @@ export function ReviewTrail({
       return;
     }
     setFormError(null);
-    await onStrategySave(input, editingCustom ? selectedStrategyId : undefined);
+    // A retry after a failed bind updates the template the earlier attempt
+    // already created, keeping the learner's input (#3227).
+    const outcome = await onStrategySave(
+      input,
+      createdTemplateId ?? (editingCustom ? selectedStrategyId : undefined),
+    );
+    if (!outcome.ok) {
+      if (outcome.template_id) setCreatedTemplateId(outcome.template_id);
+      setFormError(
+        outcome.message ??
+          t("Could not save review strategy. Try again."),
+      );
+      return;
+    }
+    setCreatedTemplateId(null);
     setEditorOpen(false);
   };
 
@@ -172,6 +207,7 @@ export function ReviewTrail({
               value={selectedStrategyId}
               onChange={(event) => {
                 setEditorOpen(false);
+                setCreatedTemplateId(null);
                 onStrategyChange(event.target.value);
               }}
               disabled={strategyLoading || strategyBusy}
@@ -198,6 +234,7 @@ export function ReviewTrail({
                   setForm(formFromStrategy(selectedStrategy));
                   setFormError(null);
                 }
+                setCreatedTemplateId(null);
               }}
               disabled={strategyLoading}
               aria-pressed={editorOpen}
