@@ -57,6 +57,15 @@ class OllamaEmbeddingAdapter(BaseEmbeddingAdapter):
 
         url = self.base_url
 
+        # Ollama itself ignores auth, but reverse proxies in front of it
+        # (Open WebUI, gateways) need the configured key. Skip the local
+        # placeholder key; explicit extra headers still take precedence.
+        headers: dict[str, str] = {}
+        api_key = self._key_pool.next() if self._key_pool else str(self.api_key or "").strip()
+        if api_key and api_key != "sk-no-key-required":
+            headers["Authorization"] = f"Bearer {api_key}"
+        headers.update({str(k): str(v) for k, v in self.extra_headers.items()})
+
         logger.debug(f"Sending embedding request to {url} with {len(request.texts)} texts")
 
         try:
@@ -66,7 +75,7 @@ class OllamaEmbeddingAdapter(BaseEmbeddingAdapter):
                 response = await client.post(
                     url,
                     json=payload,
-                    headers={str(k): str(v) for k, v in self.extra_headers.items()},
+                    headers=headers,
                 )
 
                 if response.status_code == 404:
