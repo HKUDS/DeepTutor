@@ -1,6 +1,6 @@
-import { BookOpen, BookText, ClipboardCheck, Route, type LucideIcon } from 'lucide-react'
+import { BookOpen, BookText, ClipboardCheck, Languages, Route, type LucideIcon } from 'lucide-react'
 import type { LearningKind } from '@/lib/learning-dashboard'
-import { BOOKS_HOME, MASTERY_HOME, PRACTICE_HOME, READING_HOME } from '@/lib/learning-routes'
+import { BOOKS_HOME, LANGUAGE_HOME, MASTERY_HOME, PRACTICE_HOME, READING_HOME } from '@/lib/learning-routes'
 
 export interface LearningSurface {
   kind: LearningKind | "practice"
@@ -92,3 +92,29 @@ export const LEARNING_SURFACES: readonly LearningSurface[] = [
 
 export const learningSurface = (kind: LearningKind): LearningSurface =>
   LEARNING_SURFACES.find(surface => surface.kind === (kind === "watching" ? "reading" : kind))!
+
+export const LANGUAGE_LEARNING = {
+  kind: 'language',
+  href: LANGUAGE_HOME,
+  title: 'navigation.languageLearning',
+  description: 'navigation.languageLearningDescription',
+  icon: Languages,
+  accent: 'bg-violet-500/10 text-violet-600 dark:text-violet-400',
+} as const
+
+export const NEW_LEARNING_OPTIONS = [...LEARNING_SURFACES, LANGUAGE_LEARNING] as const
+
+type LearningOptionKind = (typeof NEW_LEARNING_OPTIONS)[number]['kind']
+
+const POLICY_SURFACE_BY_KIND: Partial<Record<LearningOptionKind, string>> = {
+  mastery: 'chat',
+  practice: 'chat',
+  language: 'learning',
+}
+
+export function learningOptionAllowed(
+  kind: LearningOptionKind,
+  allowedSurfaces?: readonly string[] | null
+): boolean {
+  return !allowedSurfaces || allowedSurfaces.includes(POLICY_SURFACE_BY_KIND[kind] ?? kind)
+}

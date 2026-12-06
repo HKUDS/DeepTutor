@@ -6536,11 +6536,12 @@
                 "books",
                 "mastery",
                 "practice",
-                "reading"
+                "reading",
+                "language"
               ],
               "type": "string"
             },
-            "maxItems": 4,
+            "maxItems": 5,
             "title": "Hidden Features",
             "type": "array"
           }

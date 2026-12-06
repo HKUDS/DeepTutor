@@ -13,7 +13,7 @@ import {
   visibleGroups,
   type DashboardGroup,
 } from '@/components/space/dashboard-groups'
-import { LEARNING_SURFACES } from '@/components/learning/surfaces'
+import { learningOptionAllowed, NEW_LEARNING_OPTIONS } from '@/components/learning/surfaces'
 import { categoryForPath } from '@/lib/navigation'
 import { navVisibleUnderPolicy } from './nav-entries'
 
@@ -53,8 +53,6 @@ export function pageSections({
   allowedSurfaces: readonly string[] | null
   isAvailable: ((name: string) => boolean) | null
 }): PageSection[] {
-  const surfaceAllowed = (kind: string) =>
-    !allowedSurfaces || allowedSurfaces.includes(kind === 'mastery' || kind === 'practice' ? 'chat' : kind)
   const shelf = (groups: DashboardGroup[]) =>
     visibleGroups(groups, isAvailable).flatMap(group =>
       group.items.map(item => ({ href: item.href, label: zh ? item.title.zh : t(item.title.en), icon: item.icon }))
@@ -78,11 +76,9 @@ export function pageSections({
       pages: [
         { href: '/learning/new', label: t('navigation.createLearning'), icon: Plus },
         { href: '/learning', label: t('navigation.allLearning'), icon: LayoutGrid },
-        ...LEARNING_SURFACES.filter(surface => surfaceAllowed(surface.kind)).map(surface => ({
-          href: surface.href,
-          label: t(surface.title),
-          icon: surface.icon,
-        })),
+        ...NEW_LEARNING_OPTIONS.filter(option => learningOptionAllowed(option.kind, allowedSurfaces)).map(
+          option => ({ href: option.href, label: t(option.title), icon: option.icon })
+        ),
       ],
     },
     {

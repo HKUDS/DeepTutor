@@ -9,7 +9,7 @@ import { useModules } from '@/hooks/useModules'
 import { usePageCustomization } from '@/context/PageCustomizationContext'
 import { PageCustomizeButton } from '@/components/customization/PageCustomizeButton'
 import { navigateTask } from '@/lib/workspace-scope'
-import { LEARNING_SURFACES } from './surfaces'
+import { learningOptionAllowed, NEW_LEARNING_OPTIONS } from './surfaces'
 import {
   LearningShell,
   LearningSkeleton,
@@ -24,13 +24,10 @@ export default function NewLearningPage() {
   const auth = useAuthStatus()
   const inventory = useModules()
   const preferences = usePageCustomization()
-  const eligible = LEARNING_SURFACES.filter(
+  const eligible = NEW_LEARNING_OPTIONS.filter(
     item =>
       inventory.available(item.href) &&
-      (!auth.learningPolicy ||
-        auth.learningPolicy.allowedSurfaces.includes(
-          item.kind === 'mastery' || item.kind === 'practice' ? 'chat' : item.kind
-        ))
+      learningOptionAllowed(item.kind, auth.learningPolicy?.allowedSurfaces)
   )
   const surfaces = eligible.filter(
     item => !preferences.value.learning.hidden_features.includes(item.kind)
@@ -55,7 +52,7 @@ export default function NewLearningPage() {
         />
       )}
       {loading ? (
-        <LearningSkeleton count={4} />
+        <LearningSkeleton count={NEW_LEARNING_OPTIONS.length} />
       ) : surfaces.length ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:gap-5">
           {surfaces.map((item, index) => (
@@ -67,7 +64,9 @@ export default function NewLearningPage() {
             >
               <button
                 type="button"
-                onClick={() => navigateTask(`${item.href}?create=1`, router.push)}
+                onClick={() =>
+                  navigateTask(item.kind === 'language' ? item.href : `${item.href}?create=1`, router.push)
+                }
                 className="group flex h-full min-h-56 w-full flex-col rounded-2xl border border-border bg-card p-6 text-left shadow-sm transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring active:translate-y-0 motion-reduce:transform-none"
               >
                 <span className="mb-6 flex w-full items-center justify-between">

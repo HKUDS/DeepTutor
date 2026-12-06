@@ -23,6 +23,18 @@ describe('page sections', () => {
     expect(locatePage('/notebooks/abc', sections())?.page.href).toBe('/notebooks')
   })
 
+  it.each(['', '/listening', '/speaking', '/reading', '/writing'])(
+    'labels the language learning route %s with its own feature',
+    suffix => {
+      const path = `/learning/language${suffix}`
+      expect(locatePage(path, sections(['learning']))?.page).toMatchObject({
+        href: '/learning/language',
+        label: 'navigation.languageLearning',
+      })
+      expect(switchDestination(path)).toBe('/learning/language')
+    }
+  )
+
   it('locates conversations, study sessions and account detail views too', () => {
     expect(locatePage('/chat', sections())?.page.href).toBe('/chat')
     expect(locatePage('/chat/s1', sections())?.page.href).toBe('/chat')
