@@ -76,6 +76,72 @@ def test_cloud_sdk_tool_uses_cloud_identity_and_sources() -> None:
     assert result.sources[0]["doc_id"] == "cloud-1"
 
 
+class _ScannedPagesSDKTool(_SDKTool):
+    """Mimics the openai-agents conversion of a multi-block MCP result."""
+
+    def __init__(self, output) -> None:
+        self._output = output
+
+    async def on_invoke_tool(self, _context, _args_json: str):
+        return self._output
+
+
+def _page_text(page: int) -> dict:
+    return {
+        "type": "text",
+        "text": json.dumps(
+            {"success": True, "doc_name": "scan.pdf", "content": [{"page": page, "text": ""}]}
+        ),
+    }
+
+
+def _page_image(page: int) -> dict:
+    return {"type": "image", "image_url": f"data:image/jpeg;base64,PAGE{page}PIXELS"}
+
+
+def test_page_images_stay_out_of_the_tool_text() -> None:
+    output = [part for page in (35, 43, 88) for part in (_page_text(page), _page_image(page))]
+    tool = PageIndexSDKTool(
+        _ScannedPagesSDKTool(output),
+        provider=CLOUD_PROVIDER,
+        kb_name="books",
+        doc_ids={"scan.pdf": "cloud-9"},
+    )
+
+    result = asyncio.run(tool.execute(doc_name="scan.pdf", pages="35,43,88"))
+
+    assert "base64" not in result.content
+    assert "PIXELS" not in result.content
+    assert "{'type'" not in result.content
+    assert "3 page image(s); 2 attached, 1 not attached" in result.content
+    assert [row["page"] for row in result.sources] == [35, 43, 88]
+    assert result.success is True
+    image_urls = [
+        part["image_url"]["url"]
+        for part in result.model_message["content"]
+        if part["type"] == "image_url"
+    ]
+    assert image_urls == [
+        "data:image/jpeg;base64,PAGE35PIXELS",
+        "data:image/jpeg;base64,PAGE43PIXELS",
+    ]
+
+
+def test_single_text_part_is_read_as_json() -> None:
+    tool = PageIndexSDKTool(
+        _ScannedPagesSDKTool(_page_text(12)),
+        provider=CLOUD_PROVIDER,
+        kb_name="books",
+        doc_ids={},
+    )
+
+    result = asyncio.run(tool.execute(doc_name="scan.pdf", pages="12"))
+
+    assert result.content == _page_text(12)["text"]
+    assert [row["page"] for row in result.sources] == [12]
+    assert result.model_message is None
+
+
 class _SDKClient:
     def __init__(self) -> None:
         self.tool_calls: list[dict] = []
