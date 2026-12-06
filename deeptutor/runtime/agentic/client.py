@@ -140,6 +140,36 @@ def AsyncAzureOpenAI(**kwargs: Any) -> Any:
     return Client(**kwargs)
 
 
+def strip_internal_message_fields(messages: Any) -> Any:
+    """Drop DeepTutor-internal top-level message fields before a raw wire.
+
+    Messages carry underscore-prefixed keys for DeepTutor's own bookkeeping and
+    provider-state replay (``_provider_response_state``, legacy
+    ``_responses_output_items``, ``_context_snapshot``, ``_lesson_packet``,
+    …). Provider-backed adapters consume and strip those themselves — the
+    Responses wire replays native output items and Anthropic replays signed
+    thinking blocks from them — but a raw Chat Completions client serializes
+    message dicts verbatim, and strict providers (e.g. Fireworks) answer any
+    unknown field with 400 "Extra inputs are not permitted" (#2622). No Chat
+    Completions message field starts with an underscore, so the raw boundary
+    strips them all. The input list is never mutated; a copy is built only
+    when a message actually carries an internal field.
+    """
+    if not isinstance(messages, list):
+        return messages
+    cleaned: list[Any] | None = None
+    for index, message in enumerate(messages):
+        if not isinstance(message, dict):
+            continue
+        kept = {key: value for key, value in message.items() if not str(key).startswith("_")}
+        if len(kept) == len(message):
+            continue
+        if cleaned is None:
+            cleaned = list(messages)
+        cleaned[index] = kept
+    return cleaned if cleaned is not None else messages
+
+
 def _build_openai_client(
     config: LLMClientConfig,
     *,
