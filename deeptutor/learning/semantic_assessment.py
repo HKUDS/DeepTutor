@@ -106,7 +106,7 @@ def exact_verdict(question, answer):
 
 
 async def _request(config, instruction, payload, sources=None, native_images=None):
-    from deeptutor.learning.lesson_evidence import _complete_json
+    from deeptutor.learning.lesson_evidence import _complete_json, pdf_sources
     from deeptutor.services.llm.config import get_llm_config
     from deeptutor.services.llm.image_replay import deduplicate_user_images
 
@@ -115,11 +115,12 @@ async def _request(config, instruction, payload, sources=None, native_images=Non
             {"role": "system", "content": instruction},
             {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
         ]
-        if sources:
+        pages = pdf_sources(sources or [])
+        if pages:
             from deeptutor.learning.lesson_evidence import image_message
             from deeptutor.services.workspace.knowledge import learning_source_access
 
-            unique = {fingerprint(source["ref"]): source for source in sources}
+            unique = {fingerprint(source["ref"]): source for source in pages}
             if len(unique) > 6:
                 raise AssessmentUnavailable(
                     "Assessment exceeds six source pages; split the question group."
@@ -164,9 +165,8 @@ async def _request(config, instruction, payload, sources=None, native_images=Non
 def _evidence_scope(items) -> str:
     """How the grader should weigh source evidence in this batch.
 
-    Text-only knowledge bases supply no sources at all, so telling the grader to
-    weigh "supplied source evidence" discounts correct answers for evidence that
-    never existed. Say what is actually supplied instead.
+    Some objectives follow the legacy text tutoring route without a source
+    packet. Tell the grader exactly what was supplied for this batch.
     """
     with_sources = sum(1 for item in items if item.get("source_evidence", {}).get("sources"))
     if not with_sources:
@@ -327,10 +327,8 @@ async def bind_questions(store, progress, questions, config=None):
 
     if not 1 <= len(questions) <= 4:
         raise AssessmentUnavailable("Bind one to four questions at a time.")
-    # A source that carries no PDF pages can never authorize a question here,
-    # so name it rather than letting the per-question "source does not support
-    # this question" verdict hide the real reason (#2859). Collected from the
-    # scope check validate_evidence already performs, not a second scan.
+    # Keep diagnostic labels for selected materials outside the evidence chain.
+    # Covered text passages participate alongside PDF evidence in mixed lessons.
     #
     # The labels are kept per question, not pooled across the batch: questions
     # may belong to different objectives, and a shared list let one question
@@ -443,18 +441,36 @@ async def bind_questions(store, progress, questions, config=None):
                 raise
         else:
             for question_id, contract in contracts.items():
-                by_id[question_id].source_evidence["assessment_contract"] = contract
+                evidence = by_id[question_id].source_evidence
+                _pin_mixed_question_sources(evidence, contract)
+                evidence["assessment_contract"] = contract
             return
+
+
+def _pin_mixed_question_sources(evidence, contract):
+    sources = evidence["sources"]
+    if not any(source["ref"] and source["ref"].get("kind") == "text" for source in sources):
+        return
+    # An issued question depends on the sources that verified its answer key.
+    # Editing an unrelated note must not strand a question bound to a PDF.
+    cited = sorted({citation["index"] for citation in contract["citations"]})
+    positions = {original: current for current, original in enumerate(cited)}
+    evidence["sources"] = [sources[index] for index in cited]
+    for citation in contract["citations"]:
+        citation["index"] = positions[citation["index"]]
+    evidence["model_observations"] = [
+        {**observation, "source_indices": [positions[index] for index in indices]}
+        for observation in evidence.get("model_observations", [])
+        if (indices := observation.get("source_indices"))
+        and all(index in positions for index in indices)
+    ]
 
 
 def _support_contract(question, sources, data, skipped_note: str = ""):
     citations = data.get("citations")
     if data.get("supported") is not True or not isinstance(citations, list) or not citations:
-        # ``skipped_note`` names selected materials that carry no PDF pages. The
-        # verdict is still true — those materials cannot support an exact
-        # question — but without the note the tutor cannot tell a bad question
-        # from a question about a source that was never in the evidence chain
-        # (#2859).
+        # Name excluded materials so an unsupported key is distinguishable
+        # from a question about a source outside this evidence chain.
         raise AssessmentUnavailable(
             "The selected source does not support this exact question and answer key."
             + skipped_note
@@ -471,6 +487,7 @@ def _support_contract(question, sources, data, skipped_note: str = ""):
                 not isinstance(observation, str)
                 or not 10 <= len(observation.strip()) <= 2000
                 or not sources[index].get("ref")
+                or sources[index]["ref"].get("kind") == "text"
             ):
                 raise AssessmentUnavailable(
                     "Visual support needs an exact original source and a bounded observation."
