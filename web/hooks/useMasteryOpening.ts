@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { consumePendingPrompt } from "@/lib/pending-prompt";
 import {
-  MASTERY_OPENING_SCOPE,
+  masteryOpeningScope,
   masteryOpeningMessage,
   type MasteryMode,
 } from "@/lib/mastery-mode";
@@ -36,7 +36,7 @@ export function useMasteryOpening({
       return;
     if (isStreaming || openingSentRef.current === pathId) return;
     const opening =
-      consumePendingPrompt(MASTERY_OPENING_SCOPE).trim() ||
+      consumePendingPrompt(masteryOpeningScope(pathId, sessionMode)).trim() ||
       masteryOpeningMessage(sessionMode, t);
     // Study mode has no automatic opening. Latch only after submitting.
     if (opening && submit(opening)) openingSentRef.current = pathId;
