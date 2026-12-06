@@ -8,6 +8,8 @@ import shutil
 import tempfile
 import zipfile
 
+from deeptutor.utils.zip_names import zip_member_names
+
 from .protocol import VisualizerManifest
 
 _MAX_ARCHIVE_BYTES = 25 * 1024 * 1024
@@ -227,8 +229,8 @@ class VisualizerStore:
             if len(members) > _MAX_ENTRIES:
                 raise VisualizerStoreError("package contains too many files")
             root = destination.resolve()
-            for info in members:
-                raw = info.filename.replace("\\", "/")
+            for info, name in zip(members, zip_member_names(members), strict=True):
+                raw = name.replace("\\", "/")
                 rel = Path(raw)
                 if rel.is_absolute() or ".." in rel.parts:
                     raise VisualizerStoreError(f"illegal package path: {raw}")
