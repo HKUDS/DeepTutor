@@ -299,3 +299,13 @@ export function collectMasteryAnswerRejections(
   }
   return rejected;
 }
+
+// The answer-turn builder lives in its own module so the chat page can import
+// it without pulling the card parsing above into its initial bundle.
+export {
+  MASTERY_ANSWER_MAX_PHOTO_BYTES,
+  MASTERY_ANSWER_MAX_PHOTOS,
+  buildMasteryAnswerTurn,
+  type MasteryAnswerPhoto,
+  type MasteryAnswerTurn,
+} from "@/lib/mastery-answer-turn";
