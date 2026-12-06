@@ -154,8 +154,8 @@ test.beforeEach(async ({ context }) => {
   });
 });
 
-async function openReader(page: Page) {
-  await page.setViewportSize({ width: 1440, height: 900 });
+async function openReader(page: Page, width = 1440, height = 900) {
+  await page.setViewportSize({ width, height });
   await page.goto(`/learning/reading/${WORKSPACE_ID}/sessions/${SESSION_ID}`, {
     waitUntil: "domcontentloaded",
   });
@@ -393,4 +393,36 @@ test("a step always changes the drawn size, or is disabled", async ({
     await zoomOut.click();
     await expect.poll(widthOf).toBeLessThan(before);
   }
+});
+
+test("the document scrollport is keyboard reachable and the reader has one main landmark", async ({
+  page,
+}) => {
+  const root = await openReader(page);
+  await expect(root).toHaveAttribute("tabindex", "0");
+  await expect(root).toHaveAttribute("role", "region");
+  await root.focus();
+  await expect(root).toBeFocused();
+
+  // The app shell owns the page's single <main>; the workspace and PDF
+  // scrollport are content regions inside it.
+  expect(await page.locator("main").count()).toBe(1);
+  expect(await page.getByRole("heading", { level: 1 }).count()).toBe(1);
+});
+
+test("the mobile reader keeps a full-width page and no horizontal overflow", async ({
+  page,
+}) => {
+  const root = await openReader(page, 390, 844);
+  await expect(root).toBeVisible();
+
+  const pageBox = await root
+    .locator('[data-reader-unit="1"]')
+    .boundingBox();
+  expect(pageBox?.width ?? 0).toBeGreaterThan(300);
+
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(1);
 });
