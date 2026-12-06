@@ -324,6 +324,13 @@ _TITLE_PREFIXES: tuple[str, ...] = (
     "对话标题:",
 )
 _TITLE_TRAILING_PUNCT = ".。!！?？,，;；、 \t"
+# A heading or list marker needs a space after it, so "#1 Study Tips" and
+# "-ing Suffix Rules" keep theirs.
+_TITLE_LINE_MARKER = re.compile(r"^(?:#{1,6}|[-*+])\s+")
+# Emphasis is stripped only when one run wraps the whole title and the marker
+# does not appear inside it, so "*args and **kwargs" and "Using __slots__" stay
+# intact.
+_TITLE_EMPHASIS = re.compile(r"(\*{1,3}|_{1,3})([^*_]+)\1")
 _INTERRUPTED_TURN_ERROR = "Turn interrupted by server restart. Please retry your message."
 
 #: Openings that mean the title model reported a failure instead of writing one.
@@ -384,10 +391,14 @@ def _sanitize_session_title(raw: str) -> str:
     # leftover wrappers.
     for _ in range(8):
         prev = text
-        text = text.lstrip("*_#- \t").rstrip("*_ \t")
+        text = _TITLE_LINE_MARKER.sub("", text)
+        wrapped = _TITLE_EMPHASIS.fullmatch(text)
+        if wrapped:
+            text = wrapped.group(2).strip()
         for prefix in _TITLE_PREFIXES:
-            if text.startswith(prefix):
-                text = text[len(prefix) :].strip()
+            labelled = re.match(rf"([*_]{{0,3}}){re.escape(prefix)}\1", text)
+            if labelled:
+                text = text[labelled.end() :].strip()
                 break
         for opener, closer in _TITLE_QUOTE_PAIRS:
             if len(text) >= 2 and text.startswith(opener) and text.endswith(closer):
