@@ -148,6 +148,8 @@ def _tts_models(provider: str) -> tuple[list[dict], str]:
                 ),
             )
             for model in [
+                "gemini-3.8-flash-tts",
+                "gemini-3.8-flash-lite-tts",
                 "gemini-2.5-flash-preview-tts",
                 "gemini-2.5-pro-preview-tts",
                 "gemini-3.1-flash-tts-preview",

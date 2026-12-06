@@ -13,12 +13,12 @@ import wave
 import httpx
 
 from deeptutor.services.config.model_catalog import ModelCatalogService
-from deeptutor.services.config.provider_runtime import resolve_tts_runtime_config
+from deeptutor.services.config.provider_runtime import TTS_PROVIDERS, resolve_tts_runtime_config
 from deeptutor.services.voice.adapters import get_tts_adapter
 from deeptutor.services.voice.adapters.gemini import GeminiTTSAdapter
 from deeptutor.services.voice.base import VoiceProviderError, VoiceProviderHTTPError
 from deeptutor.services.voice.config import TTSConfig
-from deeptutor.services.voice.options import voice_model_options
+from deeptutor.services.voice.options import voice_model_options, voice_options
 
 API_ROOT = "https://generativelanguage.googleapis.com/v1beta"
 
@@ -253,6 +253,15 @@ class GeminiTTSTests(unittest.IsolatedAsyncioTestCase):
         options = voice_model_options("gemini", "tts", config.model)
         self.assertIn("wav", options["formats"])
         self.assertTrue(options["instructions"])
+
+    def test_default_model_is_not_a_retiring_preview(self) -> None:
+        # gemini-2.5-flash-preview-tts shuts down on 2026-12-18; Google lists
+        # gemini-3.8-flash-tts as its replacement.
+        default = TTS_PROVIDERS["gemini"].default_model
+        self.assertEqual(default, "gemini-3.8-flash-tts")
+        model_ids = [item["id"] for item in voice_options("gemini", "tts")["models"]]
+        self.assertIn(default, model_ids)
+        self.assertIn("gemini-3.8-flash-lite-tts", model_ids)
 
 
 if __name__ == "__main__":
