@@ -1,4 +1,5 @@
 {
+  "Retrieved figure": "Retrieved figure",
   "Choose a future run time.": "Choose a future run time.",
   "Keep existing schedule": "Keep existing schedule",
   "Reminder message time": "Reminder message time",
@@ -1404,6 +1405,8 @@
   "Target level": "Target level",
   "Estimated chapters": "Estimated chapters",
   "Knowledge bases used": "Knowledge bases used",
+  "Sources used": "Sources used",
+  "Selected, but could not be read when this book was created.": "Selected, but could not be read when this book was created.",
   "No knowledge bases selected. The book will rely on general knowledge.": "No knowledge bases selected. The book will rely on general knowledge.",
   "Loading spine…": "Loading spine…",
   "All books": "All books",
@@ -2422,6 +2425,9 @@
   "Remote Apache Tika server. Broad format support, no local install or model downloads. Point at an existing tika-server container.": "Remote Apache Tika server. Broad format support, no local install or model downloads. Point at an existing tika-server container.",
   "A key is saved. Type to replace it; leave blank to keep it.": "A key is saved. Type to replace it; leave blank to keep it.",
   "Choose where parsing runs: the in-process docling package (local) or a Docling Serve server (remote).": "Choose where parsing runs: the in-process docling package (local) or a Docling Serve server (remote).",
+  "PaddleOCR AI Studio": "PaddleOCR AI Studio",
+  "AI Studio access token": "AI Studio access token",
+  "Send PDFs and images to PaddleOCR AI Studio for layout-aware Markdown extraction.": "Send PDFs and images to PaddleOCR AI Studio for layout-aware Markdown extraction.",
   "Docling backend": "Docling backend",
   "Docling (local)": "Docling (local)",
   "Documents are sent to a Docling Serve server for conversion.": "Documents are sent to a Docling Serve server for conversion.",
@@ -6906,5 +6912,6 @@
   "Deferred for now": "Deferred for now",
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Confirming mastery counts toward progress and keeps the original assessment unchanged.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Skipping does not count as mastery. You can return to this knowledge point later.",
-  "Optional note": "Optional note"
+  "Optional note": "Optional note",
+  "partners.invocationDeclined": "Declined"
 }

@@ -1,4 +1,5 @@
 {
+  "Retrieved figure": "Figura recuperada",
   "Scheduled task": "Tarefa agendada",
   "{{task}} triggered": "{{task}} iniciada",
   "Partially correct": "Parcialmente correta",
@@ -1261,6 +1262,8 @@
   "Target level": "Nível desejado",
   "Estimated chapters": "Estimativa de capítulos",
   "Knowledge bases used": "Bases de conhecimento usadas",
+  "Sources used": "Fontes utilizadas",
+  "Selected, but could not be read when this book was created.": "Selecionada, mas não pôde ser lida ao criar este livro.",
   "No knowledge bases selected. The book will rely on general knowledge.": "Nenhuma base de conhecimento selecionada. O livro se baseará em conhecimentos gerais.",
   "Loading spine…": "Carregando estrutura…",
   "All books": "Todos os livros",
@@ -2279,6 +2282,9 @@
   "Remote Apache Tika server. Broad format support, no local install or model downloads. Point at an existing tika-server container.": "Servidor remoto Apache Tika. Amplo suporte a formatos, sem instalação local nem downloads de modelos. Conecte a um contêiner tika-server existente.",
   "A key is saved. Type to replace it; leave blank to keep it.": "Uma chave está salva. Digite para substituí-la; deixe em branco para mantê-la.",
   "Choose where parsing runs: the in-process docling package (local) or a Docling Serve server (remote).": "Escolha onde executar a análise: no pacote docling dentro do processo (local) ou em um servidor Docling Serve (remoto).",
+  "PaddleOCR AI Studio": "PaddleOCR no AI Studio",
+  "AI Studio access token": "Token de acesso ao AI Studio",
+  "Send PDFs and images to PaddleOCR AI Studio for layout-aware Markdown extraction.": "Envie arquivos PDF e imagens ao PaddleOCR AI Studio para extrair o conteúdo em Markdown levando em conta o layout.",
   "Docling backend": "Backend do Docling",
   "Docling (local)": "Docling (local)",
   "Documents are sent to a Docling Serve server for conversion.": "Os documentos são enviados a um servidor Docling Serve para conversão.",
@@ -6924,5 +6930,6 @@
   "Deferred for now": "Adiado por enquanto",
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Confirmar o domínio conta para o progresso e mantém a avaliação original inalterada.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Pular não conta como domínio. Você pode voltar a este tópico mais tarde.",
-  "Optional note": "Nota opcional"
+  "Optional note": "Nota opcional",
+  "partners.invocationDeclined": "Recusado"
 }

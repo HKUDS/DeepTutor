@@ -1,4 +1,5 @@
 {
+  "Retrieved figure": "檢索到的圖片",
   "Speech synthesis and transcription models with saved providers.": "使用已配置的提供方管理語音合成與語音識別模型。",
   "Image and video generation models with saved providers.": "使用已配置的提供方管理圖片與影片生成模型。",
   "Manage provider names, addresses, credentials, and connectivity.": "管理提供方的名稱、位址、金鑰並測試連線。",
@@ -1503,6 +1504,8 @@
   "Target level": "目標水平",
   "Estimated chapters": "預計章節數",
   "Knowledge bases used": "使用的知識庫",
+  "Sources used": "使用的知識來源",
+  "Selected, but could not be read when this book was created.": "已選取，但建立本書時無法讀取。",
   "No knowledge bases selected. The book will rely on general knowledge.": "未選擇知識庫。本書將依賴通用知識生成。",
   "Loading spine…": "正在載入主線…",
   "All books": "全部書籍",
@@ -2389,6 +2392,9 @@
   "Remote Apache Tika server. Broad format support, no local install or model downloads. Point at an existing tika-server container.": "遠端 Apache Tika 伺服器，支援多種格式，無需本地安裝或下載模型。指向現有的 tika-server 容器即可。",
   "A key is saved. Type to replace it; leave blank to keep it.": "已儲存 API Key。輸入可替換；留空則保持不變。",
   "Choose where parsing runs: the in-process docling package (local) or a Docling Serve server (remote).": "選擇解析執行位置：程序內的 docling 包（本地），或 Docling Serve 伺服器（遠端）。",
+  "PaddleOCR AI Studio": "飛槳 AI Studio",
+  "AI Studio access token": "AI Studio 存取權杖",
+  "Send PDFs and images to PaddleOCR AI Studio for layout-aware Markdown extraction.": "將 PDF 和圖片傳送至飛槳 AI Studio，依原頁面配置擷取 Markdown。",
   "Docling backend": "Docling 後端",
   "Docling (local)": "Docling（本地）",
   "Documents are sent to a Docling Serve server for conversion.": "文件會傳送到 Docling Serve 伺服器進行轉換。",
@@ -6906,5 +6912,6 @@
   "Deferred for now": "已暫時跳過",
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "確認掌握會計入學習進度，並保留原本的評分結果。",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "跳過不會計為已掌握，你可以稍後再回來學習這個知識點。",
-  "Optional note": "備註（選填）"
+  "Optional note": "備註（選填）",
+  "partners.invocationDeclined": "已拒絕"
 }
