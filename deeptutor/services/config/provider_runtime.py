@@ -187,6 +187,7 @@ class FetchProviderSpec:
 FETCH_PROVIDERS: dict[str, FetchProviderSpec] = {
     "local": FetchProviderSpec(label="Local"),
     "deepseek": FetchProviderSpec(label="DeepSeek Fetch", requires_api_key=True),
+    "webrouter": FetchProviderSpec(label="WebRouter"),
 }
 
 # The credential-free backend every unconfigured install keeps using.
