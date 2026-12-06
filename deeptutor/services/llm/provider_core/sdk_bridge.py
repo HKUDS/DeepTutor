@@ -48,7 +48,17 @@ async def _consume_sdk_messages(
     chunks: list[str] = []
     pending_result_text = ""
     rejected_tool_errors: list[str] = []
+    tool_calls: list[ToolCallRequest] = []
     async for message in messages:
+        # One model response can arrive as several assistant messages. Keep
+        # collecting their tool calls until the terminal result or a tool
+        # result frame marks the end of that response.
+        if tool_calls and (_is_result_message(message) or _is_error_result(message)):
+            return LLMResponse(
+                content="".join(chunks),
+                tool_calls=tool_calls,
+                finish_reason="tool_calls",
+            )
         if _is_error_result(message):
             return LLMResponse(
                 content=f"Error calling {label}: {_error_detail(message, rejected_tool_errors)}",
@@ -57,15 +67,7 @@ async def _consume_sdk_messages(
         if _is_result_message(message):
             pending_result_text = _result_text(message)
             continue
-
-        rejected_tool_errors.extend(_tool_result_errors(message))
-        tool_calls = _assistant_tool_calls(message, tool_names)
-        text = _assistant_text(message)
-        if text:
-            chunks.append(text)
-            if on_content_delta:
-                await on_content_delta(text)
-        if tool_calls:
+        if tool_calls and _is_user_message(message):
             if interrupt is not None:
                 try:
                     await interrupt()
@@ -84,6 +86,20 @@ async def _consume_sdk_messages(
                 finish_reason="tool_calls",
             )
 
+        rejected_tool_errors.extend(_tool_result_errors(message))
+        tool_calls.extend(_assistant_tool_calls(message, tool_names))
+        text = _assistant_text(message)
+        if text:
+            chunks.append(text)
+            if on_content_delta:
+                await on_content_delta(text)
+
+    if tool_calls:
+        return LLMResponse(
+            content="".join(chunks),
+            tool_calls=tool_calls,
+            finish_reason="tool_calls",
+        )
     if not chunks and pending_result_text:
         chunks.append(pending_result_text)
         if on_content_delta:
@@ -311,6 +327,15 @@ def _is_error_result(message: Any) -> bool:
     if isinstance(message, dict):
         return bool(message.get("is_error") or message.get("error"))
     return bool(getattr(message, "is_error", False) or getattr(message, "error", None))
+
+
+def _is_user_message(message: Any) -> bool:
+    if isinstance(message, dict):
+        if str(message.get("type") or "").lower() == "user":
+            return True
+        payload = message.get("message")
+        return isinstance(payload, dict) and payload.get("role") == "user"
+    return type(message).__name__.endswith("UserMessage")
 
 
 def _result_text(message: Any) -> str:
