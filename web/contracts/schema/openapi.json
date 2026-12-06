@@ -4773,6 +4773,20 @@
         "title": "EditTopicMapRequest",
         "type": "object"
       },
+      "EditTopicSourcesRequest": {
+        "properties": {
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/TopicSourceRequest"
+            },
+            "maxItems": 16,
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "title": "EditTopicSourcesRequest",
+        "type": "object"
+      },
       "EnabledPayload": {
         "properties": {
           "enabled": {
@@ -36021,6 +36035,89 @@
           }
         },
         "summary": "Set Session Mode",
+        "tags": [
+          "mastery-path"
+        ]
+      }
+    },
+    "/api/mastery-paths/topics/{path_id}/sources": {
+      "put": {
+        "description": "Replace the materials an existing goal teaches from.\n\nSources were write-once at creation: a goal pointed at a conversation or a\nknowledge base forever, even after the material was deleted or the learner\nrealised only part of a library was still relevant. The goal row itself is\npreserved from the topic metadata; everything else is replaced in one\ntransaction, so the outline and the mastery evidence are untouched.",
+        "operationId": "edit_topic_sources_api_mastery_paths_topics__path_id__sources_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "path_id",
+            "required": true,
+            "schema": {
+              "title": "Path Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditTopicSourcesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Edit Topic Sources",
         "tags": [
           "mastery-path"
         ]

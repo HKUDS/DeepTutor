@@ -6908,5 +6908,8 @@
   "Sponsor": "赞助商",
   "Get ModelGo Key": "获取 ModelGo 密钥",
   "Configure in Settings": "前往配置",
-  "partners.invocationDeclined": "已拒绝"
+  "partners.invocationDeclined": "已拒绝",
+  "Edit materials": "编辑资料",
+  "Changes apply from the next turn. Modules and progress are unchanged.": "修改从下一轮开始生效，已有模块和学习进度不受影响。",
+  "Some attached materials are no longer available and will be removed when you save:": "以下已挂资料当前不可用，保存后将被移除："
 }

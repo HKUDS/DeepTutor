@@ -34,6 +34,7 @@ import { LearnerProfileCard } from "@/components/space/learning/LearnerProfileCa
 import { ModuleOutline } from "@/components/space/learning/ModuleOutline";
 import { ConfirmDialog } from "@/components/space/learning/ConfirmDialog";
 import { EditTopicRouteDialog } from "@/components/space/learning/EditTopicRouteDialog";
+import { EditTopicMaterialsDialog } from "@/components/space/learning/EditTopicMaterialsDialog";
 import { LearningBoard } from "@/components/space/learning/LearningBoard";
 import {
   topicDisplayName,
@@ -81,6 +82,7 @@ export default function MasteryTopicPage() {
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
+  const [materialsOpen, setMaterialsOpen] = useState(false);
   const [confirmAction, setConfirmAction] = useState<"reset" | "delete" | null>(
     null,
   );
@@ -99,12 +101,18 @@ export default function MasteryTopicPage() {
   const [strategyBusy, setStrategyBusy] = useState(false);
   const [strategyError, setStrategyError] = useState<string | null>(null);
   const editorTriggerRef = useRef<HTMLElement | null>(null);
+  const materialsTriggerRef = useRef<HTMLElement | null>(null);
   const confirmTriggerRef = useRef<HTMLElement | null>(null);
   const activity = useMasteryPathActivity(pathId || null);
 
   const openEditor = (trigger: HTMLButtonElement) => {
     editorTriggerRef.current = trigger;
     setEditorOpen(true);
+  };
+
+  const openMaterials = (trigger: HTMLButtonElement) => {
+    materialsTriggerRef.current = trigger;
+    setMaterialsOpen(true);
   };
 
   const openConfirmation = (
@@ -447,6 +455,14 @@ export default function MasteryTopicPage() {
           <PageBarSlot name="actions" className="ml-auto flex items-center gap-1">
             <button
               type="button"
+              onClick={(event) => openMaterials(event.currentTarget)}
+              className="dt-quiet-button"
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{t("Edit materials")}</span>
+            </button>
+            <button
+              type="button"
               onClick={(event) => openEditor(event.currentTarget)}
               className="dt-quiet-button"
             >
@@ -762,6 +778,18 @@ export default function MasteryTopicPage() {
           </div>
         </div>
       </PageContainer>
+      {materialsOpen && (
+        <EditTopicMaterialsDialog
+          topic={topic}
+          returnFocusRef={materialsTriggerRef}
+          onClose={() => setMaterialsOpen(false)}
+          onSaved={(next) => {
+            setTopic(next);
+            setMaterialsOpen(false);
+            activity.refresh();
+          }}
+        />
+      )}
       {editorOpen && (
         <EditTopicRouteDialog
           topic={topic}
