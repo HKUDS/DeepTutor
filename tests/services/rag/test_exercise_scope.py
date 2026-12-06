@@ -12,6 +12,7 @@ from llama_index.core import VectorStoreIndex
 from llama_index.core.embeddings import MockEmbedding
 from llama_index.core.schema import TextNode
 import pymupdf
+import pytest
 
 from deeptutor.services.parsing.cache import source_hash_from_path, write_manifest
 from deeptutor.services.rag.pipelines.llamaindex import storage
@@ -227,7 +228,10 @@ class ExerciseScopeTests(unittest.IsolatedAsyncioTestCase):
     async def test_scope_cannot_read_outside_raw(self):
         outside = self.root / "outside.pdf"
         outside.write_bytes((self.raw / "selected.pdf").read_bytes())
-        (self.raw / "linked.pdf").symlink_to(outside)
+        try:
+            (self.raw / "linked.pdf").symlink_to(outside)
+        except OSError as exc:
+            pytest.skip(f"symlink creation is not available on this host: {exc}")
         with patch(
             "deeptutor.services.rag.source_pages.source_digest",
             side_effect=AssertionError("must not hash outside source"),

@@ -233,8 +233,11 @@ class BwrapBackend(SandboxBackend):
             venv = str(self._venv_path)
             venv_bin = str(self._venv_path / "bin")
             base_path = env.get("PATH") or os.environ.get("PATH") or self._DEFAULT_PATH
-            path_entries = [part for part in base_path.split(os.pathsep) if part != venv_bin]
-            env["PATH"] = os.pathsep.join([venv_bin, *path_entries])
+            # The argv is executed *inside* the Linux sandbox, so its PATH is
+            # always ':'-separated — even when a Windows host built this argv
+            # for inspection. ``os.pathsep`` would emit ';' there.
+            path_entries = [part for part in base_path.split(":") if part != venv_bin]
+            env["PATH"] = ":".join([venv_bin, *path_entries])
             # The mounted environment is authoritative. A model-supplied env
             # must not redirect Python tooling to an unmounted host path.
             env["VIRTUAL_ENV"] = venv

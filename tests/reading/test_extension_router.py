@@ -380,7 +380,9 @@ def test_async_reading_action_can_be_retried_after_timeout(material, monkeypatch
         return ReadingExtensionResult(type="card")
 
     handler = (lambda *args: run(*args)) if sync_wrapper else run
-    monkeypatch.setattr(reading_extensions, "ACTION_TIMEOUT_S", 0.01)
+    # 10 ms is below the Windows event-loop timer granularity (~15.6 ms), which
+    # would cancel the action before its first step and never bump ``calls``.
+    monkeypatch.setattr(reading_extensions, "ACTION_TIMEOUT_S", 0.1)
     client = _client(monkeypatch, _extension(handler))
     url = f"/api/reading/materials/{material.material_id}/extensions/sample/actions/open"
     assert client.post(url, json={"locator": 1}).status_code == 503
