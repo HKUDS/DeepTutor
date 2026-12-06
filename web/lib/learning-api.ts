@@ -104,7 +104,13 @@ export interface MasteryMap {
   modules: MapModule[];
 }
 
+export interface ActiveQuestionGroup {
+  question_id: string;
+  states: Record<string, "open" | "submitted" | "graded" | "skipped">;
+}
+
 export interface NextStep {
+  active_group?: ActiveQuestionGroup;
   action: string;
   knowledge_point_id: string;
   knowledge_point_name: string;

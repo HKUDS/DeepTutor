@@ -26,6 +26,7 @@ from deeptutor.learning.models import (
     KnowledgePoint,
     KnowledgeType,
     LearningProgress,
+    MasteryInteraction,
     RepetitionState,
     ReviewTask,
 )
@@ -266,6 +267,7 @@ class NextStep:
     pending_prompt: str = ""
     pending_question: PublicPendingQuestion | None = None
     session_id: str = ""
+    group_state: dict[str, str] | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -286,6 +288,16 @@ class NextStep:
                 self.pending_question.to_dict() if self.pending_question is not None else None
             ),
             "session_id": self.session_id,
+            **(
+                {
+                    "active_group": {
+                        "question_id": self.pending_question.question_id,
+                        "states": self.group_state,
+                    }
+                }
+                if self.group_state and self.pending_question
+                else {}
+            ),
         }
 
 
@@ -316,6 +328,7 @@ def next_objective(
     *,
     now: float | None = None,
     pending_session_id: str = "",
+    interaction: MasteryInteraction | None = None,
 ) -> NextStep:
     """Decide the next thing to work on. Order of precedence:
 
@@ -327,12 +340,36 @@ def next_objective(
     """
     pending = progress.pending_question
     if pending is not None:
-        kp, module_id, module_name = find_knowledge_point(progress, pending.knowledge_point_id)
+        target = pending
+        group_state = None
+        if interaction and interaction.interaction_id == pending.question_id and pending.questions:
+            rows = {row["question_id"]: row for row in interaction.result.get("results", [])}
+            states = {}
+            for q in pending.questions:
+                qid = q.question_id
+                row = rows.get(qid)
+                if row and row.get("skipped"):
+                    states[qid] = "skipped"
+                elif row and row.get("final", True):
+                    states[qid] = "graded"
+                elif qid in interaction.answers and not row:
+                    states[qid] = "submitted"
+                else:
+                    states[qid] = "open"
+            for status in ("open", "submitted"):
+                candidate = next(
+                    (q for q in pending.questions if states[q.question_id] == status), None
+                )
+                if candidate:
+                    target = candidate
+                    break
+            group_state = states
+        kp, module_id, module_name = find_knowledge_point(progress, target.knowledge_point_id)
         return NextStep(
             action="answer_pending",
-            module_id=module_id or pending.module_id,
+            module_id=module_id or target.module_id,
             module_name=module_name,
-            knowledge_point_id=pending.knowledge_point_id,
+            knowledge_point_id=target.knowledge_point_id,
             knowledge_point_name=kp.name if kp else "",
             knowledge_point_type=kp.type.value if kp else "",
             status=objective_status(progress, kp) if kp else "learning",
@@ -340,7 +377,8 @@ def next_objective(
             mastery=display_mastery(progress, kp) if kp else 0.0,
             threshold=gate_threshold(kp.type) if kp else 0.0,
             reason="A posed question is awaiting the learner's answer; grade it with mastery_grade.",
-            pending_prompt=pending.prompt,
+            pending_prompt=target.prompt,
+            group_state=group_state,
             pending_question=public_pending_question(pending),
             session_id=str(pending_session_id or ""),
         )

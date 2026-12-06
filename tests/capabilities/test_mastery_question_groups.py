@@ -164,6 +164,42 @@ def test_deferred_leaf_stays_skipped_while_unanswered_sibling_remains_available(
     assert progress.pending_question is None
 
 
+@pytest.mark.parametrize("action", ["defer", "confirm"])
+@pytest.mark.parametrize("grade_first", [True, False])
+def test_outline_action_keeps_original_card_for_third_answer(service, action, grade_first):
+    from deeptutor.api.routers.mastery_path import _topic_payload
+
+    pending = group()
+    third = leaf("q3", "kp2", "gamma")
+    third.prompt = "Name another example."
+    pending.questions.append(third)
+    service.register_question("p", pending, session_id="original")
+    service.record_question_answer("p", "", interaction_id="g", answers={"q2": "beta"})
+    if grade_first:
+        service.grade_interaction("p", answer="", question_id="g")
+    if action == "confirm":
+        service.set_learner_mastery_override("p", "kp1", mastered=True)
+    else:
+        service.defer_objective("p", "kp1")
+
+    reloaded = LearningService(LearningStore(service._store._root))
+    step = _topic_payload(reloaded.store, "p")["next"]
+    assert step["session_id"] == "original"
+    assert step["knowledge_point_id"] == "kp2"
+    assert step["pending_prompt"] == third.prompt
+    assert step["active_group"] == {
+        "question_id": "g",
+        "states": {"q1": "skipped", "q2": "graded" if grade_first else "submitted", "q3": "open"},
+    }
+    recorded = reloaded.record_question_answer(
+        "p", "", interaction_id="g", answers={"q1": "stale draft", "q3": "gamma"}
+    )
+    assert recorded.answers == {"q2": "beta", "q3": "gamma"}
+    progress, completed, _ = reloaded.grade_interaction("p", answer="", question_id="g")
+    assert completed.result["complete"]
+    assert [attempt.question_id for attempt in progress.quiz_attempts] == ["q2", "q3"]
+
+
 def test_changed_partial_reply_rolls_back_without_affecting_siblings(service):
     service.register_question("p", group())
     service.grade_interaction("p", answer="", question_id="g", answers={"q2": "wrong"})
@@ -424,11 +460,11 @@ def test_unrelated_outline_change_keeps_pending_group_snapshot(service):
     assert service._store.get_active_interaction("p").model_dump() == before
 
 
-def test_defer_second_objective_retires_group_without_mastery_credit(service):
+def test_defer_second_objective_keeps_unanswered_sibling_without_mastery_credit(service):
     service.register_question("p", group())
     progress, _ = service.defer_objective("p", "kp2", note="Return later")
-    assert progress.pending_question is None and not progress.quiz_attempts
-    assert service._store.get_interaction("p", "g").status == InteractionStatus.ABANDONED
+    assert progress.pending_question.question_id == "g" and not progress.quiz_attempts
+    assert set(service._store.get_active_interaction("p").skipped_group_results) == {"q2"}
 
 
 def test_different_group_cannot_silently_reuse_existing(service):

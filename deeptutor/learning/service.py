@@ -1453,6 +1453,9 @@ class LearningService:
             for q in interaction.question.questions
             if q.question_id not in skipped or q.question_id in interaction.answers
         ]
+        if isinstance(answers, dict) and answers.keys() - skipped.keys():
+            # A stale draft may include an objective released from the outline.
+            answers = {key: value for key, value in answers.items() if key not in skipped}
         submitted = self._validate_group_answers(
             acceptable, interaction.answers if answers is None else answers
         )
@@ -2381,8 +2384,10 @@ class LearningService:
         }
         if not matching:
             return False
-        # Keep the parent available for a committed sibling that still needs grading.
-        if active and (active.answers.keys() - final_ids - matching):
+        if active and any(
+            q.question_id not in matching and q.question_id not in final_ids
+            for q in pending.questions
+        ):
             for qid in matching:
                 results[qid] = {
                     "question_id": qid,

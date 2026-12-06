@@ -1,5 +1,6 @@
 "use client";
 
+import type { ActiveQuestionGroup } from "@/lib/learning-api";
 import dynamic from "next/dynamic";
 import { UsageFooter } from "./UsageFooter";
 import { cumulativeMessageUsage, messageUsage } from "./usage-summary";
@@ -604,6 +605,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   researchRequestSnapshot,
   onTraceToggle,
   masteryGrades,
+  activeGroup,
   masterySkips,
   masteryAnswerRejections,
 }: {
@@ -620,6 +622,7 @@ export const AssistantMessage = memo(function AssistantMessage({
    * for the whole list because a question answered in the composer is graded a
    * turn later than it was posed, and its card should still show the answer.
    */
+  activeGroup?: ActiveQuestionGroup;
   masteryGrades?: Map<string, MasteryGradeResult>;
   /** Every question the learner dropped, by id — collected the same way and
    *  for the same reason: the skip lands on a later turn than the card. */
@@ -790,6 +793,7 @@ export const AssistantMessage = memo(function AssistantMessage({
       return (
         <MasteryQuestionCard
           question={question}
+          savedStates={activeGroup?.question_id === question.questionId ? activeGroup.states : undefined}
           grade={grade}
           answered={Boolean(grade) && grade?.complete !== false && grade?.final !== false}
           skipped={masterySkips?.has(question.questionId) ?? false}
@@ -810,6 +814,7 @@ export const AssistantMessage = memo(function AssistantMessage({
       );
     },
     [
+      activeGroup,
       masteryGrades,
       masterySkips,
       masteryAnswerRejections,
@@ -1855,6 +1860,7 @@ function ReadingPassageQuote({ quote, href }: { quote: string; href?: string }) 
 }
 
 export const ChatMessageList = memo(function ChatMessageList({
+  activeGroup,
   messages,
   isStreaming,
   sessionId,
@@ -1889,6 +1895,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   onDeleteThread,
   onDetachThread,
 }: {
+  activeGroup?: ActiveQuestionGroup;
   messages: ChatMessageItem[];
   isStreaming: boolean;
   sessionId?: string | null;
@@ -2339,6 +2346,7 @@ export const ChatMessageList = memo(function ChatMessageList({
                   pairedUserMessage?.requestSnapshot ?? null
                 }
                 onTraceToggle={handleTraceToggle}
+                activeGroup={activeGroup}
                 masteryGrades={masteryGrades}
                 masterySkips={masterySkips}
                 masteryAnswerRejections={masteryAnswerRejections}

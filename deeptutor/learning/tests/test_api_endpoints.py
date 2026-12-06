@@ -1141,9 +1141,15 @@ class TestManualObjectiveActions:
         )
         assert response.status_code == 200
         progress = store.load("manual")
-        assert progress.pending_question is None
-        assert store.get_active_interaction("manual") is None
-        assert store.get_interaction("manual", "manual-question").status.value == "abandoned"
+        if group:
+            assert progress.pending_question.question_id == "manual-question"
+            assert store.get_active_interaction("manual").skipped_group_results.keys() == {
+                "leaf-question"
+            }
+        else:
+            assert progress.pending_question is None
+            assert store.get_active_interaction("manual") is None
+            assert store.get_interaction("manual", "manual-question").status.value == "abandoned"
         assert progress.quiz_attempts == before.quiz_attempts
         assert progress.mastery_levels == before.mastery_levels
         assert progress.qualitative_mastery == before.qualitative_mastery
@@ -1151,7 +1157,7 @@ class TestManualObjectiveActions:
         assert progress.review_queue == before.review_queue
         summary = client.get("/api/mastery-paths/progress/manual/map").json()
         assert summary["next"]["knowledge_point_id"] == "kp2"
-        assert summary["next"]["action"] != "answer_pending"
+        assert (summary["next"]["action"] == "answer_pending") == group
         assert summary["map"]["counts"]["mastered"] == 1
         assert summary["map"]["modules"][0]["knowledge_points"][0]["mastery_source"] == "learner"
 
@@ -1161,7 +1167,7 @@ class TestManualObjectiveActions:
         )
         assert undone.status_code == 200
         assert undone.json()["map"]["counts"]["mastered"] == 0
-        assert store.load("manual").pending_question is None
+        assert bool(store.load("manual").pending_question) == group
 
     def test_confirm_other_objective_keeps_pending_question(self, client, app):
         store = self._path(client, app, pending=True)

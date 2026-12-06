@@ -420,6 +420,7 @@ def _next_step_from_interaction(
 ) -> dict:
     return learning_policy.next_objective(
         progress,
+        interaction=interaction,
         pending_session_id=interaction.session_id if interaction is not None else "",
     ).to_dict()
 
@@ -474,6 +475,7 @@ def _topic_payload_from_snapshot(
         "next": learning_policy.next_objective(
             projected,
             now=moment,
+            interaction=active_interaction,
             pending_session_id=active_interaction.session_id if active_interaction else "",
         ).to_dict(),
         "map": learning_policy.map_summary(projected, now=moment),
@@ -1218,7 +1220,7 @@ async def get_progress_map(book_id: str):
         "book_id": book_id,
         "name": learning_policy.path_display_name(progress),
         "path_revision": progress.version,
-        "next": learning_policy.next_objective(progress, now=moment).to_dict(),
+        "next": _next_step_payload(service.store, book_id, progress),
         "map": learning_policy.map_summary(progress, now=moment),
     }
 
