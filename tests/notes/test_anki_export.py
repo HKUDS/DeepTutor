@@ -192,6 +192,9 @@ def test_latex_becomes_anki_mathjax_and_markdown_inline_is_html():
         "From $3 to $4.50 a share",
         "Between $5-$10 per hour",
         "Write the $ sign before amounts in US$",
+        "US$5 and US$6",
+        "Price $5.00, tax $0.40",
+        "$5,000 or $6,000",
     ],
 )
 def test_dollar_amounts_stay_literal_text(text):
@@ -207,6 +210,22 @@ def test_inline_math_still_converts_next_to_a_price():
     assert r"\(x\)" in html
     assert r"\(e^{i\pi}+1=0\)" in html
     assert "about $5 each" in html
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Half is $ \\frac{1}{2} $ here", r"<p>Half is \(\frac{1}{2}\) here</p>"),
+        ("So $ x^2 + y^2 = r^2 $.", r"<p>So \(x^2 + y^2 = r^2\).</p>"),
+        ("Index $ a_i $ here", r"<p>Index \(a_i\) here</p>"),
+        ("Square $ x^2 $ here", r"<p>Square \(x^2\) here</p>"),
+        ("Let $ y = 3 $ hold", r"<p>Let \(y = 3\) hold</p>"),
+    ],
+)
+def test_padded_inline_math_with_latex_structure_still_converts(text, expected):
+    # Model output often pads the dollars. A padded body that reads like math
+    # (a \command, ^, _ or =) still converts, as in the web renderer.
+    assert markdown_to_anki_html(text) == expected
 
 
 def test_fenced_code_language_is_not_part_of_the_code_body():
