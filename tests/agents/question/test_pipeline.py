@@ -898,10 +898,10 @@ def test_render_exploration_trace_walks_messages_in_order() -> None:
     # each header's index and assert ascending order.
     indices = []
     for marker in [
-        "Iteration 1 — Thought",
+        "Step 1 — Research note",
         "Iteration 2 — Tool call: rag",
         "Iteration 2 — Tool result (summarized): rag",
-        "Iteration 3 — Thought",
+        "Step 3 — Research note",
         "Final exploration preface",
     ]:
         idx = rendered.find(marker)
