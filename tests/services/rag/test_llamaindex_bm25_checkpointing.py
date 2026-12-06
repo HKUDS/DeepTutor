@@ -28,6 +28,52 @@ def _records(kb_dir: Path, names: list[str]) -> dict:
     return records
 
 
+@pytest.mark.parametrize(
+    ("profile", "expected_builds"),
+    [pytest.param("vector", 0, id="vector"), pytest.param("hybrid", 1, id="hybrid")],
+)
+def test_create_index_obeys_profile_and_replaces_stale_sidecar(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    profile: str,
+    expected_builds: int,
+) -> None:
+    from deeptutor.services.rag import source_pages
+    from deeptutor.services.rag.pipelines.llamaindex import config, retrievers, storage
+
+    storage_dir = tmp_path / "version-1"
+    storage_dir.mkdir()
+    sidecar = storage_dir / retrievers.BM25_PERSIST_DIRNAME
+    sidecar.mkdir()
+    (sidecar / "corpus.jsonl").write_text("stale", encoding="utf-8")
+    builds: list[Path] = []
+
+    monkeypatch.setattr(config, "_load_runtime_settings", lambda: {"retrieval_profile": profile})
+    monkeypatch.setattr(
+        storage.ingestion,
+        "create_index_from_documents",
+        lambda *_args, **_kwargs: (object(), 1),
+    )
+
+    def record_build(_index, target, *, top_k):
+        target = Path(target)
+        builds.append(target)
+        staged_sidecar = target / retrievers.BM25_PERSIST_DIRNAME
+        staged_sidecar.mkdir()
+        (staged_sidecar / "corpus.jsonl").write_text("fresh", encoding="utf-8")
+        return True
+
+    monkeypatch.setattr(retrievers, "persist_bm25_retriever", record_build)
+    monkeypatch.setattr(source_pages, "persist_page_catalog", lambda *_args: None)
+
+    assert storage.create_index([object()], storage_dir) == 1
+    assert len(builds) == expected_builds
+    if profile == "vector":
+        assert not sidecar.exists()
+    else:
+        assert (sidecar / "corpus.jsonl").read_text(encoding="utf-8") == "fresh"
+
+
 @pytest.mark.asyncio
 async def test_resumable_rebuild_writes_bm25_sidecar_once_after_checkpoints(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
