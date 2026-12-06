@@ -322,6 +322,22 @@ def test_embedding_client_rejects_ollama_root_endpoint() -> None:
         EmbeddingClient(cfg)
 
 
+def test_embedding_client_accepts_ollama_endpoint_behind_path_prefix() -> None:
+    cfg = EmbeddingConfig(
+        model="nomic-embed-text",
+        api_key="sk-no-key-required",
+        base_url="https://gateway.example/ollama/api",
+        effective_url="https://gateway.example/ollama/api/embed",
+        binding="ollama",
+        provider_name="ollama",
+        provider_mode="local",
+    )
+
+    client = EmbeddingClient(cfg)
+
+    assert client.adapter.base_url == "https://gateway.example/ollama/api/embed"
+
+
 def test_embedding_client_rejects_openrouter_base_endpoint() -> None:
     cfg = EmbeddingConfig(
         model="qwen/qwen3-embedding-8b",
