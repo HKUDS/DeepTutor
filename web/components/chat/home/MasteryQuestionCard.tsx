@@ -18,6 +18,7 @@
  * page, not like a form to fill in.
  */
 
+import type { ActiveQuestionGroup } from "@/lib/learning-api";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -95,6 +96,7 @@ function OptionRow({
 }
 
 interface MasteryQuestionCardProps {
+  savedStates?: ActiveQuestionGroup["states"];
   question: MasteryQuestion;
   /** The gate's ruling, once it has been made. */
   grade: MasteryGradeResult | null;
@@ -364,7 +366,7 @@ const SingleMasteryQuestionCard = memo(function SingleMasteryQuestionCard({
 });
 
 function GroupedMasteryQuestionCard({
-  question, grade, answered, skipped, onSubmit, onSkip, onChallenge, rejectionKey,
+  question, grade, answered, skipped, onSubmit, onSkip, onChallenge, rejectionKey, savedStates,
 }: MasteryQuestionCardProps) {
   const { t } = useTranslation();
   const [answers, setAnswers] = useState<Record<string, { text: string; available: boolean }>>({});
@@ -375,7 +377,11 @@ function GroupedMasteryQuestionCard({
   const { sending, failed, submit } = useCardSubmission(onSubmit, rejectionKey, acknowledgementKey);
   const settled = ((answered || Boolean(grade)) && grade?.complete !== false && grade?.final !== false) || skipped === true;
   const locked = settled || sending || skipping;
-  const remaining = questions.filter((part) => !grade?.results?.some((result) => result.questionId === part.questionId && result.final !== false));
+  const remaining = questions.filter((part) => {
+    const state = savedStates?.[part.questionId];
+    const finalGrade = grade?.results?.some((result) => result.questionId === part.questionId && result.final !== false);
+    return (!state || state === "open") && !finalGrade;
+  });
   const drafted = remaining.filter((part) => Boolean(answers[part.questionId]?.text));
   const ready = questions.length >= 2 && drafted.length > 0 && drafted.every((part) => answers[part.questionId]?.available);
 
@@ -409,8 +415,10 @@ function GroupedMasteryQuestionCard({
     {question.prompt && <div className="font-serif font-semibold"><LearningText size={16}><InlineMarkdown content={question.prompt} /></LearningText></div>}
     {questions.map((part) => {
       const partGrade = grade?.results?.find((result) => result.questionId === part.questionId) ?? null;
+      const state = savedStates?.[part.questionId];
       return <SingleMasteryQuestionCard key={part.questionId} question={part} grade={partGrade}
-        answered={settled || (Boolean(partGrade) && partGrade?.final !== false)} skipped={skipped} submittedAnswer={partGrade?.learnerAnswer ?? ""}
+        answered={settled || state === "submitted" || state === "graded" || (Boolean(partGrade) && partGrade?.final !== false)}
+        skipped={skipped || state === "skipped"} submittedAnswer={partGrade?.learnerAnswer ?? ""}
         onSubmit={onSubmit} onChallenge={onChallenge} groupInput={{ locked, onChange: updateAnswer }} />;
     })}
     {!settled ? <div className="mt-3 flex items-center justify-between gap-3">

@@ -296,6 +296,10 @@ class LearnerOverrideRequest(BaseModel):
     note: str = Field(default="", max_length=500)
 
 
+class DeferObjectiveRequest(BaseModel):
+    note: str = Field(default="", max_length=500)
+
+
 def _topic_sources(items: list[TopicSourceRequest]) -> list[TopicSource]:
     return [
         TopicSource(
@@ -416,6 +420,7 @@ def _next_step_from_interaction(
 ) -> dict:
     return learning_policy.next_objective(
         progress,
+        interaction=interaction,
         pending_session_id=interaction.session_id if interaction is not None else "",
     ).to_dict()
 
@@ -470,6 +475,7 @@ def _topic_payload_from_snapshot(
         "next": learning_policy.next_objective(
             projected,
             now=moment,
+            interaction=active_interaction,
             pending_session_id=active_interaction.session_id if active_interaction else "",
         ).to_dict(),
         "map": learning_policy.map_summary(projected, now=moment),
@@ -964,6 +970,35 @@ async def set_learner_override(
     }
 
 
+@router.post("/topics/{path_id}/objectives/{kp_id}/defer")
+async def defer_learner_objective(path_id: str, kp_id: str, body: DeferObjectiveRequest):
+    """Let the learner move on even when the tutor failed to produce a usable card."""
+    from deeptutor.learning.service import MasteryInteractionError
+
+    _validate_book_id(path_id)
+    store = LearningStore()
+    progress = await asyncio.to_thread(store.load, path_id)
+    kp = learning_policy.find_knowledge_point(progress, kp_id)[0] if progress is not None else None
+    if progress is None or kp is None:
+        raise HTTPException(status_code=404, detail="Objective not found")
+    if learning_policy.is_mastered(progress, kp):
+        raise HTTPException(
+            status_code=409, detail=f"{kp.name!r} is already mastered, so there is nothing to defer"
+        )
+    async with _exclusive_path_mutation(path_id):
+        try:
+            progress, _ = await asyncio.to_thread(
+                LearningService(store).defer_objective, path_id, kp_id, note=body.note
+            )
+        except MasteryInteractionError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {
+        "status": "ok",
+        "path_revision": progress.version,
+        "map": learning_policy.map_summary(progress),
+    }
+
+
 @router.get("/topics/{path_id}/sessions")
 async def list_topic_sessions(path_id: str):
     _validate_book_id(path_id)
@@ -1185,7 +1220,7 @@ async def get_progress_map(book_id: str):
         "book_id": book_id,
         "name": learning_policy.path_display_name(progress),
         "path_revision": progress.version,
-        "next": learning_policy.next_objective(progress, now=moment).to_dict(),
+        "next": _next_step_payload(service.store, book_id, progress),
         "map": learning_policy.map_summary(progress, now=moment),
     }
 

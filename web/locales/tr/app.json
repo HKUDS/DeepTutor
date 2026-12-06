@@ -6908,5 +6908,10 @@
   "Sponsor": "Sponsor",
   "Get ModelGo Key": "ModelGo Anahtarı Al",
   "Configure in Settings": "Ayarlarda Yapılandır",
+  "Skip this knowledge point for now": "Bu bilgi noktasını şimdilik atla",
+  "Deferred for now": "Şimdilik ertelendi",
+  "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Uzmanlığı onaylamak ilerlemeye sayılır ve özgün değerlendirmeyi değiştirmez.",
+  "Skipping does not count as mastery. You can return to this knowledge point later.": "Atlamak, öğrenilmiş sayılmaz. Bu bilgi noktasına daha sonra dönebilirsin.",
+  "Optional note": "İsteğe bağlı not",
   "partners.invocationDeclined": "Reddedildi"
 }

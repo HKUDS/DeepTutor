@@ -104,7 +104,13 @@ export interface MasteryMap {
   modules: MapModule[];
 }
 
+export interface ActiveQuestionGroup {
+  question_id: string;
+  states: Record<string, "open" | "submitted" | "graded" | "skipped">;
+}
+
 export interface NextStep {
+  active_group?: ActiveQuestionGroup;
   action: string;
   knowledge_point_id: string;
   knowledge_point_name: string;
@@ -850,6 +856,22 @@ export function setMasteryObjectiveOverride(
       body: JSON.stringify({ mastered, note }),
     },
     mastered ? "mark objective mastered" : "restore objective assessment",
+  );
+}
+
+export function deferMasteryObjective(
+  pathId: string,
+  objectiveId: string,
+  note = "",
+): Promise<{ status: string; path_revision: number; map: MasteryMap }> {
+  return masteryJson(
+    `/api/mastery-paths/topics/${encodeURIComponent(pathId)}/objectives/${encodeURIComponent(objectiveId)}/defer`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ note }),
+    },
+    "defer objective",
   );
 }
 

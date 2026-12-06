@@ -6908,5 +6908,10 @@
   "Sponsor": "Sponsor",
   "Get ModelGo Key": "Get ModelGo Key",
   "Configure in Settings": "Configure in Settings",
+  "Skip this knowledge point for now": "Skip this knowledge point for now",
+  "Deferred for now": "Deferred for now",
+  "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Confirming mastery counts toward progress and keeps the original assessment unchanged.",
+  "Skipping does not count as mastery. You can return to this knowledge point later.": "Skipping does not count as mastery. You can return to this knowledge point later.",
+  "Optional note": "Optional note",
   "partners.invocationDeclined": "Declined"
 }
