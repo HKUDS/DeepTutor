@@ -234,7 +234,10 @@ def _drop_quiz_evidence_for_attempts(
 
 
 def _update_quiz_evidence_for_attempts(
-    progress: LearningProgress, attempts: list[QuizAttempt]
+    progress: LearningProgress,
+    attempts: list[QuizAttempt],
+    *,
+    verdict: dict | None = None,
 ) -> None:
     if not attempts:
         return
@@ -257,6 +260,21 @@ def _update_quiz_evidence_for_attempts(
         event.quality = {"correct": 1.0, "partial": 0.5, "incorrect": 0.0}[event.result]
         if event.hints_used and attempt.is_correct:
             event.quality = min(event.quality, 0.6)
+        # A semantic repair overwrites the verdict itself: keep the evidence's
+        # feedback / confidence / reference answer in step with the new one, or
+        # the objective detail shows the corrected result beside the original
+        # explanation and confidence (#3226). The fallback path has no verdict
+        # receipt, so it only clears fields a receipt would have written.
+        if verdict is not None:
+            event.confidence = verdict.get("confidence")
+            event.feedback = str(verdict.get("feedback") or "")
+            event.reference_answer = str(verdict.get("reference_answer") or "")
+            event.missing = str(verdict.get("missing") or "")
+        elif attempt.result:
+            event.confidence = None
+            event.feedback = ""
+            event.reference_answer = ""
+            event.missing = ""
 
 
 def assign_objective_identities(
@@ -2700,6 +2718,7 @@ class LearningService:
                 _update_quiz_evidence_for_attempts(
                     tx.progress,
                     [attempt for attempt in attempts if not attempt.voided],
+                    verdict=(_assessment or {}).get("receipt"),
                 )
 
             self._recompute_objective_state(tx.progress, kp_id, scheduler)

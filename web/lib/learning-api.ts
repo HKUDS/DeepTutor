@@ -238,9 +238,13 @@ export interface ObjectiveAttempt {
   question_id: string;
   prompt: string;
   answer: string;
+  result?: "correct" | "partial" | "incorrect";
   is_correct: boolean;
   error_type: string;
   at: number;
+  /** Kept for the audit trail but excluded from every effective count. */
+  voided?: boolean;
+  void_reason?: string;
 }
 
 export interface ObjectiveReview {
@@ -270,6 +274,10 @@ export interface LearningEvidence {
   response_time: number | null;
   session_id: string;
   turn_id: string;
+  feedback?: string;
+  reference_answer?: string;
+  missing?: string;
+  learner_answer?: string;
   visual_context?: { task?: string; sources?: { image_url: string; url: string; source_path: string }[]; hints_used?: number };
 }
 
@@ -300,6 +308,8 @@ export interface ObjectiveReport {
   threshold: number;
   attempts: ObjectiveAttempt[];
   correct_count: number;
+  /** Attempts still carrying live evidence (voided ones excluded). */
+  attempt_count?: number;
   explanation: string;
   review: ObjectiveReview | null;
   // These fields were added after the initial objective report contract.
