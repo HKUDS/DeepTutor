@@ -295,6 +295,32 @@ async def test_bare_name_tool_call_matching_an_offered_tool_is_executed(monkeypa
 
 
 @pytest.mark.asyncio
+async def test_multiple_assistant_messages_keep_all_tool_calls(monkeypatch) -> None:
+    _install_fake_sdk(monkeypatch)
+    FakeClient.script = [
+        [
+            FakeAssistantMessage([FakeToolUseBlock("toolu_1", "get_weather", {"city": "Hanoi"})]),
+            FakeAssistantMessage([FakeToolUseBlock("toolu_2", "get_weather", {"city": "Hue"})]),
+            FakeResultMessage("max turns", is_error=True),
+        ],
+    ]
+
+    provider = ClaudeCodeProvider()
+    response = await provider.chat(
+        messages=[{"role": "user", "content": "Weather in both cities?"}],
+        tools=[WEATHER_TOOL],
+        deeptutor_session_id="s1",
+    )
+
+    assert response.finish_reason == "tool_calls"
+    assert [(call.id, call.arguments["city"]) for call in response.tool_calls] == [
+        ("toolu_1", "Hanoi"),
+        ("toolu_2", "Hue"),
+    ]
+    await provider.aclose()
+
+
+@pytest.mark.asyncio
 async def test_bare_name_that_was_not_offered_is_still_ignored(monkeypatch) -> None:
     _install_fake_sdk(monkeypatch)
     FakeClient.script = [
