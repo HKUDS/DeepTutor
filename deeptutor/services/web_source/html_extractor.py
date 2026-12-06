@@ -516,12 +516,8 @@ def _element_to_markdown(el, base_url: str = "") -> str:
             if src:
                 src = _normalise_captured_url(src, base_url)
                 parts.append(f"![{alt}]({src})")
-        elif tag in ("div", "section", "span", "article", "main"):
-            parts.append(text)
         else:
-            inner_text = (child.text or "").strip()
-            if inner_text:
-                parts.append(inner_text)
+            # ``text`` already includes ``child.text``.
             parts.append(text)
 
         # Crucial: preserve the tail text (whitespace + text after this child).
