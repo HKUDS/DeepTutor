@@ -5,6 +5,13 @@ import { useTranslation } from 'react-i18next'
 import { loadPdfjs, outputScale, type PdfDocument } from '@/lib/pdfjs-loader'
 import type { AnnotationItem } from '@/lib/reading-api'
 import {
+  extractPdfPageLinks,
+  resolveInternalPdfLinkLocator,
+  type PdfDestinationDocument,
+  type PdfInternalLink,
+  type PdfPageLink,
+} from '@/lib/pdf-links'
+import {
   cropLayout,
   measurePageInkBox,
   pageImageBoxes,
@@ -46,6 +53,8 @@ export interface PdfPageProps {
   onCropRatio?: (locator: number, ratio: number) => void
   /** Reports a picture the reader clicked, in page-normalised coordinates. */
   onImageClick?: (locator: number, box: NormalisedBox) => void
+  /** Navigates to another page when the reader clicks an internal PDF link. */
+  onInternalLinkClick?: (targetLocator: number) => void
   /**
    * Cache key for the ink and picture measurements: a page that changes
    * material must never show the previous one's crop.
@@ -90,6 +99,13 @@ function copyPdfjsRootMetadata(source: HTMLElement, target: HTMLElement) {
  * The page keeps its measured height while inactive, so deactivating it does not
  * collapse the scroll container and yank the reader's position.
  */
+/** Whether the reader just completed a non-empty drag selection. */
+function hasActiveTextSelection(): boolean {
+  if (typeof window === 'undefined') return false
+  const selection = window.getSelection()
+  return Boolean(selection && !selection.isCollapsed && selection.toString().trim().length > 0)
+}
+
 /** Let pdf.js drop a page's decoded images and operator list. */
 function releasePage(doc: PdfDocument, locator: number) {
   void doc
@@ -113,6 +129,7 @@ export function PdfPage({
   initialInkBox,
   onCropRatio,
   onImageClick,
+  onInternalLinkClick,
   inkKey = `${doc ? 'doc' : 'none'}:${locator}`,
 }: PdfPageProps) {
   const { t } = useTranslation()
@@ -132,6 +149,8 @@ export function PdfPage({
   const measuredRef = useRef(false)
   // Same, for the operator list the picture hotspots come from.
   const picturesMeasuredRef = useRef(false)
+  // Same, for the link annotations read via `getAnnotations`.
+  const linksMeasuredRef = useRef(false)
   // `undefined` means "not measured yet"; `null` means "measured, nothing to
   // crop". Painting waits for the answer so a page is not drawn once at full
   // width and again at the cropped one.
@@ -154,6 +173,11 @@ export function PdfPage({
     boxes: NormalisedBox[]
   } | null>(null)
   const imageBoxes = imageState?.key === inkKey ? imageState.boxes : []
+  const [linkState, setLinkState] = useState<{
+    key: string
+    links: PdfPageLink[]
+  } | null>(null)
+  const pageLinks = active && linkState?.key === inkKey ? linkState.links : []
 
   const pageRatio = ratio ?? fallbackRatio
   const layout = useMemo(
@@ -242,6 +266,25 @@ export function PdfPage({
       cancelled = true
     }
   }, [doc, locator, inkKey, shouldMeasurePictures])
+
+  // -- embedded PDF links --------------------------------------------------
+
+  useEffect(() => {
+    if (!active) return
+    let cancelled = false
+    linksMeasuredRef.current = true
+    ;(async () => {
+      const page = await doc.getPage(locator)
+      if (cancelled) return
+      const links = await extractPdfPageLinks(page)
+      if (!cancelled) setLinkState({ key: inkKey, links })
+    })().catch(() => {
+      if (!cancelled) setLinkState({ key: inkKey, links: [] })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [active, doc, locator, inkKey])
 
   const textScale = baseWidth > 0 ? layout.fullWidth / baseWidth : 1
   const paintKey = `${layout.fullWidth}:${layout.visibleWidth}:${layout.fullHeight}:${layout.offsetX}`
@@ -402,7 +445,15 @@ export function PdfPage({
   useEffect(() => {
     // `cleanup` waits for a cancelled render to settle before it frees.
     // Only pages that were drawn: asking for the rest would load them.
-    if (retain || !(renderedRef.current || measuredRef.current || picturesMeasuredRef.current))
+    if (
+      retain ||
+      !(
+        renderedRef.current ||
+        measuredRef.current ||
+        picturesMeasuredRef.current ||
+        linksMeasuredRef.current
+      )
+    )
       return
     releasePage(doc, locator)
   }, [retain, doc, locator])
@@ -410,7 +461,12 @@ export function PdfPage({
   useEffect(
     () => () => {
       paintedLayoutRef.current = null
-      if (renderedRef.current || measuredRef.current || picturesMeasuredRef.current)
+      if (
+        renderedRef.current ||
+        measuredRef.current ||
+        picturesMeasuredRef.current ||
+        linksMeasuredRef.current
+      )
         releasePage(doc, locator)
     },
     [doc, locator]
@@ -420,6 +476,17 @@ export function PdfPage({
     () => annotations.filter(a => a.locator === locator),
     [annotations, locator]
   )
+
+  const handleInternalLink = (link: PdfInternalLink) => {
+    if (!onInternalLinkClick) return
+    void resolveInternalPdfLinkLocator(
+      doc as unknown as PdfDestinationDocument,
+      link,
+      locator
+    ).then(targetLocator => {
+      if (targetLocator !== null) onInternalLinkClick(targetLocator)
+    })
+  }
 
   return (
     <div
@@ -504,6 +571,57 @@ export function PdfPage({
             } as CSSProperties
           }
         />
+        {pageLinks.length > 0 && (
+          <div className="pointer-events-none absolute inset-0" data-pdf-link-layer>
+            {pageLinks.map(link =>
+              link.boxes.map((box, boxIndex) => {
+                const boxStyle: CSSProperties = {
+                  left: `${box.x0 * 100}%`,
+                  top: `${box.y0 * 100}%`,
+                  width: `${(box.x1 - box.x0) * 100}%`,
+                  height: `${(box.y1 - box.y0) * 100}%`,
+                }
+                const boxClass =
+                  'pointer-events-auto absolute block cursor-pointer rounded-[2px] transition-colors hover:bg-[var(--primary)]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]'
+                if (link.kind === 'external') {
+                  return (
+                    <a
+                      key={`${link.id}-${boxIndex}`}
+                      href={link.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      draggable={false}
+                      aria-label={link.url}
+                      onClick={event => {
+                        if (hasActiveTextSelection()) {
+                          event.preventDefault()
+                          return
+                        }
+                        event.stopPropagation()
+                      }}
+                      className={boxClass}
+                      style={boxStyle}
+                    />
+                  )
+                }
+                return (
+                  <button
+                    key={`${link.id}-${boxIndex}`}
+                    type="button"
+                    aria-label={t('Link')}
+                    onClick={event => {
+                      if (hasActiveTextSelection()) return
+                      event.stopPropagation()
+                      handleInternalLink(link)
+                    }}
+                    className={boxClass}
+                    style={boxStyle}
+                  />
+                )
+              })
+            )}
+          </div>
+        )}
         <AnnotationLayer
           annotations={pageAnnotations}
           highlightedAnnotationId={highlightedAnnotationId}
