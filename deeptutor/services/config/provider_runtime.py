@@ -467,7 +467,7 @@ TTS_PROVIDERS: dict[str, VoiceProviderSpec] = {
         label="Google Gemini",
         default_api_base="https://generativelanguage.googleapis.com/v1beta",
         adapter="gemini",
-        default_model="gemini-2.5-flash-preview-tts",
+        default_model="gemini-3.8-flash-tts",
     ),
     "openrouter": VoiceProviderSpec(
         label="OpenRouter",

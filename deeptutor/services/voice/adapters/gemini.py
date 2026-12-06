@@ -34,7 +34,7 @@ def _model_id(model: str) -> str:
         if stripped.startswith(prefix):
             stripped = stripped[len(prefix) :]
     if not stripped:
-        raise VoiceProviderError("Enter a Gemini TTS model such as gemini-2.5-flash-preview-tts.")
+        raise VoiceProviderError("Enter a Gemini TTS model such as gemini-3.8-flash-tts.")
     return stripped
 
 
