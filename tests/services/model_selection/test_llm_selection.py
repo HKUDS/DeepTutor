@@ -163,6 +163,14 @@ def test_llm_selection_to_dict_omits_reasoning_effort_when_unset():
     assert "reasoning_effort" not in selection.to_dict()
 
 
+def test_enabled_reasoning_levels_reach_chat_options():
+    catalog = _catalog()
+    catalog["services"]["llm"]["profiles"][0]["models"][0]["enabled_reasoning_efforts"] = ["low"]
+    option = list_llm_options(catalog)["options"][0]
+    assert option["enabled_reasoning_efforts"] == ["low"]
+    assert option["reasoning_control"] == {"mode": "levels", "levels": ["low"]}
+
+
 def test_list_llm_options_includes_reasoning_control():
     from deeptutor.services.model_selection.llm import list_llm_options
 
