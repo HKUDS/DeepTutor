@@ -10,6 +10,7 @@ import sqlite3
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from openpyxl import Workbook
+from openpyxl.chart import BarChart, Reference
 import pytest
 
 from deeptutor.api.routers import practice, question_notebook
@@ -245,6 +246,74 @@ def test_template_round_trips_and_formulas_are_rejected(bank):
     book.save(file)
     with pytest.raises(ValueError, match="formulas"):
         preview(file.getvalue(), "formulas.xlsx")
+
+
+def test_xlsx_import_skips_active_chartsheet_and_rejects_chart_only(bank):
+    _, _, client = bank
+
+    def _workbook_with_active_chartsheet(chart_index: int | None) -> bytes:
+        book = Workbook()
+        ws = book.active
+        ws.title = "Questions"
+        ws.append(["question", "correct_answer"])
+        ws.append(["2 + 2 = ?", "4"])
+        chart = BarChart()
+        chart.add_data(Reference(ws, min_col=2, min_row=2, max_row=2))
+        chartsheet = book.create_chartsheet(title="Chart", index=chart_index)
+        chartsheet.add_chart(chart)
+        book.active = chartsheet
+        buf = io.BytesIO()
+        book.save(buf)
+        book.close()
+        return buf.getvalue()
+
+    for chart_index in (0, None):
+        data = _workbook_with_active_chartsheet(chart_index)
+        parsed = preview(data, "with_chart.xlsx")
+        assert len(parsed["questions"]) == 1
+        assert parsed["questions"][0]["question"] == "2 + 2 = ?"
+        response = client.post(
+            "/practice/import/preview",
+            files={"file": ("with_chart.xlsx", data)},
+        )
+        assert response.status_code == 200
+        assert response.json()["valid"] == 1
+
+    # Chart-only workbook has no ordinary worksheet and should return 422, not 500.
+    chart_only = Workbook()
+    ws = chart_only.active
+    ws.append([1])
+    chart = BarChart()
+    chart.add_data(Reference(ws, min_col=1, min_row=1, max_row=1))
+    chartsheet = chart_only.create_chartsheet(title="Chart")
+    chartsheet.add_chart(chart)
+    chart_only.remove(ws)
+    chart_only.active = chartsheet
+    buf = io.BytesIO()
+    chart_only.save(buf)
+    chart_only.close()
+    with pytest.raises(ValueError, match="no active worksheet"):
+        preview(buf.getvalue(), "chart_only.xlsx")
+    rejected = client.post(
+        "/practice/import/preview",
+        files={"file": ("chart_only.xlsx", buf.getvalue())},
+    )
+    assert rejected.status_code == 422
+
+    # When an ordinary non-first worksheet is active, keep reading that active worksheet.
+    multi = Workbook()
+    multi.active.title = "Ignore"
+    multi.active.append(["question", "correct_answer"])
+    multi.active.append(["First sheet?", "No"])
+    second = multi.create_sheet("Target")
+    second.append(["question", "correct_answer"])
+    second.append(["Active sheet?", "Yes"])
+    multi.active = second
+    buf = io.BytesIO()
+    multi.save(buf)
+    multi.close()
+    parsed_multi = preview(buf.getvalue(), "multi.xlsx")
+    assert parsed_multi["questions"][0]["question"] == "Active sheet?"
 
 
 def test_multi_select_text_and_json_validation():
