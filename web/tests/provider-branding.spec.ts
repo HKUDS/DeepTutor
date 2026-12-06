@@ -4,6 +4,7 @@ import { describe, it, expect } from 'vitest'
 import {
   PROVIDER_ICONS,
   providerIconSpec,
+  providerBadge,
   formatProviderLabel,
   formatConfiguredProviderName,
 } from '../lib/provider-branding'
@@ -20,10 +21,13 @@ describe('provider branding', () => {
       ...Array.from(services.matchAll(/^    "([a-z_]+)": \w+ProviderSpec\(/gm), m => m[1]),
     ])
     // Y-API and google-browser-scraper have no verified official brand asset;
-    // retain the generic fallback.
+    // retain the generic fallback. `local` is the web_fetch extraction backend
+    // (FETCH_PROVIDERS), not a brandable search/LLM provider.
     const generic = new Set([
       'none', 'custom', 'custom_anthropic', 'custom_openai_sdk', 'custom_chat', 'y_api',
       'google_browser_scraper', 'xai', // No bundled verified xAI brand asset yet.
+      'litellm', // No bundled verified LiteLLM brand asset yet.
+      'local',
     ])
     expect(ids.size).toBeGreaterThan(50)
     for (const id of ids) {
@@ -53,6 +57,13 @@ describe('provider branding', () => {
     for (const id of ['my-gateway', '__proto__', 'constructor', '', null]) {
       expect(providerIconSpec(id)).toBeUndefined()
     }
+  })
+
+  it('marks partner and sponsor providers without labelling unrelated providers', () => {
+    expect(providerBadge('siliconflow')).toBe('Partner')
+    expect(providerBadge('modelgo')).toBe('Sponsor')
+    expect(providerBadge('openai')).toBeUndefined()
+    expect(providerBadge('__proto__')).toBeUndefined()
   })
 
   it('adds Chinese originals once and preserves user account names', () => {

@@ -15,7 +15,7 @@ os.environ["DEEPTUTOR_CHAT_ENGINE"] = "python"
 from starlette.routing import WebSocketRoute  # noqa: E402
 
 from deeptutor.api.main import _router_loader  # noqa: E402
-from deeptutor.api.router_loader import INDEX_PATH, source_fingerprint  # noqa: E402
+from deeptutor.api.router_index import INDEX_PATH, source_fingerprint  # noqa: E402
 
 routers = {}
 for reference, router in _router_loader.records.items():

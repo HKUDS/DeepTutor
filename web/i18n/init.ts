@@ -46,6 +46,11 @@ export async function ensureLanguage(language: AppLanguage) {
     i18n.addResourceBundle("zh", "app", zhApp, true, true);
   }
 
+  if (language === "zh-tw") {
+    const zhTwApp = (await import("@/locales/zh-tw/app.json")).default;
+    i18n.addResourceBundle("zh-tw", "app", zhTwApp, true, true);
+  }
+
   if (language === "fr") {
     const frApp = (await import("@/locales/fr/app.json")).default;
     i18n.addResourceBundle("fr", "app", frApp, true, true);
@@ -87,6 +92,14 @@ export async function ensureLanguage(language: AppLanguage) {
   if (language === "ko") {
     const koApp = (await import("@/locales/ko/app.json")).default;
     i18n.addResourceBundle("ko", "app", koApp, true, true);
+  }
+  if (language === "it") {
+    const itApp = (await import("@/locales/it/app.json")).default;
+    i18n.addResourceBundle("it", "app", itApp, true, true);
+  }
+  if (language === "hu") {
+    const huApp = (await import("@/locales/hu/app.json")).default;
+    i18n.addResourceBundle("hu", "app", huApp, true, true);
   }
 
 }

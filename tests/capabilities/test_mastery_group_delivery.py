@@ -1,12 +1,15 @@
 """Numbered assessments use durable cards, including resuming partial groups."""
 
+from concurrent.futures import ThreadPoolExecutor
 import json
+from threading import Barrier
 
 import pytest
 
 from deeptutor.capabilities.mastery.loop import MasteryLoopCapability
 from deeptutor.core.context import UnifiedContext
 from deeptutor.learning.models import (
+    InteractionStatus,
     KnowledgePoint,
     KnowledgeType,
     LearningModule,
@@ -437,3 +440,169 @@ async def test_visual_naming_a_source_still_fails(service, monkeypatch, referenc
     assert "Visual practice is unavailable" in result.content
     assert service.store.load("new-path").model_dump() == before
     assert service.store.get_active_interaction("new-path") is None
+
+
+def _assign_pending_session(service, session_id):
+    def update(tx):
+        interaction = tx.get_interaction("parent")
+        interaction.session_id = session_id
+        tx.put_interaction(interaction)
+
+    service.store.mutate("path", update)
+
+
+@pytest.mark.parametrize("session_id,created", [("old", False), ("new", True), ("", False)])
+def test_question_registration_respects_session_boundary(service, session_id, created):
+    _assign_pending_session(service, "old")
+    previous = service.store.get_active_interaction("path")
+    replacement = previous.question.model_copy(deep=True)
+    replacement.question_id = "fresh"
+    _, interaction, actual_created = service.register_question(
+        "path", replacement, session_id=session_id
+    )
+    assert actual_created is created
+    assert interaction.interaction_id == ("fresh" if created else "parent")
+    old = service.store.get_interaction("path", "parent")
+    assert old.status.value == ("abandoned" if created else "awaiting_input")
+    assert old.question == previous.question
+    assert service.store.load("path").quiz_attempts == []
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_choice_clarification_allows_fresh_practice(service, legacy):
+    _fresh_path(service)
+    question = PendingQuestion(
+        question_id="choice",
+        knowledge_point_id="one",
+        question_type="choice",
+        options=["A: One", "B: Two"],
+        expected_answer="B",
+    )
+    service.register_question("new-path", question, session_id="old")
+    service.mark_question_awaiting("new-path", interaction_id="choice")
+    reply = "Can you explain why B is an option?"
+    if legacy:
+        # Existing installations may have persisted this clarification as a pick.
+        def seed_old_row(tx):
+            interaction = tx.get_interaction("choice")
+            interaction.status = InteractionStatus.ANSWERED
+            interaction.user_answer = reply
+            tx.put_interaction(interaction)
+
+        service.store.mutate("new-path", seed_old_row)
+    else:
+        pending = service.record_question_answer("new-path", reply, interaction_id="choice")
+        assert pending.status == InteractionStatus.AWAITING_INPUT
+        assert not pending.user_answer
+
+    fresh = question.model_copy(update={"question_id": "fresh"})
+    _, active, created = service.register_question("new-path", fresh, session_id="new")
+    assert created and active.interaction_id == "fresh"
+    previous = service.store.get_interaction("new-path", "choice")
+    assert previous.status == InteractionStatus.ABANDONED
+    if legacy:
+        assert previous.user_answer == reply
+    assert service.store.load("new-path").quiz_attempts == []
+
+    # A later, recognizable selection still has to be graded before moving on.
+    answered = service.record_question_answer("new-path", "Two", interaction_id="fresh")
+    assert answered.status == InteractionStatus.ANSWERED
+    with pytest.raises(MasteryInteractionError, match="committed answers"):
+        service.register_question("new-path", question, session_id="third")
+    assert service.store.get_active_interaction("new-path").user_answer == "Two"
+
+
+def test_new_session_preserves_committed_ungraded_answers(service):
+    _assign_pending_session(service, "old")
+    service.record_question_answer("path", "", interaction_id="parent", answers={"one": "answer"})
+    before = service.store.get_active_interaction("path")
+    replacement = before.question.model_copy(deep=True)
+    replacement.question_id = "fresh"
+    with pytest.raises(MasteryInteractionError, match="committed answers"):
+        service.register_question("path", replacement, session_id="new")
+    assert service.store.get_active_interaction("path").model_dump() == before.model_dump()
+
+
+@pytest.mark.asyncio
+async def test_new_session_quiz_does_not_silently_replay_the_old_card(service, monkeypatch):
+    from deeptutor.capabilities.mastery import tools
+
+    _assign_pending_session(service, "old")
+    monkeypatch.setattr(tools, "_new_service", lambda: service)
+    result = await tools.MasteryQuizTool().execute(
+        _mastery_path_id="path",
+        _session_id="new",
+        _learner_message="Start practice",
+        knowledge_point_id="one",
+        question="What is one plus one?",
+        expected_answer="2",
+        question_type="open",
+        pending_action="replace",
+        replace_question_id="parent",
+        replacement_request="not a learner request",
+    )
+    assert result.success, result.content
+    new_id = result.metadata["mastery_question"]["question_id"]
+    assert new_id != "parent"
+    assert service.store.get_active_interaction("path").session_id == "new"
+    assert service.store.get_interaction("path", "parent").status.value == "abandoned"
+
+
+@pytest.mark.asyncio
+async def test_status_explains_cross_session_pending_card(service, monkeypatch):
+    from deeptutor.capabilities.mastery import tools
+
+    _assign_pending_session(service, "old")
+    monkeypatch.setattr(tools, "_new_service", lambda: service)
+    result = await tools.MasteryStatusTool().execute(_mastery_path_id="path", _session_id="new")
+    payload = json.loads(result.content)
+    assert payload["pending_interaction"]["session_id"] == "old"
+    assert "earlier conversation" in payload["pending_interaction"]["instruction"]
+
+
+def test_invalid_new_session_question_leaves_old_card_untouched(service):
+    _assign_pending_session(service, "old")
+    before = service.store.get_active_interaction("path")
+    replacement = before.question.model_copy(deep=True)
+    replacement.question_id = "fresh"
+    replacement.questions[0].knowledge_point_id = "missing-objective"
+    with pytest.raises(MasteryInteractionError, match="Unknown objective"):
+        service.register_question("path", replacement, session_id="new")
+    assert service.store.get_active_interaction("path").model_dump() == before.model_dump()
+
+
+def test_new_session_keeps_partial_group_grades_in_history(service):
+    _assign_pending_session(service, "old")
+    service.grade_interaction("path", answer="", question_id="parent", answers={"one": "answer"})
+    attempts = service.store.load("path").quiz_attempts
+    before = service.store.get_active_interaction("path")
+    replacement = before.question.model_copy(deep=True)
+    replacement.question_id = "fresh"
+    service.register_question("path", replacement, session_id="new")
+    old = service.store.get_interaction("path", "parent")
+    assert old.result == before.result
+    assert old.answers == before.answers
+    assert service.store.load("path").quiz_attempts == attempts
+
+
+def test_concurrent_fresh_session_retries_create_one_card(service):
+    _assign_pending_session(service, "old")
+    previous = service.store.get_active_interaction("path")
+    barrier = Barrier(2)
+
+    def register(index):
+        question = previous.question.model_copy(deep=True)
+        question.question_id = f"fresh-{index}"
+        barrier.wait(timeout=5)
+        return service.register_question("path", question, session_id="new")
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(register, [1, 2]))
+    assert sum(created for _, _, created in results) == 1
+    ids = {interaction.interaction_id for _, interaction, _ in results}
+    assert len(ids) == 1
+    assert service.store.get_active_interaction("path").interaction_id in ids
+    old = service.store.get_interaction("path", "parent")
+    assert old.status.value == "abandoned"
+    assert old.question == previous.question
+    assert service.store.load("path").quiz_attempts == []

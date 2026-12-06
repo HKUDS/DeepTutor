@@ -7,14 +7,18 @@ import argparse
 import asyncio
 from dataclasses import dataclass
 from datetime import datetime
+import hashlib
 import json
 import logging
 from pathlib import Path
-from typing import TYPE_CHECKING, List, Optional
+import shutil
+import sys
+from typing import TYPE_CHECKING, Any, List, Optional
 
 from deeptutor.knowledge.staging import content_hash, stage_source
 from deeptutor.services.config import resolve_llm_runtime_config
-from deeptutor.services.file_io import atomic_write_json
+from deeptutor.services.file_io import atomic_write_json, atomic_write_text
+from deeptutor.services.parsing.cache import cache_root_for, reclaim_sources
 from deeptutor.services.rag.factory import (
     DEFAULT_PROVIDER,
     LIGHTRAG_PROVIDER,
@@ -25,6 +29,7 @@ from deeptutor.services.rag.index_probe import provider_failure_summary
 from deeptutor.services.rag.index_versioning import list_kb_versions
 from deeptutor.services.rag.provider_binding import resolve_bound_provider
 from deeptutor.services.rag.service import RAGService
+from deeptutor.services.rag.visual_assets import VisualAssetStore
 from deeptutor.services.setup.data_volume import (
     DataVolumePermissionError,
     ensure_data_volume_writable,
@@ -131,6 +136,12 @@ def hashes_for_indexed_files(file_paths: list[str], raw_dir: Path) -> dict[str, 
 def remove_raw_document(kb_dir: Path, file_path: Path) -> RawDocumentRemoval:
     """Delete one staged raw file and drop its indexed-hash record.
 
+    Also reclaims the document's derived parse-cache entries, hashing the bytes
+    while they still exist. That is best-effort and never fails the delete; the
+    cache is shared across KBs, so a byte-identical copy in another KB loses its
+    entry too and re-parses on next use (see
+    :func:`deeptutor.services.parsing.cache.reclaim_sources`).
+
     Deliberately decoupled from :class:`DocumentAdder` (whose constructor
     requires a ready provider index): a KB stuck in an *error* state often has
     no index at all, yet its raw/ files must still be removable so the user can
@@ -139,6 +150,13 @@ def remove_raw_document(kb_dir: Path, file_path: Path) -> RawDocumentRemoval:
     vectors from an already-indexed file are cleared by a subsequent re-index,
     which the returned ``was_indexed`` flag lets the caller surface.
 
+    Source figures are dropped here too, because the vector index does not own
+    them: this is the single deletion layer shared by the HTTP route and the
+    GitHub/web source syncs, so cleaning up anywhere else leaves a path that
+    leaks. The manifest is keyed by ``_raw_hash_key`` — the same rule indexing
+    used to record ``source_path`` — so removal cannot miss assets that were
+    published under a nested raw/ path.
+
     ``file_path`` must already be sandbox-resolved under the KB's raw/ dir.
     """
     raw_dir = kb_dir / "raw"
@@ -146,7 +164,25 @@ def remove_raw_document(kb_dir: Path, file_path: Path) -> RawDocumentRemoval:
 
     target = file_path.resolve()
     if target.exists():
+        # Reclaim the derived parse cache while the bytes are still readable:
+        # the cache key is the source content hash. The cache root is derived
+        # from this KB's directory (a sibling of knowledge_bases/), not from the
+        # request scope, which is the account scope in library view. Reclaiming
+        # is best-effort (see ``reclaim_sources``); a cache failure must not
+        # block the delete.
+        try:
+            reclaim_sources([target], cache_root=cache_root_for(Path(kb_dir).parent))
+        except Exception as exc:  # noqa: BLE001 - cache cleanup is never fatal
+            logger.warning("Could not reclaim the parse cache for %s: %s", target, exc)
         target.unlink()
+
+    # Best-effort: the manifest may be corrupt or read-only, and reclaiming its
+    # bytes must never turn a user's delete into an error. ``remove_source`` is
+    # idempotent and does not create visual_assets/ for KBs that have none.
+    try:
+        VisualAssetStore(kb_dir).remove_source(hash_key)
+    except Exception as exc:  # noqa: BLE001 - asset cleanup is never fatal
+        logger.warning("Could not remove visual assets for %s: %s", hash_key, exc)
 
     metadata_file = kb_dir / "metadata.json"
     metadata = _read_metadata(metadata_file)
@@ -157,6 +193,270 @@ def remove_raw_document(kb_dir: Path, file_path: Path) -> RawDocumentRemoval:
         _write_metadata(metadata_file, metadata)
 
     return RawDocumentRemoval(rel_path=hash_key, was_indexed=was_indexed)
+
+
+def _normalize_rel_path(value: str) -> str:
+    return value.replace("\\", "/").strip("/")
+
+
+def _remap_rel_path(value: Any, old_rel: str, new_rel: str) -> str | None:
+    if not isinstance(value, str):
+        return None
+    normalized = _normalize_rel_path(value)
+    if normalized == old_rel:
+        return new_rel
+    if normalized.startswith(old_rel + "/"):
+        return new_rel + normalized[len(old_rel) :]
+    return None
+
+
+def _remap_file_path(value: Any, raw_dir: Path, old_rel: str, new_rel: str) -> str | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    direct = _remap_rel_path(value, old_rel, new_rel)
+    if direct is not None:
+        return direct
+    raw_resolved = raw_dir.resolve()
+    candidate = Path(value)
+    rel: Path | None = None
+    for root in (raw_dir, raw_resolved):
+        try:
+            rel = candidate.relative_to(root)
+            break
+        except ValueError:
+            continue
+    if rel is None:
+        try:
+            rel = candidate.resolve(strict=False).relative_to(raw_resolved)
+        except (OSError, ValueError):
+            return None
+    remapped = _remap_rel_path(rel.as_posix(), old_rel, new_rel)
+    return str(raw_resolved / remapped) if remapped is not None else None
+
+
+def _remap_metadata_dict(meta: dict[str, Any], raw_dir: Path, old_rel: str, new_rel: str) -> bool:
+    changed = False
+    remapped_key = _remap_rel_path(meta.get("document_key"), old_rel, new_rel)
+    if remapped_key is not None and meta.get("document_key") != remapped_key:
+        meta["document_key"] = remapped_key
+        changed = True
+
+    remapped_file_path = _remap_file_path(meta.get("file_path"), raw_dir, old_rel, new_rel)
+    if remapped_file_path is None and remapped_key is not None:
+        existing_path = meta.get("file_path")
+        if isinstance(existing_path, str) and existing_path.strip():
+            remapped_file_path = str(raw_dir.resolve() / remapped_key)
+    if remapped_file_path is not None and meta.get("file_path") != remapped_file_path:
+        meta["file_path"] = remapped_file_path
+        changed = True
+    return changed
+
+
+def _remap_node_dict(node_data: dict[str, Any], raw_dir: Path, old_rel: str, new_rel: str) -> bool:
+    changed = False
+    meta = node_data.get("metadata")
+    if isinstance(meta, dict) and _remap_metadata_dict(meta, raw_dir, old_rel, new_rel):
+        changed = True
+
+    relationships = node_data.get("relationships")
+    if not isinstance(relationships, dict):
+        return changed
+    for related in relationships.values():
+        items = related if isinstance(related, list) else [related]
+        for item in items:
+            if isinstance(item, dict):
+                rel_meta = item.get("metadata")
+                if isinstance(rel_meta, dict) and _remap_metadata_dict(
+                    rel_meta, raw_dir, old_rel, new_rel
+                ):
+                    changed = True
+    return changed
+
+
+def _relocate_file_hashes(kb_dir: Path, old_rel: str, new_rel: str) -> None:
+    metadata_file = kb_dir / "metadata.json"
+    if not metadata_file.exists():
+        return
+    metadata = json.loads(metadata_file.read_text(encoding="utf-8"))
+    hashes = metadata.get("file_hashes")
+    if not isinstance(hashes, dict):
+        return
+    updated: dict[str, Any] = {}
+    changed = False
+    for key, digest in hashes.items():
+        remapped = _remap_rel_path(key, old_rel, new_rel)
+        if remapped is not None and remapped != key:
+            updated[remapped] = digest
+            changed = True
+        else:
+            updated[key] = digest
+    if changed:
+        metadata["file_hashes"] = updated
+        _write_metadata(metadata_file, metadata)
+
+
+def _relocate_source_pages(storage_dir: Path, old_rel: str, new_rel: str) -> None:
+    catalog_path = storage_dir / "source_pages.json"
+    if not catalog_path.is_file():
+        return
+    payload = json.loads(catalog_path.read_text(encoding="utf-8"))
+    pages = payload.get("pages") if isinstance(payload, dict) else None
+    if not isinstance(pages, list):
+        return
+    changed = False
+    for page in pages:
+        if not isinstance(page, dict):
+            continue
+        remapped = _remap_rel_path(page.get("document_key"), old_rel, new_rel)
+        if remapped is not None and page.get("document_key") != remapped:
+            page["document_key"] = remapped
+            changed = True
+    if changed:
+        atomic_write_json(catalog_path, payload)
+
+
+def _relocate_docstore(storage_dir: Path, raw_dir: Path, old_rel: str, new_rel: str) -> bool:
+    docstore_path = storage_dir / "docstore.json"
+    if not docstore_path.is_file():
+        return False
+    payload = json.loads(docstore_path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        return False
+
+    changed = False
+    ref_docs = payload.get("docstore/ref_doc_info")
+    if isinstance(ref_docs, dict):
+        for info in ref_docs.values():
+            if isinstance(info, dict) and isinstance(info.get("metadata"), dict):
+                if _remap_metadata_dict(info["metadata"], raw_dir, old_rel, new_rel):
+                    changed = True
+
+    nodes = payload.get("docstore/data")
+    if isinstance(nodes, dict):
+        for wrapper in nodes.values():
+            if isinstance(wrapper, dict) and isinstance(wrapper.get("__data__"), dict):
+                if _remap_node_dict(wrapper["__data__"], raw_dir, old_rel, new_rel):
+                    changed = True
+
+    if changed:
+        atomic_write_json(docstore_path, payload)
+    return changed
+
+
+def _corpus_line_offsets(raw_bytes: bytes) -> list[int]:
+    offsets: list[int] = []
+    pos = 0
+    for line_bytes in raw_bytes.splitlines(keepends=True):
+        offsets.append(pos)
+        pos += len(line_bytes)
+    return offsets
+
+
+def _write_bm25_snapshot(storage_dir: Path, persist_dir: Path) -> None:
+    docstore_path = storage_dir / "docstore.json"
+    snapshot_path = persist_dir / "snapshot.json"
+    if not docstore_path.is_file() or not snapshot_path.is_file():
+        return
+    with docstore_path.open("rb") as docstore:
+        docstore_digest = hashlib.file_digest(docstore, "sha256").hexdigest()
+    snapshot = {
+        "docstore_sha256": docstore_digest,
+        "files": {
+            path.name: path.stat().st_size
+            for path in persist_dir.iterdir()
+            if path.name != "snapshot.json" and path.is_file()
+        },
+    }
+    atomic_write_text(snapshot_path, json.dumps(snapshot))
+
+
+def _relocate_bm25_corpus(persist_dir: Path, raw_dir: Path, old_rel: str, new_rel: str) -> bool:
+    corpus_path = persist_dir / "corpus.jsonl"
+    if not corpus_path.is_file():
+        return False
+    raw_lines = corpus_path.read_text(encoding="utf-8").splitlines()
+    updated_lines: list[str] = []
+    changed = False
+    for line in raw_lines:
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        if not isinstance(row, dict):
+            raise ValueError("BM25 corpus row must be a JSON object")
+        row_changed = _remap_metadata_dict(row, raw_dir, old_rel, new_rel)
+        node_content = row.get("_node_content")
+        if isinstance(node_content, str):
+            inner = json.loads(node_content)
+            if isinstance(inner, dict) and _remap_node_dict(inner, raw_dir, old_rel, new_rel):
+                row["_node_content"] = json.dumps(inner, ensure_ascii=False)
+                row_changed = True
+        if row_changed:
+            changed = True
+        updated_lines.append(json.dumps(row, ensure_ascii=False))
+
+    if changed:
+        new_corpus = ("\n".join(updated_lines) + "\n") if updated_lines else ""
+        atomic_write_text(corpus_path, new_corpus)
+    mmindex_path = persist_dir / "corpus.mmindex.json"
+    if mmindex_path.is_file():
+        # Recompute from the persisted bytes even when resuming after the corpus write.
+        offsets = _corpus_line_offsets(corpus_path.read_bytes())
+        atomic_write_text(mmindex_path, json.dumps(offsets))
+    return changed
+
+
+def _relocate_bm25_sidecar(
+    storage_dir: Path, persist_dir: Path, raw_dir: Path, old_rel: str, new_rel: str
+) -> None:
+    try:
+        _relocate_bm25_corpus(persist_dir, raw_dir, old_rel, new_rel)
+    except (ValueError, UnicodeError) as exc:
+        logger.warning("Dropping unreadable BM25 sidecar %s: %s", persist_dir, exc)
+        shutil.rmtree(persist_dir)
+        return
+    _write_bm25_snapshot(storage_dir, persist_dir)
+
+
+def _kb_storage_dirs(kb_dir: Path) -> list[Path]:
+    seen: set[Path] = set()
+    dirs: list[Path] = []
+    for entry in list_kb_versions(kb_dir):
+        storage_path = entry.get("storage_path")
+        if not storage_path:
+            continue
+        candidate = Path(str(storage_path)).resolve()
+        if candidate not in seen and candidate.is_dir():
+            seen.add(candidate)
+            dirs.append(candidate)
+    return dirs
+
+
+def relocate_raw_document_metadata(kb_dir: Path, old_rel_path: str, new_rel_path: str) -> None:
+    """Keep KB hash records, page catalogs, and docstores aligned after a move.
+
+    Handles both single-file moves and whole-folder moves (prefix match with a
+    path boundary) without triggering re-embedding or rebuilding BM25 in-process.
+    """
+    old_rel = _normalize_rel_path(old_rel_path)
+    new_rel = _normalize_rel_path(new_rel_path)
+    if not old_rel or not new_rel or old_rel == new_rel:
+        return
+
+    raw_dir = kb_dir / "raw"
+
+    VisualAssetStore(kb_dir).move_source(old_rel, new_rel)
+    _relocate_file_hashes(kb_dir, old_rel, new_rel)
+    for storage_dir in _kb_storage_dirs(kb_dir):
+        _relocate_source_pages(storage_dir, old_rel, new_rel)
+        _relocate_docstore(storage_dir, raw_dir, old_rel, new_rel)
+        persist_dir = storage_dir / "bm25_retriever"
+        if persist_dir.is_dir():
+            _relocate_bm25_sidecar(storage_dir, persist_dir, raw_dir, old_rel, new_rel)
+
+    storage_module = sys.modules.get("deeptutor.services.rag.pipelines.llamaindex.storage")
+    clear_cache = getattr(storage_module, "clear_index_cache", None)
+    if callable(clear_cache):
+        clear_cache()
 
 
 class DocumentAdder:
@@ -357,6 +657,20 @@ class DocumentAdder:
 
         rag_service = RAGService(kb_base_dir=str(self.base_dir), provider=self.rag_provider)
         total_files = len(new_files)
+
+        def on_progress(current: int, total: int) -> None:
+            if self.progress_tracker is None:
+                return
+            from deeptutor.knowledge.progress_tracker import ProgressStage
+
+            self.progress_tracker.update(
+                ProgressStage.PROCESSING_DOCUMENTS,
+                message_key="Embedding batches: {{current}}/{{total}}",
+                message_params={"current": current, "total": total},
+                current=current,
+                total=total,
+            )
+
         if self.progress_tracker is not None:
             from deeptutor.knowledge.progress_tracker import ProgressStage
 
@@ -372,6 +686,8 @@ class DocumentAdder:
                 self.kb_name,
                 [str(path) for path in new_files],
                 indexed_file_callback=on_indexed,
+                progress_callback=on_progress,
+                task_id=self.progress_tracker.task_id if self.progress_tracker is not None else "",
             )
         except PermissionError as exc:
             logger.exception("Permission denied while indexing a LlamaIndex batch: %s", exc)

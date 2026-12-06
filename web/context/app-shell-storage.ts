@@ -31,6 +31,9 @@ const SUPPORTED_RESPONSE_LANGUAGE_CODES: readonly ResponseLanguage[] = [
   "ms",
   "vi",
   "tr",
+  "hi",
+  "hu",
+  "fa",
 ];
 
 export function isResponseLanguage(value: unknown): value is ResponseLanguage {
@@ -41,26 +44,49 @@ export function isResponseLanguage(value: unknown): value is ResponseLanguage {
 const RESPONSE_LANGUAGE_ALIASES: Record<string, ResponseLanguage> = {
   "simplified chinese": "zh",
   "traditional chinese": "zh-tw",
+  "简体中文": "zh",
+  "繁體中文": "zh-tw",
+  "中文": "zh",
   chinese: "zh",
   japanese: "ja",
+  "日本語": "ja",
   korean: "ko",
+  "한국어": "ko",
   spanish: "es",
+  "español": "es",
+  espanol: "es",
   french: "fr",
+  "français": "fr",
+  francais: "fr",
   german: "de",
+  deutsch: "de",
   russian: "ru",
+  "русский": "ru",
   portuguese: "pt",
   "português": "pt",
   turkish: "tr",
   "türkçe": "tr",
   italian: "it",
+  italiano: "it",
   arabic: "ar",
   polish: "pl",
+  polski: "pl",
   ukrainian: "uk",
+  "українська": "uk",
   malay: "ms",
   "bahasa melayu": "ms",
   vietnamese: "vi",
   "tiếng việt": "vi",
+  "tieng viet": "vi",
+  hindi: "hi",
+  "हिन्दी": "hi",
+  "हिंदी": "hi",
   "zh-cn": "zh",
+  hungarian: "hu",
+  magyar: "hu",
+  persian: "fa",
+  farsi: "fa",
+  "فارسی": "fa",
 };
 
 export const ACTIVE_SESSION_STORAGE_KEY = "deeptutor.activeSessionId.tab";
@@ -137,14 +163,25 @@ export function resolveResponseLanguage(
   legacyLanguage: string | null | undefined = "en",
 ): ResponseLanguage {
   const code = value?.trim().toLowerCase().replaceAll("_", "-");
+  if (
+    code === "zh-tw" ||
+    code === "zh-hk" ||
+    code === "zh-mo" ||
+    code?.startsWith("zh-hant")
+  ) {
+    return "zh-tw";
+  }
   if ((SUPPORTED_RESPONSE_LANGUAGE_CODES as readonly string[]).includes(code ?? "")) {
     return code as ResponseLanguage;
+  }
+  if (code && code in RESPONSE_LANGUAGE_ALIASES) {
+    return RESPONSE_LANGUAGE_ALIASES[code];
   }
   const base = code?.split("-", 1)[0];
   if ((SUPPORTED_RESPONSE_LANGUAGE_CODES as readonly string[]).includes(base ?? "")) {
     return base as ResponseLanguage;
   }
-  return RESPONSE_LANGUAGE_ALIASES[code ?? ""] ?? normalizeLanguage(legacyLanguage);
+  return normalizeLanguage(legacyLanguage);
 }
 
 export function readStoredLanguage(): AppLanguage {
@@ -217,6 +254,25 @@ export function readStoredResponseLanguage(): ResponseLanguage {
   } catch {
     return "en";
   }
+}
+
+export function effectiveResponseLanguage(
+  fallbackLanguage?: string | null,
+): ResponseLanguage {
+  if (hasStoredResponseLanguage() || hasStoredLanguage()) {
+    return readStoredResponseLanguage();
+  }
+  return resolveResponseLanguage(fallbackLanguage, "en");
+}
+
+export function subscribeResponseLanguage(onChange: () => void): () => void {
+  if (typeof window === "undefined") return () => undefined;
+  window.addEventListener(RESPONSE_LANGUAGE_EVENT, onChange);
+  window.addEventListener("storage", onChange);
+  return () => {
+    window.removeEventListener(RESPONSE_LANGUAGE_EVENT, onChange);
+    window.removeEventListener("storage", onChange);
+  };
 }
 
 export function writeStoredResponseLanguage(language: ResponseLanguage): void {

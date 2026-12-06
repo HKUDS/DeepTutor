@@ -33,9 +33,9 @@ import { useTranslation } from "react-i18next";
 
 import { ChatMessageList } from "@/features/chat/messages";
 import { buildSessionActivity } from "@/components/chat/home/SessionActivityPanel";
-import SessionViewerPanel, {
+import LazySessionViewerPanel, {
   type SessionViewerPanelHandle,
-} from "@/components/chat/home/SessionViewerPanel";
+} from "@/components/chat/home/LazySessionViewerPanel";
 import { ChatViewerBridges } from "@/components/chat/home/ChatViewerBridges";
 import {
   type MessageAttachment,
@@ -409,30 +409,9 @@ export function ReadingCompanion({
         // without it the browser's own scroll anchoring fights the pin every
         // time a code block or KaTeX span reflows.
         data-chat-scroll-root="true"
-        onScroll={() => {
-          const container = messagesContainerRef.current;
-          if (!container) return;
-          const distanceFromBottom =
-            container.scrollHeight -
-            container.scrollTop -
-            container.clientHeight;
-          // Arm-only while streaming: the exported handler decides "did the
-          // user move?" by distance-from-bottom alone, a fine proxy in a
-          // 960px column but not in this 380px one — a single paragraph
-          // reflowing mid-answer can clear 80px with no user intent at all,
-          // and using that to RELEASE the pin mid-turn used to kill it
-          // halfway through a reply. Confirming the user scrolled back near
-          // the bottom is safe either way, though — that's a real "let me
-          // keep following" signal regardless of column width — so only that
-          // direction runs unconditionally; releasing on distance alone
-          // waits for the turn to finish (a gesture already releases it
-          // instantly and unconditionally, inside the hook itself).
-          if (distanceFromBottom < 80) {
-            shouldAutoScrollRef.current = true;
-          } else if (!state.isStreaming) {
-            handleMessagesScroll();
-          }
-        }}
+        // The shared gesture-aware heuristic, unconditionally — the same
+        // handler /chat uses.
+        onScroll={handleMessagesScroll}
         // No rule above the composer: the last lines fade out instead, so the
         // composer floats over the conversation as it does on /chat. The
         // bottom padding keeps that fade over empty space, not the last line.
@@ -477,6 +456,7 @@ export function ReadingCompanion({
           <CompanionWelcome hasMaterial={Boolean(material)} />
         )}
         <ReadingActionCards
+          selection={selection}
           sessionId={state.sessionId}
           onFollowUp={followUpCard}
         />
@@ -522,7 +502,7 @@ export function ReadingCompanion({
       {/* Fixed right-hand drawer, the same component /chat opens. It overlays
           the companion rather than squeezing it: at this width a third column
           would leave nothing readable. */}
-      <SessionViewerPanel
+      <LazySessionViewerPanel
         ref={viewerPanelRef}
         open={viewerOpen}
         sessionId={state.sessionId}

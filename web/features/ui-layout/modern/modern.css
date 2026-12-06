@@ -33,7 +33,7 @@
   --popover-foreground: #37352f;
   --secondary-foreground: #37352f;
   --accent-foreground: #37352f;
-  --muted-foreground: #787774;
+  --muted-foreground: #6b6965;
   --secondary: #f8f8f7;
   --muted: #f1f1ef;
   --accent: rgb(55 53 47 / 0.06);
@@ -198,6 +198,19 @@
 .dt-category-content > .dt-overview-row:first-child, .dt-category-content > div > .dt-overview-row:first-child { margin-top: 10px; }
 .dt-learning-record-list { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 8px; }
 .dt-learning-record-list:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; border-radius: 7px; }
+.dt-record-type-filter {
+  position: relative; display: flex; align-items: center; flex-shrink: 0;
+  gap: 8px; margin: 0 8px 8px; padding: 0 10px; min-width: 0; height: 34px;
+  border-radius: 7px; color: var(--muted-foreground); background: var(--background);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.dt-record-type-filter:focus-within { outline: 2px solid var(--ring); outline-offset: 2px; }
+.dt-record-type-filter > svg { flex-shrink: 0; pointer-events: none; }
+.dt-record-type-filter select {
+  flex: 1; min-width: 0; height: 100%; appearance: none; cursor: pointer;
+  background: transparent; color: var(--foreground); font-size: 12.5px; outline: none;
+}
+.dt-record-type-filter option { background: var(--background); color: var(--foreground); }
 /* Record lists (conversations, learning, partner conversations): one heading
    with sort and search on its right, then the rows by day. */
 .dt-record-header { flex-shrink: 0; padding-top: 12px; }
@@ -246,6 +259,11 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
 .dt-record-loose { padding: 0 0 0 4px; }
 /* Their times line up with the records' own. */
 .dt-record-children [role="button"], .dt-record-loose [role="button"] { padding-right: var(--dt-nav-pad-x); }
+/* The questions of a collapsed practice set, under its single row. */
+.dt-record-question { display: flex; align-items: center; gap: 6px; min-height: var(--dt-nav-row); padding: 0 var(--dt-nav-pad-x) 0 calc(var(--dt-nav-gap) - 3px); border-radius: var(--dt-nav-radius); color: var(--dt-nav-ink); font-size: var(--dt-nav-list-text); transition: background-color 130ms, color 130ms; }
+.dt-record-question:hover, .dt-record-question.is-active { background: var(--accent); color: var(--foreground); }
+.dt-record-question.is-active { font-weight: 500; }
+.dt-record-question:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 
 /* ---- Sidebar header: the workspace menu ------------------------------ */
 .dt-sidebar-header { display: flex; align-items: center; gap: 4px; height: 52px; padding: 0 8px; flex-shrink: 0; }
@@ -273,7 +291,7 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
 .dt-popover {
   position: absolute; z-index: 60; top: calc(100% + 4px); left: 0;
   padding: 6px; border-radius: var(--dt-radius-lg); background: var(--popover); color: var(--popover-foreground);
-  box-shadow: var(--dt-shadow-md); transform-origin: top left; animation: dt-pop-in 140ms var(--dt-ease);
+  box-shadow: var(--dt-shadow-md); transform-origin: top left; animation: dt-popover-in 140ms var(--dt-ease);
 }
 .dt-workspace-panel { width: max(100%, 260px); }
 .dt-menu-label { padding: 6px 8px 4px; font-size: 11.5px; font-weight: 500; color: var(--muted-foreground); }
@@ -284,13 +302,19 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
 .dt-menu-item:hover, .dt-menu-item:focus-visible, .dt-menu-slot :is(a, button):hover { background: var(--accent); outline: none; }
 .dt-menu-item.is-quiet { color: var(--muted-foreground); }
 .dt-menu-item > svg { flex-shrink: 0; opacity: .8; }
+.dt-menu-slot:empty { display: none; }
+.dt-menu-slot:not(:empty) { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
 .dt-menu-slot :is(a, button) { color: var(--foreground) !important; background: transparent; }
 .dt-menu-divider { height: 1px; margin: 6px 4px; background: var(--border); }
 .dt-menu-footer { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 0 8px; font-size: 11.5px; color: var(--muted-foreground); }
-@keyframes dt-pop-in { from { opacity: 0; transform: scale(.97) translateY(-2px); } to { opacity: 1; transform: none; } }
+/* Menus and palettes rise from their trigger, so they scale up a touch from a
+   nudged-up position. Named separately from globals' `dt-pop-in` (the card lift
+   used by `.animate-pop-in`): a duplicate `@keyframes` is last-one-wins, which
+   silently made every card entrance use this popover curve. */
+@keyframes dt-popover-in { from { opacity: 0; transform: scale(.97) translateY(-2px); } to { opacity: 1; transform: none; } }
 
-/* ---- Sidebar footer: one generous new-conversation button ------------ */
-.dt-sidebar-footer { flex-shrink: 0; padding: 8px 10px 12px; }
+/* ---- Sidebar footer: new-conversation pill + settings button --------- */
+.dt-sidebar-footer { display: flex; align-items: center; gap: 8px; flex-shrink: 0; padding: 8px 10px 12px; }
 .dt-new-conversation {
   display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 40px;
   border-radius: 999px; background: var(--background); color: var(--foreground);
@@ -301,13 +325,23 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
 .dt-new-conversation:hover { box-shadow: var(--dt-shadow-md); }
 .dt-new-conversation:active { transform: scale(.985); }
 .dt-new-conversation:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.dt-sidebar-settings {
+  display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center;
+  width: 40px; height: 40px; border-radius: 999px;
+  background: var(--background); color: var(--muted-foreground);
+  box-shadow: var(--dt-shadow-sm);
+  transition: box-shadow 160ms var(--dt-ease), transform 160ms var(--dt-ease), color 160ms;
+}
+.dt-sidebar-settings:hover { color: var(--foreground); box-shadow: var(--dt-shadow-md); }
+.dt-sidebar-settings:active { transform: scale(.96); }
+.dt-sidebar-settings:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 
 /* ---- ⌘K command palette --------------------------------------------- */
 .dt-palette-backdrop { position: fixed; inset: 0; z-index: 900; display: flex; justify-content: center; align-items: flex-start; padding: 12vh 16px 16px; background: rgb(15 15 15 / 0.32); animation: dt-fade-in 120ms ease-out; }
 .dt-palette {
   display: flex; flex-direction: column; width: min(640px, 100%); max-height: min(560px, 76vh); overflow: hidden;
   border-radius: 14px; background: var(--popover); color: var(--popover-foreground); box-shadow: var(--dt-shadow-md);
-  animation: dt-pop-in 160ms var(--dt-ease);
+  animation: dt-popover-in 160ms var(--dt-ease);
 }
 .dt-palette-field { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 16px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
 .dt-palette-field input { flex: 1; min-width: 0; background: transparent; font-size: 15px; outline: none; color: var(--foreground); }
@@ -347,6 +381,11 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
 :root[data-ui-layout="modern"] .dt-composer-surface textarea,
 :root[data-ui-layout="modern"] .dt-composer-surface .dt-composer-lead { font-size: 15.5px; line-height: 1.6; letter-spacing: -0.003em; }
 :root[data-ui-layout="modern"] .dt-composer-surface textarea::placeholder { color: rgb(var(--dt-ink) / 0.4); }
+/* Glass --card is translucent; keep the surface opaque so the tucked tray
+   does not show through the composer (#2329). */
+:root[data-ui-layout="modern"].theme-glass .dt-composer-surface {
+  background: var(--surface-raised);
+}
 
 /* What this message uses, written at its start: blue words the text runs
    on after, the way a command reads. Each turns into a remove mark on hover;
@@ -385,12 +424,12 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
    The layout box stays put either way, so nothing around the composer
    shifts while the sheet does. */
 .dt-composer-tray {
-  --dt-tray-tuck: 20px;
-  /* What shows when open is 3px gap + 26px row + 4px edge; folding takes
+  --dt-tray-tuck: 14px;
+  /* What shows when open is 2px gap + 24px row + 3px edge; folding takes
      all of it but a 10px lip. A plain length: the script reads it. */
-  --dt-tray-travel: 23px;
+  --dt-tray-travel: 19px;
   position: relative; top: calc((var(--dt-tray-reveal, 1) - 1) * var(--dt-tray-travel));
-  margin-top: calc(-1 * var(--dt-tray-tuck)); padding: calc(var(--dt-tray-tuck) + 3px) 8px 4px; border-radius: 20px;
+  margin-top: calc(-1 * var(--dt-tray-tuck)); padding: calc(var(--dt-tray-tuck) + 2px) 8px 3px; border-radius: 20px;
   background: color-mix(in srgb, var(--secondary) 55%, var(--background));
   box-shadow: inset 0 0 0 1px rgb(var(--dt-ink, 55 53 47) / 0.06);
   container: dt-tray / inline-size;
@@ -432,8 +471,8 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
 .dt-tray-menu.is-end { margin-left: auto; }
 .dt-tray-menu.is-end ~ .dt-tray-menu.is-end { margin-left: 0; }
 .dt-tray-button {
-  display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 26px; padding: 0 8px;
-  border-radius: 8px; font-size: 12.5px; white-space: nowrap; color: rgb(var(--dt-ink, 55 53 47) / 0.72);
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 24px; padding: 0 7px;
+  border-radius: 8px; font-size: 12px; white-space: nowrap; color: rgb(var(--dt-ink, 55 53 47) / 0.72);
   transition: background-color 140ms, color 140ms, transform 120ms;
 }
 .dt-tray-button:hover, .dt-tray-button[aria-expanded="true"] { background: rgb(var(--dt-ink, 55 53 47) / 0.06); color: var(--foreground); }

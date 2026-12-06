@@ -311,9 +311,15 @@ def _looks_like_chrome(el) -> bool:
 
 
 def _remove_element(el) -> None:
-    """Detach an lxml element when it still has a parent."""
+    """Detach an lxml element while preserving its following text."""
     parent = el.getparent()
     if parent is not None:
+        if el.tail:
+            previous = el.getprevious()
+            if previous is not None:
+                previous.tail = (previous.tail or "") + el.tail
+            else:
+                parent.text = (parent.text or "") + el.tail
         parent.remove(el)
 
 
@@ -510,12 +516,8 @@ def _element_to_markdown(el, base_url: str = "") -> str:
             if src:
                 src = _normalise_captured_url(src, base_url)
                 parts.append(f"![{alt}]({src})")
-        elif tag in ("div", "section", "span", "article", "main"):
-            parts.append(text)
         else:
-            inner_text = (child.text or "").strip()
-            if inner_text:
-                parts.append(inner_text)
+            # ``text`` already includes ``child.text``.
             parts.append(text)
 
         # Crucial: preserve the tail text (whitespace + text after this child).

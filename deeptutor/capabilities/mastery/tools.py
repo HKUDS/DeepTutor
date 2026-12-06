@@ -44,6 +44,7 @@ from deeptutor.capabilities.mastery.mode import (
     tool_is_allowed,
     wrong_mode_message,
 )
+from deeptutor.capabilities.mastery.record_tool import MasteryRecordTool
 from deeptutor.core.tool_protocol import BaseTool, ToolDefinition, ToolParameter, ToolResult
 
 # ``learning.models`` and ``learning.policy`` only depend on pydantic — safe to
@@ -85,6 +86,7 @@ from deeptutor.learning.question_card import (
     build_grade_result,
     build_question_card,
 )
+from deeptutor.utils.text_display import inline_formatting_markers
 
 if TYPE_CHECKING:
     from deeptutor.learning.models import LearningProgress
@@ -93,6 +95,7 @@ if TYPE_CHECKING:
 # Tool names the pipeline mounts together when a mastery path is active. Kept
 # here so the mount policy and the registration list can't disagree.
 MASTERY_TOOL_NAMES: tuple[str, ...] = (
+    "mastery_record",
     "mastery_prepare_lesson",
     "mastery_status",
     "mastery_quiz",
@@ -163,6 +166,64 @@ def _question_bank_type(question_type: str) -> str:
     return "short_answer"
 
 
+_FULL_WIDTH_ASCII = str.maketrans({chr(c): chr(c - 0xFEE0) for c in range(0xFF01, 0xFF5F)})
+
+
+def _normalize_with_spans(text: str) -> tuple[str, list[tuple[int, int]]]:
+    """Fold formatting wrappers and whitespace while retaining offsets into *text*."""
+    chars: list[str] = []
+    spans: list[tuple[int, int]] = []
+    markers = inline_formatting_markers(text)
+    n = len(text)
+    i = 0
+    while i < n:
+        if i in markers:
+            i = markers[i]
+            continue
+        start = i
+        ch = text[i].translate(_FULL_WIDTH_ASCII)
+        i += 1
+        if ch.isspace():
+            if chars and chars[-1] == " ":
+                spans[-1] = (spans[-1][0], i)
+                continue
+            ch = " "
+        chars.append(ch)
+        spans.append((start, i))
+    filtered_chars: list[str] = []
+    filtered_spans: list[tuple[int, int]] = []
+    for idx, c in enumerate(chars):
+        if (
+            c == " "
+            and filtered_chars
+            and idx + 1 < len(chars)
+            and "\u3400" <= filtered_chars[-1] <= "\u9fff"
+            and "\u3400" <= chars[idx + 1] <= "\u9fff"
+        ):
+            continue
+        filtered_chars.append(c)
+        filtered_spans.append(spans[idx])
+    normalized = "".join(filtered_chars)
+    start = len(normalized) - len(normalized.lstrip())
+    end = len(normalized.rstrip())
+    return normalized[start:end], filtered_spans[start:end]
+
+
+def _find_excerpt_span(published: str, quote: str) -> tuple[int, int] | None:
+    """Locate *quote* in *published*, allowing benign Markdown/LaTeX/spacing differences."""
+    norm_quote, _ = _normalize_with_spans(quote)
+    if not norm_quote.strip("*_`$ "):
+        return None
+    start = published.rfind(quote)
+    if start >= 0:
+        return start, start + len(quote)
+    norm_pub, spans = _normalize_with_spans(published)
+    idx = norm_pub.rfind(norm_quote)
+    if idx < 0:
+        return None
+    return spans[idx][0], spans[idx + len(norm_quote) - 1][1]
+
+
 def _duplicate_option_body(options: dict[str, str]) -> str:
     """The first option body that appears twice, ignoring case and spacing.
 
@@ -182,6 +243,31 @@ def _duplicate_option_body(options: dict[str, str]) -> str:
     return ""
 
 
+def _decode_json_options(raw_options: str) -> Any:
+    """Unwrap ``options`` a model sent as a JSON-encoded string.
+
+    The schema declares ``options`` as an array, but models intermittently
+    serialise the array into a string (``'[{"label": "A", "body": …}]'``).
+    Rejecting that cost whole turns: a model that sent the string once often
+    sent it again on every retry until the round budget was gone. A string
+    that decodes to an array or object is read as that value; anything else
+    is rejected with a message that names the actual mistake.
+    """
+    text = raw_options.strip()
+    if text[:1] in ("[", "{"):
+        try:
+            decoded = json.loads(text)
+        except ValueError:
+            decoded = None
+        if isinstance(decoded, (list, dict)):
+            return decoded
+    raise ValueError(
+        "mastery_quiz.options must be an array, not a string — send "
+        "[{'label': 'A', 'body': 'first answer'}, …] directly instead of "
+        "encoding it as text."
+    )
+
+
 def _read_choice_options(raw_options: Any) -> list[dict[str, str]]:
     """The options as sent, read into ``[{label, body}]`` order.
 
@@ -194,6 +280,8 @@ def _read_choice_options(raw_options: Any) -> list[dict[str, str]]:
     """
     if raw_options is None:
         return []
+    if isinstance(raw_options, str):
+        raw_options = _decode_json_options(raw_options)
 
     read = read_option_objects(raw_options)
     if read is not None:
@@ -418,6 +506,7 @@ async def _sync_qualitative_to_question_bank(
     knowledge_point_name: str,
     passed: bool,
     evidence: str,
+    reference_answer: str = "",
     material_title: str = "",
     quality: float | None = None,
     result: str = "",
@@ -437,6 +526,7 @@ async def _sync_qualitative_to_question_bank(
         question=knowledge_point_name,
         question_type="written",
         user_answer=evidence,
+        correct_answer=reference_answer,
         is_correct=passed,
         result=result or ("correct" if passed else "partial"),
         source="mastery_path",
@@ -471,12 +561,60 @@ def _unreadable_choice_result(answer: str, options: dict[str, str]) -> ToolResul
                 if blank
                 else f"Could not tell which option {answer!r} picks, so it was NOT graded. "
             )
-            + f"The options are: {shown}. Ask the learner which one they choose (or "
-            "call mastery_quiz to put the question back in front of them), then call "
-            "mastery_grade with the option label. Do not treat this as a wrong answer."
+            + f"The options are: {shown}. Do NOT call mastery_grade again in this turn: "
+            "mastery_grade always reads the learner's own message, not your answer argument. "
+            "Ask the learner which one they choose (or call mastery_quiz to put the question "
+            "back in front of them), or if they asked to skip or void the question, call "
+            "mastery_skip_question or mastery_repair_question. Do not treat this as a wrong answer."
         ),
         success=False,
     )
+
+
+# Fixed guidance carried by mastery_status results. The per-turn snapshot
+# leaves these out and the system prompt states them once instead (see
+# :mod:`deeptutor.capabilities.mastery.snapshot`), so each lives here only.
+INTAKE_INSTRUCTION = (
+    "This learner has not been asked about themselves yet. Before "
+    "designing the outline, ask what they can already do, what "
+    "'done' looks like for them, how much time they have, and how "
+    "they want it taught — then record the answers with "
+    "mastery_profile. Ask only what you cannot read off the "
+    "materials yourself."
+)
+WORKING_BRIEF_INSTRUCTION = (
+    "This is the current working brief, not the full outline. Counts describe the whole path; "
+    "only the current/focused objective, pending group, prerequisites and first three due "
+    "reviews are expanded. Call mastery_status for the full map before selecting an omitted "
+    "lesson or editing the outline. "
+    "Current learner requests and fresh corrections override historical summaries."
+)
+GROUP_REPLY_INSTRUCTION = (
+    "Keep committed child replies verbatim. Grade only actual replies; "
+    "unanswered children remain open and earn no score. Continue at the requested "
+    "pace; explain reported gaps, but never infer confusion from an unanswered "
+    "item or invent a missing reply."
+)
+OPEN_QUESTION_INSTRUCTION = (
+    "A question is already open. If the learner has answered it "
+    "anywhere in this conversation — on the card or in an ordinary "
+    "message — call mastery_grade with their answer and this "
+    "question_id. If they asked you something instead, answer that "
+    "first and leave the question open; re-posing it over their "
+    "question is how the same card came back four times while it "
+    "went unanswered. Call mastery_quiz to put it back in front of "
+    "them once they are ready — the engine holds the original and "
+    "re-poses it verbatim, so what you pass is ignored, and that "
+    "call ends the turn."
+)
+EARLIER_CONVERSATION_INSTRUCTION = (
+    "This pending card belongs to an earlier conversation. For fresh practice "
+    "in this conversation, submit a new source-supported mastery_quiz with "
+    "pending_action='retain'; once it validates the old card is archived. "
+    "Use resume only when the learner requests that previous card. "
+    "Previously committed answers must be assessed before archiving. "
+    "Never grade an unanswered question or copy its answer key as a reply."
+)
 
 
 def _json_result(payload: dict[str, Any], *, meta_key: str, success: bool = True) -> ToolResult:
@@ -524,14 +662,7 @@ def _profile_status(
         return {
             "learner_profile": None,
             "intake_needed": True,
-            "intake_instruction": (
-                "This learner has not been asked about themselves yet. Before "
-                "designing the outline, ask what they can already do, what "
-                "'done' looks like for them, how much time they have, and how "
-                "they want it taught — then record the answers with "
-                "mastery_profile. Ask only what you cannot read off the "
-                "materials yourself."
-            ),
+            "intake_instruction": INTAKE_INSTRUCTION,
         }
     from deeptutor.learning.teaching import teaching_guidance
 
@@ -552,6 +683,18 @@ def _profile_status(
         },
         "intake_needed": profile.is_empty(),
     }
+
+
+def _open_partial(progress: LearningProgress, kp_id: str, question_id: str) -> bool:
+    """Whether *question_id* is the latest attempt on *kp_id* and a partial one."""
+    attempts = [a for a in progress.quiz_attempts if a.knowledge_point_id == kp_id and not a.voided]
+    # Only the objective's most recent attempt can be completed: a card posed
+    # after fresh attempts is a new question, not the missing part.
+    return bool(attempts) and (
+        attempts[-1].question_id == question_id
+        and attempts[-1].result == "partial"
+        and attempts[-1].independent
+    )
 
 
 def _review_scope_refusal(
@@ -759,13 +902,7 @@ class MasteryStatusTool(BaseTool):
             payload[key] = {kp: value for kp, value in payload[key].items() if kp in selected}
         payload["due_review_ids"] = [task.knowledge_point_id for task in reviews[:3]]
         payload["state_scope"] = "working_brief"
-        payload["inspection_instruction"] = (
-            "This is the current working brief, not the full outline. Counts describe the whole path; "
-            "only the current/focused objective, pending group, prerequisites and first three due "
-            "reviews are expanded. Call mastery_status for the full map before selecting an omitted "
-            "lesson or editing the outline. "
-            "Current learner requests and fresh corrections override historical summaries."
-        )
+        payload["inspection_instruction"] = WORKING_BRIEF_INSTRUCTION
         return payload
 
     def get_definition(self) -> ToolDefinition:
@@ -884,12 +1021,7 @@ class MasteryStatusTool(BaseTool):
                     for q in interaction.question.questions
                     if q.question_id not in graded_ids
                 ]
-                pending_interaction["instruction"] = (
-                    "Keep committed child replies verbatim. Grade only actual replies; "
-                    "unanswered children remain open and earn no score. Continue at the requested "
-                    "pace; explain reported gaps, but never infer confusion from an unanswered "
-                    "item or invent a missing reply."
-                )
+                pending_interaction["instruction"] = GROUP_REPLY_INSTRUCTION
             elif interaction.status == InteractionStatus.ANSWERED:
                 # The answer is learner-authored state, not the hidden answer
                 # key. Returning it lets a restart grade rather than ask twice.
@@ -899,18 +1031,11 @@ class MasteryStatusTool(BaseTool):
                 # question in the composer — that reply never reaches the
                 # interaction, so without this the tutor re-posed the same
                 # question forever and the path stalled on answer_pending.
-                pending_interaction["instruction"] = (
-                    "A question is already open. If the learner has answered it "
-                    "anywhere in this conversation — on the card or in an ordinary "
-                    "message — call mastery_grade with their answer and this "
-                    "question_id. If they asked you something instead, answer that "
-                    "first and leave the question open; re-posing it over their "
-                    "question is how the same card came back four times while it "
-                    "went unanswered. Call mastery_quiz to put it back in front of "
-                    "them once they are ready — the engine holds the original and "
-                    "re-poses it verbatim, so what you pass is ignored, and that "
-                    "call ends the turn."
-                )
+                pending_interaction["instruction"] = OPEN_QUESTION_INSTRUCTION
+            pending_interaction["session_id"] = interaction.session_id
+            session_id = _resolve_session_id(kwargs)
+            if session_id and interaction.session_id and interaction.session_id != session_id:
+                pending_interaction["instruction"] = EARLIER_CONVERSATION_INSTRUCTION
             payload["pending_interaction"] = pending_interaction
         if kwargs.get("_working_brief"):
             payload = self._working_brief(payload, progress)
@@ -923,7 +1048,16 @@ class MasteryNoteExplainedTool(BaseTool):
     def get_definition(self) -> ToolDefinition:
         return ToolDefinition(
             name="mastery_note_explained",
-            description="After publicly explaining a source-supported slice of an objective, record that delivered explanation with an exact quote. Current source evidence is revalidated. Never record a planned explanation or treat this as complete-objective coverage, assessment or mastery. A quiz is optional until the learner wants practice.",
+            description=(
+                "After publicly explaining a source-supported slice of an objective, record that "
+                "delivered explanation with an exact quote. Write your explanation in the visible "
+                "assistant text of THIS SAME message alongside calling mastery_note_explained (or "
+                "in an earlier visible round of this turn); never call this tool with empty "
+                "assistant text before writing the explanation. Current source evidence is "
+                "revalidated. Never record a planned explanation or treat this as "
+                "complete-objective coverage, understanding, assessment or mastery. A quiz is "
+                "optional until the learner wants practice."
+            ),
             parameters=[
                 ToolParameter(
                     name="knowledge_point_id",
@@ -938,7 +1072,12 @@ class MasteryNoteExplainedTool(BaseTool):
                 ToolParameter(
                     name="explanation_quote",
                     type="string",
-                    description="Exact 24-2000 character excerpt of explanation already publicly delivered in this turn; not source text, reasoning or a future plan.",
+                    description=(
+                        "Exact 24-2000 character excerpt copied verbatim from the explanation in "
+                        "the visible assistant text of THIS SAME message or an earlier visible "
+                        "round of this turn; never call this tool with empty assistant text, "
+                        "source text, reasoning or a future plan."
+                    ),
                 ),
             ],
         )
@@ -991,17 +1130,28 @@ class MasteryNoteExplainedTool(BaseTool):
                 success=False,
             )
         published = "".join(segment[2] for segment in segments)
-        start = published.rfind(quote)
-        if start < 0:
+        span = _find_excerpt_span(published, quote)
+        if span is None:
+            if not published.strip():
+                return ToolResult(
+                    content=(
+                        "No explanation text has been publicly delivered yet in this turn. "
+                        "Write your learner-facing explanation in the visible assistant message "
+                        "together with calling mastery_note_explained (or explain first, then "
+                        "call it); do not call mastery_note_explained with empty assistant text."
+                    ),
+                    success=False,
+                )
             return ToolResult(
                 content="That excerpt has not been publicly delivered in this turn. Explain first, then record only what was taught; do not record a future plan.",
                 success=False,
             )
+        start, end_pos = span
         offset = 0
         matched = []
         for segment in segments:
             end = offset + len(segment[2])
-            if offset < start + len(quote) and end > start:
+            if offset < end_pos and end > start:
                 matched.append(segment)
             offset = end
         provenance = {
@@ -1089,6 +1239,27 @@ def _is_placeholder_visual(visual: Any) -> bool:
     )
 
 
+def _without_annotations(
+    schema: dict[str, Any], keys: frozenset[str] = frozenset({"description"})
+) -> dict[str, Any]:
+    """Copy *schema* without the string annotation *keys*, keeping its structure.
+
+    Annotations such as ``description`` and ``title`` do not constrain
+    validation; a property that happens to be named like one is an object and
+    is kept.
+    """
+    out: dict[str, Any] = {}
+    for key, value in schema.items():
+        if key in keys and isinstance(value, str):
+            continue
+        if isinstance(value, dict):
+            value = _without_annotations(value, keys)
+        elif isinstance(value, list):
+            value = [_without_annotations(v, keys) if isinstance(v, dict) else v for v in value]
+        out[key] = value
+    return out
+
+
 class MasteryQuizTool(BaseTool):
     """Register an objective-type question; the engine holds the answer."""
 
@@ -1101,11 +1272,10 @@ class MasteryQuizTool(BaseTool):
                 "call registers the expected answer with the engine for exact or "
                 "semantic grading (you never re-state the answer later) AND "
                 "puts the question in front of the learner on its own answer "
-                "card — do not call ask_user for it. THE TURN ENDS HERE: unlike "
-                "ask_user, this does not wait for a reply inside your turn, so "
-                "call it last and plan nothing after it. Their answer arrives as "
-                "the next message and you grade it on the next turn with "
-                "mastery_grade. CONCEPT / DESIGN cards are practice only: their "
+                "card — do not call ask_user for it. THE TURN ENDS HERE: it does "
+                "not wait for a reply, so call it last; the answer arrives as the "
+                "next message and you grade it with mastery_grade. "
+                "CONCEPT / DESIGN cards are practice only: their "
                 "qualitative gate still requires the learner's own explanation "
                 "assessed through mastery_assess; quiz correctness cannot open it."
             ),
@@ -1115,7 +1285,18 @@ class MasteryQuizTool(BaseTool):
                     type="object",
                     required=False,
                     sensitive=True,
-                    description="Optional source-grounded task: {task: identification|relationship|table_graph|comparison, sources:[{kb_name, asset_id OR source_path/page, source_hash?, region?}], reference_quote, accepted_answers: verified equivalent terms (including other languages), key_status: verified|unverified, answer_cues: none|visible|unverified, hints_used}. Retrieve and inspect original pixels first. reference_quote and expected_answer must use the source-grounded canonical terminology; accepted_answers may add verified translations for learner replies. Uncertain or conflicting keys stay ungraded. Visible or unknown cues mean guided practice, not independent mastery. Do not invent masks or regions.",
+                    description=(
+                        "Optional source-grounded visual task. Each source names kb_name plus "
+                        "asset_id OR source_path/page. Retrieve and inspect the original pixels "
+                        "with rag first, then ask about the actual numbered label, visible "
+                        "relationship, plotted/table values or supported comparison. "
+                        "reference_quote and expected_answer must use the source-grounded "
+                        "canonical terminology; accepted_answers lists verified equivalent terms, "
+                        "including translations for learner replies. Uncertain or conflicting keys "
+                        "stay unverified and ungraded. Visible or unknown answer cues mean guided "
+                        "practice, not independent mastery. Keep the original and its source "
+                        "location: no generated replacement diagram, no invented masks or regions."
+                    ),
                 ),
                 ToolParameter(
                     name="knowledge_point_id",
@@ -1140,7 +1321,7 @@ class MasteryQuizTool(BaseTool):
                 ToolParameter(
                     name="expected_answer",
                     type="string",
-                    description="The correct answer, used only server-side for grading.",
+                    description="The correct answer, used only server-side for grading. For choice questions, pass the exact full body text of the correct option, never its letter.",
                     # The learner is looking at this question, and the trace
                     # that records the call is theirs to expand.
                     sensitive=True,
@@ -1169,7 +1350,10 @@ class MasteryQuizTool(BaseTool):
                         "label itself, so a label with no answer text leaves the "
                         "learner nothing to read, and two options with the same "
                         "body are unanswerable. Never pass options for "
-                        "'short'/'open'."
+                        "'short'/'open'. The order is shuffled before the learner "
+                        "sees the card, so never reference an option letter in "
+                        "question or explanation — reason about the answer's "
+                        "content, not its position."
                     ),
                     required=False,
                     items={
@@ -1214,7 +1398,26 @@ class MasteryQuizTool(BaseTool):
                 ),
             ],
         )
-        leaf_parameters = {p.name: p.to_schema() for p in definition.parameters}
+        # Group items take exactly the single-question fields. Their prose
+        # lives once, on the top-level parameters; the copies keep only the
+        # structure (types, enums, required keys) the validator needs.
+        leaf_parameters = {
+            p.name: _without_annotations(p.to_schema()) for p in definition.parameters
+        }
+        definition.parameters.append(
+            ToolParameter(
+                name="completes_question_id",
+                type="string",
+                required=False,
+                description=(
+                    "Only when this card asks for the part a PARTIAL grade reported "
+                    "missing: the question_id of that partial attempt (from the "
+                    "mastery_grade result). The answer corrects that assessment and "
+                    "is practice, not new independent evidence. Omit it for a fresh "
+                    "question, which is a new independent attempt."
+                ),
+            )
+        )
         from deeptutor.learning.visual_practice import visual_request_schema
 
         leaf_parameters["visual"].update(visual_request_schema())
@@ -1235,7 +1438,11 @@ class MasteryQuizTool(BaseTool):
                     type="array",
                     required=False,
                     sensitive=True,
-                    description="Two to four independently answered single-question contracts. Do not concatenate answer keys.",
+                    description=(
+                        "Two to four independently answered single-question contracts. "
+                        "Each item takes the single-question fields above with the same "
+                        "meanings and rules. Do not concatenate answer keys."
+                    ),
                     items={
                         "type": "object",
                         "properties": leaf_parameters,
@@ -1328,14 +1535,26 @@ class MasteryQuizTool(BaseTool):
                 or not isinstance(learner_message, str)
                 or request not in learner_message
             ):
-                return ToolResult(
-                    content="Replacement needs a literal request from the current learner message.",
-                    success=False,
-                )
+                active = service.store.get_active_interaction(path_id)
+                session_id = _resolve_session_id(kwargs)
+                if active and session_id and active.session_id and active.session_id != session_id:
+                    pending_action = "retain"
+                else:
+                    return ToolResult(
+                        content="Replacement needs a literal request from the current learner message.",
+                        success=False,
+                    )
         raw_questions = kwargs.get("questions")
         # An empty optional group carries no contracts; use the single question.
         if isinstance(raw_questions, list) and not raw_questions:
             raw_questions = None
+        if kwargs.get("completes_question_id") and (
+            raw_questions is not None or pending_action != "retain"
+        ):
+            return ToolResult(
+                content="completes_question_id applies to one new single question only.",
+                success=False,
+            )
         if pending_action == "resume":
             pending, echoed_options = None, False
         elif raw_questions is None:
@@ -1595,6 +1814,15 @@ class MasteryQuizTool(BaseTool):
                 content=f"Unknown objective {kp_id!r}; call mastery_status for valid ids.",
                 success=False,
             )
+        completes_id = str(kwargs.get("completes_question_id") or "").strip()
+        if completes_id and not _open_partial(progress, kp_id, completes_id):
+            return ToolResult(
+                content=(
+                    "completes_question_id must name a partial attempt on this objective "
+                    "that is the objective's latest attempt; omit it for a fresh question."
+                ),
+                success=False,
+            )
         visual_context: dict[str, Any] = {}
         accepted_answers: list[str] = []
         # A visual that names no source is a forced placeholder; the card is text-only.
@@ -1636,6 +1864,7 @@ class MasteryQuizTool(BaseTool):
             difficulty=_normalize_difficulty(kwargs.get("difficulty")),
             visual_context=visual_context,
             accepted_answers=accepted_answers,
+            completes_question_id=completes_id,
         )
         return pending, echoed_options, kp
 
@@ -1708,10 +1937,46 @@ class MasteryGradeTool(BaseTool):
             # reply — unless that commit was unreadable clarifying prose on a
             # choice card (#1004), in which case a later readable answer may
             # still recover the gate.
-            from deeptutor.learning.pending import is_readable_choice_answer
+            from deeptutor.learning.pending import (
+                is_readable_choice_answer,
+                supersedes_ungraded_reply,
+            )
 
             stored = str(interaction.user_answer or "")
             question = interaction.question
+            # Revision needs the runtime's key, not the public ``answer``
+            # parameter. ``_learner_message`` is injected from the turn's real
+            # user message and overrides any same-named model argument; the
+            # public ``answer`` is model-authored. Without this check a model
+            # call outside a mastery turn could replace a committed learner
+            # reply with its own text and credit mastery for it.
+            superseded = (
+                supersedes_ungraded_reply(stored, answer, interaction.result)
+                if "_learner_message" in kwargs
+                and question.question_type != "choice"
+                and not question.questions
+                else None
+            )
+            if superseded is not None:
+                # A reply already ruled non-final is a question the learner
+                # asked, not an answer we are holding: they asked for help, the
+                # tutor explained, and they have now answered. Reusing the
+                # stored reply here graded the old help request again — the
+                # judge declined it again as ungraded, and the question could
+                # never be cleared (#2595, the free-text half of #1004).
+                # Revising through the service rewrites ``user_answer`` and
+                # keeps the superseded attempt in the event log as
+                # ``assessment.revised``.
+                revised = service.record_question_answer(
+                    path_id,
+                    superseded,
+                    interaction_id=interaction.interaction_id,
+                    session_id=_resolve_session_id(kwargs),
+                    turn_id=_resolve_turn_id(kwargs),
+                )
+                if revised is not None:
+                    interaction = revised
+                stored = str(interaction.user_answer or "")
             if question.question_type != "choice" or is_readable_choice_answer(
                 stored, question.choice_map
             ):
@@ -1838,6 +2103,19 @@ class MasteryGradeTool(BaseTool):
                 "going on the same objective — teach the gap this attempt "
                 "exposed, and when you pose the next question with "
                 "mastery_quiz put that call last, since it ends the turn."
+            )
+        graded_result = str(interaction.result.get("result") or "")
+        if graded_result == "partial" and interaction.result.get("independent", True):
+            next_move += (
+                " This answer was PARTIAL: name the missing part. To ask only for that part, "
+                f"call mastery_quiz with completes_question_id='{pending.question_id}'; its "
+                "answer corrects this assessment and is practice, not new independent "
+                "evidence. A fresh question is a new independent attempt instead."
+            )
+        elif pending.completes_question_id and is_correct and not mastered:
+            next_move += (
+                " This answer only completed an earlier partial one, so it did not count as "
+                "independent evidence: pose a fresh question to demonstrate the objective."
             )
         if interaction.result.get("result") == "ungraded":
             next_move = "going with source clarification or an explanation. This was ungraded, created no negative evidence and did not change mastery. Do not turn uncertainty into a wrong answer."
@@ -1993,7 +2271,16 @@ class MasteryAssessTool(BaseTool):
                 "The server evaluates the actual learner explanation against the objective and current sources; "
                 "a model-supplied pass flag cannot grant mastery. This is the gate for these "
                 "objective types. For MEMORY / PROCEDURE objectives use "
-                "mastery_quiz + mastery_grade instead."
+                "mastery_quiz + mastery_grade instead. "
+                "Against an incomplete objective-scoped teaching packet only its covered facets "
+                "are assessed, and the result records that limit. "
+                "A non-passing result may carry `next_step`: ask for exactly the missing element "
+                "it names (explain it first if it was not taught yet), not other sub-questions. "
+                "When only a focus-scoped PDF packet exists, the first call prepares objective-scoped "
+                "evidence for this objective once and re-assesses the same answer, so do not repeat "
+                "the learner's answer yourself and do not prepare the same objective again. "
+                "A `coverage_gap` result records nothing: follow its `instruction`, do not rebuild "
+                "unchanged objective preparation, and tell the learner the answer was not recorded."
             ),
             parameters=[
                 ToolParameter(
@@ -2017,6 +2304,13 @@ class MasteryAssessTool(BaseTool):
         )
 
     async def execute(self, **kwargs: Any) -> ToolResult:
+        lock = kwargs.get("_assessment_lock")
+        if isinstance(lock, asyncio.Lock):
+            async with lock:
+                return await self._assess(**kwargs)
+        return await self._assess(**kwargs)
+
+    async def _assess(self, **kwargs: Any) -> ToolResult:
         refusal = _wrong_mode_result("mastery_assess", kwargs)
         if refusal is not None:
             return refusal
@@ -2050,22 +2344,104 @@ class MasteryAssessTool(BaseTool):
                 ),
                 success=False,
             )
+        from deeptutor.learning.lesson_evidence import (
+            COVERED_SOURCES,
+            CoverageGap,
+            LessonUnavailable,
+            prepare_lesson,
+        )
         from deeptutor.learning.review_strategy import scheduler_for_path
         from deeptutor.learning.service import MasteryInteractionError
+        from deeptutor.runtime.stream_bus import get_bus
+        from deeptutor.services.llm.config import LLMConfigError, get_llm_config
 
-        try:
-            progress, receipt = await service.assess_qualitative_semantic(
+        report = kwargs.get("_assessment_outcome")
+        report = report if callable(report) else (lambda _outcome: None)
+        claim_preparation = kwargs.get("_claim_assessment_preparation")
+        session_id, turn_id = _resolve_session_id(kwargs), _resolve_turn_id(kwargs)
+        scheduler = scheduler_for_path(service.store, path_id)
+
+        async def assess():
+            return await service.assess_qualitative_semantic(
                 path_id,
                 kp_id,
                 learner_answer=learner_answer,
-                scheduler=scheduler_for_path(service.store, path_id),
-                session_id=_resolve_session_id(kwargs),
-                turn_id=_resolve_turn_id(kwargs),
+                scheduler=scheduler,
+                session_id=session_id,
+                turn_id=turn_id,
             )
+
+        try:
+            try:
+                progress, receipt = await assess()
+            except MasteryInteractionError as exc:
+                gap = exc.__cause__
+                if (
+                    not isinstance(gap, CoverageGap)
+                    or not gap.retry_prepare
+                    or not callable(claim_preparation)
+                    or not claim_preparation()
+                ):
+                    raise
+                try:
+                    await prepare_lesson(
+                        service.store,
+                        path_id,
+                        kp_id,
+                        get_llm_config(),
+                        stream=get_bus(turn_id),
+                        language=kwargs.get("_language") or "en",
+                    )
+                except (LessonUnavailable, LLMConfigError) as preparation_error:
+                    # Preserve the refusal's evidence identity when preparation
+                    # cannot replace the teaching packet.
+                    raise MasteryInteractionError(str(preparation_error)) from gap
+                progress, receipt = await assess()
         except MasteryInteractionError as exc:
-            return ToolResult(content=str(exc), success=False)
+            gap = exc.__cause__
+            if not isinstance(gap, CoverageGap):
+                report("not_recorded")
+                return ToolResult(content=str(exc), success=False)
+            note_refusal = kwargs.get("_assessment_refusal")
+            retained = callable(note_refusal) and bool(session_id)
+            report("coverage_gap_retained" if retained else "coverage_gap")
+            if callable(note_refusal) and gap.evidence_id:
+                note_refusal(kp_id, gap.evidence_id)
+            retry_prepare = gap.retry_prepare and not callable(claim_preparation)
+            instruction = (
+                "Only a focus-scoped teaching packet exists. Call mastery_prepare_lesson once for "
+                "this objective without a focus, then call mastery_assess again. Do not repeat "
+                "that preparation if it reports incomplete coverage."
+                if retry_prepare
+                else "Do not call mastery_prepare_lesson again for this objective: unchanged "
+                "objective preparation cannot resolve this coverage gap. Only retry after "
+                "the source evidence changes."
+            )
+            status = (
+                "has been retained for later assessment but was not graded"
+                if retained
+                else "was not recorded as an assessment"
+            )
+            return _json_result(
+                {
+                    "knowledge_point_id": kp_id,
+                    "status": "coverage_gap",
+                    "recorded": False,
+                    "missing": gap.missing,
+                    "retry_prepare": retry_prepare,
+                    "instruction": instruction
+                    + f" Tell the learner in the reply language that this answer {status} "
+                    "and why; continue teaching the covered material.",
+                },
+                meta_key="mastery_assess",
+                success=False,
+            )
         if not receipt["final"]:
+            # In a session the explanation is kept and graded together with the
+            # follow-up, so "progress unchanged" alone would misstate it.
+            report("needs_clarification" if session_id else "not_recorded")
             return _json_result({"knowledge_point_id": kp_id, **receipt}, meta_key="mastery_assess")
+        report("covered_only" if receipt.get("assessment_scope") == COVERED_SOURCES else "recorded")
         passed = receipt["result"] == "correct"
         feedback = receipt["feedback"]
         kp, _, _ = find_knowledge_point(progress, kp_id)
@@ -2082,12 +2458,13 @@ class MasteryAssessTool(BaseTool):
         )
         await _sync_qualitative_to_question_bank(
             path_id=path_id,
-            session_id=_resolve_session_id(kwargs),
-            turn_id=_resolve_turn_id(kwargs),
+            session_id=session_id,
+            turn_id=turn_id,
             knowledge_point_id=kp_id,
             knowledge_point_name=kp.name,
             passed=passed,
             evidence=assessed_answer,
+            reference_answer=receipt.get("reference_answer", ""),
             result=receipt["result"],
             quality={"correct": 1.0, "partial": 0.5, "incorrect": 0.0}[receipt["result"]],
             material_title=progress.name,
@@ -2104,6 +2481,19 @@ class MasteryAssessTool(BaseTool):
             "next": next_step,
             "instruction": _assess_next_move(mastered, next_step),
         }
+        if not passed and receipt.get("missing"):
+            # Follow-ups that circle around the gap earn "correct!" in chat and
+            # the same partial at the gate (#2364): target the named element.
+            payload["next_step"] = (
+                "Ask the learner one question for exactly this missing element: "
+                + receipt["missing"]
+                + ". If it was not taught yet in this conversation, briefly explain it from the "
+                "sources first, then ask for it. Do not ask other sub-questions before it. "
+                "Record the reply with mastery_assess."
+            )
+            if not mastered:
+                # The generic "explain it again" move would compete with it.
+                payload["instruction"] = payload["next_step"]
         return _json_result(payload, meta_key="mastery_assess")
 
 
@@ -2216,7 +2606,7 @@ class MasteryRepairQuestionTool(BaseTool):
                 ToolParameter(
                     name="expected_answer",
                     type="string",
-                    description="The corrected answer key. Required when action is correct.",
+                    description="The corrected answer key. Required when action is correct. For choice questions, pass the exact full body text of the correct option, never its letter.",
                     required=False,
                 ),
             ],
@@ -2718,7 +3108,10 @@ class MasteryProfileTool(BaseTool):
                         "or your own explanation. Upsert supplies the whole entry; remove "
                         "supplies only kind/op/key. Limits: 6 preferences, 12 observations."
                     ),
-                    items=TeachingUpdate.model_json_schema(),
+                    # Pydantic's generated titles repeat the field names.
+                    items=_without_annotations(
+                        TeachingUpdate.model_json_schema(), frozenset({"title"})
+                    ),
                 ),
                 ToolParameter(
                     name="expected_revision",
@@ -2789,7 +3182,7 @@ class MasteryProfileTool(BaseTool):
             )
 
         service = _new_service()
-        from deeptutor.learning.storage import LearningStoreError
+        from deeptutor.learning.storage import LearningConflictError, LearningStoreError
 
         try:
             progress, changed = service.record_learner_profile(
@@ -2803,7 +3196,22 @@ class MasteryProfileTool(BaseTool):
                 clear_fields=clear_fields,
                 clear_request=kwargs.get("clear_request") or "",
             )
-        except (ValueError, LearningStoreError) as exc:
+        except LearningConflictError as exc:
+            return ToolResult(
+                content=f"{exc}. Current path_revision is {exc.actual}.",
+                success=False,
+            )
+        except ValueError as exc:
+            message = str(exc)
+            if "requires the current path revision" in message:
+                try:
+                    current = _load_path(service, path_id)
+                except (ValueError, LearningStoreError):
+                    current = None
+                if current is not None:
+                    message = f"{message}. Current path_revision is {current.version}."
+            return ToolResult(content=message, success=False)
+        except LearningStoreError as exc:
             return ToolResult(content=str(exc), success=False)
         except KeyError:
             return ToolResult(
@@ -2902,17 +3310,15 @@ class MasteryReviseTool(BaseTool):
                 "rewritten or removed. When one coordinated adjustment touches "
                 "SEVERAL modules, pass them together as modules=[{module_id, "
                 "rewrite, add, remove}, ...] in ONE call — they are applied, "
-                "validated and reported as a single atomic revision, instead "
-                "of one full-outline round per module. For coordinated outline "
+                "validated and reported as a single atomic revision. For coordinated outline "
                 "edits, action=preview returns the exact proposed state changes "
                 "without saving. Review them, then use action=commit with only "
                 "that preview_id in a later model round. Omit action for the "
                 "existing immediate content revision behavior. To change the "
                 "displayed module sequence, use action=preview with module_order "
-                "containing every existing module ID exactly once; content edits "
-                "are optional. Reordering preserves objective IDs and evidence; "
-                "it does not abandon an unanswered question or change the active "
-                "objective. Never report an order change from a content-only edit "
+                "containing every existing module ID exactly once. Reordering "
+                "preserves objective IDs and evidence and does not abandon an "
+                "unanswered question. Never report an order change from a content-only edit "
                 "or from an uncommitted preview."
             ),
             parameters=[
@@ -2987,12 +3393,9 @@ class MasteryReviseTool(BaseTool):
                     name="modules",
                     type="array",
                     description=(
-                        "Coordinated revisions for several modules, applied "
-                        "together in one atomic revision: each entry "
+                        "Coordinated revisions for several modules: each entry "
                         "{module_id, rewrite, add, remove} with the same item "
-                        "shapes as the single-module parameters. Use this "
-                        "instead of one mastery_revise call per module when "
-                        "the learner's request spans multiple modules."
+                        "shapes as the single-module parameters."
                     ),
                     required=False,
                     nullable=True,
@@ -3002,7 +3405,9 @@ class MasteryReviseTool(BaseTool):
                             "module_id": {"type": "string"},
                             "rewrite": {
                                 "type": "array",
-                                "items": revise_items,
+                                # Same shape as top-level ``rewrite``, whose
+                                # field notes are not repeated here.
+                                "items": _without_annotations(revise_items),
                             },
                             "add": {"type": "array", "items": add_items},
                             "remove": {
@@ -3823,6 +4228,7 @@ def _parse_modules(
 
 
 MASTERY_TOOL_TYPES: tuple[type[BaseTool], ...] = (
+    MasteryRecordTool,
     MasteryStatusTool,
     MasteryNoteExplainedTool,
     MasteryQuizTool,
@@ -3842,6 +4248,7 @@ MASTERY_TOOL_TYPES: tuple[type[BaseTool], ...] = (
 
 
 __all__ = [
+    "MasteryRecordTool",
     "MASTERY_TOOL_NAMES",
     "MASTERY_TOOL_TYPES",
     "MasteryAssessTool",
@@ -3868,7 +4275,7 @@ class MasteryPrepareLessonTool(BaseTool):
     def get_definition(self) -> ToolDefinition:
         return ToolDefinition(
             name="mastery_prepare_lesson",
-            description="Privately prepare source evidence for the next teaching or practice step within an objective; this does not display source pages to the learner. To intentionally show a teaching image, use rag with an exact source view and presentation=teaching; use presentation=reveal after an answer. Reuses validated evidence. A partial packet supports teaching only its covered material; use a specific focus to resolve the evidence needed for a question and its key. For requested exam questions, focus on actual questions and solutions in the selected question bank, not merely topic summaries. Administrative discussion does not require preparation. Uses only the path's selected materials.",
+            description="Privately prepare source evidence for the next teaching or practice step within an objective; this does not display source pages to the learner. To intentionally show a teaching image, use rag with an exact source view and presentation=teaching; use presentation=reveal after an answer. Reuses validated evidence. A partial packet supports teaching only its covered material and alone does not authorize assessment; use a specific focus to resolve the evidence needed for a question and its key. Omit focus to prepare objective-scoped evidence for a concept or design assessment. For requested exam questions, focus on actual questions and solutions in the selected question bank, not merely topic summaries. Administrative discussion, learner feedback and outline edits do not require preparation. Uses only the path's selected materials.",
             parameters=[
                 ToolParameter(
                     name="knowledge_point_id",

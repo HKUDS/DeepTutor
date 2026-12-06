@@ -110,7 +110,10 @@ def test_openai_chat_payload_strips_internal_fields_and_keeps_tool_round(
     assistant = wire_messages[2]
     tool_calls = assistant["tool_calls"]
     assert len(tool_calls) == 1
-    assert tool_calls[0]["id"] == "call_ab12cd34e"
+    # The wire projection may normalize tool-call ids for provider limits; the
+    # assistant call and its tool result must still agree on the same id.
+    wire_call_id = tool_calls[0]["id"]
+    assert wire_call_id
     assert tool_calls[0]["type"] == "function"
     assert tool_calls[0]["function"]["name"] == "save_checkpoint"
     assert tool_calls[0]["function"]["arguments"] == '{"note": "module 2 done"}'
@@ -119,7 +122,7 @@ def test_openai_chat_payload_strips_internal_fields_and_keeps_tool_round(
 
     tool_result = wire_messages[3]
     assert tool_result["role"] == "tool"
-    assert tool_result["tool_call_id"] == "call_ab12cd34e"
+    assert tool_result["tool_call_id"] == wire_call_id
     assert tool_result["content"] == '{"saved": true}'
 
     # The caller's conversation list is untouched — later rounds and the
