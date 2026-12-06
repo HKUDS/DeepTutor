@@ -28,7 +28,9 @@ _CJK = "一-鿿　-〿＀-￯"
 CJK_RE = re.compile(f"[{_CJK}]")
 _LATIN = "0-9A-Za-z"
 
-_BRACE_GROUP = r"\{[^{}]*\}"
+# A brace group nested up to three deep (\frac{\sqrt{a^{2}+b^{2}}}{2}); Python's
+# re has no recursion. Deeper groups are left unwrapped (see _left_ok/_right_ok).
+_BRACE_GROUP = r"\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}"
 
 # \command + optional 1-2 brace args (\frac{a}{b}) + any ^/_ sub-sup chain.
 _FRAG_CMD = "|".join(sorted(COMMANDS, key=len, reverse=True))
@@ -134,7 +136,9 @@ def _left_ok(chunk: str, start: int) -> bool:
     prev = chunk[start - 1]
     # Only an escaped/delimiter context blocks; whitespace and punctuation
     # before a formula are routine in OCR'd Chinese prose.
-    return prev not in "\\$"
+    # A "{" before the command means it sits inside an argument the regex
+    # could not take whole; wrapping it would split the formula.
+    return prev not in "\\${"
 
 
 def _right_ok(chunk: str, end: int) -> bool:
@@ -147,7 +151,8 @@ def _right_ok(chunk: str, end: int) -> bool:
         return True
     # A trailing latin letter means the "command" is really part of a word
     # (e.g. \\text inside \\textbf) — not a standalone formula.
-    return not ((nxt.isascii() and nxt.isalpha()) or nxt in "\\$")
+    # A "{" here is an argument nested too deep to match: leave it all alone.
+    return not ((nxt.isascii() and nxt.isalpha()) or nxt in "\\${")
 
 
 def _wrap_commands(chunk: str) -> str:
