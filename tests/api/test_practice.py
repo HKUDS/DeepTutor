@@ -428,6 +428,29 @@ def test_imports_keep_file_provenance_without_creating_sessions(bank):
     assert client.get("/practice/summary").json()["mistakes"] == 1
 
 
+def test_navigation_names_the_imported_file_of_each_sessionless_question(bank):
+    """Imports have no session, so navigation groups them by the file they came from."""
+    store, repo, _ = bank
+    files = {
+        "unit-4.xlsx": ["Q1", "Q2", "Q3"],
+        "unit-5.csv": ["Q4", "Q5"],
+    }
+    for filename, texts in files.items():
+        questions = [normalize_question({"question": text, "answer": "A"}) for text in texts]
+        repo.commit_import(repo.stage_import(filename, "bank", questions))
+    rows = asyncio.run(store.list_notebook_navigation())
+    assert len(rows) == 5
+    sets: dict[str, set[str]] = {}
+    for row in rows:
+        assert row["session_id"] is None
+        assert row["origin_type"] == "external_import"
+        assert row["material_id"].startswith("import:")
+        sets.setdefault(row["material_title"], set()).add(row["material_id"])
+    # Each file is one set, and the two files are different sets.
+    assert {title: len(ids) for title, ids in sets.items()} == {"unit-4.xlsx": 1, "unit-5.csv": 1}
+    assert sets["unit-4.xlsx"] != sets["unit-5.csv"]
+
+
 def test_analytics_separates_creation_first_mistake_and_repeat_reviews(bank):
     store, repo, client = bank
     now = datetime(2026, 9, 19, 12, tzinfo=timezone.utc).timestamp()
