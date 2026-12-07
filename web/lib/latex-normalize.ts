@@ -670,6 +670,7 @@ function looksLikePathToken(value: string): boolean {
     /^(?:[A-Za-z]:[\\/]|\.{1,2}[\\/]|\/)/.test(value) ||
     /:\/\//.test(value) ||
     (value.match(/[\\/]/g)?.length ?? 0) >= 2 ||
+    /^[\w.-]+[\\/][\w.-]+$/.test(value) ||
     /[\\/][^\\/]*\.[A-Za-z0-9]{1,8}(?:[?#].*)?$/.test(value)
   );
 }
@@ -754,12 +755,14 @@ export function wrapBareScriptMath(content: string): string {
         !range || offset < range[0] || end > range[1] ||
         (protectedRange && protectedRange[0] < end)
       ) return symbol;
-      // `1-F_L(u)`: an uppercase scripted symbol after a minus or before an
-      // argument list is maths. A lowercase one is usually an identifier or a
-      // code call (`f_0()`), so it keeps its written shape.
+      // `1-F_L(u)`: an uppercase symbol with a letter script, after a minus or
+      // before an argument list, is maths. A lowercase symbol is usually an
+      // identifier (`f_0()`), and an uppercase one with a numeric script is
+      // usually an identifier too (`E_1()`), so both keep their written shape.
+      const name = symbol.replace(/[{}]/g, "");
       if (
         (content[end] === "(" || content[offset - 1] === "-") &&
-        !/^[A-Z]/.test(symbol)
+        !(/^[A-Z]/.test(symbol) && /[_^][A-Za-z]/.test(name))
       ) {
         return symbol;
       }

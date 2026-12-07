@@ -100,6 +100,13 @@ test("an uppercase scripted symbol applied to an argument is maths", () => {
   );
   assert.equal(normalizeMathMarkup("call f_0() now"), "call f_0() now");
   assert.equal(hasMarkdownMath("call f_0() now"), false);
+  // An uppercase name with a numeric script is an identifier, not a formula.
+  assert.equal(normalizeMathMarkup("call E_1() and X_1()"), "call E_1() and X_1()");
+  assert.equal(hasMarkdownMath("call E_1()"), false);
+  assert.equal(normalizeMathMarkup("type-D_1"), "type-D_1");
+  // A plain relative path is still a path, even with one separator.
+  assert.equal(normalizeMathMarkup("X_1/foo"), "X_1/foo");
+  assert.equal(hasMarkdownMath("X_1/foo"), false);
 });
 
 test("bare-script recovery preserves code, paths, links and ordinary identifiers", () => {
