@@ -419,6 +419,15 @@ class VoiceProviderSpec:
 # Voice providers either use the shared OpenAI-compatible adapter or a native
 # protocol adapter registered by name (DashScope and Volcengine Speech TTS/STT).
 TTS_PROVIDERS: dict[str, VoiceProviderSpec] = {
+    # A LAN FastAPI service speaking its own multipart protocol and returning
+    # raw 24 kHz PCM (see adapters/breeze.py). No key is required.
+    "breeze": VoiceProviderSpec(
+        label="Breeze TTS (Local)",
+        default_api_base="http://localhost:7860",
+        adapter="breeze_tts",
+        default_model="breeze-tts",
+        is_local=True,
+    ),
     "xiaomi_mimo": VoiceProviderSpec(
         label="Xiaomi MiMo",
         default_api_base="https://api.xiaomimimo.com/v1",
@@ -583,6 +592,7 @@ STT_PROVIDERS: dict[str, VoiceProviderSpec] = {
 
 # Provider-name aliases accepted from older/loose catalog values.
 VOICE_PROVIDER_ALIASES = {
+    "breeze_tts": "breeze",
     "volcengine": "volcengine_speech",
     "doubao": "volcengine_speech",
     "aliyun": "dashscope",
@@ -1418,6 +1428,14 @@ def resolve_tts_runtime_config(
     if speed is not None and limits and not limits["min"] <= speed <= limits["max"]:
         raise ValueError(f"Speech speed must be between {limits['min']} and {limits['max']}.")
 
+    seed: int | None = None
+    raw_seed = (model or {}).get("seed")
+    if raw_seed not in (None, ""):
+        try:
+            seed = int(str(raw_seed).strip())
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Speech seed must be a whole number.") from exc
+
     return TTSConfig(
         model=resolved_model,
         provider_name=provider,
@@ -1433,6 +1451,8 @@ def resolve_tts_runtime_config(
         expert_voice=expert_voice,
         response_format=response_format,
         speed=speed,
+        cfg_scale=_coerce_optional_float((model or {}).get("cfg_scale")),
+        seed=seed,
         language=_as_str((model or {}).get("language")) or None,
         sample_rate=int((model or {}).get("sample_rate") or 24000),
         instructions=_as_str((model or {}).get("instructions")),

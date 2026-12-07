@@ -8,6 +8,7 @@ OpenRouter, Azure OpenAI and local vLLM/LM Studio; add bespoke providers
 
 from __future__ import annotations
 
+from deeptutor.services.voice.adapters.breeze import BreezeTTSAdapter
 from deeptutor.services.voice.adapters.dashscope import (
     DashScopeSTTAdapter,
     DashScopeTTSAdapter,
@@ -27,6 +28,7 @@ from deeptutor.services.voice.adapters.xai import XaiSTTAdapter, XaiTTSAdapter
 from deeptutor.services.voice.base import BaseSTTAdapter, BaseTTSAdapter, VoiceProviderError
 
 TTS_ADAPTERS: dict[str, BaseTTSAdapter] = {
+    "breeze_tts": BreezeTTSAdapter(),
     "mimo_tts": MiMoTTSAdapter(),
     "minimax": MiniMaxTTSAdapter(),
     "volcengine": VolcengineTTSAdapter(),
@@ -64,6 +66,7 @@ def get_stt_adapter(name: str) -> BaseSTTAdapter:
 
 __all__ = [
     "TTS_ADAPTERS",
+    "BreezeTTSAdapter",
     "STT_ADAPTERS",
     "get_tts_adapter",
     "get_stt_adapter",

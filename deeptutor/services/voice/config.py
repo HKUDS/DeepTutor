@@ -64,6 +64,13 @@ class TTSConfig:
     expert_voice: str = ""
     response_format: str = "mp3"
     speed: float | None = None
+    #: Classifier-free guidance strength, for providers that expose one
+    #: (Breeze TTS). ``None`` leaves the adapter's own default.
+    cfg_scale: float | None = None
+    #: Sampling seed, for providers that accept one. ``None`` leaves the
+    #: provider's default (Breeze: a fixed voice, so the exact value is only
+    #: for reproducibility).
+    seed: int | None = None
     language: str | None = None
     sample_rate: int = 24000
     instructions: str = ""

@@ -39,6 +39,21 @@ def preset(model: str, *, languages=None, formats=None, **kwargs) -> dict:
 
 
 def _tts_models(provider: str) -> tuple[list[dict], str]:
+    if provider == "breeze":
+        return [
+            preset(
+                "breeze-tts",
+                formats=["pcm"],
+                sample_rates=[24000],
+                instructions=True,
+                max_input_chars=2000,
+                configuration_note=(
+                    "Breeze TTS returns headerless 24 kHz PCM. Describe the voice "
+                    "in Voice instructions (for example 「一位声音清亮的年轻女性。」); "
+                    "leave it blank to use the model's default speaker."
+                ),
+            )
+        ], ""
     if provider == "xiaomi_mimo":
         return [
             preset(
@@ -221,7 +236,9 @@ def voice_options(provider: str, service: str) -> dict:
             formats=OPENAI_FORMATS,
             language_note="Language follows the text and selected voice.",
         )
-        if provider == "minimax":
+        if provider == "breeze":
+            fallback = preset("", formats=["pcm"], sample_rates=[24000], instructions=True)
+        elif provider == "minimax":
             fallback = {**deepcopy(models[0]), "id": "", "voices": []}
         elif provider == "volcengine_speech":
             fallback = {**deepcopy(models[0]), "id": "", "voices": [], "instructions": False}
