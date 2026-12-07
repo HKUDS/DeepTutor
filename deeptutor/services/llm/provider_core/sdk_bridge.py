@@ -46,8 +46,21 @@ async def _consume_sdk_messages(
     tool_names: Collection[str] | None = None,
 ) -> LLMResponse:
     chunks: list[str] = []
+    partials: list[str] = []
     pending_result_text = ""
     rejected_tool_errors: list[str] = []
+
+    async def finish_text(snapshot: str) -> None:
+        # A completed SDK block repeats the deltas we already displayed.
+        streamed = "".join(partials)
+        partials.clear()
+        text = snapshot or streamed
+        if text:
+            chunks.append(text)
+            suffix = text.removeprefix(streamed)
+            if suffix and on_content_delta:
+                await on_content_delta(suffix)
+
     async for message in messages:
         if _is_error_result(message):
             return LLMResponse(
@@ -58,13 +71,22 @@ async def _consume_sdk_messages(
             pending_result_text = _result_text(message)
             continue
 
+        event = getattr(message, "event", None)
+        if isinstance(event, dict) and event.get("type") == "content_block_delta":
+            delta = event.get("delta")
+            if isinstance(delta, dict) and delta.get("type") == "text_delta":
+                piece = delta.get("text")
+                if isinstance(piece, str) and piece:
+                    partials.append(piece)
+                    if on_content_delta:
+                        await on_content_delta(piece)
+            continue
+
         rejected_tool_errors.extend(_tool_result_errors(message))
         tool_calls = _assistant_tool_calls(message, tool_names)
         text = _assistant_text(message)
-        if text:
-            chunks.append(text)
-            if on_content_delta:
-                await on_content_delta(text)
+        if text or tool_calls:
+            await finish_text(text)
         if tool_calls:
             if interrupt is not None:
                 try:
@@ -84,10 +106,7 @@ async def _consume_sdk_messages(
                 finish_reason="tool_calls",
             )
 
-    if not chunks and pending_result_text:
-        chunks.append(pending_result_text)
-        if on_content_delta:
-            await on_content_delta(pending_result_text)
+    await finish_text("" if chunks else pending_result_text)
     return LLMResponse(content="".join(chunks), finish_reason="stop")
 
 

@@ -181,6 +181,11 @@ class _FakeKBManager:
     def _load_config(self) -> dict:
         return self.config
 
+    def catalog_transaction(self):
+        from contextlib import nullcontext
+
+        return nullcontext(self._load_config())
+
     def _save_config(self) -> None:
         pass
 
