@@ -5,12 +5,11 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 import re
+import sys
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from deeptutor.core.errors import AccessError
-from deeptutor.knowledge.manifest import iter_kb_documents
 from deeptutor.services.rag.source_pages import SourcePageError
 
 TEXT_EXTENSIONS = frozenset({".md", ".markdown", ".txt"})
@@ -21,6 +20,10 @@ _PASSAGE_CHARS = 2400
 _PASSAGE_STEP = 2000
 _TERMS = re.compile(r"[\u3400-\u9fff]+|[^\W_]+", re.UNICODE)
 _HAN = re.compile(r"[\u3400-\u9fff]")
+
+
+class TextReadLimitExceeded(SourcePageError):
+    """The selected document cannot fit in the bounded text read."""
 
 
 class TextSourceRef(BaseModel):
@@ -48,7 +51,7 @@ def _read_document(kb_ref: str, key: str, limit: int = _MAX_FILE_BYTES) -> tuple
         with path.open("rb") as handle:
             data = handle.read(limit + 1)
         if len(data) > limit:
-            raise SourcePageError("The selected text document exceeds the lesson read limit.")
+            raise TextReadLimitExceeded("The selected text document exceeds the lesson read limit.")
         text = data.decode("utf-8-sig")
     except (OSError, UnicodeError) as exc:
         raise SourcePageError("The selected text document could not be read as UTF-8.") from exc
@@ -84,29 +87,28 @@ def _terms(text: str) -> set[str]:
     return tokens
 
 
+def text_document_keys(kb_ref: str) -> list[str]:
+    from deeptutor.multi_user.knowledge_access import resolve_kb_manifest
+
+    manifest = resolve_kb_manifest(kb_ref, limit=sys.maxsize)
+    if manifest is None:
+        raise SourcePageError("Access to a selected text knowledge base was revoked.")
+    return [
+        doc.name for doc in manifest.documents if Path(doc.name).suffix.lower() in TEXT_EXTENSIONS
+    ]
+
+
 def collect_text_passages(
     scope: dict[str, list[str] | None],
+    *,
+    oversized: list[str] | None = None,
 ) -> list[tuple[dict[str, Any], set[str]]]:
     """Read selected originals once per preparation, including targeted retries."""
-    from deeptutor.multi_user.knowledge_access import resolve_for_rag
-
     passages = []
     remaining = _MAX_TOTAL_BYTES
     documents_seen = 0
     for kb, selected in scope.items():
-        if selected is None:
-            try:
-                resource = resolve_for_rag(kb)
-            except AccessError as exc:
-                raise SourcePageError(
-                    "Access to a selected text knowledge base was revoked."
-                ) from exc
-            if resource is None:
-                raise SourcePageError("Access to a selected text knowledge base was revoked.")
-            raw = Path(resource.base_dir) / resource.name / "raw"
-            keys = (path.relative_to(raw).as_posix() for path in iter_kb_documents(raw))
-        else:
-            keys = iter(dict.fromkeys(selected))
+        keys = text_document_keys(kb) if selected is None else dict.fromkeys(selected)
         for key in keys:
             if Path(key).suffix.lower() not in TEXT_EXTENSIONS:
                 continue
@@ -115,6 +117,12 @@ def collect_text_passages(
             documents_seen += 1
             try:
                 text, data = _read_document(kb, key, min(remaining, _MAX_FILE_BYTES))
+            except TextReadLimitExceeded:
+                if oversized is None and selected is not None:
+                    raise
+                if oversized is not None:
+                    oversized.append(key)
+                continue
             except SourcePageError:
                 if selected is not None:
                     raise

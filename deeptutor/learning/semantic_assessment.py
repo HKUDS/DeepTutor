@@ -295,6 +295,11 @@ def _prior_correct_questions(store, path_id: str) -> list:
     return correct
 
 
+def _binding_source_digest(question) -> str:
+    identity = _source_identity(question)
+    return hashlib.sha256(identity.encode()).hexdigest() if identity else ""
+
+
 def _refuse_restatement(question, prior_correct: list) -> None:
     body = _comparable(_answer_body(question))
     if not body:
@@ -305,7 +310,11 @@ def _refuse_restatement(question, prior_correct: list) -> None:
     for answered in prior_correct:
         if answered.knowledge_point_id != question.knowledge_point_id:
             continue
-        if _source_identity(answered) != source:
+        binding_digest = question.source_evidence.get("binding_source_digest")
+        if _source_identity(answered) != source and not (
+            binding_digest
+            and answered.source_evidence.get("binding_source_digest") == binding_digest
+        ):
             continue
         if _comparable(_answer_body(answered)) != body:
             continue
@@ -357,6 +366,7 @@ async def bind_questions(store, progress, questions, config=None):
         question.source_evidence = evidence
         if not evidence:
             continue
+        evidence["binding_source_digest"] = _binding_source_digest(question)
         # A source-grounded question that restates a correct answer is not fresh
         # evidence; refuse it before spending the source check on it.
         if prior_correct is None:
@@ -441,9 +451,12 @@ async def bind_questions(store, progress, questions, config=None):
                 raise
         else:
             for question_id, contract in contracts.items():
-                evidence = by_id[question_id].source_evidence
-                _pin_mixed_question_sources(evidence, contract)
-                evidence["assessment_contract"] = contract
+                question = by_id[question_id]
+                _pin_mixed_question_sources(question.source_evidence, contract)
+                if progress.current_stage != "review":
+                    _refuse_restatement(question, prior_correct or [])
+            for question_id, contract in contracts.items():
+                by_id[question_id].source_evidence["assessment_contract"] = contract
             return
 
 

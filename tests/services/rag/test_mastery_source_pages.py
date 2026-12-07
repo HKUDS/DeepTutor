@@ -157,6 +157,16 @@ def material(tmp_path, monkeypatch):
             else None
         )
 
+    from deeptutor.knowledge.manifest import build_manifest
+
+    monkeypatch.setattr(
+        "deeptutor.multi_user.knowledge_access.resolve_kb_manifest",
+        lambda kb, **kwargs: (
+            build_manifest(name=kb, kb_dir=raw.parent, entry={}, **kwargs)
+            if kb == "selected"
+            else None
+        ),
+    )
     monkeypatch.setattr("deeptutor.multi_user.knowledge_access.resolve_kb_document_path", resolve)
     monkeypatch.setattr(
         "deeptutor.multi_user.knowledge_access.resolve_for_rag",
@@ -1972,6 +1982,33 @@ async def test_mixed_lesson_registers_and_grades_a_text_question(material, monke
         "path", question_id=question.question_id, answer="Aquaporins", config=material.config
     )
     assert graded.quiz_attempts[-1].is_correct
+    # Previously stored questions only have their pinned citations.
+    assert graded.current_stage != "review"
+    duplicate = PendingQuestion(
+        question_id="text-question-again",
+        knowledge_point_id="kp",
+        module_id="m",
+        question_type="short",
+        prompt=question.prompt,
+        expected_answer=question.expected_answer,
+    )
+    prior = semantic._prior_correct_questions(material.store, "path")
+    prior[0].source_evidence.pop("binding_source_digest", None)
+    monkeypatch.setattr(semantic, "_prior_correct_questions", lambda *_: prior)
+    with pytest.raises(semantic.AssessmentUnavailable, match="restates"):
+        await semantic.bind_question(material.store, graded, duplicate, material.config)
+
+
+@pytest.mark.asyncio
+async def test_pdf_focus_skips_an_explicit_oversized_note(material, monkeypatch):
+    note = _add_selected_note(material)
+    note.write_text("A" * (1024 * 1024 + 1), encoding="utf-8")
+    _install_preparation(material, monkeypatch)
+    evidence = await lessons.prepare_lesson(
+        material.store, "path", "kp", material.config, focus="Lipid bilayer"
+    )
+    assert evidence["oversized_text_documents"] == ["notes.md"]
+    assert {source["ref"]["document_key"] for source in evidence["sources"]} == {"lesson.pdf"}
 
 
 @pytest.mark.asyncio

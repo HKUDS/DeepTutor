@@ -26,6 +26,7 @@ from deeptutor.learning.text_evidence import (
     TextSourceRef,
     collect_text_passages,
     match_text_passages,
+    text_document_keys,
     validate_text_passage,
 )
 from deeptutor.services.rag.source_pages import (
@@ -311,17 +312,16 @@ def selected_scope(
             if resource is None:
                 raise LessonUnavailable("Access to a selected knowledge base is unavailable.")
             raw = Path(resource.base_dir) / resource.name / "raw"
-            has_pdf = has_text = False
-            for path in raw.rglob("*"):
-                extension = path.suffix.lower()
-                if extension == ".pdf" and path.is_file():
-                    has_pdf = True
-                elif extension in TEXT_EXTENSIONS and path.is_file():
-                    has_text |= not any(
-                        part.startswith(".") for part in path.relative_to(raw).parts
-                    )
-                if has_pdf and (text_scope is None or has_text):
-                    break
+            has_pdf = any(
+                path.suffix.lower() == ".pdf" and path.is_file() for path in raw.rglob("*")
+            )
+            has_text = False
+            if text_scope is not None:
+                try:
+                    with learning_source_access([source.source_id]):
+                        has_text = bool(text_document_keys(source.source_id))
+                except SourcePageError as exc:
+                    raise LessonUnavailable(str(exc)) from exc
             if has_pdf:
                 scope[source.source_id] = None
             if has_text and text_scope is not None:
@@ -1235,16 +1235,24 @@ async def prepare_lesson(
         return observations, feedback, failed_start
 
     repair_record = None
+    oversized: list[str] = []
     with learning_source_access(list(scope.keys() | text_scope.keys())):
         if text_scope:
             try:
-                passages = await asyncio.to_thread(collect_text_passages, text_scope)
+                passages = await asyncio.to_thread(
+                    collect_text_passages, text_scope, oversized=oversized
+                )
             except SourcePageError as exc:
                 raise LessonUnavailable(str(exc)) from exc
         candidates = await retrieve(queries)
         if not candidates:
             raise LessonUnavailable(
                 "No useful source matches were retrieved for this request. This does not prove the selected material lacks the topic."
+                + (
+                    " Text files skipped due to the lesson read limit: " + ", ".join(oversized)
+                    if oversized
+                    else ""
+                )
             )
         ranking = await select(candidates)
         sources: list[dict[str, Any]] = []
@@ -1398,6 +1406,9 @@ async def prepare_lesson(
             "created_at": time.time(),
             "repair": repair_record,
         }
+
+        if oversized:
+            evidence["oversized_text_documents"] = oversized
 
         def commit(tx: Any) -> None:
             current_topic = store.get_topic(path_id, progress=tx.progress)

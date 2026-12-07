@@ -93,6 +93,13 @@ def kbs(tmp_path, monkeypatch):
 
     monkeypatch.setattr("deeptutor.multi_user.knowledge_access.resolve_for_rag", fake_resolve)
 
+    from deeptutor.knowledge.manifest import build_manifest
+
+    monkeypatch.setattr(
+        "deeptutor.multi_user.knowledge_access.resolve_kb_manifest",
+        lambda kb, **kwargs: build_manifest(name=kb, kb_dir=tmp_path / kb, entry={}, **kwargs),
+    )
+
     def fake_document(kb, key):
         raw = tmp_path / kb / "raw"
         path = (raw / key).resolve()
@@ -158,6 +165,31 @@ def test_mixed_scope_routes_markdown_separately(kbs) -> None:
     assert len(candidates) == 1
     assert candidates[0]["ref"]["document_key"] == "guide.md"
     assert "细胞膜具有选择透过性" in candidates[0]["text"]
+
+
+def test_whole_external_vault_matches_an_explicitly_selected_note(kbs, monkeypatch):
+    from deeptutor.knowledge.manifest import build_manifest, document_root
+
+    vault = kbs / "external-vault"
+    (kbs / "md-kb" / "raw").rename(vault)
+    kb_dir = kbs / "md-kb"
+    entry = {"type": "obsidian", "vault_path": str(vault)}
+    monkeypatch.setattr(
+        "deeptutor.multi_user.knowledge_access.resolve_kb_manifest",
+        lambda kb, **kwargs: build_manifest(
+            name=kb, kb_dir=kbs / kb, entry=entry if kb == "md-kb" else {}, **kwargs
+        ),
+    )
+    monkeypatch.setattr(
+        "deeptutor.multi_user.knowledge_access.resolve_kb_document_path",
+        lambda kb, key: document_root(kb_dir, entry) / key if kb == "md-kb" else None,
+    )
+    whole_vault = {}
+    selected_scope(_topic(), _progress(), "kp", text_scope=whole_vault)
+    assert whole_vault == {"md-kb": None}
+    whole = collect_text_passages(whole_vault)
+    assert whole
+    assert whole == collect_text_passages({"md-kb": ["guide.md"]})
 
 
 def test_validate_evidence_names_the_skipped_material(kbs) -> None:

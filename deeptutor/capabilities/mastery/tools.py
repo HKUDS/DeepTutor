@@ -4132,9 +4132,15 @@ class MasteryPrepareLessonTool(BaseTool):
         bind = kwargs.get("_bind_lesson_objective")
         if callable(bind):
             bind(str(kwargs.get("knowledge_point_id") or ""))
+        skipped = (evidence or {}).get("oversized_text_documents", [])
+        public_content = "Lesson source evidence prepared privately."
+        if skipped:
+            public_content += " Text files skipped due to the lesson read limit: " + ", ".join(
+                skipped
+            )
         return ToolResult(
             content=lesson_context(evidence)
             if evidence
             else "This objective has no selected PDF materials.",
-            public_result={"content": "Lesson source evidence prepared privately."},
+            public_result={"content": public_content},
         )
