@@ -175,6 +175,7 @@ def _register_builtin_providers() -> None:
         brave,
         deepseek,
         doubao,
+        doubao_custom,
         duckduckgo,
         firecrawl,
         google_browser_scraper,
@@ -187,6 +188,7 @@ def _register_builtin_providers() -> None:
         serply,
         specstream,
         tavily,
+        webrouter,
         youcom,
         zhipu,
     )
@@ -197,6 +199,7 @@ def _register_builtin_providers() -> None:
         brave,
         deepseek,
         doubao,
+        doubao_custom,
         duckduckgo,
         firecrawl,
         google_browser_scraper,
@@ -209,6 +212,7 @@ def _register_builtin_providers() -> None:
         serply,
         specstream,
         tavily,
+        webrouter,
         youcom,
         zhipu,
     )

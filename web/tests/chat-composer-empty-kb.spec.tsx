@@ -134,3 +134,21 @@ it("displays 'Default' summary and lists knowledge bases when configured", () =>
   fireEvent.click(kbButton);
   expect(screen.getByText("Chemistry")).toBeInTheDocument();
 });
+
+it("shows the selected knowledge base beside Resources instead of above the input", () => {
+  render(
+    <Harness
+      knowledgeBases={[{ name: "Chemistry" }]}
+      selectedKnowledgeBases={["Chemistry"]}
+    />,
+  );
+
+  // One chip, in the toolbar; the row above the textarea no longer repeats it.
+  expect(screen.getAllByText("Chemistry")).toHaveLength(1);
+  const chip = screen.getByRole("button", { name: "Chemistry" });
+  fireEvent.click(chip);
+
+  const dialog = document.querySelector('[role="dialog"]')
+  expect(dialog).not.toBeNull()
+  expect(dialog?.textContent).toContain("Chemistry")
+});

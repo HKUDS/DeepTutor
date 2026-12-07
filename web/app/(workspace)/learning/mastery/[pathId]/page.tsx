@@ -407,11 +407,7 @@ export default function MasteryTopicPage() {
 
   const nextLabel = NEXT_LABELS[topic.next.action];
   // The reason comes from the server as-is; only the known labels are catalog copy.
-  const nextCopy = nextLabel
-    ? zh
-      ? nextLabel.zh
-      : t(nextLabel.en)
-    : topic.next.reason;
+  const nextCopy = nextLabel ? t(nextLabel.en) : topic.next.reason;
   const progress = topic.map.counts.total
     ? Math.round((topic.map.counts.mastered / topic.map.counts.total) * 100)
     : 0;
@@ -588,9 +584,7 @@ export default function MasteryTopicPage() {
               className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[var(--primary)] px-3.5 text-[13px] font-medium text-[var(--primary-foreground)] transition hover:opacity-90"
             >
               {nextCta
-                ? zh
-                  ? nextCta.zh
-                  : t(nextCta.en)
+                ? t(nextCta.en)
                 : topic.session_count > 0
                   ? t("Continue learning")
                   : t("Begin first waypoint")}

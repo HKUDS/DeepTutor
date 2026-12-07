@@ -94,8 +94,7 @@ class RAGService:
             receipt_callback = kwargs.get("indexed_file_callback")
 
             def indexed(paths):
-                for path in paths:
-                    run.document(Path(path), "completed")
+                run.documents([Path(path) for path in paths], "completed")
                 if receipt_callback:
                     receipt_callback(paths)
 

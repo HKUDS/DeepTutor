@@ -26,6 +26,8 @@ import {
 
 import type { CodeBlockThemeId } from "@/components/common/code-block-themes";
 import {
+  isResponseLanguage,
+  LANGUAGE_EVENT,
   normalizeCodeBlockTheme,
   writeStoredCodeBlockShowLineNumbers,
   writeStoredCodeBlockTheme,
@@ -43,6 +45,7 @@ import { applyExtensionPayload } from "@/lib/settings-extensions";
 import {
   getStoredThemePreference,
   setTheme as applyThemePreference,
+  THEME_EVENT,
 } from "@/lib/theme";
 import {
   detachProfileConnection,
@@ -414,6 +417,19 @@ export function servicePendingApply(
   );
 }
 
+export function nextLanguagePatch(
+  current: Pick<UiSettings, "language" | "response_language">,
+  nextLanguage: UiSettings["language"],
+): Partial<UiSettings> {
+  if (
+    current.response_language === current.language &&
+    isResponseLanguage(nextLanguage)
+  ) {
+    return { language: nextLanguage, response_language: nextLanguage };
+  }
+  return { language: nextLanguage };
+}
+
 function nextModelName(
   models: CatalogModel[],
   language: UiSettings["language"],
@@ -678,6 +694,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const stageUiRef = useRef<(patch: Partial<UiSettings>) => Promise<void>>(
     async () => {},
   );
+  const externalUiPatchRef = useRef<Partial<UiSettings> | null>(null);
+  const responseLanguageAutoSyncedRef = useRef(false);
+  const clearAutoSyncedResponseLanguageRef = useRef(false);
+  const [externalUiRevision, setExternalUiRevision] = useState(0);
   const [language, setLanguage] = useState<UiSettings["language"]>("en");
   const [responseLanguage, setResponseLanguage] =
     useState<UiSettings["response_language"]>("en");
@@ -741,6 +761,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   // first, or "Draft saved" would keep showing after further typing.
   const [pendingSignature, setPendingSignature] = useState("{}");
   const syncPendingKeys = useCallback(() => {
+    if (!pendingRef.current.has("ui")) {
+      responseLanguageAutoSyncedRef.current = false;
+    }
     const entries = Array.from(pendingRef.current.entries()).sort(([a], [b]) =>
       a < b ? -1 : a > b ? 1 : 0,
     );
@@ -962,6 +985,54 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     if (stored) setTheme(stored);
   }, []);
 
+  // The desktop shell menu changes theme/language outside React (writes
+  // localStorage and dispatches the shared events). Mirror those into the
+  // settings drafts so the preview cards and pickers follow the menu live.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onExternalTheme = (event: Event) => {
+      const next = (event as CustomEvent<{ theme?: unknown }>).detail?.theme;
+      if (
+        next === "system" ||
+        next === "snow" ||
+        next === "light" ||
+        next === "dark" ||
+        next === "glass"
+      ) {
+        // A local preview is not a successful GET from the server.
+        setTheme(next);
+        if (pendingRef.current.has("ui")) {
+          externalUiPatchRef.current = { ...externalUiPatchRef.current, theme: next };
+          setExternalUiRevision((revision) => revision + 1);
+        }
+      }
+    };
+    const onExternalLanguage = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{ language?: unknown; source?: unknown }>
+      ).detail;
+      // The settings load also broadcasts LANGUAGE_EVENT to AppShell.
+      if (detail?.source !== "desktop" || typeof detail.language !== "string") {
+        return;
+      }
+      const language = detail.language as UiSettings["language"];
+      setLanguage(language);
+      if (pendingRef.current.has("ui")) {
+        externalUiPatchRef.current = { ...externalUiPatchRef.current, language };
+        if (responseLanguageAutoSyncedRef.current) {
+          clearAutoSyncedResponseLanguageRef.current = true;
+        }
+        setExternalUiRevision((revision) => revision + 1);
+      }
+    };
+    window.addEventListener(THEME_EVENT, onExternalTheme);
+    window.addEventListener(LANGUAGE_EVENT, onExternalLanguage);
+    return () => {
+      window.removeEventListener(THEME_EVENT, onExternalTheme);
+      window.removeEventListener(LANGUAGE_EVENT, onExternalLanguage);
+    };
+  }, []);
+
   // A language change recreates loadSettings; it must not close an ongoing test.
   useEffect(() => () => eventSourceRef.current?.close(), []);
 
@@ -1042,11 +1113,44 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   }, [liveUi, registerExtension],
   );
   stageUiRef.current = stageUi;
+  // Compare with the new live baseline, not the render preceding the event.
+  // The revision also handles selecting a menu value already in the baseline.
+  useEffect(() => {
+    const patch = externalUiPatchRef.current;
+    if (!patch) return;
+    externalUiPatchRef.current = null;
+    const clearAutoResponse = clearAutoSyncedResponseLanguageRef.current;
+    clearAutoSyncedResponseLanguageRef.current = false;
+    if (pendingRef.current.has("ui")) {
+      const nextPatch = clearAutoResponse
+        ? { ...patch, response_language: liveUi.response_language }
+        : patch;
+      if (clearAutoResponse) responseLanguageAutoSyncedRef.current = false;
+      void stageUi(nextPatch);
+    }
+  }, [externalUiRevision, liveUi.response_language, stageUi]);
   const updateTheme = useCallback(async (theme: UiSettings["theme"]) => stageUi({ theme }), [stageUi],
   );
-  const updateLanguage = useCallback(async (language: UiSettings["language"]) => stageUi({ language }), [stageUi],
+  const updateLanguage = useCallback(
+    async (language: UiSettings["language"]) => {
+      const current: UiSettings = {
+        ...liveUi,
+        ...(pendingRef.current.get("ui") as Partial<UiSettings> | undefined),
+      };
+      const patch = nextLanguagePatch(current, language);
+      if ("response_language" in patch) {
+        responseLanguageAutoSyncedRef.current = true;
+      }
+      return stageUi(patch);
+    },
+    [liveUi, stageUi],
   );
-  const updateResponseLanguage = useCallback(async (response_language: UiSettings["response_language"]) => stageUi({ response_language }), [stageUi],
+  const updateResponseLanguage = useCallback(
+    async (response_language: UiSettings["response_language"]) => {
+      responseLanguageAutoSyncedRef.current = false;
+      return stageUi({ response_language });
+    },
+    [stageUi],
   );
   const updateCodeBlockTheme = useCallback(async (code_block_theme: CodeBlockThemeId) => stageUi({ code_block_theme }), [stageUi],
   );

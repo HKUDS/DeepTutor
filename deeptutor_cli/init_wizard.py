@@ -207,6 +207,13 @@ SEARCH_PROVIDERS: tuple[SearchProviderSpec, ...] = (
     # the ones that stay reachable on mainland networks, where the DuckDuckGo
     # default does not.
     SearchProviderSpec(
+        name="doubao_custom",
+        label="Doubao Search Custom",
+        requires_api_key=True,
+        env_keys=("DOUBAO_SEARCH_API_KEY", "SEARCH_API_KEY"),
+        hint="Volcengine web results, snippets and citations",
+    ),
+    SearchProviderSpec(
         name="doubao",
         label="Doubao (豆包)",
         requires_api_key=True,
@@ -260,6 +267,12 @@ SEARCH_PROVIDERS: tuple[SearchProviderSpec, ...] = (
         requires_api_key=True,
         env_keys=("YDC_API_KEY", "SEARCH_API_KEY"),
         hint="You.com Search API key",
+    ),
+    SearchProviderSpec(
+        name="webrouter",
+        label="WebRouter",
+        requires_api_key=False,
+        hint="no API key needed · falls back across backends",
     ),
     SearchProviderSpec(
         name="searxng",

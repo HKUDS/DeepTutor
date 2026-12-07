@@ -27,6 +27,12 @@
       "sha256": "98993b111d1cb75edd0b1ce3a1e8bd3f85dcf5548072ffb959ac97ffe69ade59",
       "source": "@lobehub/icons-static-svg 1.95.1 (MIT)"
     },
+    "modelgo.svg": {
+      "url": "https://modelgo.ai/",
+      "sha256": "fa3debe106d589ff24d6da9f8b86e0a9fc4e5edea1ef927bd358538e9ba5466d",
+      "source": "Official ModelGo partner artwork bundled in assets/figs/partners/modelgo.svg",
+      "note": "Icon-only crop; brand artwork unchanged."
+    },
     "novita-official.svg": {
       "url": "https://novita.ai/logo/logo_small.svg",
       "sha256": "21f50cd74ca927d57102f255f234791d8f8008837362a9b32c5f32688f01df06",
@@ -175,6 +181,11 @@
     "specstream.ico": {
       "url": "https://specstream.ai/favicon.ico",
       "sha256": "c2b68886b5e696508b40203a6779bb01d0709d225b4bfbe933714f2d6bd00578",
+      "source": "Official website asset"
+    },
+    "webrouter.png": {
+      "url": "https://docs.webrouter.net/logo/favicon.png",
+      "sha256": "53270f6873b1cc1f46467e0f744542a28bc8b90a0cc3d93d168c725678a4758c",
       "source": "Official website asset"
     },
     "searchapi.svg": {

@@ -473,7 +473,10 @@ async def test_turn_result_carries_the_context_budget(monkeypatch: pytest.Monkey
     assert budget["free_tokens"] == 128000 - budget["used_tokens"]
     keys = {segment["key"] for segment in budget["segments"]}
     # The measured request is the one the client actually received.
-    assert {"system_prompt", "tool_manifest", "system_tools", "messages"} <= keys
+    assert {"system_prompt", "system_tools", "messages"} <= keys
+    # Native tool calling carries the tool descriptions in the schemas, so no
+    # text manifest duplicates them.
+    assert "tool_manifest" not in keys
     sent_system = client.calls[0]["messages"][0]["content"]
     assert "Explain gradient descent" not in sent_system
 
@@ -610,9 +613,9 @@ async def test_forced_finish_still_reports_the_tools_the_turn_carried(
     await bus.close()
     await consumer
 
-    # The finishing call really did ship without tools...
-    assert not client.calls[-1].get("tools")
-    # ...yet the turn still reports what its window held.
+    # The finishing call ships the same tools as the round before it...
+    assert client.calls[-1]["tools"] == client.calls[-2]["tools"]
+    # ...and the turn reports what its window held.
     result = [e for e in events if e.type == StreamEventType.RESULT][-1]
     budget = result.metadata["metadata"]["context_budget"]
     assert _tokens(budget)["system_tools"] > 0
