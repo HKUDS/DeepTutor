@@ -75,7 +75,9 @@ ProviderPresetMap = Mapping[str, ProviderPreset]
 ProviderPresetBundle = Mapping[str, ProviderPresetMap]
 
 
-def _raise_for_error_response(response: Any, provider: Any, provider_name: str | None) -> None:
+def _raise_for_error_response(
+    response: Any, provider: Any, provider_name: str | None, *, partial: bool = False
+) -> None:
     """Raise the failure an error-shaped provider response describes.
 
     Providers do not raise once their own retries are spent: they return
@@ -96,7 +98,9 @@ def _raise_for_error_response(response: Any, provider: Any, provider_name: str |
         if not callable(is_transient):
             is_transient = LLMProvider._is_transient_error
         if is_transient(message):
-            raise map_error(LLMProviderTransportError(message), provider=provider_name)
+            error = map_error(LLMProviderTransportError(message), provider=provider_name)
+    if partial:
+        error.partial_response = True
     raise error
 
 
@@ -692,8 +696,10 @@ async def stream(
                 )
                 # Once output reached the reader, the failure is reported below
                 # and never switched: another candidate would splice two answers.
-                if raise_errors and not saw_output:
-                    _raise_for_error_response(response, provider, active_config.provider_name)
+                if raise_errors or saw_output:
+                    _raise_for_error_response(
+                        response, provider, active_config.provider_name, partial=saw_output
+                    )
                 return response
 
         try:

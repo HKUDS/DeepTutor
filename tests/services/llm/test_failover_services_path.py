@@ -183,3 +183,25 @@ async def test_a_request_error_is_not_retried_on_the_fallback(monkeypatch) -> No
 
     assert providers["m2"].calls == 0
     assert failover.REGISTRY.state_for(failover.current_owner(), primary) == "closed"
+
+
+@pytest.mark.asyncio
+async def test_partial_stream_error_reaches_reader_without_splicing(monkeypatch):
+    primary = _ErrorResponseProvider(error=_SWITCHABLE_ERROR_TEXTS[0])
+    backup = _ErrorResponseProvider(error=None)
+
+    async def interrupted(**kwargs):
+        await kwargs["on_content_delta"]("partial answer")
+        return primary._response()
+
+    monkeypatch.setattr(primary, "chat_stream_with_retry", interrupted)
+    _install_chain(monkeypatch, {"m1": primary, "m2": backup})
+    chunks = []
+    from deeptutor.services.llm.exceptions import LLMError
+
+    with pytest.raises(LLMError) as exc:
+        async for chunk in factory.stream("hello", model="m1"):
+            chunks.append(chunk)
+    assert chunks == ["partial answer"]
+    assert exc.value.partial_response
+    assert backup.calls == 0
