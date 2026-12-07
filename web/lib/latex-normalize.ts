@@ -515,38 +515,27 @@ function scanFragmentStart(line: string, commandIndex: number): number {
   return i;
 }
 
-/**
- * Is the fragment start already inside a group or a script operand?
- *
- * `x^{(\tau)}` and `x^\tau` are not the start of a formula: the command is an
- * operand of the `{…}` group or of `^`/`_`. Wrapping it from the command would
- * put a `$` inside the group (`x^{($\tau)$}`) or straight after the operator
- * (`x^$\tau$`), which breaks the surrounding expression. Leave the command as
- * written; a trigger at the top level later on the line still wraps normally.
- */
-function startsInsideGroupOrScript(line: string, start: number): boolean {
+/** Look up group and script context once, including for backtracked starts. */
+function blockedFragmentStarts(line: string): Uint8Array {
+  const blocked = new Uint8Array(line.length);
   let depth = 0;
-  for (let i = 0; i < start; i += 1) {
-    if (line[i] === "\\") {
-      // `\{` and `\}` are literal braces, not grouping delimiters.
-      i += 1;
-      continue;
-    }
-    if (line[i] === "{") depth += 1;
-    else if (line[i] === "}") depth = Math.max(0, depth - 1);
+  let previous = "";
+  let escaped = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    blocked[i] = Number(depth > 0 || previous === "^" || previous === "_");
+    if (!escaped && ch === "{") depth += 1;
+    if (!escaped && ch === "}") depth = Math.max(0, depth - 1);
+    if (ch !== " " && ch !== "\t") previous = escaped ? "" : ch;
+    escaped = !escaped && ch === "\\";
   }
-  if (depth > 0) return true;
-
-  for (let i = start - 1; i >= 0; i -= 1) {
-    if (line[i] === " " || line[i] === "\t") continue;
-    return line[i] === "^" || line[i] === "_";
-  }
-  return false;
+  return blocked;
 }
 
 function wrapBareLatexInLine(line: string): string {
   if (!line.includes("\\")) return line;
 
+  const blocked = blockedFragmentStarts(line);
   const stopAtPipe = /^\s*\|/.test(line);
   let out = "";
   let i = 0;
@@ -572,7 +561,7 @@ function wrapBareLatexInLine(line: string): string {
 
     if (
       end <= i ||
-      startsInsideGroupOrScript(line, start) ||
+      blocked[start] ||
       fragment.includes("$") ||
       fragment.includes("`") ||
       fragment.includes(MASK_PREFIX) ||
