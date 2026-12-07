@@ -67,3 +67,15 @@ async def test_atlascloud_videogen_submit_poll_download(monkeypatch) -> None:
     content, content_type = await AtlasCloudVideogenAdapter().generate("A cat", config)
 
     assert (content, content_type) == (b"MP4", "video/mp4")
+
+
+def test_video_rejects_scalar_outputs():
+    from deeptutor.services.generation_http import GenerationProviderError
+    from deeptutor.services.videogen.adapters.atlascloud import AtlasCloudVideogenAdapter
+
+    with pytest.raises(GenerationProviderError, match="outputs must be a list"):
+        AtlasCloudVideogenAdapter._extract_status(
+            httpx.Response(
+                200, json={"data": {"status": "completed", "outputs": "https://example.org/video"}}
+            )
+        )

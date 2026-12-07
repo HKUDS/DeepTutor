@@ -126,7 +126,11 @@ class AtlasCloudImagegenAdapter(BaseImagegenAdapter):
             status = str(data.get("status") or "").lower()
             if status in _SUCCESS_STATES:
                 outputs = data.get("outputs")
-                urls = [u for u in outputs if isinstance(u, str) and u] if outputs else []
+                urls = (
+                    [u for u in outputs if isinstance(u, str) and u]
+                    if isinstance(outputs, list)
+                    else []
+                )
                 if not urls:
                     raise GenerationProviderError("Atlas Cloud image prediction had no outputs.")
                 return urls
@@ -148,9 +152,9 @@ class AtlasCloudImagegenAdapter(BaseImagegenAdapter):
         raise_for_provider(resp, "Atlas Cloud image download")
         if not resp.content:
             raise GenerationProviderError("Atlas Cloud image download returned empty data.")
-        content_type = resp.headers.get("content-type") or "image/png"
+        content_type = resp.headers.get("content-type", "").partition(";")[0].strip().lower()
         if not content_type.startswith("image/"):
-            content_type = "image/png"
+            raise GenerationProviderError("Atlas Cloud image download returned non-image data.")
         return resp.content, content_type
 
 

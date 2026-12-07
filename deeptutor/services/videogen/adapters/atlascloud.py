@@ -63,6 +63,8 @@ class AtlasCloudVideogenAdapter(AsyncTaskVideogenAdapter):
         if not isinstance(data, dict):
             raise GenerationProviderError("Atlas Cloud video status returned an invalid payload.")
         outputs = data.get("outputs")
+        if outputs is not None and not isinstance(outputs, list):
+            raise GenerationProviderError("Atlas Cloud video outputs must be a list.")
         url = next((u for u in outputs or [] if isinstance(u, str) and u), "")
         return str(data.get("status") or "").lower(), url, str(data.get("error") or "")
 

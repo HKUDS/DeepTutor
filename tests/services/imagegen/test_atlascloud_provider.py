@@ -126,3 +126,25 @@ async def test_atlascloud_imagegen_failed_prediction(monkeypatch) -> None:
 
     with pytest.raises(Exception, match="failed: bad prompt"):
         await AtlasCloudImagegenAdapter().generate("p", config)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("outputs", "message"), [("https://cdn/img", "no outputs"), (["https://cdn/img"], "non-image")]
+)
+async def test_invalid_image_results(monkeypatch, outputs, message):
+    from deeptutor.services.generation_http import GenerationProviderError
+
+    def handle(request):
+        if request.url.path.endswith("generateImage"):
+            return httpx.Response(200, json={"data": {"id": "p2"}})
+        if request.url.host == "cdn":
+            return httpx.Response(200, text="<html>Error page</html>")
+        return httpx.Response(200, json={"data": {"status": "completed", "outputs": outputs}})
+
+    transport(monkeypatch, handle)
+    config = ImagegenConfig(
+        model="m", adapter="atlascloud", api_key="k", base_url="https://x/api/v1"
+    )
+    with pytest.raises(GenerationProviderError, match=message):
+        await AtlasCloudImagegenAdapter().generate("p", config)
