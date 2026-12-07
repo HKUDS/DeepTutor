@@ -401,3 +401,21 @@ async def test_job_edited_while_an_earlier_due_job_runs_uses_the_edit(tmp_path):
     second = leader.get_job(jobs["second"])
     assert second is not None and second.message == "reworded"
     assert second.state.last_run_at_ms is None
+
+
+@pytest.mark.asyncio
+async def test_future_jobs_do_not_trigger_individual_store_reads(tmp_path, monkeypatch):
+    service = CronService(store_path=tmp_path / "jobs.sqlite3")
+    for name in ("first", "second", "third"):
+        service.add_job(
+            name=name,
+            message=name,
+            schedule=CronSchedule(kind="every", every_seconds=3600),
+            owner=_chat_owner(),
+        )
+    from unittest.mock import Mock
+
+    load = Mock(wraps=service._load)
+    monkeypatch.setattr(service, "_load", load)
+    await service._tick()
+    load.assert_called_once_with()
