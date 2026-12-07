@@ -436,3 +436,95 @@ async def test_invalid_refresh_grant_requires_new_sign_in() -> None:
 
     assert exc_info.value.code == "token_refresh_rejected"
     assert "refresh-secret" not in str(exc_info.value)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status_code", "payload"),
+    [
+        (
+            401,
+            {
+                "error": {
+                    "message": "Your refresh token has already been used to generate a new access token.",
+                    "type": "invalid_request_error",
+                    "code": "refresh_token_reused",
+                }
+            },
+        ),
+        (
+            401,
+            {
+                "error": {
+                    "message": "Your refresh token has expired.",
+                    "type": "invalid_request_error",
+                    "code": "refresh_token_expired",
+                }
+            },
+        ),
+        (
+            400,
+            {
+                "error": {
+                    "message": "Your refresh token was invalidated.",
+                    "type": "invalid_request_error",
+                    "code": "refresh_token_invalidated",
+                }
+            },
+        ),
+        (
+            400,
+            {
+                "error": {
+                    "message": "Invalid grant.",
+                    "type": "invalid_grant",
+                }
+            },
+        ),
+    ],
+)
+async def test_nested_dict_refresh_rejection_requires_new_sign_in(
+    status_code: int,
+    payload: dict[str, object],
+) -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(status_code, json=payload)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        with pytest.raises(CodexAuthError) as exc_info:
+            await CodexOAuthClient(http).refresh("refresh-secret")
+
+    assert exc_info.value.code == "token_refresh_rejected"
+    assert exc_info.value.http_status == 401
+    assert "refresh-secret" not in str(exc_info.value)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {
+            "error": {
+                "message": "private-upstream-detail",
+                "type": "server_error",
+                "code": "temporarily_unavailable",
+            }
+        },
+        {"error": ["private-upstream-detail"]},
+        {"error": 42},
+    ],
+)
+async def test_non_rejection_unhashable_error_payload_fails_as_transient(
+    payload: dict[str, object],
+) -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json=payload)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        with pytest.raises(CodexAuthError) as exc_info:
+            await CodexOAuthClient(http).refresh("refresh-secret")
+
+    assert exc_info.value.code == "token_refresh_failed"
+    assert exc_info.value.http_status == 502
+    assert "private-upstream-detail" not in str(exc_info.value)
+    assert "refresh-secret" not in str(exc_info.value)
