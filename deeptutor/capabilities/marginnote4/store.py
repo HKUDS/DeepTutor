@@ -183,6 +183,14 @@ class MarginNoteStore:
         # name to pick up again. ``with conn`` keeps each call one transaction.
         conn = sqlite3.connect(str(self.db_path))
         conn.row_factory = sqlite3.Row
+        # SQLite's LOWER() and LIKE fold ASCII letters only, so ``search``
+        # folds case through Python to match "Übung" or "Конспект" as well.
+        conn.create_function(
+            "unicode_casefold",
+            1,
+            lambda value: value.casefold() if isinstance(value, str) else value,
+            deterministic=True,
+        )
         conn.execute("PRAGMA journal_mode=WAL")
         try:
             with conn:
@@ -400,12 +408,13 @@ class MarginNoteStore:
         query = (query or "").strip()
         if not query:
             return []
-        needle = f"%{_escape_like(query.lower())}%"
+        needle = f"%{_escape_like(query.casefold())}%"
         sql = (
             "SELECT * FROM mn4_objects "
-            "WHERE (LOWER(title) LIKE ? ESCAPE '\\' OR LOWER(content) LIKE ? ESCAPE '\\' "
-            "OR LOWER(COALESCE(excerpt, '')) LIKE ? ESCAPE '\\' "
-            "OR LOWER(COALESCE(document_title, '')) LIKE ? ESCAPE '\\')"
+            "WHERE (unicode_casefold(title) LIKE ? ESCAPE '\\' "
+            "OR unicode_casefold(content) LIKE ? ESCAPE '\\' "
+            "OR unicode_casefold(COALESCE(excerpt, '')) LIKE ? ESCAPE '\\' "
+            "OR unicode_casefold(COALESCE(document_title, '')) LIKE ? ESCAPE '\\')"
         )
         params: list[Any] = [needle, needle, needle, needle]
         if object_type:

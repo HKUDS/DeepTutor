@@ -406,20 +406,23 @@ def _pre_to_text(el) -> str:
     if line_els:
         return "\n".join(le.text_content() for le in line_els)
 
-    # Fallback: walk all children, converting <br> to newlines.
+    # Fallback: walk descendants in document order, converting <br> to newlines
+    # without duplicating el.text or including el.tail outside the <pre>.
     parts: list[str] = []
-    if el.text:
-        parts.append(el.text)
-    for node in el.iter():
-        tag = _tag_name(node)
-        if not tag:
-            continue
-        if tag == "br":
-            parts.append("\n")
-        elif node.text:
+
+    def _walk_pre(node) -> None:
+        if node.text:
             parts.append(node.text)
-        if node.tail:
-            parts.append(node.tail)
+        for child in node:
+            tag = _tag_name(child)
+            if tag == "br":
+                parts.append("\n")
+            elif tag and tag not in _STRIP_TAGS:
+                _walk_pre(child)
+            if child.tail:
+                parts.append(child.tail)
+
+    _walk_pre(el)
     return "".join(parts)
 
 
@@ -467,7 +470,7 @@ def _element_to_markdown(el, base_url: str = "") -> str:
             lang = child.get("data-language", "") or ""
             if not lang:
                 classes = child.get("class", "") or " ".join(
-                    c.get("class", "") for c in child.iterchildren()
+                    c.get("class", "") or "" for c in child.iterchildren()
                 )
                 for m in re.finditer(r"(?:language-|lang-)(\w+)", classes):
                     lang = m.group(1)

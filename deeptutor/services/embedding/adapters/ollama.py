@@ -2,7 +2,7 @@
 
 import logging
 from typing import Any, Dict
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urljoin, urlparse, urlunparse
 
 import httpx
 
@@ -28,9 +28,14 @@ class OllamaEmbeddingAdapter(BaseEmbeddingAdapter):
         return self.send_dimensions is True
 
     def _tags_url(self) -> str:
-        # Probe `/api/tags` on the same host as the configured embed URL,
-        # regardless of which embed path the user chose.
+        # Probe `/api/tags` next to the configured embed endpoint so a
+        # gateway path prefix (e.g. `https://host/ollama/api/embed`) is kept.
+        # Fall back to the host root for non-standard embed paths.
         parsed = urlparse(self.base_url)
+        path = parsed.path.rstrip("/")
+        for suffix in ("/api/embed", "/api/embeddings"):
+            if path.endswith(suffix):
+                return urlunparse(parsed._replace(path=path[: -len(suffix)] + "/api/tags"))
         if parsed.scheme and parsed.netloc:
             return urljoin(f"{parsed.scheme}://{parsed.netloc}", "/api/tags")
         return urljoin(self.base_url, "/api/tags")
@@ -56,6 +61,7 @@ class OllamaEmbeddingAdapter(BaseEmbeddingAdapter):
         payload["keep_alive"] = "5m"
 
         url = self.base_url
+        headers = {str(k): str(v) for k, v in self.extra_headers.items()}
 
         logger.debug(f"Sending embedding request to {url} with {len(request.texts)} texts")
 
@@ -66,12 +72,12 @@ class OllamaEmbeddingAdapter(BaseEmbeddingAdapter):
                 response = await client.post(
                     url,
                     json=payload,
-                    headers={str(k): str(v) for k, v in self.extra_headers.items()},
+                    headers=headers,
                 )
 
                 if response.status_code == 404:
                     try:
-                        health_check = await client.get(self._tags_url())
+                        health_check = await client.get(self._tags_url(), headers=headers)
                         if health_check.status_code == 200:
                             available_models = [
                                 m.get("name", "") for m in health_check.json().get("models", [])
