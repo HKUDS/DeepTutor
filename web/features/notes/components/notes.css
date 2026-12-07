@@ -411,18 +411,125 @@
   --dt-note-code-foreground: #22da17;
 }
 
-.dt-note-editor .bn-block-content[data-content-type='codeBlock'] {
-  border-radius: 6px;
-}
+/* Code blocks mirror the chat renderer: same card, same surface/text colours,
+   same language band, same wrapping and the same line-number gutter.
 
-.dt-note-editor .bn-root .bn-block-content[data-content-type='codeBlock']:has(> pre) {
-  background: var(--dt-note-code-background);
+   Surface and text colours come from the appearance theme catalog above
+   (`--dt-note-code-background` / `--dt-note-code-foreground`, published on
+   :root by AppShellProvider via `data-code-block-theme`). Token colours are
+   painted by the Prism decoration plugin (notePrismHighlight.ts), which reads
+   the same Prism theme the chat renderer uses.
+
+   Every rule is scoped to .dt-note-editor and repeated for the suggestion-node
+   variant because BlockNote ships these declarations as
+   `.bn-root .bn-suggestion-node .bn-block-content[data-content-type=codeBlock]:has(>pre)`
+   (background #161616, colour #fff). Matching that specificity is what keeps
+   the theme from being overridden after a BlockNote upgrade — if the card ever
+   turns black again, compare against `@blocknote/core/dist/style.css`. */
+.dt-note-editor .bn-block-content[data-content-type='codeBlock'],
+.dt-note-editor .bn-root .bn-suggestion-node .bn-block-content[data-content-type='codeBlock']:has(> pre) {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background-color: var(--dt-note-code-background);
   color: var(--dt-note-code-foreground);
 }
-
-.dt-note-editor .bn-root .bn-block-content[data-content-type='codeBlock'] > pre,
-.dt-note-editor .bn-root .bn-block-content[data-content-type='codeBlock'] > pre > code {
+.dt-note-editor .bn-block-content[data-content-type='codeBlock'] > pre,
+.dt-note-editor .bn-root .bn-suggestion-node .bn-block-content[data-content-type='codeBlock'] > pre {
+  --bn-suggestion-surface: var(--dt-note-code-background);
+  margin: 0;
+  padding: 1rem;
   color: inherit;
+  background: transparent;
+  font-size: 0.875rem;
+  line-height: 1.7;
+  white-space: var(--dt-note-code-white-space, pre);
+  overflow-x: var(--dt-note-code-overflow-x, auto);
+  overflow-wrap: var(--dt-note-code-overflow-wrap, normal);
+}
+.dt-note-editor .bn-block-content[data-content-type='codeBlock'] > pre > code {
+  color: inherit;
+}
+.dt-note-editor .bn-block-content[data-content-type='codeBlock']:has(.bn-preview-with-source-popup) {
+  background-color: transparent;
+  border-color: transparent;
+  color: inherit;
+}
+
+/* Language band: always visible so a freshly created block shows where the
+   language goes, and editable in place (see noteCodeBlock.ts). The input is a
+   sibling of `pre` — foreign markup for ProseMirror — so typing here never
+   touches the document; Enter or blur commits the language. */
+.dt-note-editor .bn-block-content[data-content-type='codeBlock'] > .dt-code-header,
+.dt-note-editor .bn-root .bn-suggestion-node .bn-block-content[data-content-type='codeBlock'] > .dt-code-header {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  box-sizing: border-box;
+  height: 2.0625rem;
+  border-bottom: 1px solid var(--border);
+  background-color: var(--dt-note-code-background);
+  color: var(--dt-note-code-foreground);
+}
+.dt-note-editor .bn-block-content[data-content-type='codeBlock'] > .dt-code-header > .dt-code-header__input,
+.dt-note-editor .bn-root .bn-suggestion-node .bn-block-content[data-content-type='codeBlock'] > .dt-code-header > .dt-code-header__input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0 0.75rem;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  line-height: 2.0625rem;
+  text-transform: uppercase;
+  opacity: 0.8;
+  outline: none;
+  appearance: none;
+}
+.dt-note-editor .bn-block-content[data-content-type='codeBlock'] > .dt-code-header > .dt-code-header__input:hover,
+.dt-note-editor .bn-block-content[data-content-type='codeBlock'] > .dt-code-header > .dt-code-header__input:focus {
+  opacity: 1;
+}
+.dt-note-editor .bn-block-content[data-content-type='codeBlock'] > .dt-code-header > .dt-code-header__input::placeholder {
+  color: inherit;
+  opacity: 0.5;
+  text-transform: none;
+}
+.dt-note-editor .bn-block-content[data-content-type='codeBlock'] > pre,
+.dt-note-editor .bn-root .bn-suggestion-node .bn-block-content[data-content-type='codeBlock'] > pre {
+  padding-top: calc(1rem + 2.0625rem);
+}
+
+/* Line numbers: painted from the `data-dt-numbers` decoration attribute, so
+   the numbers are not part of the editable text (or of the block's DOM at
+   all). `attr()` keeps the newlines, and `white-space: pre` renders one number
+   per line with the code block's own line box. */
+.dt-note-editor.dt-code-numbers .bn-block-content[data-content-type='codeBlock'][data-dt-numbers]::before {
+  content: attr(data-dt-numbers);
+  position: absolute;
+  top: 2.0625rem;
+  left: 0;
+  box-sizing: border-box;
+  width: 3rem;
+  padding: 1rem 0.75rem 1rem 0;
+  font-size: 0.875rem;
+  line-height: 1.7;
+  text-align: right;
+  white-space: pre;
+  opacity: 0.5;
+  pointer-events: none;
+  user-select: none;
+}
+.dt-note-editor.dt-code-numbers .bn-block-content[data-content-type='codeBlock'][data-dt-numbers] > pre {
+  padding-left: 3rem;
 }
 
 .dt-note-editor .bn-side-menu {
