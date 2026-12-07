@@ -696,7 +696,7 @@ async def stream(
                 )
                 # Once output reached the reader, the failure is reported below
                 # and never switched: another candidate would splice two answers.
-                if raise_errors or saw_output:
+                if raise_errors:
                     _raise_for_error_response(
                         response, provider, active_config.provider_name, partial=saw_output
                     )
