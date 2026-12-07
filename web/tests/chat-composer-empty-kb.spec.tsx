@@ -114,11 +114,11 @@ function Harness({
   );
 }
 
-it("keeps knowledge base entry available with 'No KB' summary when knowledge bases are empty", () => {
+it("keeps knowledge base entry available with 'No KB' summary when knowledge bases are empty", async () => {
   render(<Harness knowledgeBases={[]} />);
   fireEvent.click(screen.getByRole("button", { name: "Resources" }));
 
-  const kbButton = screen.getByRole("button", { name: /Knowledge.*No KB/ });
+  const kbButton = await screen.findByRole("button", { name: /Knowledge.*No KB/ });
   expect(kbButton).toBeInTheDocument();
 
   fireEvent.click(kbButton);
@@ -126,11 +126,11 @@ it("keeps knowledge base entry available with 'No KB' summary when knowledge bas
   expect(screen.getByText("Create your first knowledge base")).toBeInTheDocument();
 });
 
-it("displays 'Default' summary and lists knowledge bases when configured", () => {
+it("displays 'Default' summary and lists knowledge bases when configured", async () => {
   render(<Harness knowledgeBases={[{ name: "Chemistry" }]} />);
   fireEvent.click(screen.getByRole("button", { name: "Resources" }));
 
-  const kbButton = screen.getByRole("button", { name: /Knowledge.*Default/ });
+  const kbButton = await screen.findByRole("button", { name: /Knowledge.*Default/ });
   expect(kbButton).toBeInTheDocument();
 
   fireEvent.click(kbButton);
@@ -156,11 +156,11 @@ it("shows the selected knowledge base beside Resources instead of above the inpu
 });
 
 
-it("opens the rear camera from a focusable button and accepts the same photo after cancellation", () => {
+it("opens the rear camera from a focusable button and accepts the same photo after cancellation", async () => {
   const onAddFiles = vi.fn();
   const {container} = render(<Harness onAddFiles={onAddFiles} />);
   fireEvent.click(screen.getByRole("button", {name: "Resources"}));
-  const button = screen.getByRole("button", {name: "Take photo"});
+  const button = await screen.findByRole("button", {name: "Take photo"});
   button.focus();
   expect(button).toHaveFocus();
   const input = container.querySelector<HTMLInputElement>('input[capture="environment"]')!;
