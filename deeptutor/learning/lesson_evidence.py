@@ -51,10 +51,13 @@ class CoverageGap(LessonUnavailable):
     retrieval and inspection and returns the same gap (#2363).
     """
 
-    def __init__(self, message: str, *, missing: str = "", retry_prepare: bool = False):
+    def __init__(
+        self, message: str, *, missing: str = "", retry_prepare: bool = False, evidence_id: str = ""
+    ):
         super().__init__(message)
         self.missing = missing
         self.retry_prepare = retry_prepare
+        self.evidence_id = evidence_id
 
 
 def covered_scope(evidence: dict[str, Any]) -> list[str]:
@@ -571,7 +574,12 @@ def validate_evidence(
             "This objective's source packet is incomplete and cannot authorize an arbitrary "
             "assessment." + detail
         )
-    raise CoverageGap(message, missing=missing[:500], retry_prepare=focus_only)
+    raise CoverageGap(
+        message,
+        missing=missing[:500],
+        retry_prepare=focus_only,
+        evidence_id=str(evidence.get("id") or ""),
+    )
 
 
 def assessment_evidence(progress: Any, kp_id: str) -> dict[str, Any]:
