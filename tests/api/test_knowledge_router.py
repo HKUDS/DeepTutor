@@ -3118,14 +3118,15 @@ def test_llamaindex_status_uses_metadata_without_importing_retrievers(
 
     client = TestClient(_build_app())
     config = client.get("/api/knowledge-bases/rag-pipelines/llamaindex/config")
-    preflight = client.get("/api/knowledge-bases/rag-pipelines/llamaindex/preflight")
     assert attempted == []
     assert config.status_code == 200
     assert config.json()["effective_retrieval_profile"] == effective_profile
 
+    preflight = client.get("/api/knowledge-bases/rag-pipelines/llamaindex/preflight")
+    assert attempted  # Explicit readiness probes the native import.
     assert preflight.status_code == 200
     bm25 = next(check for check in preflight.json()["checks"] if check["key"] == "bm25")
-    assert bm25["ok"] is (effective_profile == "hybrid")
+    assert bm25["ok"] is False
 
 
 def test_llamaindex_config_endpoint_round_trips_vector_index_knobs(
