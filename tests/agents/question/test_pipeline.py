@@ -1595,3 +1595,29 @@ def test_a_clean_quiz_is_still_reported_successful() -> None:
     assert summary["completed"] == 2
     assert summary["failed"] == 0
     assert summary["success"] is True
+
+
+@pytest.mark.parametrize(
+    ("configured", "expected"),
+    [
+        ("none", "none"),
+        ("minimal", "minimal"),
+        ("minimum", "minimum"),
+        ("high", RETRY_REASONING_EFFORT),
+        (None, RETRY_REASONING_EFFORT),
+    ],
+)
+def test_reasoning_retry_does_not_turn_thinking_back_on(configured, expected) -> None:
+    """The plan and repair retries lower thinking; with it already off, they must keep it off."""
+    pipeline = _make_pipeline()
+    pipeline.reasoning_effort = configured
+    seen: list[Any] = []
+
+    def _capture(**kwargs: Any) -> dict[str, Any]:
+        seen.append(kwargs["reasoning_effort"])
+        return {}
+
+    with patch("deeptutor.agents.question.pipeline.build_completion_kwargs", side_effect=_capture):
+        pipeline._completion_kwargs(256, RETRY_REASONING_EFFORT)
+
+    assert seen == [expected]
