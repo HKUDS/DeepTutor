@@ -354,10 +354,8 @@ export default function NoteWorkspace({
       threads.close()
       return
     }
-    const companion = panel.firstElementChild
     // The thread can change while the animation code loads.
-    const isCurrent = () =>
-      slot.current === panel && panel.firstElementChild === companion
+    const isCurrent = () => slot.current === panel
     void Promise.all([import('../model/fold-motion'), import('./NoteThreadMarkers')]).then(
       ([{ foldIntoOrb }, { blockLineCenter }]) => {
         if (!isCurrent() || panel.style.visibility === 'hidden') return
@@ -716,9 +714,8 @@ export default function NoteWorkspace({
           )}
         </main>
         {threads.open && owner && Companion && (
-          <div ref={slot} className="dt-note-companion-slot">
+          <div key={threads.open.key} ref={slot} className="dt-note-companion-slot">
             <Companion
-              key={threads.open.key}
               pageId={docId}
               pageTitle={page?.title || ''}
               thread={threads.open}
