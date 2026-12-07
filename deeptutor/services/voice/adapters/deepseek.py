@@ -85,6 +85,10 @@ class DeepSeekTTSAdapter(BaseTTSAdapter):
         media_type = content_type.partition(";")[0].strip().lower()
         if not media_type.startswith("audio/") and media_type != "application/octet-stream":
             raise VoiceProviderError("DeepSeek TTS returned a non-audio response.")
+        if fmt == "wav" and not (audio.startswith(b"RIFF") and audio[8:12] == b"WAVE"):
+            raise VoiceProviderError("DeepSeek TTS returned invalid WAV audio.")
+        if media_type == "application/octet-stream":
+            content_type = "audio/wav" if fmt == "wav" else "audio/pcm"
         return audio, content_type
 
 

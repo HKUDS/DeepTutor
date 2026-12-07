@@ -12,9 +12,12 @@ import httpx
 from deeptutor.services.config.provider_runtime import TTS_PROVIDERS
 from deeptutor.services.voice.adapters import get_tts_adapter
 from deeptutor.services.voice.adapters.deepseek import DeepSeekTTSAdapter
+from deeptutor.services.voice.audio import pcm_to_wav
 from deeptutor.services.voice.base import VoiceProviderError, VoiceProviderHTTPError
 from deeptutor.services.voice.config import TTSConfig
 from deeptutor.services.voice.options import voice_options
+
+_SAMPLE_WAV = pcm_to_wav(bytes(8), 24000)
 
 
 class DeepSeekTTSTests(unittest.IsolatedAsyncioTestCase):
@@ -38,7 +41,7 @@ class DeepSeekTTSTests(unittest.IsolatedAsyncioTestCase):
         config: TTSConfig,
         *,
         text: str = "你好",
-        body: bytes = b"RIFF-test-audio",
+        body: bytes = _SAMPLE_WAV,
         status: int = 200,
         headers: dict[str, str] | None = None,
     ) -> tuple[tuple[bytes, str], list[httpx.Request]]:
@@ -78,7 +81,7 @@ class DeepSeekTTSTests(unittest.IsolatedAsyncioTestCase):
     async def test_request_uses_the_native_tools_tts_shape(self) -> None:
         result, requests = await self.invoke(self.config(voice="tide"))
 
-        assert result == (b"RIFF-test-audio", "audio/wav")
+        assert result == (_SAMPLE_WAV, "audio/wav")
         assert len(requests) == 1
         request = requests[0]
         assert str(request.url) == "https://api.deepseek.com/v1/tools/tts"
@@ -97,6 +100,16 @@ class DeepSeekTTSTests(unittest.IsolatedAsyncioTestCase):
                 body=b"<html>upstream error</html>",
                 headers={"content-type": "text/html"},
             )
+
+    async def test_binary_response_still_needs_a_wav_container(self) -> None:
+        with self.assertRaisesRegex(VoiceProviderError, "invalid WAV"):
+            await self.invoke(self.config(), body=b"<html>failure</html>", headers={})
+        pcm, _ = await self.invoke(
+            self.config(response_format="pcm"),
+            body=bytes(8),
+            headers={"content-type": "application/octet-stream"},
+        )
+        assert pcm == (bytes(8), "audio/pcm")
 
     async def test_voice_defaults_to_stella(self) -> None:
         _, requests = await self.invoke(self.config(voice=""))
