@@ -5732,6 +5732,8 @@
   "languageLearning.listening.embedError": "Il lettore incorporato non ha potuto riprodurre il video. Aprilo sul sito originale.",
   "languageLearning.listening.loadingCaptions": "Caricamento dei sottotitoli…",
   "languageLearning.listening.captionError": "Impossibile caricare i sottotitoli.",
+  "languageLearning.listening.importCaptions": "Importa sottotitoli",
+  "languageLearning.listening.invalidCaptionFile": "Scegli un file VTT o SRT valido.",
   "languageLearning.speaking": "Conversazione",
   "languageLearning.reading": "Lettura",
   "languageLearning.writing": "Scrittura",

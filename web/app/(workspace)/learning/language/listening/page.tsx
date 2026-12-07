@@ -9,6 +9,7 @@ import { LANGUAGE_HOME } from '@/lib/learning-routes'
 import { ApiError } from '@/shared/api/errors'
 import { BilibiliListeningPlayer } from './BilibiliListeningPlayer'
 import { YouTubeListeningPlayer } from './YouTubeListeningPlayer'
+import { readCaptionFile, type ImportedCaptionCue } from './caption-file'
 import {
   audioFileAccept,
   formatCueTime,
@@ -23,12 +24,19 @@ import styles from './listening.module.css'
 
 type LocalMedia = { provider: 'local'; kind: 'audio' | 'video'; name: string; url: string }
 type ListeningMedia = LocalMedia | AudioLink | ListeningSource
+type ImportedCaptions = { name: string; cues: ImportedCaptionCue[] }
+type CaptionImport = {
+  status: 'reading' | 'ready' | 'error'
+  track?: ImportedCaptions
+}
 
 export default function ListeningPage() {
   const { t } = useTranslation()
   const audioInput = useRef<HTMLInputElement>(null)
   const videoInput = useRef<HTMLInputElement>(null)
+  const captionInput = useRef<HTMLInputElement>(null)
   const importRequest = useRef<AbortController | null>(null)
+  const captionRead = useRef<AbortController | null>(null)
   const [media, setMedia] = useState<ListeningMedia | null>(null)
   const [failedMedia, setFailedMedia] = useState<ListeningMedia | null>(null)
   const [changingMedia, setChangingMedia] = useState(false)
@@ -39,6 +47,7 @@ export default function ListeningPage() {
     source: ListeningSource
     captions: ListeningCaptions | null
   } | null>(null)
+  const [captionImport, setCaptionImport] = useState<CaptionImport | null>(null)
   const localMedia = media?.provider === 'local' ? media : null
   const remoteVideo = media?.provider === 'youtube' || media?.provider === 'bilibili' ? media : null
   const audio = media?.provider === 'audio-link' ? media : localMedia?.kind === 'audio' ? localMedia : null
@@ -52,7 +61,10 @@ export default function ListeningPage() {
     return () => URL.revokeObjectURL(localMedia.url)
   }, [localMedia])
 
-  useEffect(() => () => importRequest.current?.abort(), [])
+  useEffect(() => () => {
+    importRequest.current?.abort()
+    captionRead.current?.abort()
+  }, [])
 
   useEffect(() => {
     if (!remoteVideo) return
@@ -77,13 +89,46 @@ export default function ListeningPage() {
     setUrl('')
   }
 
+  function removeCaptionFile() {
+    captionRead.current?.abort()
+    setCaptionImport(null)
+  }
+
+  function replaceMedia(source: ListeningMedia) {
+    removeCaptionFile()
+    setMedia(source)
+  }
+
+  async function selectCaptionFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0]
+    event.currentTarget.value = ''
+    if (!file) return
+
+    captionRead.current?.abort()
+    const request = new AbortController()
+    captionRead.current = request
+    setCaptionImport({ status: 'reading', track: captionImport?.track })
+    try {
+      const cues = await readCaptionFile(file)
+      if (!request.signal.aborted) {
+        setCaptionImport({ status: 'ready', track: { name: file.name, cues } })
+      }
+    } catch {
+      if (!request.signal.aborted) {
+        setCaptionImport({ status: 'error', track: captionImport?.track })
+      }
+    } finally {
+      if (captionRead.current === request) captionRead.current = null
+    }
+  }
+
   function selectFile(event: ChangeEvent<HTMLInputElement>, kind: LocalMedia['kind']) {
     const file = event.currentTarget.files?.[0]
     event.currentTarget.value = ''
     if (!file) return
 
     closeImport()
-    setMedia({ provider: 'local', kind, name: file.name, url: URL.createObjectURL(file) })
+    replaceMedia({ provider: 'local', kind, name: file.name, url: URL.createObjectURL(file) })
   }
 
   async function importLink(event: FormEvent<HTMLFormElement>) {
@@ -92,7 +137,7 @@ export default function ListeningPage() {
     const audioLink = resolveAudioLink(url.trim())
     if (audioLink) {
       closeImport()
-      setMedia(audioLink)
+      replaceMedia(audioLink)
       return
     }
 
@@ -104,7 +149,7 @@ export default function ListeningPage() {
     try {
       const source = await resolveListeningLink(url.trim(), request.signal)
       if (!request.signal.aborted) {
-        setMedia(source)
+        replaceMedia(source)
         setChangingMedia(false)
         setUrl('')
       }
@@ -123,7 +168,9 @@ export default function ListeningPage() {
   }
 
   const showImport = !media || changingMedia
-  const captionRows = currentCaptions?.captions?.cues ?? []
+  const importedTrack = captionImport?.track
+  const captionRows = importedTrack?.cues ?? currentCaptions?.captions?.cues ?? []
+  const readingCaptions = captionImport?.status === 'reading'
 
   return (
     <FeaturePage className={styles.page}>
@@ -255,12 +302,36 @@ export default function ListeningPage() {
           </section>
 
           <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm" aria-labelledby="listening-captions-heading">
-            <div className="flex min-h-12 shrink-0 items-center justify-between gap-3 border-b border-border px-4">
+            <div className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-1">
               <h2 id="listening-captions-heading" className="flex items-center gap-2 text-sm font-semibold">
                 <Captions size={17} aria-hidden className="shrink-0 text-muted-foreground" />
                 {t('languageLearning.listening.captions')}
               </h2>
+              <input ref={captionInput} type="file" accept=".vtt,.srt" hidden onChange={selectCaptionFile} />
+              <button
+                type="button"
+                className={pageActionClass('secondary')}
+                disabled={readingCaptions}
+                onClick={() => captionInput.current?.click()}
+              >
+                {t(readingCaptions ? 'languageLearning.listening.importing' : 'languageLearning.listening.importCaptions')}
+              </button>
             </div>
+            {importedTrack && (
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-4 py-1">
+                <p className="min-w-0 truncate text-xs text-muted-foreground" title={importedTrack.name}>
+                  {importedTrack.name}
+                </p>
+                <button type="button" className={pageActionClass('secondary')} onClick={removeCaptionFile}>
+                  {t('Remove')}
+                </button>
+              </div>
+            )}
+            {captionImport?.status === 'error' && (
+              <p role="alert" className="shrink-0 px-4 pt-3 text-sm text-destructive">
+                {t('languageLearning.listening.invalidCaptionFile')}
+              </p>
+            )}
             {captionRows.length === 0 ? (
               <p role="status" className="px-4 py-6 text-sm text-muted-foreground">
                 {t(remoteVideo && !currentCaptions
@@ -274,7 +345,7 @@ export default function ListeningPage() {
             ) : (
               <ol
                 className={`${styles.captions} divide-y divide-border overflow-y-auto px-4 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring`}
-                lang={currentCaptions?.captions?.language || undefined}
+                lang={importedTrack ? undefined : currentCaptions?.captions?.language || undefined}
                 tabIndex={0}
               >
                 {captionRows.map(({ start_seconds: start, text }, index) => (

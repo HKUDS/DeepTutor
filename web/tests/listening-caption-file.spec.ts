@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest'
+import { readCaptionFile } from '@/app/(workspace)/learning/language/listening/caption-file'
+
+describe('listening caption file import', () => {
+  it('reads WebVTT cue IDs, time ranges, settings, and multiline payloads', async () => {
+    const contents = [
+      '\ufeffWEBVTT sample',
+      'Kind: captions',
+      '',
+      'NOTE',
+      '00:00.000 --> 00:00.500',
+      'This block is a comment.',
+      '',
+      'STYLE',
+      '::cue { color: white; }',
+      '',
+      'second',
+      '01:00:04.500 --> 01:00:08.250 align:start',
+      'Later.',
+      '',
+      '00:01.125 --> 00:02.250',
+      '<v Narrator>Listen &amp; repeat.</v>',
+      '<i>One more time.</i>',
+    ].join('\r\n')
+
+    await expect(readCaptionFile(new File([contents], 'lecture.VTT'))).resolves.toEqual([
+      { start_seconds: 1.125, end_seconds: 2.25, text: 'Listen & repeat.\nOne more time.' },
+      { start_seconds: 3604.5, end_seconds: 3608.25, text: 'Later.' },
+    ])
+  })
+
+  it('reads UTF-16 SRT from a BOM and skips invalid time ranges', async () => {
+    const contents = '\ufeff1\r\n00:00:05,750 --> 00:00:07,125\r\n<i>你好</i>\r\nHello.\r\n\r\n'
+      + '2\r\n00:00:09,000 --> 00:00:08,000\r\nInvalid.\r\n'
+    const bytes = Uint8Array.from(Buffer.from(contents, 'utf16le'))
+
+    await expect(readCaptionFile(new File([bytes], 'dialogue.srt'))).resolves.toEqual([
+      { start_seconds: 5.75, end_seconds: 7.125, text: '你好\nHello.' },
+    ])
+  })
+
+  it.each([
+    ['missing-header.vtt', '00:01.000 --> 00:02.000\nNo header'],
+    ['empty.srt', ''],
+    ['unsupported.ass', '1\n00:00:01,000 --> 00:00:02,000\nA valid SRT cue'],
+  ])('rejects an unsupported or unreadable file %s', async (name, content) => {
+    await expect(readCaptionFile(new File([content], name))).rejects.toThrow()
+  })
+})

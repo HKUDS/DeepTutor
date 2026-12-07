@@ -5736,6 +5736,8 @@
   "languageLearning.listening.embedError": "The embedded player could not play this video. Open it on the original site.",
   "languageLearning.listening.loadingCaptions": "Loading captions…",
   "languageLearning.listening.captionError": "Captions could not be loaded.",
+  "languageLearning.listening.importCaptions": "Import captions",
+  "languageLearning.listening.invalidCaptionFile": "Choose a valid VTT or SRT file.",
   "languageLearning.speaking": "Speaking",
   "languageLearning.reading": "Reading",
   "languageLearning.writing": "Writing",

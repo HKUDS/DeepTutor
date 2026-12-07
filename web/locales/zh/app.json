@@ -5736,6 +5736,8 @@
   "languageLearning.listening.embedError": "站内播放器无法播放此视频，可以在原站打开。",
   "languageLearning.listening.loadingCaptions": "正在加载字幕…",
   "languageLearning.listening.captionError": "暂时无法获取字幕。",
+  "languageLearning.listening.importCaptions": "导入字幕",
+  "languageLearning.listening.invalidCaptionFile": "请选择有效的 VTT 或 SRT 字幕文件。",
   "languageLearning.speaking": "口语",
   "languageLearning.reading": "阅读",
   "languageLearning.writing": "写作",

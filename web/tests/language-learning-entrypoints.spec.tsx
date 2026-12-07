@@ -102,7 +102,7 @@ it('updates the player and caption state when switching local videos', () => {
   expect(revokeObjectURL).toHaveBeenCalledWith('blob:second')
 })
 
-it('shows the official Bilibili player and original link while captions load', async () => {
+it('shows the Bilibili player and lets imported captions override the platform track', async () => {
   const link = 'https://www.bilibili.com/video/BV1B7411m7LV/?p=2&t=18.5'
   let completeImport!: (response: Response) => void
   let completeCaptions!: (response: Response) => void
@@ -112,7 +112,7 @@ it('shows the official Bilibili player and original link while captions load', a
     .mockReturnValueOnce(importRequest)
     .mockReturnValueOnce(captionRequest)
   vi.stubGlobal('fetch', fetch)
-  const { unmount } = render(<ListeningPage />)
+  const { container, unmount } = render(<ListeningPage />)
   try {
     fireEvent.change(screen.getByLabelText('听力材料链接'), { target: { value: link } })
     fireEvent.click(screen.getByRole('button', { name: '导入链接' }))
@@ -133,10 +133,27 @@ it('shows the official Bilibili player and original link while captions load', a
     expect(screen.getByRole('link', { name: '在原站打开' })).toHaveAttribute('href', link)
     expect(screen.getByRole('status')).toHaveTextContent('正在加载字幕')
 
-    completeCaptions(Response.json({
+    const subtitleInput = container.querySelector('input[accept=".vtt,.srt"]')!
+    fireEvent.change(subtitleInput, {
+      target: { files: [new File(['1\n00:00:19,000 --> 00:00:21,000\nImported caption.'], 'lesson.srt')] },
+    })
+    expect(await screen.findByText('Imported caption.')).toBeVisible()
+    expect(screen.getByText('lesson.srt')).toBeVisible()
+
+    await act(async () => completeCaptions(Response.json({
       language: 'en', cues: [{ start_seconds: 18.5, text: 'This is the second part.' }],
-    }))
+    })))
+    expect(screen.queryByText('This is the second part.')).toBeNull()
+
+    fireEvent.change(subtitleInput, {
+      target: { files: [new File(['broken file'], 'broken.vtt')] },
+    })
+    expect(await screen.findByRole('alert')).toHaveTextContent('请选择有效的 VTT 或 SRT 字幕文件')
+    expect(screen.getByText('Imported caption.')).toBeVisible()
+
+    fireEvent.click(screen.getByRole('button', { name: '移除' }))
     expect(await screen.findByText('This is the second part.')).toBeVisible()
+    expect(screen.queryByText('Imported caption.')).toBeNull()
     await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
   } finally {
     unmount()

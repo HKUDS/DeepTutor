@@ -5606,6 +5606,8 @@
   "languageLearning.listening.embedError": "Gömülü oynatıcı bu videoyu oynatamadı. Videoyu kaynak sitede aç.",
   "languageLearning.listening.loadingCaptions": "Altyazılar yükleniyor…",
   "languageLearning.listening.captionError": "Altyazılar yüklenemedi.",
+  "languageLearning.listening.importCaptions": "Altyazıları içe aktar",
+  "languageLearning.listening.invalidCaptionFile": "Geçerli bir VTT veya SRT dosyası seç.",
   "languageLearning.speaking": "Konuşma",
   "languageLearning.reading": "Okuma",
   "languageLearning.writing": "Yazma",

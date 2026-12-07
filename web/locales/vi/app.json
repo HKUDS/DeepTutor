@@ -5604,6 +5604,8 @@
   "languageLearning.listening.embedError": "Trình phát nhúng không thể phát video này. Hãy mở video trên trang gốc.",
   "languageLearning.listening.loadingCaptions": "Đang tải phụ đề…",
   "languageLearning.listening.captionError": "Không thể tải phụ đề.",
+  "languageLearning.listening.importCaptions": "Nhập phụ đề",
+  "languageLearning.listening.invalidCaptionFile": "Hãy chọn tệp VTT hoặc SRT hợp lệ.",
   "languageLearning.speaking": "Nói",
   "languageLearning.reading": "Đọc",
   "languageLearning.writing": "Viết",

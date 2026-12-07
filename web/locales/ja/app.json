@@ -5605,6 +5605,8 @@
   "languageLearning.listening.embedError": "埋め込みプレーヤーで動画を再生できませんでした。元のサイトで開いてください。",
   "languageLearning.listening.loadingCaptions": "字幕を読み込み中…",
   "languageLearning.listening.captionError": "字幕を読み込めませんでした。",
+  "languageLearning.listening.importCaptions": "字幕をインポート",
+  "languageLearning.listening.invalidCaptionFile": "有効な VTT または SRT ファイルを選択してください。",
   "languageLearning.speaking": "スピーキング",
   "languageLearning.reading": "リーディング",
   "languageLearning.writing": "ライティング",

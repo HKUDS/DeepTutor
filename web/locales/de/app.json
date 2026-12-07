@@ -5623,6 +5623,8 @@
   "languageLearning.listening.embedError": "Der eingebettete Player konnte das Video nicht abspielen. Öffne es auf der Originalseite.",
   "languageLearning.listening.loadingCaptions": "Untertitel werden geladen…",
   "languageLearning.listening.captionError": "Die Untertitel konnten nicht geladen werden.",
+  "languageLearning.listening.importCaptions": "Untertitel importieren",
+  "languageLearning.listening.invalidCaptionFile": "Wähle eine gültige VTT- oder SRT-Datei.",
   "languageLearning.speaking": "Sprechen",
   "languageLearning.reading": "Lesen",
   "languageLearning.writing": "Schreiben",

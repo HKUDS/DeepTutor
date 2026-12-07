@@ -5732,6 +5732,8 @@
   "languageLearning.listening.embedError": "A beágyazott lejátszó nem tudta lejátszani a videót. Nyisd meg az eredeti oldalon.",
   "languageLearning.listening.loadingCaptions": "Feliratok betöltése…",
   "languageLearning.listening.captionError": "A feliratokat nem sikerült betölteni.",
+  "languageLearning.listening.importCaptions": "Felirat importálása",
+  "languageLearning.listening.invalidCaptionFile": "Válassz érvényes VTT- vagy SRT-fájlt.",
   "languageLearning.speaking": "Beszéd",
   "languageLearning.reading": "Olvasás",
   "languageLearning.writing": "Írás",

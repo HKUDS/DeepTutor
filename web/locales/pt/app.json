@@ -5604,6 +5604,8 @@
   "languageLearning.listening.embedError": "O reprodutor integrado não conseguiu reproduzir este vídeo. Abra-o no site original.",
   "languageLearning.listening.loadingCaptions": "Carregando legendas…",
   "languageLearning.listening.captionError": "Não foi possível carregar as legendas.",
+  "languageLearning.listening.importCaptions": "Importar legendas",
+  "languageLearning.listening.invalidCaptionFile": "Escolha um arquivo VTT ou SRT válido.",
   "languageLearning.speaking": "Expressão oral",
   "languageLearning.reading": "Leitura",
   "languageLearning.writing": "Escrita",

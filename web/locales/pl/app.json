@@ -5639,6 +5639,8 @@
   "languageLearning.listening.embedError": "Osadzony odtwarzacz nie mógł odtworzyć filmu. Otwórz go w oryginalnej witrynie.",
   "languageLearning.listening.loadingCaptions": "Wczytywanie napisów…",
   "languageLearning.listening.captionError": "Nie udało się wczytać napisów.",
+  "languageLearning.listening.importCaptions": "Importuj napisy",
+  "languageLearning.listening.invalidCaptionFile": "Wybierz prawidłowy plik VTT lub SRT.",
   "languageLearning.speaking": "Mówienie",
   "languageLearning.reading": "Czytanie",
   "languageLearning.writing": "Pisanie",
