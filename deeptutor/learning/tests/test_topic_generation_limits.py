@@ -11,9 +11,9 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 import subprocess
 import sys
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -98,9 +98,7 @@ async def test_an_unset_namespace_still_caps_the_kb_inventory(
         requested["limit"] = limit
         return SimpleNamespace(enumerable=True, documents=[], omitted=0)
 
-    monkeypatch.setattr(
-        "deeptutor.multi_user.knowledge_access.resolve_kb_manifest", resolve
-    )
+    monkeypatch.setattr("deeptutor.multi_user.knowledge_access.resolve_kb_manifest", resolve)
 
     await topic_generation._knowledge_base_inventory("mechanics-kb")
 
@@ -193,9 +191,7 @@ async def test_max_kb_documents_override_reaches_the_inventory_query(
         requested["limit"] = limit
         return SimpleNamespace(enumerable=True, documents=[], omitted=0)
 
-    monkeypatch.setattr(
-        "deeptutor.multi_user.knowledge_access.resolve_kb_manifest", resolve
-    )
+    monkeypatch.setattr("deeptutor.multi_user.knowledge_access.resolve_kb_manifest", resolve)
 
     await topic_generation._knowledge_base_inventory("mechanics-kb")
 

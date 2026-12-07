@@ -64,9 +64,7 @@ class TopicGenerationLimits(BaseModel):
     they became configurable.
     """
 
-    max_sources: int = Field(
-        default=16, ge=1, description="Sources read when generating a route"
-    )
+    max_sources: int = Field(default=16, ge=1, description="Sources read when generating a route")
     max_source_excerpt: int = Field(
         default=4_000, ge=1, description="Characters kept from a single source"
     )

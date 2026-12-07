@@ -12,8 +12,8 @@ from __future__ import annotations
 
 import os
 
-import pytest
 from pydantic import ValidationError
+import pytest
 
 from deeptutor.config.settings import LimitsSettings
 
