@@ -266,6 +266,50 @@ test("an unfinished formula is left alone while streaming", () => {
 });
 
 // ---------------------------------------------------------------------------
+// display fences that were never closed
+// ---------------------------------------------------------------------------
+
+test("a display fence cut off mid-formula does not swallow the prose after it", () => {
+  // A reply cut at the model's output limit inside `$$…\Big\`; the continuation
+  // round starts the next section with no closing fence, so micromark would run
+  // one math block over every remaining line. The lesson below it must still
+  // render as prose.
+  const truncated = [
+    "所以",
+    "",
+    "$$\\{\\tau<\\infty\\}=\\Big\\{\\max_{t\\ge 0}\\big(S(t)-ct\\big)>u\\Big\\### 2（续）把破产改写成「一个随机变量的分布」",
+    "",
+    "定义最大总损失",
+    "",
+    "$$L=\\max_{t\\ge 0}\\big(S(t)-ct\\big)\\ \\ge 0 .$$",
+    "",
+    "破产概率就是 $L$ 的生存函数。",
+  ].join("\n");
+
+  const result = normalizeMathMarkup(truncated);
+
+  assert.ok(result.includes("\\$\\$\\{\\tau<\\infty\\}"), result);
+  assert.ok(result.includes("$$L=\\max"), result);
+  assert.ok(result.includes("破产概率就是 $L$ 的生存函数。"), result);
+  assert.equal(normalizeMathMarkup(result), result, "idempotent");
+});
+
+test("a fence alone on its line with no closer is escaped", () => {
+  const result = normalizeMathMarkup("引入\n\n$$\n\\frac{1}{2}\n\n结尾");
+  assert.ok(result.includes("\\$\\$"), result);
+  assert.ok(result.includes("结尾"), result);
+});
+
+test("a closed display block and a one-line $$ pair are left alone", () => {
+  for (const input of [
+    "$$\n\\frac{1}{2}\n$$",
+    "单行展示 $$x+y$$ 公式",
+  ]) {
+    assert.equal(normalizeMathMarkup(input), input);
+  }
+});
+
+// ---------------------------------------------------------------------------
 // invariants
 // ---------------------------------------------------------------------------
 

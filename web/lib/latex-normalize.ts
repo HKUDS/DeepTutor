@@ -582,6 +582,88 @@ function wrapBareLatex(text: string): string {
 }
 
 // ---------------------------------------------------------------------------
+// display fences that were never closed
+// ---------------------------------------------------------------------------
+
+// A display block opens on a line that starts with `$$`; micromark's math flow
+// then runs to the closing fence line (a line of dollars alone) or, when there
+// is none, to the end of the document.
+const DISPLAY_FENCE_OPEN_RE = /^ {0,3}\$\$(?!\s*$)(?!.*\$\$)/;
+// An opener this pass already escaped; normalisation must stay idempotent.
+const ESCAPED_DISPLAY_FENCE_OPEN_RE = /^ {0,3}\\\$\\\$(?!\s*$)(?!.*\$\$)/;
+const DISPLAY_FENCE_BARE_RE = /^ {0,3}\$\$\s*$/;
+const DISPLAY_FENCE_CLOSE_RE = /^ {0,3}\${2,}\s*$/;
+
+/**
+ * Keep an abandoned `$$` from eating the rest of the answer.
+ *
+ * A reply cut at the model's output limit can end inside a display formula;
+ * the continuation then starts a new paragraph with no closing fence, and
+ * micromark runs one math block over every remaining line. KaTeX gets the
+ * whole tail as TeX, fails, and the lesson below the cut renders as a wall of
+ * red error text instead of prose. The fence has no partner, so escape it and
+ * let the line — formula source and all — render literally; the prose after
+ * it parses normally again.
+ *
+ * A fence with content on its opening line that is not closed on that line is
+ * this shape: display maths is written with the fences alone on their lines, so
+ * a same-line `$$formula` is an inline pair (`$$formula$$`) or a formula cut
+ * before its closing fence. A fence alone on its line is only neutralised when
+ * no closing fence follows at all. Content that is merely still streaming is
+ * re-evaluated on the next render, so no transient state is lost.
+ *
+ * The neutralised line is masked for the rest of the prose pass: the bare
+ * commands left on it (`\max`, `\Big\`) would otherwise be picked up by the
+ * bare-LaTeX wrapper and turned back into a formula, which fails again.
+ */
+function maskUnclosedDisplayFences(text: string): Mask {
+  if (!text.includes("$$")) return { masked: text, restore: (value) => value };
+  const spans: string[] = [];
+  const lines = text.split("\n");
+  let changed = false;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    let abandoned = false;
+    let escape = false;
+    if (DISPLAY_FENCE_OPEN_RE.test(lines[i])) {
+      abandoned = true;
+      escape = true;
+    } else if (ESCAPED_DISPLAY_FENCE_OPEN_RE.test(lines[i])) {
+      abandoned = true;
+    } else if (DISPLAY_FENCE_BARE_RE.test(lines[i])) {
+      let close = -1;
+      for (let j = i + 1; j < lines.length; j += 1) {
+        if (DISPLAY_FENCE_CLOSE_RE.test(lines[j])) {
+          close = j;
+          break;
+        }
+      }
+      if (close === -1) {
+        abandoned = true;
+        escape = true;
+      } else {
+        i = close;
+      }
+    }
+    if (!abandoned) continue;
+    changed = true;
+    spans.push(escape ? lines[i].replace("$$", "\\$\\$") : lines[i]);
+    lines[i] = `${MASK_PREFIX}ABANDONED_FENCE${spans.length - 1}${MASK_SUFFIX}`;
+  }
+
+  if (!changed) return { masked: text, restore: (value) => value };
+  const placeholder = new RegExp(
+    `${MASK_PREFIX}ABANDONED_FENCE(\\d+)${MASK_SUFFIX}`,
+    "g",
+  );
+  return {
+    masked: lines.join("\n"),
+    restore: (value) =>
+      value.replace(placeholder, (_m, idx: string) => spans[Number(idx)] ?? ""),
+  };
+}
+
+// ---------------------------------------------------------------------------
 // stray dollars
 // ---------------------------------------------------------------------------
 
@@ -754,6 +836,8 @@ function normalizeProse(text: string, mathContext: boolean): string {
   const code = maskSpans(result, INLINE_CODE_SPAN_RE, "CODE");
   result = code.masked;
 
+  const abandoned = maskUnclosedDisplayFences(result);
+  result = abandoned.masked;
   result = normalizeDoubledDelimiters(result);
   // editor.md examples wrap `\( ... \)` inside `$$ ... $$`; strip the inner
   // pair rather than nesting delimiters.
@@ -772,7 +856,7 @@ function normalizeProse(text: string, mathContext: boolean): string {
   result = math.restore(wrapBareLatex(math.masked));
   result = escapeStrayDollars(result);
 
-  return code.restore(result);
+  return code.restore(abandoned.restore(result));
 }
 
 /**
