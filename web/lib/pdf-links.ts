@@ -297,7 +297,11 @@ export async function resolveInternalPdfLinkLocator(
   let explicitDest: unknown[] | null = null;
   if (typeof link.dest === "string") {
     if (typeof doc.getDestination !== "function") return null;
-    explicitDest = await doc.getDestination(link.dest);
+    try {
+      explicitDest = await doc.getDestination(link.dest);
+    } catch {
+      return null;
+    }
   } else if (Array.isArray(link.dest)) {
     explicitDest = link.dest;
   }

@@ -224,3 +224,9 @@ test("resolveInternalPdfLinkLocator resolves named destinations, explicit refs, 
     6,
   );
 });
+
+
+test("a destroyed document can reject a named destination", async () => {
+  const doc = { numPages: 3, getDestination: async () => { throw new Error("closed"); } };
+  assert.equal(await resolveInternalPdfLinkLocator(doc, {kind: "internal", id: "old", dest: "chapter", boxes: []}, 1), null);
+});

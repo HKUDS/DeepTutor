@@ -194,3 +194,23 @@ describe("PdfPage embedded hyperlink layer", () => {
     expect(view.container.querySelector("[data-pdf-link-layer]")).toBeNull();
   });
 });
+
+
+it("ignores a destination resolved after the document closed", async () => {
+  const { doc } = createMockDoc([{id: "old", subtype: "Link", rect: [60, 400, 360, 440], dest: "chapter"}]);
+  let finish!: (dest: unknown[]) => void;
+  vi.mocked(doc.getDestination).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const onNavigate = vi.fn();
+  const view = render(<PdfPage doc={doc} locator={1} width={600} fallbackRatio={1} active annotations={[]} onInternalLinkClick={onNavigate} />);
+  const button = await waitFor(() => {
+    const element = view.container.querySelector("[data-pdf-link-layer] button");
+    expect(element).not.toBeNull();
+    return element!;
+  });
+  fireEvent.click(button);
+  view.unmount();
+  finish([2]);
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(onNavigate).not.toHaveBeenCalled();
+});

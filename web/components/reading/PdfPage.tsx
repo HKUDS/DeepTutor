@@ -477,14 +477,22 @@ export function PdfPage({
     [annotations, locator]
   )
 
+  const linkScope = useRef<AbortController | null>(null)
+  useEffect(() => {
+    const scope = new AbortController()
+    linkScope.current = scope
+    return () => scope.abort()
+  }, [doc, locator, active])
+
   const handleInternalLink = (link: PdfInternalLink) => {
-    if (!onInternalLinkClick) return
+    const scope = linkScope.current
+    if (!onInternalLinkClick || !scope || scope.signal.aborted) return
     void resolveInternalPdfLinkLocator(
       doc as unknown as PdfDestinationDocument,
       link,
       locator
     ).then(targetLocator => {
-      if (targetLocator !== null) onInternalLinkClick(targetLocator)
+      if (!scope.signal.aborted && targetLocator !== null) onInternalLinkClick(targetLocator)
     })
   }
 
