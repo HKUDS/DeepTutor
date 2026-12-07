@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import json
-import unittest
 from typing import Any
+import unittest
 from unittest.mock import patch
 
 import httpx
@@ -90,6 +90,14 @@ class DeepSeekTTSTests(unittest.IsolatedAsyncioTestCase):
             "filter_markdown": False,
         }
 
+    async def test_gateway_error_page_is_rejected_on_http_success(self) -> None:
+        with self.assertRaisesRegex(VoiceProviderError, "non-audio"):
+            await self.invoke(
+                self.config(),
+                body=b"<html>upstream error</html>",
+                headers={"content-type": "text/html"},
+            )
+
     async def test_voice_defaults_to_stella(self) -> None:
         _, requests = await self.invoke(self.config(voice=""))
 
@@ -121,9 +129,7 @@ class DeepSeekTTSTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_http_errors_surface_status_and_body(self) -> None:
         with self.assertRaises(VoiceProviderHTTPError) as ctx:
-            await self.invoke(
-                self.config(), status=401, body=b'{"error":"bad key"}'
-            )
+            await self.invoke(self.config(), status=401, body=b'{"error":"bad key"}')
 
         assert ctx.exception.status_code == 401
         assert "bad key" in ctx.exception.body

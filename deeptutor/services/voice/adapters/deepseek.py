@@ -82,6 +82,9 @@ class DeepSeekTTSAdapter(BaseTTSAdapter):
         content_type = resp.headers.get("content-type") or (
             "audio/wav" if fmt == "wav" else "audio/pcm"
         )
+        media_type = content_type.partition(";")[0].strip().lower()
+        if not media_type.startswith("audio/") and media_type != "application/octet-stream":
+            raise VoiceProviderError("DeepSeek TTS returned a non-audio response.")
         return audio, content_type
 
 
