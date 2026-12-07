@@ -6486,6 +6486,8 @@
   "Model and run params for the local Antigravity CLI.": "Modell und Ausführungsparameter für das lokale Antigravity CLI.",
   "Kimi CLI": "Kimi CLI",
   "Model and run params for the local Kimi CLI.": "Modell und Ausführungsparameter für das lokale Kimi CLI.",
+  "MiniMax Code": "MiniMax Code",
+  "Model, reasoning effort, and run params for the local MiniMax Code.": "Modell, Denkaufwand und Ausführungsparameter für das lokale MiniMax Code.",
   "opencode": "opencode",
   "Model, reasoning effort, and run params for the local opencode.": "Modell, Denkaufwand und Ausführungsparameter für das lokale opencode.",
   "MiMo Code": "MiMo Code",

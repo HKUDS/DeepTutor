@@ -523,7 +523,6 @@ async def _hermes_remote_options() -> BackendOptions:
     )
 
 
-
 async def _mcode_options() -> BackendOptions:
     return await _free_text_options("mcode", "MiniMax Code", _MCODE_EFFORTS)
 

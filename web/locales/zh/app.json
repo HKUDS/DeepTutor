@@ -44,6 +44,8 @@
   "Model and run params for the local Antigravity CLI.": "DeepTutor 调用本机 Antigravity CLI 时的模型与运行参数。",
   "Kimi CLI": "Kimi CLI",
   "Model and run params for the local Kimi CLI.": "DeepTutor 调用本机 Kimi CLI 时的模型与运行参数。",
+  "MiniMax Code": "MiniMax Code",
+  "Model, reasoning effort, and run params for the local MiniMax Code.": "DeepTutor 调用本机 MiniMax Code 时的模型、推理强度与运行参数。",
   "opencode": "opencode",
   "Model, reasoning effort, and run params for the local opencode.": "DeepTutor 调用本机 opencode 时的模型、推理强度与运行参数。",
   "MiMo Code": "MiMo Code",

@@ -25,6 +25,8 @@
   "Model and run params for the local Antigravity CLI.": "Modell és futási paraméterek a helyi Antigravity CLI-hez.",
   "Kimi CLI": "Kimi CLI",
   "Model and run params for the local Kimi CLI.": "Modell és futási paraméterek a helyi Kimi CLI-hez.",
+  "MiniMax Code": "MiniMax Code",
+  "Model, reasoning effort, and run params for the local MiniMax Code.": "Modell, gondolkodási erőfeszítés és futási paraméterek a helyi MiniMax Code-hoz.",
   "opencode": "opencode",
   "Model, reasoning effort, and run params for the local opencode.": "Modell, gondolkodási erőfeszítés és futási paraméterek a helyi opencode-hoz.",
   "MiMo Code": "MiMo Code",

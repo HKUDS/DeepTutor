@@ -1367,8 +1367,6 @@ async def test_kimi_echoed_user_lines_are_dropped() -> None:
     assert emitted == []
 
 
-
-
 # ---- MiniMax Code (mcode): command building + stream-json parsing -------------
 
 
@@ -1470,9 +1468,7 @@ async def test_mcode_stream_json_session_text_reasoning_and_tools() -> None:
                     "id": "call-1",
                     "name": "bash",
                     "input": {"command": "ls -la"},
-                    "output": {
-                        "content": [{"type": "text", "text": "note.txt"}]
-                    },
+                    "output": {"content": [{"type": "text", "text": "note.txt"}]},
                 },
             },
         },
@@ -1522,6 +1518,7 @@ async def test_mcode_exec_failure_status_marks_error() -> None:
     )
     assert result.success is False
     assert any(k == "error" for k, _ in emitted)
+
 
 # ---- opencode family: bus event mapping + prompt body -------------------------
 

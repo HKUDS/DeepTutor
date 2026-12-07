@@ -120,9 +120,7 @@ class McodeBackend(SubagentBackend):
         partner_id: str | None = None,  # noqa: ARG002 — partner-only
     ) -> ConsultResult:
         config = config or BackendConfig()
-        cmd = self._build_command(
-            question, session_id=session_id, config=config, images=images
-        )
+        cmd = self._build_command(question, session_id=session_id, config=config, images=images)
         result = ConsultResult(session_id=session_id or "")
         # Track streaming text per item so contentDelta doesn't double-emit the
         # completed content as a second EVENT_TEXT.
@@ -152,9 +150,7 @@ class McodeBackend(SubagentBackend):
                     if line.strip():
                         await emit(EVENT_LOG, line, {"stream": "stdout"})
                     continue
-                await self._handle_event(
-                    event, result, emit, seen_message_ids, emitted_tool_ids
-                )
+                await self._handle_event(event, result, emit, seen_message_ids, emitted_tool_ids)
         except Exception as exc:  # pragma: no cover - defensive process boundary
             logger.warning("mcode consult failed: %s", exc, exc_info=True)
             result.success = False
@@ -208,9 +204,7 @@ class McodeBackend(SubagentBackend):
                 delta = str(item.get("contentDelta") or "")
                 if delta:
                     seen_message_ids.add(item_id)
-                    await emit(
-                        EVENT_TEXT, delta, event, {"merge_id": f"text:{item_id}"}
-                    )
+                    await emit(EVENT_TEXT, delta, event, {"merge_id": f"text:{item_id}"})
                 return
 
             if item_type == "reasoning":
