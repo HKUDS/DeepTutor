@@ -109,14 +109,16 @@ def _default_router_factory() -> Any:
 
 def _failure_status(exc: BaseException) -> int | None:
     """The page's HTTP status from a WebRouter extract failure, if it has one."""
-    status = getattr(exc, "status_code", None)
-    if isinstance(status, int):
-        return status
-    for failure in getattr(exc, "failures", None) or []:
-        status = getattr(failure, "status_code", None)
-        if isinstance(status, int):
-            return status
-    return None
+    children = getattr(exc, "url_failures", None)
+    providers = getattr(exc, "failures", None)
+    if isinstance(providers, dict) and providers:
+        statuses = {_failure_status(child) for child in providers.values()}
+    elif children:
+        statuses = {getattr(child, "status_code", None) for child in children}
+    else:
+        status = getattr(exc, "status_code", None)
+        return status if isinstance(status, int) else None
+    return statuses.pop() if len(statuses) == 1 else None
 
 
 __all__ = ["WebRouterFetchProvider"]

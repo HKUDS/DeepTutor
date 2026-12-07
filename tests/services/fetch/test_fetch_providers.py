@@ -802,3 +802,31 @@ async def test_webrouter_missing_package_is_retryable(monkeypatch) -> None:
     with pytest.raises(FetchProviderError, match="pip install webrouter") as excinfo:
         await WebRouterFetchProvider().fetch("https://example.com/a")
     assert excinfo.value.retryable is True
+
+
+def test_webrouter_nested_page_and_provider_failures():
+    errors = pytest.importorskip("web_router.exceptions_typed")
+    from web_router.types_errors import ExtractFailure
+
+    from deeptutor.services.fetch.providers.webrouter import _failure_status
+
+    def page(status):
+        return errors.ExtractFailedError(
+            "test",
+            "unavailable",
+            [ExtractFailure(url="https://example.org", error="read failed", status_code=status)],
+        )
+
+    assert _failure_status(page(404)) == 404
+    assert (
+        _failure_status(
+            errors.AllProvidersFailedError("auto", "unavailable", {"a": page(404), "b": page(404)})
+        )
+        == 404
+    )
+    assert (
+        _failure_status(
+            errors.AllProvidersFailedError("auto", "unavailable", {"a": page(404), "b": page(503)})
+        )
+        is None
+    )
