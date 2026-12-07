@@ -683,8 +683,12 @@ def test_display_presentation_read_allows_chat_and_reading_learners_without_cros
         response = client.get("/api/settings/display", headers=headers[name])
         assert response.status_code == 200, response.text
         assert response.json() == expected[name]
+        # The workspace shell itself: every learning account may read its own
+        # ui block, and nothing else of the settings document.
+        shell = client.get("/api/settings", headers=headers[name])
+        assert shell.status_code == 200, shell.text
+        assert set(shell.json()) == {"ui"}
         for method, path in [
-            ("GET", "/api/settings"),
             ("GET", "/api/settings/network"),
             ("POST", "/api/settings/apply"),
         ]:
@@ -707,6 +711,97 @@ def test_display_presentation_read_keeps_real_auth_and_method_boundary(display_s
             client.request(method, "/api/settings/display", headers=headers["bob"]).status_code
             == 405
         )
+
+
+@pytest.mark.parametrize("surfaces", [["chat"], ["reading"]])
+@pytest.mark.parametrize(
+    "method,path,route_path",
+    [
+        # The workspace shell reads belong to no learning surface, so an
+        # account with either surface can still load its workspace.
+        ("GET", "/api/settings", "/api/settings"),
+        ("GET", "/api/settings/draft", "/api/settings/draft"),
+        ("GET", "/api/system/status", "/api/system/status"),
+    ],
+)
+def test_learner_shell_reads_are_admitted_for_every_surface(
+    monkeypatch, surfaces, method, path, route_path
+):
+    """#: a fresh learning account could not load its workspace at all.
+
+    Every mount reads GET /api/settings and /api/system/status; both denied
+    learners by default, so the shell reported "Settings fetch failed: HTTP
+    403" instead of rendering.
+    """
+    import asyncio
+    from types import SimpleNamespace
+
+    from deeptutor.api.routers import auth
+    from deeptutor.multi_user import learning_access
+
+    def deny_ungranted(surface):
+        raise PermissionError("Not a granted learning surface")
+
+    monkeypatch.setattr(learning_access, "assert_learning_surface", deny_ungranted)
+    monkeypatch.setattr(
+        learning_access,
+        "learning_surface_allowed",
+        lambda surface: surface in surfaces,
+    )
+    request = Request(
+        {
+            "type": "http",
+            "method": method,
+            "path": path,
+            "headers": [],
+            "route": SimpleNamespace(path=route_path),
+        }
+    )
+    assert asyncio.run(auth.require_learning_surface(request, None)) is None
+
+
+@pytest.mark.parametrize(
+    "method,path,route_path",
+    [
+        # Same prefixes, wider matches: none of these may ride along.
+        ("GET", "/api/settings/display-extra", "/api/settings/display-extra"),
+        ("GET", "/api/settings/network", "/api/settings/network"),
+        ("GET", "/api/settings/connections", "/api/settings/connections"),
+        ("PUT", "/api/settings", "/api/settings"),
+        ("POST", "/api/settings/apply", "/api/settings/apply"),
+        ("GET", "/api/system/runtime", "/api/system/runtime"),
+        ("POST", "/api/system/status", "/api/system/status"),
+        # An unresolved route template must not admit the raw path either.
+        ("GET", "/api/settings", None),
+    ],
+)
+def test_learner_shell_reads_stay_exactly_bounded(monkeypatch, method, path, route_path):
+    import asyncio
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from deeptutor.api.routers import auth
+    from deeptutor.multi_user import learning_access
+
+    def deny_ungranted(surface):
+        assert surface == ""
+        raise PermissionError("Not a granted learning surface")
+
+    monkeypatch.setattr(learning_access, "assert_learning_surface", deny_ungranted)
+    monkeypatch.setattr(learning_access, "learning_surface_allowed", lambda surface: False)
+    request = Request(
+        {
+            "type": "http",
+            "method": method,
+            "path": path,
+            "headers": [],
+            "route": SimpleNamespace(path=route_path),
+        }
+    )
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(auth.require_learning_surface(request, None))
+    assert error.value.status_code == 403
 
 
 @pytest.mark.parametrize(
