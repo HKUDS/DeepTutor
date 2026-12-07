@@ -22,6 +22,7 @@ export const PROVIDER_ICONS: Readonly<Record<string, ProviderIconSpec>> = {
   dashscope: { file: "bailian-color.svg" },
   deepseek: { file: "deepseek-color.svg" },
   doubao: { file: "doubao.png" },
+  doubao_custom: { file: "doubao.png" },
   duckduckgo: { file: "duckduckgo.svg" },
   edge: { file: "microsoft-color.svg" },
   you: { file: "youcom.ico" },
@@ -107,7 +108,7 @@ const PROVIDER_ALIASES: Readonly<Record<string, string>> = {
 const CHINESE_NAMES: Readonly<Record<string, { name: string; labels: string[] }>> = {
   aihubmix: {"name": "推理时代", "labels": ["AiHubMix"]},
   siliconflow: {"name": "硅基流动", "labels": ["SiliconFlow"]},
-  volcengine: {"name": "火山引擎", "labels": ["VolcEngine", "Volcengine Ark (Seedream)", "Volcengine Ark (Seedance)"]},
+  volcengine: {"name": "火山引擎", "labels": ["VolcEngine", "Volcengine Ark", "Volcengine Ark (Seedream)", "Volcengine Ark (Seedance)"]},
   volcengine_coding_plan: {"name": "火山引擎", "labels": ["VolcEngine Coding Plan"]},
   volcengine_speech: {"name": "火山引擎豆包语音", "labels": ["Volcengine Speech (Doubao)"]},
   deepseek: {"name": "深度求索", "labels": ["DeepSeek"]},
@@ -123,6 +124,7 @@ const CHINESE_NAMES: Readonly<Record<string, { name: string; labels: string[] }>
   qianfan: {"name": "百度智能云千帆", "labels": ["Qianfan", "Baidu Qianfan"]},
   bocha: {"name": "博查", "labels": ["Bocha"]},
   doubao: {"name": "豆包", "labels": ["Doubao"]},
+  doubao_custom: {"name": "豆包搜索 Custom 版", "labels": ["Doubao Search Custom"]},
   codebuddy: {"name": "腾讯代码助手", "labels": ["CodeBuddy/WorkBuddy", "CodeBuddy"]},
   baidu: {"name": "百度", "labels": ["Baidu"]},
 };

@@ -7,16 +7,18 @@ The caller must first resolve the KB through the normal access guard.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from hashlib import sha256
 from io import BytesIO
 import json
 import logging
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import re
 import tempfile
 from typing import Any
+from urllib.parse import unquote, urlsplit
 import warnings
 
 from deeptutor.services.parsing.types import ParsedDocument
@@ -178,6 +180,51 @@ class VisualAssetCandidate:
     record: dict[str, Any]
 
 
+def collect_markdown_visuals(
+    markdown: str, source: Path, kb_dir: Path
+) -> list[VisualAssetCandidate]:
+    """Resolve local Markdown images within this knowledge base's managed raw files."""
+    raw = (kb_dir / "raw").resolve()
+    if not source.resolve().is_relative_to(raw):
+        return []
+    references: dict[Path, tuple[str, str, str]] = {}
+    for match in _MARKDOWN_IMAGE_RE.finditer(markdown):
+        target = match.group(2).strip()
+        # Accept angle-bracketed destinations and an optional quoted Markdown title.
+        if target.startswith("<"):
+            target = target[1:].partition(">")[0]
+        elif target:
+            target = target.split(maxsplit=1)[0]
+        try:
+            url = urlsplit(target)
+            relative = unquote(url.path)
+            if (
+                not relative
+                or url.scheme
+                or url.netloc
+                or Path(relative).is_absolute()
+                or PureWindowsPath(relative).anchor
+            ):
+                continue
+            path = (source.parent / relative).resolve()
+            if not path.is_relative_to(raw) or path in references:
+                continue
+        except (OSError, ValueError, RuntimeError):
+            continue
+        excerpt = markdown[max(0, match.start() - 250) : match.end() + 250]
+        references[path] = (
+            match.group(1).strip()[:500],
+            " ".join(_MARKDOWN_IMAGE_RE.sub(" ", excerpt).split())[:500],
+            f"markdown:{match.start()}",
+        )
+    if not references:
+        return []
+    parsed = ParsedDocument(
+        markdown=markdown, engine="markdown", parser_signature="markdown-images-v1"
+    )
+    return _visual_candidates(parsed, source, kb_dir, references, references)
+
+
 def collect_visual_assets(
     parsed: ParsedDocument, source: Path, kb_dir: Path
 ) -> list[VisualAssetCandidate]:
@@ -185,11 +232,21 @@ def collect_visual_assets(
     asset_dir = parsed.asset_dir
     if asset_dir is None or asset_dir.is_symlink() or not asset_dir.is_dir():
         return []
+    return _visual_candidates(parsed, source, kb_dir, sorted(asset_dir.iterdir()), {})
+
+
+def _visual_candidates(
+    parsed: ParsedDocument,
+    source: Path,
+    kb_dir: Path,
+    paths: Iterable[Path],
+    markdown_details: dict[Path, tuple[str, str, str]],
+) -> list[VisualAssetCandidate]:
     source_key = source_key_for(kb_dir, source)
     source_hash = _sha256_file(source)
     candidates: list[VisualAssetCandidate] = []
     blocks_by_path: dict[Path, list[tuple[int, dict[str, Any]]]] | None = None
-    for path in sorted(asset_dir.iterdir()):
+    for path in paths:
         try:
             loaded = _image_bytes(path)
         except OSError:
@@ -214,7 +271,9 @@ def collect_visual_assets(
         caption, context, page_index, page_number, bbox, locator = _block_details(
             parsed.blocks, path, matched_blocks=matches
         )
-        md_caption, md_context, md_locator = _markdown_details(parsed.markdown, path)
+        md_caption, md_context, md_locator = markdown_details.get(path) or _markdown_details(
+            parsed.markdown, path
+        )
         caption = caption or md_caption
         context = context or md_context
         locator = locator or md_locator or f"asset:{path.name}"
@@ -228,7 +287,7 @@ def collect_visual_assets(
             "managed_source": _managed_source(kb_dir, source),
             "parser_engine": parsed.engine,
             "parser_signature": parsed.parser_signature,
-            "source_hash": parsed.source_hash,
+            "source_hash": parsed.source_hash or source_hash,
             "source_locator": locator,
             "page_index": page_index,
             "page_number": page_number,
