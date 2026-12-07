@@ -554,7 +554,7 @@ def test_same_basename_zips_reach_lightrag_without_duplicate_canonical_name(
     monkeypatch.setattr(knowledge_router_module, "_freeze_append_indexing", lambda *_a, **_k: None)
     monkeypatch.setattr(
         "deeptutor.services.rag.embedding_binding.binding_status",
-        lambda _entry: ("bound", None),
+        lambda _entry, **_kw: ("bound", None),
     )
     recorder = _install_dispatch_recorder(monkeypatch)
 
