@@ -165,6 +165,7 @@ const RAW_HTML_CODE_BLOCK_CLOSE_REGEX = {
 } as const;
 const PROTECTED_SPAN_REGEX = /```[\s\S]*?```|`[^`\n]*`/g;
 const PROTECTED_PLACEHOLDER_REGEX = /\u0000PROTECTED_(\d+)\u0000/g;
+const MATH_PLACEHOLDER_REGEX = /\u0000MATH_(\d+)\u0000/g;
 const HTML_ATTR_VALUE = /(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+)/.source;
 const HTML_EVENT_ATTR_REGEX = new RegExp(
   String.raw`\s+on[a-z]+\s*=\s*${HTML_ATTR_VALUE}`,
@@ -257,17 +258,25 @@ function escapeUnknownHtmlTags(content: string): string {
     protectedSpans.push(match);
     return `\u0000PROTECTED_${protectedSpans.length - 1}\u0000`;
   });
-  const escaped = masked.replace(HTML_LIKE_TAG_REGEX, (match, name: string) => {
+  // A strict inequality reads as an HTML-like tag to the regex below:
+  // `P(t<T\le t+h,\ J=j\mid T>t)` looks like `<T … T>`. Mask complete maths
+  // spans as well, or the escaped backticks land inside the formula and the
+  // math pass turns them into nested `$…$`.
+  const mathSpans: string[] = [];
+  const withMathMasked = masked.replace(MATH_SPAN_REGEX, (match) => {
+    mathSpans.push(match);
+    return `\u0000MATH_${mathSpans.length - 1}\u0000`;
+  });
+  const escaped = withMathMasked.replace(HTML_LIKE_TAG_REGEX, (match, name: string) => {
     const lower = String(name).toLowerCase();
     if (ALLOWED_HTML_TAGS.has(lower)) return sanitizeAllowedHtmlTag(match);
     // Already wrapped in backticks (would happen if the source already
     // protected a similar token earlier in the string).
     return `\`${match}\``;
   });
-  return escaped.replace(
-    PROTECTED_PLACEHOLDER_REGEX,
-    (_, idx: string) => protectedSpans[Number(idx)] ?? "",
-  );
+  return escaped
+    .replace(MATH_PLACEHOLDER_REGEX, (_, idx: string) => mathSpans[Number(idx)] ?? "")
+    .replace(PROTECTED_PLACEHOLDER_REGEX, (_, idx: string) => protectedSpans[Number(idx)] ?? "");
 }
 
 export function escapeUnknownHtmlTagsForDisplay(content: string): string {
