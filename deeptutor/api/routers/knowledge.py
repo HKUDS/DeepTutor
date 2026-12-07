@@ -3585,7 +3585,7 @@ async def upload_files(
         from deeptutor.services.embedding.config import embedding_config_scope
         from deeptutor.services.rag.embedding_binding import binding_status
 
-        binding_state, bound_config = binding_status(kb_entry)
+        binding_state, bound_config = binding_status(kb_entry, kb_dir=Path(kb_base_dir) / kb_name)
         if binding_state in {"missing", "changed", "unconfigured"}:
             raise HTTPException(
                 status_code=409,

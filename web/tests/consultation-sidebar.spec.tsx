@@ -181,7 +181,7 @@ it.each(['approve', 'reject'])(
       expect(await screen.findByText('One more exchange?')).toBeTruthy()
       fireEvent.click(screen.getByRole('button', { name: 'Let them discuss' }))
       expect(fixture.send).toHaveBeenCalledWith(JSON.stringify({ action: 'approve_invocation', invocation_id: 'second-proposal', session_key: 'dt-test' }))
-    } else expect(await screen.findByText('Declined')).toBeTruthy()
+    } else expect(await screen.findByText('partners.invocationDeclined')).toBeTruthy()
   }
 )
 

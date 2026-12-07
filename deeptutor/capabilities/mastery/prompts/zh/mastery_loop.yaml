@@ -174,4 +174,5 @@ notices:
   assessment_not_recorded: "评估状态：你刚才的回答没有被记录为本学习目标的评估，学习进度未变。"
   assessment_needs_clarification: "评估状态：尚未评分。请补充缺失的要点，你目前的回答会与补充内容一起评分。"
   assessment_coverage_gap: "评估状态：你刚才的回答没有被记录，因为所选资料不足以覆盖本学习目标，无法据此评分。学习进度未变。"
+  assessment_coverage_gap_retained: "评估状态：现有资料不足以为这次讲解评分。你的回答已保留，学习进度未变。补齐资料时无需重答。"
   assessment_covered_only: "评估状态：你的回答只按所选资料覆盖的那部分学习目标进行了评分。"
