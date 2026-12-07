@@ -35,7 +35,11 @@ from enum import StrEnum
 import logging
 from typing import Any
 
-from deeptutor.services.chatgpt_plan_context import request_scope
+from deeptutor.services.chatgpt_plan_context import (
+    request_account_id,
+    request_allowed,
+    request_scope,
+)
 from deeptutor.services.config.model_catalog import get_model_catalog_service
 from deeptutor.services.llm.config import LLMConfig
 
@@ -220,7 +224,16 @@ def task_llm_scope(kind: TaskKind) -> Iterator[LLMConfig | None]:
     that the settings page can list every call that runs on a task model; a new
     call site with no kind to name is a new :class:`TaskKind` member.
     """
-    with request_scope(False), _task_model_scope(kind) as config:
+    interactive = kind in {
+        TaskKind.READING_TRANSLATION,
+        TaskKind.READING_VOCABULARY,
+        TaskKind.READING_QUIZ,
+        TaskKind.READING_GUIDANCE,
+    }
+    with (
+        request_scope(interactive and request_allowed.get(), account_id=request_account_id.get()),
+        _task_model_scope(kind) as config,
+    ):
         yield config
 
 

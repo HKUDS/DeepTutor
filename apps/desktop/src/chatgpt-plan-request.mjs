@@ -21,7 +21,8 @@ export function planRequestHeaders(details, { sessionToken, frontendURL, content
   const planSettings = details.resourceType === 'xhr' && request.origin === front.origin &&
     ((method === 'GET' && /^\/api\/settings\/providers\/chatgpt-plan\/(status|models)$/.test(path)) ||
      (method === 'POST' && (/^\/api\/settings\/providers\/chatgpt-plan\/(start|add|cancel|disconnect|dismiss-welcome|web-search|search-preview)$/.test(path) ||
-                           path === '/api/settings/tests/llm/start')));
+                           path === '/api/settings/tests/llm/start' ||
+                           /^\/api\/reading\/materials\/[^/]+\/extensions\/(translation\/actions\/translate_(en|zh)|vocabulary\/actions\/explain|quiz\/actions\/start|guided_learning\/actions\/guide)$/.test(path))));
   const origin = Object.entries(requestHeaders).find(([name]) => name.toLowerCase() === 'origin')?.[1];
   const planSocket = details.resourceType === 'webSocket' && method === 'GET' &&
     request.protocol === 'ws:' && request.host === front.host && path === '/ws' && origin === front.origin;

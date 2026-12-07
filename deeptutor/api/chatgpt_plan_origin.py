@@ -62,4 +62,23 @@ class DesktopOriginMiddleware:
                 ),
                 "headers": [(name, value) for name, value in pairs if name != _HEADER],
             }
+        # Only explicit reading actions may extend Plan usage beyond chat.
+        # Other HTTP endpoints, including automatic hints, stay unauthorized.
+        if (
+            scope["type"] == "http"
+            and scope.get("method") == "POST"
+            and is_desktop_frontend(scope)
+            and re.fullmatch(
+                r"/api/reading/materials/[^/]+/extensions/"
+                r"(?:translation/actions/translate_(?:en|zh)|vocabulary/actions/explain|"
+                r"quiz/actions/start|guided_learning/actions/guide)",
+                scope.get("path", ""),
+            )
+        ):
+            from deeptutor.services.chatgpt_plan import active_account_id
+            from deeptutor.services.chatgpt_plan_context import request_scope
+
+            with request_scope(True, account_id=active_account_id()):
+                await self.app(scope, receive, send)
+            return
         await self.app(scope, receive, send)

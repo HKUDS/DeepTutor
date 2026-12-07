@@ -64,3 +64,15 @@ test('explicit Plan search settings and previews require the authenticated deskt
   }
   assert.equal(planRequestHeaders({ ...request, method: 'POST', url: `${frontendURL}/api/settings/providers/chatgpt-plan/other` }, context), undefined);
 });
+
+test('only explicit reading actions receive Desktop Plan authentication', () => {
+  for (const suffix of ['translation/actions/translate_en', 'translation/actions/translate_zh', 'vocabulary/actions/explain', 'quiz/actions/start', 'guided_learning/actions/guide']) {
+    const details = { ...request, method: 'POST', url: `${frontendURL}/api/reading/materials/fixture/extensions/${suffix}` };
+    assert.equal(planRequestHeaders(details, context)[header], 'fixture');
+    assert.equal(planRequestHeaders({ ...details, webContentsId: 2 }, context), undefined);
+    assert.deepEqual(planRequestDecision(details, context, false), { requestHeaders: {} });
+  }
+  for (const suffix of ['custom/actions/run', 'quiz/answers', 'translation/actions/automatic']) {
+    assert.equal(planRequestHeaders({ ...request, method: 'POST', url: `${frontendURL}/api/reading/materials/fixture/extensions/${suffix}` }, context), undefined);
+  }
+});

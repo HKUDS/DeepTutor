@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from copy import deepcopy
 from datetime import datetime
 import hashlib
 import hmac
@@ -69,8 +70,11 @@ class PlanSession:
         self.listener: asyncio.Server | None = None
         self.deadline: asyncio.TimerHandle | None = None
         self.error: str | None = None
+        self._pending_cleanup: dict[str, Any] | None = None
 
     def _load(self) -> dict[str, Any]:
+        if self._pending_cleanup is not None:
+            return deepcopy(self._pending_cleanup)
         try:
             saved = json.loads(self.cipher.decrypt(self.path.read_bytes()))
         except FileNotFoundError:
@@ -100,6 +104,7 @@ class PlanSession:
 
     def _save(self, data: dict[str, Any]) -> None:
         atomic_write_text(self.path, self.cipher.encrypt(json.dumps(data).encode()).decode())
+        self._pending_cleanup = None
 
     def status(self) -> dict[str, Any]:
         saved = self._load()
@@ -301,6 +306,7 @@ class PlanSession:
                 return False
             self._stop_listener()
             token = None
+            committed = False
             try:
                 if "error" in params:
                     raise PlanError("authorization_denied")
@@ -337,25 +343,30 @@ class PlanSession:
                     return True
                 if existing.get("subject") and existing["subject"] != claims["sub"]:
                     raise PlanError("account_changed")
-                accounts[issued_id] = dict(
+                replacement = dict(
                     client_id=issued_id,
                     subject=claims["sub"],
                     account=claims.get("email") or claims.get("name") or "ChatGPT",
                     label=existing.get("label") or pending["label"],
                     credentials=token,
                 )
-                saved["active"] = issued_id
-                self._save(saved)
+                # Keep the previous account intact until the replacement is durable.
+                self._save(
+                    {**saved, "active": issued_id, "accounts": {**accounts, issued_id: replacement}}
+                )
+                committed = True
             except PlanError as exc:
                 self.error = exc.code
             except (OSError, httpx.HTTPError, ValueError):
                 self.error = "connection_failed"
             finally:
                 try:
-                    if token is not None and self.pending is not pending:
+                    if token is not None and not committed:
                         await self._discard_cancelled_grant(
                             saved, issued_id, token, pending["label"]
                         )
+                except OSError:
+                    self.error = "vault_unavailable"
                 finally:
                     self.pending = None
             return True
@@ -370,10 +381,22 @@ class PlanSession:
         # older credential while revocation of that registration is pending.
         self._remember_revocation(account, account.get("credentials") or {})
         self._remember_revocation(account, token)
-        self._clear_credentials(saved, account)
-        if await self._retry_revocation(saved, account) and not existing:
-            accounts.pop(client_id)
-            self._save(saved)
+        try:
+            self._clear_credentials(saved, account)
+            if await self._retry_revocation(saved, account) and not existing:
+                accounts.pop(client_id)
+                self._save(saved)
+        except OSError:
+            # Persistence must not prevent best-effort remote revocation.
+            # Preserve the vault error even if the remote grant was revoked.
+            pending = account.get("pending_revocation") or []
+            for item in pending[:]:
+                if await self._revoke(item["token"], client_id, token_type_hint=item["hint"]):
+                    pending.remove(item)
+            # Keep failed revocations retryable and the account disconnected
+            # in this process even when the disk cannot record that state.
+            self._pending_cleanup = deepcopy(saved)
+            raise
 
     async def _identity(
         self, token: str | None, audience: str, nonce: str | None, *, allow_expired: bool = False

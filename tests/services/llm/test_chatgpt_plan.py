@@ -911,3 +911,166 @@ def test_authorized_preview_pins_account_and_active_model(monkeypatch):
     monkeypatch.setattr(interface_settings, "get_enabled_optional_tools", lambda: [])
     assert client.post(path, json=payload).status_code == 400
     assert len(captured) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("revoked", [True, False])
+@pytest.mark.parametrize("vault_unwritable", [False, True])
+async def test_failed_identity_revokes_issued_grant_or_retains_retry(
+    tmp_path, monkeypatch, revoked, vault_unwritable
+):
+    from unittest.mock import AsyncMock
+
+    session = chatgpt_plan.PlanSession(tmp_path / "plan.enc", Fernet.generate_key().decode())
+    session.pending = dict(
+        host="127.0.0.1:12345",
+        state="fixture",
+        client_id="fixture-client",
+        redirect_uri="http://127.0.0.1:12345/auth/callback",
+        verifier="fixture",
+        nonce="fixture",
+        label=None,
+    )
+    monkeypatch.setattr(
+        session,
+        "_exchange",
+        AsyncMock(
+            return_value={
+                "access_token": "fixture-access",
+                "refresh_token": "fixture-refresh",
+                "id_token": "fixture-id",
+            }
+        ),
+    )
+    monkeypatch.setattr(
+        session, "_identity", AsyncMock(side_effect=chatgpt_plan.PlanError("invalid_identity"))
+    )
+    revoke = AsyncMock(return_value=revoked)
+    monkeypatch.setattr(session, "_revoke", revoke)
+    if vault_unwritable:
+        from unittest.mock import Mock
+
+        monkeypatch.setattr(session, "_save", Mock(side_effect=OSError("read-only vault")))
+    assert await session.complete("127.0.0.1:12345", {"state": ["fixture"], "code": ["fixture"]})
+    revoke.assert_awaited_once_with(
+        "fixture-refresh", "fixture-client", token_type_hint="refresh_token"
+    )
+    assert not session.status()["connected"]
+    assert not session.status()["pending"]
+    if vault_unwritable:
+        assert session.status()["error"] == "vault_unavailable"
+        assert session._pending_cleanup is not None
+        if not revoked:
+            assert session.status()["accounts"][0]["revocation_pending"]
+        monkeypatch.undo()
+        revoke.return_value = True
+        monkeypatch.setattr(session, "_revoke", revoke)
+        await session.disconnect(session.status()["accounts"][0]["id"])
+        assert session._pending_cleanup is None
+        assert not session.status()["accounts"][0]["revocation_pending"]
+        return
+    if revoked:
+        assert not session.status()["accounts"]
+    else:
+        assert session.status()["accounts"][0]["revocation_pending"]
+        assert b"fixture-refresh" not in session.path.read_bytes()
+        revoke.return_value = True
+        await session.disconnect(session.status()["accounts"][0]["id"])
+        assert not session.status()["accounts"][0]["revocation_pending"]
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "reading_translation",
+        "reading_vocabulary",
+        "reading_quiz",
+        "reading_guidance",
+        "session_title",
+        "chat_starters",
+    ],
+)
+@pytest.mark.parametrize("authorized", [False, True])
+def test_manual_task_requires_existing_desktop_authorization(monkeypatch, kind, authorized):
+    from unittest.mock import Mock
+
+    from deeptutor.services.chatgpt_plan_context import request_account_id, request_allowed
+    from deeptutor.services.model_selection import tasks
+
+    monkeypatch.setattr(tasks, "get_model_catalog_service", lambda: Mock(load=lambda: {}))
+    with request_scope(authorized, account_id="fixture"):
+        with tasks.task_llm_scope(tasks.TaskKind(kind)):
+            expected = authorized and kind.startswith("reading_")
+            assert request_allowed.get() is expected
+            assert request_account_id.get() == ("fixture" if expected else None)
+        assert request_allowed.get() is authorized
+
+
+def test_only_authenticated_manual_reading_routes_enter_plan_scope(monkeypatch):
+    from deeptutor.services.chatgpt_plan_context import request_account_id, request_allowed
+
+    monkeypatch.setattr(chatgpt_plan_origin, "_session_token", b"fixture")
+    monkeypatch.setattr(chatgpt_plan, "active_account_id", lambda: "fixture-account")
+    app = FastAPI()
+    app.add_middleware(chatgpt_plan_origin.DesktopOriginMiddleware, origin="http://127.0.0.1:18802")
+
+    @app.post("/api/reading/materials/{material}/extensions/{extension}/actions/{action}")
+    async def inspect_scope(material: str, extension: str, action: str):
+        return {"allowed": request_allowed.get(), "account": request_account_id.get()}
+
+    client = TestClient(app)
+    path = "/api/reading/materials/fixture/extensions/translation/actions/translate_en"
+    trusted = {"origin": "http://127.0.0.1:18802", "x-deeptutor-desktop-session": "fixture"}
+    assert client.post(path, headers=trusted).json() == {
+        "allowed": True,
+        "account": "fixture-account",
+    }
+    assert client.post(path).json() == {"allowed": False, "account": None}
+    assert not client.post(path, headers={**trusted, "origin": "https://example.test"}).json()[
+        "allowed"
+    ]
+    assert not client.post(
+        path.replace("translation/actions/translate_en", "custom/actions/run"), headers=trusted
+    ).json()["allowed"]
+
+
+@pytest.mark.asyncio
+async def test_failed_reauthorization_save_revokes_both_grants(tmp_path, monkeypatch):
+    from unittest.mock import AsyncMock, Mock, call
+
+    session = chatgpt_plan.PlanSession(tmp_path / "plan.enc", Fernet.generate_key().decode())
+    session._save(
+        {
+            "active": "fixture",
+            "accounts": {
+                "fixture": {
+                    "client_id": "fixture",
+                    "subject": "learner",
+                    "credentials": {"refresh_token": "previous"},
+                }
+            },
+        }
+    )
+    session.pending = dict(
+        host="127.0.0.1:12345",
+        state="fixture",
+        client_id="fixture",
+        redirect_uri="http://127.0.0.1:12345/auth/callback",
+        verifier="fixture",
+        nonce="fixture",
+        label=None,
+    )
+    monkeypatch.setattr(
+        session, "_exchange", AsyncMock(return_value={"refresh_token": "replacement"})
+    )
+    monkeypatch.setattr(session, "_identity", AsyncMock(return_value={"sub": "learner"}))
+    monkeypatch.setattr(session, "_save", Mock(side_effect=OSError("read-only vault")))
+    revoke = AsyncMock(return_value=True)
+    monkeypatch.setattr(session, "_revoke", revoke)
+    assert await session.complete("127.0.0.1:12345", {"state": ["fixture"], "code": ["fixture"]})
+    assert revoke.await_args_list == [
+        call("previous", "fixture", token_type_hint="refresh_token"),
+        call("replacement", "fixture", token_type_hint="refresh_token"),
+    ]
+    assert session.error == "vault_unavailable"
+    assert session.pending is None
