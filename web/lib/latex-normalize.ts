@@ -605,12 +605,8 @@ const DISPLAY_FENCE_CLOSE_RE = /^ {0,3}\${2,}\s*$/;
  * let the line — formula source and all — render literally; the prose after
  * it parses normally again.
  *
- * A fence with content on its opening line that is not closed on that line is
- * this shape: display maths is written with the fences alone on their lines, so
- * a same-line `$$formula` is an inline pair (`$$formula$$`) or a formula cut
- * before its closing fence. A fence alone on its line is only neutralised when
- * no closing fence follows at all. Content that is merely still streaming is
- * re-evaluated on the next render, so no transient state is lost.
+ * A matching fence may follow an opening line that already contains TeX.
+ * A new display expression starts a separate block and cannot close this one.
  *
  * The neutralised line is masked for the rest of the prose pass: the bare
  * commands left on it (`\max`, `\Big\`) would otherwise be picked up by the
@@ -625,25 +621,23 @@ function maskUnclosedDisplayFences(text: string): Mask {
   for (let i = 0; i < lines.length; i += 1) {
     let abandoned = false;
     let escape = false;
-    if (DISPLAY_FENCE_OPEN_RE.test(lines[i])) {
+    if (ESCAPED_DISPLAY_FENCE_OPEN_RE.test(lines[i])) {
       abandoned = true;
-      escape = true;
-    } else if (ESCAPED_DISPLAY_FENCE_OPEN_RE.test(lines[i])) {
-      abandoned = true;
-    } else if (DISPLAY_FENCE_BARE_RE.test(lines[i])) {
+    } else if (DISPLAY_FENCE_OPEN_RE.test(lines[i]) || DISPLAY_FENCE_BARE_RE.test(lines[i])) {
       let close = -1;
       for (let j = i + 1; j < lines.length; j += 1) {
         if (DISPLAY_FENCE_CLOSE_RE.test(lines[j])) {
           close = j;
           break;
         }
+        if (/^ {0,3}\$\$/.test(lines[j])) break;
       }
-      if (close === -1) {
-        abandoned = true;
-        escape = true;
-      } else {
+      if (close !== -1) {
         i = close;
+        continue;
       }
+      abandoned = true;
+      escape = true;
     }
     if (!abandoned) continue;
     changed = true;

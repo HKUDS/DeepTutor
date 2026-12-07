@@ -325,6 +325,7 @@ test("a fence alone on its line with no closer is escaped", () => {
 test("a closed display block and a one-line $$ pair are left alone", () => {
   for (const input of [
     "$$\n\\frac{1}{2}\n$$",
+    "$$x +\ny\n$$",
     "单行展示 $$x+y$$ 公式",
   ]) {
     assert.equal(normalizeMathMarkup(input), input);
