@@ -87,6 +87,28 @@ test("bare single-letter scripts in question stems and options render as math (#
   }
 });
 
+test("an uppercase scripted symbol applied to an argument is maths", () => {
+  // A mastery option written as plain text: `F_L(u)` is a distribution
+  // function applied to an argument, not an identifier. The lowercase form is
+  // usually a code call and must stay as written.
+  const option =
+    "ψ(u)=P(L>u)=1-F_L(u)，ψ(0)=1/(1+θ)，且 N 服从参数为 θ/(1+θ) 的几何分布";
+  assert.equal(hasMarkdownMath(option), true);
+  assert.equal(
+    normalizeMathMarkup(option),
+    "ψ(u)=P(L>u)=1-$F_L$(u)，ψ(0)=1/(1+θ)，且 N 服从参数为 θ/(1+θ) 的几何分布",
+  );
+  assert.equal(normalizeMathMarkup("call f_0() now"), "call f_0() now");
+  assert.equal(hasMarkdownMath("call f_0() now"), false);
+  // An uppercase name with a numeric script is an identifier, not a formula.
+  assert.equal(normalizeMathMarkup("call E_1() and X_1()"), "call E_1() and X_1()");
+  assert.equal(hasMarkdownMath("call E_1()"), false);
+  assert.equal(normalizeMathMarkup("type-D_1"), "type-D_1");
+  // A plain relative path is still a path, even with one separator.
+  assert.equal(normalizeMathMarkup("X_1/foo"), "X_1/foo");
+  assert.equal(hasMarkdownMath("X_1/foo"), false);
+});
+
 test("bare-script recovery preserves code, paths, links and ordinary identifiers", () => {
   for (const input of [
     "user_id report_2026 MAX_LEN snake_case foo_bar_baz",
@@ -315,4 +337,49 @@ test("the routing predicates answer on their own terms", () => {
   assert.equal(hasBareLatexTrigger("用 \\overline{A} 表示"), true);
   assert.equal(hasBareLatexTrigger("C:\\Users\\frank"), false);
   assert.equal(hasBareLatexTrigger("no backslash"), false);
+});
+
+// ---------------------------------------------------------------------------
+// inline formulas cut mid-argument
+// ---------------------------------------------------------------------------
+
+test("an inline formula cut mid-brace is escaped instead of failing KaTeX", () => {
+  // A token-limit cut left `$E(L_1)=\dfrac{`; the continuation repeated the
+  // prefix, so the stored line has three dollars, a duplicated lead and an
+  // argument-less `\dfrac{`. Escape the orphan dollar; the later complete span
+  // must still render.
+  const malformed =
+    "$E(L_1)=\\dfrac{$E(L_1)=\\dfrac{E(X^2)}{2\\mu}=\\dfrac{200}{2\\times10}=10$";
+
+  const result = normalizeMathMarkup(malformed);
+
+  assert.ok(result.includes("\\$E(L_1)=\\dfrac{"), result);
+  assert.ok(
+    result.includes(
+      "$E(L_1)=\\dfrac{E(X^2)}{2\\mu}=\\dfrac{200}{2\\times10}=10$",
+    ),
+    result,
+  );
+  assert.equal(normalizeMathMarkup(result), result, "idempotent");
+});
+
+test("a balanced inline fraction is still a formula", () => {
+  for (const input of [
+    "$E(L_1)=\\dfrac{E(X^2)}{2\\mu}=10$",
+    "$\\frac{1}{2}$",
+  ]) {
+    assert.equal(normalizeMathMarkup(input), input);
+  }
+});
+
+test("a trailing control space does not escape the closing dollar", () => {
+  // `\ ` is a LaTeX control space, often used to leave a blank in a template.
+  // Trimming it left `...=\` before the closing `$`, which escaped the
+  // delimiter and turned the rest of the line into raw source.
+  const input = "$\\psi(0)=\\ $？；$E(N)=\\ $？";
+  const result = normalizeMathMarkup(input);
+
+  assert.ok(result.includes("$\\psi(0)=\\ {}$"), result);
+  assert.ok(result.includes("$E(N)=\\ {}$"), result);
+  assert.equal(normalizeMathMarkup(result), result, "idempotent");
 });
