@@ -144,7 +144,9 @@ jobs:
           $version = '3.13'
           $archive = Join-Path $env:RUNNER_TEMP 'nsis.zip'
           $url = "https://downloads.sourceforge.net/project/nsis/NSIS%203/$version/nsis-$version.zip"
-          Invoke-WebRequest -Uri $url -OutFile $archive -MaximumRetryCount 3 -RetryIntervalSec 5
+          # SourceForge serves an HTML download page to browser-like user agents.
+          curl.exe --fail --location --silent --show-error --retry 3 --output $archive $url
+          if ($LASTEXITCODE -ne 0) { throw 'NSIS download failed' }
           if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne 'ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8') {
             throw 'Unexpected NSIS archive checksum'
           }
