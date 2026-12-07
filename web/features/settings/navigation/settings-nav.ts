@@ -39,6 +39,7 @@ import {
   GrokGlyph,
   HermesGlyph,
   KimiGlyph,
+  McodeGlyph,
   MimoGlyph,
   OpenClawGlyph,
   OpencodeGlyph,
@@ -318,6 +319,15 @@ const AGENT_CHILDREN: SettingsLeaf[] = [
     adminOnly: true,
   },
   {
+    key: "agent-mcode",
+    href: "/settings#agent-mcode",
+    label: "MiniMax Code",
+    blurb: "Model, reasoning effort, and run params for the local MiniMax Code.",
+    icon: McodeGlyph as unknown as LucideIcon,
+    tile: "bg-rose-500/10 text-rose-600 dark:text-rose-400",
+    adminOnly: true,
+  },
+  {
     key: "agent-opencode",
     href: "/settings#agent-opencode",
     label: "opencode",
@@ -539,6 +549,7 @@ const STORAGE_PATHS: Record<string, string> = {
   "agent-grok": "data/user/settings/subagent.json",
   "agent-antigravity": "data/user/settings/subagent.json",
   "agent-kimi": "data/user/settings/subagent.json",
+  "agent-mcode": "data/user/settings/subagent.json",
   "agent-opencode": "data/user/settings/subagent.json",
   "agent-mimo": "data/user/settings/subagent.json",
 };

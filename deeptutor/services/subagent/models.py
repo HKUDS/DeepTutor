@@ -12,6 +12,8 @@ page's "sync" button just re-reads it:
   catalog, then falls back to the terminal picker. Without a successful sync
   we offer version-neutral aliases; the UI also accepts a free-text model.
 * **Kimi CLI** has no model-list surface — free text only.
+* **MiniMax Code** accepts free-text ``provider/model`` slugs and
+  ``--effort`` levels; there is no headless model-list surface.
 * **Grok CLI** keeps its account-specific CLI defaults, with free-text model
   and effort overrides (the human-readable ``grok models`` catalog is not parsed).
 * **opencode / MiMo Code** enumerate ``provider/model`` slugs via their own
@@ -82,6 +84,7 @@ _HERMES_EFFORTS = (
     "ultra",
 )
 _OPENCLAW_EFFORTS = ("off", "minimal", "low", "medium", "high", "xhigh")
+_MCODE_EFFORTS = ("low", "medium", "high", "xhigh")
 _DEEPSEEK_HARNESS_EFFORTS = (
     "none",
     "minimal",
@@ -520,6 +523,11 @@ async def _hermes_remote_options() -> BackendOptions:
     )
 
 
+
+async def _mcode_options() -> BackendOptions:
+    return await _free_text_options("mcode", "MiniMax Code", _MCODE_EFFORTS)
+
+
 async def _openclaw_options() -> BackendOptions:
     return await _free_text_options("openclaw", "OpenClaw", _OPENCLAW_EFFORTS)
 
@@ -537,6 +545,7 @@ _PROVIDERS: dict[str, Callable[..., Awaitable[BackendOptions]]] = {
     "grok": _grok_options,
     "antigravity": _antigravity_options,
     "kimi": _kimi_options,
+    "mcode": _mcode_options,
     "opencode": _opencode_options,
     "mimo": _mimo_options,
     "hermes": _hermes_options,

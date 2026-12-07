@@ -941,6 +941,7 @@ async def test_detect_all_excludes_partner_backend() -> None:
         "grok",
         "antigravity",
         "kimi",
+        "mcode",
         "opencode",
         "mimo",
         "hermes",
@@ -1365,6 +1366,162 @@ async def test_kimi_echoed_user_lines_are_dropped() -> None:
     _, emitted = await _drive(KimiBackend(), [{"role": "user", "content": "echo"}])
     assert emitted == []
 
+
+
+
+# ---- MiniMax Code (mcode): command building + stream-json parsing -------------
+
+
+def test_mcode_command_build_permission_model_effort_and_session() -> None:
+    from deeptutor.services.subagent.mcode import McodeBackend
+
+    backend = McodeBackend()
+    fresh = backend._build_command(
+        "hi",
+        session_id=None,
+        config=BackendConfig(
+            system_prompt="sp",
+            model="minimax/MiniMax-M3.1-Flash",
+            effort="low",
+            auto_approve=True,
+            forward_images=True,
+        ),
+        images=["/tmp/a.png"],
+    )
+    assert fresh[:4] == ["mcode", "exec", "--output-format", "stream-json"]
+    assert "--session" not in fresh
+    assert fresh[fresh.index("--permission") + 1] == "full"
+    assert fresh[fresh.index("--model") + 1] == "minimax/MiniMax-M3.1-Flash"
+    assert fresh[fresh.index("--effort") + 1] == "low"
+    assert fresh[fresh.index("--append-system-prompt") + 1] == "sp"
+    assert fresh[fresh.index("--file") + 1] == "/tmp/a.png"
+    assert fresh[-1] == "hi"
+
+    resumed = backend._build_command(
+        "again",
+        session_id="mvs_abc",
+        config=BackendConfig(system_prompt="sp", auto_approve=False),
+    )
+    assert resumed[resumed.index("--session") + 1] == "mvs_abc"
+    assert resumed[resumed.index("--permission") + 1] == "off"
+    assert "--append-system-prompt" not in resumed
+    assert resumed[-1] == "again"
+
+
+@pytest.mark.asyncio
+async def test_mcode_stream_json_session_text_reasoning_and_tools() -> None:
+    from deeptutor.services.subagent.mcode import McodeBackend
+
+    backend = McodeBackend()
+    result = ConsultResult()
+    emitted: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    tools: set[str] = set()
+
+    async def emit(kind, text, raw, meta=None):
+        emitted.append((kind, text))
+
+    events = [
+        {
+            "type": "exec.started",
+            "sessionId": "mvs_1",
+            "runId": "r1",
+            "turnId": "t1",
+        },
+        {
+            "type": "item.started",
+            "sessionId": "mvs_1",
+            "item": {
+                "id": "msg-1",
+                "type": "agent_message",
+                "contentDelta": "Hel",
+            },
+        },
+        {
+            "type": "item.completed",
+            "sessionId": "mvs_1",
+            "item": {"id": "msg-1", "type": "agent_message", "content": "Hello"},
+        },
+        {
+            "type": "item.completed",
+            "sessionId": "mvs_1",
+            "item": {"id": "think-1", "type": "reasoning", "content": "plan"},
+        },
+        {
+            "type": "item.updated",
+            "sessionId": "mvs_1",
+            "item": {
+                "id": "call-1",
+                "type": "tool_call",
+                "toolCall": {
+                    "id": "call-1",
+                    "name": "bash",
+                    "input": {"command": "ls -la"},
+                },
+            },
+        },
+        {
+            "type": "item.completed",
+            "sessionId": "mvs_1",
+            "item": {
+                "id": "call-1",
+                "type": "tool_call",
+                "toolCall": {
+                    "id": "call-1",
+                    "name": "bash",
+                    "input": {"command": "ls -la"},
+                    "output": {
+                        "content": [{"type": "text", "text": "note.txt"}]
+                    },
+                },
+            },
+        },
+        {
+            "type": "exec.completed",
+            "sessionId": "mvs_1",
+            "result": {
+                "status": "succeeded",
+                "output": "Hello",
+            },
+        },
+    ]
+    for event in events:
+        await backend._handle_event(event, result, emit, seen, tools)
+
+    assert result.session_id == "mvs_1"
+    assert result.final_text == "Hello"
+    assert ("text", "Hel") in emitted
+    assert ("reasoning", "plan") in emitted
+    assert ("tool", "bash(ls -la)") in emitted
+    assert ("tool_result", "note.txt") in emitted
+    # completed agent_message must not re-emit when deltas already streamed
+    assert [t for k, t in emitted if k == "text"] == ["Hel"]
+
+
+@pytest.mark.asyncio
+async def test_mcode_exec_failure_status_marks_error() -> None:
+    from deeptutor.services.subagent.mcode import McodeBackend
+
+    backend = McodeBackend()
+    result = ConsultResult()
+    emitted: list[tuple[str, str]] = []
+
+    async def emit(kind, text, raw, meta=None):
+        emitted.append((kind, text))
+
+    await backend._handle_event(
+        {
+            "type": "exec.completed",
+            "sessionId": "mvs_2",
+            "result": {"status": "limit_exceeded", "output": ""},
+        },
+        result,
+        emit,
+        set(),
+        set(),
+    )
+    assert result.success is False
+    assert any(k == "error" for k, _ in emitted)
 
 # ---- opencode family: bus event mapping + prompt body -------------------------
 
