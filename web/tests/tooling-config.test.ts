@@ -76,7 +76,7 @@ test("package exposes deterministic frontend checks", () => {
   assert.equal(scripts.typecheck, "node ./scripts/typecheck.mjs");
   assert.equal(
     scripts["check:fast"],
-    "npm run contracts:check && npm run architecture:check && npm run typecheck && npm run test:node && npm run test:unit && npm run lint && npm run i18n:check",
+    "npm run contracts:check && npm run prism:tables:check && npm run architecture:check && npm run typecheck && npm run test:node && npm run test:unit && npm run lint && npm run i18n:check",
   );
   assert.equal(
     scripts.check,
