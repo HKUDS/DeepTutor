@@ -626,7 +626,10 @@ def _json_result(payload: dict[str, Any], *, meta_key: str, success: bool = True
 
 
 def _report_grade(kwargs: dict[str, Any]) -> None:
-    """Tell the turn a verdict now exists that the learner has not heard about."""
+    """Tell the turn a new verdict exists that the learner has not heard about.
+
+    A replayed grade returns a ruling made earlier, which has had its feedback.
+    """
     report = kwargs.get("_grade_recorded")
     if callable(report):
         report()
@@ -2198,7 +2201,8 @@ class MasteryGradeTool(BaseTool):
                 + " Never end the turn without saying anything."
             ),
         }
-        _report_grade(kwargs)
+        if not replayed:
+            _report_grade(kwargs)
         return _json_result(payload, meta_key="mastery_grade")
 
     async def _grade_group(self, kwargs, service, scheduler, pending) -> ToolResult:
@@ -2270,7 +2274,8 @@ class MasteryGradeTool(BaseTool):
                     "mastered": bool(kp and is_mastered(progress, kp)),
                 }
             )
-        _report_grade(kwargs)
+        if not replayed:
+            _report_grade(kwargs)
         return _json_result(
             {
                 "question_id": pending.question_id,
