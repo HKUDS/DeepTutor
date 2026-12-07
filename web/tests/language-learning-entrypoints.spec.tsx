@@ -54,8 +54,9 @@ it.each(routes)('opens $slug as a standalone page with a return to the chooser',
   expect(screen.getByRole('heading', { level: 1, name: label })).toBeVisible()
   expect(screen.getByRole('link', { name: '语言学习' })).toHaveAttribute('href', '/learning/language')
   if (slug === 'listening') {
-    expect(screen.getByRole('region', { name: '导入视频' })).toBeVisible()
-    expect(screen.getByLabelText('视频链接')).toBeVisible()
+    expect(screen.getByRole('region', { name: '导入听力材料' })).toBeVisible()
+    expect(screen.getByLabelText('听力材料链接')).toBeVisible()
+    expect(screen.getByRole('button', { name: '选择本地音频' })).toBeVisible()
     expect(screen.getByRole('button', { name: '选择本地视频' })).toBeVisible()
     expect(screen.queryByRole('region', { name: '视频播放器' })).toBeNull()
     expect(screen.queryByRole('region', { name: '字幕' })).toBeNull()
@@ -74,23 +75,23 @@ it('updates the player and caption state when switching local videos', () => {
 
   const { container, unmount } = render(<ListeningPage />)
   try {
-    const input = container.querySelector('input[type=file]')!
+    const input = container.querySelector('input[accept^="video/"]')!
     fireEvent.change(input, { target: { files: [new File([], 'first.mp4', { type: 'video/mp4' })] } })
     const video = screen.getByLabelText('first.mp4')
     expect(video).toHaveAttribute('src', 'blob:first')
     expect(screen.getByRole('status')).toHaveTextContent('当前视频暂无字幕。')
-    expect(screen.queryByLabelText('视频链接')).toBeNull()
+    expect(screen.queryByLabelText('听力材料链接')).toBeNull()
 
     fireEvent.error(video)
     expect(screen.getByRole('alert')).toHaveTextContent('无法播放此视频')
 
-    fireEvent.click(screen.getByRole('button', { name: '更换视频' }))
+    fireEvent.click(screen.getByRole('button', { name: '更换材料' }))
     expect(screen.getByRole('button', { name: '选择本地视频' })).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
-    expect(screen.queryByLabelText('视频链接')).toBeNull()
+    expect(screen.queryByLabelText('听力材料链接')).toBeNull()
     expect(screen.getByRole('alert')).toHaveTextContent('无法播放此视频')
 
-    fireEvent.click(screen.getByRole('button', { name: '更换视频' }))
+    fireEvent.click(screen.getByRole('button', { name: '更换材料' }))
     fireEvent.change(input, { target: { files: [new File([], 'second.mp4', { type: 'video/mp4' })] } })
     expect(screen.getByLabelText('second.mp4')).toHaveAttribute('src', 'blob:second')
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:first')
@@ -113,7 +114,7 @@ it('shows the official Bilibili player and original link while captions load', a
   vi.stubGlobal('fetch', fetch)
   const { unmount } = render(<ListeningPage />)
   try {
-    fireEvent.change(screen.getByLabelText('视频链接'), { target: { value: link } })
+    fireEvent.change(screen.getByLabelText('听力材料链接'), { target: { value: link } })
     fireEvent.click(screen.getByRole('button', { name: '导入链接' }))
 
     expect(screen.getByRole('button', { name: '正在导入…' })).toBeDisabled()
@@ -123,8 +124,8 @@ it('shows the official Bilibili player and original link while captions load', a
       provider: 'bilibili', video_id: 'BV1B7411m7LV', page: 2, start_seconds: 18.5, original_url: link,
     }))
 
-    const iframe = await screen.findByTitle('哔哩哔哩视频播放器')
-    expect(screen.queryByRole('region', { name: '导入视频' })).toBeNull()
+    const iframe = await screen.findByTitle('视频播放器')
+    expect(screen.queryByRole('region', { name: '导入听力材料' })).toBeNull()
     const embed = new URL(iframe.getAttribute('src')!)
     expect(embed.origin + embed.pathname).toBe('https://player.bilibili.com/player.html')
     expect(embed.searchParams.get('p')).toBe('2')
@@ -164,7 +165,7 @@ it('passes the start time to the official YouTube API and surfaces player errors
     .mockResolvedValueOnce(Response.json({ language: '', cues: [] })))
   const { unmount } = render(<ListeningPage />)
   try {
-    fireEvent.change(screen.getByLabelText('视频链接'), {
+    fireEvent.change(screen.getByLabelText('听力材料链接'), {
       target: { value: 'https://youtu.be/TcHeUQ0XNf4?t=1m12s' },
     })
     fireEvent.click(screen.getByRole('button', { name: '导入链接' }))

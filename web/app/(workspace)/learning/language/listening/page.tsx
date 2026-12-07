@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { ArrowLeft, Captions, ExternalLink, Film, FolderOpen } from 'lucide-react'
+import { ArrowLeft, Captions, ExternalLink, Film, FolderOpen, Headphones } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FeaturePage, PageHeader, pageActionClass } from '@/components/layout/FeaturePage'
@@ -9,18 +9,29 @@ import { LANGUAGE_HOME } from '@/lib/learning-routes'
 import { ApiError } from '@/shared/api/errors'
 import { BilibiliListeningPlayer } from './BilibiliListeningPlayer'
 import { YouTubeListeningPlayer } from './YouTubeListeningPlayer'
-import { formatCueTime, loadListeningCaptions, resolveListeningLink, type ListeningCaptions, type ListeningSource } from './media'
+import {
+  audioFileAccept,
+  formatCueTime,
+  loadListeningCaptions,
+  resolveAudioLink,
+  resolveListeningLink,
+  type AudioLink,
+  type ListeningCaptions,
+  type ListeningSource,
+} from './media'
 import styles from './listening.module.css'
 
-type LocalVideo = { provider: 'local'; name: string; url: string }
+type LocalMedia = { provider: 'local'; kind: 'audio' | 'video'; name: string; url: string }
+type ListeningMedia = LocalMedia | AudioLink | ListeningSource
 
 export default function ListeningPage() {
   const { t } = useTranslation()
-  const fileInput = useRef<HTMLInputElement>(null)
+  const audioInput = useRef<HTMLInputElement>(null)
+  const videoInput = useRef<HTMLInputElement>(null)
   const importRequest = useRef<AbortController | null>(null)
-  const [video, setVideo] = useState<LocalVideo | ListeningSource | null>(null)
-  const [failedVideo, setFailedVideo] = useState<typeof video>(null)
-  const [changingVideo, setChangingVideo] = useState(false)
+  const [media, setMedia] = useState<ListeningMedia | null>(null)
+  const [failedMedia, setFailedMedia] = useState<ListeningMedia | null>(null)
+  const [changingMedia, setChangingMedia] = useState(false)
   const [url, setUrl] = useState('')
   const [importing, setImporting] = useState(false)
   const [importError, setImportError] = useState('')
@@ -28,16 +39,18 @@ export default function ListeningPage() {
     source: ListeningSource
     captions: ListeningCaptions | null
   } | null>(null)
-  const remoteVideo = video && video.provider !== 'local' ? video : null
-  const localVideo = video?.provider === 'local' ? video : null
-  const playbackError = video !== null && failedVideo === video
-  const reportPlaybackError = useCallback(() => setFailedVideo(video), [video])
+  const localMedia = media?.provider === 'local' ? media : null
+  const remoteVideo = media?.provider === 'youtube' || media?.provider === 'bilibili' ? media : null
+  const audio = media?.provider === 'audio-link' ? media : localMedia?.kind === 'audio' ? localMedia : null
+  const originalUrl = media?.provider === 'audio-link' ? media.url : remoteVideo?.original_url
+  const playbackError = media !== null && failedMedia === media
+  const reportPlaybackError = useCallback(() => setFailedMedia(media), [media])
   const currentCaptions = remoteVideo && captionResult?.source === remoteVideo ? captionResult : null
 
   useEffect(() => {
-    if (!localVideo) return
-    return () => URL.revokeObjectURL(localVideo.url)
-  }, [localVideo])
+    if (!localMedia) return
+    return () => URL.revokeObjectURL(localMedia.url)
+  }, [localMedia])
 
   useEffect(() => () => importRequest.current?.abort(), [])
 
@@ -60,22 +73,29 @@ export default function ListeningPage() {
     importRequest.current = null
     setImporting(false)
     setImportError('')
-    setChangingVideo(false)
+    setChangingMedia(false)
     setUrl('')
   }
 
-  function selectVideo(event: ChangeEvent<HTMLInputElement>) {
+  function selectFile(event: ChangeEvent<HTMLInputElement>, kind: LocalMedia['kind']) {
     const file = event.currentTarget.files?.[0]
     event.currentTarget.value = ''
     if (!file) return
 
     closeImport()
-    setVideo({ provider: 'local', name: file.name, url: URL.createObjectURL(file) })
+    setMedia({ provider: 'local', kind, name: file.name, url: URL.createObjectURL(file) })
   }
 
   async function importLink(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!url.trim() || importing) return
+    const audioLink = resolveAudioLink(url.trim())
+    if (audioLink) {
+      closeImport()
+      setMedia(audioLink)
+      return
+    }
+
     importRequest.current?.abort()
     const request = new AbortController()
     importRequest.current = request
@@ -84,8 +104,8 @@ export default function ListeningPage() {
     try {
       const source = await resolveListeningLink(url.trim(), request.signal)
       if (!request.signal.aborted) {
-        setVideo(source)
-        setChangingVideo(false)
+        setMedia(source)
+        setChangingMedia(false)
         setUrl('')
       }
     } catch (error) {
@@ -102,7 +122,7 @@ export default function ListeningPage() {
     }
   }
 
-  const showImport = !video || changingVideo
+  const showImport = !media || changingMedia
   const captionRows = currentCaptions?.captions?.cues ?? []
 
   return (
@@ -116,19 +136,20 @@ export default function ListeningPage() {
           </Link>
         }
       />
-      <input ref={fileInput} type="file" accept="video/*,.mp4,.webm,.mov" hidden onChange={selectVideo} />
+      <input ref={audioInput} type="file" accept={audioFileAccept} hidden onChange={event => selectFile(event, 'audio')} />
+      <input ref={videoInput} type="file" accept="video/*,.mp4,.webm,.mov" hidden onChange={event => selectFile(event, 'video')} />
       {showImport && (
         <section
           aria-labelledby="listening-import-heading"
-          className={`${video ? 'mb-3' : styles.firstImport} rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-6`}
+          className={`${media ? 'mb-3' : styles.firstImport} rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-6`}
         >
           <h2 id="listening-import-heading" className="mb-4 text-lg font-semibold">
-            {t(video ? 'languageLearning.listening.changeVideo' : 'languageLearning.listening.importVideo')}
+            {t(media ? 'languageLearning.listening.changeMedia' : 'languageLearning.listening.importMedia')}
           </h2>
           <form className="flex flex-wrap items-stretch gap-2" onSubmit={importLink}>
-            <label htmlFor="listening-video-link" className="sr-only">{t('languageLearning.listening.videoLink')}</label>
+            <label htmlFor="listening-media-link" className="sr-only">{t('languageLearning.listening.mediaLink')}</label>
             <input
-              id="listening-video-link"
+              id="listening-media-link"
               type="url"
               value={url}
               maxLength={2048}
@@ -144,11 +165,17 @@ export default function ListeningPage() {
             )}
           </form>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-            <button type="button" className={pageActionClass('secondary')} onClick={() => fileInput.current?.click()}>
-              <FolderOpen size={15} aria-hidden />
-              {t('languageLearning.listening.chooseVideo')}
-            </button>
-            {video && (
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className={pageActionClass('secondary')} onClick={() => audioInput.current?.click()}>
+                <Headphones size={15} aria-hidden />
+                {t('languageLearning.listening.chooseAudio')}
+              </button>
+              <button type="button" className={pageActionClass('secondary')} onClick={() => videoInput.current?.click()}>
+                <FolderOpen size={15} aria-hidden />
+                {t('languageLearning.listening.chooseVideo')}
+              </button>
+            </div>
+            {media && (
               <button type="button" className={pageActionClass('secondary')} onClick={closeImport}>
                 {t('Cancel')}
               </button>
@@ -156,26 +183,28 @@ export default function ListeningPage() {
           </div>
         </section>
       )}
-      {video && (
+      {media && (
         <div className={styles.layout}>
-          <section className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm" aria-labelledby="listening-video-heading">
+          <section className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm" aria-labelledby="listening-player-heading">
             <div className="flex min-h-12 shrink-0 items-center justify-between gap-3 border-b border-border px-4">
-              <h2 id="listening-video-heading" className="flex items-center gap-2 text-sm font-semibold">
-                <Film size={17} aria-hidden className="shrink-0 text-muted-foreground" />
-                {t('languageLearning.listening.player')}
+              <h2 id="listening-player-heading" className="flex items-center gap-2 text-sm font-semibold">
+                {audio
+                  ? <Headphones size={17} aria-hidden className="shrink-0 text-muted-foreground" />
+                  : <Film size={17} aria-hidden className="shrink-0 text-muted-foreground" />}
+                {t(audio ? 'languageLearning.listening.audioPlayer' : 'languageLearning.listening.player')}
               </h2>
               <div className="flex flex-wrap justify-end gap-2 py-1">
                 {!showImport && (
                   <button
                     type="button"
                     className={pageActionClass('secondary')}
-                    onClick={() => setChangingVideo(true)}
+                    onClick={() => setChangingMedia(true)}
                   >
-                    {t('languageLearning.listening.changeVideo')}
+                    {t('languageLearning.listening.changeMedia')}
                   </button>
                 )}
-                {remoteVideo && (
-                  <a href={remoteVideo.original_url} target="_blank" rel="noopener noreferrer" className={pageActionClass('secondary')}>
+                {originalUrl && (
+                  <a href={originalUrl} target="_blank" rel="noopener noreferrer" className={pageActionClass('secondary')}>
                     <ExternalLink size={15} aria-hidden />
                     {t('languageLearning.listening.openOriginal')}
                   </a>
@@ -188,16 +217,29 @@ export default function ListeningPage() {
                 {t('languageLearning.listening.embedError')}
               </p>
             )}
-            <div className={`${styles.stage} relative flex min-h-48 items-center justify-center overflow-hidden bg-slate-950 text-white`}>
-              {remoteVideo?.provider === 'youtube' ? (
+            <div className={`${audio ? 'flex-1' : styles.stage} relative flex min-h-48 items-center justify-center overflow-hidden bg-slate-950 text-white`}>
+              {audio && !playbackError ? (
+                <div className="flex w-full max-w-lg flex-col items-center gap-3 px-4 py-6 sm:px-8">
+                  <p className="max-w-full break-words text-center text-sm font-medium">{audio.name}</p>
+                  <audio
+                    key={audio.url}
+                    src={audio.url}
+                    aria-label={audio.name}
+                    className="w-full"
+                    controls
+                    preload="metadata"
+                    onError={reportPlaybackError}
+                  />
+                </div>
+              ) : remoteVideo?.provider === 'youtube' ? (
                 <YouTubeListeningPlayer key={remoteVideo.original_url} source={remoteVideo} onError={reportPlaybackError} />
               ) : remoteVideo?.provider === 'bilibili' ? (
                 <BilibiliListeningPlayer key={remoteVideo.original_url} source={remoteVideo} onError={reportPlaybackError} />
-              ) : localVideo && !playbackError ? (
+              ) : localMedia?.kind === 'video' && !playbackError ? (
                 <video
-                  key={localVideo.url}
-                  src={localVideo.url}
-                  aria-label={localVideo.name}
+                  key={localMedia.url}
+                  src={localMedia.url}
+                  aria-label={localMedia.name}
                   className="absolute inset-0 size-full bg-black object-contain"
                   controls
                   playsInline
@@ -205,7 +247,9 @@ export default function ListeningPage() {
                   onError={reportPlaybackError}
                 />
               ) : (
-                <p className="p-4 text-center text-sm text-slate-200" role="alert">{t('languageLearning.listening.videoError')}</p>
+                <p className="p-4 text-center text-sm text-slate-200" role="alert">
+                  {t(audio ? 'languageLearning.listening.audioError' : 'languageLearning.listening.videoError')}
+                </p>
               )}
             </div>
           </section>
@@ -223,7 +267,9 @@ export default function ListeningPage() {
                   ? 'languageLearning.listening.loadingCaptions'
                   : currentCaptions && !currentCaptions.captions
                     ? 'languageLearning.listening.captionError'
-                    : 'languageLearning.listening.noCaptions')}
+                    : audio
+                      ? 'languageLearning.listening.noAudioCaptions'
+                      : 'languageLearning.listening.noCaptions')}
               </p>
             ) : (
               <ol

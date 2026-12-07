@@ -21,7 +21,7 @@ export function BilibiliListeningPlayer({
     <iframe
       className="absolute inset-0 size-full border-0"
       src={`https://player.bilibili.com/player.html?${params}`}
-      title={t('languageLearning.listening.bilibiliPlayer')}
+      title={t('languageLearning.listening.player')}
       referrerPolicy="strict-origin-when-cross-origin"
       allow="fullscreen; picture-in-picture"
       allowFullScreen
