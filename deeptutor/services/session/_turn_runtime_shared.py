@@ -330,7 +330,7 @@ _TITLE_LINE_MARKER = re.compile(r"^(?:#{1,6}|[-*+])\s+")
 # Emphasis is stripped only when one run wraps the whole title and the marker
 # does not appear inside it, so "*args and **kwargs" and "Using __slots__" stay
 # intact.
-_TITLE_EMPHASIS = re.compile(r"(\*{1,3}|_{1,3})([^*_]+)\1")
+_TITLE_EMPHASIS = re.compile(r"(?:(\*{1,3})([^*]+)\1|(_{1,3})([^_]+)\3)")
 _INTERRUPTED_TURN_ERROR = "Turn interrupted by server restart. Please retry your message."
 
 #: Openings that mean the title model reported a failure instead of writing one.
@@ -394,7 +394,7 @@ def _sanitize_session_title(raw: str) -> str:
         text = _TITLE_LINE_MARKER.sub("", text)
         wrapped = _TITLE_EMPHASIS.fullmatch(text)
         if wrapped:
-            text = wrapped.group(2).strip()
+            text = (wrapped.group(2) or wrapped.group(4)).strip()
         for prefix in _TITLE_PREFIXES:
             labelled = re.match(rf"([*_]{{0,3}}){re.escape(prefix)}\1", text)
             if labelled:

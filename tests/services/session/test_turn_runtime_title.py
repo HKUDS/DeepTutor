@@ -70,6 +70,8 @@ def test_sanitize_session_title_keeps_markers_that_belong_to_the_title(
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [
+        ("**Using __slots__**", "Using __slots__"),
+        ("**parse_url**", "parse_url"),
         ("**Photosynthesis**", "Photosynthesis"),
         ("_Italic Title_", "Italic Title"),
         ("## Heading Title", "Heading Title"),
