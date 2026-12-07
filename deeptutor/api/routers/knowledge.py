@@ -3585,7 +3585,7 @@ async def upload_files(
         from deeptutor.services.embedding.config import embedding_config_scope
         from deeptutor.services.rag.embedding_binding import binding_status
 
-        binding_state, bound_config = binding_status(kb_entry)
+        binding_state, bound_config = binding_status(kb_entry, kb_dir=Path(kb_base_dir) / kb_name)
         if binding_state in {"missing", "changed", "unconfigured"}:
             raise HTTPException(
                 status_code=409,
@@ -3825,25 +3825,27 @@ async def _create_knowledge_base_owned(
             },
         )
         # Also store rag_provider in config (reload and update)
-        manager.config = manager._load_config()
-        if name in manager.config.get("knowledge_bases", {}):
-            manager.config["knowledge_bases"][name]["rag_provider"] = rag_provider
-            manager.config["knowledge_bases"][name]["needs_reindex"] = False
-            if embedding_selection:
-                from deeptutor.services.rag.embedding_binding import binding_fields
+        with manager.catalog_transaction():
+            if name in manager.config.get("knowledge_bases", {}):
+                manager.config["knowledge_bases"][name]["rag_provider"] = rag_provider
+                manager.config["knowledge_bases"][name]["needs_reindex"] = False
+                if embedding_selection:
+                    from deeptutor.services.rag.embedding_binding import binding_fields
 
-                manager.config["knowledge_bases"][name].update(
-                    binding_fields(embedding_selection, embedding_config)
-                )
-            if rag_provider == PAGEINDEX_OSS_PROVIDER and pageindex_mode:
-                manager.config["knowledge_bases"][name]["pageindex_mode"] = pageindex_mode
-            if search_mode:
-                manager.config["knowledge_bases"][name]["search_mode"] = search_mode
-            if indexing_snapshot is not None and files:
-                pending_policy = indexing_snapshot.persisted_policy()
-                pending_policy["policy"] = "pending_pinned"
-                manager.config["knowledge_bases"][name]["pending_indexing_policy"] = pending_policy
-            manager._save_config()
+                    manager.config["knowledge_bases"][name].update(
+                        binding_fields(embedding_selection, embedding_config)
+                    )
+                if rag_provider == PAGEINDEX_OSS_PROVIDER and pageindex_mode:
+                    manager.config["knowledge_bases"][name]["pageindex_mode"] = pageindex_mode
+                if search_mode:
+                    manager.config["knowledge_bases"][name]["search_mode"] = search_mode
+                if indexing_snapshot is not None and files:
+                    pending_policy = indexing_snapshot.persisted_policy()
+                    pending_policy["policy"] = "pending_pinned"
+                    manager.config["knowledge_bases"][name]["pending_indexing_policy"] = (
+                        pending_policy
+                    )
+                manager._save_config()
 
         progress_tracker = ProgressTracker(name, kb_base_dir)
 
@@ -4124,25 +4126,25 @@ async def run_reindex_task(
                 # ProgressTracker persists through its own manager instance. Refresh
                 # this cached instance before clearing flags so stale processing
                 # state cannot overwrite the completed status it just wrote.
-                manager.config = manager._load_config()
-                # Clear the legacy mismatch / needs_reindex flags now that an
-                # index version matching the active config exists on disk.
-                kb_entry = manager.config.get("knowledge_bases", {}).get(kb_name) or {}
-                if kb_entry.get("status") != ("processing" if candidate_root else "ready"):
-                    raise RuntimeError(
-                        f"Re-index terminal state was not persisted for '{kb_name}'."
-                    )
-                if candidate_root is not None:
-                    return
-                mutated = False
-                if signature_hash != LIGHTRAG_PROVIDER and kb_entry.get("needs_reindex"):
-                    kb_entry["needs_reindex"] = False
-                    mutated = True
-                if signature_hash != LIGHTRAG_PROVIDER and kb_entry.get("embedding_mismatch"):
-                    kb_entry.pop("embedding_mismatch", None)
-                    mutated = True
-                if mutated:
-                    manager._save_config()
+                with manager.catalog_transaction():
+                    # Clear the legacy mismatch / needs_reindex flags now that an
+                    # index version matching the active config exists on disk.
+                    kb_entry = manager.config.get("knowledge_bases", {}).get(kb_name) or {}
+                    if kb_entry.get("status") != ("processing" if candidate_root else "ready"):
+                        raise RuntimeError(
+                            f"Re-index terminal state was not persisted for '{kb_name}'."
+                        )
+                    if candidate_root is not None:
+                        return
+                    mutated = False
+                    if signature_hash != LIGHTRAG_PROVIDER and kb_entry.get("needs_reindex"):
+                        kb_entry["needs_reindex"] = False
+                        mutated = True
+                    if signature_hash != LIGHTRAG_PROVIDER and kb_entry.get("embedding_mismatch"):
+                        kb_entry.pop("embedding_mismatch", None)
+                        mutated = True
+                    if mutated:
+                        manager._save_config()
 
             success = await rag_service.initialize(
                 task_id=task_id,
@@ -4333,10 +4335,12 @@ async def reindex_knowledge_base(
         ):
             from deeptutor.services.rag.embedding_binding import binding_fields
 
-            kb_entry.update(binding_fields(embedding_selection, embedding_config))
-            kb_entry["needs_reindex"] = False
-            kb_entry["status"] = "ready"
-            manager._save_config()
+            with manager.catalog_transaction() as catalog:
+                kb_entry = catalog["knowledge_bases"][kb_name]
+                kb_entry.update(binding_fields(embedding_selection, embedding_config))
+                kb_entry["needs_reindex"] = False
+                kb_entry["status"] = "ready"
+                manager._save_config()
             return {
                 "message": "Embedding model updated for the empty knowledge base.",
                 "task_id": None,

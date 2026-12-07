@@ -164,6 +164,14 @@ def material(tmp_path, monkeypatch):
             SimpleNamespace(base_dir=raw.parent.parent, name="kb") if kb == "selected" else None
         ),
     )
+    from deeptutor.services.workspace.knowledge import learning_source_kbs
+
+    def resolve_learning_kb(kb, **_):
+        if kb == "selected" and kb in learning_source_kbs.get():
+            return SimpleNamespace(base_dir=raw.parent.parent, name="kb")
+        return None
+
+    monkeypatch.setattr("deeptutor.multi_user.knowledge_access.resolve_kb", resolve_learning_kb)
     monkeypatch.setattr(
         "deeptutor.services.rag.embedding_signature.signature_from_embedding_config", lambda: None
     )
