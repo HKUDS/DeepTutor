@@ -1326,11 +1326,11 @@ class KnowledgeBaseManager:
         )
 
         entry = self.config.get("knowledge_bases", {}).get(name or kb_dir.name, {})
-        if entry.get("embedding_selection") and binding_status(entry)[0] != "ready":
+        if entry.get("embedding_selection") and binding_status(entry, kb_dir=kb_dir)[0] != "ready":
             raise ValueError(
                 "The bound embedding model is unavailable or changed. Check this knowledge base's model settings."
             )
-        active_storage = resolve_storage_dir_for_read(kb_dir, entry_signature(entry))
+        active_storage = resolve_storage_dir_for_read(kb_dir, entry_signature(entry, kb_dir=kb_dir))
         legacy_storage = kb_dir / "rag_storage"
         if active_storage is not None:
             return active_storage
@@ -1772,7 +1772,7 @@ class KnowledgeBaseManager:
         pageindex_provider = rag_provider in {PAGEINDEX_PROVIDER, PAGEINDEX_OSS_PROVIDER}
         from deeptutor.services.rag.embedding_binding import entry_signature
 
-        active_signature = None if pageindex_provider else entry_signature(kb_config)
+        active_signature = None if pageindex_provider else entry_signature(kb_config, kb_dir=kb_dir)
         if provider_uses_embedding_versions(rag_provider):
             matched_entry = (
                 find_matching_version(kb_probe_dir, active_signature)
@@ -1787,10 +1787,17 @@ class KnowledgeBaseManager:
                 # docstore.json) and is the dominant cost of kb list / the
                 # knowledge API (see issue #859).
                 matched_path = matched_entry.get("storage_path")
-                active_match = any(
-                    entry.get("storage_path") == matched_path and entry.get("ready")
-                    for entry in index_versions
-                )
+                for version in index_versions:
+                    if version.get("storage_path") != matched_path or not version.get("ready"):
+                        continue
+                    active_match = True
+                    # Display a verified legacy width without rewriting its
+                    # immutable on-disk signature or other historical metadata.
+                    if version.get("dimension") == 0:
+                        width = matched_entry.get("dimension") or kb_config.get("embedding_dim")
+                        if width and kb_config.get("embedding_status") == "ready":
+                            version["dimension"] = width
+                    break
         else:
             active_match = rag_initialized
 
@@ -1805,7 +1812,13 @@ class KnowledgeBaseManager:
             "rag_provider": rag_provider,
             "needs_reindex": effective_needs_reindex,
             "index_versions": index_versions,
-            "active_signature": active_signature.hash() if active_signature else None,
+            "active_signature": (
+                matched_entry["signature"]
+                if provider_uses_embedding_versions(rag_provider) and matched_entry
+                else active_signature.hash()
+                if active_signature
+                else None
+            ),
             "active_match": active_match,
             # Include status and progress in statistics for backward compatibility
             "status": status,

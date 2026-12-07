@@ -1315,7 +1315,9 @@ class MasteryQuizTool(BaseTool):
                         " Make the stem self-contained for later practice: include "
                         "all required code, data, scenario details and diagrams "
                         "(Markdown or Mermaid). Do not refer only to a figure or "
-                        "example in an earlier message."
+                        "example in an earlier message. Write maths inside $...$ — "
+                        "the card renders KaTeX; a bare symbol such as F_L prints "
+                        "as source."
                     ),
                 ),
                 ToolParameter(
@@ -1350,10 +1352,12 @@ class MasteryQuizTool(BaseTool):
                         "label itself, so a label with no answer text leaves the "
                         "learner nothing to read, and two options with the same "
                         "body are unanswerable. Never pass options for "
-                        "'short'/'open'. The order is shuffled before the learner "
-                        "sees the card, so never reference an option letter in "
-                        "question or explanation — reason about the answer's "
-                        "content, not its position."
+                        "'short'/'open'. Write maths in each body inside $...$ "
+                        "(for example $F_L(u)$); a bare symbol prints as source. "
+                        "The order is shuffled before the learner sees the card, "
+                        "so never reference an option letter in question or "
+                        "explanation — reason about the answer's content, not "
+                        "its position."
                     ),
                     required=False,
                     items={
@@ -1379,7 +1383,8 @@ class MasteryQuizTool(BaseTool):
                         "Held server-side like expected_answer — never shown on the "
                         "card the learner is answering — and saved with the attempt "
                         "so a wrong answer is reviewable later in their question "
-                        "bank instead of being just a score."
+                        "bank instead of being just a score. Write maths inside "
+                        "$...$."
                     ),
                     required=False,
                     # Withheld from the trace for the same reason as
