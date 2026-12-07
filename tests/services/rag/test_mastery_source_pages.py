@@ -157,15 +157,9 @@ def material(tmp_path, monkeypatch):
             else None
         )
 
-    from deeptutor.knowledge.manifest import build_manifest
-
     monkeypatch.setattr(
-        "deeptutor.multi_user.knowledge_access.resolve_kb_manifest",
-        lambda kb, **kwargs: (
-            build_manifest(name=kb, kb_dir=raw.parent, entry={}, **kwargs)
-            if kb == "selected"
-            else None
-        ),
+        "deeptutor.multi_user.knowledge_access.resolve_kb_document_root",
+        lambda kb: raw if kb == "selected" else None,
     )
     monkeypatch.setattr("deeptutor.multi_user.knowledge_access.resolve_kb_document_path", resolve)
     monkeypatch.setattr(

@@ -93,11 +93,9 @@ def kbs(tmp_path, monkeypatch):
 
     monkeypatch.setattr("deeptutor.multi_user.knowledge_access.resolve_for_rag", fake_resolve)
 
-    from deeptutor.knowledge.manifest import build_manifest
-
     monkeypatch.setattr(
-        "deeptutor.multi_user.knowledge_access.resolve_kb_manifest",
-        lambda kb, **kwargs: build_manifest(name=kb, kb_dir=tmp_path / kb, entry={}, **kwargs),
+        "deeptutor.multi_user.knowledge_access.resolve_kb_document_root",
+        lambda kb: tmp_path / kb / "raw",
     )
 
     def fake_document(kb, key):
@@ -168,17 +166,15 @@ def test_mixed_scope_routes_markdown_separately(kbs) -> None:
 
 
 def test_whole_external_vault_matches_an_explicitly_selected_note(kbs, monkeypatch):
-    from deeptutor.knowledge.manifest import build_manifest, document_root
+    from deeptutor.knowledge.manifest import document_root
 
     vault = kbs / "external-vault"
     (kbs / "md-kb" / "raw").rename(vault)
     kb_dir = kbs / "md-kb"
     entry = {"type": "obsidian", "vault_path": str(vault)}
     monkeypatch.setattr(
-        "deeptutor.multi_user.knowledge_access.resolve_kb_manifest",
-        lambda kb, **kwargs: build_manifest(
-            name=kb, kb_dir=kbs / kb, entry=entry if kb == "md-kb" else {}, **kwargs
-        ),
+        "deeptutor.multi_user.knowledge_access.resolve_kb_document_root",
+        lambda kb: document_root(kbs / kb, entry if kb == "md-kb" else {}),
     )
     monkeypatch.setattr(
         "deeptutor.multi_user.knowledge_access.resolve_kb_document_path",

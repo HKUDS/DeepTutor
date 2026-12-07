@@ -305,6 +305,10 @@ def selected_scope(
             try:
                 with learning_source_access([source.source_id]):
                     resource = resolve_for_rag(source.source_id)
+                    has_text = (
+                        text_scope is not None
+                        and next(text_document_keys(source.source_id), None) is not None
+                    )
             except Exception as exc:
                 raise LessonUnavailable(
                     "Access to a selected knowledge base is unavailable."
@@ -315,13 +319,6 @@ def selected_scope(
             has_pdf = any(
                 path.suffix.lower() == ".pdf" and path.is_file() for path in raw.rglob("*")
             )
-            has_text = False
-            if text_scope is not None:
-                try:
-                    with learning_source_access([source.source_id]):
-                        has_text = bool(text_document_keys(source.source_id))
-                except SourcePageError as exc:
-                    raise LessonUnavailable(str(exc)) from exc
             if has_pdf:
                 scope[source.source_id] = None
             if has_text and text_scope is not None:

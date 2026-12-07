@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 import hashlib
 from pathlib import Path
 import re
-import sys
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from deeptutor.knowledge.manifest import iter_kb_documents
 from deeptutor.services.rag.source_pages import SourcePageError
 
 TEXT_EXTENSIONS = frozenset({".md", ".markdown", ".txt"})
@@ -87,15 +88,14 @@ def _terms(text: str) -> set[str]:
     return tokens
 
 
-def text_document_keys(kb_ref: str) -> list[str]:
-    from deeptutor.multi_user.knowledge_access import resolve_kb_manifest
+def text_document_keys(kb_ref: str) -> Iterator[str]:
+    from deeptutor.multi_user.knowledge_access import resolve_kb_document_root
 
-    manifest = resolve_kb_manifest(kb_ref, limit=sys.maxsize)
-    if manifest is None:
-        raise SourcePageError("Access to a selected text knowledge base was revoked.")
-    return [
-        doc.name for doc in manifest.documents if Path(doc.name).suffix.lower() in TEXT_EXTENSIONS
-    ]
+    root = resolve_kb_document_root(kb_ref)
+    if root is not None:
+        for path in iter_kb_documents(root):
+            if path.suffix.lower() in TEXT_EXTENSIONS:
+                yield path.relative_to(root).as_posix()
 
 
 def collect_text_passages(
