@@ -1083,6 +1083,14 @@ async def _collect_outcome(
                 if image_count and model_image_count + image_count <= 2:
                     model_messages.append({**private_message, "_after_tool_call_id": tool_call_id})
                     model_image_count += image_count
+                elif image_count:
+                    # Say so instead of dropping them silently: the model would
+                    # otherwise answer as if it had seen images it never got.
+                    tool_messages[-1]["content"] = (
+                        f"{result_text}\n[{image_count} image(s) from this result were not "
+                        "attached: this round already reached its image limit. Request "
+                        "fewer images per call to view them.]"
+                    )
         if isinstance(tool_extra_meta, dict) and tool_extra_meta:
             tool_metadata_by_id[tool_call_id] = dict(tool_extra_meta)
         if result.get("terminate_turn") and not terminate:
