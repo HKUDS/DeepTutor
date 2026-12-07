@@ -159,8 +159,20 @@ def _wrap_commands(chunk: str) -> str:
     """Wrap whitelisted bare ``\\command`` fragments in ``$...$``."""
     out: list[str] = []
     pos = 0
+    depth = 0
+    cursor = 0
     for m in FRAGMENT_RE.finditer(chunk):
-        if not _left_ok(chunk, m.start()) or not _right_ok(chunk, m.end()):
+        while cursor < m.start():
+            ch = chunk[cursor]
+            if ch == "\\":
+                cursor += 2
+                continue
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth = max(0, depth - 1)
+            cursor += 1
+        if depth or not _left_ok(chunk, m.start()) or not _right_ok(chunk, m.end()):
             continue
         out.append(chunk[pos : m.start()])
         out.append(f"${m.group(0)}$")

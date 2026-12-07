@@ -44,3 +44,8 @@ def test_command_with_nested_brace_argument_is_wrapped_whole(text, expected):
 def test_command_whose_argument_nests_too_deep_is_left_alone():
     text = r"设\sqrt{\frac{\sqrt{\frac{a}{b}}}{c}}为"
     assert delimit_bare_latex(text) == text
+
+
+def test_deep_formula_after_an_operator_keeps_its_inner_commands_unwrapped():
+    text = r"计算\sqrt{x+\frac{\sqrt{\frac{a}{b}}}{c}}。"
+    assert delimit_bare_latex(text) == text
