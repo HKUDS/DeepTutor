@@ -263,6 +263,57 @@ async def test_quiz_then_grade_drives_memory_gate(path_id):
 
 
 @pytest.mark.asyncio
+async def test_next_card_waits_until_the_graded_answer_got_feedback(path_id):
+    """A verdict nobody told the learner about must not run into the next card.
+
+    #3330: the tutor graded a written answer, then posed the next question in
+    its following round without a word to the learner, so the attempt looked
+    skipped. The grade reports itself to the turn; a quiz carrying the
+    resulting flag poses nothing, and the retry poses the card once.
+    """
+    await _build_basic(path_id)
+    status = json.loads((await MasteryStatusTool().execute(_mastery_path_id=path_id)).content)
+    kp_id = status["next"]["knowledge_point_id"]
+    question = {
+        "_mastery_path_id": path_id,
+        "knowledge_point_id": kp_id,
+        "question": "2+2?",
+        "expected_answer": "4",
+        "question_type": "short",
+    }
+    quiz, grade = MasteryQuizTool(), MasteryGradeTool()
+    await quiz.execute(**question)
+
+    reported = []
+    graded = await grade.execute(
+        _mastery_path_id=path_id, answer="4", _grade_recorded=lambda: reported.append(True)
+    )
+    assert json.loads(graded.content)["is_correct"] is True
+    assert reported == [True]
+
+    refused = await quiz.execute(**question, _comment_on_grade_first=True)
+    assert refused.success is False
+    assert "one or two sentences" in refused.content
+    assert posed_card(refused) is None
+    retry = await quiz.execute(**question)
+    assert retry.success is True
+    assert tool_payload(retry)["status"] == "registered"
+    assert posed_card(retry) is not None
+
+
+@pytest.mark.asyncio
+async def test_a_refused_grade_does_not_report_a_verdict(path_id):
+    """Only a real verdict asks for feedback; an error has nothing to discuss."""
+    await _build_basic(path_id)
+    reported = []
+    result = await MasteryGradeTool().execute(
+        _mastery_path_id=path_id, answer="4", _grade_recorded=lambda: reported.append(True)
+    )
+    assert result.success is False
+    assert reported == []
+
+
+@pytest.mark.asyncio
 async def test_quiz_on_a_qualitative_objective_says_the_question_cannot_open_it(path_id):
     """Probing a concept with a question is allowed, but never silent.
 

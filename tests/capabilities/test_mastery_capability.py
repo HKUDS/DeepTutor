@@ -380,6 +380,68 @@ def test_quiz_obligation_does_not_leak_into_another_turn() -> None:
     assert capability.finish_instruction(other_turn, "先解释一下冒泡排序。") is None
 
 
+def _grade_round(capability, context, *, prose: str = "") -> None:
+    """One model round that calls mastery_grade, and the verdict it returns."""
+    capability.tool_round_output_policy(context, prose, ("mastery_grade",))
+    capability.augment_kwargs("mastery_grade", {}, context)["_grade_recorded"]()
+
+
+def _quiz_round(capability, context, *, prose: str = "") -> dict:
+    capability.tool_round_output_policy(context, prose, ("mastery_quiz",))
+    return capability.augment_kwargs("mastery_quiz", {}, context)
+
+
+def test_silent_quiz_after_a_grade_is_sent_back_once():
+    """#3330: grade, then a next card in a round with no word to the learner.
+
+    The event order from the report: the grade round and the quiz round are
+    separate model calls and neither carries prose. The first quiz is sent back
+    for feedback; the retry is not, so the card is still posed exactly once.
+    """
+    capability = MasteryLoopCapability()
+    context = _context()
+
+    _grade_round(capability, context)
+    assert _quiz_round(capability, context).get("_comment_on_grade_first") is True
+    assert "_comment_on_grade_first" not in _quiz_round(capability, context)
+
+
+def test_feedback_after_the_grade_lets_the_next_card_through():
+    capability = MasteryLoopCapability()
+    context = _context()
+
+    _grade_round(capability, context)
+    kwargs = _quiz_round(capability, context, prose="空结果的解释是对的，接下来练习参数校验。")
+    assert "_comment_on_grade_first" not in kwargs
+
+
+def test_prose_before_the_verdict_is_not_feedback_on_it():
+    """Text written in the grading round precedes the result it would discuss."""
+    capability = MasteryLoopCapability()
+    context = _context()
+
+    _grade_round(capability, context, prose="Let me check your answer.")
+    assert _quiz_round(capability, context).get("_comment_on_grade_first") is True
+
+
+def test_a_quiz_without_a_grade_this_turn_is_not_held_back():
+    capability = MasteryLoopCapability()
+    context = _context()
+
+    assert "_comment_on_grade_first" not in _quiz_round(capability, context)
+    # A grade that was selected but returned no verdict asks for nothing either.
+    capability.augment_kwargs("mastery_grade", {}, context)
+    assert "_comment_on_grade_first" not in _quiz_round(capability, context)
+
+
+def test_tool_round_prose_is_never_reclassified():
+    capability = MasteryLoopCapability()
+    context = _context()
+
+    assert capability.tool_round_output_policy(context, "Nice work.", ("mastery_quiz",)) == ""
+    assert capability.tool_round_output_policy(UnifiedContext(), "", ("mastery_quiz",)) == ""
+
+
 def test_runtime_grading_also_frees_the_review_to_finish():
     """A ruling the runtime made counts as this turn having graded.
 

@@ -625,6 +625,13 @@ def _json_result(payload: dict[str, Any], *, meta_key: str, success: bool = True
     )
 
 
+def _report_grade(kwargs: dict[str, Any]) -> None:
+    """Tell the turn a verdict now exists that the learner has not heard about."""
+    report = kwargs.get("_grade_recorded")
+    if callable(report):
+        report()
+
+
 def _no_path_result() -> ToolResult:
     return ToolResult(
         content="No mastery path is active on this turn; mastery tools are unavailable.",
@@ -1491,6 +1498,21 @@ class MasteryQuizTool(BaseTool):
         refusal = _wrong_mode_result("mastery_quiz", kwargs)
         if refusal is not None:
             return refusal
+        if kwargs.get("_comment_on_grade_first"):
+            # The grade's instruction already asks for this; a model that skips
+            # it posts the next card behind a silent turn, and the previous
+            # question looks skipped (#3330). Nothing is registered here, so
+            # the retry posts the card exactly once.
+            return ToolResult(
+                content=(
+                    "No question was posed. You graded the learner's answer earlier "
+                    "in this turn but have not said anything to them about it. "
+                    "First tell them in one or two sentences what this attempt "
+                    "shows: what they got right and what is still missing. Do not "
+                    "restate the answer key. Then call mastery_quiz again."
+                ),
+                success=False,
+            )
         path_id = _resolve_path_id(kwargs)
         if not path_id:
             return _no_path_result()
@@ -2176,6 +2198,7 @@ class MasteryGradeTool(BaseTool):
                 + " Never end the turn without saying anything."
             ),
         }
+        _report_grade(kwargs)
         return _json_result(payload, meta_key="mastery_grade")
 
     async def _grade_group(self, kwargs, service, scheduler, pending) -> ToolResult:
@@ -2247,6 +2270,7 @@ class MasteryGradeTool(BaseTool):
                     "mastered": bool(kp and is_mastered(progress, kp)),
                 }
             )
+        _report_grade(kwargs)
         return _json_result(
             {
                 "question_id": pending.question_id,
