@@ -179,4 +179,5 @@ notices:
   assessment_not_recorded: "Assessment status: your last answer was not recorded as an assessment for this objective, so your progress is unchanged."
   assessment_needs_clarification: "Assessment status: not graded yet. Add the missing point; your answer so far will be graded together with it."
   assessment_coverage_gap: "Assessment status: your last answer was not recorded, because the selected materials do not cover this objective well enough to grade it. Your progress is unchanged."
+  assessment_coverage_gap_retained: "Assessment status: the available materials did not support grading this explanation. Your answer is retained and your progress is unchanged. You do not need to repeat it to address the source gap."
   assessment_covered_only: "Assessment status: your answer was graded only against the parts of this objective that the selected materials cover."

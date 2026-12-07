@@ -3964,7 +3964,7 @@
   "All Trends": "Minden trend",
   "First Attempt": "Első próbálkozás",
   "Improved": "Javított",
-  "Declined": "Elutasítva",
+  "Declined": "Romlott",
   "Unchanged": "Változatlan",
   "Resolved": "Megoldva",
   "Mark Resolved": "Megoldottnak jelölés",
@@ -6917,5 +6917,6 @@
   "One API key, every model.": "Egy API-kulcs, minden modell.",
   "Sponsor": "Szponzor",
   "Get ModelGo Key": "ModelGo kulcs beszerzése",
-  "Configure in Settings": "Beállítás a Beállításokban"
+  "Configure in Settings": "Beállítás a Beállításokban",
+  "partners.invocationDeclined": "Elutasítva"
 }

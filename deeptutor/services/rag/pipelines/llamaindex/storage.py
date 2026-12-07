@@ -764,7 +764,8 @@ def delete_kb_dir(kb_dir: Path) -> bool:
     return False
 
 
-def verify_persisted_index(storage_dir: Path) -> None:
+def verify_persisted_index(storage_dir: Path) -> int | None:
+    """Verify retrieval and return the persisted default vector width if uniform."""
     index = vector_store.load_index(storage_dir)
     _validate_persisted_embeddings(index, storage_dir)
     if not index.docstore.docs:
@@ -785,3 +786,10 @@ def verify_persisted_index(storage_dir: Path) -> None:
         QueryBundle(query_str="", embedding=sample)
     ):
         raise ValueError("Persisted index failed a retrieval probe with a stored vector.")
+
+    default_store = index.vector_store
+    default_vectors = getattr(getattr(default_store, "data", None), "embedding_dict", None)
+    if default_vectors:
+        return vector_store._uniform_dimension(default_vectors.values())
+    client = getattr(default_store, "client", None)
+    return int(client.d) if client is not None and client.ntotal > 0 and client.d > 0 else None
