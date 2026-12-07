@@ -3978,7 +3978,7 @@
   "All Trends": "Tutte le tendenze",
   "First Attempt": "Primo tentativo",
   "Improved": "Migliorato",
-  "Declined": "Rifiutato",
+  "Declined": "Peggiorato",
   "Unchanged": "Invariato",
   "Resolved": "Risolto",
   "Mark Resolved": "Marco risolto",
@@ -6925,5 +6925,6 @@
   "One API key, every model.": "Una sola chiave API per ogni modello.",
   "Sponsor": "Sponsor",
   "Get ModelGo Key": "Ottieni chiave ModelGo",
-  "Configure in Settings": "Configura nelle impostazioni"
+  "Configure in Settings": "Configura nelle impostazioni",
+  "partners.invocationDeclined": "Rifiutato"
 }

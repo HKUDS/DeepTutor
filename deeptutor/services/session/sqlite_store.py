@@ -4407,8 +4407,11 @@ class SQLiteSessionStore:
         Uses the same recycle predicate as the Question Bank. No new schema or
         migration: old entry IDs remain the IDs used by practice and review.
         Every row also names its session, so navigation can collapse the
-        questions recorded in one practice session into a single group;
-        entries without a session keep their own row.
+        questions recorded in one practice session into a single group.
+        Entries without a session name their origin instead (an imported
+        file, a book, a reading material, a partner), so one imported file
+        is one group rather than a row per question; an origin that holds a
+        single entry keeps its own row.
         """
 
         def read() -> list[dict[str, Any]]:
@@ -4419,6 +4422,7 @@ class SQLiteSessionStore:
                         # Only a fixed table alias is substituted into the local predicate.
                         "SELECT n.id, substr(n.question, 1, 160) AS question, "
                         "n.session_id, COALESCE(s.title, '') AS session_title, "
+                        "n.origin_type, n.origin_ref, n.material_id, n.material_title, "
                         "n.created_at, n.updated_at "  # nosec B608
                         "FROM notebook_entries n "
                         "LEFT JOIN sessions s ON s.id = n.session_id WHERE "

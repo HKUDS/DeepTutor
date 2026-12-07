@@ -53,6 +53,39 @@ def test_html_extractor_preserves_text_after_stripped_button() -> None:
     assert markdown == "**The answer** is 42."
 
 
+def test_html_extractor_does_not_duplicate_text_of_other_inline_tags() -> None:
+    _, markdown = extract_article_markdown(
+        "<article><p>H<sub>2</sub>O is <mark>water</mark>.</p></article>"
+    )
+
+    assert markdown == "H2O is water."
+
+
+def test_html_extractor_pre_does_not_duplicate_text_or_smuggle_tail() -> None:
+    _, markdown = extract_article_markdown("<main><h1>Doc</h1><pre>x = 1\ny = 2</pre>After</main>")
+
+    assert markdown == "# Doc\n\n```\nx = 1\ny = 2\n```\n\nAfter"
+
+
+def test_html_extractor_pre_preserves_nested_span_order() -> None:
+    _, markdown = extract_article_markdown(
+        '<main><h1>Doc</h1><pre><code class="language-python">'
+        '<span class="hljs-function"><span class="hljs-keyword">def</span> '
+        '<span class="hljs-title">foo</span>():</span>\n    return 1'
+        "</code></pre></main>"
+    )
+
+    assert markdown == "# Doc\n\n```python\ndef foo():\n    return 1\n```"
+
+
+def test_html_extractor_pre_handles_html_comments_and_br() -> None:
+    _, markdown = extract_article_markdown(
+        "<main><h1>Doc</h1><pre>a<!-- note -->b<br/>c</pre></main>"
+    )
+
+    assert markdown == "# Doc\n\n```\nab\nc\n```"
+
+
 @pytest.mark.asyncio
 async def test_localizes_safe_images_and_never_leaves_failed_hotlinks() -> None:
     png = b"\x89PNG\r\n\x1a\n" + b"safe"
