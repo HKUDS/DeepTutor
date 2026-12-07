@@ -3809,6 +3809,40 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/listening/captions": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Get Listening Captions */
+    readonly post: operations["get_listening_captions_api_listening_captions_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/listening/resolve": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Resolve Listening Link */
+    readonly post: operations["resolve_listening_link_api_listening_resolve_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/marginnote4/devices": {
     readonly parameters: {
       readonly query?: never;
@@ -12957,6 +12991,13 @@ export interface components {
       /** Events */
       readonly events: readonly components["schemas"]["CalendarSearchHit"][];
     };
+    /** CaptionCue */
+    readonly CaptionCue: {
+      /** Start Seconds */
+      readonly start_seconds: number;
+      /** Text */
+      readonly text: string;
+    };
     /** CatalogPayload */
     readonly CatalogPayload: {
       /** Catalog */
@@ -14567,6 +14608,11 @@ export interface components {
       /** Chapters */
       readonly chapters: readonly components["schemas"]["ChapterImport"][];
     };
+    /** ImportLink */
+    readonly ImportLink: {
+      /** Url */
+      readonly url: string;
+    };
     /**
      * IndexingLLMSelectionRequest
      * @description Secret-free catalog identity for an empty LightRAG knowledge base.
@@ -15078,6 +15124,38 @@ export interface components {
        * @default
        */
       readonly workspace_id: string;
+    };
+    /** ListeningCaptions */
+    readonly ListeningCaptions: {
+      /** Cues */
+      readonly cues?: readonly components["schemas"]["CaptionCue"][];
+      /**
+       * Language
+       * @default
+       */
+      readonly language: string;
+    };
+    /** ListeningSource */
+    readonly ListeningSource: {
+      /** Original Url */
+      readonly original_url: string;
+      /**
+       * Page
+       * @default 1
+       */
+      readonly page: number;
+      /**
+       * Provider
+       * @enum {string}
+       */
+      readonly provider: "youtube" | "bilibili";
+      /**
+       * Start Seconds
+       * @default 0
+       */
+      readonly start_seconds: number;
+      /** Video Id */
+      readonly video_id: string;
     };
     /** ListImaRequest */
     readonly ListImaRequest: {
@@ -19143,6 +19221,7 @@ export type SchemaCalendarSearchHit =
   components["schemas"]["CalendarSearchHit"];
 export type SchemaCalendarSearchResponse =
   components["schemas"]["CalendarSearchResponse"];
+export type SchemaCaptionCue = components["schemas"]["CaptionCue"];
 export type SchemaCatalogPayload = components["schemas"]["CatalogPayload"];
 export type SchemaCatalogServicePayload =
   components["schemas"]["CatalogServicePayload"];
@@ -19330,6 +19409,7 @@ export type SchemaImportedMessage = components["schemas"]["ImportedMessage"];
 export type SchemaImportedSession = components["schemas"]["ImportedSession"];
 export type SchemaImportFromBookRequest =
   components["schemas"]["ImportFromBookRequest"];
+export type SchemaImportLink = components["schemas"]["ImportLink"];
 export type SchemaIndexingLlmSelectionRequest =
   components["schemas"]["IndexingLLMSelectionRequest"];
 export type SchemaInitModulesRequest =
@@ -19383,6 +19463,9 @@ export type SchemaLinkFolderRequest =
   components["schemas"]["LinkFolderRequest"];
 export type SchemaLinkStatus = components["schemas"]["LinkStatus"];
 export type SchemaLinkTasks = components["schemas"]["LinkTasks"];
+export type SchemaListeningCaptions =
+  components["schemas"]["ListeningCaptions"];
+export type SchemaListeningSource = components["schemas"]["ListeningSource"];
 export type SchemaListImaRequest = components["schemas"]["ListImaRequest"];
 export type SchemaListImaResponse = components["schemas"]["ListImaResponse"];
 export type SchemaLlamaIndexConfigUpdate =
@@ -27766,6 +27849,80 @@ export interface operations {
         };
         content: {
           readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_listening_captions_api_listening_captions_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["ImportLink"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["ListeningCaptions"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly resolve_listening_link_api_listening_resolve_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["ImportLink"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["ListeningSource"];
         };
       };
       /** @description Validation Error */

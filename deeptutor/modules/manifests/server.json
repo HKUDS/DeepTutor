@@ -111,6 +111,17 @@
       "order": 634
     },
     {
+      "reference": "deeptutor.api.routers.listening:router",
+      "options": {
+        "prefix": "/api/listening",
+        "tags": [
+          "listening"
+        ]
+      },
+      "auth": "learning",
+      "order": 624
+    },
+    {
       "reference": "deeptutor.api.routers.learning_journal:router",
       "options": {
         "prefix": "/api/learning-journal",
@@ -352,7 +363,8 @@
     "bcrypt>=4.0.0",
     "python-jose[cryptography]>=3.3.0",
     "pocketbase>=0.12.0",
-    "redis>=5.0.0,<7.0.0"
+    "redis>=5.0.0,<7.0.0",
+    "youtube-transcript-api>=1.2.0,<2.0.0"
   ],
   "executables": []
 }

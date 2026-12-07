@@ -1,5 +1,5 @@
 {
-  "fingerprint": "54934b5232913fa09f6e6553833fc09c352f8c7e9ae6aba1f40033de848cef72",
+  "fingerprint": "ffa45a87594717441e0213d09bcd3f3ef3dcdc357ac20e01bc733a652168dee5",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -1584,6 +1584,24 @@
         "name": "mastery_topic_websocket",
         "kind": "websocket",
         "methods": []
+      }
+    ],
+    "deeptutor.api.routers.listening:router": [
+      {
+        "path": "/resolve",
+        "name": "resolve_listening_link",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/captions",
+        "name": "get_listening_captions",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
       }
     ],
     "deeptutor.api.routers.co_writer:router": [

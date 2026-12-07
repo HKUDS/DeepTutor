@@ -1,0 +1,46 @@
+.page > [data-page-container] {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  max-width: none;
+  padding: 12px clamp(12px, 1.35vw, 24px) 16px;
+}
+
+.page [data-page-header] {
+  margin-bottom: 12px;
+}
+
+.firstImport {
+  align-self: center;
+  width: min(100%, 40rem);
+  margin-block: auto;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+.stage {
+  aspect-ratio: 16 / 9;
+  background-image: radial-gradient(ellipse at 50% 38%, #25364a, transparent 74%);
+}
+
+@container feature-page (min-width: 700px) {
+  .layout {
+    flex: 1;
+    min-height: 22rem;
+    grid-template-columns: minmax(0, 2.2fr) minmax(15.5rem, 1fr);
+  }
+
+  .stage {
+    flex: 1;
+    aspect-ratio: auto;
+  }
+
+  .captions {
+    flex: 1;
+    contain: size;
+  }
+}

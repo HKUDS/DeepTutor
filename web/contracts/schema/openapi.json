@@ -2176,6 +2176,24 @@
         "title": "CalendarSearchResponse",
         "type": "object"
       },
+      "CaptionCue": {
+        "properties": {
+          "start_seconds": {
+            "title": "Start Seconds",
+            "type": "number"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start_seconds",
+          "text"
+        ],
+        "title": "CaptionCue",
+        "type": "object"
+      },
       "CatalogPayload": {
         "properties": {
           "catalog": {
@@ -5756,6 +5774,21 @@
         "title": "ImportFromBookRequest",
         "type": "object"
       },
+      "ImportLink": {
+        "properties": {
+          "url": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "ImportLink",
+        "type": "object"
+      },
       "ImportedMessage": {
         "properties": {
           "content": {
@@ -7084,6 +7117,61 @@
           "is_end"
         ],
         "title": "ListImaResponse",
+        "type": "object"
+      },
+      "ListeningCaptions": {
+        "properties": {
+          "cues": {
+            "items": {
+              "$ref": "#/components/schemas/CaptionCue"
+            },
+            "title": "Cues",
+            "type": "array"
+          },
+          "language": {
+            "default": "",
+            "title": "Language",
+            "type": "string"
+          }
+        },
+        "title": "ListeningCaptions",
+        "type": "object"
+      },
+      "ListeningSource": {
+        "properties": {
+          "original_url": {
+            "title": "Original Url",
+            "type": "string"
+          },
+          "page": {
+            "default": 1,
+            "title": "Page",
+            "type": "integer"
+          },
+          "provider": {
+            "enum": [
+              "youtube",
+              "bilibili"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "start_seconds": {
+            "default": 0,
+            "title": "Start Seconds",
+            "type": "number"
+          },
+          "video_id": {
+            "title": "Video Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "video_id",
+          "original_url"
+        ],
+        "title": "ListeningSource",
         "type": "object"
       },
       "LlamaIndexConfigUpdate": {
@@ -32512,6 +32600,156 @@
         "summary": "Overview",
         "tags": [
           "learning-journal"
+        ]
+      }
+    },
+    "/api/listening/captions": {
+      "post": {
+        "operationId": "get_listening_captions_api_listening_captions_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportLink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListeningCaptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Listening Captions",
+        "tags": [
+          "listening"
+        ]
+      }
+    },
+    "/api/listening/resolve": {
+      "post": {
+        "operationId": "resolve_listening_link_api_listening_resolve_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportLink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListeningSource"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resolve Listening Link",
+        "tags": [
+          "listening"
         ]
       }
     },

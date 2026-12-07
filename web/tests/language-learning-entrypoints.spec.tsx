@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeAll, expect, it, vi } from 'vitest'
 import LanguageLearningPage from '@/app/(workspace)/learning/language/page'
 import ListeningPage from '@/app/(workspace)/learning/language/listening/page'
@@ -7,10 +7,12 @@ import ReadingPage from '@/app/(workspace)/learning/language/reading/page'
 import WritingPage from '@/app/(workspace)/learning/language/writing/page'
 import { PageBar } from '@/components/sidebar/PageBar'
 import { ensureLanguage, initI18n } from '@/i18n/init'
+import { loadYouTubeApi, type YouTubeNamespace } from '@/lib/youtube-iframe-api'
 
 vi.mock('next/navigation', () => ({ usePathname: () => '/learning/language' }))
 vi.mock('@/hooks/useAuthStatus', () => ({ useAuthStatus: () => ({ learningPolicy: null }) }))
 vi.mock('@/hooks/useDevice', () => ({ useDevice: () => ({ isMobile: false }) }))
+vi.mock('@/lib/youtube-iframe-api', () => ({ loadYouTubeApi: vi.fn() }))
 vi.mock('@/features/capabilities/useCapabilityCatalog', () => ({
   useCapabilityFilter: () => null,
 }))
@@ -47,9 +49,136 @@ it('shows Language Learning as the active feature in the page bar', () => {
   expect(screen.getByRole('menuitem', { name: '全部学习' })).toHaveAttribute('href', '/learning')
 })
 
-it.each(routes)('opens $slug as a standalone page with a return to the chooser', ({ label, Page }) => {
+it.each(routes)('opens $slug as a standalone page with a return to the chooser', ({ slug, label, Page }) => {
   render(<Page />)
   expect(screen.getByRole('heading', { level: 1, name: label })).toBeVisible()
-  expect(screen.getByText('敬请期待')).toBeVisible()
   expect(screen.getByRole('link', { name: '语言学习' })).toHaveAttribute('href', '/learning/language')
+  if (slug === 'listening') {
+    expect(screen.getByRole('region', { name: '导入视频' })).toBeVisible()
+    expect(screen.getByLabelText('视频链接')).toBeVisible()
+    expect(screen.getByRole('button', { name: '选择本地视频' })).toBeVisible()
+    expect(screen.queryByRole('region', { name: '视频播放器' })).toBeNull()
+    expect(screen.queryByRole('region', { name: '字幕' })).toBeNull()
+  } else {
+    expect(screen.getByText('敬请期待')).toBeVisible()
+  }
+})
+
+it('updates the player and caption state when switching local videos', () => {
+  const createObjectURL = vi.fn().mockReturnValueOnce('blob:first').mockReturnValueOnce('blob:second')
+  const revokeObjectURL = vi.fn()
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL = createObjectURL
+    static revokeObjectURL = revokeObjectURL
+  })
+
+  const { container, unmount } = render(<ListeningPage />)
+  try {
+    const input = container.querySelector('input[type=file]')!
+    fireEvent.change(input, { target: { files: [new File([], 'first.mp4', { type: 'video/mp4' })] } })
+    const video = screen.getByLabelText('first.mp4')
+    expect(video).toHaveAttribute('src', 'blob:first')
+    expect(screen.getByRole('status')).toHaveTextContent('当前视频暂无字幕。')
+    expect(screen.queryByLabelText('视频链接')).toBeNull()
+
+    fireEvent.error(video)
+    expect(screen.getByRole('alert')).toHaveTextContent('无法播放此视频')
+
+    fireEvent.click(screen.getByRole('button', { name: '更换视频' }))
+    expect(screen.getByRole('button', { name: '选择本地视频' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    expect(screen.queryByLabelText('视频链接')).toBeNull()
+    expect(screen.getByRole('alert')).toHaveTextContent('无法播放此视频')
+
+    fireEvent.click(screen.getByRole('button', { name: '更换视频' }))
+    fireEvent.change(input, { target: { files: [new File([], 'second.mp4', { type: 'video/mp4' })] } })
+    expect(screen.getByLabelText('second.mp4')).toHaveAttribute('src', 'blob:second')
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:first')
+  } finally {
+    unmount()
+    vi.unstubAllGlobals()
+  }
+  expect(revokeObjectURL).toHaveBeenCalledWith('blob:second')
+})
+
+it('shows the official Bilibili player and original link while captions load', async () => {
+  const link = 'https://www.bilibili.com/video/BV1B7411m7LV/?p=2&t=18.5'
+  let completeImport!: (response: Response) => void
+  let completeCaptions!: (response: Response) => void
+  const importRequest = new Promise<Response>(resolve => { completeImport = resolve })
+  const captionRequest = new Promise<Response>(resolve => { completeCaptions = resolve })
+  const fetch = vi.fn()
+    .mockReturnValueOnce(importRequest)
+    .mockReturnValueOnce(captionRequest)
+  vi.stubGlobal('fetch', fetch)
+  const { unmount } = render(<ListeningPage />)
+  try {
+    fireEvent.change(screen.getByLabelText('视频链接'), { target: { value: link } })
+    fireEvent.click(screen.getByRole('button', { name: '导入链接' }))
+
+    expect(screen.getByRole('button', { name: '正在导入…' })).toBeDisabled()
+    expect(screen.queryByRole('region', { name: '视频播放器' })).toBeNull()
+    expect(screen.queryByRole('region', { name: '字幕' })).toBeNull()
+    completeImport(Response.json({
+      provider: 'bilibili', video_id: 'BV1B7411m7LV', page: 2, start_seconds: 18.5, original_url: link,
+    }))
+
+    const iframe = await screen.findByTitle('哔哩哔哩视频播放器')
+    expect(screen.queryByRole('region', { name: '导入视频' })).toBeNull()
+    const embed = new URL(iframe.getAttribute('src')!)
+    expect(embed.origin + embed.pathname).toBe('https://player.bilibili.com/player.html')
+    expect(embed.searchParams.get('p')).toBe('2')
+    expect(embed.searchParams.get('t')).toBe('18.5')
+    expect(screen.getByRole('link', { name: '在原站打开' })).toHaveAttribute('href', link)
+    expect(screen.getByRole('status')).toHaveTextContent('正在加载字幕')
+
+    completeCaptions(Response.json({
+      language: 'en', cues: [{ start_seconds: 18.5, text: 'This is the second part.' }],
+    }))
+    expect(await screen.findByText('This is the second part.')).toBeVisible()
+    await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+  } finally {
+    unmount()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('passes the start time to the official YouTube API and surfaces player errors', async () => {
+  const source = {
+    provider: 'youtube', video_id: 'TcHeUQ0XNf4', page: 1, start_seconds: 72,
+    original_url: 'https://www.youtube.com/watch?v=TcHeUQ0XNf4&t=72',
+  }
+  const createPlayer = vi.fn<YouTubeNamespace['Player']>().mockImplementation(function () {
+    return {
+      getCurrentTime: () => 0,
+      getDuration: () => 0,
+      seekTo: vi.fn(),
+      playVideo: vi.fn(),
+      pauseVideo: vi.fn(),
+      destroy: vi.fn(),
+    }
+  })
+  vi.mocked(loadYouTubeApi).mockResolvedValue({ Player: createPlayer })
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(Response.json(source))
+    .mockResolvedValueOnce(Response.json({ language: '', cues: [] })))
+  const { unmount } = render(<ListeningPage />)
+  try {
+    fireEvent.change(screen.getByLabelText('视频链接'), {
+      target: { value: 'https://youtu.be/TcHeUQ0XNf4?t=1m12s' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '导入链接' }))
+
+    await waitFor(() => expect(createPlayer).toHaveBeenCalledWith(expect.any(HTMLElement), expect.objectContaining({
+      videoId: source.video_id,
+      playerVars: expect.objectContaining({ start: 72 }),
+    })))
+    const [, options] = createPlayer.mock.calls[0]
+    act(() => options.events.onError({ data: 101 }))
+    expect(screen.getByRole('alert')).toHaveTextContent('站内播放器无法播放此视频')
+    expect(screen.getByRole('link', { name: '在原站打开' })).toHaveAttribute('href', source.original_url)
+  } finally {
+    unmount()
+    vi.unstubAllGlobals()
+  }
 })
