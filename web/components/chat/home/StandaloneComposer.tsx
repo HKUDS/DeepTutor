@@ -19,7 +19,7 @@
 
 import { ResourceReuseContext, useResourceReusePolicy } from "./ResourceReuse";
 import { retainedKnowledgeBases } from "@/lib/resource-reuse";
-import { knowledgeBaseRef } from "@/lib/knowledge-helpers";
+import { connectedAgents, knowledgeBaseRef } from "@/lib/knowledge-helpers";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { MessageSquare } from "lucide-react";
@@ -367,29 +367,18 @@ function StandaloneComposerImpl({
   // Connected subagents arrive as `type: subagent` knowledge bases and travel
   // the same request path, but they are a different question — "who else
   // should DeepTutor ask" rather than "what should it read" — so they get
-  // their own chip and never appear in the knowledge picker.
-  const agentNameSet = useMemo(
-    () =>
-      new Set(
-        knowledgeBases
-          .filter((kb) => kb.metadata?.type === "subagent" && kb.metadata?.agent_kind !== "partner")
-          .map((kb) => kb.name),
-      ),
-    [knowledgeBases],
-  );
+  // their own chip and never appear in the knowledge picker. The selection
+  // holds each agent's KB ref (``account:kb:<name>`` inside a workspace); the
+  // chip shows its name.
+  const agents = useMemo(() => connectedAgents(knowledgeBases), [knowledgeBases]);
+  const agentRefSet = useMemo(() => new Set(agents.map((agent) => agent.ref)), [agents]);
   const kbOptions = useMemo(
     () => knowledgeBases.filter((kb) => kb.metadata?.type !== "subagent"),
     [knowledgeBases],
   );
   const agentOptions = useMemo(
-    () =>
-      knowledgeBases
-        .filter((kb) => kb.metadata?.type === "subagent" && kb.metadata?.agent_kind !== "partner")
-        .map((kb) => ({
-          name: kb.name,
-          kind: kb.metadata?.agent_kind as string | undefined,
-        })),
-    [knowledgeBases],
+    () => agents.map(({ name, kind }) => ({ name, kind })),
+    [agents],
   );
 
   useEffect(() => {
@@ -601,22 +590,23 @@ function StandaloneComposerImpl({
   // the backend, and an agent is a member of it — so there is no second piece
   // of state to keep in step. What the pickers see is the split view of it.
   const selectedAgent = useMemo(
-    () => selectedKnowledgeBases.find((name) => agentNameSet.has(name)) ?? null,
-    [agentNameSet, selectedKnowledgeBases],
+    () => agents.find((agent) => selectedKnowledgeBases.includes(agent.ref))?.name ?? null,
+    [agents, selectedKnowledgeBases],
   );
   const selectedKbOnly = useMemo(
-    () => selectedKnowledgeBases.filter((name) => !agentNameSet.has(name)),
-    [agentNameSet, selectedKnowledgeBases],
+    () => selectedKnowledgeBases.filter((name) => !agentRefSet.has(name)),
+    [agentRefSet, selectedKnowledgeBases],
   );
   const handleSelectAgent = useCallback(
     (name: string | null) => {
       // Single-select: drop whichever agent was there, then add the new one.
       const withoutAgents = selectedKnowledgeBases.filter(
-        (item) => !agentNameSet.has(item),
+        (item) => !agentRefSet.has(item),
       );
-      applyKnowledgeBases(name ? [...withoutAgents, name] : withoutAgents);
+      const ref = agents.find((agent) => agent.name === name)?.ref ?? name;
+      applyKnowledgeBases(ref ? [...withoutAgents, ref] : withoutAgents);
     },
-    [agentNameSet, applyKnowledgeBases, selectedKnowledgeBases],
+    [agentRefSet, agents, applyKnowledgeBases, selectedKnowledgeBases],
   );
   const handleSelectPartnerGroup = useCallback((id: string | null) => {
     setSelectedPartnerGroup(id);
@@ -776,7 +766,7 @@ function StandaloneComposerImpl({
       if (selectedPartner) config = { ...(config ?? {}), consult_partner_id: selectedPartner };
       if (selectedPartnerGroup) config = { ...(config ?? {}), partner_discussion_group_id: selectedPartnerGroup };
       config = { ...(config ?? {}), _resource_reuse: resourceReuse.policy,
-        _persistent_knowledge_bases: retainedKnowledgeBases(selectedKnowledgeBases, agentNameSet, resourceReuse.policy) };
+        _persistent_knowledge_bases: retainedKnowledgeBases(selectedKnowledgeBases, agentRefSet, resourceReuse.policy) };
       onSubmit({
         content,
         config,
@@ -805,7 +795,7 @@ function StandaloneComposerImpl({
       if (!resourceReuse.policy.chat_history) setSelectedHistorySessions([]);
       if (!resourceReuse.policy.question_bank) setSelectedQuestionEntries([]);
       if (!resourceReuse.policy.persona) setSelectedPersona(null);
-      applyKnowledgeBases(retainedKnowledgeBases(selectedKnowledgeBases, agentNameSet, resourceReuse.policy));
+      applyKnowledgeBases(retainedKnowledgeBases(selectedKnowledgeBases, agentRefSet, resourceReuse.policy));
       if (!resourceReuse.policy.memory) setSelectedMemoryFiles([]);
       if (onResourceSelectionChange) {
         const current = resourceSelection ?? { skills: [], mcp: [] };
@@ -816,7 +806,7 @@ function StandaloneComposerImpl({
       }
     },
     [
-      resourceReuse, applyKnowledgeBases, agentNameSet, onResourceSelectionChange, resourceSelection,
+      resourceReuse, applyKnowledgeBases, agentRefSet, onResourceSelectionChange, resourceSelection,
       attachments,
       awaitingUserReply,
       isStreaming,
