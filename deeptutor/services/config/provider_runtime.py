@@ -594,6 +594,8 @@ VOICE_PROVIDER_ALIASES = {
     "voxtral": "mistral",
     "x_ai": "xai",
     "grok": "xai",
+    "atlas": "atlascloud",
+    "atlas_cloud": "atlascloud",
 }
 
 
@@ -626,6 +628,12 @@ class GenerationProviderSpec:
 # Image-generation providers in the OpenAI-compatible cluster. A single adapter
 # covers all of these; ``default_model`` is only a Settings prefill hint.
 IMAGEGEN_PROVIDERS: dict[str, GenerationProviderSpec] = {
+    "atlascloud": GenerationProviderSpec(
+        label="Atlas Cloud",
+        default_api_base="https://api.atlascloud.ai/api/v1",
+        adapter="atlascloud",
+        default_model="bytedance/seedream-v4.7/text-to-image",
+    ),
     "dashscope": GenerationProviderSpec(
         label="Aliyun DashScope",
         default_api_base="https://dashscope.aliyuncs.com/api/v1",
@@ -683,6 +691,12 @@ IMAGEGEN_PROVIDERS: dict[str, GenerationProviderSpec] = {
 # Video-generation providers. Text-to-video has no synchronous standard; these
 # all use the async-task adapter (submit → poll → download).
 VIDEOGEN_PROVIDERS: dict[str, GenerationProviderSpec] = {
+    "atlascloud": GenerationProviderSpec(
+        label="Atlas Cloud",
+        default_api_base="https://api.atlascloud.ai/api/v1",
+        adapter="atlascloud",
+        default_model="bytedance/seedance-2.0-fast/text-to-video",
+    ),
     "dashscope": GenerationProviderSpec(
         label="Aliyun DashScope",
         default_api_base="https://dashscope.aliyuncs.com/api/v1",
