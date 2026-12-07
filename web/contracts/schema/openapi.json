@@ -4757,6 +4757,18 @@
       },
       "EditTopicMapRequest": {
         "properties": {
+          "expected_revision": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision"
+          },
           "modules": {
             "items": {
               "$ref": "#/components/schemas/ModuleInput"
