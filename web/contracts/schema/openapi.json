@@ -4757,6 +4757,18 @@
       },
       "EditTopicMapRequest": {
         "properties": {
+          "expected_revision": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision"
+          },
           "modules": {
             "items": {
               "$ref": "#/components/schemas/ModuleInput"
@@ -4775,6 +4787,18 @@
       },
       "EditTopicSourcesRequest": {
         "properties": {
+          "expected_revision": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision"
+          },
           "sources": {
             "items": {
               "$ref": "#/components/schemas/TopicSourceRequest"
@@ -28865,7 +28889,7 @@
     },
     "/api/knowledge-bases/rag-pipelines/llamaindex/config": {
       "get": {
-        "description": "Read the LlamaIndex engine's retrieval + chunking knobs.\n\n``retrieval_profile`` is what is *configured*; ``effective_retrieval_profile``\nis what would actually run — a hybrid configuration degrades to vector-only\nwhen the BM25 package is missing (e.g. Python 3.14 installs, #1792).",
+        "description": "Read the LlamaIndex engine's retrieval + chunking knobs.\n\n``retrieval_profile`` is what is *configured*; ``effective_retrieval_profile``\nreflects installed dependencies — a hybrid configuration degrades to vector-only\nwhen the BM25 package is missing (e.g. Python 3.14 installs, #1792).",
         "operationId": "get_llamaindex_pipeline_config_api_knowledge_bases_rag_pipelines_llamaindex_config_get",
         "parameters": [
           {

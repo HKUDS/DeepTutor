@@ -228,6 +228,99 @@ class TestListProgress:
 
 
 class TestTopicProductApi:
+    def test_stale_editor_cannot_remove_a_new_waypoint_and_its_mastery(self, client):
+        topic = client.post(
+            "/api/mastery-paths/topics",
+            json={"name": "Algebra", "goal": "Solve equations", "modules": [_module_payload()]},
+        ).json()
+        url = f"/api/mastery-paths/topics/{topic['path_id']}"
+        module = topic["map"]["modules"][0]
+        original = {"modules": [module], "expected_revision": topic["path_revision"]}
+        updated = dict(module, knowledge_points=[*module["knowledge_points"], {"name": "Roots"}])
+        saved = client.put(f"{url}/map", json={**original, "modules": [updated]})
+        assert saved.status_code == 200
+        point_id = saved.json()["map"]["modules"][0]["knowledge_points"][1]["id"]
+        marked = client.post(f"{url}/objectives/{point_id}/override", json={"mastered": True})
+        assert marked.status_code == 200
+
+        module["name"] = "Edited in another tab"
+        stale = client.put(f"{url}/map", json=original)
+        assert stale.status_code == 409
+        current = client.get(url).json()
+        assert current["path_revision"] == marked.json()["path_revision"]
+        assert current["map"] == marked.json()["map"]
+
+    def test_edit_rechecks_revision_after_acquiring_the_path_lease(self, client, app, monkeypatch):
+        topic = client.post(
+            "/api/mastery-paths/topics",
+            json={"name": "First", "goal": "Learn", "modules": [_module_payload()]},
+        ).json()
+        url = f"/api/mastery-paths/topics/{topic['path_id']}"
+        store = LearningStore(root=app.state.learning_root)
+        acquire = LearningStore.acquire_path_lease
+
+        def acquire_after_rename(self, path_id, *args, **kwargs):
+            LearningService(store).rename_path(path_id, "New title")
+            return acquire(self, path_id, *args, **kwargs)
+
+        monkeypatch.setattr(LearningStore, "acquire_path_lease", acquire_after_rename)
+        response = client.put(
+            f"{url}/map",
+            json={"expected_revision": topic["path_revision"], "modules": [_module_payload("new")]},
+        )
+        assert response.status_code == 409
+        current = client.get(url).json()
+        assert current["name"] == "New title"
+        assert current["map"]["modules"] == topic["map"]["modules"]
+
+    @pytest.mark.parametrize(
+        "delete_after_lease", [False, True], ids=["before-lease", "after-lease"]
+    )
+    def test_edit_does_not_recreate_a_deleted_topic(
+        self, client, app, monkeypatch, delete_after_lease
+    ):
+        topic = client.post(
+            "/api/mastery-paths/topics",
+            json={"name": "First", "goal": "Learn", "modules": [_module_payload()]},
+        ).json()
+        path_id = topic["path_id"]
+        store = LearningStore(root=app.state.learning_root)
+        acquire = LearningStore.acquire_path_lease
+
+        def race_delete(self, path_id, *args, **kwargs):
+            if not delete_after_lease:
+                store.delete(path_id)
+            lease = acquire(self, path_id, *args, **kwargs)
+            if delete_after_lease:
+                store.delete(path_id)
+            return lease
+
+        monkeypatch.setattr(LearningStore, "acquire_path_lease", race_delete)
+        response = client.put(
+            f"/api/mastery-paths/topics/{path_id}/map",
+            json={"modules": topic["map"]["modules"]},
+        )
+        assert not store.exists(path_id)
+        assert response.status_code == 404
+
+    def test_edit_preserves_omitted_module_objective_and_allows_explicit_clear(self, client):
+        initial = dict(_module_payload(), objective="Explain how to find real roots")
+        topic = client.post(
+            "/api/mastery-paths/topics",
+            json={"name": "Algebra", "goal": "Solve equations", "modules": [initial]},
+        ).json()
+        url = f"/api/mastery-paths/topics/{topic['path_id']}/map"
+        module = topic["map"]["modules"][0]
+        objective = module.pop("objective")
+        module["name"] = "Quadratic equations"
+        edited = client.put(url, json={"modules": [module]})
+        assert edited.status_code == 200
+        assert edited.json()["map"]["modules"][0]["objective"] == objective
+
+        cleared = client.put(url, json={"modules": [{**module, "objective": ""}]})
+        assert cleared.status_code == 200
+        assert cleared.json()["map"]["modules"][0]["objective"] == ""
+
     def test_topic_relations_round_trip_through_create_and_reorder_edit(self, client):
         created = client.post(
             "/api/mastery-paths/topics",
@@ -744,6 +837,47 @@ class TestTopicProductApi:
         assert [source["kind"] for source in sources] == ["goal", "book"]
         assert sources[0]["label"] == "Learning goal"
         assert sources[0]["excerpt"] == "The stated goal"
+
+    def test_stale_materials_cannot_overwrite_a_newer_edit(self, client):
+        created = client.post(
+            "/api/mastery-paths/topics", json={"name": "First", "goal": "Learn", "modules": []}
+        ).json()
+        url = f"/api/mastery-paths/topics/{created['path_id']}/sources"
+        revision = created["path_revision"]
+        first = client.put(
+            url,
+            json={
+                "sources": [{"kind": "book", "source_id": "b1", "label": "Book"}],
+                "expected_revision": revision,
+            },
+        )
+        assert first.status_code == 200
+        stale = client.put(url, json={"sources": [], "expected_revision": revision})
+        assert stale.status_code == 409
+        current = client.get(f"/api/mastery-paths/topics/{created['path_id']}").json()
+        assert current["sources"] == first.json()["sources"]
+
+    def test_deletion_while_saving_materials_cannot_recreate_the_path(
+        self, client, app, monkeypatch
+    ):
+        created = client.post(
+            "/api/mastery-paths/topics", json={"name": "First", "goal": "Learn", "modules": []}
+        ).json()
+        path_id = created["path_id"]
+        store = LearningStore(root=app.state.learning_root)
+        mutate = LearningStore.mutate
+
+        def delete_before_write(self, book_id, update, **kwargs):
+            store.delete(book_id)
+            return mutate(self, book_id, update, **kwargs)
+
+        monkeypatch.setattr(LearningStore, "mutate", delete_before_write)
+        response = client.put(
+            f"/api/mastery-paths/topics/{path_id}/sources",
+            json={"sources": [], "expected_revision": created["path_revision"]},
+        )
+        assert response.status_code == 404
+        assert not store.exists(path_id)
 
     def test_edit_topic_sources_allows_clearing_and_404s_for_unknown_topics(self, client):
         created = client.post(

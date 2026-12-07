@@ -36,7 +36,7 @@ import { SourcesStep } from "./TopicWizardSteps";
  * it is dropped.
  */
 export function EditTopicMaterialsDialog({
-  topic,
+  topic: initialTopic,
   onClose,
   onSaved,
   returnFocusRef,
@@ -46,6 +46,7 @@ export function EditTopicMaterialsDialog({
   onSaved: (topic: MasteryTopic) => void;
   returnFocusRef: RefObject<HTMLElement | null>;
 }) {
+  const [topic] = useState(initialTopic);
   const { t } = useTranslation();
   const sourceTr = useMemo(() => catalogTranslate(t, false), [t]);
   const { library, loading, candidates, childLists, loadChildren } =
@@ -105,7 +106,7 @@ export function EditTopicMaterialsDialog({
           return match ? { ...input, id: match.id } : input;
         }),
       );
-      onSaved(await updateMasteryTopicSources(topic.path_id, sources));
+      onSaved(await updateMasteryTopicSources(topic.path_id, sources, topic.path_revision));
     } catch (reason) {
       setError(
         reason instanceof Error ? reason.message : t("Save failed"),

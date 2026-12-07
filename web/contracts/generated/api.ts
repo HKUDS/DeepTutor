@@ -3667,7 +3667,7 @@ export interface paths {
      * @description Read the LlamaIndex engine's retrieval + chunking knobs.
      *
      *     ``retrieval_profile`` is what is *configured*; ``effective_retrieval_profile``
-     *     is what would actually run — a hybrid configuration degrades to vector-only
+     *     reflects installed dependencies — a hybrid configuration degrades to vector-only
      *     when the BM25 package is missing (e.g. Python 3.14 installs, #1792).
      */
     readonly get: operations["get_llamaindex_pipeline_config_api_knowledge_bases_rag_pipelines_llamaindex_config_get"];
@@ -14483,11 +14483,15 @@ export interface components {
     };
     /** EditTopicMapRequest */
     readonly EditTopicMapRequest: {
+      /** Expected Revision */
+      readonly expected_revision?: number | null;
       /** Modules */
       readonly modules: readonly components["schemas"]["ModuleInput"][];
     };
     /** EditTopicSourcesRequest */
     readonly EditTopicSourcesRequest: {
+      /** Expected Revision */
+      readonly expected_revision?: number | null;
       /** Sources */
       readonly sources?: readonly components["schemas"]["TopicSourceRequest"][];
     };

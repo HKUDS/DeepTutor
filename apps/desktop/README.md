@@ -10,6 +10,56 @@ Settings; no credentials or user data ship with the app. Optional external
 tools (Manim/LaTeX, partner CLIs, remote services) keep their usual
 requirements.
 
+## Optional Manim renderer
+
+The bundled backend does not include Manim or a TeX distribution. To use Math
+Animator, Book animation blocks, or Visualize's Manim output, an operator can
+set `DEEPTUTOR_MANIM_PYTHON` to the **absolute executable path** of a separate
+Python environment containing Manim. The same interpreter is used for the
+dependency check, layout probe, and video/image render. No DeepTutor package
+is needed in that environment.
+
+Create the environment with an independently installed Python, not the
+packaged desktop Python. For example, after installing the system prerequisites
+described in [Manim's installation guide](https://docs.manim.community/en/stable/installation/uv.html):
+
+```sh
+/absolute/path/to/python3 -m venv "$HOME/.venvs/deeptutor-manim"
+"$HOME/.venvs/deeptutor-manim/bin/python" -m pip install 'manim>=0.19.0'
+```
+
+Quit the desktop app before changing its launch environment. On macOS, launch
+it with the variable explicitly supplied (Finder does not inherit terminal
+exports):
+
+```sh
+open --env "DEEPTUTOR_MANIM_PYTHON=$HOME/.venvs/deeptutor-manim/bin/python" \
+  -a "/Applications/Open DeepTutor.app"
+```
+
+FFmpeg and, for formula scenes, `latex`, `dvisvgm` and the required TeX packages
+must also be available on the launch PATH or in the renderer environment's
+`bin` directory (`Scripts` on Windows). Module readiness includes these tools;
+plain text/geometry rendering can run without TeX. Interpreter import results
+are cached for up to 30 seconds, so allow that interval after installing packages.
+The first native import can take longer and has a 60-second timeout. Concurrent
+execution checks share one probe and its result, cached for 30 seconds after
+completion. The Web module inventory reads only recent cached results without
+waiting or starting imports; otherwise it reports Manim as unverified. Settings
+readiness and actual rendering check the runtime.
+
+An invalid explicit path or failed native import produces an actionable error;
+it never silently falls back to the bundled Python. Without the variable, the
+current backend Python is used as before. Source, wheel and Docker deployments
+can use the same variable. This is operator configuration, not a model or
+per-conversation setting.
+
+The renderer's Python starts with isolated imports, separate from the backend's
+`PYTHONPATH` and user site. A venv created from a hardened, signed bundled Python
+can retain that interpreter's library-validation restrictions; creating a venv
+alone does not solve a signing Team ID mismatch. Keep the desktop app's signing
+and macOS protections intact and use an independently maintained renderer.
+
 ## Editions
 
 | Target        | Name                                          | Short                   | Downloads                                                  |

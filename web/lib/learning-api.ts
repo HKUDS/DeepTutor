@@ -824,13 +824,14 @@ export function createMasteryTopic(
 export function updateMasteryTopicMap(
   pathId: string,
   modules: ModuleInit[],
+  expectedRevision: number,
 ): Promise<MasteryTopic> {
   return masteryJson(
     `/api/mastery-paths/topics/${encodeURIComponent(pathId)}/map`,
     {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ modules }),
+      body: JSON.stringify({ modules, expected_revision: expectedRevision }),
     },
     "update route",
   );
@@ -845,13 +846,14 @@ export function updateMasteryTopicMap(
 export function updateMasteryTopicSources(
   pathId: string,
   sources: TopicSourceInput[],
+  expectedRevision?: number,
 ): Promise<MasteryTopic> {
   return masteryJson(
     `/api/mastery-paths/topics/${encodeURIComponent(pathId)}/sources`,
     {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sources }),
+      body: JSON.stringify({ sources, expected_revision: expectedRevision }),
     },
     "update materials",
   );

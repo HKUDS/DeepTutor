@@ -67,6 +67,7 @@ vi.mock("@/lib/learning-api", async (importOriginal) => {
 
 const topic = {
   path_id: "topic_test",
+  path_revision: 4,
   name: "Two subjects",
   sources: [
     {
@@ -141,6 +142,6 @@ it("preselects stored materials and saves the edited list", async () => {
       excerpt: "",
       available: true,
     },
-  ]);
+  ], 4);
   await waitFor(() => expect(onSaved).toHaveBeenCalledWith(topic));
 });

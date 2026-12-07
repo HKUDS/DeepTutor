@@ -273,8 +273,10 @@ export default function MasteryTopicPage() {
       const saved = await bindMasteryReviewStrategy(pathId, templateId);
       setTopic(saved);
       activity.refresh();
+      return true;
     } catch {
       setStrategyError(t("Could not save review strategy. Try again."));
+      return false;
     } finally {
       setStrategyBusy(false);
     }
@@ -290,19 +292,27 @@ export default function MasteryTopicPage() {
       const savedStrategy = templateId
         ? await updateMasteryReviewStrategy(templateId, input)
         : await createMasteryReviewStrategy(input);
-      const savedTopic = await bindMasteryReviewStrategy(
-        pathId,
-        savedStrategy.template_id,
-      );
-      setTopic(savedTopic);
-      await loadStrategies();
-      activity.refresh();
+      setStrategies((current) => {
+        if (templateId) {
+          return current.map((strategy) =>
+            strategy.template_id === templateId ? savedStrategy : strategy,
+          );
+        }
+        // The catalog lists presets first, then custom strategies newest first.
+        return [
+          ...current.filter((strategy) => strategy.builtin),
+          savedStrategy,
+          ...current.filter((strategy) => !strategy.builtin),
+        ];
+      });
+      return savedStrategy.template_id;
     } catch (error) {
       setStrategyError(
         error instanceof Error
           ? error.message
           : t("Could not save review strategy. Try again."),
       );
+      return null;
     } finally {
       setStrategyBusy(false);
     }
@@ -727,6 +737,7 @@ export default function MasteryTopicPage() {
               )}
               </div>
               <ReviewTrail
+                key={pathId}
                 reviews={topic.reviews}
                 desiredRetention={
                   topic.review_settings?.desired_retention ??
@@ -741,10 +752,10 @@ export default function MasteryTopicPage() {
                   topic.review_settings?.strategy?.template_id ?? ""
                 }
                 strategyLoading={strategiesLoading}
-                strategyError={strategiesError}
+                strategyError={strategiesError ?? strategyError}
                 strategyBusy={strategyBusy}
-                onStrategyChange={(value) => void handleStrategyChange(value)}
-                onRetryStrategies={() => void loadStrategies()}
+                onStrategyChange={handleStrategyChange}
+                onRetryStrategies={strategiesError ? loadStrategies : undefined}
                 onStrategySave={handleStrategySave}
                 onStrategyDuplicate={handleStrategyDuplicate}
                 onStrategyDelete={handleStrategyDelete}

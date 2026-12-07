@@ -77,6 +77,9 @@ vi.mock("@/components/research/ResearchConfigPanel", () => ({
 const { default: StandaloneComposer } = await import(
   "@/components/chat/home/StandaloneComposer"
 );
+const { listKnowledgeBases } = await import(
+  "@/features/knowledge/api/catalog"
+);
 
 type ComposerSend = (content: string) => Promise<void> | void;
 
@@ -153,6 +156,35 @@ describe("StandaloneComposer smoke", () => {
       await onSend("");
     });
     expect(harness.submitted).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends a workspace-listed agent by its account ref", async () => {
+    // Inside a workspace, account-level agents come back as `account:kb:<name>`.
+    vi.mocked(listKnowledgeBases).mockResolvedValueOnce([
+      {
+        id: "account:kb:max",
+        name: "max",
+        metadata: { type: "subagent", agent_kind: "opencode" },
+      },
+    ] as Awaited<ReturnType<typeof listKnowledgeBases>>);
+    await mount();
+
+    act(() => {
+      (harness.composerProps!.onSelectAgent as (name: string | null) => void)(
+        "max",
+      );
+    });
+    expect(harness.composerProps!.selectedAgent).toBe("max");
+
+    await act(async () => {
+      await (harness.composerProps!.onSend as ComposerSend)("hello");
+    });
+    expect(lastSubmission()).toEqual(
+      expect.objectContaining({
+        knowledgeBases: ["account:kb:max"],
+        subagentBudget: 3,
+      }),
+    );
   });
 
   it("locks the send while a turn is streaming", async () => {
