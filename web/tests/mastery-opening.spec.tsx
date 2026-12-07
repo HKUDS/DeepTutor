@@ -1,5 +1,5 @@
 import { StrictMode, useCallback } from "react";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ChatStateAdapterProvider,
@@ -411,4 +411,19 @@ it("only admits the exact committed draft and configuration", () => {
     expect(isMasteryDraftSendReady({ ...ready, ...override })).toBe(
       false,
     );
+});
+
+
+it("retries the named due items when the first submission is declined", () => {
+  const pathId = "needs-retry";
+  const prompt = "Review quadratics and parabolas";
+  setPendingPrompt(prompt, masteryOpeningScope(pathId, "review"));
+  const submit = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+  const view = renderHook(({ busy }) => useMasteryOpening({
+    pathId, topicReady: true, hasMessages: false, sessionLoading: false,
+    sessionError: null, sessionMode: "review", isStreaming: busy, submit,
+  }), { initialProps: { busy: false } });
+  view.rerender({ busy: true });
+  view.rerender({ busy: false });
+  expect(submit.mock.calls).toEqual([[prompt], [prompt]]);
 });
