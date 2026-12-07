@@ -9,7 +9,7 @@ import {
 import { useAppShell } from "../../context/AppShellContext";
 
 const MONOSPACE =
-  'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace';
+  'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", var(--font-hangul), monospace';
 
 const PLAIN_LANGS = new Set(["", "text", "txt", "plain", "plaintext", "none"]);
 const DEFAULT_CODE_BLOCK_BACKGROUND = "#1f2937";

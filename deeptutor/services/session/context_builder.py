@@ -364,6 +364,26 @@ class HistoryBudgetExceeded(ValueError):
         )
 
 
+def without_current_message(
+    messages: list[dict[str, Any]], current_message_id: int | str | None
+) -> list[dict[str, Any]]:
+    """Drop the turn's own saved user row from the end of its history.
+
+    A regenerated turn reuses the user message that is already stored, so the
+    ancestor walk ends on that row. The answer loop appends the turn's user
+    message itself; leaving the stored copy in the history sends the question
+    to the model twice.
+    """
+    if (
+        current_message_id is not None
+        and messages
+        and messages[-1].get("role") == "user"
+        and str(messages[-1].get("id")) == str(current_message_id)
+    ):
+        return messages[:-1]
+    return messages
+
+
 class ContextBuilder:
     """Construct history against a bounded plan plus optional summary trace.
 
@@ -698,13 +718,17 @@ class ContextBuilder:
         language: str = "en",
         on_event: Callable[[StreamEvent], Awaitable[None]] | None = None,
         leaf_message_id: int | str | None = None,
+        current_message_id: int | str | None = None,
     ) -> ContextBuildResult:
         session = await self.store.get_session(session_id)
         # When ``leaf_message_id`` is given (edit-branch turn), only the
         # ancestor path of that message is included in context — sibling
-        # branches at any depth are excluded.
-        messages = await self.store.get_messages_for_context(
-            session_id, leaf_message_id=leaf_message_id
+        # branches at any depth are excluded. ``current_message_id`` names a
+        # stored user row that this turn is answering (regenerate), which the
+        # answer loop sends as the new user message, not as history.
+        messages = without_current_message(
+            await self.store.get_messages_for_context(session_id, leaf_message_id=leaf_message_id),
+            current_message_id,
         )
         if session is None:
             return ContextBuildResult([], "", "", [], 0, self._history_budget(llm_config))
