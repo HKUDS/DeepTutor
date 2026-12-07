@@ -33,9 +33,8 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from deeptutor.core.reasoning_efforts import normalize_reasoning_effort
 from deeptutor.services.llm.config import get_llm_config
-from deeptutor.services.llm.reasoning_params import RETRY_REASONING_EFFORT, THINKING_OFF_EFFORTS
+from deeptutor.services.llm.reasoning_params import RETRY_REASONING_EFFORT, retry_effort_for
 from deeptutor.utils.json_parser import parse_json_response
 
 
@@ -51,9 +50,7 @@ def retry_reasoning_effort() -> str | None:
         configured = get_llm_config().reasoning_effort
     except Exception:
         return RETRY_REASONING_EFFORT
-    if normalize_reasoning_effort(configured) in THINKING_OFF_EFFORTS:
-        return None
-    return RETRY_REASONING_EFFORT
+    return retry_effort_for(configured)
 
 
 def json_payload_is_usable(payload: Any, expected_key: str | None) -> bool:
