@@ -39,8 +39,8 @@ class VolcengineEmbeddingAdapter(BaseEmbeddingAdapter):
         key = self._key_pool.next() if self._key_pool else self.api_key
         headers = {"Authorization": f"Bearer {key}", **self.extra_headers}
         timeout = httpx.Timeout(self.request_timeout, connect=10)
-        vectors = []
-        usage = {}
+        vectors: list[list[float]] = []
+        usage: dict[str, int | float] = {}
         for inputs in batches:
             payload = {"model": model, "input": inputs, "encoding_format": "float"}
             dimensions = request.dimensions or self.dimensions
