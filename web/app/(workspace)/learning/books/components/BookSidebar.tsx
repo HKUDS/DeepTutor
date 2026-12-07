@@ -10,6 +10,7 @@ import {
   Download,
   Loader2,
   RotateCcw,
+  X,
 } from "lucide-react";
 import { bookApi } from "@/lib/book-api";
 import { useTranslation } from "react-i18next";
@@ -62,6 +63,8 @@ export interface BookSidebarProps {
   rebuilding?: boolean;
   visitedPageIds?: string[];
   bookmarkedPageIds?: string[];
+  /** Rendered in the mobile drawer: the control closes the drawer, not the rail. */
+  onClose?: () => void;
 }
 
 export default function BookSidebar({
@@ -74,6 +77,7 @@ export default function BookSidebar({
   rebuilding = false,
   visitedPageIds,
   bookmarkedPageIds,
+  onClose,
 }: BookSidebarProps) {
   const { t } = useTranslation();
   const [collapsed, setCollapsed] = useState(false);
@@ -89,7 +93,7 @@ export default function BookSidebar({
 
   if (collapsed) {
     return (
-      <aside className="flex h-full w-14 flex-col items-center gap-3 bg-[rgb(var(--dt-ink,55_53_47)/0.022)] px-2 py-4">
+      <aside aria-label={t("Chapters")} className="flex h-full w-14 flex-col items-center gap-3 bg-[rgb(var(--dt-ink,55_53_47)/0.022)] px-2 py-4">
         <Tooltip label={t("All books")}>
           <button
             onClick={onBackToLibrary}
@@ -138,7 +142,7 @@ export default function BookSidebar({
   }
 
   return (
-    <aside className="flex h-full w-[232px] flex-col gap-3 bg-[rgb(var(--dt-ink,55_53_47)/0.022)] px-3 py-4">
+    <aside aria-label={t("Chapters")} className="flex h-full w-[232px] flex-col gap-3 bg-[rgb(var(--dt-ink,55_53_47)/0.022)] px-3 py-4">
       <div className="flex items-center justify-between gap-2">
         <button
           onClick={onBackToLibrary}
@@ -146,13 +150,18 @@ export default function BookSidebar({
         >
           <ArrowLeft className="h-3.5 w-3.5" /> {t("All books")}
         </button>
-        <Tooltip label={t("Collapse chapters")}>
+        <Tooltip label={onClose ? t("Close") : t("Collapse chapters")}>
           <button
-            onClick={() => setCollapsed(true)}
-            aria-label={t("Collapse chapters")}
+            onClick={() => (onClose ? onClose() : setCollapsed(true))}
+            aria-label={onClose ? t("Close") : t("Collapse chapters")}
+            autoFocus={Boolean(onClose)}
             className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)]/40 hover:text-[var(--foreground)]"
           >
-            <ChevronLeft className="h-3.5 w-3.5" />
+            {onClose ? (
+              <X className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronLeft className="h-3.5 w-3.5" />
+            )}
           </button>
         </Tooltip>
       </div>
