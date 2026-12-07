@@ -515,9 +515,27 @@ function scanFragmentStart(line: string, commandIndex: number): number {
   return i;
 }
 
+/** Look up group and script context once, including for backtracked starts. */
+function blockedFragmentStarts(line: string): Uint8Array {
+  const blocked = new Uint8Array(line.length);
+  let depth = 0;
+  let previous = "";
+  let escaped = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    blocked[i] = Number(depth > 0 || previous === "^" || previous === "_");
+    if (!escaped && ch === "{") depth += 1;
+    if (!escaped && ch === "}") depth = Math.max(0, depth - 1);
+    if (ch !== " " && ch !== "\t") previous = escaped ? "" : ch;
+    escaped = !escaped && ch === "\\";
+  }
+  return blocked;
+}
+
 function wrapBareLatexInLine(line: string): string {
   if (!line.includes("\\")) return line;
 
+  const blocked = blockedFragmentStarts(line);
   const stopAtPipe = /^\s*\|/.test(line);
   let out = "";
   let i = 0;
@@ -543,6 +561,7 @@ function wrapBareLatexInLine(line: string): string {
 
     if (
       end <= i ||
+      blocked[start] ||
       fragment.includes("$") ||
       fragment.includes("`") ||
       fragment.includes(MASK_PREFIX) ||

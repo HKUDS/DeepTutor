@@ -69,6 +69,21 @@ test("bare LaTeX inside a table cell stays inside its cell", () => {
   );
 });
 
+test("a trigger inside an open group or script does not split the expression", () => {
+  // `\tau` is an operand of the superscript group, not the start of a formula.
+  // Wrapping from the command would put a `$` inside `{…}` (`x^{($\tau)$}`)
+  // and break the surrounding expression.
+  assert.equal(normalizeMathMarkup("x^{(\\tau)}"), "x^{(\\tau)}");
+  assert.equal(normalizeMathMarkup("x^\\tau"), "x^\\tau");
+  assert.equal(normalizeMathMarkup("x^{2\\tau}"), "x^{2\\tau}");
+  // A top-level trigger later on the line still wraps normally; the open group
+  // ahead of it stays byte-for-byte intact.
+  assert.equal(
+    normalizeMathMarkup("\\t p_x^{(\\tau)}=\\prod_j \\t p_x'^{(j)}"),
+    "\\t p_x^{(\\tau)}=$\\prod_j \\t p_x'^{(j)}$",
+  );
+});
+
 test("bare single-letter scripts in question stems and options render as math (#2805)", () => {
   const cases = [
     ["谐振频率 f_0 = 20 MHz，品质因数 Q_0 = 100，通频带 B_{0.707} = 0.4 MHz。",
