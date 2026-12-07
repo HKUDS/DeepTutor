@@ -1,4 +1,5 @@
 {
+  "Retrieved figure": "検索結果の図",
   "Scheduled task": "スケジュールしたタスク",
   "{{task}} triggered": "{{task}}を開始しました",
   "Partially correct": "部分的に正解",
@@ -2282,6 +2283,9 @@
   "Remote Apache Tika server. Broad format support, no local install or model downloads. Point at an existing tika-server container.": "リモートの Apache Tika サーバーです。幅広い形式に対応し、ローカルへのインストールやモデルのダウンロードは不要です。既存の tika-server コンテナを指定してください。",
   "A key is saved. Type to replace it; leave blank to keep it.": "キーは保存済みです。置き換える場合は入力し、そのままにする場合は空欄にしてください。",
   "Choose where parsing runs: the in-process docling package (local) or a Docling Serve server (remote).": "解析を実行する場所を選択します：インプロセスの docling パッケージ（ローカル）または Docling Serve サーバー（リモート）。",
+  "PaddleOCR AI Studio": "PaddleOCR AI Studio",
+  "AI Studio access token": "AI Studio のアクセストークン",
+  "Send PDFs and images to PaddleOCR AI Studio for layout-aware Markdown extraction.": "PDF と画像を PaddleOCR AI Studio に送信し、ページのレイアウトを考慮して Markdown を抽出します。",
   "Docling backend": "Docling バックエンド",
   "Docling (local)": "Docling（ローカル）",
   "Documents are sent to a Docling Serve server for conversion.": "ドキュメントは変換のため Docling Serve サーバーに送信されます。",
@@ -6903,5 +6907,6 @@
   "One API key, every model.": "1つの API キーで主要モデルを利用。",
   "Sponsor": "スポンサー",
   "Get ModelGo Key": "ModelGo キーを取得",
-  "Configure in Settings": "設定へ進む"
+  "Configure in Settings": "設定へ進む",
+  "partners.invocationDeclined": "却下"
 }

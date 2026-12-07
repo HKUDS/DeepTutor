@@ -51,10 +51,13 @@ class CoverageGap(LessonUnavailable):
     retrieval and inspection and returns the same gap (#2363).
     """
 
-    def __init__(self, message: str, *, missing: str = "", retry_prepare: bool = False):
+    def __init__(
+        self, message: str, *, missing: str = "", retry_prepare: bool = False, evidence_id: str = ""
+    ):
         super().__init__(message)
         self.missing = missing
         self.retry_prepare = retry_prepare
+        self.evidence_id = evidence_id
 
 
 def covered_scope(evidence: dict[str, Any]) -> list[str]:
@@ -320,6 +323,23 @@ def selected_scope(
     return scope
 
 
+def _lesson_embedding_entry(kb_ref: str, kb_dir: Path) -> dict[str, Any] | None:
+    """Read internal binding fields only for the authorized physical KB."""
+    from deeptutor.core.errors import AccessError
+    from deeptutor.multi_user.knowledge_access import resolve_kb, resolve_kb_metadata
+    from deeptutor.services.config.knowledge_base_config import KnowledgeBaseConfigService
+
+    try:
+        resource = resolve_kb(kb_ref, require_write=False)
+    except AccessError:
+        return None
+    if resource is None or (Path(resource.base_dir) / resource.name).resolve() != kb_dir.resolve():
+        return None
+    catalog = KnowledgeBaseConfigService(Path(resource.base_dir) / "kb_config.json")
+    entry = catalog.get_all_configs().get("knowledge_bases", {}).get(resource.name)
+    return entry if isinstance(entry, dict) else (resolve_kb_metadata(kb_ref) or {})
+
+
 def ready_index_storage(kb_ref: str, kb_dir: Path) -> Path | None:
     """Return the completed index that the knowledge base's own provider reads.
 
@@ -328,8 +348,7 @@ def ready_index_storage(kb_ref: str, kb_dir: Path) -> Path | None:
     GraphRAG and LightRAG publish a provider signature instead, so their newest
     provider-ready version is the index they read.
     """
-    from deeptutor.multi_user.knowledge_access import resolve_kb_metadata
-    from deeptutor.services.rag.embedding_binding import entry_signature
+    from deeptutor.services.rag.embedding_binding import binding_status, entry_signature
     from deeptutor.services.rag.factory import (
         normalize_provider_name,
         provider_uses_embedding_versions,
@@ -337,12 +356,35 @@ def ready_index_storage(kb_ref: str, kb_dir: Path) -> Path | None:
     from deeptutor.services.rag.index_probe import latest_ready_provider_version
     from deeptutor.services.rag.index_versioning import resolve_storage_dir_for_read
 
-    entry = resolve_kb_metadata(kb_ref) or {}
+    entry = _lesson_embedding_entry(kb_ref, kb_dir)
+    if entry is None:
+        return None
     provider = normalize_provider_name(entry.get("rag_provider"))
     if provider_uses_embedding_versions(provider):
-        return resolve_storage_dir_for_read(kb_dir, entry_signature(entry))
+        if entry.get("embedding_selection") and binding_status(entry, kb_dir=kb_dir)[0] != "ready":
+            return None
+        return resolve_storage_dir_for_read(kb_dir, entry_signature(entry, kb_dir=kb_dir))
     ready = latest_ready_provider_version(kb_dir, provider)
     return Path(str(ready["storage_path"])) if ready else None
+
+
+async def _bound_lesson_search(pipeline, kb_ref: str, kb_dir: Path, query: str, **kwargs):
+    """Direct lesson retrieval must use the same bound index as readiness."""
+    from contextlib import nullcontext
+
+    from deeptutor.services.embedding.config import embedding_config_scope
+    from deeptutor.services.rag.embedding_binding import binding_status
+
+    entry = _lesson_embedding_entry(kb_ref, kb_dir)
+    if entry is None:
+        raise LessonUnavailable("Access to the selected knowledge base is unavailable.")
+    config = None
+    if entry.get("embedding_selection"):
+        state, config = binding_status(entry, kb_dir=kb_dir)
+        if state != "ready":
+            raise LessonUnavailable("The selected index has an unavailable embedding binding.")
+    with embedding_config_scope(config) if config is not None else nullcontext():
+        return await pipeline.search(query, kb_dir.name, **kwargs)
 
 
 def describe_skipped(skipped: list[str]) -> str:
@@ -571,7 +613,12 @@ def validate_evidence(
             "This objective's source packet is incomplete and cannot authorize an arbitrary "
             "assessment." + detail
         )
-    raise CoverageGap(message, missing=missing[:500], retry_prepare=focus_only)
+    raise CoverageGap(
+        message,
+        missing=missing[:500],
+        retry_prepare=focus_only,
+        evidence_id=str(evidence.get("id") or ""),
+    )
 
 
 def assessment_evidence(progress: Any, kp_id: str) -> dict[str, Any]:
@@ -947,8 +994,13 @@ async def prepare_lesson(
                         query, [n for n in nodes if n.score is not None and n.score > 0]
                     )
                 else:
-                    result = await pipeline.search(
-                        query[:400], index["name"], top_k=8, document_keys=index["keys"]
+                    result = await _bound_lesson_search(
+                        pipeline,
+                        kb,
+                        Path(index["base_dir"]) / index["name"],
+                        query[:400],
+                        top_k=8,
+                        document_keys=index["keys"],
                     )
                 if result.get("needs_reindex") or result.get("error_type"):
                     raise LessonUnavailable(

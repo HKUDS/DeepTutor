@@ -968,7 +968,8 @@ async def build_settings_readiness() -> dict[str, Any]:
                 from deeptutor.services.rag.preflight import engine_preflight
 
                 binding_state, embedding = binding_status(
-                    manager.config.get("knowledge_bases", {}).get(name, {})
+                    manager.config.get("knowledge_bases", {}).get(name, {}),
+                    kb_dir=manager.base_dir / name,
                 )
                 with embedding_config_scope(embedding) if embedding else nullcontext():
                     prerequisites_ready = binding_state not in {
