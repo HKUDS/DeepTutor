@@ -666,3 +666,27 @@ def test_strategy_api_rejects_boolean_intervals(client):
         "/api/mastery-paths/review-strategies", json={"name": "Invalid", "intervals": intervals}
     )
     assert response.status_code == 422
+
+
+def test_failed_custom_round_advances_once_and_matches_replay():
+    scheduler = SpacedRepetitionScheduler(
+        interval_sequences={kind: [1, 2, 4, 8] for kind in KnowledgeType}
+    )
+    kind = KnowledgeType.CONCEPT
+    start = 1_700_000_000.0
+    first = LearningEvidence(
+        knowledge_point_id="kp", timestamp=start, result="incorrect", quality=0.0
+    )
+    state = scheduler.replay(kind, [first])
+    assert state.scheduled_round == 1
+    assert state.scheduled_after_failure
+    recovery = LearningEvidence(
+        knowledge_point_id="kp",
+        timestamp=state.next_review_at + 4 * 86400,
+        result="correct",
+        quality=1.0,
+    )
+    scheduler.schedule_review(state, kind, recovery)
+    assert state.scheduled_round == 2
+    assert not state.scheduled_after_failure
+    assert state == scheduler.replay(kind, [first, recovery])
