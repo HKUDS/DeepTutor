@@ -47,6 +47,7 @@ from .embedding_endpoint import (
     embedding_endpoint_validation_error,
     gemini_default_embedding_endpoint,
     normalize_embedding_endpoint_for_display,
+    volcengine_embedding_endpoint,
 )
 from .loader import load_config_with_main
 from .model_catalog import (
@@ -119,6 +120,11 @@ SEARCH_PROVIDERS: dict[str, SearchProviderSpec] = {
         requires_api_key=True,
         soft_fallback=False,
         supports_answer=True,
+    ),
+    "doubao_custom": SearchProviderSpec(
+        label="Doubao Search Custom",
+        requires_api_key=True,
+        soft_fallback=False,
     ),
     "bocha": SearchProviderSpec(label="Bocha", requires_api_key=True, soft_fallback=False),
     "zhipu": SearchProviderSpec(label="Zhipu", requires_api_key=True, soft_fallback=False),
@@ -339,6 +345,17 @@ EMBEDDING_PROVIDERS: dict[str, EmbeddingProviderSpec] = {
         default_model="qwen3-vl-embedding",
         default_dim=2560,
         max_batch_items=20,
+        multimodal=True,
+    ),
+    "volcengine": EmbeddingProviderSpec(
+        label="Volcengine Ark",
+        adapter="volcengine",
+        default_api_base=EMBEDDING_PROVIDER_DEFAULT_ENDPOINTS["volcengine"],
+        keywords=("volcengine", "doubao", "doubao-embedding", "火山引擎", "方舟"),
+        is_local=False,
+        default_model="doubao-embedding-vision-251215",
+        default_dim=2048,
+        max_batch_items=16,
         multimodal=True,
     ),
     "custom": EmbeddingProviderSpec(
@@ -1325,6 +1342,8 @@ def resolve_embedding_runtime_config(
             # and only Embedding 2 defaults to it — see
             # gemini_default_embedding_endpoint for why 001 stays where it was.
             api_base = gemini_default_embedding_endpoint(resolved_model)
+        elif provider_name == "volcengine":
+            api_base = volcengine_embedding_endpoint(resolved_model)
         elif spec.default_api_base:
             api_base = spec.default_api_base
     if provider_name == "lemonade" and api_base:

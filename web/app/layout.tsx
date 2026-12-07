@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Lora } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import "@/features/ui-layout/classic/classic.css";
 import "@/features/ui-layout/modern/modern.css";
@@ -28,6 +29,28 @@ const fontSerif = Lora({
   preload: false,
 });
 
+// Hangul subset of Pretendard Variable 1.3.9 (SIL OFL 1.1; "Pretendard" is a
+// Reserved Font Name, so the subset is renamed — license in app/fonts/OFL.txt).
+// Geist and Lora cover Latin and stay first in every stack. This face has no
+// Hanzi or kana, and its unicode-range is Hangul only, so a page with no
+// Korean text never downloads it. Not preloaded: the variable file is the
+// full syllable set, and English routes should not pay for it.
+const fontHangul = localFont({
+  src: "./fonts/hangul-sans-variable.woff2",
+  display: "swap",
+  weight: "45 930",
+  style: "normal",
+  variable: "--font-hangul",
+  preload: false,
+  adjustFontFallback: false,
+  declarations: [
+    {
+      prop: "unicode-range",
+      value: "U+1100-11FF, U+3130-318F, U+A960-A97F, U+AC00-D7A3, U+D7B0-D7FF",
+    },
+  ],
+});
+
 export const viewport: Viewport = { interactiveWidget: "resizes-content" };
 
 export const metadata: Metadata = {
@@ -52,7 +75,7 @@ export default function RootLayout({
       lang="en"
       suppressHydrationWarning
       data-scroll-behavior="smooth"
-      className={`${fontSans.variable} ${fontSerif.variable}`}
+      className={`${fontSans.variable} ${fontSerif.variable} ${fontHangul.variable}`}
     >
       <head>
         <ThemeScript />
