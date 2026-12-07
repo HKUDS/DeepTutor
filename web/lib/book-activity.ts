@@ -200,9 +200,15 @@ function preparationRows(
   const sweepChunks = progress.exploration.chunkCount || quality?.chunk_count || 0;
   // No sources selected is not a failure and not a silence — it is why the
   // book reads the way it does, so it gets said outright.
+  //
+  // ``requested_kbs`` only covers knowledge bases. A book built from notes,
+  // chats or documents has none, yet it is not unsourced: it must not be told
+  // it reads from general knowledge (#2762 review).
   const noSources =
     !!quality &&
     !(quality.requested_kbs || []).length &&
+    !(book?.knowledge_bases || []).length &&
+    !(book?.sources || []).length &&
     !sweepChunks &&
     !explorationFailed;
   const sweepDone = Boolean(quality) || stage("exploration").state === "completed";

@@ -28,7 +28,11 @@ import { KATEX_COMMANDS, isKnownLatexCommand, isMathTriggerCommand } from "./lat
 const FENCE_LINE_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const INLINE_CODE_SPAN_RE = /(`+)([^`\n]+?)\1/g;
 // `$$...$$` first so a display span is never split into two inline ones.
-const MATH_SPAN_RE = /\$\$[\s\S]*?\$\$|\$(?!\s)(?:\\.|[^$\n])*?(?<!\s)\$/g;
+// Escaped dollars (`\$`, written by `escapeStrayDollars`) are literal text,
+// not delimiters. Without the lookbehind, a body escaped on one pass was
+// re-read as math by the masking pass and split into new, invalid spans.
+const MATH_SPAN_RE =
+  /(?<!\\)\$\$[\s\S]*?(?<!\\)\$\$|(?<!\\)\$(?!\s)(?:\\.|[^$\n])*?(?<!\s)(?<!\\)\$/g;
 const CJK_RE =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]|[，。、；：？！（）《》「」【】…—]/u;
 const LATEX_STRUCTURE_RE = /\\[a-zA-Z]+|[\^_]|\\\\/;
@@ -241,8 +245,16 @@ function plausibleMathBody(body: string, tight: boolean): boolean {
   if (!value || value.length > 400 || value.includes("\n\n")) return false;
   if (value.includes(MASK_PREFIX)) return false;
 
-  // Real LaTeX structure settles it, either way round.
-  if (LATEX_STRUCTURE_RE.test(value)) return commandsAreKnown(value);
+  // Real LaTeX structure settles it, either way round — except that a body
+  // whose braces never close is not a formula any renderer can show. That is
+  // what a reply cut at the output limit mid-argument looks like after the
+  // continuation repeats the formula prefix (`$E(L_1)=\dfrac{$E(L_1)=…`):
+  // KaTeX gets an argument-less `\dfrac{` and paints one red error across the
+  // line. Treat it as prose so the dollars are escaped and the readable text
+  // survives; a span that closes its braces later is re-evaluated next render.
+  if (LATEX_STRUCTURE_RE.test(value)) {
+    return commandsAreKnown(value) && bracesBalanced(value);
+  }
 
   if (value.length > 60) return false;
 
@@ -256,6 +268,23 @@ function plausibleMathBody(body: string, tight: boolean): boolean {
   // Latin prose gives itself away with words. `x + y`, `f(x)` and `E = mc` are
   // all formulas; "5 and the value of " is not.
   return wordsAreMath(value, 3);
+}
+
+/**
+ * Tighten a loose formula body without leaving a backslash on the closing
+ * delimiter's doorstep.
+ *
+ * `\ ` is LaTeX's control space, not padding. Trimming it from `$\psi(0)=\ $`
+ * leaves `\psi(0)=\`, whose final backslash escapes the closing `$`, so the
+ * span never closes and the rest of the line is read as source. Restore the
+ * control space and close it with an empty group (`\ {}`): the space still
+ * renders, while the closing delimiter follows `}`, so the span stays tight
+ * and our own masking regex can see it.
+ */
+function tightenInlineMathBody(body: string): string {
+  const trimmed = body.trim();
+  const trailingBackslashes = trimmed.match(/\\+$/)?.[0].length ?? 0;
+  return trailingBackslashes % 2 === 1 ? `${trimmed} {}` : trimmed;
 }
 
 /**
@@ -294,20 +323,20 @@ function backtickedLatex(inner: string, mathContext: boolean): string | null {
 
   // The model wrapped an already-delimited formula in backticks.
   const displayWrapped = /^\$\$([\s\S]+)\$\$$/.exec(value);
-  if (displayWrapped) return `$$${displayWrapped[1].trim()}$$`;
+  if (displayWrapped) return `$$${tightenInlineMathBody(displayWrapped[1])}$$`;
   const inlineWrapped = /^\$([^$]+)\$$/.exec(value);
-  if (inlineWrapped) return `$${inlineWrapped[1].trim()}$`;
+  if (inlineWrapped) return `$${tightenInlineMathBody(inlineWrapped[1])}$`;
 
   // Bare LaTeX in a code span — `\overline{A+B}=\bar{A}\bar{B}`. Demanding a
   // trigger command keeps `$PATH`, `npm run dev` and `a[i] = b` as code.
   if (value.includes("$")) return null;
   if (!hasTriggerCommand(value)) {
     return mathContext && looksLikePlainMathExpression(value)
-      ? `$${value}$`
+      ? `$${tightenInlineMathBody(value)}$`
       : null;
   }
   if (!commandsAreKnown(value) || !bracesBalanced(value)) return null;
-  return `$${value}$`;
+  return `$${tightenInlineMathBody(value)}$`;
 }
 
 // ---------------------------------------------------------------------------
@@ -360,7 +389,7 @@ function convertParenDelimiters(text: string): string {
       return line.replace(pattern, (match, expr: string) => {
         const body = expr.trim();
         if (!body || body.includes("$")) return match;
-        return `$${body}$`;
+        return `$${tightenInlineMathBody(body)}$`;
       });
     })
     .join("\n");
@@ -617,7 +646,7 @@ function escapeStrayDollars(text: string): string {
       continue;
     }
 
-    out += `$${body.trim()}$`;
+    out += `$${tightenInlineMathBody(body)}$`;
     i = close + 1;
   }
 

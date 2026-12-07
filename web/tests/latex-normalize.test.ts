@@ -316,3 +316,48 @@ test("the routing predicates answer on their own terms", () => {
   assert.equal(hasBareLatexTrigger("C:\\Users\\frank"), false);
   assert.equal(hasBareLatexTrigger("no backslash"), false);
 });
+
+// ---------------------------------------------------------------------------
+// inline formulas cut mid-argument
+// ---------------------------------------------------------------------------
+
+test("an inline formula cut mid-brace is escaped instead of failing KaTeX", () => {
+  // A token-limit cut left `$E(L_1)=\dfrac{`; the continuation repeated the
+  // prefix, so the stored line has three dollars, a duplicated lead and an
+  // argument-less `\dfrac{`. Escape the orphan dollar; the later complete span
+  // must still render.
+  const malformed =
+    "$E(L_1)=\\dfrac{$E(L_1)=\\dfrac{E(X^2)}{2\\mu}=\\dfrac{200}{2\\times10}=10$";
+
+  const result = normalizeMathMarkup(malformed);
+
+  assert.ok(result.includes("\\$E(L_1)=\\dfrac{"), result);
+  assert.ok(
+    result.includes(
+      "$E(L_1)=\\dfrac{E(X^2)}{2\\mu}=\\dfrac{200}{2\\times10}=10$",
+    ),
+    result,
+  );
+  assert.equal(normalizeMathMarkup(result), result, "idempotent");
+});
+
+test("a balanced inline fraction is still a formula", () => {
+  for (const input of [
+    "$E(L_1)=\\dfrac{E(X^2)}{2\\mu}=10$",
+    "$\\frac{1}{2}$",
+  ]) {
+    assert.equal(normalizeMathMarkup(input), input);
+  }
+});
+
+test("a trailing control space does not escape the closing dollar", () => {
+  // `\ ` is a LaTeX control space, often used to leave a blank in a template.
+  // Trimming it left `...=\` before the closing `$`, which escaped the
+  // delimiter and turned the rest of the line into raw source.
+  const input = "$\\psi(0)=\\ $？；$E(N)=\\ $？";
+  const result = normalizeMathMarkup(input);
+
+  assert.ok(result.includes("$\\psi(0)=\\ {}$"), result);
+  assert.ok(result.includes("$E(N)=\\ {}$"), result);
+  assert.equal(normalizeMathMarkup(result), result, "idempotent");
+});

@@ -98,6 +98,12 @@ export function PdfZoomControls({
   // against MAX_PDF_ZOOM left zoom-in enabled while every press was a no-op.
   const atFloor = !canZoomOut;
   const atCeiling = !canZoomIn;
+  const currentZoomLabel =
+    preference.mode === "text"
+      ? t("Fit text")
+      : preference.mode === "fit"
+        ? t("Fit page")
+        : `${effectivePercent}%`;
 
   return (
     <div
@@ -167,7 +173,7 @@ export function PdfZoomControls({
           type="button"
           aria-haspopup="menu"
           aria-expanded={open}
-          aria-label={t("Zoom level")}
+          aria-label={`${t("Zoom level")}: ${currentZoomLabel}`}
           onClick={() => setOpen((value) => !value)}
           // The percentage is the only feedback a step produces for a reader who
           // cannot see the page resize, so the value is announced when it

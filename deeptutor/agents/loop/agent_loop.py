@@ -126,6 +126,9 @@ MAX_REASONING_ONLY_RECOVERIES = 2
 # ``_forced_finish``). A tool call it returns anyway is not run; the model gets
 # one repair round, then the turn ends with the fallback answer.
 MAX_FORCED_FINISH_ATTEMPTS = 2
+# Internal markers capabilities put on messages to find them again (Mastery's
+# packet and its pages, runtime snapshots). They never go on the wire.
+_REQUEST_ONLY_KEYS = frozenset({"_context_snapshot", "_lesson_packet", "_lesson_pages"})
 # The SDK already retries failures that happen before response headers. These
 # short outer retries also cover SSE connections that fail before yielding any
 # user-visible output. Once output is visible, replay is unsafe because it can
@@ -804,11 +807,7 @@ class AgentLoop:
             request_messages = project(request_messages)
         projected_messages = deduplicate_user_images(
             [
-                {
-                    key: value
-                    for key, value in message.items()
-                    if key not in {"_context_snapshot", "_lesson_packet"}
-                }
+                {key: value for key, value in message.items() if key not in _REQUEST_ONLY_KEYS}
                 for message in request_messages
             ]
         )
