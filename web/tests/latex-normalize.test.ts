@@ -87,6 +87,28 @@ test("bare single-letter scripts in question stems and options render as math (#
   }
 });
 
+test("an uppercase scripted symbol applied to an argument is maths", () => {
+  // A mastery option written as plain text: `F_L(u)` is a distribution
+  // function applied to an argument, not an identifier. The lowercase form is
+  // usually a code call and must stay as written.
+  const option =
+    "ψ(u)=P(L>u)=1-F_L(u)，ψ(0)=1/(1+θ)，且 N 服从参数为 θ/(1+θ) 的几何分布";
+  assert.equal(hasMarkdownMath(option), true);
+  assert.equal(
+    normalizeMathMarkup(option),
+    "ψ(u)=P(L>u)=1-$F_L$(u)，ψ(0)=1/(1+θ)，且 N 服从参数为 θ/(1+θ) 的几何分布",
+  );
+  assert.equal(normalizeMathMarkup("call f_0() now"), "call f_0() now");
+  assert.equal(hasMarkdownMath("call f_0() now"), false);
+  // An uppercase name with a numeric script is an identifier, not a formula.
+  assert.equal(normalizeMathMarkup("call E_1() and X_1()"), "call E_1() and X_1()");
+  assert.equal(hasMarkdownMath("call E_1()"), false);
+  assert.equal(normalizeMathMarkup("type-D_1"), "type-D_1");
+  // A plain relative path is still a path, even with one separator.
+  assert.equal(normalizeMathMarkup("X_1/foo"), "X_1/foo");
+  assert.equal(hasMarkdownMath("X_1/foo"), false);
+});
+
 test("bare-script recovery preserves code, paths, links and ordinary identifiers", () => {
   for (const input of [
     "user_id report_2026 MAX_LEN snake_case foo_bar_baz",
