@@ -67,11 +67,14 @@ class GeminiTTSAdapter(BaseTTSAdapter):
             raise VoiceProviderError("Gemini TTS supports WAV or PCM in this adapter.")
         if config.speed is not None:
             raise VoiceProviderError("Gemini TTS has no speed parameter; use voice instructions.")
-        # Style control is prompt-level: the documented way to steer delivery is
-        # to lead the input text with a natural-language direction.
-        spoken = f"{config.instructions}: {text}" if config.instructions else text
+        part: dict[str, Any] = {"text": text}
+        if config.instructions:
+            if model_id in {"gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"}:
+                part["speechMetadata"] = {"style": config.instructions}
+            else:
+                part["text"] = f"{config.instructions}: {text}"
         payload: dict[str, Any] = {
-            "contents": [{"parts": [{"text": spoken}]}],
+            "contents": [{"parts": [part]}],
             "generationConfig": {
                 "responseModalities": ["AUDIO"],
                 "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}},

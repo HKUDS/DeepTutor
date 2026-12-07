@@ -123,6 +123,13 @@ class GeminiTTSTests(unittest.IsolatedAsyncioTestCase):
             "Say cheerfully: 你好",
         )
 
+    async def test_transcript_models_separate_style_from_spoken_text(self) -> None:
+        for model in ("gemini-3.8-flash-tts", "google/gemini-3.8-flash-lite-tts"):
+            config = self.config(model=model, instructions="Speak slowly")
+            _, requests = await self.invoke(config, gemini_response([b"ab"]))
+            parts = json.loads(requests[0].content)["contents"][0]["parts"]
+            self.assertEqual(parts, [{"text": "你好", "speechMetadata": {"style": "Speak slowly"}}])
+
     async def test_multi_part_audio_is_concatenated(self) -> None:
         chunks = [b"\x00\x01", b"\x02\x03", b"\x04\x05"]
         result, _ = await self.invoke(self.config(), gemini_response(chunks))
