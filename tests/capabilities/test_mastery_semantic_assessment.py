@@ -5,8 +5,7 @@ import pytest
 from deeptutor.learning.models import InteractionStatus
 from deeptutor.learning.service import MasteryInteractionError
 from tests.capabilities.test_mastery_question_groups import group, leaf
-
-pytest_plugins = ["tests.capabilities.test_mastery_question_groups"]
+from tests.capabilities.test_mastery_question_groups import service as service
 
 
 @pytest.mark.asyncio

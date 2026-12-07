@@ -2743,11 +2743,15 @@ class LearningService:
                     tx.put_interaction(interaction)
                 for index, attempt in evidence_matches.items():
                     event = tx.progress.learning_evidence[index]
+                    event.reference_answer = str(repair_receipt.get("reference_answer") or "")
+                    event.missing = str(repair_receipt.get("missing") or "")
                     event.feedback = repair_receipt["feedback"]
                     event.confidence = repair_receipt["confidence"]
                     event.result = attempt.result or (
                         "correct" if attempt.is_correct else "incorrect"
                     )
+                    if attempt.completes_question_id:
+                        event.hints_used = int(attempt.assistance_used or attempt.is_correct)
                     event.quality = {"correct": 1.0, "partial": 0.5, "incorrect": 0.0}[event.result]
                     if event.hints_used and attempt.is_correct:
                         event.quality = min(event.quality, 0.6)
