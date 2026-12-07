@@ -420,6 +420,28 @@ describe('ChatWorkspace smoke', () => {
     ))
   })
 
+  it('keeps a connected agent selected when a workspace lists it by account ref', async () => {
+    // Inside a workspace, account-level agents come back as `account:kb:<name>`.
+    fixture.listKnowledgeBases.mockResolvedValue([
+      { id: 'account:kb:max', name: 'max', metadata: { type: 'subagent', agent_kind: 'opencode' } },
+    ])
+    const view = renderWorkspace()
+    await waitFor(() => expect(fixture.composerProps!.connectedAgents).toEqual([
+      { name: 'max', kind: 'opencode' },
+    ]))
+
+    act(() => (fixture.composerProps!.onSelectAgent as (name: string | null) => void)('max'))
+    expect(fixture.adapter.setKBs).toHaveBeenLastCalledWith(['account:kb:max'])
+
+    fixture.adapter.setKBs.mockClear()
+    applyState({ knowledgeBases: ['account:kb:max'] })
+    view.rerender(<ChatWorkspace />)
+    await act(async () => {})
+    expect(fixture.composerProps!.selectedAgent).toBe('max')
+    // The stale-KB prune must not drop the agent it just selected.
+    expect(fixture.adapter.setKBs).not.toHaveBeenCalled()
+  })
+
   it('does not send an unresolved untouched draft', async () => {
     applyState({ knowledgeBasesInitialized: false })
     fixture.listKnowledgeBases.mockImplementation(() => new Promise(() => {}))

@@ -126,6 +126,9 @@ MAX_REASONING_ONLY_RECOVERIES = 2
 # ``_forced_finish``). A tool call it returns anyway is not run; the model gets
 # one repair round, then the turn ends with the fallback answer.
 MAX_FORCED_FINISH_ATTEMPTS = 2
+# Internal markers capabilities put on messages to find them again (Mastery's
+# packet and its pages, runtime snapshots). They never go on the wire.
+_REQUEST_ONLY_KEYS = frozenset({"_context_snapshot", "_lesson_packet", "_lesson_pages"})
 # The SDK already retries failures that happen before response headers. These
 # short outer retries also cover SSE connections that fail before yielding any
 # user-visible output. Once output is visible, replay is unsafe because it can
@@ -795,20 +798,19 @@ class AgentLoop:
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """``(request_messages, wire_messages)`` for one model call."""
         request_messages = with_transient_model_messages(messages, self._transient_model_messages)
-        # Current tool pixels take precedence over cached lesson pages. Neither
-        # belongs in the durable dialogue; the hook runs again on forced finish.
-        if lesson_messages and not has_image_parts(self._transient_model_messages):
+        # Keep lesson pages even when a tool returns images: Mastery anchors
+        # them right after the lesson packet so prompt-cache prefixes stay
+        # intact, lesson and tool images carry separate budgets, and
+        # deduplicate_user_images folds any overlap. Neither belongs in the
+        # durable dialogue; the hook runs again on forced finish.
+        if lesson_messages:
             request_messages = [*request_messages, *lesson_messages]
         project = getattr(self.pipeline, "project_model_request", None)
         if project is not None:
             request_messages = project(request_messages)
         projected_messages = deduplicate_user_images(
             [
-                {
-                    key: value
-                    for key, value in message.items()
-                    if key not in {"_context_snapshot", "_lesson_packet"}
-                }
+                {key: value for key, value in message.items() if key not in _REQUEST_ONLY_KEYS}
                 for message in request_messages
             ]
         )

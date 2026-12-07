@@ -454,7 +454,12 @@
    region-correct faces FIRST while keeping the Simplified Chinese ones as
    trailing fallbacks for machines without the regional fonts. `zh` and `en`
    match no rule here and keep the default stacks — do not reorder the shared
-   stacks to fix this, Chinese text would pick up Japanese glyph forms. */
+   stacks to fix this, Chinese text would pick up Japanese glyph forms.
+   Korean is the case the system faces do not cover: Nanum, Malgun Gothic and
+   Apple SD Gothic Neo are often absent, and Hangul then paints in a Chinese
+   face. `--font-hangul` (a Hangul-only webfont; see app/layout.tsx) is listed
+   directly after the Latin webfont so syllables resolve there without
+   changing Hanzi or kana. */
 .prose:lang(ja),
 .font-serif:lang(ja) {
   font-family:
@@ -495,6 +500,7 @@
 .font-serif:lang(ko) {
   font-family:
     var(--font-serif),
+    var(--font-hangul),
     'Nanum Myeongjo',
     'Batang',
     'Noto Serif KR',
@@ -512,6 +518,7 @@
 .font-sans:lang(ko) {
   font-family:
     var(--font-sans),
+    var(--font-hangul),
     'Nanum Gothic',
     'Malgun Gothic',
     'Apple SD Gothic Neo',

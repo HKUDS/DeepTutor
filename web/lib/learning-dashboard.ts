@@ -23,6 +23,11 @@ export interface PracticeEntry {
   /** The practice session the entry was recorded in; a set's entries share it. */
   session_id?: string | null
   session_title?: string | null
+  /** Where an entry without a session came from: an imported file, a book, a partner. */
+  origin_type?: string
+  origin_ref?: string
+  material_id?: string
+  material_title?: string
 }
 export interface LearningSources {
   books: Located<Book>[]
@@ -65,37 +70,56 @@ function practiceQuestionActivity(entry: Located<PracticeEntry>): LearningActivi
 }
 
 /**
- * Practice rows, one per practice set: the questions recorded in one session
- * collapse into a single row titled by that session and counted, expandable
- * to each question. An entry without a shared session — or a session that
- * produced only one — keeps a row of its own, exactly as before.
+ * The practice set an entry belongs to: the session it was recorded in or,
+ * without one, its origin. An imported file, a book or a partner records its
+ * questions without a session; each import is its own origin, so one file is
+ * one set rather than a row per question.
+ */
+function practiceSet(entry: PracticeEntry): { id: string; title: string } | null {
+  const sessionId = (entry.session_id ?? '').trim()
+  if (sessionId) return { id: `session:${sessionId}`, title: (entry.session_title ?? '').trim() }
+  const originRef = (entry.origin_ref ?? '').trim()
+  if (!originRef) return null
+  return {
+    id: `origin:${entry.origin_type ?? ''}:${originRef}:${(entry.material_id ?? '').trim()}`,
+    title: (entry.material_title ?? '').trim(),
+  }
+}
+
+/**
+ * Practice rows, one per practice set: the questions of one set collapse into
+ * a single row titled by that set and counted, expandable to each question.
+ * An entry without a set — or a set that holds only one — keeps a row of its
+ * own, exactly as before.
  */
 function practiceActivity(entries: readonly Located<PracticeEntry>[]): LearningActivity[] {
-  const bySession = new Map<string, Located<PracticeEntry>[]>()
+  const bySet = new Map<
+    string,
+    { id: string; title: string; questions: Located<PracticeEntry>[] }
+  >()
   const rows: LearningActivity[] = []
   for (const entry of entries) {
-    const sessionId = (entry.session_id ?? '').trim()
-    if (!sessionId) {
+    const set = practiceSet(entry)
+    if (!set) {
       rows.push(practiceQuestionActivity(entry))
       continue
     }
-    const groupKey = `${entry.content_workspace_id || ''}:${sessionId}`
-    bySession.set(groupKey, [...(bySession.get(groupKey) ?? []), entry])
+    const groupKey = `${entry.content_workspace_id || ''}:${set.id}`
+    const group = bySet.get(groupKey) ?? { ...set, questions: [] }
+    group.title ||= set.title
+    group.questions.push(entry)
+    bySet.set(groupKey, group)
   }
-  for (const questions of bySession.values()) {
+  for (const { id, title: setTitle, questions } of bySet.values()) {
     if (questions.length === 1) {
       rows.push(practiceQuestionActivity(questions[0]))
       continue
     }
     const workspaceId = questions[0].content_workspace_id || ''
-    const sessionId = (questions[0].session_id ?? '').trim()
     const newest = questions.reduce((a, b) => ((b.updated_at || b.created_at) > (a.updated_at || a.created_at) ? b : a))
-    const title =
-      questions
-        .map(question => (question.session_title ?? '').trim())
-        .find(Boolean) || newest.question
+    const title = setTitle || newest.question
     rows.push({
-      key: `practice:${workspaceId}:session:${sessionId}`,
+      key: `practice:${workspaceId}:${id}`,
       kind: 'practice' as const,
       title,
       href: scopedUrl(practiceRoute(undefined, ''), workspaceId),

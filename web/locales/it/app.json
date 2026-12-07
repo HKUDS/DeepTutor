@@ -1,4 +1,5 @@
 {
+  "Retrieved figure": "Figura recuperata",
   "Scheduled task": "Attività pianificata",
   "{{task}} triggered": "{{task}} avviata",
   "language.english": "English",
@@ -1393,6 +1394,8 @@
   "Target level": "Livello obiettivo",
   "Estimated chapters": "Capitoli stimati",
   "Knowledge bases used": "Basi di conoscenza utilizzate",
+  "Sources used": "Fonti utilizzate",
+  "Selected, but could not be read when this book was created.": "Selezionata, ma non leggibile durante la creazione di questo libro.",
   "No knowledge bases selected. The book will rely on general knowledge.": "Nessuna base di conoscenza selezionata. Il libro si baserà sulla conoscenza generale.",
   "Loading spine…": "Caricamento dorso…",
   "All books": "Tutti i libri",
@@ -2403,6 +2406,9 @@
   "Remote Apache Tika server. Broad format support, no local install or model downloads. Point at an existing tika-server container.": "Server Apache Tika remoto. Supporto per un ampio formato, nessuna installazione locale o download di modelli. Punta a un contenitore tika-server esistente.",
   "A key is saved. Type to replace it; leave blank to keep it.": "Una chiave viene salvata. Digitare per sostituirlo; lasciare vuoto per mantenerlo.",
   "Choose where parsing runs: the in-process docling package (local) or a Docling Serve server (remote).": "Scegli dove viene eseguita l'analisi: il pacchetto di documentazione in-process (locale) o un server Docling Serve (remoto).",
+  "PaddleOCR AI Studio": "PaddleOCR AI Studio",
+  "AI Studio access token": "Token di accesso ad AI Studio",
+  "Send PDFs and images to PaddleOCR AI Studio for layout-aware Markdown extraction.": "Invia PDF e immagini a PaddleOCR AI Studio per estrarre il contenuto in Markdown tenendo conto del layout.",
   "Docling backend": "Backend di documentazione",
   "Docling (local)": "Docling (locale)",
   "Documents are sent to a Docling Serve server for conversion.": "I documenti vengono inviati a un server Docling Serve per la conversione.",
@@ -3972,7 +3978,7 @@
   "All Trends": "Tutte le tendenze",
   "First Attempt": "Primo tentativo",
   "Improved": "Migliorato",
-  "Declined": "Rifiutato",
+  "Declined": "Peggiorato",
   "Unchanged": "Invariato",
   "Resolved": "Risolto",
   "Mark Resolved": "Marco risolto",
@@ -6919,5 +6925,6 @@
   "One API key, every model.": "Una sola chiave API per ogni modello.",
   "Sponsor": "Sponsor",
   "Get ModelGo Key": "Ottieni chiave ModelGo",
-  "Configure in Settings": "Configura nelle impostazioni"
+  "Configure in Settings": "Configura nelle impostazioni",
+  "partners.invocationDeclined": "Rifiutato"
 }
