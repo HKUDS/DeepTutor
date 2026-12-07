@@ -34,8 +34,8 @@ async def test_math_animator_capability_emits_summary_and_result(
 ) -> None:
     # Unit test should not require real optional dependency installation.
     monkeypatch.setattr(
-        "deeptutor.agents.math_animator.capability.importlib.util.find_spec",
-        lambda name: object() if name == "manim" else None,
+        "deeptutor.agents.math_animator.capability.require_manim_runtime",
+        lambda: object(),
     )
 
     class FakePipeline:

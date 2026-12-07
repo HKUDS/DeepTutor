@@ -25,6 +25,7 @@ from deeptutor.services.session.context_builder import (
     _count_model_context_tokens,
     build_history_text,
     count_tokens,
+    without_current_message,
 )
 from deeptutor.services.session.model_history import (
     history_groups,
@@ -264,8 +265,9 @@ class MasteryContextBuilder(ContextBuilder):
         self._fold_skipped = False
         # The store enforces the active user/session and the selected ancestor
         # chain. No filesystem path, arbitrary session selector, or global search.
-        rows = await self.store.get_messages_for_context(
-            session_id, leaf_message_id=leaf_message_id
+        rows = without_current_message(
+            await self.store.get_messages_for_context(session_id, leaf_message_id=leaf_message_id),
+            kwargs.get("current_message_id"),
         )
         # The memory request also carries the prior memory and the instructions.
         # Same branch guard as ContextBuilder.build(): a watermark that is not on
