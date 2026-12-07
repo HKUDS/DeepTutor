@@ -53,6 +53,14 @@ def test_html_extractor_preserves_text_after_stripped_button() -> None:
     assert markdown == "**The answer** is 42."
 
 
+def test_html_extractor_does_not_duplicate_text_of_other_inline_tags() -> None:
+    _, markdown = extract_article_markdown(
+        "<article><p>H<sub>2</sub>O is <mark>water</mark>.</p></article>"
+    )
+
+    assert markdown == "H2O is water."
+
+
 @pytest.mark.asyncio
 async def test_localizes_safe_images_and_never_leaves_failed_hotlinks() -> None:
     png = b"\x89PNG\r\n\x1a\n" + b"safe"

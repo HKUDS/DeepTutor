@@ -14,6 +14,7 @@ from .nvidia_nim import NvidiaNIMEmbeddingAdapter
 from .ollama import OllamaEmbeddingAdapter
 from .openai_compatible import OpenAICompatibleEmbeddingAdapter
 from .openai_sdk import OpenAISDKEmbeddingAdapter
+from .volcengine import VolcengineEmbeddingAdapter
 
 ADAPTER_BACKENDS: dict[str, type[BaseEmbeddingAdapter]] = {
     "openai_compat": OpenAICompatibleEmbeddingAdapter,
@@ -24,6 +25,7 @@ ADAPTER_BACKENDS: dict[str, type[BaseEmbeddingAdapter]] = {
     "dashscope_native": DashScopeMultiModalEmbeddingAdapter,
     "gemini": GeminiEmbeddingAdapter,
     "nvidia_nim": NvidiaNIMEmbeddingAdapter,
+    "volcengine": VolcengineEmbeddingAdapter,
 }
 
 __all__ = [
@@ -40,4 +42,5 @@ __all__ = [
     "JinaEmbeddingAdapter",
     "CohereEmbeddingAdapter",
     "OllamaEmbeddingAdapter",
+    "VolcengineEmbeddingAdapter",
 ]

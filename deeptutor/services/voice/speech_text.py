@@ -486,8 +486,21 @@ def _replace_named_commands(text: str, mapping: dict[str, str]) -> str:
     if not mapping:
         return text
     keys = sorted(mapping, key=len, reverse=True)
-    pattern = re.compile(r"\\(" + "|".join(re.escape(k) for k in keys) + r")(?![a-zA-Z])")
-    return pattern.sub(lambda m: f" {mapping[m.group(1)]} ", text)
+    pattern = re.compile(
+        r"(?P<script>[\^_]\s*)?\\(?P<name>"
+        + "|".join(re.escape(k) for k in keys)
+        + r")(?![a-zA-Z])"
+    )
+
+    def replace(match: re.Match[str]) -> str:
+        spoken = mapping[match["name"]]
+        # A bare ``x^\pi`` is braced so the script reader takes the whole word,
+        # not just its first letter.
+        if match["script"]:
+            return f"{match['script'].strip()}{{{spoken}}}"
+        return f" {spoken} "
+
+    return pattern.sub(replace, text)
 
 
 def _unwrap_style_once(text: str) -> str:
