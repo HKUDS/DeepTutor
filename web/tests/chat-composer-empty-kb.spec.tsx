@@ -32,9 +32,11 @@ const activeCap: CapabilityDef = {
 function Harness({
   knowledgeBases = [],
   selectedKnowledgeBases = [],
+  onAddFiles = () => {},
 }: {
   knowledgeBases?: { name: string }[];
   selectedKnowledgeBases?: string[];
+  onAddFiles?: (files: File[]) => void;
 }) {
   const [spaceOpen, setSpaceOpen] = useState(false);
   const composerRef = useRef<HTMLDivElement>(null);
@@ -105,7 +107,7 @@ function Harness({
       onDragOver={() => {}}
       onDrop={() => {}}
       onPaste={() => {}}
-      onAddFiles={() => {}}
+      onAddFiles={onAddFiles}
       onSelectCapability={() => {}}
       onCancelStreaming={() => {}}
     />
@@ -151,4 +153,21 @@ it("shows the selected knowledge base beside Resources instead of above the inpu
   const dialog = document.querySelector('[role="dialog"]')
   expect(dialog).not.toBeNull()
   expect(dialog?.textContent).toContain("Chemistry")
+});
+
+
+it("opens the rear camera from a focusable button and accepts the same photo after cancellation", () => {
+  const onAddFiles = vi.fn();
+  const {container} = render(<Harness onAddFiles={onAddFiles} />);
+  fireEvent.click(screen.getByRole("button", {name: "Resources"}));
+  const button = screen.getByRole("button", {name: "Take photo"});
+  button.focus();
+  expect(button).toHaveFocus();
+  const input = container.querySelector<HTMLInputElement>('input[capture="environment"]')!;
+  const click = vi.spyOn(input, "click");
+  fireEvent.click(button);
+  expect(click).toHaveBeenCalledOnce();
+  const photo = new File(["image"], "photo.jpg", {type: "image/jpeg"});
+  for (const files of [[photo], [], [photo]]) fireEvent.change(input, {target: { files }});
+  expect(onAddFiles.mock.calls).toEqual([[[photo]], [[photo]]]);
 });

@@ -4,7 +4,6 @@ import {
   memo,
   useCallback,
   useEffect,
-  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -544,7 +543,7 @@ export default memo(function ChatComposer({
   const restoreFocusOnReturnRef = useRef(false);
   const inputHandleRef = useRef<ComposerInputHandle>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const cameraInputId = useId();
+  const cameraInputRef = useRef<HTMLInputElement>(null);
   const draftAttachmentsRef = useRef(attachments);
   const addDraftFilesRef = useRef(onAddFiles);
   useEffect(() => {
@@ -1434,7 +1433,7 @@ export default memo(function ChatComposer({
             tabIndex={-1}
           />
           <input
-            id={cameraInputId}
+            ref={cameraInputRef}
             type="file"
             accept="image/*"
             capture="environment"
@@ -1571,7 +1570,7 @@ export default memo(function ChatComposer({
                     panelRef={spaceMenuRef}
                     materials={(query) => (
                       <ChatSpaceMenu
-                        cameraInputId={cameraInputId}
+                        onTakePhoto={() => cameraInputRef.current?.click()}
                         variant="resources"
                         query={query}
                         selectedCounts={spaceSelectionCounts}
