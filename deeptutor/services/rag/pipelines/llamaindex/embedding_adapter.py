@@ -89,9 +89,7 @@ class CustomEmbedding(BaseEmbedding):
         # `batch_size` above 10 never reached the provider. Align the outer
         # flush with the provider-clamped request size; an explicit caller
         # value still wins.
-        kwargs.setdefault(
-            "embed_batch_size", _provider_batch_size(getattr(client, "config", None))
-        )
+        kwargs.setdefault("embed_batch_size", _provider_batch_size(getattr(client, "config", None)))
         super().__init__(**kwargs)
         self._logger = logging.getLogger(__name__)
         self._progress_callback = progress_cb

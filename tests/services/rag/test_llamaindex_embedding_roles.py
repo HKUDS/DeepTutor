@@ -154,9 +154,7 @@ def test_outer_flush_follows_the_configured_batch_size(monkeypatch) -> None:
 
     class _FakeClient:
         def __init__(self, batch_size: int) -> None:
-            self.config = SimpleNamespace(
-                binding="openai", model="test", batch_size=batch_size
-            )
+            self.config = SimpleNamespace(binding="openai", model="test", batch_size=batch_size)
 
     def with_batch_size(batch_size: int):
         return lambda config=None: _FakeClient(batch_size)
