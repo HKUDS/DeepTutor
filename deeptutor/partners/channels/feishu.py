@@ -76,6 +76,19 @@ def _card_aware_ws_client(base_client: type[Any], ws_module: Any) -> type[Any]:
     return CardAwareClient
 
 
+class _ThreadLocalLoop:
+    """Stand-in for ``lark_oapi.ws.client.loop`` that resolves per thread.
+
+    The SDK drives every WS client through that single module global, so
+    writing a real loop there lets one channel's listener run on (and collide
+    with) another's. Delegating each access to the calling thread's loop keeps
+    concurrent listeners apart.
+    """
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(asyncio.get_event_loop(), name)
+
+
 # Message type display mapping
 MSG_TYPE_MAP = {
     "image": "[image]",
@@ -566,10 +579,10 @@ class FeishuChannel(BaseChannel):
         )
 
         # Start WebSocket client in a separate thread with reconnect loop.
-        # A dedicated event loop is created for this thread so that lark_oapi's
-        # module-level `loop = asyncio.get_event_loop()` picks up an idle loop
-        # instead of the already-running main asyncio loop, which would cause
-        # "This event loop is already running" errors.
+        # A dedicated event loop is created for this thread because lark_oapi's
+        # module-level `loop = asyncio.get_event_loop()` would otherwise be the
+        # already-running main asyncio loop, which would cause "This event loop
+        # is already running" errors.
         def run_ws():
             import time
 
@@ -578,8 +591,9 @@ class FeishuChannel(BaseChannel):
             ws_loop = asyncio.new_event_loop()
             asyncio.set_event_loop(ws_loop)
             self._ws_loop = ws_loop
-            # Patch the module-level loop used by lark's ws Client.start()
-            _lark_ws_client.loop = ws_loop
+            # lark's ws Client.start() uses a module-level loop shared by every
+            # channel, so point it at whichever loop belongs to the caller.
+            _lark_ws_client.loop = _ThreadLocalLoop()
             ws_client = self._ws_client
             try:
                 while self._running:
