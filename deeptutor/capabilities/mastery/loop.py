@@ -364,11 +364,13 @@ class MasteryLoopCapability:
         ):
             logger.warning(
                 "Settlement recovery receipt rejected: the lesson binding changed "
-                "(receipt path/kp/policy %s/%s/%s, live %s).",
+                "(receipt path/kp/policy %s/%s/%s, live %s/%s/%s).",
                 receipt["path_id"],
                 receipt["kp_id"],
                 receipt["policy_id"],
-                binding,
+                binding.get("path_id"),
+                binding.get("kp_id"),
+                binding.get("policy_id"),
             )
             return None
         progress = LearningStore().load(path_id)
