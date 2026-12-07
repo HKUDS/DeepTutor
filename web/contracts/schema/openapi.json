@@ -2516,6 +2516,46 @@
         "title": "ChatGPTPlanAccountPayload",
         "type": "object"
       },
+      "ChatGPTPlanSearchPayload": {
+        "properties": {
+          "account_id": {
+            "pattern": "^[0-9a-f]{24}$",
+            "title": "Account Id",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "account_id",
+          "enabled"
+        ],
+        "title": "ChatGPTPlanSearchPayload",
+        "type": "object"
+      },
+      "ChatGPTPlanSearchPreviewPayload": {
+        "properties": {
+          "account_id": {
+            "pattern": "^[0-9a-f]{24}$",
+            "title": "Account Id",
+            "type": "string"
+          },
+          "query": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Query",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_id",
+          "query"
+        ],
+        "title": "ChatGPTPlanSearchPreviewPayload",
+        "type": "object"
+      },
       "ChatHistoryImportRequest": {
         "properties": {
           "agent_id": {
@@ -59432,6 +59472,83 @@
         ]
       }
     },
+    "/api/settings/providers/chatgpt-plan/search-preview": {
+      "post": {
+        "operationId": "chatgpt_plan_search_preview_api_settings_providers_chatgpt_plan_search_preview_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatGPTPlanSearchPreviewPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Chatgpt Plan Search Preview Api Settings Providers Chatgpt Plan Search Preview Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Chatgpt Plan Search Preview",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
     "/api/settings/providers/chatgpt-plan/status": {
       "get": {
         "operationId": "chatgpt_plan_status_api_settings_providers_chatgpt_plan_status_get",
@@ -59494,6 +59611,83 @@
           }
         },
         "summary": "Chatgpt Plan Status",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/settings/providers/chatgpt-plan/web-search": {
+      "post": {
+        "operationId": "chatgpt_plan_web_search_api_settings_providers_chatgpt_plan_web_search_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatGPTPlanSearchPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Chatgpt Plan Web Search Api Settings Providers Chatgpt Plan Web Search Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Chatgpt Plan Web Search",
         "tags": [
           "settings"
         ]

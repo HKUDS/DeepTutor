@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -22,6 +24,8 @@ _MESSAGES = {
     "subscription_sharing_usage_unavailable": "ChatGPT plan usage is temporarily unavailable. Try again later.",
     "unsupported_request": "Use a new text chat with the ChatGPT plan provider. This preview handles text messages only.",
     "incomplete_response": "ChatGPT did not complete the response. Try again.",
+    "search_unavailable": "ChatGPT Plan web search is unavailable. Check your account, model and Search settings.",
+    "search_sources_rejected": "The web search response did not contain usable citations under the configured source policy.",
 }
 
 
@@ -44,6 +48,87 @@ def _input(messages: list[dict[str, Any]]) -> list[dict[str, str]]:
         if content:
             result.append({"role": "developer" if role == "system" else role, "content": content})
     return result
+
+
+def _web_search_tool(tools: list[dict[str, Any]] | None) -> bool:
+    return bool(
+        tools
+        and len(tools) == 1
+        and tools[0].get("type") == "function"
+        and (tools[0].get("function") or {}).get("name") == "web_search"
+    )
+
+
+def render_search_answer(result: dict[str, Any], text: str) -> tuple[str, list[dict[str, str]]]:
+    """Keep clickable inline references only when all returned sources pass policy."""
+    from deeptutor.services.search import _get_source_filter_settings
+    from deeptutor.services.search.source_filter import filter_web_search_response
+    from deeptutor.services.search.types import Citation, WebSearchResponse
+
+    blocks: list[dict[str, Any]] = []
+    searched = False
+    for item in result.get("output") or []:
+        if not isinstance(item, dict):
+            continue
+        searched |= item.get("type") == "web_search_call"
+        if item.get("type") == "message":
+            blocks.extend(
+                block
+                for block in item.get("content") or []
+                if isinstance(block, dict)
+                and block.get("type") == "output_text"
+                and isinstance(block.get("text"), str)
+            )
+    # A server may emit citations even if it omits the search-call item.
+    searched = searched or any(block.get("annotations") for block in blocks)
+    if not searched:
+        return text, []
+    # Positions are relative to each output text block, not to the entire SSE stream.
+    if "".join(block["text"] for block in blocks) != text:
+        raise PlanError("search_sources_rejected")
+    citations: list[Citation] = []
+    markers: list[list[tuple[int, int]]] = []
+    for block in blocks:
+        positions = []
+        for annotation in block.get("annotations") or []:
+            if not isinstance(annotation, dict) or annotation.get("type") != "url_citation":
+                continue
+            url, title = annotation.get("url"), annotation.get("title")
+            end = annotation.get("end_index")
+            start = annotation.get("start_index")
+            if (
+                not isinstance(url, str)
+                or not isinstance(start, int)
+                or not isinstance(end, int)
+                or not 0 <= start < end <= len(block["text"])
+            ):
+                raise PlanError("search_sources_rejected")
+            index = len(citations) + 1
+            citations.append(Citation(index, f"[{index}]", url.strip(), str(title or "")))
+            positions.append((end, index))
+        markers.append(positions)
+    if not citations:
+        raise PlanError("search_sources_rejected")
+    policy = _get_source_filter_settings()
+    # Even with optional source filtering disabled, never create an unsafe link.
+    if not policy.get("enabled", True):
+        policy = {"enabled": True, "content_filtering": False}
+    filtered = filter_web_search_response(
+        WebSearchResponse(
+            query="", answer=text, provider="openai_chatgpt_plan", citations=citations
+        ),
+        **policy,
+    )
+    if len(filtered.citations) != len(citations):
+        raise PlanError("search_sources_rejected")
+    rendered = []
+    for block, positions in zip(blocks, markers, strict=True):
+        value = block["text"]
+        for end, index in sorted(positions, reverse=True):
+            url = quote(citations[index - 1].url, safe=":/?#[]@!$&'*+,;=%")
+            value = value[:end] + f" [Source {index}]({url})" + value[end:]
+        rendered.append(value)
+    return "".join(rendered), [{"url": c.url, "title": c.title} for c in citations]
 
 
 class ChatGPTPlanProvider(LLMProvider):
@@ -93,16 +178,28 @@ class ChatGPTPlanProvider(LLMProvider):
         )
 
         try:
-            if tools:
+            search = _web_search_tool(tools)
+            if tools and not search:
                 raise PlanError("unsupported_request")
             # The plan endpoint accepts a narrower request than the shared provider interface.
-            body = {
+            body: dict[str, Any] = {
                 "model": model or self.default_model,
                 "input": _input(messages),
                 "store": False,
                 "stream": True,
             }
             session = get_session()
+            if search:
+                from deeptutor.services.config import resolve_search_runtime_config
+                from deeptutor.services.search import _get_web_search_config
+
+                if (
+                    not session.web_search_enabled()
+                    or not _get_web_search_config().get("enabled", True)
+                    or resolve_search_runtime_config().requested_provider == "none"
+                ):
+                    raise PlanError("search_unavailable")
+                body["tools"] = [{"type": "web_search"}]
             token = await session.access_token()
             async with httpx.AsyncClient(timeout=60, follow_redirects=False) as client:
                 async with client.stream(
@@ -121,22 +218,60 @@ class ChatGPTPlanProvider(LLMProvider):
                             await session.rejected_access_token(token)
                         raise PlanError(code)
                     deltas: list[str] = []
+                    completed_items: dict[int, dict[str, Any]] = {}
+                    search_observed = False
                     async for event in iter_sse(response):
                         kind = event.get("type")
+                        if search and kind == "response.output_item.done":
+                            item, index = event.get("item"), event.get("output_index")
+                            if isinstance(item, dict) and type(index) is int and index >= 0:
+                                completed_items[index] = item
+                        if search and (
+                            (
+                                kind in {"response.output_item.added", "response.output_item.done"}
+                                and isinstance(event.get("item"), dict)
+                                and event["item"].get("type") == "web_search_call"
+                            )
+                            or kind == "response.output_text.annotation.added"
+                        ):
+                            search_observed = True
                         if kind == "response.output_text.delta" and isinstance(
                             event.get("delta"), str
                         ):
                             delta = event["delta"]
                             deltas.append(delta)
-                            if on_content_delta:
+                            # A searched answer is released only after citations and source policy pass.
+                            if on_content_delta and not search:
                                 await on_content_delta(delta)
                         elif kind == "response.completed":
                             result = event.get("response") or {}
                             if not deltas or result.get("status", "completed") != "completed":
                                 raise PlanError("incomplete_response")
                             usage = result.get("usage") or {}
+                            content = "".join(deltas)
+                            citations: list[dict[str, str]] = []
+                            if search:
+                                # Some streamed plan responses omit output from their terminal
+                                # event. The finalized output items carry the cited text.
+                                if not result.get("output") and completed_items:
+                                    result = {
+                                        **result,
+                                        "output": [
+                                            completed_items[i] for i in sorted(completed_items)
+                                        ],
+                                    }
+                                content, citations = await asyncio.to_thread(
+                                    render_search_answer, result, content
+                                )
+                                if search_observed and not citations:
+                                    raise PlanError("search_sources_rejected")
+                                if on_content_delta:
+                                    await on_content_delta(content)
                             return LLMResponse(
-                                content="".join(deltas),
+                                content=content,
+                                provider_specific_fields={"citations": citations}
+                                if citations
+                                else {},
                                 usage={
                                     "prompt_tokens": usage.get("input_tokens", 0),
                                     "completion_tokens": usage.get("output_tokens", 0),

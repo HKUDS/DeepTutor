@@ -6998,5 +6998,10 @@
   "ChatGPT Plan is available for chat and manual language-model tests. Choose a different model for background tasks.": "ChatGPT Plan jest dostępny w rozmowach i ręcznych testach modeli językowych. Do zadań w tle wybierz inny model.",
   "ChatGPT plan usage is unavailable.": "Nie można korzystać z planu ChatGPT.",
   "If remote revocation cannot be confirmed, DeepTutor keeps an encrypted token solely to retry revocation. You can retry from the account list.": "Gdy nie można potwierdzić cofnięcia dostępu, DeepTutor zachowuje zaszyfrowany token wyłącznie do ponowienia tej operacji. Możesz ponowić ją na liście kont.",
-  "Retry revocation": "Ponów cofnięcie dostępu"
+  "Retry revocation": "Ponów cofnięcie dostępu",
+  "Use ChatGPT Plan for web search in ChatGPT Plan chats": "Używaj ChatGPT Plan do wyszukiwania w sieci w rozmowach ChatGPT Plan",
+  "Web search requires an enabled Web Search tool and an eligible account and model. Search uses your ChatGPT plan; other models keep their configured search engine. Turning this off keeps ChatGPT Plan chats text-only.": "Wyszukiwanie wymaga włączonego narzędzia, uprawnionego konta i zgodnego modelu. Korzysta z planu ChatGPT; pozostałe modele zachowują skonfigurowaną wyszukiwarkę. Po wyłączeniu rozmowy ChatGPT Plan pozostają tekstowe.",
+  "Could not update ChatGPT Plan search. Try again.": "Nie udało się zaktualizować ustawień wyszukiwania. Spróbuj ponownie.",
+  "Select a ChatGPT Plan model as the default language model before testing search.": "Przed testem wyszukiwania wybierz model ChatGPT Plan jako domyślny model językowy.",
+  "ChatGPT Plan search is unavailable. Check your account, model and Search settings.": "Wyszukiwanie ChatGPT Plan jest niedostępne. Sprawdź konto, model i ustawienia wyszukiwania."
 }

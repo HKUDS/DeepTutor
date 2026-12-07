@@ -6962,5 +6962,10 @@
   "ChatGPT Plan is available for chat and manual language-model tests. Choose a different model for background tasks.": "A ChatGPT Plan beszélgetésekhez és kézi nyelvimodell-tesztekhez használható. A háttérfeladatokhoz válasszon másik modellt.",
   "ChatGPT plan usage is unavailable.": "A ChatGPT-csomag használata nem érhető el.",
   "If remote revocation cannot be confirmed, DeepTutor keeps an encrypted token solely to retry revocation. You can retry from the account list.": "Ha a távoli visszavonás nem erősíthető meg, a DeepTutor titkosított tokent őriz kizárólag az újrapróbálkozáshoz. A fióklistában próbálkozhat újra.",
-  "Retry revocation": "Visszavonás újrapróbálása"
+  "Retry revocation": "Visszavonás újrapróbálása",
+  "Use ChatGPT Plan for web search in ChatGPT Plan chats": "A ChatGPT Plan webes keresésének használata a ChatGPT Plan beszélgetésekben",
+  "Web search requires an enabled Web Search tool and an eligible account and model. Search uses your ChatGPT plan; other models keep their configured search engine. Turning this off keeps ChatGPT Plan chats text-only.": "A webes kereséshez bekapcsolt keresőeszköz, jogosult fiók és megfelelő modell szükséges. A keresés a ChatGPT-csomagodat használja; más modellek megtartják a beállított keresőmotorjukat. Kikapcsolva a ChatGPT Plan beszélgetések csak szövegesek.",
+  "Could not update ChatGPT Plan search. Try again.": "Nem sikerült frissíteni a keresési beállítást. Próbáld újra.",
+  "Select a ChatGPT Plan model as the default language model before testing search.": "A keresés tesztelése előtt válassz ChatGPT Plan modellt alapértelmezett nyelvi modellként.",
+  "ChatGPT Plan search is unavailable. Check your account, model and Search settings.": "A ChatGPT Plan keresése nem érhető el. Ellenőrizd a fiókot, a modellt és a keresési beállításokat."
 }

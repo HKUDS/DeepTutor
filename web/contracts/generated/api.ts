@@ -9288,6 +9288,23 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/settings/providers/chatgpt-plan/search-preview": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Chatgpt Plan Search Preview */
+    readonly post: operations["chatgpt_plan_search_preview_api_settings_providers_chatgpt_plan_search_preview_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/settings/providers/chatgpt-plan/status": {
     readonly parameters: {
       readonly query?: never;
@@ -9299,6 +9316,23 @@ export interface paths {
     readonly get: operations["chatgpt_plan_status_api_settings_providers_chatgpt_plan_status_get"];
     readonly put?: never;
     readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/settings/providers/chatgpt-plan/web-search": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Chatgpt Plan Web Search */
+    readonly post: operations["chatgpt_plan_web_search_api_settings_providers_chatgpt_plan_web_search_post"];
     readonly delete?: never;
     readonly options?: never;
     readonly head?: never;
@@ -13463,6 +13497,20 @@ export interface components {
       readonly account_id?: string | null;
       /** Label */
       readonly label?: string | null;
+    };
+    /** ChatGPTPlanSearchPayload */
+    readonly ChatGPTPlanSearchPayload: {
+      /** Account Id */
+      readonly account_id: string;
+      /** Enabled */
+      readonly enabled: boolean;
+    };
+    /** ChatGPTPlanSearchPreviewPayload */
+    readonly ChatGPTPlanSearchPreviewPayload: {
+      /** Account Id */
+      readonly account_id: string;
+      /** Query */
+      readonly query: string;
     };
     /** ChatHistoryImportRequest */
     readonly ChatHistoryImportRequest: {
@@ -19626,6 +19674,10 @@ export type SchemaChatAttachmentSettingsUpdate =
   components["schemas"]["ChatAttachmentSettingsUpdate"];
 export type SchemaChatGptPlanAccountPayload =
   components["schemas"]["ChatGPTPlanAccountPayload"];
+export type SchemaChatGptPlanSearchPayload =
+  components["schemas"]["ChatGPTPlanSearchPayload"];
+export type SchemaChatGptPlanSearchPreviewPayload =
+  components["schemas"]["ChatGPTPlanSearchPreviewPayload"];
 export type SchemaChatHistoryImportRequest =
   components["schemas"]["ChatHistoryImportRequest"];
 export type SchemaChatMessageRequest =
@@ -41004,6 +41056,45 @@ export interface operations {
       };
     };
   };
+  readonly chatgpt_plan_search_preview_api_settings_providers_chatgpt_plan_search_preview_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["ChatGPTPlanSearchPreviewPayload"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   readonly chatgpt_plan_status_api_settings_providers_chatgpt_plan_status_get: {
     readonly parameters: {
       readonly query?: never;
@@ -41016,6 +41107,45 @@ export interface operations {
       };
     };
     readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly chatgpt_plan_web_search_api_settings_providers_chatgpt_plan_web_search_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["ChatGPTPlanSearchPayload"];
+      };
+    };
     readonly responses: {
       /** @description Successful Response */
       readonly 200: {

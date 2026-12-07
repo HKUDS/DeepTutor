@@ -1030,6 +1030,72 @@ async def chatgpt_plan_models(request: Request) -> list[dict[str, str]]:
         raise HTTPException(status_code=503, detail="catalog_unavailable") from None
 
 
+class ChatGPTPlanSearchPayload(BaseModel):
+    account_id: str = Field(pattern=r"^[0-9a-f]{24}$")
+    enabled: bool
+
+
+@router.post("/providers/chatgpt-plan/web-search")
+async def chatgpt_plan_web_search(
+    request: Request, payload: ChatGPTPlanSearchPayload
+) -> dict[str, Any]:
+    from deeptutor.services.chatgpt_plan import PlanError, get_session
+
+    _require_desktop_plan(request)
+    try:
+        session = get_session()
+        await session.set_web_search(payload.account_id, payload.enabled)
+        return session.status()
+    except PlanError as exc:
+        raise HTTPException(status_code=400, detail=exc.code) from None
+    except (OSError, ValueError):
+        raise HTTPException(status_code=503, detail="vault_unavailable") from None
+
+
+class ChatGPTPlanSearchPreviewPayload(BaseModel):
+    account_id: str = Field(pattern=r"^[0-9a-f]{24}$")
+    query: str = Field(min_length=1, max_length=2000)
+
+
+@router.post("/providers/chatgpt-plan/search-preview")
+async def chatgpt_plan_search_preview(
+    request: Request, payload: ChatGPTPlanSearchPreviewPayload
+) -> dict[str, Any]:
+    import asyncio
+
+    from deeptutor.services.chatgpt_plan_context import BINDING, request_scope
+    from deeptutor.services.config import resolve_llm_runtime_config
+    from deeptutor.services.llm.exceptions import LLMError
+    from deeptutor.services.llm.provider_core.chatgpt_plan_provider import ChatGPTPlanProvider
+    from deeptutor.services.settings.interface_settings import get_enabled_optional_tools
+
+    _require_desktop_plan(request)
+    if not payload.query.strip() or "web_search" not in get_enabled_optional_tools():
+        raise HTTPException(status_code=400, detail="search_unavailable")
+    try:
+        resolved = resolve_llm_runtime_config()
+        if resolved.binding != BINDING or not resolved.model:
+            raise HTTPException(status_code=400, detail="select_plan_model")
+        with request_scope(True, account_id=payload.account_id):
+            async with asyncio.timeout(120):
+                result = await ChatGPTPlanProvider(resolved.model).chat(
+                    [
+                        {
+                            "role": "user",
+                            "content": "Search the public web and cite sources: "
+                            + payload.query.strip(),
+                        }
+                    ],
+                    tools=[{"type": "function", "function": {"name": "web_search"}}],
+                )
+        citations = result.provider_specific_fields.get("citations", [])
+        if result.finish_reason == "error" or not citations:
+            raise HTTPException(status_code=400, detail="search_unavailable")
+        return {"answer": result.content, "citations": citations[:10]}
+    except (LLMError, ValueError, OSError, TimeoutError):
+        raise HTTPException(status_code=400, detail="search_unavailable") from None
+
+
 class ChatGPTPlanAccountPayload(BaseModel):
     account_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{24}$")
     label: str | None = Field(default=None, max_length=80)

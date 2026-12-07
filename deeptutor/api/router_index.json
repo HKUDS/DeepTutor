@@ -1,5 +1,5 @@
 {
-  "fingerprint": "50809b4ad3cd19ed9b70752b664a54bb842f6cb0ee6a20535a5cd7286063adb2",
+  "fingerprint": "5a65eb26474509b43b0117198d9051e1470dc95c19c5a3ba567018d3445da76c",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -3559,6 +3559,22 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      },
+      {
+        "path": "/providers/chatgpt-plan/web-search",
+        "name": "chatgpt_plan_web_search",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/providers/chatgpt-plan/search-preview",
+        "name": "chatgpt_plan_search_preview",
+        "kind": "http",
+        "methods": [
+          "POST"
         ]
       },
       {

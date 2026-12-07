@@ -6962,5 +6962,10 @@
   "ChatGPT Plan is available for chat and manual language-model tests. Choose a different model for background tasks.": "ChatGPT Plan dùng cho trò chuyện và kiểm tra mô hình ngôn ngữ thủ công. Hãy chọn mô hình khác cho tác vụ nền.",
   "ChatGPT plan usage is unavailable.": "Không thể sử dụng gói ChatGPT.",
   "If remote revocation cannot be confirmed, DeepTutor keeps an encrypted token solely to retry revocation. You can retry from the account list.": "Nếu chưa thể xác nhận thu hồi từ xa, DeepTutor giữ một mã đã mã hóa chỉ để thử thu hồi lại. Bạn có thể thử lại trong danh sách tài khoản.",
-  "Retry revocation": "Thử thu hồi lại"
+  "Retry revocation": "Thử thu hồi lại",
+  "Use ChatGPT Plan for web search in ChatGPT Plan chats": "Dùng ChatGPT Plan để tìm kiếm web trong trò chuyện ChatGPT Plan",
+  "Web search requires an enabled Web Search tool and an eligible account and model. Search uses your ChatGPT plan; other models keep their configured search engine. Turning this off keeps ChatGPT Plan chats text-only.": "Tìm kiếm web yêu cầu công cụ được bật, tài khoản và mô hình đủ điều kiện. Tìm kiếm dùng gói ChatGPT của bạn; các mô hình khác giữ công cụ tìm kiếm đã cấu hình. Khi tắt, trò chuyện ChatGPT Plan chỉ dùng văn bản.",
+  "Could not update ChatGPT Plan search. Try again.": "Không thể cập nhật cài đặt tìm kiếm. Hãy thử lại.",
+  "Select a ChatGPT Plan model as the default language model before testing search.": "Chọn mô hình ChatGPT Plan làm mô hình ngôn ngữ mặc định trước khi kiểm tra tìm kiếm.",
+  "ChatGPT Plan search is unavailable. Check your account, model and Search settings.": "Tìm kiếm ChatGPT Plan không khả dụng. Kiểm tra tài khoản, mô hình và cài đặt tìm kiếm."
 }

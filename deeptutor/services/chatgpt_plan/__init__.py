@@ -111,6 +111,7 @@ class PlanSession:
         return {
             "connected": bool(credentials),
             "sharing": sharing,
+            "web_search_enabled": sharing and account.get("web_search_enabled") is True,
             "account": account.get("account") if credentials else None,
             "active_account_id": self._account_id(active) if active else None,
             "accounts": [
@@ -146,6 +147,28 @@ class PlanSession:
             saved = self._load()
             saved["welcome_seen"] = True
             self._save(saved)
+
+    async def set_web_search(self, account_id: str, enabled: bool) -> None:
+        async with self.lock:
+            saved = self._load()
+            active = saved.get("active")
+            if not active or self._account_id(active) != account_id:
+                raise PlanError("request_account_changed")
+            account = saved["accounts"][active]
+            if USAGE_SCOPE not in (account.get("credentials") or {}).get("scope", "").split():
+                raise PlanError("sharing_required")
+            account["web_search_enabled"] = enabled
+            self._save(saved)
+
+    def web_search_enabled(self) -> bool:
+        status = self.status()
+        return bool(
+            request_allowed.get()
+            and status["active_account_id"] == request_account_id.get()
+            and status["connected"]
+            and status["web_search_enabled"]
+            and not status["pending"]
+        )
 
     def _stop_listener(self) -> None:
         if self.deadline:

@@ -6962,5 +6962,10 @@
   "ChatGPT Plan is available for chat and manual language-model tests. Choose a different model for background tasks.": "ChatGPT Plan is available for chat and manual language-model tests. Choose a different model for background tasks.",
   "ChatGPT plan usage is unavailable.": "ChatGPT plan usage is unavailable.",
   "If remote revocation cannot be confirmed, DeepTutor keeps an encrypted token solely to retry revocation. You can retry from the account list.": "If remote revocation cannot be confirmed, DeepTutor keeps an encrypted token solely to retry revocation. You can retry from the account list.",
-  "Retry revocation": "Retry revocation"
+  "Retry revocation": "Retry revocation",
+  "Use ChatGPT Plan for web search in ChatGPT Plan chats": "Use ChatGPT Plan for web search in ChatGPT Plan chats",
+  "Web search requires an enabled Web Search tool and an eligible account and model. Search uses your ChatGPT plan; other models keep their configured search engine. Turning this off keeps ChatGPT Plan chats text-only.": "Web search requires an enabled Web Search tool and an eligible account and model. Search uses your ChatGPT plan; other models keep their configured search engine. Turning this off keeps ChatGPT Plan chats text-only.",
+  "Could not update ChatGPT Plan search. Try again.": "Could not update ChatGPT Plan search. Try again.",
+  "Select a ChatGPT Plan model as the default language model before testing search.": "Select a ChatGPT Plan model as the default language model before testing search.",
+  "ChatGPT Plan search is unavailable. Check your account, model and Search settings.": "ChatGPT Plan search is unavailable. Check your account, model and Search settings."
 }

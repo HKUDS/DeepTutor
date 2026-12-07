@@ -6962,5 +6962,10 @@
   "ChatGPT Plan is available for chat and manual language-model tests. Choose a different model for background tasks.": "ChatGPT Plan 可用于聊天和手动测试语言模型。请为后台任务选择其他模型。",
   "ChatGPT plan usage is unavailable.": "当前无法使用 ChatGPT 套餐额度。",
   "If remote revocation cannot be confirmed, DeepTutor keeps an encrypted token solely to retry revocation. You can retry from the account list.": "如果无法确认远端撤销，DeepTutor 会加密保留一个仅用于重试撤销的令牌。你可以在账号列表中重试。",
-  "Retry revocation": "重试撤销"
+  "Retry revocation": "重试撤销",
+  "Use ChatGPT Plan for web search in ChatGPT Plan chats": "在 ChatGPT Plan 对话中使用 ChatGPT Plan 联网搜索",
+  "Web search requires an enabled Web Search tool and an eligible account and model. Search uses your ChatGPT plan; other models keep their configured search engine. Turning this off keeps ChatGPT Plan chats text-only.": "联网搜索需要启用 Web Search 工具，并且账号和模型支持搜索。搜索使用你的 ChatGPT Plan；其他模型仍使用其已配置的搜索引擎。关闭后，ChatGPT Plan 对话仍为纯文本模式。",
+  "Could not update ChatGPT Plan search. Try again.": "无法更新 ChatGPT Plan 搜索设置，请重试。",
+  "Select a ChatGPT Plan model as the default language model before testing search.": "测试搜索前，请将 ChatGPT Plan 模型设置为默认语言模型。",
+  "ChatGPT Plan search is unavailable. Check your account, model and Search settings.": "ChatGPT Plan 搜索不可用，请检查账户、模型和搜索设置。"
 }

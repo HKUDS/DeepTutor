@@ -54,3 +54,13 @@ test('readiness suspension pauses Plan requests and allows normal reconnect afte
   assert.equal(planRequestDecision(socket, context, true).requestHeaders[header], 'fixture');
   assert.deepEqual(planRequestDecision(socket, { ...context, frontendURL: undefined }, false), {});
 });
+
+test('explicit Plan search settings and previews require the authenticated desktop view', () => {
+  for (const action of ['web-search', 'search-preview']) {
+    const details = { ...request, method: 'POST', url: `${frontendURL}/api/settings/providers/chatgpt-plan/${action}` };
+    assert.equal(planRequestHeaders(details, context)[header], 'fixture');
+    assert.equal(planRequestHeaders({ ...details, webContentsId: 2 }, context), undefined);
+    assert.deepEqual(planRequestDecision(details, context, false), { requestHeaders: {} });
+  }
+  assert.equal(planRequestHeaders({ ...request, method: 'POST', url: `${frontendURL}/api/settings/providers/chatgpt-plan/other` }, context), undefined);
+});

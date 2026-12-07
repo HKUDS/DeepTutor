@@ -6962,5 +6962,10 @@
   "ChatGPT Plan is available for chat and manual language-model tests. Choose a different model for background tasks.": "ChatGPT Plan 可用於聊天和手動測試語言模型。請為背景任務選擇其他模型。",
   "ChatGPT plan usage is unavailable.": "目前無法使用 ChatGPT 方案用量。",
   "If remote revocation cannot be confirmed, DeepTutor keeps an encrypted token solely to retry revocation. You can retry from the account list.": "若無法確認遠端撤銷授權，DeepTutor 會加密保留僅供重試撤銷使用的權杖。你可以從帳號清單重試。",
-  "Retry revocation": "重試撤銷授權"
+  "Retry revocation": "重試撤銷授權",
+  "Use ChatGPT Plan for web search in ChatGPT Plan chats": "在 ChatGPT Plan 對話中使用 ChatGPT Plan 網路搜尋",
+  "Web search requires an enabled Web Search tool and an eligible account and model. Search uses your ChatGPT plan; other models keep their configured search engine. Turning this off keeps ChatGPT Plan chats text-only.": "網路搜尋需要啟用 Web Search 工具，且帳號與模型支援搜尋。搜尋使用你的 ChatGPT Plan；其他模型仍使用已設定的搜尋引擎。關閉後，ChatGPT Plan 對話仍為純文字模式。",
+  "Could not update ChatGPT Plan search. Try again.": "無法更新 ChatGPT Plan 搜尋設定，請重試。",
+  "Select a ChatGPT Plan model as the default language model before testing search.": "測試搜尋前，請將 ChatGPT Plan 模型設為預設語言模型。",
+  "ChatGPT Plan search is unavailable. Check your account, model and Search settings.": "ChatGPT Plan 搜尋不可用，請檢查帳戶、模型與搜尋設定。"
 }

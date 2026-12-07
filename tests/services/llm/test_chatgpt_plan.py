@@ -647,3 +647,267 @@ async def test_id_token_requires_signature_audience_and_nonce(tmp_path, monkeypa
     http_client = client_factory(transport=httpx.MockTransport(jwks))
     verified = await session._identity(expired, "oaiapp_test", None, allow_expired=True)
     assert verified["sub"] == "persona" and verified["exp"] == 1
+
+
+@pytest.mark.asyncio
+async def test_web_search_opt_in_is_account_scoped(tmp_path):
+    session = chatgpt_plan.PlanSession(tmp_path / "plan.enc", Fernet.generate_key().decode())
+    session._save(
+        {
+            "active": "first",
+            "accounts": {
+                "first": {"credentials": {"scope": chatgpt_plan.USAGE_SCOPE}},
+                "second": {"credentials": {"scope": chatgpt_plan.USAGE_SCOPE}},
+            },
+        }
+    )
+    first = session.status()["active_account_id"]
+    assert not session.status()["web_search_enabled"]
+    await session.set_web_search(first, True)
+    assert session.status()["web_search_enabled"]
+    assert not session.web_search_enabled()
+    with request_scope(True, account_id=first):
+        assert session.web_search_enabled()
+        saved = session._load()
+        saved["active"] = "second"
+        session._save(saved)
+        assert not session.web_search_enabled()
+        with pytest.raises(chatgpt_plan.PlanError, match="request_account_changed"):
+            await session.set_web_search(first, False)
+    assert not session.status()["web_search_enabled"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled,blocked", [(False, False), (True, False), (True, True)])
+@pytest.mark.parametrize("terminal_output", [True, False])
+async def test_plan_web_search_sends_only_native_tool_and_filters_citations(
+    monkeypatch, enabled, blocked, terminal_output
+):
+    from types import SimpleNamespace
+
+    from deeptutor.services import config, search
+
+    class Session:
+        def web_search_enabled(self):
+            return enabled
+
+        async def access_token(self):
+            return "mock-token"
+
+    text = "A public source."
+    output = {
+        "status": "completed",
+        "output": [
+            {"type": "web_search_call"},
+            {
+                "type": "message",
+                "content": [
+                    {
+                        "type": "output_text",
+                        "text": text,
+                        "annotations": [
+                            {
+                                "type": "url_citation",
+                                "start_index": 0,
+                                "end_index": len(text),
+                                "title": "Source",
+                                "url": "https://example.org/article",
+                            }
+                        ],
+                    }
+                ],
+            },
+        ],
+    }
+    captured = []
+
+    def respond(request):
+        captured.append(json.loads(request.content))
+        events = [
+            {"type": "response.output_text.delta", "delta": text},
+        ]
+        if not terminal_output:
+            events.extend(
+                {"type": "response.output_item.done", "output_index": i, "item": item}
+                for i, item in enumerate(output["output"])
+            )
+        events.append(
+            {
+                "type": "response.completed",
+                "response": output if terminal_output else {"status": "completed", "output": []},
+            }
+        )
+        return httpx.Response(
+            200, text="".join("data: " + json.dumps(event) + "\n\n" for event in events)
+        )
+
+    monkeypatch.setattr(chatgpt_plan, "get_session", Session)
+    monkeypatch.setattr(search, "_get_web_search_config", lambda: {"enabled": True})
+    monkeypatch.setattr(
+        config,
+        "resolve_search_runtime_config",
+        lambda: SimpleNamespace(requested_provider="duckduckgo"),
+    )
+    monkeypatch.setattr(
+        search,
+        "_get_source_filter_settings",
+        lambda: {"enabled": True, "blocked_domains": ["example.org"] if blocked else []},
+    )
+    client = httpx.AsyncClient(transport=httpx.MockTransport(respond))
+    monkeypatch.setattr(chatgpt_plan_provider.httpx, "AsyncClient", lambda **kwargs: client)
+    provider = chatgpt_plan_provider.ChatGPTPlanProvider("fixture-model")
+    tools = [{"type": "function", "function": {"name": "web_search"}}]
+    deltas = []
+
+    async def on_delta(delta):
+        deltas.append(delta)
+
+    with request_scope(True, account_id="fixture"):
+        result = await provider.chat_stream(
+            [{"role": "user", "content": "Search"}], tools=tools, on_content_delta=on_delta
+        )
+    if not enabled:
+        assert not captured
+        assert result.finish_reason == "error"
+    else:
+        assert captured[0]["tools"] == [{"type": "web_search"}]
+        assert captured[0]["store"] is False
+        if blocked:
+            assert result.finish_reason == "error"
+            assert not deltas
+        else:
+            assert result.finish_reason == "stop"
+            assert result.content == "A public source. [Source 1](https://example.org/article)"
+            assert deltas == [result.content]
+            assert result.provider_specific_fields["citations"] == [
+                {"title": "Source", "url": "https://example.org/article"}
+            ]
+
+
+def test_search_routes_require_desktop_origin(monkeypatch):
+    from deeptutor.api.routers import settings
+
+    monkeypatch.setattr(settings, "_require_settings_admin", lambda: None)
+    monkeypatch.setattr(chatgpt_plan, "available", lambda: True)
+    app = FastAPI()
+    app.include_router(settings.router, prefix="/settings")
+    client = TestClient(app)
+    for action, payload in [
+        ("web-search", {"enabled": True}),
+        ("search-preview", {"query": "test"}),
+    ]:
+        response = client.post(
+            f"/settings/providers/chatgpt-plan/{action}", json={"account_id": "1" * 24, **payload}
+        )
+        assert response.status_code == 403
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "opted_in,requested,engine,expected",
+    [
+        (True, True, "duckduckgo", True),
+        (False, True, "duckduckgo", False),
+        (True, False, "duckduckgo", False),
+        (True, True, "none", False),
+    ],
+)
+async def test_plan_search_chat_pipeline_only_exposes_opted_in_search(
+    monkeypatch, opted_in, requested, engine, expected
+):
+    from types import SimpleNamespace
+
+    from deeptutor.agents.chat.agentic_pipeline import AgenticChatPipeline
+    from deeptutor.agents.loop import agent_loop
+    from deeptutor.core.context import UnifiedContext
+    from deeptutor.services import config, search
+
+    monkeypatch.setattr(
+        chatgpt_plan, "get_session", lambda: SimpleNamespace(web_search_enabled=lambda: opted_in)
+    )
+    monkeypatch.setattr(
+        config, "resolve_search_runtime_config", lambda: SimpleNamespace(requested_provider=engine)
+    )
+    monkeypatch.setattr(search, "_get_web_search_config", lambda: {"enabled": True})
+    captured = []
+
+    class Loop:
+        def __init__(self, **kwargs):
+            captured.append(kwargs)
+
+        async def run(self):
+            return {"response": "OK"}
+
+    async def nothing(*args):
+        return None
+
+    pipeline = AgenticChatPipeline(language="en")
+    pipeline.binding = "openai_chatgpt_plan"
+    monkeypatch.setattr(pipeline, "_prepare_deferred_tools", nothing)
+    monkeypatch.setattr(pipeline, "_prepare_kb_manifests", nothing)
+    monkeypatch.setattr(pipeline, "_exec_allowed", nothing)
+    monkeypatch.setattr(
+        pipeline, "_compose_enabled_tools", lambda context: ["brainstorm", *context.enabled_tools]
+    )
+    monkeypatch.setattr(
+        pipeline,
+        "_build_llm_tool_schemas",
+        lambda names, context: [{"type": "function", "function": {"name": name}} for name in names],
+    )
+    monkeypatch.setattr(pipeline, "_build_openai_client", lambda: object())
+    monkeypatch.setattr(agent_loop, "AgentLoop", Loop)
+    context = UnifiedContext(
+        active_capability="chat", enabled_tools=["web_search"] if requested else []
+    )
+    context.runtime.workspace = object()
+    with request_scope(True, account_id="fixture"):
+        await pipeline.run(context, None)
+    assert captured[0]["enabled_tools"] == (["web_search"] if expected else [])
+    assert captured[0]["tool_schemas"] == (
+        [{"type": "function", "function": {"name": "web_search"}}] if expected else None
+    )
+
+
+def test_authorized_preview_pins_account_and_active_model(monkeypatch):
+    from types import SimpleNamespace
+
+    from deeptutor.api.routers import settings
+    from deeptutor.services import config
+    from deeptutor.services.chatgpt_plan_context import request_account_id, request_allowed
+    from deeptutor.services.llm.provider_core.base import LLMResponse
+    from deeptutor.services.settings import interface_settings
+
+    monkeypatch.setattr(settings, "_require_desktop_plan", lambda request: None)
+    monkeypatch.setattr(interface_settings, "get_enabled_optional_tools", lambda: ["web_search"])
+    monkeypatch.setattr(
+        config,
+        "resolve_llm_runtime_config",
+        lambda: SimpleNamespace(binding="openai_chatgpt_plan", model="fixture-plan"),
+    )
+    captured = []
+
+    async def chat(self, messages, tools):
+        assert request_allowed.get() and request_account_id.get() == "1" * 24
+        assert self.default_model == "fixture-plan"
+        assert tools == [{"type": "function", "function": {"name": "web_search"}}]
+        captured.append(messages)
+        return LLMResponse(
+            content="A source. [Source 1](https://example.org)",
+            provider_specific_fields={
+                "citations": [{"title": "Source", "url": "https://example.org"}]
+            },
+        )
+
+    monkeypatch.setattr(chatgpt_plan_provider.ChatGPTPlanProvider, "chat", chat)
+    app = FastAPI()
+    app.include_router(settings.router, prefix="/settings")
+    client = TestClient(app)
+    path = "/settings/providers/chatgpt-plan/search-preview"
+    payload = {"account_id": "1" * 24, "query": "public facts"}
+    result = client.post(path, json=payload)
+    assert result.status_code == 200
+    assert result.json()["citations"] == [{"title": "Source", "url": "https://example.org"}]
+    assert captured[0][0]["content"].endswith("public facts")
+    monkeypatch.setattr(interface_settings, "get_enabled_optional_tools", lambda: [])
+    assert client.post(path, json=payload).status_code == 400
+    assert len(captured) == 1

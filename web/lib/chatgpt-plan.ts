@@ -12,6 +12,7 @@ export type PlanModel = { id: string; label: string }
 export type PlanStatus = {
   connected: boolean
   sharing: boolean
+  web_search_enabled?: boolean
   pending: boolean
   account: string | null
   active_account_id: string | null
@@ -24,12 +25,15 @@ export async function requestChatGPTPlan<T>(
   action: string,
   method = 'GET',
   signal?: AbortSignal,
-  payload?: { account_id?: string; label?: string }
+  payload?: { account_id?: string; label?: string; enabled?: boolean; query?: string }
 ): Promise<T> {
   const response = await apiFetch(apiUrl(`/api/settings/providers/chatgpt-plan/${action}`), {
     method,
     signal,
-    ...(payload && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }),
+    ...(payload && {
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
   })
   const result = await response.json()
   if (!response.ok) {
