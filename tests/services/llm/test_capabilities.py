@@ -179,13 +179,16 @@ def test_deepseek_v41_flash_is_vision_capable() -> None:
     """DeepSeek-V4.1-Flash is natively multimodal under each of its published ids."""
     for model in (
         "deepseek-flash",
+        "deepseek-v4-flash",
         "deepseek-v4.1-flash",
         "deepseek-v4.1-flash-1017",
         "DeepSeek-V4.1-Flash-1017",
         "deepseek-v4-flash-vision-exp",
         # Gateways namespace the id; resolution must survive the prefix.
         "deepseek/deepseek-flash",
+        "deepseek/deepseek-v4-flash",
         "deepseek/deepseek-v4.1-flash-1017",
+        "vanchin/deepseek-v4-flash",
         "vanchin/deepseek-v4.1-flash-1017",
     ):
         assert supports_vision("dashscope", model) is True, model

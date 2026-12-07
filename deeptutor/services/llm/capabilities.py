@@ -305,11 +305,18 @@ MODEL_OVERRIDES: dict[str, dict[str, object]] = {
     # below already do.
     # https://api-docs.deepseek.com/news/news260910/
     "deepseek-v4.1-flash": {"supports_vision": True},
+    # Retired aliases: DeepSeek's docs ask callers to use ``deepseek-flash``,
+    # but these names still route to DeepSeek-V4.1-Flash-1017. Keep them
+    # vision-capable so a catalog saved with the old name does not make mastery
+    # PDF preparation refuse page images.
+    "deepseek-v4-flash": {"supports_vision": True},
     "deepseek-flash": {"supports_vision": True},
     "deepseek-v4-flash-vision-exp": {"supports_vision": True},
     "deepseek/deepseek-v4.1-flash": {"supports_vision": True},
+    "deepseek/deepseek-v4-flash": {"supports_vision": True},
     "deepseek/deepseek-flash": {"supports_vision": True},
     "vanchin/deepseek-v4.1-flash": {"supports_vision": True},
+    "vanchin/deepseek-v4-flash": {"supports_vision": True},
     # Qwen text models often share the same provider/gateway as Qwen-VL.
     # Keep thinking-tag handling broad, but only mark explicit VL/vision model
     # names as image-capable so RAG image indexing can fail closed.
