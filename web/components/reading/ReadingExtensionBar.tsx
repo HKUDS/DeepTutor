@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { effectiveResponseLanguage } from "@/context/app-shell-storage";
 import { fetchAuthStatus } from "@/lib/auth";
 import { randomUuid } from "@/lib/random-uuid";
 import { getOwnLearnerProfile } from "@/lib/profile-api";
@@ -182,10 +183,11 @@ function ExtensionToolbar({
     const requestedLocator = selection?.trim() ? (selectionLocator ?? locator) : locator;
     setBusy(key);
     try {
+      const responseLocale = effectiveResponseLanguage(i18n.language);
       const next = await runReadingExtension(materialId, extension.id, action.id, {
         locator: requestedLocator,
         selection: selection || "",
-        locale: i18n.language,
+        locale: responseLocale,
       });
       setResult(next);
       setResultLocator(requestedLocator);
@@ -194,7 +196,7 @@ function ExtensionToolbar({
         const played = await speak({
           materialId,
           locator: requestedLocator,
-          locale: String(next.payload.locale || i18n.language),
+          locale: String(next.payload.locale || responseLocale),
           fallbackText: text,
         });
         if (!played) {
@@ -633,7 +635,7 @@ function QuestionHelp({
   async function requestHelp(entry: QuizHelpContext["actions"][number]) {
     if (busyRef.current || disabled || !hasSelection) return;
     const selection = context.selection || "";
-    const locale = i18n.language;
+    const locale = effectiveResponseLanguage(i18n.language);
     const requestKey = JSON.stringify([entry.extension.id, entry.action.id, selection, locale]);
     const requestId = requests.current.get(requestKey) || randomUuid();
     requests.current.set(requestKey, requestId);

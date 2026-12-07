@@ -11,6 +11,7 @@ import httpx
 import openai
 import pytest
 
+from deeptutor.services.llm.exceptions import LLMOperationPaused
 from deeptutor.services.llm.provider_core.azure_openai_provider import AzureOpenAIProvider
 from deeptutor.services.llm.provider_core.openai_compat_provider import OpenAICompatProvider
 
@@ -27,7 +28,7 @@ class WireBody(httpx.AsyncByteStream):
             yield ("data: " + json.dumps(event) + "\n\n").encode()
         self.reading.set()
         if self.fail_read:
-            raise httpx.ReadError("fixture disconnect")
+            raise httpx.ReadError("fixture connection reset")
         await asyncio.Event().wait()
 
     async def aclose(self):
@@ -77,6 +78,77 @@ def content_event(kind):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("stored", [True, False])
+async def test_responses_read_disconnect_does_not_create_a_replacement(stored):
+    output = content_event("responses")
+    output["delta"] = "Hello "
+    events = [
+        {
+            "type": "response.created",
+            "sequence_number": 0,
+            "response": {"id": "resp_fixture", "status": "in_progress"},
+        },
+        output,
+    ]
+    bodies = []
+    requests = []
+
+    async def handler(request):
+        requests.append((request.method, request.url.path))
+        if request.method == "POST":
+            body = WireBody(events, fail_read=True)
+            bodies.append(body)
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=body)
+        return httpx.Response(
+            200,
+            json={
+                "id": "resp_fixture",
+                "status": "completed",
+                "output": [
+                    {
+                        "id": "msg_1",
+                        "type": "message",
+                        "content": [{"type": "output_text", "text": "Hello world"}],
+                    }
+                ],
+                "usage": {"input_tokens": 3, "output_tokens": 2, "total_tokens": 5},
+            },
+        )
+
+    deltas = []
+
+    async def emit(text):
+        deltas.append(text)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as transport:
+        client = openai.AsyncOpenAI(
+            api_key="fixture",
+            base_url="https://api.openai.com/v1",
+            http_client=transport,
+            max_retries=0,
+        )
+        provider = make_provider("responses", client)
+        call = provider.chat_stream_with_retry(
+            messages=[{"role": "user", "content": "hello"}],
+            on_content_delta=emit,
+            retry_delays=(0.001,),
+            store=stored,
+        )
+        if stored:
+            response = await call
+            assert requests == [("POST", "/v1/responses"), ("GET", "/v1/responses/resp_fixture")]
+            assert response.content == "Hello world"
+            assert response.usage["total_tokens"] == 5
+            assert "".join(deltas) == "Hello world"
+        else:
+            with pytest.raises(LLMOperationPaused):
+                await call
+            assert "".join(deltas) == "Hello "
+            assert requests == [("POST", "/v1/responses")]
+        assert all(body.closed for body in bodies)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["chat", "responses", "azure"])
 @pytest.mark.parametrize(
     "exit_kind", ["callback_error", "cancel_callback", "cancel_read", "read_error"]
@@ -117,6 +189,10 @@ async def test_actual_sdk_response_is_closed_on_early_exit(kind, exit_kind):
                 task.cancel()
                 with pytest.raises(asyncio.CancelledError):
                     await task
+            elif kind == "responses" and exit_kind == "read_error":
+                with pytest.raises(LLMOperationPaused):
+                    await asyncio.wait_for(task, timeout=2)
+                assert arrived.is_set()
             else:
                 result = await asyncio.wait_for(task, timeout=2)
                 assert result.finish_reason == "error"

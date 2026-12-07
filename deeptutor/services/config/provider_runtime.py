@@ -8,6 +8,11 @@ import json
 from typing import Any
 from urllib.parse import urlparse
 
+from deeptutor.services.generation_http import (
+    DEFAULT_IMAGEGEN_REQUEST_TIMEOUT,
+    DEFAULT_VIDEOGEN_REQUEST_TIMEOUT,
+    resolve_generation_request_timeout,
+)
 from deeptutor.services.imagegen.config import ImagegenConfig
 from deeptutor.services.keypool import primary_api_key
 from deeptutor.services.model_selection import LLMSelection, apply_llm_selection_to_catalog
@@ -42,6 +47,7 @@ from .embedding_endpoint import (
     embedding_endpoint_validation_error,
     gemini_default_embedding_endpoint,
     normalize_embedding_endpoint_for_display,
+    volcengine_embedding_endpoint,
 )
 from .loader import load_config_with_main
 from .model_catalog import (
@@ -96,6 +102,7 @@ SEARCH_PROVIDERS: dict[str, SearchProviderSpec] = {
     ),
     "duckduckgo": SearchProviderSpec(label="DuckDuckGo"),
     "you": SearchProviderSpec(label="You.com", requires_api_key=True),
+    "webrouter": SearchProviderSpec(label="WebRouter (no proxy support)"),
     "perplexity": SearchProviderSpec(
         label="Perplexity",
         requires_api_key=True,
@@ -113,6 +120,11 @@ SEARCH_PROVIDERS: dict[str, SearchProviderSpec] = {
         requires_api_key=True,
         soft_fallback=False,
         supports_answer=True,
+    ),
+    "doubao_custom": SearchProviderSpec(
+        label="Doubao Search Custom",
+        requires_api_key=True,
+        soft_fallback=False,
     ),
     "bocha": SearchProviderSpec(label="Bocha", requires_api_key=True, soft_fallback=False),
     "zhipu": SearchProviderSpec(label="Zhipu", requires_api_key=True, soft_fallback=False),
@@ -333,6 +345,17 @@ EMBEDDING_PROVIDERS: dict[str, EmbeddingProviderSpec] = {
         default_model="qwen3-vl-embedding",
         default_dim=2560,
         max_batch_items=20,
+        multimodal=True,
+    ),
+    "volcengine": EmbeddingProviderSpec(
+        label="Volcengine Ark",
+        adapter="volcengine",
+        default_api_base=EMBEDDING_PROVIDER_DEFAULT_ENDPOINTS["volcengine"],
+        keywords=("volcengine", "doubao", "doubao-embedding", "火山引擎", "方舟"),
+        is_local=False,
+        default_model="doubao-embedding-vision-251215",
+        default_dim=2048,
+        max_batch_items=16,
         multimodal=True,
     ),
     "custom": EmbeddingProviderSpec(
@@ -612,7 +635,7 @@ IMAGEGEN_PROVIDERS: dict[str, GenerationProviderSpec] = {
     "openai": GenerationProviderSpec(
         label="OpenAI",
         default_api_base="https://api.openai.com/v1",
-        default_model="gpt-image-1",
+        default_model="gpt-image-2.6-flare",
     ),
     "xai": GenerationProviderSpec(
         label="xAI (Grok Imagine)",
@@ -635,7 +658,7 @@ IMAGEGEN_PROVIDERS: dict[str, GenerationProviderSpec] = {
         label="OpenRouter",
         default_api_base="https://openrouter.ai/api/v1",
         adapter="chat_completions",
-        default_model="google/gemini-2.5-flash-image-preview",
+        default_model="google/gemini-3.1-flash-image",
     ),
     "azure_openai": GenerationProviderSpec(
         label="Azure OpenAI",
@@ -1312,6 +1335,8 @@ def resolve_embedding_runtime_config(
             # and only Embedding 2 defaults to it — see
             # gemini_default_embedding_endpoint for why 001 stays where it was.
             api_base = gemini_default_embedding_endpoint(resolved_model)
+        elif provider_name == "volcengine":
+            api_base = volcengine_embedding_endpoint(resolved_model)
         elif spec.default_api_base:
             api_base = spec.default_api_base
     if provider_name == "lemonade" and api_base:
@@ -1383,6 +1408,7 @@ def resolve_tts_runtime_config(
 
     options = voice_model_options(provider, "tts", resolved_model)
     voice = _as_str((model or {}).get("voice"))
+    expert_voice = _as_str((model or {}).get("expert_voice"))
     response_format = _as_str((model or {}).get("response_format")) or options["formats"][0]
     raw_speed = (model or {}).get("speed")
     speed = _coerce_optional_float(raw_speed)
@@ -1404,6 +1430,7 @@ def resolve_tts_runtime_config(
         api_version=_as_str((profile or {}).get("api_version")) or None,
         extra_headers=_to_headers((profile or {}).get("extra_headers")),
         voice=voice,
+        expert_voice=expert_voice,
         response_format=response_format,
         speed=speed,
         language=_as_str((model or {}).get("language")) or None,
@@ -1488,6 +1515,11 @@ def resolve_imagegen_runtime_config(
         quality=_as_str((model or {}).get("quality")),
         style=_as_str((model or {}).get("style")),
         response_format=_as_str((model or {}).get("response_format")),
+        request_timeout=resolve_generation_request_timeout(
+            (model or {}).get("request_timeout"),
+            default=DEFAULT_IMAGEGEN_REQUEST_TIMEOUT,
+            label="Image generation",
+        ),
     )
 
 
@@ -1528,6 +1560,11 @@ def resolve_videogen_runtime_config(
         aspect_ratio=_as_str((model or {}).get("aspect_ratio")),
         duration=_as_str((model or {}).get("duration")),
         resolution=_as_str((model or {}).get("resolution")),
+        request_timeout=resolve_generation_request_timeout(
+            (model or {}).get("request_timeout"),
+            default=DEFAULT_VIDEOGEN_REQUEST_TIMEOUT,
+            label="Video generation",
+        ),
     )
 
 

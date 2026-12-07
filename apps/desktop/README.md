@@ -17,6 +17,7 @@ requirements.
 | `macos-arm64` | Open DeepTutor for MacOS with Apple Silicon   | MacOS (Apple Silicon)   | `Open-DeepTutor-MacOS-Apple-Silicon-v<version>.dmg`        |
 | `macos-x64`   | Open DeepTutor for MacOS with Intel Silicon   | MacOS (Intel)           | `Open-DeepTutor-MacOS-Intel-v<version>.dmg`                |
 | `windows-x64` | Open DeepTutor for Windows                    | Windows                 | `Open-DeepTutor-Windows-v<version>-Setup.exe`, `…-Portable.zip` |
+| `linux-x64`   | Open DeepTutor for Linux                      | Linux                   | `Open-DeepTutor-Linux-v<version>.AppImage`, `…-v<version>.deb` |
 
 - The app version is the DeepTutor version it bundles, read from
   `deeptutor/__version__.py` via the sealed runtime, so `package.json` stays at
@@ -77,11 +78,19 @@ Quitting stops the services this app started. It does not stop a separately
 running `deeptutor start`. Web content has no preload, Node integration or
 desktop IPC privileges; only the private shell page owns the native bridge.
 
+In Windows conversations, click a file to preview it. The right-click menu
+also lets you save the conversation copy or copy readable text. If the
+workspace original is available, you can choose an associated Windows app,
+select the original in File Explorer, or copy its path. When a file is
+unavailable, use **Back to conversation** to close its preview.
+
 ## Build
 
 Prerequisites (developers only): Node/npm and `uv`. MacOS targets build on a
 Mac (`macos-x64` also on Apple Silicon, through Rosetta); `windows-x64` builds
-on Windows 10+ with NSIS (`makensis`) installed.
+on Windows 10+ with NSIS (`makensis`) installed; `linux-x64` builds on Linux
+with `appimagetool` and `dpkg-deb` available (the CI installs `appimagetool`
+itself).
 
 ```sh
 cd apps/desktop
@@ -172,3 +181,28 @@ opens the actual Electron window with a fresh data path containing spaces and
 Chinese characters, checks UI/API readiness and service shutdown on window
 close, then verifies uninstall preserves learning data and unrelated files.
 `OPEN_DEEPTUTOR_TEST_HOME` selects a disposable desktop home for UI checks.
+
+On Windows, `npm test` also launches real Electron windows for the content-zoom
+regression check (no bundled core or Python services required). It measures the
+rendered viewport and device pixel ratio after zoom commands, Ctrl+Shift+Plus,
+and reload, then starts a second Electron process with a fresh Chromium profile
+to verify the saved factor on a new loopback origin. The private shell, native
+window bounds and a same-origin companion view must stay unscaled. This native
+check is skipped on other platforms; the controller unit tests still run there.
+To run only the native check, use `node --test test/content-zoom-native.test.mjs`
+from `apps/desktop` on an interactive Windows desktop.
+
+On Windows, `npm test` also runs `test/window-native.test.mjs` against real
+Electron windows and the shipped `src/main.mjs`. Each case uses a fresh
+throwaway home, closes through the app's quit handler, checks the saved state,
+and launches a second Electron process to verify cold-start restoration. The
+fixture replaces bundle installation only; it does not launch Python or Next.js
+or modify the installed app's data. It covers rapid minimize/quit, maximized
+and fullscreen state, display-change recovery, and invalid saved configuration.
+Non-Windows hosts skip these native cases.
+
+Display removal and work-area events in this suite are synthetic, not physical
+monitor disconnection. Physical multi-monitor dragging, mixed-DPI transitions,
+and unplug/replug still need hardware verification. For each, check ordinary,
+minimized, maximized and fullscreen windows, return to normal, and confirm the
+title bar is reachable and the normal bounds survive closing and reopening.

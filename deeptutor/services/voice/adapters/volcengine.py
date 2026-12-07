@@ -11,6 +11,8 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+from collections.abc import AsyncGenerator
+from contextlib import AsyncExitStack, aclosing
 import json
 import math
 from typing import Any
@@ -20,10 +22,12 @@ import httpx
 
 from ..audio import normalize_wav, pcm_to_wav
 from ..base import (
+    PLAYBACK_SAMPLE_RATE,
     BaseSTTAdapter,
     BaseTTSAdapter,
     TranscriptCue,
     VoiceProviderError,
+    VoiceProviderTimeout,
     join_audio_path,
 )
 from ..config import STTConfig, TTSConfig
@@ -60,14 +64,43 @@ def _failure(code: object, config: TTSConfig | STTConfig) -> VoiceProviderError:
 
 class VolcengineTTSAdapter(BaseTTSAdapter):
     async def synthesize(self, text: str, config: TTSConfig) -> tuple[bytes, str]:
+        fmt = config.response_format or "mp3"
+        async with aclosing(self._audio_chunks(text, config, fmt, config.sample_rate)) as chunks:
+            audio = b"".join([chunk async for chunk in chunks])
+        if fmt == "wav":
+            return pcm_to_wav(audio, config.sample_rate), "audio/wav"
+        return audio, {
+            "mp3": "audio/mpeg",
+            "pcm": f"audio/pcm;rate={config.sample_rate};channels=1",
+            "ogg_opus": "audio/ogg",
+        }[fmt]
+
+    async def stream_pcm(self, text: str, config: TTSConfig) -> AsyncGenerator[bytes, None]:
+        # The chat player consumes mono PCM16 at 24 kHz. SSE
+        # boundaries need not fall on sample boundaries.
+        pending = b""
+        async with aclosing(
+            self._audio_chunks(text, config, "pcm", PLAYBACK_SAMPLE_RATE)
+        ) as chunks:
+            async for chunk in chunks:
+                data = pending + chunk
+                sample_end = len(data) - len(data) % 2
+                pending = data[sample_end:]
+                if sample_end:
+                    yield data[:sample_end]
+        if pending:
+            raise VoiceProviderError("Incomplete Volcengine TTS PCM sample.")
+
+    async def _audio_chunks(
+        self, text: str, config: TTSConfig, fmt: str, sample_rate: int
+    ) -> AsyncGenerator[bytes, None]:
         if not config.voice:
             raise VoiceProviderError("Choose a Volcengine speaker ID for this model version.")
-        fmt = config.response_format or "mp3"
         if fmt not in {"mp3", "wav", "pcm", "ogg_opus"}:
             raise VoiceProviderError("Volcengine TTS supports mp3, wav, pcm, or ogg_opus.")
-        if config.sample_rate not in {8000, 16000, 22050, 24000, 32000, 44100, 48000}:
+        if sample_rate not in {8000, 16000, 22050, 24000, 32000, 44100, 48000}:
             raise VoiceProviderError("Unsupported Volcengine TTS sample rate.")
-        params = {"format": "pcm" if fmt == "wav" else fmt, "sample_rate": config.sample_rate}
+        params = {"format": "pcm" if fmt == "wav" else fmt, "sample_rate": sample_rate}
         if config.speed is not None:
             if not math.isfinite(config.speed) or not 0.5 <= config.speed <= 2:
                 raise VoiceProviderError("Volcengine speech speed must be between 0.5 and 2.")
@@ -82,49 +115,59 @@ class VolcengineTTSAdapter(BaseTTSAdapter):
             req["additions"] = json.dumps(additions, ensure_ascii=False)
         headers = _headers(config, config.resource_id or config.model)
         url = join_audio_path(config.base_url, "tts/unidirectional/sse")
-        chunks: list[bytes] = []
+        deadline = asyncio.get_running_loop().time() + config.request_timeout
+        received_audio = False
         complete = False
         try:
-            async with asyncio.timeout(config.request_timeout):
-                async with httpx.AsyncClient(timeout=config.request_timeout) as client:
-                    async with client.stream(
-                        "POST",
-                        url,
-                        headers=headers,
-                        json={"user": {"uid": "deeptutor"}, "req_params": req},
-                    ) as response:
-                        if response.status_code >= 400:
-                            raise _failure(response.status_code, config)
-                        async for line in response.aiter_lines():
-                            if not line.startswith("data:"):
-                                continue
-                            event = json.loads(line[5:].strip())
-                            if not isinstance(event, dict):
-                                raise VoiceProviderError("Malformed Volcengine TTS event.")
-                            code = event.get("code")
-                            if code not in (0, 20000000):
-                                raise _failure(code, config)
-                            if event.get("data"):
-                                chunks.append(base64.b64decode(event["data"], validate=True))
-                            if code == 20000000:
-                                complete = True
-                                break
-        except (httpx.HTTPError, TimeoutError) as exc:
-            raise VoiceProviderError("Volcengine TTS connection failed or timed out.") from exc
+            async with (
+                httpx.AsyncClient(timeout=config.request_timeout) as client,
+                AsyncExitStack() as stack,
+            ):
+                # Keep the absolute deadline on upstream reads, never on the task
+                # sending a yielded chunk to a slow or disconnected browser.
+                async with asyncio.timeout_at(deadline):
+                    response = await stack.enter_async_context(
+                        client.stream(
+                            "POST",
+                            url,
+                            headers=headers,
+                            json={"user": {"uid": "deeptutor"}, "req_params": req},
+                        )
+                    )
+                if response.status_code >= 400:
+                    raise _failure(response.status_code, config)
+                lines = response.aiter_lines()
+                while True:
+                    async with asyncio.timeout_at(deadline):
+                        line = await anext(lines, None)
+                    if line is None:
+                        break
+                    if not line.startswith("data:"):
+                        continue
+                    event = json.loads(line[5:].strip())
+                    if not isinstance(event, dict):
+                        raise VoiceProviderError("Malformed Volcengine TTS event.")
+                    code = event.get("code")
+                    if code not in (0, 20000000):
+                        raise _failure(code, config)
+                    if event.get("data"):
+                        chunk = base64.b64decode(event["data"], validate=True)
+                        if chunk:
+                            received_audio = True
+                            yield chunk
+                    if code == 20000000:
+                        complete = True
+                        break
+        except (httpx.TimeoutException, TimeoutError) as exc:
+            raise VoiceProviderTimeout() from exc
+        except httpx.HTTPError as exc:
+            raise VoiceProviderError("Volcengine TTS connection failed.") from exc
         except (ValueError, TypeError, binascii.Error) as exc:
             raise VoiceProviderError("Malformed Volcengine TTS audio response.") from exc
         if not complete:
             raise VoiceProviderError("Volcengine TTS stream ended before synthesis completed.")
-        audio = b"".join(chunks)
-        if not audio:
+        if not received_audio:
             raise VoiceProviderError("Volcengine TTS returned empty audio.")
-        if fmt == "wav":
-            return pcm_to_wav(audio, config.sample_rate), "audio/wav"
-        return audio, {
-            "mp3": "audio/mpeg",
-            "pcm": f"audio/pcm;rate={config.sample_rate};channels=1",
-            "ogg_opus": "audio/ogg",
-        }[fmt]
 
 
 class VolcengineSTTAdapter(BaseSTTAdapter):

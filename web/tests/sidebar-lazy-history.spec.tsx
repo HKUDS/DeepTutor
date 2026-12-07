@@ -81,9 +81,9 @@ it("loads conversation history while navigation remains usable, then preserves s
   expect(scroller).not.toContainElement(
     screen.getByRole("tab", { name: "navigation.home" }),
   );
-  const settingsLink = screen.getByRole("link", { name: "Settings" });
-  expect(settingsLink).toHaveAttribute("href", "/settings");
-  expect(scroller).not.toContainElement(settingsLink);
+  const settings = screen.getByRole("link", { name: "Settings" });
+  expect(settings).toHaveAttribute("href", "/settings");
+  expect(scroller).not.toContainElement(settings);
 
   fireEvent.click(await screen.findByText("Retained session"));
   expect(onSelect).toHaveBeenCalledWith("session-1");

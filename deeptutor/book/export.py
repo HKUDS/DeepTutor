@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .models import Block, BlockStatus, BlockType, Book, Page, Spine
+from .models import Block, BlockStatus, BlockType, Book, Page, Spine, pages_in_reading_order
 
 _SAFE_FILENAME = re.compile(r"[^\w.-]+")
 
@@ -66,6 +66,19 @@ _LABELS: dict[str, dict[str, str]] = {
         "untitled_chapter": "未命名章节",
         "not_generated": "（本章尚未生成。）",
         "omitted": "（{kind} 无法用文本表示，已省略。）",
+    },
+    "zh-tw": {
+        "takeaway": "重點摘要",
+        "answer": "答案",
+        "front": "正面",
+        "back": "背面",
+        "sources": "來源",
+        "chapters": "章節",
+        "note": "提示",
+        "untitled_book": "未命名書籍",
+        "untitled_chapter": "未命名章節",
+        "not_generated": "（本章尚未產生。）",
+        "omitted": "（{kind} 無法以文字表示，已省略。）",
     },
     "fr": {
         "takeaway": "À retenir",
@@ -123,7 +136,9 @@ _LABELS: dict[str, dict[str, str]] = {
 
 
 def _labels(language: str | None) -> dict[str, str]:
-    code = (language or "en").strip().lower()
+    code = (language or "en").strip().lower().replace("_", "-")
+    if code in {"zh-tw", "zh-hk", "zh-mo"} or code.startswith("zh-hant"):
+        return _LABELS["zh-tw"]
     return _LABELS.get(code) or _LABELS.get(code.split("-", 1)[0]) or _LABELS["en"]
 
 
@@ -358,7 +373,7 @@ def render_book_markdown(book: Book, spine: Spine | None, pages: list[Page]) -> 
 
     out.append("---")
 
-    for page in sorted(pages, key=lambda p: (p.order, p.created_at)):
+    for page in pages_in_reading_order(pages, spine):
         out.append(f"## {page.title or labels['untitled_chapter']}")
 
         if page.learning_objectives:
