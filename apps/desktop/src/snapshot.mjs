@@ -79,7 +79,7 @@ export async function snapshotWorkspace(source, destination, { warn = () => {} }
     // The destination only ever holds what this copy wrote, so it is safe to
     // drop as a whole; nothing in the workspace is touched by it.
     await rm(destination, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
-    warn(error);
+    await warn(error);
     return undefined;
   }
 }

@@ -707,6 +707,14 @@ async function logStartupFailure(error) {
   } catch (logError) { console.error(logError); }
 }
 
+async function logBackupFailure(error) {
+  console.warn('Desktop workspace backup failed:', error);
+  try {
+    await mkdir(path.dirname(logPath), { recursive: true });
+    await appendFile(logPath, `\nDesktop workspace backup failed: ${error.stack ?? error}\n`);
+  } catch (logError) { console.error(logError); }
+}
+
 async function startupManifest() {
   const saved = await readJSON(activeFile);
   if (!saved) return { manifestFile: seed };

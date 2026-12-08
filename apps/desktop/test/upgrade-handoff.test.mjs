@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -11,7 +11,7 @@ import { runInNewContext } from 'node:vm';
 import { restoreWorkspace, snapshotWorkspace } from '../src/snapshot.mjs';
 
 const main = await readFile(new URL('../src/main.mjs', import.meta.url), 'utf8');
-const functions = [...main.matchAll(/^async function (writeJSON|readJSON|recoverInterruptedUpgrade|openAndActivate|boot|installUpdate)\([^]*?^\}/gm)]
+const functions = [...main.matchAll(/^async function (writeJSON|readJSON|recoverInterruptedUpgrade|openAndActivate|logBackupFailure|boot|installUpdate)\([^]*?^\}/gm)]
   .map(match => match[0]).join('\n');
 const previous = { runtimeId: 'old' };
 const candidate = { runtimeId: 'new' };
@@ -26,8 +26,9 @@ function run(root, command, openContent) {
   return runInNewContext(`${functions}\n${command}`, {
     userRoot: root, runtimeHome, activeFile: path.join(root, 'active.json'),
     transactionFile: path.join(root, 'upgrade.json'),
-    path, mkdir, readFile, writeFile, rename, openContent,
-    restoreWorkspace, snapshotWorkspace, logBackupFailure(error) { throw error; },
+    logPath: path.join(root, 'logs/runtime.log'),
+    path, appendFile, mkdir, readFile, writeFile, rename, openContent,
+    restoreWorkspace, snapshotWorkspace,
     busy: false, quitting: false, active: { manifest: previous }, publicKey: '',
     window: {}, t: key => key, buildMenu() {}, publish() {}, status() {}, stopWorker() {},
     dialog: {
@@ -87,5 +88,23 @@ if (process.argv[2] === 'interrupt') {
     await run(linked, command, async () => true);
     assert.deepEqual(await json('active.json'), candidate);
     assert.equal((await json('upgrade.json')).phase, 'complete');
+  });
+
+  test(`a failed backup during ${entry} is logged and the update can continue`, async t => {
+    const root = await mkdtemp(path.join(tmpdir(), 'desktop-backup-warning-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const workspace = path.join(root, 'workspace');
+    await mkdir(path.join(workspace, 'knowledge'), { recursive: true });
+    await writeFile(path.join(root, 'backups'), 'blocks backup directory creation');
+    await writeFile(path.join(root, 'active.json'), JSON.stringify(previous));
+    session(workspace, database => database.exec(
+      "CREATE TABLE messages (content TEXT); INSERT INTO messages VALUES ('previous answer')",
+    ));
+    await run(root, command, async () => true);
+    assert.match(await readFile(path.join(root, 'logs/runtime.log'), 'utf8'), /Desktop workspace backup failed:/);
+    assert.deepEqual(JSON.parse(await readFile(path.join(root, 'active.json'), 'utf8')), candidate);
+    const transaction = JSON.parse(await readFile(path.join(root, 'upgrade.json'), 'utf8'));
+    assert.equal(transaction.phase, 'complete');
+    assert.equal(transaction.backup, undefined);
   });
 }
