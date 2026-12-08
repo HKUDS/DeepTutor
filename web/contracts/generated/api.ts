@@ -3860,6 +3860,25 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/listening/sessions/{session_id}/captions": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Get Listening Caption Track */
+    readonly get: operations["get_listening_caption_track_api_listening_sessions__session_id__captions_get"];
+    /** Save Listening Caption Track */
+    readonly put: operations["save_listening_caption_track_api_listening_sessions__session_id__captions_put"];
+    readonly post?: never;
+    /** Remove Listening Caption Track */
+    readonly delete: operations["remove_listening_caption_track_api_listening_sessions__session_id__captions_delete"];
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/listening/sessions/{session_id}/media": {
     readonly parameters: {
       readonly query?: never;
@@ -14614,6 +14633,15 @@ export interface components {
       /** Name */
       readonly name: string;
     };
+    /** ImportedCaptionCue */
+    readonly ImportedCaptionCue: {
+      /** End Seconds */
+      readonly end_seconds: number;
+      /** Start Seconds */
+      readonly start_seconds: number;
+      /** Text */
+      readonly text: string;
+    };
     /** ImportedMessage */
     readonly ImportedMessage: {
       /**
@@ -15194,6 +15222,13 @@ export interface components {
        * @default
        */
       readonly language: string;
+    };
+    /** ListeningCaptionTrack */
+    readonly ListeningCaptionTrack: {
+      /** Cues */
+      readonly cues: readonly components["schemas"]["ImportedCaptionCue"][];
+      /** Name */
+      readonly name: string;
     };
     /** ListeningLocalMedia */
     readonly ListeningLocalMedia: {
@@ -19496,6 +19531,8 @@ export type SchemaImageDescriptionModelSelection =
   components["schemas"]["ImageDescriptionModelSelection"];
 export type SchemaImaKnowledgeBaseSummary =
   components["schemas"]["ImaKnowledgeBaseSummary"];
+export type SchemaImportedCaptionCue =
+  components["schemas"]["ImportedCaptionCue"];
 export type SchemaImportedMessage = components["schemas"]["ImportedMessage"];
 export type SchemaImportedSession = components["schemas"]["ImportedSession"];
 export type SchemaImportFromBookRequest =
@@ -19558,6 +19595,8 @@ export type SchemaListeningAudioLink =
   components["schemas"]["ListeningAudioLink"];
 export type SchemaListeningCaptions =
   components["schemas"]["ListeningCaptions"];
+export type SchemaListeningCaptionTrack =
+  components["schemas"]["ListeningCaptionTrack"];
 export type SchemaListeningLocalMedia =
   components["schemas"]["ListeningLocalMedia"];
 export type SchemaListeningSession = components["schemas"]["ListeningSession"];
@@ -28057,6 +28096,112 @@ export interface operations {
         content: {
           readonly "application/json": components["schemas"]["ListeningSession"];
         };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_listening_caption_track_api_listening_sessions__session_id__captions_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly session_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json":
+            components["schemas"]["ListeningCaptionTrack"] | null;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly save_listening_caption_track_api_listening_sessions__session_id__captions_put: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly session_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["ListeningCaptionTrack"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 204: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly remove_listening_caption_track_api_listening_sessions__session_id__captions_delete: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly session_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 204: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content?: never;
       };
       /** @description Validation Error */
       readonly 422: {

@@ -5613,6 +5613,8 @@
   "languageLearning.listening.captionActions": "Opções de legendas",
   "languageLearning.listening.replaceCaptions": "Substituir legendas",
   "languageLearning.listening.removeCaptions": "Remover legendas",
+  "languageLearning.listening.captionRestoreError": "Não foi possível carregar as legendas salvas.",
+  "languageLearning.listening.captionSaveError": "Não foi possível salvar as alterações nas legendas. Tente novamente.",
   "languageLearning.listening.invalidCaptionFile": "Escolha um arquivo VTT ou SRT válido.",
   "languageLearning.speaking": "Expressão oral",
   "languageLearning.reading": "Leitura",

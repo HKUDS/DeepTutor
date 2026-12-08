@@ -5613,6 +5613,8 @@
   "languageLearning.listening.captionActions": "Tùy chọn phụ đề",
   "languageLearning.listening.replaceCaptions": "Thay phụ đề",
   "languageLearning.listening.removeCaptions": "Gỡ phụ đề",
+  "languageLearning.listening.captionRestoreError": "Không tải được phụ đề đã lưu.",
+  "languageLearning.listening.captionSaveError": "Không lưu được thay đổi phụ đề. Hãy thử lại.",
   "languageLearning.listening.invalidCaptionFile": "Hãy chọn tệp VTT hoặc SRT hợp lệ.",
   "languageLearning.speaking": "Nói",
   "languageLearning.reading": "Đọc",

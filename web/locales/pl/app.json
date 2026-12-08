@@ -5648,6 +5648,8 @@
   "languageLearning.listening.captionActions": "Opcje napisów",
   "languageLearning.listening.replaceCaptions": "Zastąp napisy",
   "languageLearning.listening.removeCaptions": "Usuń napisy",
+  "languageLearning.listening.captionRestoreError": "Nie udało się wczytać zapisanych napisów.",
+  "languageLearning.listening.captionSaveError": "Nie udało się zapisać zmian w napisach. Spróbuj ponownie.",
   "languageLearning.listening.invalidCaptionFile": "Wybierz prawidłowy plik VTT lub SRT.",
   "languageLearning.speaking": "Mówienie",
   "languageLearning.reading": "Czytanie",

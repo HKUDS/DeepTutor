@@ -182,3 +182,45 @@ def test_invalid_import_does_not_create_a_conversation(client):
     )
     assert response.status_code == 415
     assert client.get("/api/sessions").json()["sessions"] == []
+
+
+def test_saved_caption_track_can_be_reloaded_replaced_and_removed(client, tmp_path):
+    def create_session():
+        response = client.post(
+            "/api/listening/sessions",
+            data={"request_id": str(uuid4()), "url": "https://example.com/practice.mp3"},
+        )
+        assert response.status_code == 201
+        return response.json()["session_id"]
+
+    session_id = create_session()
+    url = f"/api/listening/sessions/{session_id}/captions"
+    other_url = f"/api/listening/sessions/{create_session()}/captions"
+    track = {
+        "name": "lesson.VTT",
+        "cues": [{"start_seconds": 1.25, "end_seconds": 2.5, "text": "Hello.\n你好。"}],
+    }
+    assert client.get(url).json() is None
+    assert client.put(url, json=track).status_code == 204
+    loaded = client.get(url)
+    assert loaded.headers["Cache-Control"] == "private, no-store"
+    assert loaded.json() == track
+    assert client.get(other_url).json() is None
+
+    invalid = {**track, "cues": [{"start_seconds": 2, "end_seconds": 1, "text": "Invalid"}]}
+    assert client.put(url, json=invalid).status_code == 422
+    assert client.get(url).json() == track
+
+    replacement = {**track, "name": "replacement.srt"}
+    assert client.put(url, json=replacement).status_code == 204
+    assert client.get(url).json() == replacement
+    assert client.delete(url).status_code == 204
+    assert client.delete(url).status_code == 204
+    assert client.get(url).json() is None
+
+    assert client.put(url, json=track).status_code == 204
+    assert client.delete(f"/api/sessions/{session_id}").status_code == 200
+    assert client.get(url).status_code == 404
+    assert client.put(url, json=track).status_code == 404
+    assert client.delete(url).status_code == 404
+    assert not (tmp_path / "attachments" / session_id).exists()

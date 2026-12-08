@@ -545,6 +545,8 @@
   "languageLearning.listening.captionActions": "자막 옵션",
   "languageLearning.listening.replaceCaptions": "자막 교체",
   "languageLearning.listening.removeCaptions": "자막 제거",
+  "languageLearning.listening.captionRestoreError": "저장된 자막을 불러오지 못했습니다.",
+  "languageLearning.listening.captionSaveError": "자막 변경 사항을 저장하지 못했습니다. 다시 시도하세요.",
   "languageLearning.speaking": "말하기",
   "languageLearning.reading": "읽기",
   "languageLearning.writing": "쓰기",

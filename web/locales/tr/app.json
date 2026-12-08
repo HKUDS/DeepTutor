@@ -5615,6 +5615,8 @@
   "languageLearning.listening.captionActions": "Altyazı seçenekleri",
   "languageLearning.listening.replaceCaptions": "Altyazıyı değiştir",
   "languageLearning.listening.removeCaptions": "Altyazıyı kaldır",
+  "languageLearning.listening.captionRestoreError": "Kaydedilen altyazılar yüklenemedi.",
+  "languageLearning.listening.captionSaveError": "Altyazı değişiklikleri kaydedilemedi. Yeniden dene.",
   "languageLearning.listening.invalidCaptionFile": "Geçerli bir VTT veya SRT dosyası seç.",
   "languageLearning.speaking": "Konuşma",
   "languageLearning.reading": "Okuma",

@@ -5632,6 +5632,8 @@
   "languageLearning.listening.captionActions": "Untertiteloptionen",
   "languageLearning.listening.replaceCaptions": "Untertitel ersetzen",
   "languageLearning.listening.removeCaptions": "Untertitel entfernen",
+  "languageLearning.listening.captionRestoreError": "Die gespeicherten Untertitel konnten nicht geladen werden.",
+  "languageLearning.listening.captionSaveError": "Untertiteländerungen konnten nicht gespeichert werden. Versuche es erneut.",
   "languageLearning.listening.invalidCaptionFile": "Wähle eine gültige VTT- oder SRT-Datei.",
   "languageLearning.speaking": "Sprechen",
   "languageLearning.reading": "Lesen",

@@ -5626,6 +5626,8 @@
   "languageLearning.listening.captionActions": "Параметри субтитрів",
   "languageLearning.listening.replaceCaptions": "Замінити субтитри",
   "languageLearning.listening.removeCaptions": "Видалити субтитри",
+  "languageLearning.listening.captionRestoreError": "Не вдалося завантажити збережені субтитри.",
+  "languageLearning.listening.captionSaveError": "Не вдалося зберегти зміни в субтитрах. Спробуйте ще раз.",
   "languageLearning.speaking": "Говоріння",
   "languageLearning.reading": "Читання",
   "languageLearning.writing": "Письмо",

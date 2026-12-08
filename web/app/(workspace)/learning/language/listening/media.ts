@@ -1,9 +1,10 @@
-import type { SchemaListeningCaptions, SchemaListeningSession, SchemaListeningSource } from '@/contracts/generated/api'
+import type { SchemaListeningCaptions, SchemaListeningCaptionTrack, SchemaListeningSession, SchemaListeningSource } from '@/contracts/generated/api'
 import { scopedUrl } from '@/lib/workspace-scope'
-import { requestJson } from '@/shared/api/client'
+import { requestJson, requestVoid } from '@/shared/api/client'
 
 export type ListeningSource = SchemaListeningSource
 export type ListeningCaptions = SchemaListeningCaptions
+export type ListeningCaptionTrack = SchemaListeningCaptionTrack
 export type ListeningMedia = SchemaListeningSession['media']
 
 export type ListeningImport = { url: string } | { file: File; kind: 'audio' | 'video' }
@@ -60,6 +61,27 @@ export function loadListeningCaptions(source: ListeningSource, signal: AbortSign
     body: JSON.stringify({ url: source.original_url }),
     signal,
   })
+}
+
+function listeningCaptionTrackUrl(sessionId: string) {
+  return `/api/listening/sessions/${encodeURIComponent(sessionId)}/captions`
+}
+
+export function loadListeningCaptionTrack(sessionId: string, signal: AbortSignal) {
+  return requestJson<ListeningCaptionTrack | null>(listeningCaptionTrackUrl(sessionId), { signal, cache: 'no-store' })
+}
+
+export function saveListeningCaptionTrack(sessionId: string, track: ListeningCaptionTrack, signal: AbortSignal) {
+  return requestVoid(listeningCaptionTrackUrl(sessionId), {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(track),
+    signal,
+  })
+}
+
+export function removeListeningCaptionTrack(sessionId: string, signal: AbortSignal) {
+  return requestVoid(listeningCaptionTrackUrl(sessionId), { method: 'DELETE', signal })
 }
 
 export function formatCueTime(seconds: number) {

@@ -5741,6 +5741,8 @@
   "languageLearning.listening.captionActions": "Feliratbeállítások",
   "languageLearning.listening.replaceCaptions": "Felirat cseréje",
   "languageLearning.listening.removeCaptions": "Felirat eltávolítása",
+  "languageLearning.listening.captionRestoreError": "A mentett felirat nem tölthető be.",
+  "languageLearning.listening.captionSaveError": "A felirat módosításait nem sikerült menteni. Próbálkozz újra.",
   "languageLearning.listening.invalidCaptionFile": "Válassz érvényes VTT- vagy SRT-fájlt.",
   "languageLearning.speaking": "Beszéd",
   "languageLearning.reading": "Olvasás",

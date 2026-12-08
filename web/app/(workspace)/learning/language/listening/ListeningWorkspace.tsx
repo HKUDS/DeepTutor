@@ -15,24 +15,28 @@ import { ApiError } from '@/shared/api/errors'
 import { Button } from '@/shared/ui/Button'
 import { useMenuPopover } from '@/shared/ui/useMenuPopover'
 import { ListeningPlayer } from './ListeningPlayer'
-import { readCaptionFile, splitCaptionTranslation, type ImportedCaptionCue } from './caption-file'
+import { readCaptionFile, splitCaptionTranslation } from './caption-file'
 import {
   audioFileAccept,
   createListeningSession,
   formatCueTime,
   listeningFileUrl,
+  loadListeningCaptionTrack,
   loadListeningCaptions,
+  removeListeningCaptionTrack,
+  saveListeningCaptionTrack,
   type ListeningCaptions,
+  type ListeningCaptionTrack,
   type ListeningImport,
   type ListeningMedia,
   type ListeningSource,
 } from './media'
 import styles from './listening.module.css'
 
-type ImportedCaptions = { name: string; cues: ImportedCaptionCue[] }
 type CaptionImport = {
-  status: 'reading' | 'ready' | 'error'
-  track?: ImportedCaptions
+  sessionId: string
+  status: 'importing' | 'removing' | 'ready' | 'load-error' | 'invalid-file' | 'save-error'
+  track?: ListeningCaptionTrack
 }
 
 function ListeningSourceMenu({ url }: { url: string }) {
@@ -82,9 +86,9 @@ function ListeningSourceMenu({ url }: { url: string }) {
   )
 }
 
-function ImportedCaptionBar({ name, reading, onReplace, onRemove }: {
+function ImportedCaptionBar({ name, pendingLabel, onReplace, onRemove }: {
   name: string
-  reading: boolean
+  pendingLabel: string
   onReplace: () => void
   onRemove: () => void
 }) {
@@ -98,10 +102,10 @@ function ImportedCaptionBar({ name, reading, onReplace, onRemove }: {
 
   return (
     <div className="flex items-center justify-end gap-2">
-      {reading && (
+      {pendingLabel && (
         <>
           <Loader2 size={15} aria-hidden className="shrink-0 animate-spin text-muted-foreground" />
-          <span className="sr-only" role="status">{t('languageLearning.listening.importing')}</span>
+          <span className="sr-only" role="status">{pendingLabel}</span>
         </>
       )}
       <div
@@ -142,10 +146,10 @@ function ImportedCaptionBar({ name, reading, onReplace, onRemove }: {
               tabIndex={-1}
               aria-label={replaceLabel}
               aria-describedby="listening-replacement-formats"
-              aria-disabled={reading}
+              aria-disabled={Boolean(pendingLabel)}
               className="dt-menu-item aria-disabled:opacity-50"
               onClick={() => {
-                if (reading) return
+                if (pendingLabel) return
                 setOpen(false)
                 triggerRef.current?.focus()
                 onReplace()
@@ -158,7 +162,19 @@ function ImportedCaptionBar({ name, reading, onReplace, onRemove }: {
                 </span>
               </span>
             </button>
-            <button type="button" role="menuitem" tabIndex={-1} className="dt-menu-item" onClick={onRemove}>
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              aria-disabled={Boolean(pendingLabel)}
+              className="dt-menu-item aria-disabled:opacity-50"
+              onClick={() => {
+                if (pendingLabel) return
+                setOpen(false)
+                triggerRef.current?.focus()
+                onRemove()
+              }}
+            >
               {t('languageLearning.listening.removeCaptions')}
             </button>
           </div>
@@ -177,7 +193,7 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   const focusCaptionImport = useRef(false)
   const importRequest = useRef<AbortController | null>(null)
   const retryImport = useRef<{ key: string; requestId: string } | null>(null)
-  const captionRead = useRef<AbortController | null>(null)
+  const captionRequest = useRef<AbortController | null>(null)
   const [session, setSession] = useState<{ id: string; media: ListeningMedia; title?: string } | null>(null)
   const [loadError, setLoadError] = useState(false)
   const [failedMedia, setFailedMedia] = useState<ListeningMedia | null>(null)
@@ -189,6 +205,8 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
     captions: ListeningCaptions | null
   } | null>(null)
   const [captionImport, setCaptionImport] = useState<CaptionImport | null>(null)
+  const captionSessionId = session?.id
+  const activeCaptionImport = captionImport?.sessionId === captionSessionId ? captionImport : null
   const media = session?.media ?? null
   const localMedia = media?.provider === 'local' ? media : null
   const remoteVideo = media?.provider === 'youtube' || media?.provider === 'bilibili' ? media : null
@@ -236,8 +254,29 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
 
   useEffect(() => () => {
     importRequest.current?.abort()
-    captionRead.current?.abort()
   }, [])
+
+  useEffect(() => {
+    if (!captionSessionId) return
+    const request = new AbortController()
+    void loadListeningCaptionTrack(captionSessionId, request.signal).then(
+      (track) => {
+        if (!request.signal.aborted) {
+          setCaptionImport({ sessionId: captionSessionId, status: 'ready', track: track ?? undefined })
+        }
+      },
+      () => {
+        if (!request.signal.aborted) {
+          setCaptionImport({ sessionId: captionSessionId, status: 'load-error' })
+        }
+      },
+    )
+    return () => {
+      request.abort()
+      captionRequest.current?.abort()
+      captionRequest.current = null
+    }
+  }, [captionSessionId])
 
   useEffect(() => {
     if (!remoteVideo) return
@@ -253,32 +292,33 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
     return () => request.abort()
   }, [remoteVideo])
 
-  function removeCaptionFile() {
-    captionRead.current?.abort()
-    focusCaptionImport.current = true
-    setCaptionImport(null)
-  }
-
-  async function selectCaptionFile(event: ChangeEvent<HTMLInputElement>) {
+  function selectCaptionFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0]
     event.currentTarget.value = ''
-    if (!file) return
+    if (file) void changeCaptionFile(file)
+  }
 
-    captionRead.current?.abort()
+  async function changeCaptionFile(file?: File) {
+    if (!captionSessionId || !activeCaptionImport || captionRequest.current) return
     const request = new AbortController()
-    captionRead.current = request
-    setCaptionImport({ status: 'reading', track: captionImport?.track })
+    captionRequest.current = request
+    setCaptionImport({ ...activeCaptionImport, status: file ? 'importing' : 'removing' })
+    let errorStatus: CaptionImport['status'] = 'invalid-file'
     try {
-      const cues = await readCaptionFile(file)
-      if (!request.signal.aborted) {
-        setCaptionImport({ status: 'ready', track: { name: file.name, cues } })
-      }
+      const track = file ? { name: file.name, cues: await readCaptionFile(file) } : undefined
+      if (request.signal.aborted) return
+      errorStatus = 'save-error'
+      if (track) await saveListeningCaptionTrack(captionSessionId, track, request.signal)
+      else await removeListeningCaptionTrack(captionSessionId, request.signal)
+      if (request.signal.aborted) return
+      if (!track) focusCaptionImport.current = true
+      setCaptionImport({ sessionId: captionSessionId, status: 'ready', track })
     } catch {
       if (!request.signal.aborted) {
-        setCaptionImport({ status: 'error', track: captionImport?.track })
+        setCaptionImport({ ...activeCaptionImport, status: errorStatus })
       }
     } finally {
-      if (captionRead.current === request) captionRead.current = null
+      if (captionRequest.current === request) captionRequest.current = null
     }
   }
 
@@ -336,10 +376,18 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   const openingSession = Boolean(sessionId && !session && !loadError)
   const showImport = !openingSession && !media
   const title = session?.title?.trim() || (media && ('name' in media ? media.name : media.video_id))
-  const importedTrack = captionImport?.track
+  const importedTrack = activeCaptionImport?.track
   const captionRows = importedTrack?.cues ?? currentCaptions?.captions?.cues ?? []
   const hasCaptions = captionRows.length > 0
-  const readingCaptions = captionImport?.status === 'reading'
+  const loadingCaptionTrack = activeCaptionImport === null
+  const pendingCaptionLabel = activeCaptionImport?.status === 'importing'
+    ? t('languageLearning.listening.importing')
+    : activeCaptionImport?.status === 'removing' ? t('Saving…') : ''
+  const captionErrorKey = activeCaptionImport?.status === 'invalid-file'
+    ? 'languageLearning.listening.invalidCaptionFile'
+    : activeCaptionImport?.status === 'save-error'
+      ? 'languageLearning.listening.captionSaveError'
+      : activeCaptionImport?.status === 'load-error' ? 'languageLearning.listening.captionRestoreError' : null
 
   return (
     <FeaturePage className={styles.page}>
@@ -424,7 +472,7 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
             >
               {!hasCaptions && (
                 <p role="status" className="text-lg font-medium text-foreground">
-                  {t(remoteVideo && !currentCaptions
+                  {t(loadingCaptionTrack || (remoteVideo && !currentCaptions)
                     ? 'languageLearning.listening.loadingCaptions'
                     : currentCaptions && !currentCaptions.captions
                       ? 'languageLearning.listening.captionError'
@@ -436,9 +484,9 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
               {importedTrack ? (
                 <ImportedCaptionBar
                   name={importedTrack.name}
-                  reading={readingCaptions}
+                  pendingLabel={pendingCaptionLabel}
                   onReplace={() => captionInput.current?.click()}
-                  onRemove={removeCaptionFile}
+                  onRemove={() => void changeCaptionFile()}
                 />
               ) : (
                 <div className={hasCaptions ? 'flex justify-end' : 'flex flex-col items-center gap-2'}>
@@ -453,10 +501,10 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
                     variant={hasCaptions ? 'secondary' : 'primary'}
                     size={hasCaptions ? 'sm' : 'lg'}
                     className={hasCaptions ? undefined : 'px-7'}
-                    disabled={readingCaptions}
+                    disabled={loadingCaptionTrack || Boolean(pendingCaptionLabel)}
                     onClick={() => captionInput.current?.click()}
                   >
-                    {t(readingCaptions ? 'languageLearning.listening.importing' : 'languageLearning.listening.importCaptions')}
+                    {pendingCaptionLabel || t('languageLearning.listening.importCaptions')}
                   </Button>
                   {!hasCaptions && (
                     <p id="listening-caption-formats" className="text-sm text-muted-foreground">
@@ -465,12 +513,12 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
                   )}
                 </div>
               )}
-              {captionImport?.status === 'error' && (
+              {captionErrorKey && (
                 <p
                   role="alert"
                   className={`text-sm text-destructive${hasCaptions ? ' mt-2' : ''}`}
                 >
-                  {t('languageLearning.listening.invalidCaptionFile')}
+                  {t(captionErrorKey)}
                 </p>
               )}
             </div>

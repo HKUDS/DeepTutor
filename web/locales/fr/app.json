@@ -5997,6 +5997,8 @@
   "languageLearning.listening.captionActions": "Options des sous-titres",
   "languageLearning.listening.replaceCaptions": "Remplacer les sous-titres",
   "languageLearning.listening.removeCaptions": "Retirer les sous-titres",
+  "languageLearning.listening.captionRestoreError": "Impossible de charger les sous-titres enregistrés.",
+  "languageLearning.listening.captionSaveError": "Impossible d’enregistrer les modifications des sous-titres. Réessayez.",
   "languageLearning.speaking": "Expression orale",
   "languageLearning.reading": "Compréhension écrite",
   "languageLearning.writing": "Expression écrite",

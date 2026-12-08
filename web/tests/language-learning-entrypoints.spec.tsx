@@ -97,7 +97,7 @@ it('shows the local video playback error without reopening the import form', asy
   const saved = Response.json({
     session_id: 'local-video', media: { provider: 'local', kind: 'video', name: 'clip.mp4' },
   })
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(saved))
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(saved).mockResolvedValueOnce(Response.json(null)))
 
   const { container, unmount } = render(<ListeningPage />)
   try {
@@ -106,7 +106,7 @@ it('shows the local video playback error without reopening the import form', asy
     const video = await screen.findByLabelText('clip.mp4')
     expect(video).toHaveAttribute('src', '/api/listening/sessions/local-video/media?dt_workspace=')
     const captions = within(screen.getByRole('region', { name: '字幕' }))
-    expect(captions.getByRole('status')).toHaveTextContent('当前视频暂无字幕。')
+    expect(await captions.findByText('当前视频暂无字幕。')).toBeVisible()
     expect(captions.queryByRole('heading')).not.toBeInTheDocument()
     expect(captions.getByRole('button', { name: '导入字幕' })).toHaveAccessibleDescription('支持 .vtt 和 .srt 格式文件')
     expect(captions.getByText('支持 .vtt 和 .srt 格式文件')).toBeVisible()
@@ -131,6 +131,7 @@ it('updates the listening title after a session rename without restarting playba
   const renamed = { ...session, title: '本周听力复习' }
   const fetch = vi.fn()
     .mockResolvedValueOnce(Response.json({ session }))
+    .mockResolvedValueOnce(Response.json(null))
     .mockResolvedValueOnce(Response.json({ session: renamed }))
     .mockResolvedValueOnce(Response.json({ session: renamed }))
   vi.stubGlobal('fetch', fetch)
@@ -163,7 +164,11 @@ it('shows the Bilibili player and lets imported captions override the platform t
   const fetch = vi.fn()
     .mockReturnValueOnce(importRequest)
     .mockResolvedValueOnce(Response.json({ session_id: 'bilibili', media }))
+    .mockResolvedValueOnce(Response.json(null))
     .mockReturnValueOnce(captionRequest)
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
   vi.stubGlobal('fetch', fetch)
   const { container, unmount } = render(<ListeningPage />)
   try {
@@ -185,6 +190,7 @@ it('shows the Bilibili player and lets imported captions override the platform t
 
     const subtitleInput = container.querySelector('input[accept=".vtt,.srt"]')!
     const captionFilename = 'language-learning-lesson-with-a-long-generated-filename.srt'
+    await waitFor(() => expect(screen.getByRole('button', { name: '导入字幕' })).toBeEnabled())
     fireEvent.change(subtitleInput, {
       target: { files: [new File(['1\n00:00:19,000 --> 00:00:21,000\nImported caption.'], captionFilename)] },
     })
@@ -260,6 +266,7 @@ it('passes the start time to the official YouTube API and surfaces player errors
   vi.stubGlobal('fetch', vi.fn()
     .mockResolvedValueOnce(Response.json(source))
     .mockResolvedValueOnce(Response.json({ session_id: 'youtube', media: source }))
+    .mockResolvedValueOnce(Response.json(null))
     .mockResolvedValueOnce(Response.json({ language: '', cues: [] })))
   const { unmount } = render(<ListeningPage />)
   try {

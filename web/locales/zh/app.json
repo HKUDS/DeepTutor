@@ -5750,6 +5750,8 @@
   "languageLearning.listening.captionActions": "字幕选项",
   "languageLearning.listening.replaceCaptions": "更换字幕",
   "languageLearning.listening.removeCaptions": "移除字幕",
+  "languageLearning.listening.captionRestoreError": "无法加载已保存的字幕。",
+  "languageLearning.listening.captionSaveError": "无法保存字幕更改，请重试。",
   "languageLearning.listening.invalidCaptionFile": "请选择有效的 VTT 或 SRT 字幕文件。",
   "languageLearning.speaking": "口语",
   "languageLearning.reading": "阅读",

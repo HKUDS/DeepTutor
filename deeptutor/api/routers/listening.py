@@ -6,14 +6,14 @@ import json
 import math
 from pathlib import PurePosixPath
 import re
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from urllib.parse import SplitResult, parse_qs, unquote, urlencode, urljoin, urlsplit
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse
 import httpx
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from deeptutor.multi_user.context import get_current_user
 from deeptutor.services.session import get_session_store
@@ -31,6 +31,9 @@ _SHORT_PATH = re.compile(r"/[A-Za-z0-9]{1,64}/?")
 _REDIRECTS = {301, 302, 303, 307, 308}
 _MAX_JSON_BYTES = 4 * 1024 * 1024
 _LISTENING_SESSION_ID = re.compile(r"listening_[0-9a-f]{32}")
+_CAPTION_ATTACHMENT_ID = "listening-captions"
+_CAPTION_FILENAME = "track.json"
+_MAX_CAPTION_TRACK_BYTES = 8 * 1024 * 1024
 _AUDIO_LINK_TYPES = {
     ".mp3": "audio/mpeg",
     ".m4a": "audio/mp4",
@@ -100,6 +103,23 @@ class CaptionCue(BaseModel):
 class ListeningCaptions(BaseModel):
     language: str = ""
     cues: list[CaptionCue] = Field(default_factory=list)
+
+
+class ImportedCaptionCue(CaptionCue):
+    start_seconds: float = Field(ge=0, allow_inf_nan=False)
+    end_seconds: float = Field(gt=0, allow_inf_nan=False)
+    text: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_time_range(self) -> Self:
+        if self.end_seconds <= self.start_seconds:
+            raise ValueError("A caption must end after it starts")
+        return self
+
+
+class ListeningCaptionTrack(BaseModel):
+    name: str = Field(max_length=255, pattern=r"(?i)\.(vtt|srt)$")
+    cues: list[ImportedCaptionCue] = Field(min_length=1)
 
 
 def _split_url(value: str) -> SplitResult:
@@ -335,6 +355,69 @@ async def get_listening_media(session_id: str) -> FileResponse:
         media_type=media.media_type,
         headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
     )
+
+
+async def _require_listening_session(session_id: str) -> None:
+    session = (
+        await get_session_store().get_session(session_id)
+        if _LISTENING_SESSION_ID.fullmatch(session_id)
+        else None
+    )
+    if session is None or not (session.get("preferences") or {}).get("listening_media"):
+        raise HTTPException(404, detail="Listening session not found")
+
+
+@router.get("/sessions/{session_id}/captions")
+async def get_listening_caption_track(
+    session_id: str, response: Response
+) -> ListeningCaptionTrack | None:
+    await _require_listening_session(session_id)
+    response.headers["Cache-Control"] = "private, no-store"
+    path = get_attachment_store().resolve_path(
+        session_id=session_id, attachment_id=_CAPTION_ATTACHMENT_ID, filename=_CAPTION_FILENAME
+    )
+    if path is None:
+        return None
+    try:
+        saved = await asyncio.to_thread(path.read_bytes)
+    except FileNotFoundError:
+        return None
+    return None if saved == b"null" else ListeningCaptionTrack.model_validate_json(saved)
+
+
+@router.put("/sessions/{session_id}/captions", status_code=204)
+async def save_listening_caption_track(session_id: str, track: ListeningCaptionTrack) -> None:
+    await _require_listening_session(session_id)
+    data = track.model_dump_json().encode()
+    if len(data) > _MAX_CAPTION_TRACK_BYTES:
+        raise HTTPException(413, detail="The subtitle track is too large")
+    await get_attachment_store().put(
+        session_id=session_id,
+        attachment_id=_CAPTION_ATTACHMENT_ID,
+        filename=_CAPTION_FILENAME,
+        data=data,
+        mime_type="application/json",
+    )
+
+
+@router.delete("/sessions/{session_id}/captions", status_code=204)
+async def remove_listening_caption_track(session_id: str) -> None:
+    await _require_listening_session(session_id)
+    store = get_attachment_store()
+    if (
+        store.resolve_path(
+            session_id=session_id, attachment_id=_CAPTION_ATTACHMENT_ID, filename=_CAPTION_FILENAME
+        )
+        is not None
+    ):
+        # Replace the snapshot atomically, just like a subtitle import.
+        await store.put(
+            session_id=session_id,
+            attachment_id=_CAPTION_ATTACHMENT_ID,
+            filename=_CAPTION_FILENAME,
+            data=b"null",
+            mime_type="application/json",
+        )
 
 
 def _youtube_captions(video_id: str) -> ListeningCaptions:

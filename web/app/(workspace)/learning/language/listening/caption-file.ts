@@ -1,6 +1,4 @@
-import type { SchemaCaptionCue } from '@/contracts/generated/api'
-
-export type ImportedCaptionCue = SchemaCaptionCue & { end_seconds: number }
+import type { SchemaImportedCaptionCue as ImportedCaptionCue } from '@/contracts/generated/api'
 
 const VTT_TIME = /^(?:(\d{2,}):)?([0-5]\d):([0-5]\d)\.(\d{3})$/
 const SRT_TIME = /^(\d{2,}):([0-5]\d):([0-5]\d)[,.](\d{3})$/

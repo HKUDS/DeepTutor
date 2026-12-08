@@ -5741,6 +5741,8 @@
   "languageLearning.listening.captionActions": "Opzioni dei sottotitoli",
   "languageLearning.listening.replaceCaptions": "Sostituisci sottotitoli",
   "languageLearning.listening.removeCaptions": "Rimuovi sottotitoli",
+  "languageLearning.listening.captionRestoreError": "Impossibile caricare i sottotitoli salvati.",
+  "languageLearning.listening.captionSaveError": "Impossibile salvare le modifiche ai sottotitoli. Riprova.",
   "languageLearning.listening.invalidCaptionFile": "Scegli un file VTT o SRT valido.",
   "languageLearning.speaking": "Conversazione",
   "languageLearning.reading": "Lettura",

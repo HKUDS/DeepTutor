@@ -5614,6 +5614,8 @@
   "languageLearning.listening.captionActions": "字幕のオプション",
   "languageLearning.listening.replaceCaptions": "字幕を置き換える",
   "languageLearning.listening.removeCaptions": "字幕を削除",
+  "languageLearning.listening.captionRestoreError": "保存済みの字幕を読み込めませんでした。",
+  "languageLearning.listening.captionSaveError": "字幕の変更を保存できませんでした。もう一度お試しください。",
   "languageLearning.listening.invalidCaptionFile": "有効な VTT または SRT ファイルを選択してください。",
   "languageLearning.speaking": "スピーキング",
   "languageLearning.reading": "リーディング",

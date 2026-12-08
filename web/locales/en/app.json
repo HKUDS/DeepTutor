@@ -5750,6 +5750,8 @@
   "languageLearning.listening.captionActions": "Caption options",
   "languageLearning.listening.replaceCaptions": "Replace captions",
   "languageLearning.listening.removeCaptions": "Remove captions",
+  "languageLearning.listening.captionRestoreError": "Could not load the saved subtitles.",
+  "languageLearning.listening.captionSaveError": "Could not save subtitle changes. Try again.",
   "languageLearning.listening.invalidCaptionFile": "Choose a valid VTT or SRT file.",
   "languageLearning.speaking": "Speaking",
   "languageLearning.reading": "Reading",
