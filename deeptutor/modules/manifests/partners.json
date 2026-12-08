@@ -12,6 +12,7 @@
   "paths": [
     "deeptutor/partners",
     "deeptutor/services/partners",
+    "deeptutor/services/companion",
     "deeptutor/services/partner_groups",
     "deeptutor/capabilities/partner_authoring",
     "deeptutor/capabilities/partner_group",
