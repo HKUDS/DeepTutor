@@ -625,6 +625,16 @@ def _json_result(payload: dict[str, Any], *, meta_key: str, success: bool = True
     )
 
 
+def _report_grade(kwargs: dict[str, Any]) -> None:
+    """Tell the turn a new verdict exists that the learner has not heard about.
+
+    A replayed grade returns a ruling made earlier, which has had its feedback.
+    """
+    report = kwargs.get("_grade_recorded")
+    if callable(report):
+        report()
+
+
 def _no_path_result() -> ToolResult:
     return ToolResult(
         content="No mastery path is active on this turn; mastery tools are unavailable.",
@@ -1491,6 +1501,23 @@ class MasteryQuizTool(BaseTool):
         refusal = _wrong_mode_result("mastery_quiz", kwargs)
         if refusal is not None:
             return refusal
+        claim_grade_feedback = kwargs.get("_comment_on_grade_first")
+        if callable(claim_grade_feedback) and claim_grade_feedback():
+            # The grade's instruction already asks for this; a model that skips
+            # it posts the next card behind a silent turn, and the previous
+            # question looks skipped (#3330). Nothing is registered here, so
+            # the retry posts the card exactly once. The claim is one-shot and
+            # spent only here, so a re-bound call still carries it.
+            return ToolResult(
+                content=(
+                    "No question was posed. You graded the learner's answer earlier "
+                    "in this turn but have not said anything to them about it. "
+                    "First tell them in one or two sentences what this attempt "
+                    "shows: what they got right and what is still missing. Do not "
+                    "restate the answer key. Then call mastery_quiz again."
+                ),
+                success=False,
+            )
         path_id = _resolve_path_id(kwargs)
         if not path_id:
             return _no_path_result()
@@ -1895,6 +1922,17 @@ class MasteryGradeTool(BaseTool):
                     required=False,
                 ),
                 ToolParameter(
+                    name="supplements_previous_answer",
+                    type="boolean",
+                    required=False,
+                    description=(
+                        "For a single written question, set true when you asked the learner "
+                        "to add to their previous answer and they sent just that addition. "
+                        "The engine joins their original words. Omit for a new answer or "
+                        "the first answer after a request for help."
+                    ),
+                ),
+                ToolParameter(
                     name="answers",
                     type="object",
                     required=False,
@@ -1922,6 +1960,7 @@ class MasteryGradeTool(BaseTool):
         if not path_id:
             return _no_path_result()
         from deeptutor.learning.review_strategy import scheduler_for_path
+        from deeptutor.learning.service import MasteryInteractionError
 
         answer = str(
             kwargs.get("_learner_message")
@@ -1943,6 +1982,7 @@ class MasteryGradeTool(BaseTool):
             # choice card (#1004), in which case a later readable answer may
             # still recover the gate.
             from deeptutor.learning.pending import (
+                echoes_supplemented_answer,
                 is_readable_choice_answer,
                 supersedes_ungraded_reply,
             )
@@ -1956,29 +1996,28 @@ class MasteryGradeTool(BaseTool):
             # call outside a mastery turn could replace a committed learner
             # reply with its own text and credit mastery for it.
             superseded = (
-                supersedes_ungraded_reply(stored, answer, interaction.result)
+                supersedes_ungraded_reply(interaction, answer)
                 if "_learner_message" in kwargs
-                and question.question_type != "choice"
-                and not question.questions
                 else None
             )
             if superseded is not None:
-                # A reply already ruled non-final is a question the learner
-                # asked, not an answer we are holding: they asked for help, the
-                # tutor explained, and they have now answered. Reusing the
-                # stored reply here graded the old help request again — the
-                # judge declined it again as ungraded, and the question could
-                # never be cleared (#2595, the free-text half of #1004).
-                # Revising through the service rewrites ``user_answer`` and
-                # keeps the superseded attempt in the event log as
-                # ``assessment.revised``.
-                revised = service.record_question_answer(
-                    path_id,
-                    superseded,
-                    interaction_id=interaction.interaction_id,
-                    session_id=_resolve_session_id(kwargs),
-                    turn_id=_resolve_turn_id(kwargs),
-                )
+                supplement = kwargs.get("supplements_previous_answer")
+                if supplement is None:
+                    # Some tutors echo both submissions in the public answer argument.
+                    # Match it only as a signal; storage uses the two learner originals.
+                    supplement = echoes_supplemented_answer(kwargs.get("answer"), stored, answer)
+                supplement = supplement is True
+                try:
+                    revised = service.record_question_answer(
+                        path_id,
+                        answer if supplement else superseded,
+                        interaction_id=interaction.interaction_id,
+                        session_id=_resolve_session_id(kwargs),
+                        turn_id=_resolve_turn_id(kwargs),
+                        supplements_previous_answer=supplement,
+                    )
+                except MasteryInteractionError as exc:
+                    return ToolResult(content=str(exc), success=False)
                 if revised is not None:
                     interaction = revised
                 stored = str(interaction.user_answer or "")
@@ -2017,8 +2056,6 @@ class MasteryGradeTool(BaseTool):
                 # Legacy question with no recoverable bodies: the raw reply is
                 # the only thing there is to compare.
                 answer_for_grading = answer
-        from deeptutor.learning.service import MasteryInteractionError
-
         try:
             progress, interaction, replayed = await service.grade_interaction_semantic(
                 path_id,
@@ -2176,6 +2213,8 @@ class MasteryGradeTool(BaseTool):
                 + " Never end the turn without saying anything."
             ),
         }
+        if not replayed:
+            _report_grade(kwargs)
         return _json_result(payload, meta_key="mastery_grade")
 
     async def _grade_group(self, kwargs, service, scheduler, pending) -> ToolResult:
@@ -2247,6 +2286,8 @@ class MasteryGradeTool(BaseTool):
                     "mastered": bool(kp and is_mastered(progress, kp)),
                 }
             )
+        if not replayed:
+            _report_grade(kwargs)
         return _json_result(
             {
                 "question_id": pending.question_id,
