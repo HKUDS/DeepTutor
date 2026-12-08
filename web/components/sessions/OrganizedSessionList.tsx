@@ -303,6 +303,8 @@ export default function OrganizedSessionList({
   const renderRow = (session: SessionSummary, child = false) => {
     const active = activeSessionId === session.session_id;
     const editing = editingId === session.session_id;
+    const kind = sessionKindOf(session);
+    const listeningLabel = kind === "listening" ? t("languageLearning.listening") : null;
     const children = childrenByParent.get(session.session_id) ?? [];
     const expanded =
       children.length > 0 && !collapsedParents.has(session.session_id);
@@ -310,6 +312,12 @@ export default function OrganizedSessionList({
     const pinned = Boolean(session.preferences?.pinned);
     const taskLinks = sessionTaskLinks(
       taskBoard, session.session_id, sessionWorkspaceId(session),
+    );
+    const placeholder = isPlaceholderSessionTitle(session.title);
+    const title = (
+      <span className={`min-w-0 flex-1 truncate text-[12.5px]${placeholder ? " dt-breathing-text italic text-[var(--foreground)]" : ""}`}>
+        {displaySessionTitle(session.title, placeholderLabel)}
+      </span>
     );
 
     return (
@@ -358,7 +366,7 @@ export default function OrganizedSessionList({
             sessionId={session.session_id}
             workspaceId={sessionWorkspaceId(session)}
             mark={deriveSessionMark(session, liveSessionIds, unread)}
-            kind={sessionKindOf(session)}
+            kind={kind}
             size={child ? 11 : 12}
             className={child ? "opacity-65" : "opacity-80"}
           />
@@ -368,6 +376,9 @@ export default function OrganizedSessionList({
               {t("Side chat")}
             </span>
           ) : null}
+          {listeningLabel && (
+            <span className="shrink-0 text-[10.5px] font-medium text-muted-foreground">{listeningLabel}</span>
+          )}
           {editing ? (
             <input
               value={draftTitle}
@@ -383,19 +394,13 @@ export default function OrganizedSessionList({
               }}
               className="min-w-0 flex-1 rounded border border-[var(--border)] bg-[var(--background)] px-1.5 py-0.5 text-[12px] outline-none focus:border-[var(--ring)]"
             />
-          ) : (
+          ) : kind === "listening" ? title : (
             <Tooltip
-              label={`${t("Conversation")}: ${isPlaceholderSessionTitle(session.title) ? placeholderLabel : session.title}`}
+              label={`${t("Conversation")}: ${placeholder ? placeholderLabel : session.title}`}
               side="top"
               className="min-w-0 flex-1"
             >
-              <span
-                className={isPlaceholderSessionTitle(session.title)
-                  ? "dt-breathing-text min-w-0 flex-1 truncate text-[12.5px] italic text-[var(--foreground)]"
-                  : "min-w-0 flex-1 truncate text-[12.5px]"}
-              >
-                {displaySessionTitle(session.title, placeholderLabel)}
-              </span>
+              {title}
             </Tooltip>
           )}
           {pinned ? <Pin size={10} className="shrink-0 opacity-55" /> : null}

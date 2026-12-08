@@ -2,6 +2,7 @@
 import { useTranslation } from 'react-i18next'
 import { OverviewRow, Status, matches } from './NavigationPrimitives'
 import { RecordGroups, RecordHeader, RecordTime, useRecordView } from './RecordList'
+import { sessionKindOf } from './SessionAvatar'
 import { useLayoutEffect, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname, useSearchParams } from 'next/navigation'
@@ -76,6 +77,9 @@ export function LearningNavigation({
   const at = (session: SessionSummary) => (sort === 'createdAt' ? session.created_at : session.updated_at)
   const placeholder = t('New chat')
   const titleOf = (session: SessionSummary) => displaySessionTitle(session.title, placeholder)
+  const matchesSession = (session: SessionSummary) =>
+    matches(titleOf(session), view.query) ||
+    (sessionKindOf(session) === 'listening' && matches(t('languageLearning.listening'), view.query))
   const records = allLearningActivity(sources)
   const filed = fileLearningSessions(records, sessions?.rows ?? [])
   const rows: Row[] = [
@@ -91,9 +95,9 @@ export function LearningNavigation({
     .filter(row => matchesKind(row.kind === 'record' ? row.record.kind : learningSessionKind(row.session), kindFilter))
     .filter(row =>
       row.kind === 'session'
-        ? matches(titleOf(row.session), view.query)
+        ? matchesSession(row.session)
         : matches(`${row.record.title} ${t(learningSurface(row.record.kind).title)}`, view.query) ||
-          row.sessions.some(session => matches(titleOf(session), view.query)) ||
+          row.sessions.some(matchesSession) ||
           (row.record.children ?? []).some(child => matches(child.title, view.query))
     )
     .sort((a, b) => b.time - a.time || a.key.localeCompare(b.key))

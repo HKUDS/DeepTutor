@@ -4,6 +4,7 @@ import { notifySessionsChanged } from "@/lib/session-events";
 import { apiFetch, apiUrl } from "@/lib/api";
 import { invalidateClientCache, withClientCache } from "@/lib/client-cache";
 import type { LLMSelection, StreamEvent } from "@/features/chat/model/protocol";
+import type { SchemaListeningSession } from "@/contracts/generated/api";
 import { browserReturnPath, loginHref } from "@/shared/auth/return-url";
 
 /** Fail closed when the configured backend cannot fence an uncertain send. */
@@ -92,6 +93,7 @@ export interface SessionPreferences {
   workspace_id?: string | null;
   capability?: string;
   timed_media_id?: string;
+  listening_media?: SchemaListeningSession["media"];
   /** Stable learning surface, independent of the action used for a turn. */
   workspace_mode?:
     "immersive_reading" | "mastery_path" | "immersive_watching" | "";

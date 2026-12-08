@@ -1,5 +1,5 @@
 {
-  "fingerprint": "ffa45a87594717441e0213d09bcd3f3ef3dcdc357ac20e01bc733a652168dee5",
+  "fingerprint": "b168fe88c59135a636dfc45398278c59427925d8f0716da7ff611b7d76be6e68",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -1593,6 +1593,30 @@
         "kind": "http",
         "methods": [
           "POST"
+        ]
+      },
+      {
+        "path": "/sessions",
+        "name": "create_listening_session",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/media",
+        "name": "get_listening_media",
+        "kind": "http",
+        "methods": [
+          "HEAD"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/media",
+        "name": "get_listening_media",
+        "kind": "http",
+        "methods": [
+          "GET"
         ]
       },
       {

@@ -1101,6 +1101,59 @@
         "title": "Body_create_knowledge_base_api_knowledge_bases_post",
         "type": "object"
       },
+      "Body_create_listening_session_api_listening_sessions_post": {
+        "properties": {
+          "file": {
+            "anyOf": [
+              {
+                "contentMediaType": "application/octet-stream",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "audio",
+                  "video"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "request_id"
+        ],
+        "title": "Body_create_listening_session_api_listening_sessions_post",
+        "type": "object"
+      },
       "Body_import_docx_api_documents_import_docx_post": {
         "properties": {
           "file": {
@@ -7119,6 +7172,30 @@
         "title": "ListImaResponse",
         "type": "object"
       },
+      "ListeningAudioLink": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "provider": {
+            "const": "audio-link",
+            "default": "audio-link",
+            "title": "Provider",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "url"
+        ],
+        "title": "ListeningAudioLink",
+        "type": "object"
+      },
       "ListeningCaptions": {
         "properties": {
           "cues": {
@@ -7135,6 +7212,81 @@
           }
         },
         "title": "ListeningCaptions",
+        "type": "object"
+      },
+      "ListeningLocalMedia": {
+        "properties": {
+          "attachment_id": {
+            "title": "Attachment Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "audio",
+              "video"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "media_type": {
+            "title": "Media Type",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "provider": {
+            "const": "local",
+            "default": "local",
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "media_type",
+          "attachment_id"
+        ],
+        "title": "ListeningLocalMedia",
+        "type": "object"
+      },
+      "ListeningSession": {
+        "properties": {
+          "media": {
+            "discriminator": {
+              "mapping": {
+                "audio-link": "#/components/schemas/ListeningAudioLink",
+                "bilibili": "#/components/schemas/ListeningSource",
+                "local": "#/components/schemas/ListeningLocalMedia",
+                "youtube": "#/components/schemas/ListeningSource"
+              },
+              "propertyName": "provider"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ListeningSource"
+              },
+              {
+                "$ref": "#/components/schemas/ListeningAudioLink"
+              },
+              {
+                "$ref": "#/components/schemas/ListeningLocalMedia"
+              }
+            ],
+            "title": "Media"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "media"
+        ],
+        "title": "ListeningSession",
         "type": "object"
       },
       "ListeningSource": {
@@ -32748,6 +32900,148 @@
           }
         },
         "summary": "Resolve Listening Link",
+        "tags": [
+          "listening"
+        ]
+      }
+    },
+    "/api/listening/sessions": {
+      "post": {
+        "operationId": "create_listening_session_api_listening_sessions_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_create_listening_session_api_listening_sessions_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListeningSession"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Listening Session",
+        "tags": [
+          "listening"
+        ]
+      }
+    },
+    "/api/listening/sessions/{session_id}/media": {
+      "get": {
+        "operationId": "get_listening_media_api_listening_sessions__session_id__media_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Listening Media",
         "tags": [
           "listening"
         ]

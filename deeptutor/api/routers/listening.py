@@ -1,15 +1,25 @@
-"""Resolve listening links and fetch subtitle cues independently of playback."""
+"""Import listening sessions and fetch subtitle cues independently of playback."""
 
 import asyncio
+import hashlib
 import json
 import math
+from pathlib import PurePosixPath
 import re
-from typing import Literal
-from urllib.parse import SplitResult, parse_qs, urlencode, urljoin, urlsplit
+from typing import Annotated, Literal
+from urllib.parse import SplitResult, parse_qs, unquote, urlencode, urljoin, urlsplit
+from uuid import UUID, uuid4
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 import httpx
 from pydantic import BaseModel, Field
+
+from deeptutor.multi_user.context import get_current_user
+from deeptutor.services.session import get_session_store
+from deeptutor.services.storage import get_attachment_store
+from deeptutor.services.workspace.context import current_workspace_id
+from deeptutor.utils.document_validator import DocumentValidator
 
 router = APIRouter()
 
@@ -20,6 +30,30 @@ _BILIBILI_PATH = re.compile(r"/video/(BV[A-Za-z0-9]{10})/?", re.IGNORECASE | re.
 _SHORT_PATH = re.compile(r"/[A-Za-z0-9]{1,64}/?")
 _REDIRECTS = {301, 302, 303, 307, 308}
 _MAX_JSON_BYTES = 4 * 1024 * 1024
+_LISTENING_SESSION_ID = re.compile(r"listening_[0-9a-f]{32}")
+_AUDIO_LINK_TYPES = {
+    ".mp3": "audio/mpeg",
+    ".m4a": "audio/mp4",
+    ".aac": "audio/aac",
+    ".wav": "audio/wav",
+    ".ogg": "audio/ogg",
+    ".oga": "audio/ogg",
+    ".opus": "audio/ogg",
+    ".flac": "audio/flac",
+}
+_UPLOAD_TYPES = {
+    **_AUDIO_LINK_TYPES,
+    ".aiff": "audio/aiff",
+    ".aif": "audio/aiff",
+    ".caf": "audio/x-caf",
+    ".mp4": "video/mp4",
+    ".m4v": "video/mp4",
+    ".mov": "video/quicktime",
+    ".webm": "video/webm",
+    ".mkv": "video/x-matroska",
+    ".ogv": "video/ogg",
+    ".avi": "video/x-msvideo",
+}
 
 
 class ImportLink(BaseModel):
@@ -32,6 +66,30 @@ class ListeningSource(BaseModel):
     page: int = 1
     start_seconds: float = 0
     original_url: str
+
+
+class ListeningAudioLink(BaseModel):
+    provider: Literal["audio-link"] = "audio-link"
+    name: str
+    url: str
+
+
+class ListeningLocalMedia(BaseModel):
+    provider: Literal["local"] = "local"
+    kind: Literal["audio", "video"]
+    name: str
+    media_type: str
+    attachment_id: str
+
+
+ListeningMedia = Annotated[
+    ListeningSource | ListeningAudioLink | ListeningLocalMedia, Field(discriminator="provider")
+]
+
+
+class ListeningSession(BaseModel):
+    session_id: str
+    media: ListeningMedia
 
 
 class CaptionCue(BaseModel):
@@ -59,9 +117,7 @@ def _split_url(value: str) -> SplitResult:
 def _start_time(value: str) -> float | None:
     if re.fullmatch(r"[0-9]{1,9}(?:\.[0-9]{1,6})?", value):
         return float(value)
-    match = re.fullmatch(
-        r"(?:([0-9]{1,5})h)?(?:([0-9]{1,5})m)?(?:([0-9]{1,5})s)?", value, re.I
-    )
+    match = re.fullmatch(r"(?:([0-9]{1,5})h)?(?:([0-9]{1,5})m)?(?:([0-9]{1,5})s)?", value, re.I)
     if match and any(match.groups()):
         hours, minutes, seconds = (int(part or 0) for part in match.groups())
         return float(hours * 3600 + minutes * 60 + seconds)
@@ -154,10 +210,131 @@ async def resolve_listening_link(payload: ImportLink) -> ListeningSource:
             try:
                 return await _resolve_short_link(payload.url)
             except (ValueError, httpx.HTTPError) as exc:
-                raise HTTPException(502, detail="Bilibili short link could not be resolved") from exc
+                raise HTTPException(
+                    502, detail="Bilibili short link could not be resolved"
+                ) from exc
         return _source(payload.url)
     except ValueError as exc:
         raise HTTPException(400, detail="Unsupported YouTube or Bilibili video link") from exc
+
+
+def _audio_link(value: str) -> ListeningAudioLink | None:
+    try:
+        url = urlsplit(value)
+        if (
+            url.scheme not in {"http", "https"}
+            or not url.hostname
+            or url.username is not None
+            or url.password is not None
+            or any(ord(char) < 32 for char in value)
+        ):
+            return None
+        name = unquote(url.path.rsplit("/", 1)[-1])
+        if PurePosixPath(name).suffix.lower() in _AUDIO_LINK_TYPES:
+            return ListeningAudioLink(name=name, url=value)
+    except ValueError:
+        pass
+    return None
+
+
+def _upload_media(file: UploadFile, kind: Literal["audio", "video"]) -> ListeningLocalMedia:
+    name = (file.filename or "").replace("\\", "/").rsplit("/", 1)[-1].strip()
+    supplied_type = (file.content_type or "").partition(";")[0].strip().lower()
+    allowed_types = _UPLOAD_TYPES.values()
+    media_type = _UPLOAD_TYPES.get(PurePosixPath(name).suffix.lower(), "")
+    if supplied_type in allowed_types and supplied_type.startswith(f"{kind}/"):
+        media_type = supplied_type
+    if not name or not media_type.startswith(f"{kind}/") or not file.size:
+        raise HTTPException(415, detail="Choose a supported nonempty audio or video file")
+    if file.size > DocumentValidator.MAX_FILE_SIZE:
+        raise HTTPException(413, detail="Listening media exceeds the 200 MB upload limit")
+    return ListeningLocalMedia(
+        kind=kind, name=name, media_type=media_type, attachment_id=uuid4().hex
+    )
+
+
+def _saved_listening_session(session: dict) -> ListeningSession:
+    media = (session.get("preferences") or {}).get("listening_media")
+    if media is None:
+        raise HTTPException(404, detail="Listening session not found")
+    return ListeningSession(session_id=session["id"], media=media)
+
+
+@router.post("/sessions", status_code=201)
+async def create_listening_session(
+    request_id: Annotated[UUID, Form()],
+    url: Annotated[str | None, Form(max_length=2048)] = None,
+    kind: Annotated[Literal["audio", "video"] | None, Form()] = None,
+    file: Annotated[UploadFile | None, File()] = None,
+) -> ListeningSession:
+    url = (url or "").strip()
+    if bool(url) == bool(file) or (file is not None and kind is None):
+        raise HTTPException(400, detail="Provide one media link or one audio or video file")
+
+    identity = json.dumps([get_current_user().id, current_workspace_id(), request_id.hex]).encode()
+    session_id = f"listening_{hashlib.sha256(identity).hexdigest()[:32]}"
+    store = get_session_store()
+    existing = await store.get_session(session_id)
+    if existing is not None:
+        return _saved_listening_session(existing)
+
+    if file is not None and kind is not None:
+        media = _upload_media(file, kind)
+        attachments = get_attachment_store()
+        await attachments.put_file(
+            session_id=session_id,
+            attachment_id=media.attachment_id,
+            filename="media",
+            file=file.file,
+        )
+    else:
+        media = _audio_link(url) or await resolve_listening_link(ImportLink(url=url))
+
+    if isinstance(media, ListeningSource):
+        platform = "YouTube" if media.provider == "youtube" else "Bilibili"
+        title = f"{platform} · {media.video_id}"
+    else:
+        title = media.name
+    try:
+        saved = await store.create_session(
+            title=title,
+            session_id=session_id,
+            preferences={"listening_media": media.model_dump()},
+        )
+    except Exception:
+        # A concurrent retry can win the insert. Its file uses a different
+        # attachment id, so rolling back this upload cannot remove the winner.
+        saved = await store.get_session(session_id)
+        if isinstance(media, ListeningLocalMedia):
+            saved_media = ((saved or {}).get("preferences") or {}).get("listening_media") or {}
+            if saved_media.get("attachment_id") != media.attachment_id:
+                await get_attachment_store().delete_attachment(session_id, media.attachment_id)
+        if saved is None:
+            raise
+    return _saved_listening_session(saved)
+
+
+@router.get("/sessions/{session_id}/media", response_class=FileResponse)
+@router.head("/sessions/{session_id}/media", include_in_schema=False)
+async def get_listening_media(session_id: str) -> FileResponse:
+    session = (
+        await get_session_store().get_session(session_id)
+        if _LISTENING_SESSION_ID.fullmatch(session_id)
+        else None
+    )
+    media = _saved_listening_session(session).media if session is not None else None
+    if not isinstance(media, ListeningLocalMedia):
+        raise HTTPException(404, detail="Listening file not found")
+    path = get_attachment_store().resolve_path(
+        session_id=session_id, attachment_id=media.attachment_id, filename="media"
+    )
+    if path is None:
+        raise HTTPException(404, detail="Listening file not found")
+    return FileResponse(
+        path,
+        media_type=media.media_type,
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 def _youtube_captions(video_id: str) -> ListeningCaptions:

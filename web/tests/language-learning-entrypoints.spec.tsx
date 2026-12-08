@@ -9,7 +9,10 @@ import { PageBar } from '@/components/sidebar/PageBar'
 import { ensureLanguage, initI18n } from '@/i18n/init'
 import { loadYouTubeApi, type YouTubeNamespace } from '@/lib/youtube-iframe-api'
 
-vi.mock('next/navigation', () => ({ usePathname: () => '/learning/language' }))
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/learning/language',
+  useRouter: () => ({ replace: vi.fn() }),
+}))
 vi.mock('@/hooks/useAuthStatus', () => ({ useAuthStatus: () => ({ learningPolicy: null }) }))
 vi.mock('@/hooks/useDevice', () => ({ useDevice: () => ({ isMobile: false }) }))
 vi.mock('@/lib/youtube-iframe-api', () => ({ loadYouTubeApi: vi.fn() }))
@@ -65,20 +68,20 @@ it.each(routes)('opens $slug as a standalone page with a return to the chooser',
   }
 })
 
-it('updates the player and caption state when switching local videos', () => {
-  const createObjectURL = vi.fn().mockReturnValueOnce('blob:first').mockReturnValueOnce('blob:second')
-  const revokeObjectURL = vi.fn()
-  vi.stubGlobal('URL', class extends URL {
-    static createObjectURL = createObjectURL
-    static revokeObjectURL = revokeObjectURL
+it('updates the player and caption state when switching local videos', async () => {
+  const saved = (id: string, name: string) => Response.json({
+    session_id: id, media: { provider: 'local', kind: 'video', name },
   })
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(saved('first', 'first.mp4'))
+    .mockResolvedValueOnce(saved('second', 'second.mp4')))
 
   const { container, unmount } = render(<ListeningPage />)
   try {
     const input = container.querySelector('input[accept^="video/"]')!
     fireEvent.change(input, { target: { files: [new File([], 'first.mp4', { type: 'video/mp4' })] } })
-    const video = screen.getByLabelText('first.mp4')
-    expect(video).toHaveAttribute('src', 'blob:first')
+    const video = await screen.findByLabelText('first.mp4')
+    expect(video).toHaveAttribute('src', '/api/listening/sessions/first/media?dt_workspace=')
     expect(screen.getByRole('status')).toHaveTextContent('当前视频暂无字幕。')
     expect(screen.queryByLabelText('听力材料链接')).toBeNull()
 
@@ -93,13 +96,11 @@ it('updates the player and caption state when switching local videos', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '更换材料' }))
     fireEvent.change(input, { target: { files: [new File([], 'second.mp4', { type: 'video/mp4' })] } })
-    expect(screen.getByLabelText('second.mp4')).toHaveAttribute('src', 'blob:second')
-    expect(revokeObjectURL).toHaveBeenCalledWith('blob:first')
+    expect(await screen.findByLabelText('second.mp4')).toHaveAttribute('src', '/api/listening/sessions/second/media?dt_workspace=')
   } finally {
     unmount()
     vi.unstubAllGlobals()
   }
-  expect(revokeObjectURL).toHaveBeenCalledWith('blob:second')
 })
 
 it('shows the Bilibili player and lets imported captions override the platform track', async () => {
@@ -108,8 +109,12 @@ it('shows the Bilibili player and lets imported captions override the platform t
   let completeCaptions!: (response: Response) => void
   const importRequest = new Promise<Response>(resolve => { completeImport = resolve })
   const captionRequest = new Promise<Response>(resolve => { completeCaptions = resolve })
+  const media = {
+    provider: 'bilibili', video_id: 'BV1B7411m7LV', page: 2, start_seconds: 18.5, original_url: link,
+  }
   const fetch = vi.fn()
     .mockReturnValueOnce(importRequest)
+    .mockResolvedValueOnce(Response.json({ session_id: 'bilibili', media }))
     .mockReturnValueOnce(captionRequest)
   vi.stubGlobal('fetch', fetch)
   const { container, unmount } = render(<ListeningPage />)
@@ -120,9 +125,7 @@ it('shows the Bilibili player and lets imported captions override the platform t
     expect(screen.getByRole('button', { name: '正在导入…' })).toBeDisabled()
     expect(screen.queryByRole('region', { name: '视频播放器' })).toBeNull()
     expect(screen.queryByRole('region', { name: '字幕' })).toBeNull()
-    completeImport(Response.json({
-      provider: 'bilibili', video_id: 'BV1B7411m7LV', page: 2, start_seconds: 18.5, original_url: link,
-    }))
+    completeImport(Response.json(media))
 
     const iframe = await screen.findByTitle('视频播放器')
     expect(screen.queryByRole('region', { name: '导入听力材料' })).toBeNull()
@@ -179,6 +182,7 @@ it('passes the start time to the official YouTube API and surfaces player errors
   vi.mocked(loadYouTubeApi).mockResolvedValue({ Player: createPlayer })
   vi.stubGlobal('fetch', vi.fn()
     .mockResolvedValueOnce(Response.json(source))
+    .mockResolvedValueOnce(Response.json({ session_id: 'youtube', media: source }))
     .mockResolvedValueOnce(Response.json({ language: '', cues: [] })))
   const { unmount } = render(<ListeningPage />)
   try {

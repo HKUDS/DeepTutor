@@ -1,18 +1,30 @@
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
+from uuid import uuid4
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 import httpx
 import pytest
 
-from deeptutor.api.routers import listening
+from deeptutor.api.routers import listening, sessions
+from deeptutor.services.session import SQLiteSessionStore
+from deeptutor.services.storage import LocalDiskAttachmentStore
 
 
 @pytest.fixture
-def client() -> TestClient:
+def client(tmp_path, monkeypatch) -> Iterator[TestClient]:
+    session_store = SQLiteSessionStore(tmp_path / "sessions.db")
+    attachment_store = LocalDiskAttachmentStore(tmp_path / "attachments")
+    for module in (listening, sessions):
+        monkeypatch.setattr(module, "get_session_store", lambda: session_store)
+        monkeypatch.setattr(module, "get_attachment_store", lambda: attachment_store)
     app = FastAPI()
     app.include_router(listening.router, prefix="/api/listening")
-    return TestClient(app)
+    app.include_router(sessions.router, prefix="/api/sessions")
+    with TestClient(app) as client:
+        yield client
 
 
 @pytest.mark.parametrize(
@@ -44,7 +56,9 @@ def test_resolve_bilibili_short_link_keeps_part_and_time(client: TestClient) -> 
 
     async_client = httpx.AsyncClient(transport=httpx.MockTransport(redirect))
     with patch.object(listening.httpx, "AsyncClient", return_value=async_client):
-        response = client.post("/api/listening/resolve", json={"url": "https://b23.tv/ABC123?t=18.5"})
+        response = client.post(
+            "/api/listening/resolve", json={"url": "https://b23.tv/ABC123?t=18.5"}
+        )
 
     assert response.status_code == 200
     assert response.json() == {
@@ -100,3 +114,71 @@ def test_bilibili_captions_use_selected_part_and_public_track(client: TestClient
         "language": "en",
         "cues": [{"start_seconds": 1.25, "text": "Hello there."}],
     }
+
+
+@pytest.mark.parametrize(
+    ("url", "provider", "title"),
+    [
+        ("https://youtu.be/TcHeUQ0XNf4?t=72", "youtube", "YouTube · TcHeUQ0XNf4"),
+        ("https://www.bilibili.com/video/BV1B7411m7LV/?p=3", "bilibili", "Bilibili · BV1B7411m7LV"),
+        (
+            "https://example.com/Practice%20Audio.m4a?token=example",
+            "audio-link",
+            "Practice Audio.m4a",
+        ),
+    ],
+)
+def test_import_link_creates_a_reopenable_empty_conversation(client, url, provider, title):
+    data = {"request_id": str(uuid4()), "url": url}
+    response = client.post("/api/listening/sessions", data=data)
+    assert response.status_code == 201
+    saved = response.json()
+    assert saved["media"]["provider"] == provider
+    assert client.post("/api/listening/sessions", data=data).json() == saved
+
+    history = client.get("/api/sessions").json()["sessions"]
+    assert [(row["title"], row["message_count"]) for row in history] == [(title, 0)]
+    conversation = client.get(f"/api/sessions/{saved['session_id']}").json()
+    assert conversation["messages"] == []
+    assert conversation["preferences"]["listening_media"] == saved["media"]
+
+
+def test_concurrent_upload_retries_share_one_session_and_file(client, tmp_path):
+    data = {"request_id": str(uuid4()), "kind": "audio"}
+
+    def import_audio():
+        return client.post(
+            "/api/listening/sessions",
+            data=data,
+            files={"file": ("Practice.mp3", b"0123456789", "audio/mpeg")},
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = pool.submit(import_audio), pool.submit(import_audio)
+        first, second = first.result(), second.result()
+    assert first.status_code == second.status_code == 201
+    assert first.json() == second.json()
+    assert len(list((tmp_path / "attachments").glob("*/*_media"))) == 1
+
+    session_id = first.json()["session_id"]
+    url = f"/api/listening/sessions/{session_id}/media"
+    playback = client.get(url, headers={"Range": "bytes=2-5"})
+    assert playback.status_code == 206
+    assert playback.headers["content-type"] == "audio/mpeg"
+    assert playback.content == b"2345"
+    assert client.head(url).headers["content-length"] == "10"
+
+    assert client.delete(f"/api/sessions/{session_id}").status_code == 200
+    assert client.get(url).status_code == 404
+    assert not list((tmp_path / "attachments").glob("*/*_media"))
+
+
+def test_invalid_import_does_not_create_a_conversation(client):
+    data = {"request_id": str(uuid4()), "kind": "video"}
+    response = client.post(
+        "/api/listening/sessions",
+        data=data,
+        files={"file": ("text.html", b"<html>", "text/html")},
+    )
+    assert response.status_code == 415
+    assert client.get("/api/sessions").json()["sessions"] == []

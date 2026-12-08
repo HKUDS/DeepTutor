@@ -19,6 +19,7 @@ import asyncio
 import contextlib
 from datetime import datetime
 from functools import wraps
+import hashlib
 import json
 import logging
 import re
@@ -262,11 +263,20 @@ class PocketBaseSessionStore:
         self,
         title: str | None = None,
         session_id: str | None = None,
+        *,
+        preferences: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         now = time.time()
         resolved_id = session_id or f"unified_{int(now * 1000)}_{uuid.uuid4().hex[:8]}"
         resolved_title = (title or "New conversation").strip() or "New conversation"
         owner_id = _current_user_id()
+        workspace_id = current_workspace_id()
+        record_id = {}
+        if session_id is not None and preferences is not None:
+            # PocketBase enforces uniqueness on its native key, even when the
+            # application session_id field has no unique index.
+            identity = json.dumps([owner_id, workspace_id, session_id]).encode()
+            record_id = {"id": hashlib.sha256(identity).hexdigest()[:15]}
 
         def _create():
             return (
@@ -274,12 +284,13 @@ class PocketBaseSessionStore:
                 .collection("sessions")
                 .create(
                     {
+                        **record_id,
                         "session_id": resolved_id,
                         "user_id": owner_id,
                         "title": resolved_title[:100],
                         "compressed_summary": "",
                         "summary_up_to_msg_id": 0,
-                        "preferences_json": {"workspace_id": current_workspace_id()},
+                        "preferences_json": {**(preferences or {}), "workspace_id": workspace_id},
                         "capability": "",
                         "status": "idle",
                         "session_created_at": now,

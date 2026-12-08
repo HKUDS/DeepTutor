@@ -1,28 +1,47 @@
-import type { SchemaListeningCaptions, SchemaListeningSource } from '@/contracts/generated/api'
+import type { SchemaListeningCaptions, SchemaListeningSession, SchemaListeningSource } from '@/contracts/generated/api'
+import { scopedUrl } from '@/lib/workspace-scope'
 import { requestJson } from '@/shared/api/client'
 
 export type ListeningSource = SchemaListeningSource
 export type ListeningCaptions = SchemaListeningCaptions
+export type ListeningMedia = SchemaListeningSession['media']
+
+export type ListeningImport = { url: string } | { file: File; kind: 'audio' | 'video' }
 
 const AUDIO_EXTENSIONS = ['mp3', 'm4a', 'aac', 'wav', 'ogg', 'oga', 'opus', 'flac']
 
 export const audioFileAccept = ['audio/*', ...AUDIO_EXTENSIONS.map(extension => `.${extension}`)].join(',')
 
-export type AudioLink = { provider: 'audio-link'; name: string; url: string }
-
-export function resolveAudioLink(value: string): AudioLink | null {
+export function isAudioLink(value: string): boolean {
   try {
     const url = new URL(value)
-    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return null
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return false
 
     const name = decodeURIComponent(url.pathname.split('/').at(-1) ?? '')
     const extension = name.match(/\.([a-z0-9]+)$/i)?.[1].toLowerCase()
-    if (!extension || !AUDIO_EXTENSIONS.includes(extension)) return null
-
-    return { provider: 'audio-link', name, url: url.href }
+    return extension !== undefined && AUDIO_EXTENSIONS.includes(extension)
   } catch {
-    return null
+    return false
   }
+}
+
+export async function createListeningSession(input: ListeningImport, requestId: string, signal: AbortSignal) {
+  const body = new FormData()
+  body.set('request_id', requestId)
+  if ('file' in input) {
+    body.set('file', input.file)
+    body.set('kind', input.kind)
+  } else {
+    const url = isAudioLink(input.url)
+      ? new URL(input.url).href
+      : (await resolveListeningLink(input.url, signal)).original_url
+    body.set('url', url)
+  }
+  return requestJson<SchemaListeningSession>('/api/listening/sessions', { method: 'POST', body, signal })
+}
+
+export function listeningFileUrl(sessionId: string) {
+  return scopedUrl(`/api/listening/sessions/${encodeURIComponent(sessionId)}/media`)
 }
 
 export function resolveListeningLink(url: string, signal: AbortSignal) {

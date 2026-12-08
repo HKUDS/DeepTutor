@@ -8,6 +8,7 @@ export const BOOKS_HOME = `${LEARNING_HUB}/books`
 export const PRACTICE_HOME = `${LEARNING_HUB}/practice`
 export const MASTERY_HOME = `${LEARNING_HUB}/mastery`
 export const LANGUAGE_HOME = `${LEARNING_HUB}/language`
+export const LISTENING_HOME = `${LANGUAGE_HOME}/listening`
 export const READING_HOME = `${LEARNING_HUB}/reading`
 export const READING_MATERIALS = `${READING_HOME}/materials`
 export const WATCHING_HOME = `${LEARNING_HUB}/watching`
@@ -41,6 +42,9 @@ export function readingSessionRoute(workspaceId: string, sessionId: string, cont
 }
 export function watchingRoute(sessionId?: string | null, workspaceId = activeWorkspaceId()): string {
   return inWorkspace(sessionId?.trim() ? `${WATCHING_HOME}/${segment(sessionId)}` : WATCHING_HOME, workspaceId)
+}
+export function listeningRoute(sessionId?: string | null, workspaceId = activeWorkspaceId()): string {
+  return inWorkspace(sessionId?.trim() ? `${LISTENING_HOME}/${segment(sessionId)}` : LISTENING_HOME, workspaceId)
 }
 /** Follows native history binding as well as router navigation; rejects malformed URLs. */
 export function readingSessionIdFromPath(pathname: string): string | null {

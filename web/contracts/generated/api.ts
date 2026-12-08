@@ -3843,6 +3843,40 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/listening/sessions": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Create Listening Session */
+    readonly post: operations["create_listening_session_api_listening_sessions_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/listening/sessions/{session_id}/media": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Get Listening Media */
+    readonly get: operations["get_listening_media_api_listening_sessions__session_id__media_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/marginnote4/devices": {
     readonly parameters: {
       readonly query?: never;
@@ -12533,6 +12567,20 @@ export interface components {
       /** Storage Workspace Id */
       readonly storage_workspace_id?: string | null;
     };
+    /** Body_create_listening_session_api_listening_sessions_post */
+    readonly Body_create_listening_session_api_listening_sessions_post: {
+      /** File */
+      readonly file?: string | null;
+      /** Kind */
+      readonly kind?: ("audio" | "video") | null;
+      /**
+       * Request Id
+       * Format: uuid
+       */
+      readonly request_id: string;
+      /** Url */
+      readonly url?: string | null;
+    };
     /** Body_import_docx_api_documents_import_docx_post */
     readonly Body_import_docx_api_documents_import_docx_post: {
       /** File */
@@ -15125,6 +15173,18 @@ export interface components {
        */
       readonly workspace_id: string;
     };
+    /** ListeningAudioLink */
+    readonly ListeningAudioLink: {
+      /** Name */
+      readonly name: string;
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      readonly provider: "audio-link";
+      /** Url */
+      readonly url: string;
+    };
     /** ListeningCaptions */
     readonly ListeningCaptions: {
       /** Cues */
@@ -15134,6 +15194,35 @@ export interface components {
        * @default
        */
       readonly language: string;
+    };
+    /** ListeningLocalMedia */
+    readonly ListeningLocalMedia: {
+      /** Attachment Id */
+      readonly attachment_id: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      readonly kind: "audio" | "video";
+      /** Media Type */
+      readonly media_type: string;
+      /** Name */
+      readonly name: string;
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      readonly provider: "local";
+    };
+    /** ListeningSession */
+    readonly ListeningSession: {
+      /** Media */
+      readonly media:
+        | components["schemas"]["ListeningSource"]
+        | components["schemas"]["ListeningAudioLink"]
+        | components["schemas"]["ListeningLocalMedia"];
+      /** Session Id */
+      readonly session_id: string;
     };
     /** ListeningSource */
     readonly ListeningSource: {
@@ -15145,10 +15234,10 @@ export interface components {
        */
       readonly page: number;
       /**
-       * Provider
+       * @description discriminator enum property added by openapi-typescript
        * @enum {string}
        */
-      readonly provider: "youtube" | "bilibili";
+      readonly provider: "bilibili" | "youtube";
       /**
        * Start Seconds
        * @default 0
@@ -19174,6 +19263,8 @@ export type SchemaBodyAdminImportUsersApiAuthUsersImportPost =
   components["schemas"]["Body_admin_import_users_api_auth_users_import_post"];
 export type SchemaBodyCreateKnowledgeBaseApiKnowledgeBasesPost =
   components["schemas"]["Body_create_knowledge_base_api_knowledge_bases_post"];
+export type SchemaBodyCreateListeningSessionApiListeningSessionsPost =
+  components["schemas"]["Body_create_listening_session_api_listening_sessions_post"];
 export type SchemaBodyImportDocxApiDocumentsImportDocxPost =
   components["schemas"]["Body_import_docx_api_documents_import_docx_post"];
 export type SchemaBodyImportPreviewApiQuestionNotebookPracticeImportPreviewPost =
@@ -19463,8 +19554,13 @@ export type SchemaLinkFolderRequest =
   components["schemas"]["LinkFolderRequest"];
 export type SchemaLinkStatus = components["schemas"]["LinkStatus"];
 export type SchemaLinkTasks = components["schemas"]["LinkTasks"];
+export type SchemaListeningAudioLink =
+  components["schemas"]["ListeningAudioLink"];
 export type SchemaListeningCaptions =
   components["schemas"]["ListeningCaptions"];
+export type SchemaListeningLocalMedia =
+  components["schemas"]["ListeningLocalMedia"];
+export type SchemaListeningSession = components["schemas"]["ListeningSession"];
 export type SchemaListeningSource = components["schemas"]["ListeningSource"];
 export type SchemaListImaRequest = components["schemas"]["ListImaRequest"];
 export type SchemaListImaResponse = components["schemas"]["ListImaResponse"];
@@ -27924,6 +28020,76 @@ export interface operations {
         content: {
           readonly "application/json": components["schemas"]["ListeningSource"];
         };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly create_listening_session_api_listening_sessions_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "multipart/form-data": components["schemas"]["Body_create_listening_session_api_listening_sessions_post"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 201: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["ListeningSession"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_listening_media_api_listening_sessions__session_id__media_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly session_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content?: never;
       };
       /** @description Validation Error */
       readonly 422: {
