@@ -1777,10 +1777,14 @@ async def get_lightrag_pipeline_config():
 
 @router.get("/knowledge-bases/rag-pipelines/lightrag/model-options", response_model=None)
 async def get_lightrag_model_options() -> dict[str, Any]:
-    """Return accessible catalog models with supported role capabilities."""
+    """Return accessible catalog models with supported role capabilities.
+
+    Reads the same inter-process-locked catalog as the generic picker, so it
+    also runs off the event loop to keep health probes answerable (#3320).
+    """
     from deeptutor.services.rag.pipelines.lightrag.roles import model_options
 
-    return model_options()
+    return await asyncio.to_thread(model_options)
 
 
 @router.put("/knowledge-bases/rag-pipelines/lightrag/config", dependencies=[Depends(require_admin)])
@@ -1944,12 +1948,20 @@ def _model_options_payload(kinds: list[str]) -> dict:
 
 @router.get("/knowledge-bases/rag-pipelines/model-options")
 async def get_rag_model_options(kinds: str = "llm,embedding"):
-    """List configured models (secret-free) for the requested model kinds."""
+    """List configured models (secret-free) for the requested model kinds.
+
+    The catalog read serializes on an inter-process file lock and may rewrite
+    the catalog while it migrates defaults. Running that on the event loop would
+    freeze every other request — health probes included — for as long as another
+    process holds the lock, which is how opening the create-KB dialog could make
+    the core look dead and get restarted (#3320). It runs in a worker thread so
+    the loop keeps answering.
+    """
     try:
         requested = [
             k.strip() for k in kinds.split(",") if k.strip() in _ENGINE_MODEL_KINDS
         ] or list(_ENGINE_MODEL_KINDS)
-        return _model_options_payload(requested)
+        return await asyncio.to_thread(_model_options_payload, requested)
     except Exception as e:
         logger.error(f"Error reading model options: {e}")
         raise HTTPException(status_code=500, detail=str(e))
