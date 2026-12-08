@@ -1,5 +1,9 @@
 import { expect, it } from 'vitest'
-import { allLearningActivity, type LearningSources } from '@/lib/learning-dashboard'
+import {
+  allLearningActivity,
+  questionTitle,
+  type LearningSources,
+} from '@/lib/learning-dashboard'
 import { categoryForPath, partnerSessionHref, isNavigationTargetActive } from '@/lib/navigation'
 
 it('keeps old feature URLs in their new categories', () => {
@@ -149,6 +153,54 @@ it('collapses the questions of one imported file into a single row named after t
     '/learning/practice?question=2&dt_workspace=',
     '/learning/practice?question=1&dt_workspace=',
   ])
+})
+
+it('folds a question bank migrated without shared origins into one record', () => {
+  // The migration stamps every pre-origin row with its own ``legacy:<id>``
+  // origin. That id names one question, not a set shared with its neighbours,
+  // so reading it as an origin put each of the 82 bank questions in its own
+  // learning record (#3282). They belong to the bank, counted and expandable.
+  const legacy = (id: number) => ({
+    id,
+    question: `**第 ${id} 题** 关于傅里叶变换的说法，正确的是`,
+    created_at: id,
+    updated_at: id,
+    session_id: null,
+    session_title: '',
+    origin_type: 'external_import',
+    origin_ref: `legacy:${id}`,
+    material_id: '',
+    material_title: '',
+    content_workspace_id: '',
+  })
+  const sources: LearningSources = {
+    books: [],
+    mastery: [],
+    reading: [],
+    watching: [],
+    practice: Array.from({ length: 82 }, (_, index) => legacy(index + 1)),
+  }
+  const rows = allLearningActivity(sources)
+  expect(rows).toHaveLength(1)
+  expect(rows[0].key).toBe('practice::bank:external_import')
+  expect(rows[0].count).toBe(82)
+  expect(rows[0].href).toBe('/learning/practice?dt_workspace=')
+  // Titles are the question as prose, not its markdown source.
+  expect(rows[0].title).toBe('第 82 题 关于傅里叶变换的说法，正确的是')
+  expect(rows[0].children).toHaveLength(82)
+  expect(rows[0].children?.[0].title).toBe('第 82 题 关于傅里叶变换的说法，正确的是')
+  expect(rows[0].children?.at(-1)?.title).toBe('第 1 题 关于傅里叶变换的说法，正确的是')
+})
+
+it('flattens markdown in a question title without rewriting its operators', () => {
+  expect(questionTitle('求解 `x^2`，并说明 **2** 与 2**3 的区别')).toBe(
+    '求解 x^2，并说明 2 与 2**3 的区别'
+  )
+  // A fenced example keeps its body; only the fence and the language tag go.
+  expect(questionTitle('Read `a.py`:\n```python\nprint(2**3)\n```')).toBe(
+    'Read a.py: print(2**3)'
+  )
+  expect(questionTitle('  **多行**\n\n题干  ')).toBe('多行 题干')
 })
 
 it('falls back to the newest question when a session has no title, and never merges workspaces', () => {
