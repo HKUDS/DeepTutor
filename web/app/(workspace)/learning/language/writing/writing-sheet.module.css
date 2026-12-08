@@ -1,0 +1,46 @@
+.sheet {
+  --paper: color-mix(in srgb, var(--card) 92%, #e5b668);
+  --rule: color-mix(in srgb, var(--foreground) 14%, transparent);
+  --margin-rule: color-mix(in srgb, #c8796f 48%, transparent);
+  --paper-inset: clamp(1.5rem, 5vw, 4rem);
+  --writing-line: 2.125rem;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 1.25rem;
+  background: var(--paper);
+  box-shadow: 0 16px 42px -28px rgb(59 39 18 / 40%);
+}
+
+.header {
+  padding: clamp(1.25rem, 4vw, 2.75rem) var(--paper-inset) 1.5rem;
+  border-block-end: 1px solid var(--rule);
+}
+
+.editor {
+  display: block;
+  width: 100%;
+  min-height: 23rem;
+  resize: vertical;
+  padding: 0.5rem var(--paper-inset) 1rem;
+  border: 0;
+  color: var(--foreground);
+  background:
+    linear-gradient(var(--margin-rule), var(--margin-rule)) left calc(var(--paper-inset) - 0.65rem) top / 1px 100% no-repeat,
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0 calc(var(--writing-line) - 1px),
+      var(--rule) calc(var(--writing-line) - 1px) var(--writing-line)
+    ) left top 0.375rem / 100% var(--writing-line) repeat;
+  font-family: var(--font-serif), Georgia, serif;
+  font-size: 1.0625rem;
+  line-height: var(--writing-line);
+}
+
+.editor:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -3px;
+}
+
+.editor:dir(rtl) {
+  background-position: right calc(var(--paper-inset) - 0.65rem) top, right top 0.375rem;
+}
