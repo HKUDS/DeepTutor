@@ -9,4 +9,6 @@ router = APIRouter()
 
 @router.get("")
 def list_modules():
-    return {"modules": module_statuses()}
+    # Every authenticated page waits on this inventory. Native renderer
+    # imports belong to explicit readiness checks and execution, not navigation.
+    return {"modules": module_statuses(probe_manim=False)}

@@ -37,7 +37,7 @@ export default function ModulesPanel() {
               {module.issues.map(issue => <p key={issue} className="mt-1 max-w-md text-[11.5px] leading-relaxed text-[var(--muted-foreground)]">{issue}</p>)}
             </td>
             {[module.installed, module.enabled, module.ready].map((value, index) =>
-              <td className="px-2 py-2.5" key={index}>{value ? t("Yes") : t("No")}</td>)}
+              <td className="px-2 py-2.5" key={index}>{value === null ? t("Unverified") : value ? t("Yes") : t("No")}</td>)}
             <td className="py-2.5 pl-2"><code className="break-words">{module.id === "core" ? "—" :
               `deeptutor module ${!module.installed ? "install" : !module.enabled ? "enable" : "disable"} ${module.id}`}</code></td>
           </tr>)}</tbody>
