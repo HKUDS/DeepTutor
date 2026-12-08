@@ -54,7 +54,7 @@ it('searches records without discarding the rest of the library', () => {
   expect(list.getAllByRole('link')).toHaveLength(2)
 })
 
-it('labels listening history with its practice type and headphone icon', () => {
+it('labels listening history and filters it under language learning', () => {
   const listening: SessionSummary = {
     id: 'listening-1', session_id: 'listening-1', title: 'Bilibili · BV1PR',
     created_at: 1000, updated_at: 1000, message_count: 0, last_message: '',
@@ -76,6 +76,18 @@ it('labels listening history with its practice type and headphone icon', () => {
   expect(within(row).getByText('Bilibili · BV1PR')).not.toHaveAttribute('aria-describedby')
   fireEvent.click(row)
   expect(onSelect).toHaveBeenCalledWith('listening-1')
+
+  const filter = screen.getByRole('combobox', { name: 'Filter by type' })
+  expect(within(filter).getByRole('option', { name: 'navigation.languageLearning' })).toHaveValue(
+    'language'
+  )
+  fireEvent.change(filter, { target: { value: 'language' } })
+  expect(screen.getByText('Bilibili · BV1PR')).toBeVisible()
+  expect(screen.queryByText('Newly created material')).toBeNull()
+  fireEvent.change(filter, { target: { value: 'practice' } })
+  expect(screen.queryByText('Bilibili · BV1PR')).toBeNull()
+  expect(screen.getByText('Newly created material')).toBeVisible()
+  fireEvent.change(filter, { target: { value: 'all' } })
 
   fireEvent.click(screen.getByRole('button', { name: 'navigation.searchLearning' }))
   fireEvent.change(screen.getByRole('searchbox', { name: 'navigation.searchLearning' }), {

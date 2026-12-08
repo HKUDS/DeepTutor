@@ -7,7 +7,7 @@ import { useLayoutEffect, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname, useSearchParams } from 'next/navigation'
 import { ChevronDown, ChevronRight, ClipboardList, LayoutGrid, ListFilter, MessageCircle, Plus } from 'lucide-react'
-import { learningSurface } from '@/components/learning/surfaces'
+import { LANGUAGE_LEARNING, learningSurface } from '@/components/learning/surfaces'
 import { allLearningActivity, fileLearningSessions, learningSessionKind, type LearningActivity, type LearningKind } from '@/lib/learning-dashboard'
 import { isNavigationTargetActive } from '@/lib/navigation'
 import { useLearningIndex } from '@/hooks/useLearningIndex'
@@ -17,10 +17,13 @@ import { displaySessionTitle } from '@/lib/session-title'
 import type { SessionSummary } from '@/lib/session-api'
 
 const OPEN_KEY = 'deeptutor.navigation.learning.open'
-const FILTER_KINDS = ['mastery', 'practice', 'books', 'reading'] as const
+const FILTER_KINDS = ['mastery', 'practice', 'books', 'reading', LANGUAGE_LEARNING.kind] as const
 type KindFilter = 'all' | (typeof FILTER_KINDS)[number]
 
-function matchesKind(kind: LearningKind | null, filter: KindFilter) {
+function matchesKind(
+  kind: LearningKind | typeof LANGUAGE_LEARNING.kind | null,
+  filter: KindFilter
+) {
   return filter === 'all' || (kind === 'watching' ? 'reading' : kind) === filter
 }
 
@@ -133,7 +136,13 @@ export function LearningNavigation({
         >
           <option value="all">{t('All')}</option>
           {FILTER_KINDS.map(kind => (
-            <option key={kind} value={kind}>{t(learningSurface(kind).title)}</option>
+            <option key={kind} value={kind}>
+              {t(
+                kind === LANGUAGE_LEARNING.kind
+                  ? LANGUAGE_LEARNING.title
+                  : learningSurface(kind).title
+              )}
+            </option>
           ))}
         </select>
         <ChevronDown size={13} strokeWidth={1.7} aria-hidden />

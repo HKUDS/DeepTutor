@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { beforeAll, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import LanguageLearningPage from '@/app/(workspace)/learning/language/page'
 import ListeningPage from '@/app/(workspace)/learning/language/listening/page'
 import SpeakingPage from '@/app/(workspace)/learning/language/speaking/page'
@@ -9,9 +9,10 @@ import { PageBar } from '@/components/sidebar/PageBar'
 import { ensureLanguage, initI18n } from '@/i18n/init'
 import { loadYouTubeApi, type YouTubeNamespace } from '@/lib/youtube-iframe-api'
 
+const navigation = vi.hoisted(() => ({ pathname: vi.fn(), push: vi.fn() }))
 vi.mock('next/navigation', () => ({
-  usePathname: () => '/learning/language',
-  useRouter: () => ({ replace: vi.fn() }),
+  usePathname: navigation.pathname,
+  useRouter: () => ({ push: navigation.push, replace: vi.fn() }),
 }))
 vi.mock('@/hooks/useAuthStatus', () => ({ useAuthStatus: () => ({ learningPolicy: null }) }))
 vi.mock('@/hooks/useDevice', () => ({ useDevice: () => ({ isMobile: false }) }))
@@ -33,6 +34,11 @@ beforeAll(async () => {
   await i18n.changeLanguage('zh')
 })
 
+beforeEach(() => {
+  navigation.pathname.mockReturnValue('/learning/language')
+  navigation.push.mockClear()
+})
+
 it('links from language learning to all four modules and back to new learning', () => {
   render(<LanguageLearningPage />)
   expect(screen.getByRole('heading', { level: 1, name: '语言学习' })).toBeVisible()
@@ -47,9 +53,26 @@ it('links from language learning to all four modules and back to new learning', 
 
 it('shows Language Learning as the active feature in the page bar', () => {
   render(<PageBar />)
+  expect(screen.getAllByRole('button')).toHaveLength(1)
   fireEvent.click(screen.getByRole('button', { name: '语言学习' }))
   expect(screen.getByRole('menuitem', { name: '语言学习' })).toHaveAttribute('aria-current', 'page')
   expect(screen.getByRole('menuitem', { name: '全部学习' })).toHaveAttribute('href', '/learning')
+})
+
+it.each(routes)('shows the $slug module in the page bar', ({ slug, label }) => {
+  navigation.pathname.mockReturnValue(`/learning/language/${slug}`)
+  render(<PageBar />)
+  expect(screen.getByRole('button', { name: '语言学习' })).toBeVisible()
+  expect(screen.getByRole('button', { name: label })).toBeVisible()
+})
+
+it('shows Listening on a saved session and switches to a sibling module', async () => {
+  navigation.pathname.mockReturnValue('/learning/language/listening/session-1')
+  render(<PageBar />)
+  fireEvent.click(screen.getByRole('button', { name: '听力' }))
+  expect(await screen.findByRole('menuitem', { name: '听力' })).toHaveAttribute('aria-current', 'page')
+  fireEvent.click(screen.getByRole('menuitem', { name: '口语' }))
+  expect(navigation.push).toHaveBeenCalledWith('/learning/language/speaking')
 })
 
 it.each(routes)('opens $slug as a standalone page with a return to the chooser', ({ slug, label, Page }) => {

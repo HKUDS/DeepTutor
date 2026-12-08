@@ -174,7 +174,8 @@ export function learningRecordKeyOf(session: SessionSummary): string | null {
 }
 
 /** Classify standalone conversations by the same context that owns their route. */
-export function learningSessionKind(session: SessionSummary): LearningKind | null {
+export function learningSessionKind(session: SessionSummary): LearningKind | 'language' | null {
+  if (session.preferences?.listening_media) return 'language'
   if (masteryPathIdOf(session)) return 'mastery'
   if (readingWorkspaceIdOf(session)) return 'reading'
   if (bookPageOf(session)) return 'books'
