@@ -1157,6 +1157,7 @@ class LearningService:
         interaction_id: str = "",
         session_id: str = "",
         turn_id: str = "",
+        supplements_previous_answer: bool = False,
     ) -> MasteryInteraction | None:
         """Durably record a reply before the LLM gets another reasoning round."""
 
@@ -1218,6 +1219,19 @@ class LearningService:
                 interaction.status == InteractionStatus.ANSWERED
                 and interaction.result.get("final") is False
             ):
+                revised_answer = str(answer or "")
+                if supplements_previous_answer and interaction.question.question_type != "choice":
+                    from deeptutor.learning.pending import supplemented_answer
+
+                    previous = interaction.user_answer or ""
+                    revised_answer = supplemented_answer(previous, revised_answer)
+                    if revised_answer == previous:
+                        return interaction
+                    if len(revised_answer) > 10000:
+                        raise MasteryInteractionError(
+                            "The combined answer exceeds 10000 characters. "
+                            "Ask the learner for a shorter complete answer."
+                        )
                 tx.emit(
                     "assessment.revised",
                     {
@@ -1228,7 +1242,7 @@ class LearningService:
                     session_id=session_id,
                     turn_id=turn_id,
                 )
-                interaction.user_answer = str(answer or "")
+                interaction.user_answer = revised_answer
                 interaction.session_id = session_id or interaction.session_id
                 interaction.turn_id = turn_id or interaction.turn_id
                 tx.put_interaction(interaction)

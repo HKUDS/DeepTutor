@@ -1298,6 +1298,61 @@ async def test_grade_recovers_unreadable_choice_answer(path_id):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("question_type", ["short", "open"])
+@pytest.mark.parametrize("explicit_supplement", [True, False], ids=["flag", "verbatim-tool-answer"])
+async def test_grade_written_follow_up_keeps_original_work(
+    path_id, monkeypatch, question_type, explicit_supplement
+):
+    from deeptutor.learning import semantic_assessment
+    from deeptutor.learning.service import LearningService
+
+    original = "def double(n): return n * 2\nassert double(3) == 6"
+    explanation = "Multiplication by two adds a second copy of n."
+    seen = []
+
+    async def judge(_config, items):
+        (item,) = items
+        seen.append(item["answer"])
+        return {
+            item["question_id"]: semantic_assessment.Verdict(
+                result="ungraded", confidence=0.5, feedback="Please clarify your explanation."
+            )
+        }
+
+    monkeypatch.setattr(semantic_assessment, "judge_answers", judge)
+    await _build_basic(path_id)
+    status = json.loads((await MasteryStatusTool().execute(_mastery_path_id=path_id)).content)
+    quiz = tool_payload(
+        await MasteryQuizTool().execute(
+            _mastery_path_id=path_id,
+            knowledge_point_id=status["next"]["knowledge_point_id"],
+            question="Write and test a doubling function, then explain it.",
+            expected_answer="A working function, a test and an explanation.",
+            question_type=question_type,
+        )
+    )
+    qid = quiz["question_id"]
+    LearningService().record_question_answer(path_id, original, interaction_id=qid)
+    grade = MasteryGradeTool()
+    kwargs = {"_mastery_path_id": path_id, "question_id": qid}
+    await grade.execute(**kwargs, _learner_message=original)
+    combined = f"{original}\n\n{explanation}"
+    revision = (
+        {"supplements_previous_answer": True} if explicit_supplement else {"answer": combined}
+    )
+    for _ in range(2):
+        result = await grade.execute(**kwargs, _learner_message=explanation, **revision)
+        assert result.success
+    assert seen == [original, combined, combined]
+    too_long = await grade.execute(
+        **kwargs, _learner_message="x" * 10000, supplements_previous_answer=True
+    )
+    assert not too_long.success
+    assert "10000" in too_long.content
+    assert LearningStore().get_interaction(path_id, qid).user_answer == combined
+
+
+@pytest.mark.asyncio
 async def test_grade_recovers_a_free_text_clarification_answer(path_id):
     """A help request that was ruled ungraded must not shadow the real answer.
 

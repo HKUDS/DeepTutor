@@ -240,6 +240,15 @@ def is_readable_choice_answer(answer: str, options: list[str] | dict[str, str]) 
     )
 
 
+def supplemented_answer(previous: str, addition: str) -> str:
+    """Join learner-authored text and preserve the answer on an immediate replay."""
+    if not previous:
+        return addition
+    if not addition or previous == addition or previous.endswith("\n\n" + addition):
+        return previous
+    return f"{previous}\n\n{addition}"
+
+
 def supersedes_ungraded_reply(stored: Any, incoming: Any, result: dict | None) -> str | None:
     """The new reply that replaces one the judge already ruled non-final.
 
