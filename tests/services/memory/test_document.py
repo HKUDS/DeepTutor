@@ -395,3 +395,46 @@ def test_round_trip_is_invertible_for_trailing_backslashed_tokens() -> None:
             assert reparsed.all_entries()[0].text == sample
             assert reparsed.all_entries()[0].refs == refs
             assert serialize(reparsed) == rendered
+
+
+def test_parse_does_not_copy_a_repeated_citation_between_unresolved_markers() -> None:
+    """A dropped duplicate citation must not reappear as entry text.
+
+    ``[^9][^1][^1][^9]``: ``[^1]`` resolves and is cited once (the second
+    occurrence is a duplicate that is dropped), while ``[^9]`` has no definition
+    and stays in the text. The dropped duplicate used to remain in the gap
+    before the next literal token, so the parser pulled ``[^1]`` back into the
+    entry text (#2756).
+    """
+    md = """# T
+
+## S
+
+- alpha [^9][^1][^1][^9] <!--m_01HZK1ABCDEFGHJKMNPQRSTVWX-->
+
+---
+
+[^1]: notebook:abc"""
+
+    parsed = parse(md).all_entries()[0]
+
+    assert parsed.text == "alpha [^9][^9]"
+    assert parsed.refs == ["notebook:abc"]
+
+
+def test_parse_keeps_the_separator_of_a_repeated_citation_between_literal_tokens() -> None:
+    """The comma written between markers survives only where a literal token follows it."""
+    md = """# T
+
+## S
+
+- alpha [^9], [^1], [^1], [^9] <!--m_01HZK1ABCDEFGHJKMNPQRSTVWX-->
+
+---
+
+[^1]: notebook:abc"""
+
+    parsed = parse(md).all_entries()[0]
+
+    assert parsed.text == "alpha [^9], [^9]"
+    assert parsed.refs == ["notebook:abc"]

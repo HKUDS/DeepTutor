@@ -193,17 +193,23 @@ def parse(md: str) -> Document:
             for marker in _MARKER_RE.finditer(raw_markers):
                 label = marker.group(1)
                 ref = ref_by_label.get(label)
+                # The separator is whatever sits between this marker and the one
+                # before it, never that previous marker itself. A ref already
+                # cited is dropped from the marker list, so leaving its token in
+                # the gap let the next literal token drag the resolved ``[^n]``
+                # back into the entry text (#2756).
+                separator = raw_markers[last_kept_end : marker.start()]
                 if ref is None:
                     # No footnote definition for this label: the token is part of
                     # the entry text (e.g. someone quoted a paper's ``[^1]``), not
                     # a citation. Keep it, and keep the separator it was written
                     # with, instead of silently dropping either.
-                    separator = raw_markers[last_kept_end : marker.start()] if kept_markers else " "
-                    kept_markers.append(separator + marker.group(0))
-                    last_kept_end = marker.end()
+                    kept_markers.append(
+                        (separator if kept_markers else " ") + marker.group(0)
+                    )
                 elif ref not in entry_refs:
                     entry_refs.append(ref)
-                    last_kept_end = marker.end()
+                last_kept_end = marker.end()
             if kept_markers:
                 text = text + "".join(kept_markers)
             current_entries.append(
