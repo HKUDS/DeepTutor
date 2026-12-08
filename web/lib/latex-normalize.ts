@@ -99,7 +99,9 @@ function wordsAreMath(
     if (word.length < minLength) continue;
     const name = word.toLowerCase();
     if (MATH_WORDS.has(name) || allow(word)) continue;
-    const called = /^\s*\(/.test(value.slice(match.index + word.length));
+    // Actuarial notation calls these with brackets (`Var[X]`, `Cov[X, Y]`),
+    // and a bracket is just as reliable a sign of a call as a parenthesis.
+    const called = /^\s*[(\[]/.test(value.slice(match.index + word.length));
     if (FUNCTION_NAMES.has(name) && called) continue;
     return false;
   }
