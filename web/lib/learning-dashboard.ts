@@ -55,11 +55,32 @@ export function isWatchingSession(session: SessionSummary): boolean {
     session.preferences?.capability === 'immersive_watching'
   )
 }
+/**
+ * A question as a one-line title: markdown flattened, whitespace collapsed.
+ *
+ * The bank stores the question exactly as the tutor wrote it, so a row can
+ * carry `**emphasis**`, backticks or a fenced block — none of which belong in
+ * a navigation row or a card title. Emphasis is only unwrapped in pairs, so an
+ * expression like `2**3` keeps its operator instead of melting into `23`.
+ */
+export function questionTitle(question: string): string {
+  return question
+    // A fence's language tag is not part of the question, but its body is.
+    .replace(/```[^\s`]*/g, ' ')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/(\*\*|__|~~)(.+?)\1/g, '$2')
+    .replace(/(?<![\w*])\*(?!\s)([^*\n]+?)(?<!\s)\*(?![\w*])/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
 function practiceQuestionActivity(entry: Located<PracticeEntry>): LearningActivity {
   return {
     key: `practice:${entry.content_workspace_id || ''}:${entry.id}`,
     kind: 'practice' as const,
-    title: entry.question,
+    title: questionTitle(entry.question),
     href: scopedUrl(
       practiceRoute(new URLSearchParams({ question: String(entry.id) }), ''),
       entry.content_workspace_id || ''
@@ -70,27 +91,43 @@ function practiceQuestionActivity(entry: Located<PracticeEntry>): LearningActivi
 }
 
 /**
+ * The origin the store mints per row when it migrated a pre-origin entry:
+ * ``legacy:<id>``. It names one question, never a set shared with its
+ * neighbours, so it is not an origin — reading it as one gave every migrated
+ * question-bank row a learning record of its own (#3282).
+ */
+const SYNTHETIC_ORIGIN_REF = /^legacy:\d+$/i
+
+/**
  * The practice set an entry belongs to: the session it was recorded in or,
  * without one, its origin. An imported file, a book or a partner records its
  * questions without a session; each import is its own origin, so one file is
  * one set rather than a row per question.
+ *
+ * Migrated rows share a bank instead of an origin, so they fold into the
+ * bank's own bucket by kind. An entry naming nothing at all — no session, no
+ * origin — is a one-off question and keeps a row of its own.
  */
 function practiceSet(entry: PracticeEntry): { id: string; title: string } | null {
   const sessionId = (entry.session_id ?? '').trim()
   if (sessionId) return { id: `session:${sessionId}`, title: (entry.session_title ?? '').trim() }
   const originRef = (entry.origin_ref ?? '').trim()
   if (!originRef) return null
+  const title = (entry.material_title ?? '').trim()
+  if (SYNTHETIC_ORIGIN_REF.test(originRef)) {
+    return { id: `bank:${entry.origin_type ?? ''}`, title }
+  }
   return {
     id: `origin:${entry.origin_type ?? ''}:${originRef}:${(entry.material_id ?? '').trim()}`,
-    title: (entry.material_title ?? '').trim(),
+    title,
   }
 }
 
 /**
  * Practice rows, one per practice set: the questions of one set collapse into
  * a single row titled by that set and counted, expandable to each question.
- * An entry without a set — or a set that holds only one — keeps a row of its
- * own, exactly as before.
+ * An entry without a set — a one-off question, or a set that holds only one —
+ * keeps a row of its own, exactly as before.
  */
 function practiceActivity(entries: readonly Located<PracticeEntry>[]): LearningActivity[] {
   const bySet = new Map<
@@ -117,7 +154,7 @@ function practiceActivity(entries: readonly Located<PracticeEntry>[]): LearningA
     }
     const workspaceId = questions[0].content_workspace_id || ''
     const newest = questions.reduce((a, b) => ((b.updated_at || b.created_at) > (a.updated_at || a.created_at) ? b : a))
-    const title = setTitle || newest.question
+    const title = setTitle || questionTitle(newest.question)
     rows.push({
       key: `practice:${workspaceId}:${id}`,
       kind: 'practice' as const,
