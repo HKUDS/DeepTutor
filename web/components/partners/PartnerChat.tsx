@@ -21,6 +21,7 @@ import {
   archivePartnerSession,
   branchPartnerSession,
   deletePartnerSession,
+  deliveryErrorMessage,
   getPartnerHistoryPage,
   getPartnerSessions,
   resumePartnerSession,
@@ -28,7 +29,6 @@ import {
   type PartnerHistoryMessage,
 } from "@/lib/partners-api";
 import ChannelIcon from "@/components/partners/ChannelIcon";
-import { deliveryErrorMessage } from "@/components/partners/CompanionChannelsPanel";
 import { markCompanionUnreadCleared } from "@/hooks/useCompanionUnread";
 import { freshPartnerSessionKey } from "@/lib/partner-session";
 import { displaySessionTitle } from "@/lib/session-title";
@@ -967,11 +967,7 @@ export default function PartnerChat({
         setStreaming(false);
         publishNow();
       } else if (data.type === "proactive") {
-        if (
-          !isCompanionRef.current &&
-          data.session_key &&
-          data.session_key !== sessionKeyRef.current
-        ) {
+        if (data.session_key && data.session_key !== sessionKeyRef.current) {
           return;
         }
         const incomingId =
@@ -1430,7 +1426,9 @@ export default function PartnerChat({
                   onEdit={canEditTasks && (!msg.channel || msg.channel === "web") && msg.scheduledDescription ? () => setEditingTask({ message: msg, session: sessionKey }) : undefined} />
               ) : msg.role === "user" ? (
                 <div key={i} className="flex flex-col items-end gap-1">
-                  {msg.channel && (msg.channel === "weixin" || msg.channel === "feishu") ? (
+                  {isCompanion &&
+                  msg.channel &&
+                  (msg.channel === "weixin" || msg.channel === "feishu") ? (
                     <span className="inline-flex items-center gap-1 text-[10.5px] text-[var(--muted-foreground)]">
                       <ChannelIcon name={msg.channel} size={12} />
                       {msg.channel === "weixin"
@@ -1455,8 +1453,8 @@ export default function PartnerChat({
                   />
                   <div className="min-w-0 flex-1">
                     {msg.proactive ||
-                    msg.channel === "weixin" ||
-                    msg.channel === "feishu" ? (
+                    (isCompanion &&
+                      (msg.channel === "weixin" || msg.channel === "feishu")) ? (
                       <div className="mb-1 flex flex-wrap items-center gap-2 text-[11px] text-[var(--muted-foreground)]">
                         {msg.proactive ? (
                           <span className="inline-flex items-center gap-1 rounded-full bg-[var(--muted)] px-2 py-0.5 text-[10.5px]">
@@ -1464,7 +1462,8 @@ export default function PartnerChat({
                             {t("companion.chat.proactiveBadge")}
                           </span>
                         ) : null}
-                        {msg.channel === "weixin" || msg.channel === "feishu" ? (
+                        {isCompanion &&
+                        (msg.channel === "weixin" || msg.channel === "feishu") ? (
                           <span className="inline-flex items-center gap-1">
                             <ChannelIcon name={msg.channel} size={12} />
                             {msg.channel === "weixin"

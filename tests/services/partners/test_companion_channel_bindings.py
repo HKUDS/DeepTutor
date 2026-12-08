@@ -60,9 +60,7 @@ def test_partner_config_companion_fields_and_recipient_compat_round_trip(partner
 
 
 @pytest.mark.asyncio
-async def test_weixin_onboarding_persists_user_id_and_auto_sets_primary(
-    partners_root, monkeypatch
-):
+async def test_weixin_onboarding_persists_user_id_and_auto_sets_primary(partners_root, monkeypatch):
     mgr = _patch_manager(monkeypatch)
     mgr.save_config("comp-wx", PartnerConfig(name="Buddy", is_companion=True))
 
@@ -81,7 +79,7 @@ async def test_weixin_onboarding_persists_user_id_and_auto_sets_primary(
     assert loaded is not None
     assert loaded.primary_channel == "weixin"
     assert loaded.channel_recipients["weixin"] == "ilink-user-888"
-    assert loaded.channels["weixin"]["recipient_id"] == "ilink-user-888"
+    assert "recipient_id" not in loaded.channels["weixin"]
     assert loaded.recipient_id == "ilink-user-888"
 
     events = read_companion_events("comp-wx", event_name="companion.im.bound")
@@ -273,3 +271,69 @@ async def test_feishu_onboarding_apply_survives_telemetry_failure(partners_root,
     loaded = mgr.load_config("comp-tele")
     assert loaded is not None
     assert loaded.channels["feishu"]["app_id"] == "cli_t"
+
+
+def test_identity_card_exposes_is_companion_and_feishu_error_state(partners_root, monkeypatch):
+    from deeptutor.multi_user.partner_access import identity_card
+
+    card = identity_card(
+        {
+            "partner_id": "comp-1",
+            "name": "Buddy",
+            "is_companion": True,
+            "channels": {"weixin": {"token": "secret"}},
+        }
+    )
+    assert card["is_companion"] is True
+    assert "channels" not in card
+
+    mgr = _patch_manager(monkeypatch)
+    cfg = PartnerConfig(
+        name="Buddy",
+        is_companion=True,
+        primary_channel="feishu",
+        channels={"feishu": {"enabled": True, "app_id": "bad_id", "app_secret": "sec"}},
+        channel_recipients={"feishu": "ou_1"},
+    )
+    mgr.save_config("comp-err", cfg)
+    broken_ch = SimpleNamespace(
+        is_running=True,
+        setup_state={"status": "error", "message": "app_id is invalid"},
+    )
+    fake_cm = SimpleNamespace(
+        channels={"feishu": broken_ch},
+        get_status=lambda: {
+            "feishu": {"enabled": True, "running": False, "setup": broken_ch.setup_state}
+        },
+    )
+    monkeypatch.setattr(
+        mgr,
+        "get_partner",
+        lambda pid: (
+            SimpleNamespace(config=cfg, channel_manager=fake_cm) if pid == "comp-err" else None
+        ),
+    )
+    svc = CompanionDeliveryService()
+    summary = svc.get_channel_binding_summary("comp-err")
+    assert summary["channels"]["feishu"]["connection_status"] == "error"
+    assert summary["channels"]["feishu"]["error_message"] == "app_id is invalid"
+    assert summary["channels"]["feishu"]["running"] is False
+    assert summary["channels"]["feishu"]["proactive_ready"] is False
+    assert summary["channels"]["feishu"]["needs_activation_message"] is False
+
+
+def test_patch_validation_rejects_invalid_primary_channel_and_non_companion_qr(
+    partners_root, monkeypatch
+):
+    from fastapi import HTTPException
+
+    from deeptutor.api.routers.partners import UpdatePartnerRequest, _apply_update
+
+    cfg = PartnerConfig(name="Buddy", is_companion=True)
+    with pytest.raises(HTTPException) as exc_info:
+        _apply_update(cfg, UpdatePartnerRequest(primary_channel="telegram"))
+    assert exc_info.value.status_code == 422
+
+    with pytest.raises(HTTPException) as exc_info2:
+        _apply_update(cfg, UpdatePartnerRequest(channel_recipients={"feishu": "*"}))
+    assert exc_info2.value.status_code == 422

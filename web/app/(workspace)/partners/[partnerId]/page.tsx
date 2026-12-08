@@ -28,6 +28,7 @@ import { useTranslation } from "react-i18next";
 import Tooltip from "@/shared/ui/Tooltip";
 import { PageBarSlot, usePageBarOffers } from "@/components/layout/PageChrome";
 import {
+  COMPANION_SESSION_KEY,
   archivePartnerSession,
   destroyPartner,
   getPartner,
@@ -502,7 +503,9 @@ function PartnerDetail() {
           { key: "channels", label: t("Channels"), icon: Radio },
         ] as const)
       : []),
-    { key: "archive", label: t("History"), icon: Archive },
+    ...(partner.is_companion
+      ? []
+      : ([{ key: "archive", label: t("History"), icon: Archive }] as const)),
   ];
 
   // The same buttons in the bar and in the header that stands in for it.
@@ -510,7 +513,7 @@ function PartnerDetail() {
     <>
       {(activeTab === "chat" || activeTab === "archive") && (
         <>
-          {activeTab === "chat" ? (
+          {activeTab === "chat" && !partner.is_companion ? (
             <Tooltip label={t("Archive")}>
               <button
                 type="button"
@@ -640,19 +643,23 @@ function PartnerDetail() {
             </div>
           </PageBarSlot>
           <PageBarSlot name="actions">
-            <Tooltip label={t("Share this conversation across browsers")}>
-              <button
-                type="button"
-                aria-pressed={continuityEnabled}
-                aria-label={t("Sync browsers")}
-                disabled={continuityBusy || switchingSession || runtimeContinuityError || chatBusy}
-                onClick={() => void toggleContinuity()}
-              >
-                <MonitorSmartphone />
-                <span className="hidden whitespace-nowrap xl:inline">{t("Sync browsers")}</span>
-              </button>
-            </Tooltip>
-            <span aria-hidden className="mx-1 h-4 w-px bg-[var(--border)]" />
+            {!partner.is_companion ? (
+              <>
+                <Tooltip label={t("Share this conversation across browsers")}>
+                  <button
+                    type="button"
+                    aria-pressed={continuityEnabled}
+                    aria-label={t("Sync browsers")}
+                    disabled={continuityBusy || switchingSession || runtimeContinuityError || chatBusy}
+                    onClick={() => void toggleContinuity()}
+                  >
+                    <MonitorSmartphone />
+                    <span className="hidden whitespace-nowrap xl:inline">{t("Sync browsers")}</span>
+                  </button>
+                </Tooltip>
+                <span aria-hidden className="mx-1 h-4 w-px bg-[var(--border)]" />
+              </>
+            ) : null}
             {actions}
           </PageBarSlot>
         </>
@@ -716,21 +723,23 @@ function PartnerDetail() {
           </nav>
 
           <div className="flex min-w-0 items-center justify-end gap-0.5">
-            <Tooltip label={t("Share this conversation across browsers")}>
-              <label className="mr-1 inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-[var(--muted-foreground)]">
-                <input
-                  type="checkbox"
-                  aria-label={t("Sync browsers")}
-                  checked={continuityEnabled}
-                  disabled={continuityBusy || switchingSession || runtimeContinuityError || chatBusy}
-                  onChange={() => void toggleContinuity()}
-                  className="h-3.5 w-3.5 accent-[var(--primary)]"
-                />
-                <span className="hidden whitespace-nowrap xl:inline">
-                  {t("Sync browsers")}
-                </span>
-              </label>
-            </Tooltip>
+            {!partner.is_companion ? (
+              <Tooltip label={t("Share this conversation across browsers")}>
+                <label className="mr-1 inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-[var(--muted-foreground)]">
+                  <input
+                    type="checkbox"
+                    aria-label={t("Sync browsers")}
+                    checked={continuityEnabled}
+                    disabled={continuityBusy || switchingSession || runtimeContinuityError || chatBusy}
+                    onChange={() => void toggleContinuity()}
+                    className="h-3.5 w-3.5 accent-[var(--primary)]"
+                  />
+                  <span className="hidden whitespace-nowrap xl:inline">
+                    {t("Sync browsers")}
+                  </span>
+                </label>
+              </Tooltip>
+            ) : null}
             {actions}
           </div>
         </div>
@@ -770,8 +779,8 @@ function PartnerDetail() {
               emoji={partner.emoji}
               color={partner.color}
               avatar={partner.avatar}
-              sessionKey={partner.is_companion ? "companion:main" : sessionKey}
-              onSessionKeyChange={selectSessionKey}
+              sessionKey={partner.is_companion ? COMPANION_SESSION_KEY : sessionKey}
+              onSessionKeyChange={partner.is_companion ? undefined : selectSessionKey}
               onToast={setToast}
               onMessagesChange={setChatMessages}
               onRuntimeReady={handleRuntimeReady}

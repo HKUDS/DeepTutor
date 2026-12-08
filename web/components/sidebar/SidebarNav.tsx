@@ -113,9 +113,20 @@ export function SidebarNav({
     setMoreExpanded(browserStorage.readRaw("local", MORE_EXPANDED_KEY) === "1");
   }, []);
 
-  const { learningPolicy } = useAuthStatus();
-  const { badgeLabel: companionUnreadBadge } = useCompanionUnread();
+  const {
+    loading: authLoading,
+    enabled: authEnabled,
+    authenticated,
+    learningPolicy,
+  } = useAuthStatus();
   const { modules } = useModules();
+  const partnersUnreadEnabled =
+    Boolean(modules?.some((m) => m.id === "partners" && m.enabled)) &&
+    !authLoading &&
+    (!authEnabled || authenticated) &&
+    navVisibleUnderPolicy("/partners", learningPolicy?.allowedSurfaces ?? null);
+  const { badgeLabel: companionUnreadBadge, unreadCount: companionUnreadCount } =
+    useCompanionUnread(partnersUnreadEnabled);
   const moduleHrefs = useMemo(
     () =>
       MODULE_NAV_HREFS.filter((href) =>
@@ -221,6 +232,7 @@ export function SidebarNav({
             lockedTooltip={lockedTooltip}
             onHomeClick={onHomeClick}
             unreadBadge={href === "/partners" ? companionUnreadBadge : null}
+            unreadCount={href === "/partners" ? companionUnreadCount : 0}
           />
         ))}
         {resolved.collapsed.length > 0 ? (
@@ -341,6 +353,9 @@ export function SidebarNav({
         {href === "/partners" && companionUnreadBadge ? (
           <span
             data-testid="companion-unread-badge"
+            aria-label={t("companion.unread.badgeAria", {
+              count: companionUnreadCount,
+            })}
             className="inline-flex min-w-[18px] shrink-0 items-center justify-center rounded-full bg-red-500 px-1.5 text-[10.5px] font-semibold leading-[18px] text-white"
           >
             {companionUnreadBadge}
@@ -552,7 +567,6 @@ export function SidebarHome({
   const pathname = usePathname();
   const { has } = useCapabilityAccess();
   const { learningPolicy } = useAuthStatus();
-  const { badgeLabel: companionUnreadBadge } = useCompanionUnread();
   const { modules } = useModules();
   const entry = NAV_BY_HREF.get("/chat")!;
   if (
@@ -628,6 +642,7 @@ function RailRow({
   lockedTooltip,
   onHomeClick,
   unreadBadge,
+  unreadCount = 0,
 }: {
   href: string;
   active: boolean;
@@ -635,6 +650,7 @@ function RailRow({
   lockedTooltip: string;
   onHomeClick: (event: React.MouseEvent) => void;
   unreadBadge?: string | null;
+  unreadCount?: number;
 }) {
   const { t } = useTranslation();
   const entry = NAV_BY_HREF.get(href);
@@ -683,7 +699,7 @@ function RailRow({
         {unreadBadge ? (
           <span
             data-testid="companion-unread-dot"
-            aria-label={unreadBadge}
+            aria-label={t("companion.unread.badgeAria", { count: unreadCount })}
             className="pointer-events-none absolute right-1 top-1 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-[var(--background)]"
           />
         ) : null}

@@ -258,6 +258,7 @@ class CreatePartnerRequest(BaseModel):
     # Omitting ``mcp_tools`` creates the partner with MCP off (the config
     # default); ``null`` is the deliberate opt-in to every configured MCP tool.
     mcp_tools: list[str] | None = []
+    is_companion: bool = False
     assets: AssetSpec | None = None
     start: bool = True
 
@@ -306,6 +307,7 @@ class CompanionReadBody(BaseModel):
 class CompanionTestDeliveryBody(BaseModel):
     content: str = ""
     bypass_cap: bool = True
+    timezone_name: str | None = None
 
 
 class SoulUpdateBody(BaseModel):
@@ -825,48 +827,91 @@ async def get_companion_unread(partner_id: str | None = None):
 async def stream_companion_unread(partner_id: str | None = None):
     """SSE stream pushing real-time ``unread_updated`` events to the sidebar."""
     from deeptutor.multi_user.context import get_current_user_or_none
+    from deeptutor.services.partners.companion_delivery import _state_path
 
     actor = get_current_user_or_none()
-    target_id = str(partner_id or "").strip() or resolve_user_companion_id(actor=actor)
-    # Same key the delivery/read paths write under, so publishes reach this stream.
-    actor_id = (
-        resolve_companion_actor_id(target_id or "", actor)
-        if target_id or actor is not None
-        else None
+    explicit_id = str(partner_id or "").strip()
+    target_id = explicit_id or resolve_user_companion_id(actor=actor)
+    if explicit_id and (
+        not get_partner_manager().partner_exists(explicit_id) or not can_use_partner(explicit_id)
+    ):
+        raise HTTPException(status_code=404, detail=t("api.partner_not_found"))
+
+    has_target = bool(
+        target_id and get_partner_manager().partner_exists(target_id) and can_use_partner(target_id)
     )
+    # Same key the delivery/read paths write under, so publishes reach this stream.
+    actor_id = resolve_companion_actor_id(target_id or "", actor) if has_target else None
     hub = get_companion_unread_hub()
 
+    multi_worker = False
+    try:
+        multi_worker = get_application_container().settings.backend_workers > 1
+    except Exception:
+        multi_worker = False
+
     async def event_generator() -> AsyncGenerator[str, None]:
-        queue = hub.subscribe(actor_id)
-        try:
-            if target_id and get_partner_manager().partner_exists(target_id) and can_use_partner(target_id):
-                initial = get_companion_delivery_service().get_unread_state(target_id, actor=actor)
-                snapshot = {
-                    "companion_id": initial["companion_id"],
-                    "unread_count": initial["unread_count"],
-                    "last_proactive_at": initial["last_proactive_at"],
-                    "has_delivery_failure": initial["has_delivery_failure"],
-                }
-            else:
-                snapshot = {
-                    "companion_id": target_id,
-                    "unread_count": 0,
-                    "last_proactive_at": None,
-                    "has_delivery_failure": False,
-                }
+        if not has_target or not target_id:
+            snapshot = {
+                "companion_id": None,
+                "unread_count": 0,
+                "last_proactive_at": None,
+                "has_delivery_failure": False,
+            }
             yield f"event: unread_updated\ndata: {json.dumps(snapshot, ensure_ascii=False)}\n\n"
+            return
+
+        queue = hub.subscribe(actor_id, partner_id=target_id)
+        state_file = _state_path(target_id, actor_id)
+        last_mtime_ns = state_file.stat().st_mtime_ns if state_file.exists() else 0
+        try:
+            initial = get_companion_delivery_service().get_unread_state(target_id, actor=actor)
+            last_snapshot = {
+                "companion_id": initial["companion_id"],
+                "unread_count": initial["unread_count"],
+                "last_proactive_at": initial["last_proactive_at"],
+                "has_delivery_failure": initial["has_delivery_failure"],
+            }
+            yield f"event: unread_updated\ndata: {json.dumps(last_snapshot, ensure_ascii=False)}\n\n"
+            poll_interval = 1.0 if multi_worker else 25.0
+            elapsed_since_keepalive = 0.0
             while True:
                 try:
-                    update = await asyncio.wait_for(queue.get(), timeout=25.0)
-                    if target_id and update.get("companion_id") not in (None, target_id):
+                    update = await asyncio.wait_for(queue.get(), timeout=poll_interval)
+                    if update.get("companion_id") not in (None, target_id):
                         continue
+                    last_snapshot = dict(update)
+                    if state_file.exists():
+                        last_mtime_ns = state_file.stat().st_mtime_ns
+                    elapsed_since_keepalive = 0.0
                     yield f"event: unread_updated\ndata: {json.dumps(update, ensure_ascii=False)}\n\n"
                 except asyncio.TimeoutError:
-                    yield ": keepalive\n\n"
+                    if multi_worker:
+                        current_mtime = state_file.stat().st_mtime_ns if state_file.exists() else 0
+                        if current_mtime != last_mtime_ns:
+                            last_mtime_ns = current_mtime
+                            refreshed = get_companion_delivery_service().get_unread_state(
+                                target_id, actor=actor
+                            )
+                            next_snap = {
+                                "companion_id": refreshed["companion_id"],
+                                "unread_count": refreshed["unread_count"],
+                                "last_proactive_at": refreshed["last_proactive_at"],
+                                "has_delivery_failure": refreshed["has_delivery_failure"],
+                            }
+                            if next_snap != last_snapshot:
+                                last_snapshot = next_snap
+                                elapsed_since_keepalive = 0.0
+                                yield f"event: unread_updated\ndata: {json.dumps(next_snap, ensure_ascii=False)}\n\n"
+                                continue
+                    elapsed_since_keepalive += poll_interval
+                    if elapsed_since_keepalive >= 25.0:
+                        elapsed_since_keepalive = 0.0
+                        yield ": keepalive\n\n"
         except asyncio.CancelledError:
             raise
         finally:
-            hub.unsubscribe(actor_id, queue)
+            hub.unsubscribe(actor_id, queue, partner_id=target_id)
 
     return StreamingResponse(
         event_generator(),
@@ -995,6 +1040,7 @@ async def _create_partner(payload: CreatePartnerRequest) -> dict[str, Any]:
         enabled_tools=payload.enabled_tools,
         builtin_tools=payload.builtin_tools,
         mcp_tools=payload.mcp_tools,
+        is_companion=bool(payload.is_companion),
     )
     clamp_to_caller_reach(config)
     mgr.save_config(partner_id, config, auto_start=bool(payload.start))
@@ -1231,13 +1277,35 @@ def _apply_update(cfg: PartnerConfig, payload: UpdatePartnerRequest) -> None:
     if payload.is_companion is not None:
         cfg.is_companion = bool(payload.is_companion)
     if payload.primary_channel is not None:
-        cfg.primary_channel = str(payload.primary_channel or "").strip()
+        cleaned_primary = str(payload.primary_channel or "").strip()
+        if cleaned_primary and cleaned_primary not in SUPPORTED_COMPANION_CHANNELS:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"Unsupported companion primary channel: {cleaned_primary!r} "
+                    f"(expected one of {SUPPORTED_COMPANION_CHANNELS} or empty)"
+                ),
+            )
+        cfg.primary_channel = cleaned_primary
     if payload.channel_recipients is not None:
-        cfg.channel_recipients = {
-            str(k).strip(): str(v).strip()
-            for k, v in payload.channel_recipients.items()
-            if str(k or "").strip() and str(v or "").strip()
-        }
+        validated_recipients: dict[str, str] = {}
+        for k, v in payload.channel_recipients.items():
+            ch_key = str(k or "").strip()
+            rec_val = str(v or "").strip()
+            if not ch_key or not rec_val:
+                continue
+            if ch_key not in SUPPORTED_COMPANION_CHANNELS:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Unsupported companion channel in channel_recipients: {ch_key!r}",
+                )
+            if rec_val == "*":
+                raise HTTPException(
+                    status_code=422,
+                    detail="Wildcard '*' is not a valid channel recipient",
+                )
+            validated_recipients[ch_key] = rec_val
+        cfg.channel_recipients = validated_recipients
     if payload.disturbance_cap is not None:
         cfg.disturbance_cap = max(1, min(50, int(payload.disturbance_cap)))
     clamp_to_caller_reach(cfg)
@@ -1248,7 +1316,9 @@ def _sync_manual_channel_binding(
     cfg: PartnerConfig,
     previous_channels: dict[str, Any],
 ) -> None:
-    """Auto-promote manually configured Weixin/Feishu channels when primary_channel is empty."""
+    """Auto-promote manually configured Weixin/Feishu channels on companions."""
+    if not bool(getattr(cfg, "is_companion", False)):
+        return
     for ch_name in SUPPORTED_COMPANION_CHANNELS:
         prev_cfg = previous_channels.get(ch_name) if isinstance(previous_channels, dict) else None
         prev_enabled = bool(isinstance(prev_cfg, dict) and prev_cfg.get("enabled", False))
@@ -1258,12 +1328,19 @@ def _sync_manual_channel_binding(
             if isinstance(curr_cfg, dict):
                 manual_recipient = str(curr_cfg.get("recipient_id", "") or "").strip()
                 if not manual_recipient and ch_name == "feishu":
-                    for candidate in curr_cfg.get("allow_from") or []:
-                        cleaned = str(candidate or "").strip()
-                        if cleaned and cleaned != "*":
-                            manual_recipient = cleaned
-                            break
-                if manual_recipient and not cfg.channel_recipients.get(ch_name):
+                    # Only infer recipient from allow_from when a single explicit user is listed.
+                    explicit_ids = [
+                        str(candidate or "").strip()
+                        for candidate in (curr_cfg.get("allow_from") or [])
+                        if str(candidate or "").strip() and str(candidate or "").strip() != "*"
+                    ]
+                    if len(explicit_ids) == 1:
+                        manual_recipient = explicit_ids[0]
+                if (
+                    manual_recipient
+                    and manual_recipient != "*"
+                    and not cfg.channel_recipients.get(ch_name)
+                ):
                     cfg.channel_recipients[ch_name] = manual_recipient
             auto_set_primary = False
             if not str(cfg.primary_channel or "").strip():
@@ -1772,7 +1849,7 @@ async def put_companion_primary_channel(
     from deeptutor.multi_user.context import get_current_user_or_none
 
     try:
-        return get_companion_delivery_service().update_primary_channel_and_cap(
+        summary = get_companion_delivery_service().update_primary_channel_and_cap(
             partner_id,
             primary_channel=payload.primary_channel,
             disturbance_cap=payload.disturbance_cap,
@@ -1783,6 +1860,16 @@ async def put_companion_primary_channel(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
 
+    # In multi-worker mode, propagate the updated config to the leader process.
+    if get_partner_manager().get_partner(partner_id) is None:
+        status = get_partner_runtime_status_repository().get(partner_id) or {}
+        if status.get("running"):
+            await _request_partner_control(
+                BackgroundCommandKind.PARTNER_RELOAD,
+                partner_id,
+            )
+    return summary
+
 
 @router.delete("/{partner_id}/companion/channels/{channel}", dependencies=_MANAGEABLE)
 async def delete_companion_channel(partner_id: str, channel: str):
@@ -1790,13 +1877,22 @@ async def delete_companion_channel(partner_id: str, channel: str):
     from deeptutor.multi_user.context import get_current_user_or_none
 
     try:
-        return await get_companion_delivery_service().unbind_channel(
+        result = await get_companion_delivery_service().unbind_channel(
             partner_id, channel, actor=get_current_user_or_none()
         )
     except KeyError:
         raise HTTPException(status_code=404, detail=t("api.partner_not_found")) from None
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
+
+    if get_partner_manager().get_partner(partner_id) is None:
+        status = get_partner_runtime_status_repository().get(partner_id) or {}
+        if status.get("running"):
+            await _request_partner_control(
+                BackgroundCommandKind.PARTNER_RELOAD,
+                partner_id,
+            )
+    return result
 
 
 @router.post("/{partner_id}/companion/test-delivery", dependencies=_MANAGEABLE)
@@ -1805,17 +1901,62 @@ async def post_companion_test_delivery(
     payload: CompanionTestDeliveryBody | None = None,
 ):
     """Send a test proactive message to verify primary-channel connectivity & Web fallback."""
+    from uuid import uuid4
+
     from deeptutor.multi_user.context import get_current_user_or_none
 
+    actor = get_current_user_or_none()
     body = payload or CompanionTestDeliveryBody()
     content = (body.content or "").strip() or (
         "Hi! This is a test proactive message from your study companion."
     )
+
+    # In multi-worker mode, live IM channel listeners run on the leader worker.
+    # Forward test delivery there and wait for the terminal delivery record.
+    try:
+        container = get_application_container()
+        is_non_leader = (
+            container.settings.backend_workers > 1
+            and await container.coordinator.leader_id() != container.worker_id
+        )
+    except Exception:
+        container = None
+        is_non_leader = False
+
+    if (
+        is_non_leader
+        and container is not None
+        and get_partner_manager().get_partner(partner_id) is None
+    ):
+        mid = f"pro_{uuid4().hex[:12]}"
+        actor_id = resolve_companion_actor_id(partner_id, actor)
+        await container.coordinator.submit_background_command(
+            BackgroundCommandKind.COMPANION_PROACTIVE_DELIVER,
+            {
+                "partner_id": partner_id,
+                "content": content,
+                "actor_id": actor_id or "",
+                "trigger_type": "custom",
+                "message_id": mid,
+                "bypass_cap": body.bypass_cap,
+                "timezone_name": body.timezone_name or "",
+            },
+        )
+        svc = get_companion_delivery_service()
+        deadline = asyncio.get_running_loop().time() + 20.0
+        while asyncio.get_running_loop().time() < deadline:
+            logs = svc.get_delivery_logs(partner_id, actor=actor, limit=20)
+            match = next((item for item in logs if item.get("message_id") == mid), None)
+            if match is not None and match.get("status") != "pending":
+                return svc._result_from_record(mid, match).to_dict()
+            await asyncio.sleep(0.1)
+
     result = await deliver_proactive_message(
         partner_id,
         content,
-        actor=get_current_user_or_none(),
+        actor=actor,
         trigger_type="custom",
+        timezone_name=body.timezone_name,
         bypass_cap=body.bypass_cap,
     )
     return result.to_dict()

@@ -787,7 +787,38 @@ export async function getPartnerConsultationSession(chatSessionId: string, partn
 
 // ── Companion delivery, IM channel bindings & unread state (Module C) ────────
 
+export const COMPANION_SESSION_KEY = "companion:main";
+
 export type CompanionImChannel = "weixin" | "feishu";
+
+export function deliveryErrorMessage(
+  errorCode: string | null | undefined,
+  t: (key: string) => string,
+): string {
+  switch (errorCode) {
+    case "weixin_context_token_missing":
+      return t("companion.deliveryError.weixinContextTokenMissing");
+    case "weixin_session_expired":
+      return t("companion.deliveryError.weixinSessionExpired");
+    case "feishu_api_rejected":
+      return t("companion.deliveryError.feishuApiRejected");
+    case "recipient_missing":
+      return t("companion.deliveryError.recipientMissing");
+    case "channel_not_running":
+      return t("companion.deliveryError.channelNotRunning");
+    case "channel_not_configured":
+      return t("companion.deliveryError.channelNotConfigured");
+    case "network_timeout":
+    case "provider_5xx":
+      return t("companion.deliveryError.networkTimeout");
+    case "rate_limited":
+      return t("companion.deliveryError.rateLimited");
+    case "failed_fallback_web":
+      return t("companion.deliveryError.failedFallbackWeb");
+    default:
+      return t("companion.deliveryError.generic");
+  }
+}
 
 export interface CompanionDeliveryRecord {
   message_id?: string;
@@ -804,6 +835,8 @@ export interface CompanionChannelStatus {
   bound: boolean;
   enabled: boolean;
   running: boolean;
+  connection_status?: string;
+  error_message?: string;
   recipient_masked: string;
   has_recipient: boolean;
   proactive_ready: boolean;
@@ -830,7 +863,12 @@ export interface CompanionUnreadState {
 
 export interface ProactiveDeliveryResult {
   ok: boolean;
-  status: "delivered" | "web_only" | "failed_fallback_web" | "rate_limited";
+  status:
+    | "delivered"
+    | "web_only"
+    | "failed_fallback_web"
+    | "rate_limited"
+    | "in_progress";
   message_id: string | null;
   channel: string;
   im_delivered: boolean;
@@ -886,6 +924,15 @@ export async function sendCompanionTestDelivery(
   partnerId: string,
   content?: string,
 ): Promise<ProactiveDeliveryResult> {
+  let timezoneName: string | undefined;
+  try {
+    timezoneName = Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    timezoneName = undefined;
+  }
+  const payload: Record<string, unknown> = {};
+  if (content) payload.content = content;
+  if (timezoneName) payload.timezone_name = timezoneName;
   return json(
     await apiFetch(
       apiUrl(
@@ -894,7 +941,7 @@ export async function sendCompanionTestDelivery(
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(content ? { content } : {}),
+        body: JSON.stringify(payload),
       },
     ),
   );

@@ -16,7 +16,8 @@ export function PartnerNavigation({ active = true }: { active?: boolean }) {
   const search = useSearchParams()
   const pathname = usePathname()
   const { data, loading, error, retry } = usePartnerNavigation(active)
-  const { badgeLabel: companionUnreadBadge } = useCompanionUnread(active)
+  const { badgeLabel: companionUnreadBadge, unreadCount: companionUnreadCount } =
+    useCompanionUnread(active)
   const view = useRecordView('deeptutor.navigation.partners.sort')
   const { partners, groups, sessions } = data
   const partnersById = new Map(partners.map(partner => [partner.partner_id, partner]))
@@ -33,6 +34,7 @@ export function PartnerNavigation({ active = true }: { active?: boolean }) {
             {companionUnreadBadge ? (
               <span
                 data-testid="companion-unread-badge"
+                aria-label={t('companion.unread.badgeAria', { count: companionUnreadCount })}
                 className="ml-1.5 inline-flex min-w-[18px] items-center justify-center rounded-full bg-red-500 px-1.5 text-[10.5px] font-semibold leading-[18px] text-white"
               >
                 {companionUnreadBadge}

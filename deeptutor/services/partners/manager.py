@@ -680,8 +680,6 @@ class PartnerManager:
                 channel_recipients=channel_recipients,
                 disturbance_cap=_disturbance_cap_setting(data.get("disturbance_cap")),
             )
-            if legacy_recipient:
-                cfg.__dict__["_legacy_recipient_id"] = legacy_recipient
             return cfg
         except Exception:
             logger.exception("Failed to load partner config %s", partner_id)
@@ -737,7 +735,9 @@ class PartnerManager:
         cleaned_recipients = _optional_str_dict(config.channel_recipients)
         if cleaned_recipients:
             data["channel_recipients"] = cleaned_recipients
-        data["disturbance_cap"] = _disturbance_cap_setting(config.disturbance_cap)
+        cap_val = _disturbance_cap_setting(config.disturbance_cap)
+        if config.is_companion or cap_val != 5:
+            data["disturbance_cap"] = cap_val
 
         tmp_path = path.with_suffix(path.suffix + ".tmp")
         tmp_path.write_text(yaml.dump(data, allow_unicode=True), encoding="utf-8")
@@ -1342,9 +1342,7 @@ class PartnerManager:
 
             resolved_key = COMPANION_SESSION_KEY
         else:
-            resolved_key = self.web_session_key(
-                partner_id, chat_id=chat_id, session_id=session_id
-            )
+            resolved_key = self.web_session_key(partner_id, chat_id=chat_id, session_id=session_id)
         msg = InboundMessage(
             channel="web",
             sender_id="web",

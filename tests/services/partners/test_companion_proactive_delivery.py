@@ -145,9 +145,7 @@ async def test_feishu_strict_delivery_failure_falls_back_to_web(partners_root, m
 
     feishu._client = SimpleNamespace(
         im=SimpleNamespace(
-            v1=SimpleNamespace(
-                message=SimpleNamespace(create=lambda req: _RejectedResponse())
-            )
+            v1=SimpleNamespace(message=SimpleNamespace(create=lambda req: _RejectedResponse()))
         )
     )
 
@@ -210,9 +208,9 @@ async def test_weixin_missing_context_token_fast_fails_without_retries(partners_
 async def test_transient_network_timeout_retries_three_times_and_can_recover(
     partners_root, monkeypatch
 ):
-    # Case 1: All 4 attempts time out (initial + 3 retries) -> fallback to web
+    # Case 1: Feishu retries 3x on network_timeout (safe with dedup uuid) -> fallback to web
     flaky_fail = _FakeChannel(
-        "weixin",
+        "feishu",
         outcomes=[
             httpx.ConnectTimeout("timeout-1"),
             httpx.ConnectTimeout("timeout-2"),
@@ -222,10 +220,10 @@ async def test_transient_network_timeout_retries_three_times_and_can_recover(
     )
     _setup_companion(
         monkeypatch,
-        primary_channel="weixin",
-        channels={"weixin": {"enabled": True, "token": "tok"}},
-        channel_recipients={"weixin": "wx-u1"},
-        live_channels={"weixin": flaky_fail},
+        primary_channel="feishu",
+        channels={"feishu": {"enabled": True, "app_id": "cli_1", "app_secret": "sec"}},
+        channel_recipients={"feishu": "ou_1"},
+        live_channels={"feishu": flaky_fail},
     )
     svc = CompanionDeliveryService(retry_delays=(0.0, 0.0, 0.0))
     res_fail = await svc.deliver_proactive_message("comp", "Will timeout")
@@ -234,11 +232,29 @@ async def test_transient_network_timeout_retries_three_times_and_can_recover(
     assert res_fail.retry_count == 3
     assert len(flaky_fail.sent) == 4
 
-    # Case 2: Fails once then succeeds on retry #1
+    # Case 2: WeChat does NOT blindly retry ambiguous network_timeout (no server dedup id)
+    wx_timeout = _FakeChannel("weixin", outcomes=[httpx.ConnectTimeout("wx-timeout")])
+    _setup_companion(
+        monkeypatch,
+        partner_id="comp-wx-to",
+        primary_channel="weixin",
+        channels={"weixin": {"enabled": True, "token": "tok"}},
+        channel_recipients={"weixin": "wx-u1"},
+        live_channels={"weixin": wx_timeout},
+    )
+    res_wx = await svc.deliver_proactive_message("comp-wx-to", "No duplicate on timeout")
+    assert res_wx.status == "failed_fallback_web"
+    assert res_wx.error_code == "network_timeout"
+    assert res_wx.retry_count == 0
+    assert len(wx_timeout.sent) == 1
+
+    # Case 3: WeChat DOES retry explicit 5xx and succeeds on retry #1
     flaky_ok = _FakeChannel(
         "weixin",
         outcomes=[
-            ChannelDeliveryError("provider_5xx", "503 unavailable", retryable=True, channel="weixin"),
+            ChannelDeliveryError(
+                "provider_5xx", "503 unavailable", retryable=True, channel="weixin"
+            ),
             None,
         ],
     )
@@ -255,6 +271,57 @@ async def test_transient_network_timeout_retries_three_times_and_can_recover(
     assert res_ok.im_delivered is True
     assert res_ok.retry_count == 1
     assert len(flaky_ok.sent) == 2
+
+
+@pytest.mark.asyncio
+async def test_idempotency_rolls_back_on_store_failure_and_tracks_in_progress(
+    partners_root, monkeypatch
+):
+    mgr, _ = _setup_companion(monkeypatch, partner_id="comp-idem-err", primary_channel="")
+    svc = CompanionDeliveryService(retry_delays=(0.0,))
+
+    # Simulate store.append crashing on the first attempt.
+    real_store = mgr.session_store("comp-idem-err")
+    original_append = real_store.append
+    calls = {"n": 0}
+
+    def _flaky_append(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise OSError("disk full")
+        return original_append(*args, **kwargs)
+
+    monkeypatch.setattr(real_store, "append", _flaky_append)
+
+    r1 = await svc.deliver_proactive_message("comp-idem-err", "Hello", message_id="msg-retry-1")
+    assert r1.ok is False
+    assert r1.error_code == "unexpected_delivery_error"
+    # Reservation was rolled back: unread is 0 and history is empty.
+    assert svc.get_unread_state("comp-idem-err")["unread_count"] == 0
+
+    # Retrying with the same message_id now succeeds and persists.
+    r2 = await svc.deliver_proactive_message("comp-idem-err", "Hello", message_id="msg-retry-1")
+    assert r2.ok is True
+    assert r2.status == "web_only"
+    assert svc.get_unread_state("comp-idem-err")["unread_count"] == 1
+    history = mgr.get_history("comp-idem-err", session_key="companion:main")
+    assert len(history) == 1
+
+
+@pytest.mark.asyncio
+async def test_unread_hub_isolates_subscribers_without_global_broadcast():
+    from deeptutor.services.partners.companion_delivery import CompanionUnreadHub
+
+    hub = CompanionUnreadHub()
+    q_alice = hub.subscribe("alice", partner_id="comp-a")
+    q_shared_a = hub.subscribe(None, partner_id="comp-a")
+    q_shared_b = hub.subscribe(None, partner_id="comp-b")
+
+    hub.publish(None, {"companion_id": "comp-a", "unread_count": 3}, partner_id="comp-a")
+
+    assert q_shared_a.get_nowait()["unread_count"] == 3
+    assert q_alice.empty()
+    assert q_shared_b.empty()
 
 
 @pytest.mark.asyncio

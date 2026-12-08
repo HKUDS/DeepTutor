@@ -941,6 +941,20 @@ class WeixinChannel(BaseChannel):
         finally:
             pass
 
+    def _is_companion_partner(self) -> bool:
+        """Return True when this channel belongs to a Study Companion partner."""
+        if not self.partner_id:
+            return False
+        try:
+            from deeptutor.services.partners.manager import get_partner_manager
+
+            mgr = get_partner_manager()
+            instance = mgr.get_partner(self.partner_id)
+            cfg = instance.config if instance is not None else mgr.load_config(self.partner_id)
+            return bool(getattr(cfg, "is_companion", False))
+        except Exception:
+            return False
+
     async def send(self, msg: OutboundMessage) -> None:
         strict_delivery = bool((msg.metadata or {}).get("_strict_delivery"))
         if not self._client or not self._token:
@@ -988,52 +1002,54 @@ class WeixinChannel(BaseChannel):
             )
             return
 
-        if not is_progress and content:
-            prepared = await prepare_im_math_message(content, media=media_paths)
+        regular_media = list(media_paths)
+        formula_media: list[str] = []
+        fallback_content = content
+        if self._is_companion_partner() and not is_progress and content:
+            prepared = await prepare_im_math_message(content, media=regular_media)
             content = prepared.content.strip()
-            media_paths = prepared.media
+            fallback_content = (prepared.fallback_content or content).strip()
+            formula_media = list(prepared.formula_media)
             math_temp_files = prepared.temp_files
-
-        # Flush buffered hints before sending any visible message.
-        await self._flush_tool_hints(msg.chat_id)
-
-        if not is_progress:
-            await self._stop_typing(msg.chat_id, clear_remote=True)
-
-        ctx_token = self._context_tokens.get(msg.chat_id, "")
-        ctx_token = await self._refresh_context_token_if_stale(msg.chat_id, ctx_token)
-        if not ctx_token:
-            raise ChannelDeliveryError(
-                "weixin_context_token_missing",
-                f"WeChat context_token missing for chat_id={msg.chat_id}, cannot send",
-                retryable=False,
-                channel="weixin",
-            )
-
-        typing_ticket = ""
-        with suppress(Exception):
-            typing_ticket = await self._get_typing_ticket(msg.chat_id, ctx_token)
-
-        if typing_ticket:
-            with suppress(Exception):
-                await self._send_typing(msg.chat_id, typing_ticket, TYPING_STATUS_TYPING)
 
         typing_keepalive_stop = asyncio.Event()
         typing_keepalive_task: asyncio.Task | None = None
-        if typing_ticket:
-            typing_keepalive_task = asyncio.create_task(
-                self._typing_keepalive_loop(msg.chat_id, typing_ticket, typing_keepalive_stop)
-            )
+        typing_ticket = ""
 
         try:
-            # --- Send media files first (following Telegram channel pattern) ---
-            for media_path in media_paths:
+            # Flush buffered hints before sending any visible message.
+            await self._flush_tool_hints(msg.chat_id)
+
+            if not is_progress:
+                await self._stop_typing(msg.chat_id, clear_remote=True)
+
+            ctx_token = self._context_tokens.get(msg.chat_id, "")
+            ctx_token = await self._refresh_context_token_if_stale(msg.chat_id, ctx_token)
+            if not ctx_token:
+                raise ChannelDeliveryError(
+                    "weixin_context_token_missing",
+                    f"WeChat context_token missing for chat_id={msg.chat_id}, cannot send",
+                    retryable=False,
+                    channel="weixin",
+                )
+
+            with suppress(Exception):
+                typing_ticket = await self._get_typing_ticket(msg.chat_id, ctx_token)
+
+            if typing_ticket:
+                with suppress(Exception):
+                    await self._send_typing(msg.chat_id, typing_ticket, TYPING_STATUS_TYPING)
+
+            if typing_ticket:
+                typing_keepalive_task = asyncio.create_task(
+                    self._typing_keepalive_loop(msg.chat_id, typing_ticket, typing_keepalive_stop)
+                )
+
+            # --- Send non-formula media files first (existing Telegram/WeChat pattern) ---
+            for media_path in regular_media:
                 try:
                     await self._send_media_file(msg.chat_id, media_path, ctx_token)
                 except (httpx.TimeoutException, httpx.TransportError):
-                    # Network/transport errors: do NOT fall back to text —
-                    # the text send would also likely fail, and the outer
-                    # except will re-raise so ChannelManager retries properly.
                     self.logger.opt(exception=True).warning(
                         "Network error sending media {}",
                         media_path,
@@ -1044,7 +1060,6 @@ class WeixinChannel(BaseChannel):
                         http_err.response.status_code if http_err.response is not None else 0
                     )
                     if status_code >= 500:
-                        # Server-side / retryable HTTP error — same as network.
                         self.logger.exception(
                             "Server error ({} {}) sending media {}",
                             status_code,
@@ -1054,7 +1069,6 @@ class WeixinChannel(BaseChannel):
                             media_path,
                         )
                         raise
-                    # 4xx client errors are NOT retryable — fall back to text.
                     filename = Path(media_path).name
                     self.logger.exception("Failed to send media {}", media_path)
                     await self._send_text(
@@ -1063,24 +1077,41 @@ class WeixinChannel(BaseChannel):
                         ctx_token,
                     )
                 except Exception:
-                    # Non-network errors (format, file-not-found, etc.):
-                    # notify the user via text fallback.
                     filename = Path(media_path).name
                     self.logger.exception("Failed to send media {}", media_path)
-                    # Notify user about failure via text
                     await self._send_text(
                         msg.chat_id,
                         f"[Failed to send: {filename}]",
                         ctx_token,
                     )
 
-            # --- Send text content ---
-            if not content:
-                return
+            # --- Send text content first so `[见公式图]` precedes the formula card ---
+            if content:
+                chunks = split_message(content, WEIXIN_MAX_MESSAGE_LEN)
+                for chunk in chunks:
+                    await self._send_text(msg.chat_id, chunk, ctx_token)
 
-            chunks = split_message(content, WEIXIN_MAX_MESSAGE_LEN)
-            for chunk in chunks:
-                await self._send_text(msg.chat_id, chunk, ctx_token)
+            # --- Send formula card image(s) AFTER text ---
+            formula_send_failed = False
+            for formula_path in formula_media:
+                try:
+                    await self._send_media_file(msg.chat_id, formula_path, ctx_token)
+                except (httpx.TimeoutException, httpx.TransportError):
+                    self.logger.opt(exception=True).warning(
+                        "Network error sending formula image {}",
+                        formula_path,
+                    )
+                    raise
+                except Exception:
+                    formula_send_failed = True
+                    self.logger.exception("Failed to send formula image {}", formula_path)
+
+            # If formula card failed to send, send the Tier 1 Unicode text so formulas are not lost.
+            if formula_send_failed and fallback_content and fallback_content != content:
+                for chunk in split_message(fallback_content, WEIXIN_MAX_MESSAGE_LEN):
+                    await self._send_text(msg.chat_id, chunk, ctx_token)
+        except ChannelDeliveryError:
+            raise
         except Exception:
             self.logger.exception("Error sending message")
             raise

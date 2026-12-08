@@ -101,7 +101,9 @@ export function CategoryTabs({
   const id = useId()
   const reduced = useReducedMotion()
   const [peek, setPeek] = useState(false)
-  const { badgeLabel: companionUnreadBadge } = useCompanionUnread()
+  const partnersCategoryVisible = nav.categories.some(item => item.id === 'partners')
+  const { badgeLabel: companionUnreadBadge, unreadCount: companionUnreadCount } =
+    useCompanionUnread(partnersCategoryVisible)
   const select = (category: (typeof CATEGORIES)[number]) => {
     nav.select(category.id)
     if (collapsed) navigateTask(category.href, router.push)
@@ -168,7 +170,7 @@ export function CategoryTabs({
           {item.id === 'partners' && companionUnreadBadge ? (
             <i
               data-testid="companion-unread-badge"
-              aria-label={`${companionUnreadBadge}`}
+              aria-label={t('companion.unread.badgeAria', { count: companionUnreadCount })}
               className="dt-category-unread-badge pointer-events-none absolute right-0.5 top-0.5 z-[3] inline-flex min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-semibold not-italic leading-[16px] text-white shadow-sm"
             >
               {companionUnreadBadge}

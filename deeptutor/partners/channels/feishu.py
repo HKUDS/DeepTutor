@@ -1362,6 +1362,20 @@ class FeishuChannel(BaseChannel):
         loop = asyncio.get_running_loop()
         await loop.run_in_executor(None, self._delete_message_sync, message_id)
 
+    def _is_companion_partner(self) -> bool:
+        """Return True when this channel belongs to a Study Companion partner."""
+        if not self.partner_id:
+            return False
+        try:
+            from deeptutor.services.partners.manager import get_partner_manager
+
+            mgr = get_partner_manager()
+            instance = mgr.get_partner(self.partner_id)
+            cfg = instance.config if instance is not None else mgr.load_config(self.partner_id)
+            return bool(getattr(cfg, "is_companion", False))
+        except Exception:
+            return False
+
     def _send_message_sync(
         self,
         receive_id_type: str,
@@ -1372,6 +1386,7 @@ class FeishuChannel(BaseChannel):
         *,
         reply_in_thread: bool | None = None,
         error_sink: dict[str, Any] | None = None,
+        dedup_uuid: str | None = None,
     ) -> bool:
         """Send a message as a real Feishu reply when its source is known."""
         from lark_oapi.api.im.v1 import (
@@ -1422,16 +1437,19 @@ class FeishuChannel(BaseChannel):
                     response.code,
                     response.msg,
                 )
+            body_builder = (
+                CreateMessageRequestBody.builder()
+                .receive_id(receive_id)
+                .msg_type(msg_type)
+                .content(content)
+            )
+            cleaned_uuid = str(dedup_uuid or "").strip()
+            if cleaned_uuid:
+                body_builder = body_builder.uuid(cleaned_uuid[:50])
             request = (
                 CreateMessageRequest.builder()
                 .receive_id_type(receive_id_type)
-                .request_body(
-                    CreateMessageRequestBody.builder()
-                    .receive_id(receive_id)
-                    .msg_type(msg_type)
-                    .content(content)
-                    .build()
-                )
+                .request_body(body_builder.build())
                 .build()
             )
             response = self._client.im.v1.message.create(request)
@@ -1463,7 +1481,9 @@ class FeishuChannel(BaseChannel):
                 is_network = isinstance(e, (TimeoutError, ConnectionError, OSError)) or (
                     "timeout" in err_text.lower() or "timed out" in err_text.lower()
                 )
-                error_sink["error_code"] = "network_timeout" if is_network else "feishu_api_rejected"
+                error_sink["error_code"] = (
+                    "network_timeout" if is_network else "feishu_api_rejected"
+                )
                 error_sink["error_message"] = err_text or type(e).__name__
                 error_sink["retryable"] = is_network
             return False
@@ -1659,9 +1679,27 @@ class FeishuChannel(BaseChannel):
             if not buf or not buf.text.strip():
                 return
             reply_to_message_id = buf.reply_to_message_id or inbound_message_id
-            prepared = await prepare_im_math_message(buf.text)
-            final_text = prepared.content
+            final_text = buf.text
+            formula_image_keys: list[str] = []
+            prepared_temp_files: list[str] = []
             try:
+                if self._is_companion_partner():
+                    prepared = await prepare_im_math_message(buf.text)
+                    prepared_temp_files = prepared.temp_files
+                    final_text = prepared.content
+                    if prepared.formula_media:
+                        all_uploaded = True
+                        for formula_img in prepared.formula_media:
+                            key = await loop.run_in_executor(
+                                None, self._upload_image_sync, formula_img
+                            )
+                            if key:
+                                formula_image_keys.append(key)
+                            else:
+                                all_uploaded = False
+                        if not all_uploaded:
+                            formula_image_keys = []
+                            final_text = prepared.fallback_content or buf.text
                 if buf.card_id:
                     buf.sequence += 1
                     ok = await loop.run_in_executor(
@@ -1686,20 +1724,16 @@ class FeishuChannel(BaseChannel):
                                 "Feishu streaming card {} displayed its final text but could not close",
                                 buf.card_id,
                             )
-                        for formula_img in prepared.media:
-                            key = await loop.run_in_executor(
-                                None, self._upload_image_sync, formula_img
+                        for key in formula_image_keys:
+                            await loop.run_in_executor(
+                                None,
+                                self._send_message_sync,
+                                rid_type,
+                                chat_id,
+                                "image",
+                                json.dumps({"image_key": key}, ensure_ascii=False),
+                                reply_to_message_id,
                             )
-                            if key:
-                                await loop.run_in_executor(
-                                    None,
-                                    self._send_message_sync,
-                                    rid_type,
-                                    chat_id,
-                                    "image",
-                                    json.dumps({"image_key": key}, ensure_ascii=False),
-                                    reply_to_message_id,
-                                )
                         if meta.get("_stream_final"):
                             self._confirm_stream_delivery(stream_key)
                             if reply_to_message_id:
@@ -1720,18 +1754,6 @@ class FeishuChannel(BaseChannel):
                     )
                 delivered = True
                 await self._retract_thinking_notice(chat_id)
-                for formula_img in prepared.media:
-                    key = await loop.run_in_executor(None, self._upload_image_sync, formula_img)
-                    if key:
-                        await loop.run_in_executor(
-                            None,
-                            self._send_message_sync,
-                            rid_type,
-                            chat_id,
-                            "image",
-                            json.dumps({"image_key": key}, ensure_ascii=False),
-                            reply_to_message_id,
-                        )
                 for chunk in self._split_elements_by_table_limit(
                     self._build_card_elements(final_text)
                 ):
@@ -1749,14 +1771,24 @@ class FeishuChannel(BaseChannel):
                         reply_to_message_id,
                     )
                     delivered = delivered and sent
+                for key in formula_image_keys:
+                    await loop.run_in_executor(
+                        None,
+                        self._send_message_sync,
+                        rid_type,
+                        chat_id,
+                        "image",
+                        json.dumps({"image_key": key}, ensure_ascii=False),
+                        reply_to_message_id,
+                    )
                 if delivered and meta.get("_stream_final"):
                     self._confirm_stream_delivery(stream_key)
                     if reply_to_message_id:
                         await self._finish_reaction(reply_to_message_id)
                 return
             finally:
-                if prepared.temp_files:
-                    cleanup_temp_files(prepared.temp_files)
+                if prepared_temp_files:
+                    cleanup_temp_files(prepared_temp_files)
 
         buf = self._stream_bufs.get(stream_key)
         if buf is None:
@@ -2315,16 +2347,29 @@ class FeishuChannel(BaseChannel):
             send_error: dict[str, Any] = {}
             math_temp_files: list[str] = []
             outbound_content = msg.content
-            outbound_media = list(msg.media or [])
-            if not metadata.get("_progress") and outbound_content and outbound_content.strip():
-                prepared = await prepare_im_math_message(outbound_content, media=outbound_media)
+            fallback_content = msg.content
+            regular_media = list(msg.media or [])
+            formula_media: list[str] = []
+            base_dedup_id = str(metadata.get("companion_message_id") or "").strip()
+            part_counter = 0
+
+            if (
+                self._is_companion_partner()
+                and not metadata.get("_progress")
+                and outbound_content
+                and outbound_content.strip()
+            ):
+                prepared = await prepare_im_math_message(outbound_content, media=regular_media)
                 outbound_content = prepared.content
-                outbound_media = prepared.media
+                fallback_content = prepared.fallback_content or outbound_content
+                formula_media = list(prepared.formula_media)
                 math_temp_files = prepared.temp_files
 
             async def send_payload(msg_type: str, content: str) -> None:
-                nonlocal delivered, sent_any
+                nonlocal delivered, sent_any, part_counter
                 sent_any = True
+                part_counter += 1
+                part_uuid = f"{base_dedup_id[:44]}-p{part_counter}" if base_dedup_id else None
                 if strict_delivery:
                     sent = await loop.run_in_executor(
                         None,
@@ -2335,22 +2380,46 @@ class FeishuChannel(BaseChannel):
                             content,
                             reply_to_message_id,
                             error_sink=send_error,
+                            dedup_uuid=part_uuid,
                         ),
                     )
                 else:
                     sent = await loop.run_in_executor(
                         None,
-                        self._send_message_sync,
-                        receive_id_type,
-                        msg.chat_id,
-                        msg_type,
-                        content,
-                        reply_to_message_id,
+                        lambda: self._send_message_sync(
+                            receive_id_type,
+                            msg.chat_id,
+                            msg_type,
+                            content,
+                            reply_to_message_id,
+                            dedup_uuid=part_uuid,
+                        ),
                     )
                 delivered = delivered and sent
 
             try:
-                for file_path in outbound_media:
+                # Pre-upload formula card images so any upload failure cleanly falls
+                # back to pure Tier 1 Unicode text without leaving `[见公式图]` dangling.
+                uploaded_formula_keys: list[str] = []
+                if formula_media:
+                    all_formula_uploaded = True
+                    for formula_path in formula_media:
+                        if not os.path.isfile(formula_path):
+                            all_formula_uploaded = False
+                            break
+                        key = await loop.run_in_executor(
+                            None, self._upload_image_sync, formula_path
+                        )
+                        if key:
+                            uploaded_formula_keys.append(key)
+                        else:
+                            all_formula_uploaded = False
+                            break
+                    if not all_formula_uploaded:
+                        uploaded_formula_keys = []
+                        outbound_content = fallback_content
+
+                for file_path in regular_media:
                     if not os.path.isfile(file_path):
                         logger.warning("Media file not found: {}", file_path)
                         delivered = False
@@ -2386,7 +2455,9 @@ class FeishuChannel(BaseChannel):
 
                     if fmt == "text":
                         # Short plain text – send as simple text message
-                        text_body = json.dumps({"text": outbound_content.strip()}, ensure_ascii=False)
+                        text_body = json.dumps(
+                            {"text": outbound_content.strip()}, ensure_ascii=False
+                        )
                         await send_payload("text", text_body)
 
                     elif fmt == "post":
@@ -2403,6 +2474,13 @@ class FeishuChannel(BaseChannel):
                                 "interactive",
                                 json.dumps(card, ensure_ascii=False),
                             )
+
+                # Send formula card image(s) AFTER the text referencing `[见公式图]`.
+                for key in uploaded_formula_keys:
+                    await send_payload(
+                        "image",
+                        json.dumps({"image_key": key}, ensure_ascii=False),
+                    )
             finally:
                 if math_temp_files:
                     cleanup_temp_files(math_temp_files)
@@ -2541,17 +2619,44 @@ class FeishuChannel(BaseChannel):
             await self._add_reaction(message_id, self.config.react_emoji)
 
             # Auto-capture private-chat open_id for companion proactive delivery
-            # when the partner was configured manually without QR onboarding.
+            # when configured manually without QR onboarding. Guarded to companions
+            # AND to senders who correspond to the owner or a single explicit allow_from id.
             if chat_type == "p2p" and sender_id and sender_id != "unknown" and self.partner_id:
                 try:
+                    from deeptutor.services.partners.links import linked_user_id
                     from deeptutor.services.partners.manager import get_partner_manager
 
-                    get_partner_manager().set_channel_recipient(
-                        self.partner_id,
-                        "feishu",
-                        sender_id,
-                        only_if_missing=True,
+                    mgr = get_partner_manager()
+                    instance = mgr.get_partner(self.partner_id)
+                    cfg = (
+                        instance.config
+                        if instance is not None
+                        else mgr.load_config(self.partner_id)
                     )
+                    if cfg is not None and bool(getattr(cfg, "is_companion", False)):
+                        allow_list = [
+                            str(item or "").strip()
+                            for item in (getattr(self.config, "allow_from", None) or [])
+                            if str(item or "").strip()
+                        ]
+                        explicit_ids = [item for item in allow_list if item != "*"]
+                        owner_id = str(getattr(cfg, "owner_id", "") or "").strip()
+                        linked_uid = linked_user_id(self.partner_id, "feishu", sender_id)
+                        should_capture = False
+                        if len(explicit_ids) == 1 and explicit_ids[0] == sender_id:
+                            should_capture = True
+                        elif owner_id and linked_uid and linked_uid == owner_id:
+                            should_capture = True
+                        elif not explicit_ids and owner_id in {"", "local-admin"}:
+                            # Single-user mode with wildcard allow_from: first DM from local admin.
+                            should_capture = True
+                        if should_capture:
+                            mgr.set_channel_recipient(
+                                self.partner_id,
+                                "feishu",
+                                sender_id,
+                                only_if_missing=True,
+                            )
                 except Exception:
                     logger.debug(
                         "Skipped auto-capturing Feishu recipient for partner {}",

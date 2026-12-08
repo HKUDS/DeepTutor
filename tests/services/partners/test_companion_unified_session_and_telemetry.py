@@ -11,7 +11,6 @@ import pytest
 from deeptutor.api.routers import partners as partners_router
 from deeptutor.partners.bus.events import InboundMessage
 from deeptutor.partners.bus.queue import MessageBus
-from tests.services.partners.scripts import finish
 from deeptutor.services.partners.companion_delivery import (
     COMPANION_SESSION_KEY,
     CompanionDeliveryService,
@@ -22,6 +21,7 @@ from deeptutor.services.partners.companion_telemetry import (
 )
 from deeptutor.services.partners.manager import PartnerConfig, PartnerManager
 from deeptutor.services.partners.runtime import PartnerRunner
+from tests.services.partners.scripts import finish
 
 
 @pytest.mark.asyncio

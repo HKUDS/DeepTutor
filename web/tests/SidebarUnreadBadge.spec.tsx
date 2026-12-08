@@ -69,11 +69,11 @@ it("hides badge when unread is 0, shows count in expanded sidebar, 99+ over 99, 
   rerender(<SidebarNav collapsed={false} onHomeClick={noop} onNavigate={noop} />);
   expect(screen.getByTestId("companion-unread-badge")).toHaveTextContent("99+");
 
-  // Collapsed rail -> unread dot with aria-label
+  // Collapsed rail -> unread dot with accessible aria-label
   rerender(<SidebarNav collapsed={true} onHomeClick={noop} onNavigate={noop} />);
   expect(screen.getByTestId("companion-unread-dot")).toHaveAttribute(
     "aria-label",
-    "99+",
+    "companion.unread.badgeAria",
   );
 });
 

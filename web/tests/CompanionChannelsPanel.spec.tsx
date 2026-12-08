@@ -20,6 +20,10 @@ vi.mock("@/lib/partners-api", () => ({
   updatePartner: api.updatePartner,
   getPartner: api.getPartner,
   dismissCompanionFailures: api.dismissFailures,
+  deliveryErrorMessage: (code: string | null | undefined, t: (key: string) => string) =>
+    code === "weixin_context_token_missing"
+      ? t("companion.deliveryError.weixinContextTokenMissing")
+      : t("companion.deliveryError.generic"),
 }));
 
 vi.mock("@/components/partners/WeixinQrLogin", () => ({
@@ -208,16 +212,26 @@ it("manual Feishu save keeps the other bound channels", async () => {
       name: "companion.channels.feishuManualToggle",
     }),
   );
-  fireEvent.change(screen.getByPlaceholderText("cli_xxxxxxxx"), {
-    target: { value: " cli_manual " },
-  });
+  fireEvent.change(
+    screen.getByPlaceholderText("companion.channels.feishuAppIdPlaceholder"),
+    {
+      target: { value: " cli_manual " },
+    },
+  );
   fireEvent.change(container.querySelector('input[type="password"]')!, {
     target: { value: "sec_manual" },
   });
-  fireEvent.change(screen.getByPlaceholderText("ou_xxxxxxxx"), {
-    target: { value: "ou_manual" },
-  });
-  fireEvent.submit(screen.getByPlaceholderText("ou_xxxxxxxx").closest("form")!);
+  fireEvent.change(
+    screen.getByPlaceholderText("companion.channels.feishuOpenIdPlaceholder"),
+    {
+      target: { value: "ou_manual" },
+    },
+  );
+  fireEvent.submit(
+    screen
+      .getByPlaceholderText("companion.channels.feishuOpenIdPlaceholder")
+      .closest("form")!,
+  );
 
   await waitFor(() => expect(api.updatePartner).toHaveBeenCalledTimes(1));
   expect(api.updatePartner).toHaveBeenCalledWith("comp-1", {
@@ -235,5 +249,50 @@ it("manual Feishu save keeps the other bound channels", async () => {
   expect(api.getPartner).toHaveBeenCalledWith("comp-1", { includeSecrets: true });
   await waitFor(() =>
     expect(onToast).toHaveBeenCalledWith("companion.channels.feishuSaved"),
+  );
+});
+
+it("shows Feishu connection error status instead of Connected when credentials are invalid and surfaces test-delivery failure", async () => {
+  api.getChannels.mockResolvedValue({
+    ...BASE_SUMMARY,
+    channels: {
+      ...BASE_SUMMARY.channels,
+      feishu: {
+        ...BASE_SUMMARY.channels.feishu,
+        bound: true,
+        running: false,
+        connection_status: "error",
+        error_message: "app_id is invalid",
+        proactive_ready: false,
+        needs_activation_message: false,
+      },
+    },
+  });
+  api.testDelivery.mockResolvedValue({
+    ok: true,
+    status: "failed_fallback_web",
+    message_id: "pro_fail_1",
+    channel: "weixin",
+    im_delivered: false,
+    error_code: "weixin_context_token_missing",
+    error_message: "missing ctx",
+    retry_count: 0,
+  });
+
+  const onToast = vi.fn();
+  render(<CompanionChannelsPanel partnerId="comp-1" onToast={onToast} />);
+
+  const feishuCard = await screen.findByTestId("companion-channel-feishu");
+  expect(feishuCard).toHaveTextContent("companion.channels.errorBadge");
+  expect(feishuCard).toHaveTextContent("app_id is invalid");
+  expect(feishuCard).not.toHaveTextContent("companion.channels.boundBadge");
+
+  fireEvent.click(
+    screen.getByRole("button", { name: "companion.channels.testButton" }),
+  );
+  await waitFor(() =>
+    expect(onToast).toHaveBeenCalledWith(
+      "companion.deliveryError.weixinContextTokenMissing",
+    ),
   );
 });

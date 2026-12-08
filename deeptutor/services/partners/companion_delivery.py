@@ -39,6 +39,7 @@ SUPPORTED_COMPANION_CHANNELS: tuple[str, ...] = ("weixin", "feishu")
 DEFAULT_DISTURBANCE_CAP = 5
 _MAX_DAILY_COUNT_DAYS = 14
 _MAX_DELIVERY_RECORDS = 200
+_STALE_PENDING_SECONDS = 60.0
 _DEFAULT_RETRY_DELAYS: tuple[float, ...] = (1.0, 2.0, 4.0)
 
 _state_thread_lock = Lock()
@@ -49,7 +50,13 @@ class ProactiveDeliveryResult:
     """Structured result returned to callers (Module A/B, APIs, tests)."""
 
     ok: bool
-    status: Literal["delivered", "web_only", "failed_fallback_web", "rate_limited"]
+    status: Literal[
+        "delivered",
+        "web_only",
+        "failed_fallback_web",
+        "rate_limited",
+        "in_progress",
+    ]
     message_id: str | None = None
     channel: str = "web"
     im_delivered: bool = False
@@ -167,6 +174,14 @@ def _trim_state(state: dict[str, Any]) -> None:
         for key in list(records.keys())[:excess]:
             records.pop(key, None)
 
+    unread_ids = state.get("unread_message_ids") or []
+    if len(unread_ids) > _MAX_DELIVERY_RECORDS:
+        state["unread_message_ids"] = unread_ids[-_MAX_DELIVERY_RECORDS:]
+
+    pending_list = state.get("pending_reply_message_ids") or []
+    if len(pending_list) > _MAX_DELIVERY_RECORDS:
+        state["pending_reply_message_ids"] = pending_list[-_MAX_DELIVERY_RECORDS:]
+
     pending_ids = set(state.get("pending_reply_message_ids") or [])
     ts_map = state.get("pending_reply_timestamps") or {}
     for key in list(ts_map.keys()):
@@ -268,13 +283,44 @@ def _release_reservation(state_path: Path, mid: str, date_local: str, counted: b
         logger.exception("Could not release delivery reservation %s", mid)
 
 
-def _local_date_str(now: datetime, timezone_name: str | None) -> str:
-    if timezone_name:
+def _default_timezone_name(config: Any | None = None) -> str | None:
+    """Resolve user/companion timezone before falling back to server local time."""
+    if config is not None:
+        cfg_tz = str(getattr(config, "timezone", "") or "").strip()
+        if cfg_tz:
+            return cfg_tz
+    try:
+        from deeptutor.services.config.runtime_settings import load_runtime_settings
+
+        settings = load_runtime_settings()
+        if isinstance(settings, dict):
+            for section_key in ("general", "calendar", "user", "companion"):
+                section = settings.get(section_key)
+                if isinstance(section, dict):
+                    tz_val = str(
+                        section.get("timezone")
+                        or section.get("default_timezone")
+                        or section.get("tzid")
+                        or ""
+                    ).strip()
+                    if tz_val:
+                        return tz_val
+            top_tz = str(settings.get("timezone") or "").strip()
+            if top_tz:
+                return top_tz
+    except Exception:
+        pass
+    return None
+
+
+def _local_date_str(now: datetime, timezone_name: str | None, *, config: Any | None = None) -> str:
+    effective_tz = timezone_name or _default_timezone_name(config)
+    if effective_tz:
         try:
-            tz = ZoneInfo(timezone_name)
+            tz = ZoneInfo(effective_tz)
             return now.astimezone(tz).strftime("%Y-%m-%d")
         except Exception:
-            logger.debug("Invalid timezone %r; falling back to local time", timezone_name)
+            logger.debug("Invalid timezone %r; falling back to local time", effective_tz)
     return now.astimezone().strftime("%Y-%m-%d")
 
 
@@ -291,8 +337,13 @@ def _classify_delivery_exception(channel: str, exc: Exception) -> tuple[str, str
     """Map an exception from channel.send() into (error_code, message, retryable)."""
     if isinstance(exc, ChannelDeliveryError):
         return exc.error_code, exc.message, exc.retryable
-    if isinstance(exc, (httpx.TimeoutException, httpx.TransportError, TimeoutError, ConnectionError)):
-        return "network_timeout", str(exc) or type(exc).__name__, True
+    if isinstance(
+        exc, (httpx.TimeoutException, httpx.TransportError, TimeoutError, ConnectionError)
+    ):
+        # WeChat iLink has no server-side dedup key, so retrying an ambiguous
+        # client timeout can deliver duplicate messages. Feishu sends a dedup uuid.
+        retryable = channel != "weixin"
+        return "network_timeout", str(exc) or type(exc).__name__, retryable
     if isinstance(exc, httpx.HTTPStatusError):
         status_code = exc.response.status_code if exc.response is not None else 0
         if status_code >= 500:
@@ -309,30 +360,46 @@ def _classify_delivery_exception(channel: str, exc: Exception) -> tuple[str, str
         if "not initialized" in lowered or "not authenticated" in lowered:
             return "channel_not_running", text, False
     if "timeout" in lowered or "timed out" in lowered:
-        return "network_timeout", text, True
+        retryable = channel != "weixin"
+        return "network_timeout", text, retryable
     if channel == "feishu":
         return "feishu_api_rejected", text, False
     return "channel_send_failed", text, False
 
 
 class CompanionUnreadHub:
-    """In-process pub/sub hub backing ``GET /api/partners/companion/unread/stream``."""
+    """In-process pub/sub hub backing ``GET /api/partners/companion/unread/stream``.
+
+    Subscriptions are strictly scoped by ``(partner_id, actor_key)`` so one
+    user's companion unread badge never leaks to other users or companions.
+    """
 
     def __init__(self) -> None:
-        self._subscribers: dict[str, set[asyncio.Queue[dict[str, Any]]]] = {}
+        self._subscribers: dict[tuple[str, str], set[asyncio.Queue[dict[str, Any]]]] = {}
 
     @staticmethod
-    def _key(actor_id: str | None) -> str:
-        return str(actor_id or "").strip()
+    def _key(partner_id: str | None, actor_id: str | None) -> tuple[str, str]:
+        return (str(partner_id or "").strip(), str(actor_id or "").strip())
 
-    def subscribe(self, actor_id: str | None) -> asyncio.Queue[dict[str, Any]]:
+    def subscribe(
+        self,
+        actor_id: str | None,
+        *,
+        partner_id: str | None = None,
+    ) -> asyncio.Queue[dict[str, Any]]:
         queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
-        key = self._key(actor_id)
+        key = self._key(partner_id, actor_id)
         self._subscribers.setdefault(key, set()).add(queue)
         return queue
 
-    def unsubscribe(self, actor_id: str | None, queue: asyncio.Queue[dict[str, Any]]) -> None:
-        key = self._key(actor_id)
+    def unsubscribe(
+        self,
+        actor_id: str | None,
+        queue: asyncio.Queue[dict[str, Any]],
+        *,
+        partner_id: str | None = None,
+    ) -> None:
+        key = self._key(partner_id, actor_id)
         subs = self._subscribers.get(key)
         if subs is None:
             return
@@ -340,17 +407,20 @@ class CompanionUnreadHub:
         if not subs:
             self._subscribers.pop(key, None)
 
-    def publish(self, actor_id: str | None, payload: dict[str, Any]) -> None:
-        keys = {self._key(actor_id)}
-        # Shared-scope updates (actor_id=None) also notify single-user/admin subscribers.
-        if not self._key(actor_id):
-            keys.update(self._subscribers.keys())
-        for key in keys:
-            for queue in tuple(self._subscribers.get(key, ())):
-                try:
-                    queue.put_nowait(dict(payload))
-                except Exception:
-                    logger.debug("Failed to enqueue unread SSE update", exc_info=True)
+    def publish(
+        self,
+        actor_id: str | None,
+        payload: dict[str, Any],
+        *,
+        partner_id: str | None = None,
+    ) -> None:
+        target_partner = str(partner_id or payload.get("companion_id") or "").strip()
+        key = self._key(target_partner, actor_id)
+        for queue in tuple(self._subscribers.get(key, ())):
+            try:
+                queue.put_nowait(dict(payload))
+            except Exception:
+                logger.debug("Failed to enqueue unread SSE update", exc_info=True)
 
 
 _unread_hub = CompanionUnreadHub()
@@ -394,9 +464,7 @@ class CompanionDeliveryService:
         records = state.get("delivery_records") or {}
         unread_ids = set(state.get("unread_message_ids") or [])
         if unread_ids:
-            return any(
-                (records.get(mid) or {}).get("status") == "failed" for mid in unread_ids
-            )
+            return any((records.get(mid) or {}).get("status") == "failed" for mid in unread_ids)
         if not records:
             return False
         latest_key = list(records.keys())[-1]
@@ -414,10 +482,7 @@ class CompanionDeliveryService:
         with _state_lock(path):
             state = _read_state(path)
         records = state.get("delivery_records") or {}
-        items = [
-            {"message_id": message_id, **record}
-            for message_id, record in records.items()
-        ]
+        items = [{"message_id": message_id, **record} for message_id, record in records.items()]
         items.reverse()
         return items[: max(1, limit)]
 
@@ -499,6 +564,11 @@ class CompanionDeliveryService:
             raise KeyError(f"Partner '{partner_id}' not found")
 
         channel_manager = instance.channel_manager if instance is not None else None
+        status_map = (
+            channel_manager.get_status()
+            if channel_manager is not None and hasattr(channel_manager, "get_status")
+            else {}
+        )
         channels_info: dict[str, dict[str, Any]] = {}
         for ch_name in SUPPORTED_COMPANION_CHANNELS:
             ch_cfg = (config.channels or {}).get(ch_name)
@@ -510,12 +580,21 @@ class CompanionDeliveryService:
                 if channel_manager is not None and hasattr(channel_manager, "channels")
                 else None
             )
-            running = bool(live_ch is not None and getattr(live_ch, "is_running", False))
+            ch_status = status_map.get(ch_name) if isinstance(status_map, dict) else None
+            running = bool(
+                (live_ch is not None and getattr(live_ch, "is_running", False))
+                or (isinstance(ch_status, dict) and ch_status.get("running"))
+            )
             setup = (
                 dict(getattr(live_ch, "setup_state", {}) or {})
                 if live_ch is not None
-                else {}
+                else dict((ch_status or {}).get("setup") or {})
             )
+            setup_status = str(setup.get("status") or "").strip().lower()
+            has_connection_error = setup_status in {"error", "action_required"}
+            error_message = str(setup.get("message") or "").strip() if has_connection_error else ""
+            if has_connection_error:
+                running = False
             session_expired = False
             needs_activation_message = False
             if ch_name == "weixin":
@@ -527,16 +606,29 @@ class CompanionDeliveryService:
                     and hasattr(live_ch, "has_active_context_token")
                     and live_ch.has_active_context_token(recipient)
                 )
-                proactive_ready = bool(bound and running and recipient and has_ctx and not session_expired)
-                needs_activation_message = bool(bound and not session_expired and not has_ctx)
+                proactive_ready = bool(
+                    bound
+                    and running
+                    and not has_connection_error
+                    and recipient
+                    and has_ctx
+                    and not session_expired
+                )
+                needs_activation_message = bool(
+                    bound and not has_connection_error and not session_expired and not has_ctx
+                )
             else:
-                proactive_ready = bool(bound and running and recipient)
-                needs_activation_message = bool(bound and not recipient)
+                proactive_ready = bool(bound and running and not has_connection_error and recipient)
+                needs_activation_message = bool(
+                    bound and not has_connection_error and not recipient
+                )
 
             channels_info[ch_name] = {
                 "bound": bound,
                 "enabled": enabled,
                 "running": running,
+                "connection_status": setup_status or ("running" if running else "stopped"),
+                "error_message": error_message,
                 "recipient_masked": _mask_recipient(recipient),
                 "has_recipient": bool(recipient),
                 "proactive_ready": proactive_ready,
@@ -574,7 +666,10 @@ class CompanionDeliveryService:
         return {
             "partner_id": partner_id,
             "primary_channel": str(getattr(config, "primary_channel", "") or "").strip(),
-            "disturbance_cap": int(getattr(config, "disturbance_cap", DEFAULT_DISTURBANCE_CAP) or DEFAULT_DISTURBANCE_CAP),
+            "disturbance_cap": int(
+                getattr(config, "disturbance_cap", DEFAULT_DISTURBANCE_CAP)
+                or DEFAULT_DISTURBANCE_CAP
+            ),
             "channels": channels_info,
             "recent_failures": recent_failures,
             "recent_logs": logs[:10],
@@ -686,7 +781,12 @@ class CompanionDeliveryService:
             try:
                 await mgr.reload_channels(partner_id)
             except Exception:
-                logger.warning("Channel reload after unbinding %s on %s failed", cleaned, partner_id, exc_info=True)
+                logger.warning(
+                    "Channel reload after unbinding %s on %s failed",
+                    cleaned,
+                    partner_id,
+                    exc_info=True,
+                )
 
         record_companion_event(
             partner_id,
@@ -744,6 +844,7 @@ class CompanionDeliveryService:
                 "last_proactive_at": state["last_proactive_at"],
                 "has_delivery_failure": has_failure,
             },
+            partner_id=partner_id,
         )
         return {
             "ok": True,
@@ -792,7 +893,9 @@ class CompanionDeliveryService:
                     sent_dt = datetime.fromisoformat(sent_iso)
                     if sent_dt.tzinfo is None:
                         sent_dt = sent_dt.replace(tzinfo=timezone.utc)
-                    delta = (now.astimezone(timezone.utc) - sent_dt.astimezone(timezone.utc)).total_seconds()
+                    delta = (
+                        now.astimezone(timezone.utc) - sent_dt.astimezone(timezone.utc)
+                    ).total_seconds()
                     latency_seconds = max(0.0, round(delta, 2))
                     within_24h = latency_seconds <= 86400.0
                 except ValueError:
@@ -835,6 +938,7 @@ class CompanionDeliveryService:
                     "last_proactive_at": state["last_proactive_at"],
                     "has_delivery_failure": has_failure,
                 },
+                partner_id=partner_id,
             )
 
         return {
@@ -843,6 +947,21 @@ class CompanionDeliveryService:
         }
 
     # ── Core Proactive Delivery (F5 + F6 + F9) ────────────────────
+
+    @staticmethod
+    def _is_stale_pending(record: dict[str, Any], now: datetime) -> bool:
+        attempted = str(record.get("attempted_at") or "").strip()
+        if not attempted:
+            return True
+        try:
+            dt = datetime.fromisoformat(attempted)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return (
+                now.astimezone(timezone.utc) - dt.astimezone(timezone.utc)
+            ).total_seconds() >= _STALE_PENDING_SECONDS
+        except ValueError:
+            return True
 
     async def deliver_proactive_message(
         self,
@@ -864,10 +983,14 @@ class CompanionDeliveryService:
         """Persist a proactive message to Web, update unread, and deliver to primary IM channel.
 
         Guarantees:
-        - Idempotent by ``message_id`` (repeated calls with the same id return the prior result).
+        - Idempotent by ``message_id`` for terminal deliveries (and returns
+          ``in_progress`` for concurrent in-flight attempts, while recovering
+          stale crashed reservations or failed pre-persistence attempts).
         - Never raises uncaught exceptions.
-        - Enforces daily ``disturbance_cap`` per local calendar day.
-        - Always retains the message and unread badge on Web even when IM delivery fails.
+        - Enforces daily ``disturbance_cap`` per local calendar day (suppressed
+          ``rate_limited`` messages are not persisted to Web).
+        - Retains accepted messages and unread badges on Web even when IM
+          delivery fails.
         """
         from deeptutor.services.partners.manager import get_partner_manager
 
@@ -911,15 +1034,40 @@ class CompanionDeliveryService:
 
             state_path = _state_path(companion_id, actor_id)
             mid = str(message_id or "").strip() or f"pro_{uuid4().hex[:12]}"
-            today_local = _local_date_str(current_time, timezone_name)
-            cap = int(getattr(config, "disturbance_cap", DEFAULT_DISTURBANCE_CAP) or DEFAULT_DISTURBANCE_CAP)
+            today_local = _local_date_str(current_time, timezone_name, config=config)
+            cap = int(
+                getattr(config, "disturbance_cap", DEFAULT_DISTURBANCE_CAP)
+                or DEFAULT_DISTURBANCE_CAP
+            )
 
             # Step 0 & 1: Idempotency check + daily disturbance cap check + atomic state reserve.
             with _state_lock(state_path):
                 state = _read_state(state_path)
                 existing_record = (state.get("delivery_records") or {}).get(mid)
                 if isinstance(existing_record, dict):
-                    return self._result_from_record(mid, existing_record)
+                    existing_status = str(existing_record.get("status") or "")
+                    if existing_status == "pending":
+                        if not self._is_stale_pending(existing_record, current_time):
+                            return ProactiveDeliveryResult(
+                                ok=False,
+                                status="in_progress",
+                                message_id=mid,
+                                channel=str(existing_record.get("target_channel") or "web"),
+                                im_delivered=False,
+                                error_code="delivery_in_progress",
+                                error_message="Delivery for this message_id is currently in progress.",
+                                retry_count=int(existing_record.get("retry_count", 0) or 0),
+                            )
+                        # Stale pending (process crashed mid-delivery): allow recovery retry.
+                        state["delivery_records"].pop(mid, None)
+                        if mid in state["unread_message_ids"]:
+                            state["unread_message_ids"].remove(mid)
+                            state["unread_count"] = max(0, int(state.get("unread_count", 0)) - 1)
+                        if mid in state["pending_reply_message_ids"]:
+                            state["pending_reply_message_ids"].remove(mid)
+                        state["pending_reply_timestamps"].pop(mid, None)
+                    else:
+                        return self._result_from_record(mid, existing_record)
 
                 today_count = int((state.get("daily_proactive_counts") or {}).get(today_local, 0))
                 if not bypass_cap and today_count >= cap:
@@ -946,10 +1094,12 @@ class CompanionDeliveryService:
                     )
 
                 primary_channel = str(getattr(config, "primary_channel", "") or "").strip()
-                initial_target = primary_channel if primary_channel in SUPPORTED_COMPANION_CHANNELS else "web"
+                initial_target = (
+                    primary_channel if primary_channel in SUPPORTED_COMPANION_CHANNELS else "web"
+                )
                 initial_delivery = {
                     "target_channel": initial_target,
-                    "status": "pending" if initial_target != "web" else "web_only",
+                    "status": "pending",
                     "attempted_at": now_iso,
                     "delivered_at": None,
                     "error_code": None,
@@ -977,7 +1127,10 @@ class CompanionDeliveryService:
                 "message_id": mid,
                 "proactive": True,
                 "trigger_type": trigger_type,
-                "delivery": dict(initial_delivery),
+                "delivery": {
+                    **initial_delivery,
+                    "status": "pending" if initial_target != "web" else "web_only",
+                },
             }
             if scheduled_job_id:
                 msg_metadata["scheduled_job_id"] = scheduled_job_id
@@ -1033,6 +1186,7 @@ class CompanionDeliveryService:
                     "last_proactive_at": now_iso,
                     "has_delivery_failure": False,
                 },
+                partner_id=companion_id,
             )
 
             # Step 4: Route to primary channel if configured; otherwise finish as web_only.
@@ -1155,6 +1309,7 @@ class CompanionDeliveryService:
                     "last_proactive_at": now_iso,
                     "has_delivery_failure": True,
                 },
+                partner_id=companion_id,
             )
             record_companion_event(
                 companion_id,
@@ -1183,6 +1338,20 @@ class CompanionDeliveryService:
             logger.exception("Unexpected error during proactive delivery for %s", companion_id)
             if reservation is not None and not persisted:
                 _release_reservation(*reservation)
+            elif reservation is not None:
+                self._update_delivery_record(
+                    reservation[0],
+                    reservation[1],
+                    {
+                        "target_channel": "web",
+                        "status": "failed",
+                        "attempted_at": now_iso,
+                        "delivered_at": None,
+                        "error_code": "unexpected_delivery_error",
+                        "error_message": str(exc) or type(exc).__name__,
+                        "retry_count": 0,
+                    },
+                )
             return ProactiveDeliveryResult(
                 ok=False,
                 status="failed_fallback_web",
@@ -1216,6 +1385,17 @@ class CompanionDeliveryService:
                 im_delivered=False,
                 error_code=record.get("error_code"),
                 error_message=record.get("error_message"),
+                retry_count=retry_count,
+            )
+        if raw_status == "pending":
+            return ProactiveDeliveryResult(
+                ok=False,
+                status="in_progress",
+                message_id=message_id,
+                channel=channel,
+                im_delivered=False,
+                error_code="delivery_in_progress",
+                error_message="Delivery for this message_id is currently in progress.",
                 retry_count=retry_count,
             )
         return ProactiveDeliveryResult(
@@ -1267,7 +1447,9 @@ class CompanionDeliveryService:
                 "retry_count": 0,
             }
 
-        channel_manager = getattr(instance, "channel_manager", None) if instance is not None else None
+        channel_manager = (
+            getattr(instance, "channel_manager", None) if instance is not None else None
+        )
         live_channel = (
             channel_manager.channels.get(primary_channel)
             if channel_manager is not None and hasattr(channel_manager, "channels")
@@ -1389,6 +1571,7 @@ async def send_via_primary_channel(
     actor: CurrentUser | str | None = None,
     trigger_type: str = "reminder",
     scheduled_job_id: str | None = None,
+    timezone_name: str | None = None,
     message_id: str | None = None,
     already_persisted: bool = True,
 ) -> ProactiveDeliveryResult:
@@ -1399,6 +1582,7 @@ async def send_via_primary_channel(
         actor=actor,
         trigger_type=trigger_type,
         scheduled_job_id=scheduled_job_id,
+        timezone_name=timezone_name,
         message_id=message_id,
         already_persisted=already_persisted,
     )
@@ -1433,11 +1617,7 @@ def resolve_user_companion_id(*, actor: CurrentUser | None = None) -> str | None
         for item in mgr.list_partners()
         if item.get("is_companion") and can_use_partner(str(item.get("partner_id") or ""))
     ]
-    owned = [
-        item
-        for item in candidates
-        if actor is not None and item.get("owner_id") == actor.id
-    ]
+    owned = [item for item in candidates if actor is not None and item.get("owner_id") == actor.id]
     if owned:
         return str(owned[0]["partner_id"])
     if candidates:

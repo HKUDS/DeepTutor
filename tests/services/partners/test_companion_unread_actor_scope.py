@@ -68,7 +68,12 @@ async def test_single_user_scheduled_proactive_reaches_web_unread_sse_and_read(
 ):
     mgr = _patch_manager(monkeypatch)
     admin = local_admin_user()
-    cfg = PartnerConfig(name="Buddy", is_companion=True, owner_id=admin.id)
+    cfg = PartnerConfig(
+        name="Buddy",
+        is_companion=True,
+        owner_id=admin.id,
+        channel_recipients={"weixin": "wx-1"},
+    )
     mgr.save_config("comp-su", cfg)
 
     frames, snapshot = await _open_unread_stream("comp-su")
@@ -144,7 +149,12 @@ async def test_multi_user_regular_owner_keeps_personal_unread_scope(
     alice = actor_for_account(identity.save_user("alice", "hash", "user")["id"])
     bob = actor_for_account(identity.save_user("bob", "hash", "user")["id"])
     assert alice is not None and bob is not None and not alice.is_admin
-    cfg = PartnerConfig(name="Buddy", is_companion=True, owner_id=alice.id)
+    cfg = PartnerConfig(
+        name="Buddy",
+        is_companion=True,
+        owner_id=alice.id,
+        channel_recipients={"weixin": "wx-1"},
+    )
     mgr.save_config("comp-mu", cfg)
     svc = get_companion_delivery_service()
 
@@ -172,10 +182,40 @@ async def test_multi_user_regular_owner_keeps_personal_unread_scope(
         assert read["cleared_count"] == 1
         assert await _web_unread("comp-mu") == 0
 
-    # An unlinked IM sender's reply is attributed to the owner, as before.
-    fake_orchestrator.scripts = [finish("ok")]
+    # Bound recipient's private DM clears owner unread and writes to owner's companion:main;
+    # strangers and group chats stay isolated and do NOT clear owner unread.
+    fake_orchestrator.scripts = [
+        finish("stranger reply"),
+        finish("group reply"),
+        finish("owner ok"),
+    ]
     await deliver_proactive_message("comp-mu", "Quiz time")
     assert svc.get_unread_state("comp-mu", actor=alice)["unread_count"] == 1
     runner = PartnerRunner("comp-mu", cfg, MessageBus())
+
+    await runner._handle_inbound(
+        InboundMessage(
+            channel="weixin", sender_id="wx-stranger", chat_id="wx-stranger", content="hi"
+        )
+    )
+    assert svc.get_unread_state("comp-mu", actor=alice)["unread_count"] == 1
+
+    await runner._handle_inbound(
+        InboundMessage(
+            channel="weixin",
+            sender_id="wx-1",
+            chat_id="grp-99",
+            content="group chatter",
+            metadata={"chat_type": "group"},
+        )
+    )
+    assert svc.get_unread_state("comp-mu", actor=alice)["unread_count"] == 1
+
     await runner._handle_inbound(_unlinked_weixin_message("ready"))
     assert svc.get_unread_state("comp-mu", actor=alice)["unread_count"] == 0
+    # Owner's bound DM landed in alice's personal companion:main alongside the proactive message.
+    with user_context(alice):
+        alice_history = mgr.get_history("comp-mu", session_key="companion:main")
+    assert any(m.get("content") == "ready" for m in alice_history)
+    assert not any(m.get("content") == "hi" for m in alice_history)
+    assert not any(m.get("content") == "group chatter" for m in alice_history)

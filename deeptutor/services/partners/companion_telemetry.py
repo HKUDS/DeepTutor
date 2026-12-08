@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 import json
 import logging
 from pathlib import Path
+import re
 import threading
 from typing import Any
 
@@ -21,6 +22,10 @@ from deeptutor.partners.config.paths import get_partner_dir
 logger = logging.getLogger(__name__)
 
 _write_lock = threading.Lock()
+_MAX_TELEMETRY_LINES = 5000
+_TRIM_KEEP_LINES = 2500
+_MAX_ERROR_MESSAGE_LEN = 200
+_URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)
 
 COMPANION_TELEMETRY_EVENTS = frozenset(
     {
@@ -35,6 +40,33 @@ COMPANION_TELEMETRY_EVENTS = frozenset(
         "companion.proactive.replied",
     }
 )
+
+
+def _sanitize_error_message(raw: Any) -> str:
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    text = _URL_RE.sub("[url]", text)
+    text = " ".join(text.split())
+    if len(text) > _MAX_ERROR_MESSAGE_LEN:
+        return text[: _MAX_ERROR_MESSAGE_LEN - 1] + "…"
+    return text
+
+
+def _rotate_if_needed(path: Path) -> None:
+    """Keep companion_events.jsonl bounded so long-lived companions do not grow unbounded."""
+    try:
+        if not path.exists() or path.stat().st_size < 512_000:
+            return
+        lines = path.read_text(encoding="utf-8").splitlines()
+        if len(lines) <= _MAX_TELEMETRY_LINES:
+            return
+        kept = "\n".join(lines[-_TRIM_KEEP_LINES:]) + "\n"
+        tmp = path.with_suffix(".jsonl.tmp")
+        tmp.write_text(kept, encoding="utf-8")
+        tmp.replace(path)
+    except OSError:
+        logger.debug("Skipped telemetry rotation for %s", path, exc_info=True)
 
 
 def _telemetry_path(partner_id: str) -> Path:
@@ -54,7 +86,7 @@ def _publish_to_event_bus(record: dict[str, Any]) -> None:
 
         bus = EventBus()
         event = Event(
-            type=EventType.CAPABILITY_COMPLETE,
+            type=EventType.COMPANION_EVENT,
             task_id=str(record.get("message_id") or record.get("partner_id") or "companion"),
             user_input=str(record.get("event") or ""),
             agent_output=str(record.get("status") or record.get("channel") or ""),
@@ -85,7 +117,13 @@ def record_companion_event(
         record["actor_id"] = str(actor_id)
     if payload:
         for key, value in payload.items():
-            if value is not None:
+            if value is None:
+                continue
+            if key == "error_message":
+                sanitized = _sanitize_error_message(value)
+                if sanitized:
+                    record[key] = sanitized
+            else:
                 record[key] = value
 
     try:
@@ -94,8 +132,11 @@ def record_companion_event(
         with _write_lock:
             with path.open("a", encoding="utf-8") as handle:
                 handle.write(line + "\n")
+            _rotate_if_needed(path)
     except Exception:
-        logger.exception("Failed to write companion telemetry event %s for %s", event_name, partner_id)
+        logger.exception(
+            "Failed to write companion telemetry event %s for %s", event_name, partner_id
+        )
 
     _publish_to_event_bus(record)
     return record
@@ -154,7 +195,11 @@ def summarize_reply_metrics(partner_id: str) -> dict[str, Any]:
                 replied_within_24h_ids.add(message_id)
 
     total_sent = len(generated_ids)
-    replied_24h = len(replied_within_24h_ids & generated_ids) if generated_ids else len(replied_within_24h_ids)
+    replied_24h = (
+        len(replied_within_24h_ids & generated_ids)
+        if generated_ids
+        else len(replied_within_24h_ids)
+    )
     rate = (replied_24h / total_sent) if total_sent > 0 else 0.0
     return {
         "proactive_sent": total_sent,

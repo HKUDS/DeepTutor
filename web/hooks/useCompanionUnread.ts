@@ -29,8 +29,21 @@ let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let reconnectDelayMs = 2_000;
 let windowListenersAttached = false;
 let inFlightFetch: Promise<void> | null = null;
+// Monotonic version bumped on every local optimistic mutation or SSE frame
+// so an older in-flight snapshot response cannot clobber fresher state.
+let stateVersion = 0;
+
+function statesEqual(a: CompanionUnreadState, b: CompanionUnreadState): boolean {
+  return (
+    a.companion_id === b.companion_id &&
+    a.unread_count === b.unread_count &&
+    a.last_proactive_at === b.last_proactive_at &&
+    a.has_delivery_failure === b.has_delivery_failure
+  );
+}
 
 function emit(next: CompanionUnreadState) {
+  if (statesEqual(sharedState, next)) return;
   sharedState = next;
   for (const listener of listeners) {
     listener(sharedState);
@@ -39,17 +52,34 @@ function emit(next: CompanionUnreadState) {
 
 async function fetchSnapshot(): Promise<void> {
   if (inFlightFetch) return inFlightFetch;
+  const startedVersion = stateVersion;
   inFlightFetch = (async () => {
     try {
       const next = await getCompanionUnread();
+      // Discard stale snapshot if an optimistic markRead or SSE update happened
+      // while the HTTP request was in flight.
+      if (stateVersion !== startedVersion) {
+        if (!sharedState.companion_id && next.companion_id) {
+          emit({ ...sharedState, companion_id: next.companion_id });
+        }
+        return;
+      }
+      const companionId = next.companion_id ?? null;
       emit({
-        companion_id: next.companion_id ?? null,
+        companion_id: companionId,
         unread_count: Math.max(0, Number(next.unread_count || 0)),
         last_proactive_at: next.last_proactive_at ?? null,
         has_delivery_failure: Boolean(next.has_delivery_failure),
       });
+      // Only open an SSE stream when the user actually has a companion.
+      if (companionId && listeners.size > 0 && !activeSource) {
+        openStream(companionId);
+      } else if (!companionId) {
+        closeStream();
+      }
     } catch {
-      // Unauthenticated / offline / partners module disabled — keep quiet.
+      // Unauthenticated / offline / partners module disabled — do not open SSE.
+      closeStream();
     } finally {
       inFlightFetch = null;
     }
@@ -68,14 +98,15 @@ function closeStream() {
   }
 }
 
-function openStream() {
+function openStream(companionId?: string | null) {
   if (typeof window === "undefined" || typeof EventSource === "undefined") {
     return;
   }
-  if (activeSource || listeners.size === 0) return;
+  const targetId = companionId ?? sharedState.companion_id;
+  if (!targetId || activeSource || listeners.size === 0) return;
 
   try {
-    const source = new EventSource(companionUnreadStreamUrl(), {
+    const source = new EventSource(companionUnreadStreamUrl(targetId), {
       withCredentials: true,
     });
     activeSource = source;
@@ -84,6 +115,15 @@ function openStream() {
       reconnectDelayMs = 2_000;
       try {
         const parsed = JSON.parse(String(event.data || "{}")) as Partial<CompanionUnreadState>;
+        // Ignore frames targeting a different companion than this user's active one.
+        if (
+          sharedState.companion_id &&
+          parsed.companion_id &&
+          parsed.companion_id !== sharedState.companion_id
+        ) {
+          return;
+        }
+        stateVersion += 1;
         emit({
           companion_id:
             parsed.companion_id !== undefined
@@ -105,12 +145,14 @@ function openStream() {
     source.onerror = () => {
       source.close();
       if (activeSource === source) activeSource = null;
-      if (listeners.size === 0 || reconnectTimer !== null) return;
+      if (listeners.size === 0 || reconnectTimer !== null || !sharedState.companion_id) {
+        return;
+      }
       const delay = reconnectDelayMs;
       reconnectDelayMs = Math.min(reconnectDelayMs * 2, 30_000);
       reconnectTimer = setTimeout(() => {
         reconnectTimer = null;
-        openStream();
+        void fetchSnapshot();
       }, delay);
     };
   } catch {
@@ -123,14 +165,10 @@ function handleWindowActive() {
     return;
   }
   void fetchSnapshot();
-  if (!activeSource && listeners.size > 0) {
-    openStream();
-  }
 }
 
 function ensureStarted() {
   void fetchSnapshot();
-  openStream();
   if (typeof window !== "undefined" && !windowListenersAttached) {
     window.addEventListener("focus", handleWindowActive);
     document.addEventListener("visibilitychange", handleWindowActive);
@@ -155,6 +193,7 @@ export async function markCompanionUnreadCleared(
 ): Promise<void> {
   const targetId = partnerId || sharedState.companion_id;
   if (!targetId) return;
+  stateVersion += 1;
   if (
     sharedState.companion_id === targetId &&
     sharedState.unread_count > 0
@@ -163,6 +202,7 @@ export async function markCompanionUnreadCleared(
   }
   try {
     await markCompanionRead(targetId, source);
+    stateVersion += 1;
     if (sharedState.companion_id === targetId) {
       emit({ ...sharedState, unread_count: 0 });
     }
@@ -229,6 +269,7 @@ export function __resetCompanionUnreadStoreForTest() {
   sharedState = { ...EMPTY_STATE };
   reconnectDelayMs = 2_000;
   inFlightFetch = null;
+  stateVersion = 0;
   if (typeof window !== "undefined" && windowListenersAttached) {
     window.removeEventListener("focus", handleWindowActive);
     document.removeEventListener("visibilitychange", handleWindowActive);

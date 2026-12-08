@@ -18,6 +18,7 @@ import ChannelIcon from "@/components/partners/ChannelIcon";
 import WeixinQrLogin from "@/components/partners/WeixinQrLogin";
 import ChannelOnboardingPanel from "@/components/partners/ChannelOnboardingPanel";
 import {
+  deliveryErrorMessage,
   dismissCompanionFailures,
   getCompanionChannels,
   getPartner,
@@ -30,30 +31,7 @@ import {
   type ProactiveDeliveryResult,
 } from "@/lib/partners-api";
 
-export function deliveryErrorMessage(
-  errorCode: string | null | undefined,
-  t: (key: string) => string,
-): string {
-  switch (errorCode) {
-    case "weixin_context_token_missing":
-      return t("companion.deliveryError.weixinContextTokenMissing");
-    case "weixin_session_expired":
-      return t("companion.deliveryError.weixinSessionExpired");
-    case "feishu_api_rejected":
-      return t("companion.deliveryError.feishuApiRejected");
-    case "recipient_missing":
-      return t("companion.deliveryError.recipientMissing");
-    case "channel_not_running":
-      return t("companion.deliveryError.channelNotRunning");
-    case "channel_not_configured":
-      return t("companion.deliveryError.channelNotConfigured");
-    case "network_timeout":
-    case "provider_5xx":
-      return t("companion.deliveryError.networkTimeout");
-    default:
-      return t("companion.deliveryError.generic");
-  }
-}
+export { deliveryErrorMessage };
 
 export default function CompanionChannelsPanel({
   partnerId,
@@ -253,7 +231,7 @@ export default function CompanionChannelsPanel({
     );
   }
 
-  if (error || !summary) {
+  if (!summary) {
     return (
       <div className="rounded-xl border border-red-500/30 bg-red-500/5 p-4 text-[13px] text-red-600 dark:text-red-400">
         {error === "companion.channels.loadError"
@@ -265,9 +243,44 @@ export default function CompanionChannelsPanel({
 
   const weixin = summary.channels.weixin;
   const feishu = summary.channels.feishu;
+  const weixinConnStatus =
+    weixin.connection_status || (weixin.running ? "running" : "stopped");
+  const weixinHasError =
+    weixinConnStatus === "error" ||
+    weixinConnStatus === "action_required" ||
+    Boolean(weixin.error_message);
+  const feishuConnStatus =
+    feishu.connection_status || (feishu.running ? "running" : "stopped");
+  const feishuHasError =
+    feishuConnStatus === "error" ||
+    feishuConnStatus === "action_required" ||
+    Boolean(feishu.error_message);
+  const feishuAppIdInputId = `feishu-app-id-${partnerId}`;
+  const feishuAppSecretInputId = `feishu-app-secret-${partnerId}`;
+  const feishuOpenIdInputId = `feishu-open-id-${partnerId}`;
 
   return (
     <div className="space-y-4">
+      {error ? (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-2 rounded-xl border border-red-500/30 bg-red-500/5 px-3.5 py-2.5 text-[12.5px] text-red-600 dark:text-red-400"
+        >
+          <span>
+            {error === "companion.channels.loadError"
+              ? t("companion.channels.loadError")
+              : error}
+          </span>
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="shrink-0 rounded-md border border-red-500/30 px-2 py-0.5 text-[11.5px] hover:bg-red-500/10"
+          >
+            {t("Retry")}
+          </button>
+        </div>
+      ) : null}
+
       {/* WeChat card */}
       <section
         data-testid="companion-channel-weixin"
@@ -288,15 +301,28 @@ export default function CompanionChannelsPanel({
                   </span>
                 ) : null}
                 {weixin.bound ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-[var(--muted)] px-2 py-0.5 text-[10.5px] text-[var(--muted-foreground)]">
-                    <CheckCircle2 className="h-3 w-3 text-emerald-500" aria-hidden />
-                    {t("companion.channels.boundBadge")}
-                  </span>
+                  weixinHasError ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-red-500/15 px-2 py-0.5 text-[10.5px] font-medium text-red-700 dark:text-red-300">
+                      <AlertTriangle className="h-3 w-3" aria-hidden />
+                      {t("companion.channels.errorBadge")}
+                    </span>
+                  ) : weixinConnStatus === "connecting" ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10.5px] text-amber-700 dark:text-amber-300">
+                      <Loader2 className="h-3 w-3 animate-spin" aria-hidden />
+                      {t("companion.channels.connectingBadge")}
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[var(--muted)] px-2 py-0.5 text-[10.5px] text-[var(--muted-foreground)]">
+                      <CheckCircle2 className="h-3 w-3 text-emerald-500" aria-hidden />
+                      {t("companion.channels.boundBadge")}
+                    </span>
+                  )
                 ) : null}
               </div>
               {weixin.recipient_masked ? (
                 <div className="text-[11px] text-[var(--muted-foreground)]">
-                  ID: {weixin.recipient_masked}
+                  {t("companion.channels.recipientIdPrefix")}{" "}
+                  {weixin.recipient_masked}
                 </div>
               ) : null}
             </div>
@@ -346,7 +372,11 @@ export default function CompanionChannelsPanel({
           </div>
         </div>
 
-        {weixin.session_expired ? (
+        {weixinHasError ? (
+          <div className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-[12px] text-red-700 dark:text-red-300">
+            {weixin.error_message || t("companion.channels.connectionErrorHint")}
+          </div>
+        ) : weixin.session_expired ? (
           <div className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-[12px] text-red-700 dark:text-red-300">
             {t("companion.deliveryError.weixinSessionExpired")}
           </div>
@@ -383,15 +413,28 @@ export default function CompanionChannelsPanel({
                   </span>
                 ) : null}
                 {feishu.bound ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-[var(--muted)] px-2 py-0.5 text-[10.5px] text-[var(--muted-foreground)]">
-                    <CheckCircle2 className="h-3 w-3 text-emerald-500" aria-hidden />
-                    {t("companion.channels.boundBadge")}
-                  </span>
+                  feishuHasError ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-red-500/15 px-2 py-0.5 text-[10.5px] font-medium text-red-700 dark:text-red-300">
+                      <AlertTriangle className="h-3 w-3" aria-hidden />
+                      {t("companion.channels.errorBadge")}
+                    </span>
+                  ) : feishuConnStatus === "connecting" ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10.5px] text-amber-700 dark:text-amber-300">
+                      <Loader2 className="h-3 w-3 animate-spin" aria-hidden />
+                      {t("companion.channels.connectingBadge")}
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[var(--muted)] px-2 py-0.5 text-[10.5px] text-[var(--muted-foreground)]">
+                      <CheckCircle2 className="h-3 w-3 text-emerald-500" aria-hidden />
+                      {t("companion.channels.boundBadge")}
+                    </span>
+                  )
                 ) : null}
               </div>
               {feishu.recipient_masked ? (
                 <div className="text-[11px] text-[var(--muted-foreground)]">
-                  ID: {feishu.recipient_masked}
+                  {t("companion.channels.recipientIdPrefix")}{" "}
+                  {feishu.recipient_masked}
                 </div>
               ) : null}
             </div>
@@ -441,7 +484,11 @@ export default function CompanionChannelsPanel({
           </div>
         </div>
 
-        {feishu.bound && feishu.needs_activation_message ? (
+        {feishuHasError ? (
+          <div className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-[12px] text-red-700 dark:text-red-300">
+            {feishu.error_message || t("companion.channels.connectionErrorHint")}
+          </div>
+        ) : feishu.bound && feishu.needs_activation_message ? (
           <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-800 dark:text-amber-200">
             {t("companion.channels.feishuActivationHint")}
           </div>
@@ -478,22 +525,30 @@ export default function CompanionChannelsPanel({
                   className="mt-2.5 space-y-2.5 rounded-lg border border-[var(--border)] bg-[var(--background)] p-3"
                 >
                   <div>
-                    <label className="block text-[11.5px] text-[var(--muted-foreground)]">
-                      App ID
+                    <label
+                      htmlFor={feishuAppIdInputId}
+                      className="block text-[11.5px] text-[var(--muted-foreground)]"
+                    >
+                      {t("companion.channels.feishuAppIdLabel")}
                     </label>
                     <input
+                      id={feishuAppIdInputId}
                       type="text"
                       value={feishuAppId}
                       onChange={(event) => setFeishuAppId(event.target.value)}
-                      placeholder="cli_xxxxxxxx"
+                      placeholder={t("companion.channels.feishuAppIdPlaceholder")}
                       className="mt-1 w-full rounded-md border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-[12px]"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11.5px] text-[var(--muted-foreground)]">
-                      App Secret
+                    <label
+                      htmlFor={feishuAppSecretInputId}
+                      className="block text-[11.5px] text-[var(--muted-foreground)]"
+                    >
+                      {t("companion.channels.feishuAppSecretLabel")}
                     </label>
                     <input
+                      id={feishuAppSecretInputId}
                       type="password"
                       value={feishuAppSecret}
                       onChange={(event) => setFeishuAppSecret(event.target.value)}
@@ -501,14 +556,18 @@ export default function CompanionChannelsPanel({
                     />
                   </div>
                   <div>
-                    <label className="block text-[11.5px] text-[var(--muted-foreground)]">
+                    <label
+                      htmlFor={feishuOpenIdInputId}
+                      className="block text-[11.5px] text-[var(--muted-foreground)]"
+                    >
                       {t("companion.channels.feishuOpenIdOptional")}
                     </label>
                     <input
+                      id={feishuOpenIdInputId}
                       type="text"
                       value={feishuOpenId}
                       onChange={(event) => setFeishuOpenId(event.target.value)}
-                      placeholder="ou_xxxxxxxx"
+                      placeholder={t("companion.channels.feishuOpenIdPlaceholder")}
                       className="mt-1 w-full rounded-md border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-[12px]"
                     />
                   </div>
@@ -540,19 +599,31 @@ export default function CompanionChannelsPanel({
               {t("companion.channels.subtitle")}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => void handleTestDelivery()}
-            disabled={testing}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-1.5 text-[12px] font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--muted)] disabled:opacity-50"
-          >
-            {testing ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
-            ) : (
-              <Send className="h-3.5 w-3.5" aria-hidden />
-            )}
-            {t("companion.channels.testButton")}
-          </button>
+          <div className="flex items-center gap-2">
+            {summary.primary_channel ? (
+              <button
+                type="button"
+                onClick={() => void handleSetPrimary("")}
+                disabled={switchingPrimary === "web"}
+                className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5 text-[12px] text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)] disabled:opacity-50"
+              >
+                {t("companion.channels.useWebOnly")}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => void handleTestDelivery()}
+              disabled={testing}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-1.5 text-[12px] font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--muted)] disabled:opacity-50"
+            >
+              {testing ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+              ) : (
+                <Send className="h-3.5 w-3.5" aria-hidden />
+              )}
+              {t("companion.channels.testButton")}
+            </button>
+          </div>
         </div>
 
         {lastTestResult ? (
@@ -687,7 +758,7 @@ export default function CompanionChannelsPanel({
                     ? t("companion.channels.weixin")
                     : item.target_channel === "feishu"
                       ? t("companion.channels.feishu")
-                      : "Web";
+                      : t("companion.channels.webChannel");
                 const timeLabel = item.attempted_at
                   ? new Date(item.attempted_at).toLocaleString()
                   : "";
