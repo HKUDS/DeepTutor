@@ -444,6 +444,13 @@ TTS_PROVIDERS: dict[str, VoiceProviderSpec] = {
         adapter="dashscope",
         default_model="qwen3-tts-flash",
     ),
+    "deepseek": VoiceProviderSpec(
+        label="DeepSeek",
+        default_api_base="https://api.deepseek.com/v1",
+        adapter="deepseek_tts",
+        default_model="deepseek-tts",
+        default_voice="stella",
+    ),
     "openai": VoiceProviderSpec(
         label="OpenAI",
         default_api_base="https://api.openai.com/v1",

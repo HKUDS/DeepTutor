@@ -136,6 +136,20 @@ def _tts_models(provider: str) -> tuple[list[dict], str]:
             )
             for m in audio_models
         ], "https://help.aliyun.com/zh/model-studio/qwen-tts-voice-list"
+    if provider == "deepseek":
+        return [
+            preset(
+                "deepseek-tts",
+                formats=["wav", "pcm"],
+                voices=choices(["stella", "tide"]),
+                max_input_chars=10000,
+                configuration_note=(
+                    "DeepSeek TTS has two fixed voices (stella, tide) and no speed "
+                    "control; the language is detected from the text. Audio is "
+                    "capped at 10,000 billed characters per request."
+                ),
+            )
+        ], "https://api-docs.deepseek.com/zh-cn/guides/tts/"
     if provider == "gemini":
         return [
             preset(
@@ -230,6 +244,8 @@ def voice_options(provider: str, service: str) -> dict:
         elif provider == "dashscope":
             fallback = {**deepcopy(models[0]), "id": "", "voices": [], "instructions": False}
             fallback.pop("configuration_note", None)
+        elif provider == "deepseek":
+            fallback = {**deepcopy(models[0]), "id": ""}
         elif provider == "groq":
             fallback = preset("", formats=["wav"])
         elif provider == "xiaomi_mimo":
