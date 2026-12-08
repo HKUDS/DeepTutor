@@ -182,7 +182,10 @@ async def test_ollama_sends_configured_api_key(
 
 
 @pytest.mark.asyncio
-async def test_ollama_extra_headers_override_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("header_name", ["Authorization", "authorization"])
+async def test_ollama_extra_headers_override_api_key(
+    monkeypatch: pytest.MonkeyPatch, header_name: str
+) -> None:
     captured = _capture_url(monkeypatch)
     adapter = OllamaEmbeddingAdapter(
         {
@@ -191,11 +194,12 @@ async def test_ollama_extra_headers_override_api_key(monkeypatch: pytest.MonkeyP
             "model": "nomic-embed-text",
             "dimensions": 0,
             "request_timeout": 5,
-            "extra_headers": {"Authorization": "Basic abc"},
+            "extra_headers": {header_name: "Basic abc"},
         }
     )
     await adapter.embed(EmbeddingRequest(texts=["hello"], model="nomic-embed-text"))
-    assert captured["headers"]["Authorization"] == "Basic abc"
+    sent = httpx.Headers(captured["headers"])
+    assert sent.get_list("Authorization") == ["Basic abc"]
 
 
 @pytest.mark.asyncio

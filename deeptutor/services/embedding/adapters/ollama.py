@@ -61,12 +61,12 @@ class OllamaEmbeddingAdapter(BaseEmbeddingAdapter):
         payload["keep_alive"] = "5m"
 
         url = self.base_url
-        headers = {str(k): str(v) for k, v in self.extra_headers.items()}
 
         # Ollama itself ignores auth, but reverse proxies in front of it
         # (Open WebUI, gateways) need the configured key. Skip the local
         # placeholder key; explicit extra headers still take precedence.
-        headers: dict[str, str] = {}
+        # httpx.Headers so that e.g. `authorization` replaces `Authorization`.
+        headers = httpx.Headers()
         api_key = self._key_pool.next() if self._key_pool else str(self.api_key or "").strip()
         if api_key and api_key != "sk-no-key-required":
             headers["Authorization"] = f"Bearer {api_key}"
