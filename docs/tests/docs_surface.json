@@ -90,7 +90,8 @@
         "uninstall"
       ],
       "provider": [
-        "login"
+        "login",
+        "refresh-models"
       ],
       "session": [
         "delete",
@@ -287,6 +288,7 @@
     "/api/knowledge-bases/{kb_name}/github-source",
     "/api/knowledge-bases/{kb_name}/github-source/{source_id}",
     "/api/knowledge-bases/{kb_name}/github-sources",
+    "/api/knowledge-bases/{kb_name}/ima-files",
     "/api/knowledge-bases/{kb_name}/indexing-policy",
     "/api/knowledge-bases/{kb_name}/indexing-readiness",
     "/api/knowledge-bases/{kb_name}/indexing-run",
@@ -349,6 +351,7 @@
     "/api/mastery-paths/topics/{path_id}/review-strategy",
     "/api/mastery-paths/topics/{path_id}/sessions",
     "/api/mastery-paths/topics/{path_id}/sessions/{session_id}/mode",
+    "/api/mastery-paths/topics/{path_id}/sources",
     "/api/memory/backup",
     "/api/memory/doc/{layer}/{key}",
     "/api/memory/doc/{layer}/{key}/apply",
@@ -443,6 +446,8 @@
     "/api/partners/{partner_id}/links",
     "/api/partners/{partner_id}/links/code",
     "/api/partners/{partner_id}/links/{key}",
+    "/api/partners/{partner_id}/scheduled-tasks",
+    "/api/partners/{partner_id}/scheduled-tasks/{job_id}",
     "/api/partners/{partner_id}/sessions",
     "/api/partners/{partner_id}/sessions/archive",
     "/api/partners/{partner_id}/sessions/branch",
@@ -594,6 +599,10 @@
     "/api/settings/providers/codebuddy/auth/logout",
     "/api/settings/providers/codebuddy/auth/start",
     "/api/settings/providers/codebuddy/auth/status",
+    "/api/settings/providers/github-copilot/auth/cancel",
+    "/api/settings/providers/github-copilot/auth/logout",
+    "/api/settings/providers/github-copilot/auth/start",
+    "/api/settings/providers/github-copilot/auth/status",
     "/api/settings/providers/openai-codex/models/reasoning-effort",
     "/api/settings/providers/openai-codex/models/refresh",
     "/api/settings/providers/openai-codex/oauth/cancel",
@@ -633,6 +642,14 @@
     "/api/settings/workspace/data/operations",
     "/api/settings/workspace/data/operations/{operation_id}/recover",
     "/api/settings/workspace/data/preview",
+    "/api/settings/workspace/files",
+    "/api/settings/workspace/files/folders",
+    "/api/settings/workspace/files/grant",
+    "/api/settings/workspace/files/preview",
+    "/api/settings/workspace/files/rename",
+    "/api/settings/workspace/files/restore",
+    "/api/settings/workspace/files/trash",
+    "/api/settings/workspace/files/upload",
     "/api/settings/workspace/folders",
     "/api/settings/workspace/knowledge-bases/move",
     "/api/settings/workspace/knowledge-bases/preview-move",
@@ -738,7 +755,7 @@
     "/openapi.json",
     "/redoc"
   ],
-  "version": "1.7.4",
+  "version": "1.7.5",
   "ws": [
     "/ws",
     "/ws/books",

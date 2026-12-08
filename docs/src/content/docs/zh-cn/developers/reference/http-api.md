@@ -536,6 +536,7 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `GET` | `/api/knowledge-bases` |
 | `GET` | `/api/knowledge-bases/list` |
 | `GET` | `/api/knowledge-bases/{kb_name}` |
+| `GET` | `/api/knowledge-bases/{kb_name}/ima-files` |
 | `GET` | `/api/knowledge-bases/{kb_name}/files` |
 | `POST` | `/api/knowledge-bases/{kb_name}/folders` |
 | `POST` | `/api/knowledge-bases/{kb_name}/files/move` |
@@ -606,6 +607,7 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `POST` | `/api/mastery-paths/topics/draft` |
 | `POST` | `/api/mastery-paths/topics` |
 | `GET` | `/api/mastery-paths/topics/{path_id}` |
+| `PUT` | `/api/mastery-paths/topics/{path_id}/sources` |
 | `GET` | `/api/mastery-paths/topics/{path_id}/review-settings` |
 | `PUT` | `/api/mastery-paths/topics/{path_id}/review-settings` |
 | `GET` | `/api/mastery-paths/review-strategies` |
@@ -768,6 +770,9 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `GET` | `/api/partners/{partner_id}/links` |
 | `DELETE` | `/api/partners/{partner_id}/links/{key:path}` |
 | `GET` | `/api/partners/{partner_id}/history` |
+| `GET` | `/api/partners/{partner_id}/scheduled-tasks/{job_id}` |
+| `PUT` | `/api/partners/{partner_id}/scheduled-tasks/{job_id}` |
+| `POST` | `/api/partners/{partner_id}/scheduled-tasks` |
 | `GET` | `/api/partners/{partner_id}/history/page` |
 | `GET` | `/api/partners/{partner_id}/web-continuity` |
 | `PUT` | `/api/partners/{partner_id}/web-continuity` |
@@ -1158,6 +1163,10 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `POST` | `/api/settings/providers/codebuddy/auth/start` |
 | `POST` | `/api/settings/providers/codebuddy/auth/cancel` |
 | `POST` | `/api/settings/providers/codebuddy/auth/logout` |
+| `GET` | `/api/settings/providers/github-copilot/auth/status` |
+| `POST` | `/api/settings/providers/github-copilot/auth/start` |
+| `POST` | `/api/settings/providers/github-copilot/auth/cancel` |
+| `POST` | `/api/settings/providers/github-copilot/auth/logout` |
 | `POST` | `/api/settings/providers/openai-codex/models/reasoning-effort` |
 | `GET` | `/api/settings/catalog` |
 | `GET` | `/api/settings/network` |
@@ -1263,6 +1272,22 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `GET` | `/api/settings/workspace` |
 | `POST` | `/api/settings/workspace/validate` |
 | `PUT` | `/api/settings/workspace` |
+
+#### `workspace_files:router` — `/api/settings/workspace` · admin
+
+| 方法 | 路径 |
+| --- | --- |
+| `GET` | `/api/settings/workspace/files` |
+| `GET` | `/api/settings/workspace/files/grant` |
+| `POST` | `/api/settings/workspace/files/grant` |
+| `DELETE` | `/api/settings/workspace/files/grant` |
+| `POST` | `/api/settings/workspace/files/folders` |
+| `POST` | `/api/settings/workspace/files/upload` |
+| `PATCH` | `/api/settings/workspace/files/rename` |
+| `DELETE` | `/api/settings/workspace/files` |
+| `GET` | `/api/settings/workspace/files/trash` |
+| `POST` | `/api/settings/workspace/files/restore` |
+| `GET` | `/api/settings/workspace/files/preview` |
 
 #### `skills:router` — `/api/skills` · learning
 

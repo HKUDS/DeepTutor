@@ -2,7 +2,7 @@ name: Docs surface
 
 on:
   pull_request:
-    branches: [feat/public-docs]
+    branches: [dev, main]
     types: [opened, synchronize, reopened, edited]
 
 permissions:
