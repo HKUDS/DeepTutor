@@ -151,16 +151,20 @@ test('a restore that cannot read its backup still leaves the workspace intact', 
   assert.equal(await readFile(path.join(home, 'data/user/settings/interface.json'), 'utf8'), '{"language":"en"}');
 });
 
-test('a restore conflict does not leave earlier files partially restored', async t => {
+test('a linked target type conflict does not leave earlier files partially restored', async t => {
   const { root, home } = await workspace(t);
   const backup = path.join(root, 'backups/before-1.7.3');
   await snapshotWorkspace(home, backup);
 
   await writeFile(path.join(home, 'active.json'), '{"runtimeId":"1.7.3-x64"}');
   await unlink(path.join(home, 'data/user/settings/interface.json'));
-  await mkdir(path.join(home, 'data/user/settings/interface.json'));
+  const linkedTarget = path.join(root, 'protected-target');
+  await mkdir(linkedTarget);
+  await writeFile(path.join(linkedTarget, 'keep'), 'untouched');
+  await link(linkedTarget, path.join(home, 'data/user/settings/interface.json'));
 
-  await assert.rejects(restoreWorkspace(backup, home));
+  await assert.rejects(restoreWorkspace(backup, home), /Workspace restore type conflict/);
+  assert.equal(await readFile(path.join(home, 'data/user/settings/interface.json/keep'), 'utf8'), 'untouched');
   assert.equal(await readFile(path.join(home, 'active.json'), 'utf8'), '{"runtimeId":"1.7.3-x64"}');
   await assert.rejects(readFile(path.join(home, 'data/user/settings/interface.json'), 'utf8'));
 });

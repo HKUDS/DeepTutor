@@ -164,10 +164,13 @@ async function planRestore(backup, destination, changes, ancestors) {
   });
   const target = entry ? await realpath(destination) : destination;
   const to = entry?.isSymbolicLink() ? await stat(target) : entry;
-  if (to && (from.isDirectory() ? !to.isDirectory() : !to.isFile())) {
+  const typeChanged = to && (from.isDirectory() ? !to.isDirectory() : !to.isFile());
+  // A failed upgrade can replace an ordinary file with a directory or vice
+  // versa. Replace that entry as a unit, but never change a link target's type.
+  if (typeChanged && (entry.isSymbolicLink() || (!to.isDirectory() && !to.isFile()))) {
     throw new Error(`Workspace restore type conflict at ${destination}`);
   }
-  if (!to || from.isFile()) {
+  if (!to || from.isFile() || typeChanged) {
     changes.push({ source, target, exists: Boolean(to), directory: from.isDirectory() });
     return;
   }
