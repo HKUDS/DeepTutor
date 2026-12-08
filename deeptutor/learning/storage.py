@@ -297,6 +297,33 @@ class LearningTransaction:
         ).fetchone()
         return self._interaction_from_row(row)
 
+    def reviewed_clarification(self, interaction: MasteryInteraction) -> bool:
+        """Check that the current reply, not a superseded one, was left ungraded."""
+        result = interaction.result
+        if not (
+            interaction.question.question_type in {"open", "short"}
+            and not interaction.question.visual_context
+            and result.get("final") is False
+            and result.get("needs_clarification") is True
+            and result.get("result") == "ungraded"
+        ):
+            return False
+        # A revised answer may still carry the previous non-final receipt.
+        # Match the last durable event for this card before allowing archival.
+        row = self._conn.execute(
+            """
+            SELECT event_type FROM mastery_events
+            WHERE path_id = ?
+              AND event_type IN ('interaction.answered', 'assessment.revised',
+                                 'practice.ungraded', 'attempt.recorded')
+              AND coalesce(json_extract(payload_json, '$.interaction_id'),
+                           json_extract(payload_json, '$.question_id')) = ?
+            ORDER BY id DESC LIMIT 1
+            """,
+            (self.progress.book_id, interaction.interaction_id),
+        ).fetchone()
+        return row is not None and row[0] == "practice.ungraded"
+
     def active_interaction(self) -> MasteryInteraction | None:
         placeholders = ",".join("?" for _ in _ACTIVE_INTERACTION_STATES)
         row = self._conn.execute(
