@@ -35,6 +35,12 @@
   transform-origin: bottom right;
 }
 
+.captionMenu:global(.dt-popover) {
+  inset: calc(100% + 4px) 0 auto auto;
+  width: min(13rem, calc(100vw - 3rem));
+  transform-origin: top right;
+}
+
 @container feature-page (min-width: 700px) {
   .layout {
     flex: 1;

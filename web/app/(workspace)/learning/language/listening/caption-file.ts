@@ -5,6 +5,17 @@ export type ImportedCaptionCue = SchemaCaptionCue & { end_seconds: number }
 const VTT_TIME = /^(?:(\d{2,}):)?([0-5]\d):([0-5]\d)\.(\d{3})$/
 const SRT_TIME = /^(\d{2,}):([0-5]\d):([0-5]\d)[,.](\d{3})$/
 const TIMING_LINE = /^(\S+)[ \t]+-->[ \t]+(\S+)(?:[ \t]+.*)?$/
+const CAPTION_SCRIPTS = [
+  /\p{Script=Latin}/gu,
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu,
+  /\p{Script=Hangul}/gu,
+  /\p{Script=Cyrillic}/gu,
+  /\p{Script=Greek}/gu,
+  /\p{Script=Arabic}/gu,
+  /\p{Script=Hebrew}/gu,
+  /\p{Script=Devanagari}/gu,
+  /\p{Script=Thai}/gu,
+]
 const TEXT_ENTITIES: Readonly<Record<string, string>> = {
   amp: '&',
   apos: "'",
@@ -14,6 +25,31 @@ const TEXT_ENTITIES: Readonly<Record<string, string>> = {
   nbsp: '\u00a0',
   quot: '"',
   rlm: '\u200f',
+}
+
+function predominantScript(line: string) {
+  const letters = line.match(/\p{L}/gu) ?? []
+  const text = letters.join('')
+  return CAPTION_SCRIPTS.findIndex(script => (text.match(script)?.length ?? 0) * 2 > letters.length)
+}
+
+/** Identify a single change of script between the source lines and a following translation. */
+export function splitCaptionTranslation(text: string) {
+  const lines = text.split(/\r?\n/)
+  if (lines.length < 2) return null
+
+  const scripts = lines.map(predominantScript)
+  const sourceScript = scripts.find(script => script !== -1)
+  const translationIndex = scripts.findIndex(script => script !== -1 && script !== sourceScript)
+  if (translationIndex === -1) return null
+
+  const translationScript = scripts[translationIndex]
+  if (scripts.slice(translationIndex + 1).some(script => script !== -1 && script !== translationScript)) return null
+
+  return {
+    original: lines.slice(0, translationIndex).join('\n'),
+    translation: lines.slice(translationIndex).join('\n'),
+  }
 }
 
 function timestampSeconds(value: string, pattern: RegExp) {

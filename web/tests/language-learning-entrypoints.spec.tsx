@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import LanguageLearningPage from '@/app/(workspace)/learning/language/page'
 import ListeningPage from '@/app/(workspace)/learning/language/listening/page'
@@ -105,7 +105,11 @@ it('shows the local video playback error without reopening the import form', asy
     fireEvent.change(input, { target: { files: [new File([], 'clip.mp4', { type: 'video/mp4' })] } })
     const video = await screen.findByLabelText('clip.mp4')
     expect(video).toHaveAttribute('src', '/api/listening/sessions/local-video/media?dt_workspace=')
-    expect(screen.getByRole('status')).toHaveTextContent('当前视频暂无字幕。')
+    const captions = within(screen.getByRole('region', { name: '字幕' }))
+    expect(captions.getByRole('status')).toHaveTextContent('当前视频暂无字幕。')
+    expect(captions.queryByRole('heading')).not.toBeInTheDocument()
+    expect(captions.getByRole('button', { name: '导入字幕' })).toHaveAccessibleDescription('支持 .vtt 和 .srt 格式文件')
+    expect(captions.getByText('支持 .vtt 和 .srt 格式文件')).toBeVisible()
     expect(screen.queryByLabelText('听力材料链接')).toBeNull()
 
     fireEvent.error(video)
@@ -184,22 +188,46 @@ it('shows the Bilibili player and lets imported captions override the platform t
       target: { files: [new File(['1\n00:00:19,000 --> 00:00:21,000\nImported caption.'], 'lesson.srt')] },
     })
     expect(await screen.findByText('Imported caption.')).toBeVisible()
-    expect(screen.getByText('lesson.srt')).toBeVisible()
+    expect(screen.getByText('lesson.srt')).toHaveAttribute('title', 'lesson.srt')
+    expect(screen.queryByRole('button', { name: '导入字幕' })).not.toBeInTheDocument()
+    expect(screen.queryByText('支持 .vtt 和 .srt 格式文件')).not.toBeInTheDocument()
 
     await act(async () => completeCaptions(Response.json({
       language: 'en', cues: [{ start_seconds: 18.5, text: 'This is the second part.' }],
     })))
     expect(screen.queryByText('This is the second part.')).toBeNull()
 
+    const options = screen.getByRole('button', { name: '字幕选项' })
+    fireEvent.click(options)
+    const replace = screen.getByRole('menuitem', { name: '更换字幕' })
+    expect(replace).toHaveFocus()
+    expect(replace).toHaveAccessibleDescription('支持 .vtt 和 .srt 格式文件')
+    const openFilePicker = vi.spyOn(subtitleInput as HTMLInputElement, 'click')
+    fireEvent.click(replace)
+    expect(openFilePicker).toHaveBeenCalledOnce()
+    expect(options).toHaveFocus()
     fireEvent.change(subtitleInput, {
       target: { files: [new File(['broken file'], 'broken.vtt')] },
     })
     expect(await screen.findByRole('alert')).toHaveTextContent('请选择有效的 VTT 或 SRT 字幕文件')
     expect(screen.getByText('Imported caption.')).toBeVisible()
 
-    fireEvent.click(screen.getByRole('button', { name: '移除' }))
+    fireEvent.click(options)
+    fireEvent.click(screen.getByRole('menuitem', { name: '更换字幕' }))
+    fireEvent.change(subtitleInput, {
+      target: { files: [new File(['WEBVTT\n\n00:52.000 --> 00:54.000\nReplacement caption.\n替换后的字幕。'], 'replacement.vtt')] },
+    })
+    expect(await screen.findByText('Replacement caption.')).not.toHaveClass('italic')
+    expect(screen.getByText('替换后的字幕。')).toHaveClass('mt-2', 'text-base', 'italic', 'text-muted-foreground')
+    expect(screen.getByText('0:52')).toHaveClass('bg-muted', 'font-mono', 'text-sm')
+    expect(screen.getByText('replacement.vtt')).toBeVisible()
+    expect(screen.queryByText('Imported caption.')).not.toBeInTheDocument()
+
+    fireEvent.click(options)
+    fireEvent.click(screen.getByRole('menuitem', { name: '移除字幕' }))
     expect(await screen.findByText('This is the second part.')).toBeVisible()
-    expect(screen.queryByText('Imported caption.')).toBeNull()
+    expect(screen.queryByText('Replacement caption.')).toBeNull()
+    expect(screen.getByRole('button', { name: '导入字幕' })).toHaveFocus()
     await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
   } finally {
     unmount()

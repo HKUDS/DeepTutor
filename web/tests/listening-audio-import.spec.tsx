@@ -136,7 +136,9 @@ it('keeps imported subtitles within the open listening session', async () => {
   const pendingRead = new Promise<ArrayBuffer>(resolve => { finishRead = resolve })
   vi.spyOn(file, 'arrayBuffer').mockReturnValue(pendingRead)
   await user.upload(subtitleInput, file)
-  expect(screen.getByRole('button', { name: 'Importing…' })).toBeDisabled()
+  expect(screen.getByRole('status')).toHaveTextContent('Importing…')
+  await user.click(screen.getByRole('button', { name: 'Caption options' }))
+  expect(screen.getByRole('menuitem', { name: 'Replace captions' })).toHaveAttribute('aria-disabled', 'true')
 
   rerender(<ListeningWorkspace key="second" sessionId="second" />)
   await screen.findByLabelText('second.mp3')

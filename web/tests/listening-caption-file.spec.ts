@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readCaptionFile } from '@/app/(workspace)/learning/language/listening/caption-file'
+import { readCaptionFile, splitCaptionTranslation } from '@/app/(workspace)/learning/language/listening/caption-file'
 
 describe('listening caption file import', () => {
   it('reads WebVTT cue IDs, time ranges, settings, and multiline payloads', async () => {
@@ -45,5 +45,23 @@ describe('listening caption file import', () => {
     ['unsupported.ass', '1\n00:00:01,000 --> 00:00:02,000\nA valid SRT cue'],
   ])('rejects an unsupported or unreadable file %s', async (name, content) => {
     await expect(readCaptionFile(new File([content], name))).rejects.toThrow()
+  })
+})
+
+describe('listening caption translation display', () => {
+  it('keeps wrapped source lines together and separates a following translation', () => {
+    expect(splitCaptionTranslation("Today's vlog is coming at you\nfrom Guam.\n今天的vlog是我在关岛拍的。")).toEqual({
+      original: "Today's vlog is coming at you\nfrom Guam.",
+      translation: '今天的vlog是我在关岛拍的。',
+    })
+  })
+
+  it.each([
+    'Listen and repeat.',
+    'Listen and repeat.\nOne more time.',
+    'He said 你好.\nThen he smiled.',
+    'Hello.\n你好。\nHow are you?',
+  ])('preserves captions that do not have a clear script boundary', text => {
+    expect(splitCaptionTranslation(text)).toBeNull()
   })
 })

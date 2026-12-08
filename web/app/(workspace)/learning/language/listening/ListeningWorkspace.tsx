@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowLeft, Captions, Ellipsis, ExternalLink, FolderOpen, Headphones } from 'lucide-react'
+import { ArrowLeft, Ellipsis, ExternalLink, FileText, FolderOpen, Headphones, Loader2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FeaturePage, PageHeader, pageActionClass } from '@/components/layout/FeaturePage'
@@ -12,9 +12,10 @@ import { getSessionOrganization } from '@/lib/session-api'
 import { notifySessionsChanged, subscribeSessionChanges } from '@/lib/session-events'
 import { scopedUrl } from '@/lib/workspace-scope'
 import { ApiError } from '@/shared/api/errors'
+import { Button } from '@/shared/ui/Button'
 import { useMenuPopover } from '@/shared/ui/useMenuPopover'
 import { ListeningPlayer } from './ListeningPlayer'
-import { readCaptionFile, type ImportedCaptionCue } from './caption-file'
+import { readCaptionFile, splitCaptionTranslation, type ImportedCaptionCue } from './caption-file'
 import {
   audioFileAccept,
   createListeningSession,
@@ -81,12 +82,89 @@ function ListeningSourceMenu({ url }: { url: string }) {
   )
 }
 
+function ImportedCaptionBar({ name, reading, onReplace, onRemove }: {
+  name: string
+  reading: boolean
+  onReplace: () => void
+  onRemove: () => void
+}) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const rootRef = useMenuPopover<HTMLDivElement>(open, setOpen)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const label = t('languageLearning.listening.captionActions')
+  const replaceLabel = t('languageLearning.listening.replaceCaptions')
+
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <FileText size={16} aria-hidden className="shrink-0 text-muted-foreground" />
+      <p className="min-w-0 flex-1 truncate text-sm" title={name}>{name}</p>
+      {reading && (
+        <>
+          <Loader2 size={15} aria-hidden className="shrink-0 animate-spin text-muted-foreground" />
+          <span className="sr-only" role="status">{t('languageLearning.listening.importing')}</span>
+        </>
+      )}
+      <div
+        ref={rootRef}
+        className="relative shrink-0"
+        onBlur={event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
+        }}
+      >
+        <Button
+          ref={triggerRef}
+          variant="ghost"
+          size="sm"
+          className="w-9 px-0"
+          aria-label={label}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          onClick={() => setOpen(value => !value)}
+        >
+          <Ellipsis size={18} aria-hidden />
+        </Button>
+        {open && (
+          <div role="menu" aria-label={label} className={`dt-popover ${styles.captionMenu}`}>
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              aria-label={replaceLabel}
+              aria-describedby="listening-replacement-formats"
+              aria-disabled={reading}
+              className="dt-menu-item aria-disabled:opacity-50"
+              onClick={() => {
+                if (reading) return
+                setOpen(false)
+                triggerRef.current?.focus()
+                onReplace()
+              }}
+            >
+              <span className="grid gap-0.5">
+                <span>{replaceLabel}</span>
+                <span id="listening-replacement-formats" className="text-xs text-muted-foreground">
+                  {t('languageLearning.listening.captionFormats')}
+                </span>
+              </span>
+            </button>
+            <button type="button" role="menuitem" tabIndex={-1} className="dt-menu-item" onClick={onRemove}>
+              {t('languageLearning.listening.removeCaptions')}
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   const { t } = useTranslation()
   const router = useRouter()
   const audioInput = useRef<HTMLInputElement>(null)
   const videoInput = useRef<HTMLInputElement>(null)
   const captionInput = useRef<HTMLInputElement>(null)
+  const focusCaptionImport = useRef(false)
   const importRequest = useRef<AbortController | null>(null)
   const retryImport = useRef<{ key: string; requestId: string } | null>(null)
   const captionRead = useRef<AbortController | null>(null)
@@ -167,6 +245,7 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
 
   function removeCaptionFile() {
     captionRead.current?.abort()
+    focusCaptionImport.current = true
     setCaptionImport(null)
   }
 
@@ -249,6 +328,7 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   const title = session?.title?.trim() || (media && ('name' in media ? media.name : media.video_id))
   const importedTrack = captionImport?.track
   const captionRows = importedTrack?.cues ?? currentCaptions?.captions?.cues ?? []
+  const hasCaptions = captionRows.length > 0
   const readingCaptions = captionImport?.status === 'reading'
 
   return (
@@ -323,59 +403,91 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
             />
           </section>
 
-          <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm" aria-labelledby="listening-captions-heading">
-            <div className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-1">
-              <h2 id="listening-captions-heading" className="flex items-center gap-2 text-sm font-semibold">
-                <Captions size={17} aria-hidden className="shrink-0 text-muted-foreground" />
-                {t('languageLearning.listening.captions')}
-              </h2>
-              <input ref={captionInput} type="file" accept=".vtt,.srt" hidden onChange={selectCaptionFile} />
-              <button
-                type="button"
-                className={pageActionClass('secondary')}
-                disabled={readingCaptions}
-                onClick={() => captionInput.current?.click()}
-              >
-                {t(readingCaptions ? 'languageLearning.listening.importing' : 'languageLearning.listening.importCaptions')}
-              </button>
-            </div>
-            {importedTrack && (
-              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-4 py-1">
-                <p className="min-w-0 truncate text-xs text-muted-foreground" title={importedTrack.name}>
-                  {importedTrack.name}
+          <section
+            className="flex min-h-0 min-w-0 flex-col rounded-2xl border border-border bg-card shadow-sm"
+            aria-label={t('languageLearning.listening.captions')}
+          >
+            <input ref={captionInput} type="file" accept=".vtt,.srt" hidden onChange={selectCaptionFile} />
+            <div className={hasCaptions
+              ? 'shrink-0 border-b border-border px-4 py-2'
+              : 'flex min-h-56 flex-1 flex-col items-center justify-center gap-4 px-6 py-10 text-center'}
+            >
+              {!hasCaptions && (
+                <p role="status" className="text-lg font-medium text-foreground">
+                  {t(remoteVideo && !currentCaptions
+                    ? 'languageLearning.listening.loadingCaptions'
+                    : currentCaptions && !currentCaptions.captions
+                      ? 'languageLearning.listening.captionError'
+                      : audio
+                        ? 'languageLearning.listening.noAudioCaptions'
+                        : 'languageLearning.listening.noCaptions')}
                 </p>
-                <button type="button" className={pageActionClass('secondary')} onClick={removeCaptionFile}>
-                  {t('Remove')}
-                </button>
-              </div>
-            )}
-            {captionImport?.status === 'error' && (
-              <p role="alert" className="shrink-0 px-4 pt-3 text-sm text-destructive">
-                {t('languageLearning.listening.invalidCaptionFile')}
-              </p>
-            )}
-            {captionRows.length === 0 ? (
-              <p role="status" className="px-4 py-6 text-sm text-muted-foreground">
-                {t(remoteVideo && !currentCaptions
-                  ? 'languageLearning.listening.loadingCaptions'
-                  : currentCaptions && !currentCaptions.captions
-                    ? 'languageLearning.listening.captionError'
-                    : audio
-                      ? 'languageLearning.listening.noAudioCaptions'
-                      : 'languageLearning.listening.noCaptions')}
-              </p>
-            ) : (
+              )}
+              {importedTrack ? (
+                <ImportedCaptionBar
+                  name={importedTrack.name}
+                  reading={readingCaptions}
+                  onReplace={() => captionInput.current?.click()}
+                  onRemove={removeCaptionFile}
+                />
+              ) : (
+                <div className={hasCaptions ? 'flex justify-end' : 'flex flex-col items-center gap-2'}>
+                  <Button
+                    ref={button => {
+                      if (button && focusCaptionImport.current) {
+                        focusCaptionImport.current = false
+                        button.focus()
+                      }
+                    }}
+                    aria-describedby={hasCaptions ? undefined : 'listening-caption-formats'}
+                    variant={hasCaptions ? 'secondary' : 'primary'}
+                    size={hasCaptions ? 'sm' : 'lg'}
+                    className={hasCaptions ? undefined : 'px-7'}
+                    disabled={readingCaptions}
+                    onClick={() => captionInput.current?.click()}
+                  >
+                    {t(readingCaptions ? 'languageLearning.listening.importing' : 'languageLearning.listening.importCaptions')}
+                  </Button>
+                  {!hasCaptions && (
+                    <p id="listening-caption-formats" className="text-sm text-muted-foreground">
+                      {t('languageLearning.listening.captionFormats')}
+                    </p>
+                  )}
+                </div>
+              )}
+              {captionImport?.status === 'error' && (
+                <p
+                  role="alert"
+                  className={`text-sm text-destructive${hasCaptions ? ' mt-2' : ''}`}
+                >
+                  {t('languageLearning.listening.invalidCaptionFile')}
+                </p>
+              )}
+            </div>
+            {hasCaptions && (
               <ol
-                className={`${styles.captions} divide-y divide-border overflow-y-auto px-4 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring`}
+                className={`${styles.captions} divide-y divide-border overflow-y-auto rounded-b-2xl px-4 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring`}
                 lang={importedTrack ? undefined : currentCaptions?.captions?.language || undefined}
                 tabIndex={0}
               >
-                {captionRows.map(({ start_seconds: start, text }, index) => (
-                  <li key={index} className="grid grid-cols-[3.75rem_minmax(0,1fr)] gap-3 py-3.5 text-lg leading-7">
-                    <span className="text-xs leading-7 text-muted-foreground tabular-nums">{formatCueTime(start)}</span>
-                    <span className="whitespace-pre-line break-words">{text}</span>
-                  </li>
-                ))}
+                {captionRows.map(({ start_seconds: start, text }, index) => {
+                  const bilingual = splitCaptionTranslation(text)
+                  return (
+                    <li key={index} className="grid grid-cols-[minmax(3.75rem,max-content)_minmax(0,1fr)] gap-3 py-3.5 text-lg leading-7">
+                      <span className="mt-0.5 self-start justify-self-start rounded-md bg-muted px-1.5 py-0.5 font-mono text-sm font-medium leading-5 text-foreground tabular-nums">
+                        {formatCueTime(start)}
+                      </span>
+                      <span className="whitespace-pre-line break-words">
+                        {bilingual?.original ?? text}
+                        {bilingual && (
+                          <i className="mt-2 block text-base italic leading-6 text-muted-foreground">
+                            {bilingual.translation}
+                          </i>
+                        )}
+                      </span>
+                    </li>
+                  )
+                })}
               </ol>
             )}
           </section>
