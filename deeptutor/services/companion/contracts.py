@@ -238,7 +238,7 @@ class CompanionSettings:
     paused: bool = False
     quiet_start: str = "23:00"  # local "HH:MM"; equal start/end disables quiet hours
     quiet_end: str = "08:00"
-    timezone: str = ""  # IANA; "" = server zone
+    timezone: str = ""  # IANA; "" = the agreement's zone, else the server's
 
 
 # ── Provider interfaces ─────────────────────────────────────────────
