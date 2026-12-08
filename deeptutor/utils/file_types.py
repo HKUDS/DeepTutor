@@ -264,42 +264,60 @@ class FileTypeRouter:
             unsupported=unsupported,
         )
 
-    # latin-1 accepts every byte, so anything listed after it never runs.
-    # cp1254 differs from cp1252 only in six Icelandic letters it reuses for ğ ı ş Ğ İ Ş.
+    # latin-1 accepts every byte, so it must stay last: anything listed after it
+    # never runs. cp1252 sits just before it so Western European smart quotes stop
+    # falling through to latin-1 control characters.
+    # cp1254 is deliberately *not* in this chain. It decodes every byte cp1252 does
+    # except for six letters (0xD0 0xDD 0xDE 0xF0 0xFD 0xFE), where Turkish Ğ İ Ş ğ ı ş
+    # replace Ð Ý Þ ð ý þ. Guessing it here would silently rewrite Icelandic,
+    # Portuguese and Faroese text (`Góðan daginn! Þór borðar brauð.`), so a Turkish
+    # corpus has to ask for it explicitly through ``encoding``.
     TEXT_DECODING_CANDIDATES = (
         "utf-8",
         "utf-8-sig",
         "gbk",
         "gb2312",
         "gb18030",
-        "cp1254",
         "cp1252",
         "latin-1",
     )
 
     @classmethod
-    def decode_bytes(cls, data: bytes) -> str:
+    def decode_bytes(cls, data: bytes, encoding: str | None = None) -> str:
         """Decode raw bytes using the same fallback chain as read_text_file.
 
         Used by the chat-attachment extractor so path-based and bytes-based
         callers share one source of truth for supported encodings.
+
+        ``encoding`` lets a caller that knows the language (for example a Windows
+        Turkish corpus) pin a single-byte codec such as ``cp1254`` ahead of the
+        chain. Unknown names and undecodable input fall back to the chain, so the
+        parameter can never make decoding fail.
         """
-        for encoding in cls.TEXT_DECODING_CANDIDATES:
+        if encoding:
             try:
                 return data.decode(encoding)
+            except (UnicodeDecodeError, LookupError):
+                pass
+        for candidate in cls.TEXT_DECODING_CANDIDATES:
+            try:
+                return data.decode(candidate)
             except UnicodeDecodeError:
                 continue
         return data.decode("utf-8", errors="replace")
 
     @classmethod
-    async def read_text_file(cls, file_path: str) -> str:
+    async def read_text_file(cls, file_path: str, encoding: str | None = None) -> str:
         """Read a text file with automatic encoding detection."""
-        for encoding in cls.TEXT_DECODING_CANDIDATES:
+        candidates = cls.TEXT_DECODING_CANDIDATES
+        if encoding:
+            candidates = (encoding, *candidates)
+        for candidate in candidates:
             try:
-                with open(file_path, "r", encoding=encoding) as f:
+                with open(file_path, "r", encoding=candidate) as f:
                     text = f.read()
                 break
-            except UnicodeDecodeError:
+            except (UnicodeDecodeError, LookupError):
                 continue
 
         else:
