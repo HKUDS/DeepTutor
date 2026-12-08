@@ -1,8 +1,29 @@
 ---
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
 // Social icons rendered from the SAME custom marks used on eduhub, at matching
 // optical sizes (GitHub fills its 16-viewBox → 17px; Discord/WeChat sit in a
 // 24-viewBox with vertical padding → 23px) so all three sites look identical.
 const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+const isArchive = process.env.DOCS_ARCHIVE === "1";
+
+function resolveDocsVersion(): string {
+  const fromEnv = (process.env.DOCS_VERSION || "").trim().replace(/^v/i, "");
+  if (fromEnv) return fromEnv;
+  try {
+    const versionFile = readFileSync(
+      path.resolve(process.cwd(), "../deeptutor/__version__.py"),
+      "utf8",
+    );
+    const match = versionFile.match(/"([^"]+)"/);
+    if (match?.[1]) return match[1];
+  } catch {}
+  return "latest";
+}
+
+const docsVersion = resolveDocsVersion();
+const isZh = Astro.url.pathname.startsWith(`${base}/zh-cn`) || Astro.url.pathname === `${base}/zh-cn`;
 const pageURL = new URL(
   Astro.url.pathname,
   Astro.site ?? "https://docs.deeptutor.info",
@@ -17,6 +38,19 @@ const wechatURL = "https://github.com/HKUDS/DeepTutor/issues/78";
 ---
 
 <div class="dt-actions">
+  <label class="dt-version" aria-label={isZh ? "文档版本" : "Documentation version"}>
+    <select
+      class="dt-version-select"
+      data-version-select
+      data-current-version={docsVersion}
+      data-is-archive={isArchive ? "1" : "0"}
+      aria-label={isZh ? "切换文档版本" : "Switch documentation version"}
+    >
+      <option value={isArchive ? `/v/${docsVersion}/` : "/"} selected>
+        {isArchive ? `v${docsVersion}` : `v${docsVersion} (${isZh ? "最新" : "latest"})`}
+      </option>
+    </select>
+  </label>
   <a
     class="dt-report"
     href={issueURL}
@@ -72,19 +106,90 @@ const wechatURL = "https://github.com/HKUDS/DeepTutor/issues/78";
   </div>
 </div>
 
-<script is:inline define:vars={{ base }}>
+<script is:inline define:vars={{ base, docsVersion, isArchive }}>
   (() => {
-    if (window.__dtLocaleSwitcherPatched) return;
-    window.__dtLocaleSwitcherPatched = true;
-
     const basePrefix = (base || "").replace(/\/$/, "");
-    const zhPrefix = "/zh-cn";
     const stripBase = (path) => {
       if (basePrefix && (path === basePrefix || path.startsWith(`${basePrefix}/`))) {
         return path.slice(basePrefix.length) || "/";
       }
       return path;
     };
+
+    if (!window.__dtVersionSwitcherInit) {
+      window.__dtVersionSwitcherInit = true;
+
+      const initVersionSwitcher = async () => {
+        const selects = document.querySelectorAll("[data-version-select]");
+        const relPath = stripBase(window.location.pathname);
+        const isZhNow = relPath === "/zh-cn" || relPath.startsWith("/zh-cn/");
+
+        if (isArchive && !document.getElementById("dt-archive-banner")) {
+          const banner = document.createElement("div");
+          banner.id = "dt-archive-banner";
+          banner.className = "dt-archive-banner";
+          const latestHref = relPath.startsWith("/") ? relPath : `/${relPath}`;
+          banner.innerHTML = isZhNow
+            ? `<span>你正在查看 <strong>v${docsVersion}</strong> 历史归档文档。</span><a href="${latestHref}">切换到最新版 →</a>`
+            : `<span>You are viewing archived documentation for <strong>v${docsVersion}</strong>.</span><a href="${latestHref}">Switch to latest →</a>`;
+          const main = document.querySelector("main") || document.body;
+          main.prepend(banner);
+        }
+
+        if (!selects.length) return;
+        try {
+          const res = await fetch("/versions.json", { cache: "no-cache" });
+          if (!res.ok) return;
+          const data = await res.json();
+          const versions = Array.isArray(data?.versions) ? data.versions : [];
+          if (!versions.length) return;
+          const latestVer = typeof data?.latest === "string" ? data.latest : docsVersion;
+
+          selects.forEach((select) => {
+            if (!(select instanceof HTMLSelectElement)) return;
+            select.innerHTML = "";
+
+            const latestOpt = document.createElement("option");
+            latestOpt.value = relPath;
+            latestOpt.textContent = isZhNow
+              ? `v${latestVer}（最新）`
+              : `v${latestVer} (latest)`;
+            latestOpt.selected = !isArchive;
+            select.appendChild(latestOpt);
+
+            versions.forEach((ver) => {
+              const opt = document.createElement("option");
+              const normalizedRel = relPath.startsWith("/") ? relPath : `/${relPath}`;
+              opt.value = `/v/${ver}${normalizedRel}`;
+              opt.textContent = `v${ver}`;
+              if (isArchive && ver === docsVersion) {
+                opt.selected = true;
+              }
+              select.appendChild(opt);
+            });
+
+            select.addEventListener("change", () => {
+              if (select.value && select.value !== window.location.pathname) {
+                window.location.assign(select.value);
+              }
+            });
+          });
+        } catch {
+          // Local dev or unseeded R2 — keep default single-version display.
+        }
+      };
+
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", initVersionSwitcher);
+      } else {
+        initVersionSwitcher();
+      }
+    }
+
+    if (window.__dtLocaleSwitcherPatched) return;
+    window.__dtLocaleSwitcherPatched = true;
+
+    const zhPrefix = "/zh-cn";
     const addBase = (path) => (basePrefix ? `${basePrefix}${path}` : path);
     const isZhPath = (path) => {
       const rel = stripBase(path);
@@ -178,7 +283,53 @@ const wechatURL = "https://github.com/HKUDS/DeepTutor/issues/78";
   .dt-actions {
     display: inline-flex;
     align-items: center;
-    gap: 12px;
+    gap: 10px;
+  }
+  .dt-version {
+    display: inline-flex;
+    align-items: center;
+  }
+  .dt-version-select {
+    appearance: auto;
+    padding: 5px 10px;
+    font-family:
+      "Geist",
+      -apple-system,
+      sans-serif;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.2;
+    color: var(--sl-color-gray-2);
+    background: var(--sl-color-bg);
+    border: 1px solid var(--sl-color-hairline);
+    border-radius: 999px;
+    cursor: pointer;
+    transition:
+      color 0.15s ease,
+      border-color 0.15s ease;
+  }
+  .dt-version-select:hover {
+    color: var(--sl-color-text);
+    border-color: var(--sl-color-text);
+  }
+  :global(.dt-archive-banner) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    margin: 0 0 16px;
+    padding: 10px 16px;
+    border-radius: 10px;
+    border: 1px solid var(--sl-color-orange-high, #d97706);
+    background: var(--sl-color-orange-low, rgba(217, 119, 6, 0.1));
+    color: var(--sl-color-text);
+    font-size: 14px;
+  }
+  :global(.dt-archive-banner a) {
+    font-weight: 600;
+    color: var(--sl-color-text-accent);
+    text-decoration: underline;
   }
   .dt-report {
     display: inline-flex;

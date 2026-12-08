@@ -2,11 +2,13 @@
 import { logos } from "virtual:starlight/user-images";
 import config from "virtual:starlight/user-config";
 
-// 文档页眉左上角：手绘 home 图标 + DeepTutor logo 一起跳回 deeptutor.info 落地页
-// （home 图标让可点性更明显）。紧邻其右是 EduHub 入口——原在左侧栏，移到顶部。
-const LANDING_URL = "https://deeptutor.info";
-const EDUHUB_URL = "https://eduhub.deeptutor.info";
+// 文档页眉左上角：手绘 home 图标 + DeepTutor logo 跳回本站首页；
+// 紧邻其右是站内开源 EduHub 目录入口。
 const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+const isZh = Astro.url.pathname.startsWith(`${base}/zh-cn`) || Astro.url.pathname === `${base}/zh-cn`;
+const root = isZh ? `${base}/zh-cn` : base;
+const LANDING_URL = `${root}/`;
+const EDUHUB_URL = `${root}/eduhub/`;
 ---
 
 <div class="dt-brand sl-flex">
@@ -46,7 +48,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "");
     }
     <img class="site-title-wordmark" src={`${base}/brand/color-word.png`} alt="DeepTutor" />
   </a>
-  <a class="dt-eduhub" href={EDUHUB_URL} target="_blank" rel="noopener">EduHub</a>
+  <a class="dt-eduhub" href={EDUHUB_URL}>EduHub</a>
 </div>
 
 <style>

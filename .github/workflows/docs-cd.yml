@@ -1,12 +1,20 @@
 name: Deploy Docs
 
-# Publishes the Astro/Starlight docs site (`docs/`) to Cloudflare Workers Static Assets
-# whenever a non-draft, non-prerelease GitHub Release is published (or on manual dispatch).
+# Publishes the Astro/Starlight open-source site (`docs/`, including Docs + EduHub)
+# to Cloudflare Workers Static Assets whenever a non-draft, non-prerelease GitHub
+# Release is published (or on manual dispatch).
+#
+# Release archiving:
+#   - Every published release deploys latest to `/` (Workers Static Assets) AND
+#     archives a frozen snapshot to Cloudflare R2 bucket `deeptutor-docs-archive`
+#     under `v/<version>/` while updating `versions.json`.
+#   - The Worker (`docs/worker/index.ts`) serves `/versions.json` and `/v/<version>/*`
+#     directly from R2.
 #
 # One-time repository setup (Settings -> Environments -> `docs-production`):
 #   Protection rules: limit deployments to `main` and release tags (`v*`).
 #   Secrets:
-#     - CLOUDFLARE_API_TOKEN   (Workers Scripts: Edit + Zone Custom Domains)
+#     - CLOUDFLARE_API_TOKEN   (Workers Scripts: Edit + Zone Custom Domains + Workers R2 Storage: Edit)
 #     - CLOUDFLARE_ACCOUNT_ID  (Cloudflare account owning `deeptutor-docs`)
 #   Optional Environment Variable:
 #     - DOCS_SITE              (defaults to `https://docs.deeptutor.info`;
@@ -21,6 +29,10 @@ on:
         description: "Git ref (branch or tag) to build and deploy (defaults to current branch)"
         required: false
         default: ""
+      archive_version:
+        description: "Optional version label (e.g. 1.7.5) to also archive into R2 under /v/<version>/"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -31,10 +43,11 @@ concurrency:
 
 env:
   WRANGLER_VERSION: "4.100.0"
+  DOCS_ARCHIVE_BUCKET: "deeptutor-docs-archive"
 
 jobs:
   deploy:
-    name: Build and deploy docs to Cloudflare Workers
+    name: Build, deploy, and archive docs to Cloudflare Workers + R2
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'release' &&
@@ -55,6 +68,27 @@ jobs:
               github.ref
             }}
 
+      - name: Resolve release version
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_ARCHIVE_VERSION: ${{ inputs.archive_version }}
+        run: |
+          if [ "$EVENT_NAME" = "release" ] && [ -n "$RELEASE_TAG" ]; then
+            ver="${RELEASE_TAG#v}"
+            echo "version=${ver}" >> "$GITHUB_OUTPUT"
+            echo "should_archive=true" >> "$GITHUB_OUTPUT"
+          elif [ -n "$INPUT_ARCHIVE_VERSION" ]; then
+            ver="${INPUT_ARCHIVE_VERSION#v}"
+            echo "version=${ver}" >> "$GITHUB_OUTPUT"
+            echo "should_archive=true" >> "$GITHUB_OUTPUT"
+          else
+            ver=$(python3 -c 'import re, pathlib; m = re.search(r"\"([^\"]+)\"", pathlib.Path("deeptutor/__version__.py").read_text()); print(m.group(1) if m else "latest")')
+            echo "version=${ver}" >> "$GITHUB_OUTPUT"
+            echo "should_archive=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Set up Node.js
         uses: actions/setup-node@v6
         with:
@@ -62,19 +96,23 @@ jobs:
           cache: npm
           cache-dependency-path: docs/package-lock.json
 
-      - name: Validate docs sources
-        run: python3 -X utf8 docs/scripts/check_docs.py
+      - name: Validate docs and EduHub sources
+        run: |
+          python3 -X utf8 docs/scripts/check_docs.py
+          python3 -X utf8 scripts/validate_eduhub.py
 
       - name: Install docs dependencies
         working-directory: docs
         run: npm ci
 
-      - name: Build production docs site
+      - name: Build production site (latest)
         working-directory: docs
         env:
           DOCS_SITE: ${{ vars.DOCS_SITE || 'https://docs.deeptutor.info' }}
           DOCS_BASE: "/"
           DOCS_NOINDEX: "0"
+          DOCS_VERSION: ${{ steps.meta.outputs.version }}
+          DOCS_ARCHIVE: "0"
           ASTRO_TELEMETRY_DISABLED: "1"
         run: npm run build
 
@@ -83,7 +121,7 @@ jobs:
           DOCS_BASE: "/"
         run: python3 -X utf8 docs/scripts/check_docs.py dist
 
-      - name: Deploy to Cloudflare Workers
+      - name: Deploy latest site to Cloudflare Workers
         working-directory: docs
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -96,13 +134,44 @@ jobs:
           npx --yes --package="wrangler@${WRANGLER_VERSION}" \
             wrangler deploy --config wrangler.toml
 
+      - name: Build archived release snapshot
+        if: steps.meta.outputs.should_archive == 'true'
+        working-directory: docs
+        env:
+          DOCS_SITE: ${{ vars.DOCS_SITE || 'https://docs.deeptutor.info' }}
+          DOCS_BASE: "/v/${{ steps.meta.outputs.version }}"
+          DOCS_NOINDEX: "1"
+          DOCS_VERSION: ${{ steps.meta.outputs.version }}
+          DOCS_ARCHIVE: "1"
+          ASTRO_TELEMETRY_DISABLED: "1"
+        run: npm run build
+
+      - name: Upload archived snapshot to Cloudflare R2
+        if: steps.meta.outputs.should_archive == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node docs/scripts/archive_release_r2.mjs \
+            --version "${{ steps.meta.outputs.version }}" \
+            --dir docs/dist \
+            --bucket "${DOCS_ARCHIVE_BUCKET}"
+
       - name: Verify live site
         env:
           DOCS_SITE: ${{ vars.DOCS_SITE || 'https://docs.deeptutor.info' }}
+          SHOULD_ARCHIVE: ${{ steps.meta.outputs.should_archive }}
+          VERSION: ${{ steps.meta.outputs.version }}
         run: |
-          for path in "/" "/zh-cn/"; do
+          for path in "/" "/zh-cn/" "/eduhub/" "/versions.json"; do
             url="${DOCS_SITE%/}${path}"
             status=$(curl -fsS -o /dev/null -w "%{http_code}" "$url")
             echo "GET $url -> HTTP $status"
             test "$status" = "200"
           done
+          if [ "$SHOULD_ARCHIVE" = "true" ]; then
+            url="${DOCS_SITE%/}/v/${VERSION}/"
+            status=$(curl -fsS -o /dev/null -w "%{http_code}" "$url")
+            echo "GET $url -> HTTP $status"
+            test "$status" = "200"
+          fi
