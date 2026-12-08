@@ -69,6 +69,21 @@ test("bare LaTeX inside a table cell stays inside its cell", () => {
   );
 });
 
+test("a trigger inside an open group or script does not split the expression", () => {
+  // `\tau` is an operand of the superscript group, not the start of a formula.
+  // Wrapping from the command would put a `$` inside `{…}` (`x^{($\tau)$}`)
+  // and break the surrounding expression.
+  assert.equal(normalizeMathMarkup("x^{(\\tau)}"), "x^{(\\tau)}");
+  assert.equal(normalizeMathMarkup("x^\\tau"), "x^\\tau");
+  assert.equal(normalizeMathMarkup("x^{2\\tau}"), "x^{2\\tau}");
+  // A top-level trigger later on the line still wraps normally; the open group
+  // ahead of it stays byte-for-byte intact.
+  assert.equal(
+    normalizeMathMarkup("\\t p_x^{(\\tau)}=\\prod_j \\t p_x'^{(j)}"),
+    "\\t p_x^{(\\tau)}=$\\prod_j \\t p_x'^{(j)}$",
+  );
+});
+
 test("bare single-letter scripts in question stems and options render as math (#2805)", () => {
   const cases = [
     ["谐振频率 f_0 = 20 MHz，品质因数 Q_0 = 100，通频带 B_{0.707} = 0.4 MHz。",
@@ -285,6 +300,51 @@ test("real formulas survive the same pass", () => {
 
 test("an unfinished formula is left alone while streaming", () => {
   assert.equal(normalizeMathMarkup("设 $x^2"), "设 $x^2");
+});
+
+// ---------------------------------------------------------------------------
+// display fences that were never closed
+// ---------------------------------------------------------------------------
+
+test("a display fence cut off mid-formula does not swallow the prose after it", () => {
+  // A reply cut at the model's output limit inside `$$…\Big\`; the continuation
+  // round starts the next section with no closing fence, so micromark would run
+  // one math block over every remaining line. The lesson below it must still
+  // render as prose.
+  const truncated = [
+    "所以",
+    "",
+    "$$\\{\\tau<\\infty\\}=\\Big\\{\\max_{t\\ge 0}\\big(S(t)-ct\\big)>u\\Big\\### 2（续）把破产改写成「一个随机变量的分布」",
+    "",
+    "定义最大总损失",
+    "",
+    "$$L=\\max_{t\\ge 0}\\big(S(t)-ct\\big)\\ \\ge 0 .$$",
+    "",
+    "破产概率就是 $L$ 的生存函数。",
+  ].join("\n");
+
+  const result = normalizeMathMarkup(truncated);
+
+  assert.ok(result.includes("\\$\\$\\{\\tau<\\infty\\}"), result);
+  assert.ok(result.includes("$$L=\\max"), result);
+  assert.ok(result.includes("破产概率就是 $L$ 的生存函数。"), result);
+  assert.equal(normalizeMathMarkup(result), result, "idempotent");
+});
+
+test("a fence alone on its line with no closer is escaped", () => {
+  const result = normalizeMathMarkup("引入\n\n$$\n\\frac{1}{2}\n\n结尾");
+  assert.ok(result.includes("\\$\\$"), result);
+  assert.ok(result.includes("结尾"), result);
+});
+
+test("a closed display block and a one-line $$ pair are left alone", () => {
+  for (const input of [
+    "$$\n\\frac{1}{2}\n$$",
+    "$$x +\ny\n$$",
+    "单行展示 $$x+y$$ 公式",
+  ]) {
+    assert.equal(normalizeMathMarkup(input), input);
+  }
 });
 
 // ---------------------------------------------------------------------------

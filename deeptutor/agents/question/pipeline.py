@@ -80,7 +80,7 @@ from deeptutor.runtime.stream_bus import StreamBus
 from deeptutor.services.config import parse_language
 from deeptutor.services.config.loader import get_capability_params
 from deeptutor.services.llm import get_llm_config, prepare_multimodal_messages
-from deeptutor.services.llm.reasoning_params import RETRY_REASONING_EFFORT
+from deeptutor.services.llm.reasoning_params import RETRY_REASONING_EFFORT, retry_effort_for
 from deeptutor.services.llm.request_compat import is_stream_options_unsupported
 from deeptutor.services.prompt import get_prompt_manager
 from deeptutor.services.prompt.language import append_language_directive
@@ -1852,6 +1852,9 @@ class QuestionPipeline:
     def _completion_kwargs(
         self, max_tokens: int, reasoning_effort: str | None = None
     ) -> dict[str, Any]:
+        # A structured retry may lower thinking, but must not turn it back on.
+        if reasoning_effort == RETRY_REASONING_EFFORT:
+            reasoning_effort = retry_effort_for(self.reasoning_effort)
         return build_completion_kwargs(
             temperature=self._temperature,
             model=self.model,

@@ -1954,17 +1954,16 @@ async def get_llamaindex_pipeline_config():
     """Read the LlamaIndex engine's retrieval + chunking knobs.
 
     ``retrieval_profile`` is what is *configured*; ``effective_retrieval_profile``
-    is what would actually run — a hybrid configuration degrades to vector-only
+    reflects installed dependencies — a hybrid configuration degrades to vector-only
     when the BM25 package is missing (e.g. Python 3.14 installs, #1792).
     """
     try:
         from deeptutor.services.config import get_runtime_settings_service
-
-        settings = get_runtime_settings_service().load_llamaindex()
-        from deeptutor.services.rag.pipelines.llamaindex.retrievers import (
+        from deeptutor.services.rag.pipelines.llamaindex.config import (
             effective_retrieval_profile,
         )
 
+        settings = get_runtime_settings_service().load_llamaindex()
         payload = dict(settings)
         payload["effective_retrieval_profile"] = effective_retrieval_profile(
             settings.get("retrieval_profile")
