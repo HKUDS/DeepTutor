@@ -115,6 +115,11 @@
       "id": "partners",
       "start": "deeptutor.services.partners.module_service:start_partners",
       "stop": "deeptutor.services.partners.module_service:stop_partners"
+    },
+    {
+      "id": "companion",
+      "start": "deeptutor.services.companion.module_service:start_companion",
+      "stop": "deeptutor.services.companion.module_service:stop_companion"
     }
   ],
   "requirements": [
