@@ -87,6 +87,20 @@ def test_search_matches_non_ascii_text_regardless_of_case(
     assert expected_excerpt in match["match_excerpt"]
 
 
+def test_search_excerpt_finds_a_match_after_text_that_changes_length_when_folded(
+    tmp_path,
+) -> None:
+    """Folding "ß" to "ss" shifts positions, so the folded match is mapped back."""
+    store = SQLiteSessionStore(tmp_path / "history.db")
+    session = run(store.create_session(title="Notizen", session_id="de"))
+    run(store.add_message(session["id"], "user", "Straße " * 200 + "ÜBUNGEN " + "tail " * 210))
+
+    result = run(store.search_sessions("übungen", limit=10, offset=0))
+
+    assert result["total"] == 1
+    assert "ÜBUNGEN" in result["sessions"][0]["match_excerpt"]
+
+
 def test_search_ignores_system_only_matches_and_empty_queries(tmp_path) -> None:
     store = SQLiteSessionStore(tmp_path / "history.db")
     session = run(store.create_session(title="Unrelated", session_id="system-only"))

@@ -246,6 +246,24 @@ class QuestionBankQuery:
         )
 
 
+def _casefold_match_start(content: object, query: object) -> int:
+    """Return the 1-based position in ``content`` of the first casefolded match, or 0.
+
+    The position counts characters of the original text, so SUBSTR can use it.
+    """
+    if not isinstance(content, str) or not isinstance(query, str):
+        return 0
+    folded_start = content.casefold().find(query.casefold())
+    if folded_start < 0:
+        return 0
+    folded_length = 0
+    for index, char in enumerate(content):
+        folded_length += len(char.casefold())
+        if folded_length > folded_start:
+            return index + 1
+    return 0
+
+
 class SQLiteSessionStore:
     """Persist unified chat sessions and messages in a SQLite database."""
 
@@ -3152,6 +3170,13 @@ class SQLiteSessionStore:
         # the way "bayes" finds "BAYES". Other queries run the SQL as before.
         unicode_cased = any(not ch.isascii() and ch.lower() != ch.upper() for ch in normalized)
         fold = "unicode_casefold" if unicode_cased else "LOWER"
+        # Casefolding can change the length of the text ("ß" becomes "ss"), so a
+        # position found in the folded text is mapped back before SUBSTR uses it.
+        match_start = (
+            "unicode_casefold_instr(m.content, ?)"
+            if unicode_cased
+            else "INSTR(LOWER(m.content), LOWER(?))"
+        )
 
         match_condition = rf"""
             s.id NOT LIKE 'imported\_%' ESCAPE '\'
@@ -3173,6 +3198,9 @@ class SQLiteSessionStore:
                 lambda value: value.casefold() if isinstance(value, str) else value,
                 deterministic=True,
             )
+            conn.create_function(
+                "unicode_casefold_instr", 2, _casefold_match_start, deterministic=True
+            )
             total = int(
                 conn.execute(
                     f"SELECT COUNT(*) FROM sessions s WHERE {match_condition}",  # nosec B608
@@ -3192,7 +3220,7 @@ class SQLiteSessionStore:
                     SELECT m.session_id, m.id, m.role, m.created_at,
                            SUBSTR(
                                m.content,
-                               MAX(1, INSTR({fold}(m.content), {fold}(?)) - 160),
+                               MAX(1, {match_start} - 160),
                                520
                            ) AS content
                     FROM messages m
