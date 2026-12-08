@@ -52,7 +52,7 @@ import type { SelectedRecord } from "@/lib/notebook-selection-types";
 import type { LLMSelection } from "@/features/chat/model/protocol";
 import { sameLLMSelection, type LLMOption } from "@/lib/llm-options";
 import { effectiveReasoningEffort } from "@/lib/reasoning-effort";
-import ChatSpaceMenu from "@/components/chat/space/ChatSpaceMenu";
+import ChatSpaceMenu from "@/components/chat/space/LazyChatSpaceMenu";
 import type { SpaceMemoryFile } from "@/lib/space-items";
 import type { SelectedBookReference } from "@/lib/book-references";
 import type { SelectedReadingReference } from "@/lib/reading-references";
@@ -64,7 +64,6 @@ import ComposerResources, {
 } from "./ComposerResources";
 import KnowledgeSelector from "./KnowledgeSelector";
 import ModelSelector from "./ModelSelector";
-import ReasoningEffortSelector from "./ReasoningEffortSelector";
 import styles from "./ChatComposer.module.css";
 import { ComposerTray, type TrayCreate, type TrayMode } from "./ComposerTray";
 import type { AnswerModeProps, PartnerLinkProps } from "./AnswerModeMenu";
@@ -544,6 +543,7 @@ export default memo(function ChatComposer({
   const restoreFocusOnReturnRef = useRef(false);
   const inputHandleRef = useRef<ComposerInputHandle>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
   const draftAttachmentsRef = useRef(attachments);
   const addDraftFilesRef = useRef(onAddFiles);
   useEffect(() => {
@@ -903,6 +903,24 @@ export default memo(function ChatComposer({
       );
     },
     [llmSelection, activeLLMDefault, onSelectLLM],
+  );
+
+  const handleSelectModelReasoning = useCallback(
+    (selection: LLMSelection, effort: string | null) => {
+      onSelectLLM(
+        effort
+          ? {
+              profile_id: selection.profile_id,
+              model_id: selection.model_id,
+              reasoning_effort: effort,
+            }
+          : {
+              profile_id: selection.profile_id,
+              model_id: selection.model_id,
+            },
+      );
+    },
+    [onSelectLLM],
   );
 
   // A persisted override the selected model no longer supports (#641 —
@@ -1351,14 +1369,8 @@ export default memo(function ChatComposer({
         loading={llmOptionsLoading}
         error={llmOptionsError}
         onChange={handleSelectLLM}
+        onSelectReasoning={handleSelectModelReasoning}
         onRefresh={onRefreshLLMOptions}
-      />
-      <ReasoningEffortSelector
-        compact
-        option={effortModelOption}
-        value={llmSelection?.reasoning_effort ?? null}
-        onChange={handleSelectReasoningEffort}
-        disabled={llmOptionsLoading}
       />
     </div>
   ) : trayEnd;
@@ -1415,6 +1427,16 @@ export default memo(function ChatComposer({
             type="file"
             multiple
             accept={ATTACHMENT_ACCEPT}
+            onChange={handleFileInputChange}
+            className="hidden"
+            aria-hidden="true"
+            tabIndex={-1}
+          />
+          <input
+            ref={cameraInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
             onChange={handleFileInputChange}
             className="hidden"
             aria-hidden="true"
@@ -1548,6 +1570,7 @@ export default memo(function ChatComposer({
                     panelRef={spaceMenuRef}
                     materials={(query) => (
                       <ChatSpaceMenu
+                        onTakePhoto={() => cameraInputRef.current?.click()}
                         variant="resources"
                         query={query}
                         selectedCounts={spaceSelectionCounts}
@@ -1718,27 +1741,16 @@ export default memo(function ChatComposer({
 
               <div className={styles.actions}>
                 {!modelSelectorInTray ? (
-                  <>
-                    <ModelSelector
-                      options={llmOptions}
-                      activeDefault={activeLLMDefault}
-                      value={llmSelection}
-                      loading={llmOptionsLoading}
-                      error={llmOptionsError}
-                      onChange={handleSelectLLM}
-                      onRefresh={onRefreshLLMOptions}
-                    />
-
-                    {/* Per-conversation reasoning-effort override (#641). Hidden
-                        by the selector itself when the selected model exposes no
-                        selectable level. */}
-                    <ReasoningEffortSelector
-                      option={effortModelOption}
-                      value={llmSelection?.reasoning_effort ?? null}
-                      onChange={handleSelectReasoningEffort}
-                      disabled={llmOptionsLoading}
-                    />
-                  </>
+                  <ModelSelector
+                    options={llmOptions}
+                    activeDefault={activeLLMDefault}
+                    value={llmSelection}
+                    loading={llmOptionsLoading}
+                    error={llmOptionsError}
+                    onChange={handleSelectLLM}
+                    onSelectReasoning={handleSelectModelReasoning}
+                    onRefresh={onRefreshLLMOptions}
+                  />
                 ) : null}
 
                 {contextBudget ? <ContextBudgetChip budget={contextBudget} /> : null}
