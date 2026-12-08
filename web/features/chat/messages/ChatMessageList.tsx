@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { UsageFooter } from "./UsageFooter";
 import { cumulativeMessageUsage, messageUsage } from "./usage-summary";
 import {
+  Component,
   memo,
   useCallback,
   useEffect,
@@ -127,6 +128,7 @@ import { supportsSubmissionReplacement, type OrphanedFailedTurn } from "@/lib/se
 import { agentGlyph } from "@/components/agents/agent-icons";
 import { useConsultationReference } from "@/hooks/useConsultationReference";
 import { useConnectedAgentKinds } from "@/hooks/useConnectedAgentKinds";
+import { useUserMessageMath } from "@/context/user-message-math-context";
 import { usePartner } from "@/hooks/usePartnerRoster";
 import { AnswererMark } from "@/features/chat/trace/AnswererMark";
 import { answererOf, parseAnswerBy } from "@/features/chat/trace/answerer";
@@ -135,6 +137,31 @@ import {
   isConfirmedResearchFollowup,
   researchFollowupStatus,
 } from "@/lib/deep-research-report";
+const UserMathText = dynamic(() => import("./UserMathText"), { ssr: false });
+
+/**
+ * An optional renderer must never take the transcript down with it. If the
+ * math chunk fails to load or a formula throws mid-render, the bubble falls
+ * back to the literal message text.
+ */
+class UserMathBoundary extends Component<
+  { fallback: ReactNode; children: ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch(error: unknown) {
+    console.error("User message math rendering failed", error);
+  }
+
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
 
 const PartnerDraftCard = dynamic(
   () => import("@/components/chat/home/PartnerDraftCard").then(module => module.PartnerDraftCard),
@@ -430,6 +457,7 @@ function ProcessFold({
  */
 function SentMidTurn({ messages }: { messages: string[] }) {
   const { t } = useTranslation();
+  const renderMath = useUserMessageMath();
   return (
     <div data-sent-mid-turn="true" className="my-3 flex flex-col items-end gap-1">
       <span className="pr-1 text-[11px] text-[var(--muted-foreground)]">
@@ -441,7 +469,15 @@ function SentMidTurn({ messages }: { messages: string[] }) {
           dir="auto"
           className="max-w-[85%] whitespace-pre-wrap rounded-2xl bg-[var(--secondary)] px-3.5 py-2 text-[13.5px] leading-relaxed text-[var(--foreground)]"
         >
-          <LearningText size={13.5}>{text}</LearningText>
+          {renderMath ? (
+            <UserMathBoundary
+              fallback={<LearningText size={13.5}>{text}</LearningText>}
+            >
+              <UserMathText content={text} size={13.5} />
+            </UserMathBoundary>
+          ) : (
+            <LearningText size={13.5}>{text}</LearningText>
+          )}
         </div>
       ))}
     </div>
@@ -1430,6 +1466,7 @@ export const UserMessage = memo(function UserMessage({
   onOpenConsultation?: () => void;
 }) {
   const { t } = useTranslation();
+  const renderMath = useUserMessageMath();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(msg.content);
   const [discarding, setDiscarding] = useState(false);
@@ -1753,7 +1790,17 @@ export const UserMessage = memo(function UserMessage({
                 ))}
               </div>
             ) : null}
-            <div dir="auto" className="whitespace-pre-wrap"><LearningText size={14}>{msg.content}</LearningText></div>
+            <div dir="auto" className={renderMath ? undefined : "whitespace-pre-wrap"}>
+              {renderMath ? (
+                <UserMathBoundary
+                  fallback={<LearningText size={14}>{msg.content}</LearningText>}
+                >
+                  <UserMathText content={msg.content} />
+                </UserMathBoundary>
+              ) : (
+                <LearningText size={14}>{msg.content}</LearningText>
+              )}
+            </div>
           </div>
         )}
         {/* Recovery records are local to this browser. Keep their actions
