@@ -8,6 +8,7 @@ const api = vi.hoisted(() => ({
   unbind: vi.fn(),
   testDelivery: vi.fn(),
   updatePartner: vi.fn(),
+  getPartner: vi.fn(),
   dismissFailures: vi.fn(),
 }));
 
@@ -17,6 +18,7 @@ vi.mock("@/lib/partners-api", () => ({
   unbindCompanionChannel: api.unbind,
   sendCompanionTestDelivery: api.testDelivery,
   updatePartner: api.updatePartner,
+  getPartner: api.getPartner,
   dismissCompanionFailures: api.dismissFailures,
 }));
 
@@ -171,4 +173,67 @@ it("hides QR onboarding when bound, places WeChat/Feishu on top and failures at 
     screen.getByRole("button", { name: /companion\.channels\.deliveryHistoryToggle/ }),
   );
   expect(screen.getByText("companion.channels.statusDelivered")).toBeInTheDocument();
+});
+
+it("manual Feishu save keeps the other bound channels", async () => {
+  api.getChannels.mockResolvedValue({
+    ...BASE_SUMMARY,
+    channels: {
+      ...BASE_SUMMARY.channels,
+      feishu: {
+        ...BASE_SUMMARY.channels.feishu,
+        bound: false,
+        enabled: false,
+        running: false,
+        recipient_masked: "",
+        has_recipient: false,
+        proactive_ready: false,
+      },
+    },
+  });
+  const weixin = { enabled: true, token: "wx-raw-token", allow_from: ["*"] };
+  api.getPartner.mockResolvedValue({
+    id: "comp-1",
+    channels: { weixin },
+  });
+  api.updatePartner.mockResolvedValue({ id: "comp-1" });
+
+  const onToast = vi.fn();
+  const { container } = render(
+    <CompanionChannelsPanel partnerId="comp-1" onToast={onToast} />,
+  );
+
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "companion.channels.feishuManualToggle",
+    }),
+  );
+  fireEvent.change(screen.getByPlaceholderText("cli_xxxxxxxx"), {
+    target: { value: " cli_manual " },
+  });
+  fireEvent.change(container.querySelector('input[type="password"]')!, {
+    target: { value: "sec_manual" },
+  });
+  fireEvent.change(screen.getByPlaceholderText("ou_xxxxxxxx"), {
+    target: { value: "ou_manual" },
+  });
+  fireEvent.submit(screen.getByPlaceholderText("ou_xxxxxxxx").closest("form")!);
+
+  await waitFor(() => expect(api.updatePartner).toHaveBeenCalledTimes(1));
+  expect(api.updatePartner).toHaveBeenCalledWith("comp-1", {
+    channels: {
+      weixin,
+      feishu: {
+        enabled: true,
+        app_id: "cli_manual",
+        app_secret: "sec_manual",
+        allow_from: ["ou_manual"],
+        recipient_id: "ou_manual",
+      },
+    },
+  });
+  expect(api.getPartner).toHaveBeenCalledWith("comp-1", { includeSecrets: true });
+  await waitFor(() =>
+    expect(onToast).toHaveBeenCalledWith("companion.channels.feishuSaved"),
+  );
 });

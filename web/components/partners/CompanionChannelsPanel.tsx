@@ -20,6 +20,7 @@ import ChannelOnboardingPanel from "@/components/partners/ChannelOnboardingPanel
 import {
   dismissCompanionFailures,
   getCompanionChannels,
+  getPartner,
   sendCompanionTestDelivery,
   unbindCompanionChannel,
   updateCompanionPrimaryChannel,
@@ -188,8 +189,16 @@ export default function CompanionChannelsPanel({
     setSavingManualFeishu(true);
     try {
       const openId = feishuOpenId.trim();
+      // PATCH replaces the whole channels map, so send every existing channel
+      // (with raw secrets — the default GET masks them) alongside Feishu.
+      const current = await getPartner(partnerId, { includeSecrets: true });
+      const existing =
+        current.channels && !Array.isArray(current.channels)
+          ? current.channels
+          : {};
       await updatePartner(partnerId, {
         channels: {
+          ...existing,
           feishu: {
             enabled: true,
             app_id: feishuAppId.trim(),
