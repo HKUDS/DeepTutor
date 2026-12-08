@@ -73,7 +73,7 @@ class PartnerDeliveryAdapter:
         content: str,
         *,
         message_id: str,
-        user_id: str,
+        user_id: str,  # noqa: ARG002 - C resolves the owner itself (see below)
         trigger_type: str,
         timezone_name: str | None = None,
     ) -> DeliveryResult:
@@ -87,10 +87,15 @@ class PartnerDeliveryAdapter:
                 error_message=f"{self._module_name} is not installed",
             )
         try:
+            # ``actor=None``: an agreement belongs to the companion's owner, and
+            # C resolves the owner the same way the owner's Web session does
+            # (an admin owner maps to the partner-level scope). Passing the
+            # raw ``user_id`` string would be taken as an already-resolved key
+            # and land the unread badge where the Web never reads it.
             result = await module.deliver_proactive_message(
                 companion_id,
                 content,
-                actor=user_id or None,
+                actor=None,
                 trigger_type=trigger_type,
                 timezone_name=timezone_name,
                 message_id=message_id,
@@ -108,14 +113,18 @@ class PartnerDeliveryAdapter:
         return _to_delivery_result(result)
 
     def get_proactive_count_today(
-        self, companion_id: str, *, user_id: str, timezone_name: str | None = None
+        self,
+        companion_id: str,
+        *,
+        user_id: str,  # noqa: ARG002 - same owner resolution as ``deliver``
+        timezone_name: str | None = None,
     ) -> int | None:
         module = self._module()
         reader = getattr(module, "get_proactive_count_today", None) if module else None
         if reader is None:
             return None
         try:
-            return int(reader(companion_id, actor=user_id or None, timezone_name=timezone_name))
+            return int(reader(companion_id, actor=None, timezone_name=timezone_name))
         except Exception:  # noqa: BLE001
             logger.debug("companion: proactive count unavailable", exc_info=True)
             return None
