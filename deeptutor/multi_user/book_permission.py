@@ -103,6 +103,34 @@ def canonical_book_permission(raw: Any) -> dict[str, Any]:
     return public_permission_dict(normalize_book_permission(raw))
 
 
+_BOOK_LEVEL_RANK: dict[str, int] = {"none": 0, "read": 1, "edit": 2}
+
+
+def access_grew(before: BookPermission, after: BookPermission) -> bool:
+    """Whether a saved permission opens a book that was previously closed.
+
+    The book surface follows the permission, so the share path only touches the
+    stored ``allowed_surfaces`` list when this is true — narrowing a permission,
+    or saving the same one again, must leave an admin's restriction list alone.
+
+    Compared over the effective level of every book either side mentions, not
+    just the new overrides: dropping a ``none`` override makes that book fall
+    back to the default, which can open it without any entry in ``after``.
+    """
+    default_before = _BOOK_LEVEL_RANK.get(before.default, 0)
+    default_after = _BOOK_LEVEL_RANK.get(after.default, 0)
+    # Raising the default opens every book that has no explicit level.
+    if default_after > default_before:
+        return True
+    book_ids = set(before.books_dict()) | set(after.books_dict())
+    for book_id in book_ids:
+        if _BOOK_LEVEL_RANK.get(after.level_for(book_id), 0) > _BOOK_LEVEL_RANK.get(
+            before.level_for(book_id), 0
+        ):
+            return True
+    return False
+
+
 def permission_for_user(user: CurrentUser) -> BookPermission:
     if user.is_admin:
         return ADMIN_BOOK_PERMISSION
@@ -120,6 +148,7 @@ __all__ = [
     "BookDefaultLevel",
     "BookPermission",
     "BookPermissionLevel",
+    "access_grew",
     "canonical_book_permission",
     "normalize_book_permission",
     "permission_for_user",
