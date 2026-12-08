@@ -298,6 +298,8 @@ async def _persist_token(partner_id: str, outcome: QrOutcome) -> None:
     entry["token"] = outcome.token
     if outcome.base_url:
         entry["base_url"] = outcome.base_url
+    if outcome.user_id:
+        entry["recipient_id"] = outcome.user_id
     entry["enabled"] = True
     # An empty allow_from means "deny everyone" and ChannelManager skips the
     # listener entirely. A QR-created binding must be usable immediately;
@@ -305,7 +307,29 @@ async def _persist_token(partner_id: str, outcome: QrOutcome) -> None:
     entry["allow_from"] = [item for item in entry.get("allow_from", []) or [] if item] or ["*"]
     channels[CHANNEL] = entry
     existing.channels = channels
+    if outcome.user_id and hasattr(existing, "channel_recipients"):
+        recipients = dict(getattr(existing, "channel_recipients", None) or {})
+        recipients[CHANNEL] = outcome.user_id
+        existing.channel_recipients = recipients
+    auto_set_primary = False
+    if hasattr(existing, "primary_channel") and not str(getattr(existing, "primary_channel", "") or "").strip():
+        existing.primary_channel = CHANNEL
+        auto_set_primary = True
     manager.save_config(partner_id, existing)
+    try:
+        from deeptutor.services.partners.companion_telemetry import record_companion_event
+
+        record_companion_event(
+            partner_id,
+            "companion.im.bound",
+            payload={
+                "channel": CHANNEL,
+                "method": "qr",
+                "auto_set_primary": auto_set_primary,
+            },
+        )
+    except Exception:
+        logger.debug("Skipped companion.im.bound telemetry for weixin on %s", partner_id)
     if instance:
         await manager.reload_channels(partner_id)
 

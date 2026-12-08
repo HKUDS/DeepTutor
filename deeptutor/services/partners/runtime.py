@@ -195,6 +195,27 @@ class PartnerRunner:
         # Slack, etc.  The channel session remains authoritative for context;
         # these frames are only an observable activity stream.
         self._identify(msg)
+        is_companion = bool(getattr(self.config, "is_companion", False))
+        if is_companion:
+            from deeptutor.services.partners.companion_delivery import (
+                COMPANION_SESSION_KEY,
+                on_user_reply,
+            )
+
+            msg.session_key_override = COMPANION_SESSION_KEY
+            try:
+                reply_actor = personal_actor_id(msg.actor) or str(
+                    getattr(self.config, "owner_id", "") or ""
+                ) or None
+                on_user_reply(
+                    self.partner_id,
+                    reply_actor,
+                    source=msg.channel,
+                )
+            except Exception:
+                logger.debug(
+                    "Skipped companion IM reply sync for partner %s", self.partner_id, exc_info=True
+                )
         msg.metadata = dict(msg.metadata or {})
         activity_id = uuid.uuid4().hex
         msg.metadata["_web_activity_id"] = activity_id
@@ -330,6 +351,26 @@ class PartnerRunner:
         when the reply was already delivered live via stream deltas).
         """
         self._identify(msg)
+        if bool(getattr(self.config, "is_companion", False)):
+            from deeptutor.services.partners.companion_delivery import (
+                COMPANION_SESSION_KEY,
+                on_user_reply,
+            )
+
+            if not msg.session_key_override:
+                msg.session_key_override = COMPANION_SESSION_KEY
+            if msg.channel == "web":
+                try:
+                    reply_actor = personal_actor_id(msg.actor) or str(
+                        getattr(self.config, "owner_id", "") or ""
+                    ) or None
+                    on_user_reply(self.partner_id, reply_actor, source="web")
+                except Exception:
+                    logger.debug(
+                        "Skipped companion web reply sync for partner %s",
+                        self.partner_id,
+                        exc_info=True,
+                    )
         options = options or PartnerTurnOptions()
         session_key = msg.session_key
         store = self._store_for(msg)

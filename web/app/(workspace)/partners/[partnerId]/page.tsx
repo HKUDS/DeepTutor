@@ -50,6 +50,7 @@ import {
 import PartnerAvatar from "@/components/partners/PartnerAvatar";
 import PartnerChat from "@/components/partners/PartnerChat";
 import PartnerChannels from "@/components/partners/PartnerChannels";
+import CompanionChannelsPanel from "@/components/partners/CompanionChannelsPanel";
 import PartnerConfigure from "@/components/partners/PartnerConfigure";
 import PartnerArchives from "@/components/partners/PartnerArchives";
 import PartnerLinkModal from "@/components/partners/PartnerLinkModal";
@@ -763,12 +764,13 @@ function PartnerDetail() {
           <div className="mx-auto h-full max-w-3xl px-5">
             <PartnerChat
               canEditTasks={canManage}
+              isCompanion={Boolean(partner.is_companion)}
               partnerId={partnerId}
               partnerName={partner.name}
               emoji={partner.emoji}
               color={partner.color}
               avatar={partner.avatar}
-              sessionKey={sessionKey}
+              sessionKey={partner.is_companion ? "companion:main" : sessionKey}
               onSessionKeyChange={selectSessionKey}
               onToast={setToast}
               onMessagesChange={setChatMessages}
@@ -815,7 +817,11 @@ function PartnerDetail() {
           </div>
         ) : activeTab === "channels" ? (
           <div className="mx-auto h-full max-w-3xl overflow-y-auto px-5 py-5">
-            <PartnerChannels partnerId={partnerId} onToast={setToast} />
+            {partner.is_companion ? (
+              <CompanionChannelsPanel partnerId={partnerId} onToast={setToast} />
+            ) : (
+              <PartnerChannels partnerId={partnerId} onToast={setToast} />
+            )}
           </div>
         ) : null}
       </div>

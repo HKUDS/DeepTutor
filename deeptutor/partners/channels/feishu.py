@@ -22,7 +22,11 @@ from pydantic import Field
 
 from deeptutor.partners.bus.events import OutboundMessage
 from deeptutor.partners.bus.queue import MessageBus
-from deeptutor.partners.channels.base import BaseChannel
+from deeptutor.partners.channels.base import BaseChannel, ChannelDeliveryError
+from deeptutor.partners.channels.math_format import (
+    cleanup_temp_files,
+    prepare_im_math_message,
+)
 from deeptutor.partners.config.schema import DeliveryOverrides, StreamingSupport
 from deeptutor.partners.helpers import split_markdown_table_row
 
@@ -1367,6 +1371,7 @@ class FeishuChannel(BaseChannel):
         reply_to_message_id: str | None = None,
         *,
         reply_in_thread: bool | None = None,
+        error_sink: dict[str, Any] | None = None,
     ) -> bool:
         """Send a message as a real Feishu reply when its source is known."""
         from lark_oapi.api.im.v1 import (
@@ -1438,11 +1443,29 @@ class FeishuChannel(BaseChannel):
                     response.msg,
                     response.get_log_id(),
                 )
+                if error_sink is not None:
+                    code = getattr(response, "code", None)
+                    msg = str(getattr(response, "msg", "") or "")
+                    error_sink["error_code"] = (
+                        "provider_5xx"
+                        if isinstance(code, int) and 500 <= code < 600
+                        else "feishu_api_rejected"
+                    )
+                    error_sink["error_message"] = f"Feishu API error (code={code}): {msg}".strip()
+                    error_sink["retryable"] = isinstance(code, int) and 500 <= code < 600
                 return False
             logger.debug("Feishu {} message sent to {}", msg_type, receive_id)
             return True
         except Exception as e:
             logger.error("Error sending Feishu {} message: {}", msg_type, e)
+            if error_sink is not None:
+                err_text = str(e)
+                is_network = isinstance(e, (TimeoutError, ConnectionError, OSError)) or (
+                    "timeout" in err_text.lower() or "timed out" in err_text.lower()
+                )
+                error_sink["error_code"] = "network_timeout" if is_network else "feishu_api_rejected"
+                error_sink["error_message"] = err_text or type(e).__name__
+                error_sink["retryable"] = is_network
             return False
 
     # ── CardKit streaming (send_delta) ───────────────────────────────
@@ -1636,70 +1659,104 @@ class FeishuChannel(BaseChannel):
             if not buf or not buf.text.strip():
                 return
             reply_to_message_id = buf.reply_to_message_id or inbound_message_id
-            if buf.card_id:
-                buf.sequence += 1
-                ok = await loop.run_in_executor(
-                    None,
-                    self._stream_update_text_sync,
-                    buf.card_id,
-                    buf.text,
-                    buf.sequence,
-                )
-                if ok:
+            prepared = await prepare_im_math_message(buf.text)
+            final_text = prepared.content
+            try:
+                if buf.card_id:
                     buf.sequence += 1
-                    closed = await loop.run_in_executor(
+                    ok = await loop.run_in_executor(
                         None,
-                        self._close_streaming_mode_sync,
+                        self._stream_update_text_sync,
                         buf.card_id,
+                        final_text,
                         buf.sequence,
                     )
-                    if not closed:
-                        # The final content update already succeeded. A new
-                        # card here would duplicate an answer the user can see.
-                        logger.warning(
-                            "Feishu streaming card {} displayed its final text but could not close",
+                    if ok:
+                        buf.sequence += 1
+                        closed = await loop.run_in_executor(
+                            None,
+                            self._close_streaming_mode_sync,
                             buf.card_id,
+                            buf.sequence,
                         )
-                    if meta.get("_stream_final"):
-                        self._confirm_stream_delivery(stream_key)
-                        if reply_to_message_id:
-                            await self._finish_reaction(reply_to_message_id)
-                    logger.info(
-                        "Feishu streaming card {} closed for {}: {} chars, {} updates, "
-                        "{:.1f}s after the first delta",
+                        if not closed:
+                            # The final content update already succeeded. A new
+                            # card here would duplicate an answer the user can see.
+                            logger.warning(
+                                "Feishu streaming card {} displayed its final text but could not close",
+                                buf.card_id,
+                            )
+                        for formula_img in prepared.media:
+                            key = await loop.run_in_executor(
+                                None, self._upload_image_sync, formula_img
+                            )
+                            if key:
+                                await loop.run_in_executor(
+                                    None,
+                                    self._send_message_sync,
+                                    rid_type,
+                                    chat_id,
+                                    "image",
+                                    json.dumps({"image_key": key}, ensure_ascii=False),
+                                    reply_to_message_id,
+                                )
+                        if meta.get("_stream_final"):
+                            self._confirm_stream_delivery(stream_key)
+                            if reply_to_message_id:
+                                await self._finish_reaction(reply_to_message_id)
+                        logger.info(
+                            "Feishu streaming card {} closed for {}: {} chars, {} updates, "
+                            "{:.1f}s after the first delta",
+                            buf.card_id,
+                            stream_key,
+                            len(final_text),
+                            buf.updates,
+                            time.monotonic() - buf.started_at,
+                        )
+                        return
+                    logger.warning(
+                        "Feishu streaming card {} final update failed, falling back to regular card",
                         buf.card_id,
-                        stream_key,
-                        len(buf.text),
-                        buf.updates,
-                        time.monotonic() - buf.started_at,
                     )
-                    return
-                logger.warning(
-                    "Feishu streaming card {} final update failed, falling back to regular card",
-                    buf.card_id,
-                )
-            delivered = True
-            await self._retract_thinking_notice(chat_id)
-            for chunk in self._split_elements_by_table_limit(self._build_card_elements(buf.text)):
-                card = json.dumps(
-                    {"config": {"wide_screen_mode": True}, "elements": chunk},
-                    ensure_ascii=False,
-                )
-                sent = await loop.run_in_executor(
-                    None,
-                    self._send_message_sync,
-                    rid_type,
-                    chat_id,
-                    "interactive",
-                    card,
-                    reply_to_message_id,
-                )
-                delivered = delivered and sent
-            if delivered and meta.get("_stream_final"):
-                self._confirm_stream_delivery(stream_key)
-                if reply_to_message_id:
-                    await self._finish_reaction(reply_to_message_id)
-            return
+                delivered = True
+                await self._retract_thinking_notice(chat_id)
+                for formula_img in prepared.media:
+                    key = await loop.run_in_executor(None, self._upload_image_sync, formula_img)
+                    if key:
+                        await loop.run_in_executor(
+                            None,
+                            self._send_message_sync,
+                            rid_type,
+                            chat_id,
+                            "image",
+                            json.dumps({"image_key": key}, ensure_ascii=False),
+                            reply_to_message_id,
+                        )
+                for chunk in self._split_elements_by_table_limit(
+                    self._build_card_elements(final_text)
+                ):
+                    card = json.dumps(
+                        {"config": {"wide_screen_mode": True}, "elements": chunk},
+                        ensure_ascii=False,
+                    )
+                    sent = await loop.run_in_executor(
+                        None,
+                        self._send_message_sync,
+                        rid_type,
+                        chat_id,
+                        "interactive",
+                        card,
+                        reply_to_message_id,
+                    )
+                    delivered = delivered and sent
+                if delivered and meta.get("_stream_final"):
+                    self._confirm_stream_delivery(stream_key)
+                    if reply_to_message_id:
+                        await self._finish_reaction(reply_to_message_id)
+                return
+            finally:
+                if prepared.temp_files:
+                    cleanup_temp_files(prepared.temp_files)
 
         buf = self._stream_bufs.get(stream_key)
         if buf is None:
@@ -2114,14 +2171,22 @@ class FeishuChannel(BaseChannel):
 
     async def send(self, msg: OutboundMessage) -> None:
         """Send a message through Feishu, including media (images/files) if present."""
+        metadata = msg.metadata or {}
+        strict_delivery = bool(metadata.get("_strict_delivery"))
         if not self._client:
             logger.warning("Feishu client not initialized")
+            if strict_delivery:
+                raise ChannelDeliveryError(
+                    "channel_not_running",
+                    "Feishu client not initialized",
+                    retryable=False,
+                    channel="feishu",
+                )
             return
 
         try:
             receive_id_type = "chat_id" if self._is_group_chat(msg.chat_id) else "open_id"
             loop = asyncio.get_running_loop()
-            metadata = msg.metadata or {}
             origin_message_id = str(metadata.get("message_id") or "").strip() or None
             reply_to_message_id = str(msg.reply_to or origin_message_id or "").strip() or None
 
@@ -2247,80 +2312,127 @@ class FeishuChannel(BaseChannel):
 
             delivered = True
             sent_any = False
+            send_error: dict[str, Any] = {}
+            math_temp_files: list[str] = []
+            outbound_content = msg.content
+            outbound_media = list(msg.media or [])
+            if not metadata.get("_progress") and outbound_content and outbound_content.strip():
+                prepared = await prepare_im_math_message(outbound_content, media=outbound_media)
+                outbound_content = prepared.content
+                outbound_media = prepared.media
+                math_temp_files = prepared.temp_files
 
             async def send_payload(msg_type: str, content: str) -> None:
                 nonlocal delivered, sent_any
                 sent_any = True
-                sent = await loop.run_in_executor(
-                    None,
-                    self._send_message_sync,
-                    receive_id_type,
-                    msg.chat_id,
-                    msg_type,
-                    content,
-                    reply_to_message_id,
-                )
+                if strict_delivery:
+                    sent = await loop.run_in_executor(
+                        None,
+                        lambda: self._send_message_sync(
+                            receive_id_type,
+                            msg.chat_id,
+                            msg_type,
+                            content,
+                            reply_to_message_id,
+                            error_sink=send_error,
+                        ),
+                    )
+                else:
+                    sent = await loop.run_in_executor(
+                        None,
+                        self._send_message_sync,
+                        receive_id_type,
+                        msg.chat_id,
+                        msg_type,
+                        content,
+                        reply_to_message_id,
+                    )
                 delivered = delivered and sent
 
-            for file_path in msg.media:
-                if not os.path.isfile(file_path):
-                    logger.warning("Media file not found: {}", file_path)
-                    delivered = False
-                    continue
-                ext = os.path.splitext(file_path)[1].lower()
-                if ext in self._IMAGE_EXTS:
-                    key = await loop.run_in_executor(None, self._upload_image_sync, file_path)
-                    if key:
-                        await send_payload(
-                            "image",
-                            json.dumps({"image_key": key}, ensure_ascii=False),
-                        )
-                    else:
+            try:
+                for file_path in outbound_media:
+                    if not os.path.isfile(file_path):
+                        logger.warning("Media file not found: {}", file_path)
                         delivered = False
-                else:
-                    key = await loop.run_in_executor(None, self._upload_file_sync, file_path)
-                    if key:
-                        # Use msg_type "media" for audio/video so users can play inline;
-                        # "file" for everything else (documents, archives, etc.)
-                        if ext in self._AUDIO_EXTS or ext in self._VIDEO_EXTS:
-                            media_type = "media"
+                        continue
+                    ext = os.path.splitext(file_path)[1].lower()
+                    if ext in self._IMAGE_EXTS:
+                        key = await loop.run_in_executor(None, self._upload_image_sync, file_path)
+                        if key:
+                            await send_payload(
+                                "image",
+                                json.dumps({"image_key": key}, ensure_ascii=False),
+                            )
                         else:
-                            media_type = "file"
-                        await send_payload(
-                            media_type,
-                            json.dumps({"file_key": key}, ensure_ascii=False),
-                        )
+                            delivered = False
                     else:
-                        delivered = False
+                        key = await loop.run_in_executor(None, self._upload_file_sync, file_path)
+                        if key:
+                            # Use msg_type "media" for audio/video so users can play inline;
+                            # "file" for everything else (documents, archives, etc.)
+                            if ext in self._AUDIO_EXTS or ext in self._VIDEO_EXTS:
+                                media_type = "media"
+                            else:
+                                media_type = "file"
+                            await send_payload(
+                                media_type,
+                                json.dumps({"file_key": key}, ensure_ascii=False),
+                            )
+                        else:
+                            delivered = False
 
-            if msg.content and msg.content.strip():
-                fmt = self._detect_msg_format(msg.content)
+                if outbound_content and outbound_content.strip():
+                    fmt = self._detect_msg_format(outbound_content)
 
-                if fmt == "text":
-                    # Short plain text – send as simple text message
-                    text_body = json.dumps({"text": msg.content.strip()}, ensure_ascii=False)
-                    await send_payload("text", text_body)
+                    if fmt == "text":
+                        # Short plain text – send as simple text message
+                        text_body = json.dumps({"text": outbound_content.strip()}, ensure_ascii=False)
+                        await send_payload("text", text_body)
 
-                elif fmt == "post":
-                    # Medium content with links – send as rich-text post
-                    post_body = self._markdown_to_post(msg.content)
-                    await send_payload("post", post_body)
+                    elif fmt == "post":
+                        # Medium content with links – send as rich-text post
+                        post_body = self._markdown_to_post(outbound_content)
+                        await send_payload("post", post_body)
 
-                else:
-                    # Complex / long content – send as interactive card
-                    elements = self._build_card_elements(msg.content)
-                    for chunk in self._split_elements_by_table_limit(elements):
-                        card = {"config": {"wide_screen_mode": True}, "elements": chunk}
-                        await send_payload(
-                            "interactive",
-                            json.dumps(card, ensure_ascii=False),
-                        )
+                    else:
+                        # Complex / long content – send as interactive card
+                        elements = self._build_card_elements(outbound_content)
+                        for chunk in self._split_elements_by_table_limit(elements):
+                            card = {"config": {"wide_screen_mode": True}, "elements": chunk}
+                            await send_payload(
+                                "interactive",
+                                json.dumps(card, ensure_ascii=False),
+                            )
+            finally:
+                if math_temp_files:
+                    cleanup_temp_files(math_temp_files)
 
             if sent_any and delivered and origin_message_id and not metadata.get("_progress"):
                 await self._finish_reaction(origin_message_id)
 
+            if strict_delivery and (not delivered or not sent_any):
+                raise ChannelDeliveryError(
+                    str(send_error.get("error_code") or "feishu_api_rejected"),
+                    str(send_error.get("error_message") or "Feishu message delivery failed"),
+                    retryable=bool(send_error.get("retryable", False)),
+                    channel="feishu",
+                )
+
+        except ChannelDeliveryError:
+            raise
         except Exception as e:
             logger.error("Error sending Feishu message: {}", e)
+            if strict_delivery:
+                err_text = str(e)
+                is_network = isinstance(e, (TimeoutError, ConnectionError, OSError)) or (
+                    "timeout" in err_text.lower() or "timed out" in err_text.lower()
+                )
+                raise ChannelDeliveryError(
+                    "network_timeout" if is_network else "feishu_api_rejected",
+                    err_text or type(e).__name__,
+                    retryable=is_network,
+                    channel="feishu",
+                ) from e
 
     def _on_message_sync(self, data: Any) -> None:
         """
@@ -2427,6 +2539,24 @@ class FeishuChannel(BaseChannel):
             # Only acknowledge a message that can reach the partner runner;
             # unsupported empty events have no final reply to clear the badge.
             await self._add_reaction(message_id, self.config.react_emoji)
+
+            # Auto-capture private-chat open_id for companion proactive delivery
+            # when the partner was configured manually without QR onboarding.
+            if chat_type == "p2p" and sender_id and sender_id != "unknown" and self.partner_id:
+                try:
+                    from deeptutor.services.partners.manager import get_partner_manager
+
+                    get_partner_manager().set_channel_recipient(
+                        self.partner_id,
+                        "feishu",
+                        sender_id,
+                        only_if_missing=True,
+                    )
+                except Exception:
+                    logger.debug(
+                        "Skipped auto-capturing Feishu recipient for partner {}",
+                        self.partner_id,
+                    )
 
             # Forward to message bus
             reply_to = chat_id if chat_type == "group" else sender_id

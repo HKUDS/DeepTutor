@@ -47,6 +47,7 @@ import {
 } from "@/components/sidebar/nav-entries";
 import { useModules, moduleRouteAvailable } from "@/hooks/useModules";
 import { useAuthStatus } from "@/hooks/useAuthStatus";
+import { useCompanionUnread } from "@/hooks/useCompanionUnread";
 import { Tooltip } from "@/shared/ui/Tooltip";
 import { useDragSort, type DragSort } from "@/hooks/useDragSort";
 import { placeMenu, type FloatingMenuPosition } from "@/lib/floating-menu";
@@ -113,6 +114,7 @@ export function SidebarNav({
   }, []);
 
   const { learningPolicy } = useAuthStatus();
+  const { badgeLabel: companionUnreadBadge } = useCompanionUnread();
   const { modules } = useModules();
   const moduleHrefs = useMemo(
     () =>
@@ -218,6 +220,7 @@ export function SidebarNav({
             locked={isLocked(href)}
             lockedTooltip={lockedTooltip}
             onHomeClick={onHomeClick}
+            unreadBadge={href === "/partners" ? companionUnreadBadge : null}
           />
         ))}
         {resolved.collapsed.length > 0 ? (
@@ -335,6 +338,14 @@ export function SidebarNav({
       <Fragment key={`${href}-content`}>
         <Icon size={15} strokeWidth={active ? 1.9 : 1.6} className="shrink-0" />
         <span className="min-w-0 flex-1 truncate">{label}</span>
+        {href === "/partners" && companionUnreadBadge ? (
+          <span
+            data-testid="companion-unread-badge"
+            className="inline-flex min-w-[18px] shrink-0 items-center justify-center rounded-full bg-red-500 px-1.5 text-[10.5px] font-semibold leading-[18px] text-white"
+          >
+            {companionUnreadBadge}
+          </span>
+        ) : null}
         {locked ? (
           <Lock size={13} strokeWidth={1.8} className="shrink-0" />
         ) : null}
@@ -541,6 +552,7 @@ export function SidebarHome({
   const pathname = usePathname();
   const { has } = useCapabilityAccess();
   const { learningPolicy } = useAuthStatus();
+  const { badgeLabel: companionUnreadBadge } = useCompanionUnread();
   const { modules } = useModules();
   const entry = NAV_BY_HREF.get("/chat")!;
   if (
@@ -615,12 +627,14 @@ function RailRow({
   locked,
   lockedTooltip,
   onHomeClick,
+  unreadBadge,
 }: {
   href: string;
   active: boolean;
   locked: boolean;
   lockedTooltip: string;
   onHomeClick: (event: React.MouseEvent) => void;
+  unreadBadge?: string | null;
 }) {
   const { t } = useTranslation();
   const entry = NAV_BY_HREF.get(href);
@@ -666,6 +680,13 @@ function RailRow({
         }`}
       >
         <Icon size={18} strokeWidth={active ? 2 : 1.6} />
+        {unreadBadge ? (
+          <span
+            data-testid="companion-unread-dot"
+            aria-label={unreadBadge}
+            className="pointer-events-none absolute right-1 top-1 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-[var(--background)]"
+          />
+        ) : null}
       </Link>
     </Tooltip>
   );

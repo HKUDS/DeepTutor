@@ -30,7 +30,11 @@ from pydantic import Field
 
 from deeptutor.partners.bus.events import OutboundMessage
 from deeptutor.partners.bus.queue import MessageBus
-from deeptutor.partners.channels.base import BaseChannel
+from deeptutor.partners.channels.base import BaseChannel, ChannelDeliveryError
+from deeptutor.partners.channels.math_format import (
+    cleanup_temp_files,
+    prepare_im_math_message,
+)
 from deeptutor.partners.channels.weixin_qr import ILINK_APP_ID
 from deeptutor.partners.config.schema import DeliveryOverrides
 from deeptutor.partners.helpers import safe_filename, split_message
@@ -401,12 +405,26 @@ class WeixinChannel(BaseChannel):
             return 0
         return remaining
 
+    def is_session_paused(self) -> bool:
+        """Return True when the iLink session is currently paused due to expiry."""
+        return self._session_pause_remaining_s() > 0
+
+    def has_active_context_token(self, chat_id: str) -> bool:
+        """Return True when *chat_id* has a usable cached context_token for proactive push."""
+        cleaned = str(chat_id or "").strip()
+        if not cleaned or self.is_session_paused():
+            return False
+        return bool(self._context_tokens.get(cleaned))
+
     def _assert_session_active(self) -> None:
         remaining = self._session_pause_remaining_s()
         if remaining > 0:
             remaining_min = max((remaining + 59) // 60, 1)
-            raise RuntimeError(
-                f"WeChat session paused, {remaining_min} min remaining (errcode {ERRCODE_SESSION_EXPIRED})"
+            raise ChannelDeliveryError(
+                "weixin_session_expired",
+                f"WeChat session paused, {remaining_min} min remaining (errcode {ERRCODE_SESSION_EXPIRED})",
+                retryable=False,
+                channel="weixin",
             )
 
     async def _poll_once(self) -> None:
@@ -924,7 +942,15 @@ class WeixinChannel(BaseChannel):
             pass
 
     async def send(self, msg: OutboundMessage) -> None:
+        strict_delivery = bool((msg.metadata or {}).get("_strict_delivery"))
         if not self._client or not self._token:
+            if strict_delivery:
+                raise ChannelDeliveryError(
+                    "channel_not_running",
+                    "WeChat client not initialized or not authenticated",
+                    retryable=False,
+                    channel="weixin",
+                )
             raise RuntimeError("WeChat client not initialized or not authenticated")
         self._assert_session_active()
 
@@ -950,15 +976,23 @@ class WeixinChannel(BaseChannel):
             return
 
         content = msg.content.strip()
+        media_paths = list(msg.media or [])
+        math_temp_files: list[str] = []
 
         # Empty progress messages (e.g. after_iteration tool_events) must
         # NOT act as separators — they have no visible content.
-        if is_progress and not content and not (msg.media or []):
+        if is_progress and not content and not media_paths:
             self.logger.debug(
                 "Skipped empty progress message for {} (no visible content)",
                 msg.chat_id,
             )
             return
+
+        if not is_progress and content:
+            prepared = await prepare_im_math_message(content, media=media_paths)
+            content = prepared.content.strip()
+            media_paths = prepared.media
+            math_temp_files = prepared.temp_files
 
         # Flush buffered hints before sending any visible message.
         await self._flush_tool_hints(msg.chat_id)
@@ -969,8 +1003,11 @@ class WeixinChannel(BaseChannel):
         ctx_token = self._context_tokens.get(msg.chat_id, "")
         ctx_token = await self._refresh_context_token_if_stale(msg.chat_id, ctx_token)
         if not ctx_token:
-            raise RuntimeError(
-                f"WeChat context_token missing for chat_id={msg.chat_id}, cannot send"
+            raise ChannelDeliveryError(
+                "weixin_context_token_missing",
+                f"WeChat context_token missing for chat_id={msg.chat_id}, cannot send",
+                retryable=False,
+                channel="weixin",
             )
 
         typing_ticket = ""
@@ -990,7 +1027,7 @@ class WeixinChannel(BaseChannel):
 
         try:
             # --- Send media files first (following Telegram channel pattern) ---
-            for media_path in msg.media or []:
+            for media_path in media_paths:
                 try:
                     await self._send_media_file(msg.chat_id, media_path, ctx_token)
                 except (httpx.TimeoutException, httpx.TransportError):
@@ -1057,6 +1094,9 @@ class WeixinChannel(BaseChannel):
             if typing_ticket and not is_progress:
                 with suppress(Exception):
                     await self._send_typing(msg.chat_id, typing_ticket, TYPING_STATUS_CANCEL)
+
+            if math_temp_files:
+                cleanup_temp_files(math_temp_files)
 
     async def send_delta(
         self, chat_id: str, delta: str, metadata: dict[str, Any] | None = None
@@ -1156,6 +1196,14 @@ class WeixinChannel(BaseChannel):
         ret = data.get("ret", 0)
         errcode = data.get("errcode", 0)
         if (ret is not None and ret != 0) or (errcode is not None and errcode != 0):
+            if errcode == ERRCODE_SESSION_EXPIRED or ret == ERRCODE_SESSION_EXPIRED:
+                self._pause_session()
+                raise ChannelDeliveryError(
+                    "weixin_session_expired",
+                    f"WeChat session expired (ret={ret}, errcode={errcode}): {data.get('errmsg', '')}",
+                    retryable=False,
+                    channel="weixin",
+                )
             raise RuntimeError(
                 f"WeChat send text error (ret={ret}, errcode={errcode}): {data.get('errmsg', '')}"
             )

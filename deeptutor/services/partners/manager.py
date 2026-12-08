@@ -248,6 +248,26 @@ def _mcp_tools_setting(data: dict[str, Any]) -> list[str] | None:
     return None if MCP_TOOLS_UNRESTRICTED in names else names
 
 
+def _optional_str_dict(value: Any) -> dict[str, str]:
+    if not isinstance(value, dict):
+        return {}
+    return {
+        str(k).strip(): str(v).strip()
+        for k, v in value.items()
+        if str(k or "").strip() and str(v or "").strip()
+    }
+
+
+def _disturbance_cap_setting(value: Any, *, default: int = 5) -> int:
+    if value is None or isinstance(value, bool):
+        return default
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return default
+    return max(1, min(50, parsed))
+
+
 # Distinguishes "use the authenticated caller" (the default) from an explicit
 # ``actor=None``, which selects the partner's shared, un-attributed store.
 _CURRENT_ACTOR: Any = object()
@@ -298,6 +318,35 @@ class PartnerConfig:
     # missing grant must not hand a real account the deployment's servers, while
     # a partner's ``None`` is an owner's deliberate "allow everything".
     mcp_tools: list[str] | None = field(default_factory=list)
+    # Companion delivery & proactive messaging fields (Module C).
+    is_companion: bool = False
+    primary_channel: str = ""
+    channel_recipients: dict[str, str] = field(default_factory=dict)
+    disturbance_cap: int = 5
+
+    @property
+    def recipient_id(self) -> str:
+        """Compatibility accessor returning the active primary channel's recipient."""
+        primary = str(self.primary_channel or "").strip()
+        if primary and self.channel_recipients.get(primary):
+            return self.channel_recipients[primary]
+        legacy = str(self.__dict__.get("_legacy_recipient_id", "") or "").strip()
+        if legacy:
+            return legacy
+        if len(self.channel_recipients) == 1:
+            return next(iter(self.channel_recipients.values()))
+        return ""
+
+    @recipient_id.setter
+    def recipient_id(self, value: str) -> None:
+        cleaned = str(value or "").strip()
+        primary = str(self.primary_channel or "").strip()
+        if primary:
+            if cleaned:
+                self.channel_recipients[primary] = cleaned
+            else:
+                self.channel_recipients.pop(primary, None)
+        self.__dict__["_legacy_recipient_id"] = cleaned
 
 
 @dataclass
@@ -483,6 +532,9 @@ class PartnerInstance:
             "enabled_tools": self.config.enabled_tools,
             "builtin_tools": self.config.builtin_tools,
             "mcp_tools": self.config.mcp_tools,
+            "is_companion": self.config.is_companion,
+            "primary_channel": self.config.primary_channel,
+            "disturbance_cap": self.config.disturbance_cap,
             "running": self.running,
             "started_at": self.started_at.isoformat(),
             "last_reload_error": self.last_reload_error,
@@ -589,6 +641,10 @@ class PartnerManager:
         "enabled_tools",
         "builtin_tools",
         "mcp_tools",
+        "is_companion",
+        "primary_channel",
+        "channel_recipients",
+        "disturbance_cap",
     )
 
     def load_config(self, partner_id: str) -> PartnerConfig | None:
@@ -597,7 +653,12 @@ class PartnerManager:
             return None
         try:
             data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-            return PartnerConfig(
+            primary_channel = str(data.get("primary_channel", "") or "").strip()
+            channel_recipients = _optional_str_dict(data.get("channel_recipients"))
+            legacy_recipient = str(data.get("recipient_id", "") or "").strip()
+            if legacy_recipient and primary_channel and primary_channel not in channel_recipients:
+                channel_recipients[primary_channel] = legacy_recipient
+            cfg = PartnerConfig(
                 name=data.get("name", partner_id),
                 description=data.get("description", ""),
                 owner_id=str(data.get("owner_id", "") or ""),
@@ -614,7 +675,14 @@ class PartnerManager:
                 enabled_tools=_optional_str_list(data.get("enabled_tools")),
                 builtin_tools=_optional_str_list(data.get("builtin_tools")),
                 mcp_tools=_mcp_tools_setting(data),
+                is_companion=bool(data.get("is_companion", False)),
+                primary_channel=primary_channel,
+                channel_recipients=channel_recipients,
+                disturbance_cap=_disturbance_cap_setting(data.get("disturbance_cap")),
             )
+            if legacy_recipient:
+                cfg.__dict__["_legacy_recipient_id"] = legacy_recipient
+            return cfg
         except Exception:
             logger.exception("Failed to load partner config %s", partner_id)
             return None
@@ -662,6 +730,14 @@ class PartnerManager:
         data["mcp_tools"] = (
             [MCP_TOOLS_UNRESTRICTED] if config.mcp_tools is None else list(config.mcp_tools)
         )
+        if config.is_companion:
+            data["is_companion"] = True
+        if config.primary_channel:
+            data["primary_channel"] = str(config.primary_channel).strip()
+        cleaned_recipients = _optional_str_dict(config.channel_recipients)
+        if cleaned_recipients:
+            data["channel_recipients"] = cleaned_recipients
+        data["disturbance_cap"] = _disturbance_cap_setting(config.disturbance_cap)
 
         tmp_path = path.with_suffix(path.suffix + ".tmp")
         tmp_path.write_text(yaml.dump(data, allow_unicode=True), encoding="utf-8")
@@ -691,8 +767,44 @@ class PartnerManager:
         base = existing or PartnerConfig(name=partner_id)
         for key in self._MERGEABLE_FIELDS:
             if key in overrides and overrides[key] is not None:
-                setattr(base, key, overrides[key])
+                value = overrides[key]
+                if key == "channel_recipients":
+                    value = _optional_str_dict(value)
+                elif key == "disturbance_cap":
+                    value = _disturbance_cap_setting(value, default=base.disturbance_cap)
+                elif key == "primary_channel":
+                    value = str(value or "").strip()
+                setattr(base, key, value)
+        if "recipient_id" in overrides and overrides["recipient_id"] is not None:
+            base.recipient_id = str(overrides["recipient_id"])
         return base
+
+    def set_channel_recipient(
+        self,
+        partner_id: str,
+        channel: str,
+        recipient_id: str,
+        *,
+        only_if_missing: bool = False,
+    ) -> bool:
+        """Persist a captured IM recipient id onto the partner config (and live instance)."""
+        channel_name = str(channel or "").strip()
+        cleaned = str(recipient_id or "").strip()
+        if not channel_name or not cleaned:
+            return False
+        instance = self.get_partner(partner_id)
+        config = instance.config if instance is not None else self.load_config(partner_id)
+        if config is None:
+            return False
+        recipients = _optional_str_dict(getattr(config, "channel_recipients", None))
+        if only_if_missing and recipients.get(channel_name):
+            return False
+        if recipients.get(channel_name) == cleaned:
+            return False
+        recipients[channel_name] = cleaned
+        config.channel_recipients = recipients
+        self.save_config(partner_id, config)
+        return True
 
     # ── Lifecycle ─────────────────────────────────────────────────
 
@@ -1096,6 +1208,9 @@ class PartnerManager:
                 "enabled_tools": cfg.enabled_tools if cfg else None,
                 "builtin_tools": cfg.builtin_tools if cfg else None,
                 "mcp_tools": cfg.mcp_tools if cfg else None,
+                "is_companion": cfg.is_companion if cfg else False,
+                "primary_channel": cfg.primary_channel if cfg else "",
+                "disturbance_cap": cfg.disturbance_cap if cfg else 5,
                 "running": False,
                 "started_at": None,
             }
@@ -1146,16 +1261,30 @@ class PartnerManager:
         limit: int = 100,
         include_shared: bool = False,
     ) -> list[dict[str, Any]]:
+        from deeptutor.multi_user.context import get_current_user_or_none
+        from deeptutor.services.partners.companion_delivery import (
+            get_companion_delivery_service,
+        )
+
         store = self.session_store(partner_id)
         if session_key:
-            return store.messages(session_key, limit=limit)
-        messages = store.merged_messages(limit=limit)
-        if include_shared:
-            shared = self.session_store(partner_id, actor=None)
-            if shared is not store:
-                messages.extend(shared.merged_messages(limit=limit))
-                messages.sort(key=lambda item: str(item.get("timestamp") or ""))
-        return messages[-limit:]
+            messages = store.messages(session_key, limit=limit)
+        else:
+            messages = store.merged_messages(limit=limit)
+            if include_shared:
+                shared = self.session_store(partner_id, actor=None)
+                if shared is not store:
+                    messages.extend(shared.merged_messages(limit=limit))
+                    messages.sort(key=lambda item: str(item.get("timestamp") or ""))
+            messages = messages[-limit:]
+        try:
+            actor = get_current_user_or_none()
+            get_companion_delivery_service().merge_delivery_metadata(
+                partner_id, messages, actor=actor
+            )
+        except Exception:
+            logger.debug("Skipped merging companion delivery metadata for %s", partner_id)
+        return messages
 
     def get_recent_active_partners(self, limit: int = 3) -> list[dict[str, Any]]:
         activity: list[tuple[str, dict[str, Any]]] = []
@@ -1206,11 +1335,16 @@ class PartnerManager:
         from deeptutor.multi_user.context import get_current_user_or_none
         from deeptutor.partners.bus.events import InboundMessage
 
-        resolved_key = (
-            str(session_key).strip()
-            if session_key
-            else self.web_session_key(partner_id, chat_id=chat_id, session_id=session_id)
-        )
+        if session_key:
+            resolved_key = str(session_key).strip()
+        elif bool(getattr(instance.config, "is_companion", False)):
+            from deeptutor.services.partners.companion_delivery import COMPANION_SESSION_KEY
+
+            resolved_key = COMPANION_SESSION_KEY
+        else:
+            resolved_key = self.web_session_key(
+                partner_id, chat_id=chat_id, session_id=session_id
+            )
         msg = InboundMessage(
             channel="web",
             sender_id="web",
