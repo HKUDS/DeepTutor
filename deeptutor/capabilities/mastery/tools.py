@@ -1501,11 +1501,13 @@ class MasteryQuizTool(BaseTool):
         refusal = _wrong_mode_result("mastery_quiz", kwargs)
         if refusal is not None:
             return refusal
-        if kwargs.get("_comment_on_grade_first"):
+        claim_grade_feedback = kwargs.get("_comment_on_grade_first")
+        if callable(claim_grade_feedback) and claim_grade_feedback():
             # The grade's instruction already asks for this; a model that skips
             # it posts the next card behind a silent turn, and the previous
             # question looks skipped (#3330). Nothing is registered here, so
-            # the retry posts the card exactly once.
+            # the retry posts the card exactly once. The claim is one-shot and
+            # spent only here, so a re-bound call still carries it.
             return ToolResult(
                 content=(
                     "No question was posed. You graded the learner's answer earlier "

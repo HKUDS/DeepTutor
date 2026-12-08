@@ -301,7 +301,11 @@ async def test_next_card_waits_until_the_graded_answer_got_feedback(path_id):
     assert json.loads(replay.content)["replayed"] is True
     assert reported == [True]
 
-    refused = await quiz.execute(**question, _comment_on_grade_first=True)
+    claims = [True]
+    refused = await quiz.execute(
+        **question, _comment_on_grade_first=lambda: bool(claims and claims.pop())
+    )
+    assert claims == []
     assert refused.success is False
     assert "one or two sentences" in refused.content
     assert posed_card(refused) is None

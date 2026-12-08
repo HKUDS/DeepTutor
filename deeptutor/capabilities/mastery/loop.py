@@ -174,8 +174,14 @@ class MasteryLoopCapability:
                 # A verdict the learner has not heard about yet must not be
                 # followed straight by the next card (#3330). Refuse once; the
                 # retry is never refused, so a silent model still gets its card.
-                if state.pop("grade_uncommented", False):
-                    updated["_comment_on_grade_first"] = True
+                # Claimed when the quiz runs, not here: the dispatcher re-binds
+                # a round's calls after a rebinding tool (``mastery_mode``), and
+                # a flag spent at the first bind would vanish on the second.
+
+                def claim_grade_feedback():
+                    return bool(state.pop("grade_uncommented", False))
+
+                updated["_comment_on_grade_first"] = claim_grade_feedback
             elif tool_name == "mastery_grade":
                 state["quiz_awaiting_grade"] = False
                 state["quiz_graded"] = True
