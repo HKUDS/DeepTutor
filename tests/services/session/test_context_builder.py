@@ -708,6 +708,46 @@ class TestContextBuilderSummarizePaths:
         assert "recent answer" in contents
 
     @pytest.mark.asyncio
+    async def test_failure_trims_a_long_backlog_without_measuring_every_turn(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # A failed summary keeps the whole unsummarized backlog. Trimming it
+        # must not re-measure the remainder once per dropped turn (#3361).
+        _pin_exact_token_counts(monkeypatch)
+        messages: list[dict[str, Any]] = []
+        for turn in range(64):
+            messages.append({"id": 2 * turn + 1, "role": "user", "content": f"q{turn} " * 20})
+            messages.append({"id": 2 * turn + 2, "role": "assistant", "content": f"a{turn} " * 20})
+        store = _make_store(messages, summary="OLD SUMMARY", up_to=0)
+        builder = ContextBuilder(store=store)
+        builder._summarize = AsyncMock(side_effect=ValueError("invalid summary"))
+        config = _small_window_cfg()
+        budget = builder._history_budget(config)
+        fitting = next(
+            start
+            for start in range(0, len(messages), 2)
+            if builder._model_tokens(messages[start:], "OLD SUMMARY") <= budget
+        )
+        measure = builder._model_tokens
+        calls = 0
+
+        def counted(*args: Any, **kwargs: Any) -> int:
+            nonlocal calls
+            calls += 1
+            return measure(*args, **kwargs)
+
+        builder._model_tokens = counted  # type: ignore[method-assign]
+
+        result = await builder.build(session_id="s1", llm_config=config)
+
+        store.update_summary.assert_not_called()
+        kept = [m["content"] for m in result.conversation_history[1:]]
+        assert kept == [m["content"] for m in messages[fitting:]]
+        assert result.token_count <= budget
+        # Before/after the trim plus a binary search, not one pass per turn.
+        assert calls <= 10
+
+    @pytest.mark.asyncio
     async def test_branch_switch_discards_sibling_summary(self) -> None:
         # Watermark 99 is not on this branch's ancestor chain: the stored
         # summary was folded from a sibling branch and must not leak in.

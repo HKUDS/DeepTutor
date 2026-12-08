@@ -894,13 +894,24 @@ class ContextBuilder:
             # unsummarized turns as fit; nothing is marked as summarized, so
             # the next turn retries with the full material.
             retained_rows = unsummarized
+        # Keep the longest suffix of whole turns that fits, always including the
+        # newest. After a failed summary this is the whole unsummarized backlog;
+        # re-measuring it once per dropped turn blocked the event loop for
+        # seconds on long sessions (#3361), so search for the cut instead.
         retained_groups = history_groups(retained_rows)
-        while (
+        if (
             len(retained_groups) > 1
             and self._model_tokens(retained_rows, stored_summary, route) > budget
         ):
-            retained_groups.pop(0)
-            retained_rows = [row for group in retained_groups for row in group]
+            start, end = 1, len(retained_groups) - 1
+            while start < end:
+                middle = (start + end) // 2
+                candidate = [row for group in retained_groups[middle:] for row in group]
+                if self._model_tokens(candidate, stored_summary, route) <= budget:
+                    end = middle
+                else:
+                    start = middle + 1
+            retained_rows = [row for group in retained_groups[start:] for row in group]
         final_tokens = self._model_tokens(retained_rows, stored_summary, route)
         replay = replay_history(retained_rows, stored_summary, route)
         try:
