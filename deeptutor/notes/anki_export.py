@@ -26,7 +26,14 @@ ANKI_HEADERS: tuple[str, ...] = (
 
 _PROTECTED_SPANS = re.compile(
     r"(?P<fence>```[\s\S]*?```)|(?P<code>`[^`]+`)|"
-    r"(?P<block_math>\$\$[\s\S]+?\$\$)|(?P<math>(?<!\$)\$(?!\$)[^$\n]+?\$)"
+    r"(?P<block_math>\$\$[\s\S]+?\$\$)|"
+    # Inline math follows pandoc: no space just inside either $, and no digit
+    # right after the closing one, so "$5 and $10" stays literal text. A body
+    # padded with spaces still counts when it reads like math (a \command, ^, _
+    # or =), as model output often writes "$ \frac{1}{2} $"; the web renderer
+    # accepts these too.
+    r"(?P<math>(?<!\$)\$(?:(?![\s$])[^$\n]*?[^\s$]"
+    r"|(?=[^$\n]*?(?:\\[A-Za-z]|[\^_=]))[^$\n]+?)\$(?!\d))"
 )
 _BOLD = re.compile(r"\*\*(.+?)\*\*|__(.+?)__")
 _ITALIC = re.compile(
@@ -92,7 +99,12 @@ def markdown_to_anki_html(text: str) -> str:
     def protect(match: re.Match[str]) -> str:
         raw = match.group()
         if match.lastgroup == "fence":
-            body = html.escape(raw[3:-3].strip("\n")).replace("\n", "<br>")
+            inner = raw[3:-3]
+            # The opening fence line holds the optional info string (language),
+            # which is not code; the body starts after that line's newline.
+            newline = inner.find("\n")
+            code = inner[newline + 1 :] if newline != -1 else inner
+            body = html.escape(code.strip("\n")).replace("\n", "<br>")
             return stash(f"<pre><code>{body}</code></pre>")
         if match.lastgroup == "code":
             return stash(f"<code>{html.escape(raw[1:-1])}</code>")

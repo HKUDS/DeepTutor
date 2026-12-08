@@ -443,6 +443,134 @@
   @apply font-serif text-[16px];
 }
 
+/* ─── Prose: language-aware CJK stacks ───
+   The shared serif/sans stacks in tailwind.config.js intentionally lead with
+   Simplified Chinese faces so `zh` replies never hit an arbitrary browser
+   default. That same ordering serves every other CJK language badly: a
+   Japanese reply on Windows renders in SimSun (Simplified glyph forms, kana
+   from a Chinese face) because SimSun answers before any Japanese font is
+   reached. Assistant messages set `lang` from the reply language (see
+   `lib/content-lang.ts` + `AssistantResponse`), and these rules list the
+   region-correct faces FIRST while keeping the Simplified Chinese ones as
+   trailing fallbacks for machines without the regional fonts. `zh` and `en`
+   match no rule here and keep the default stacks — do not reorder the shared
+   stacks to fix this, Chinese text would pick up Japanese glyph forms.
+   Korean is the case the system faces do not cover: Nanum, Malgun Gothic and
+   Apple SD Gothic Neo are often absent, and Hangul then paints in a Chinese
+   face. `--font-hangul` (a Hangul-only webfont; see app/layout.tsx) is listed
+   directly after the Latin webfont so syllables resolve there without
+   changing Hanzi or kana. */
+.prose:lang(ja),
+.font-serif:lang(ja) {
+  font-family:
+    var(--font-serif),
+    'Hiragino Mincho ProN',
+    'Yu Mincho',
+    'Noto Serif JP',
+    'Source Han Serif JP',
+    'MS Mincho',
+    'Songti SC',
+    'STSong',
+    'Noto Serif SC',
+    'Source Han Serif SC',
+    'SimSun',
+    Georgia,
+    serif;
+}
+
+.prose:lang(ja) :is(h1, h2, h3, h4, h5, h6),
+.font-sans:lang(ja) {
+  font-family:
+    var(--font-sans),
+    'Hiragino Sans',
+    'Yu Gothic',
+    'Noto Sans JP',
+    'Source Han Sans JP',
+    'Meiryo',
+    'PingFang SC',
+    'Hiragino Sans GB',
+    'Microsoft YaHei',
+    'Noto Sans SC',
+    'Source Han Sans SC',
+    system-ui,
+    sans-serif;
+}
+
+.prose:lang(ko),
+.font-serif:lang(ko) {
+  font-family:
+    var(--font-serif),
+    var(--font-hangul),
+    'Nanum Myeongjo',
+    'Batang',
+    'Noto Serif KR',
+    'Source Han Serif KR',
+    'Songti SC',
+    'STSong',
+    'Noto Serif SC',
+    'Source Han Serif SC',
+    'SimSun',
+    Georgia,
+    serif;
+}
+
+.prose:lang(ko) :is(h1, h2, h3, h4, h5, h6),
+.font-sans:lang(ko) {
+  font-family:
+    var(--font-sans),
+    var(--font-hangul),
+    'Nanum Gothic',
+    'Malgun Gothic',
+    'Apple SD Gothic Neo',
+    'Noto Sans KR',
+    'Source Han Sans KR',
+    'PingFang SC',
+    'Hiragino Sans GB',
+    'Microsoft YaHei',
+    'Noto Sans SC',
+    'Source Han Sans SC',
+    system-ui,
+    sans-serif;
+}
+
+.prose:lang(zh-Hant),
+.prose:lang(zh-TW),
+.font-serif:lang(zh-Hant),
+.font-serif:lang(zh-TW) {
+  font-family:
+    var(--font-serif),
+    'Songti TC',
+    'Noto Serif TC',
+    'Source Han Serif TC',
+    'PMingLiU',
+    'Songti SC',
+    'STSong',
+    'Noto Serif SC',
+    'Source Han Serif SC',
+    'SimSun',
+    Georgia,
+    serif;
+}
+
+.prose:lang(zh-Hant) :is(h1, h2, h3, h4, h5, h6),
+.prose:lang(zh-TW) :is(h1, h2, h3, h4, h5, h6),
+.font-sans:lang(zh-Hant),
+.font-sans:lang(zh-TW) {
+  font-family:
+    var(--font-sans),
+    'PingFang TC',
+    'Microsoft JhengHei',
+    'Noto Sans TC',
+    'Source Han Sans TC',
+    'PingFang SC',
+    'Hiragino Sans GB',
+    'Microsoft YaHei',
+    'Noto Sans SC',
+    'Source Han Sans SC',
+    system-ui,
+    sans-serif;
+}
+
 .prose pre {
   @apply rounded-lg p-4 overflow-x-auto my-4;
   background: #292524;
@@ -1103,6 +1231,11 @@ body[data-picker-open] .dt-breathing-text {
     transform var(--viewer-dur) var(--viewer-ease),
     visibility 0s linear var(--viewer-dur);
 }
+/* The glass card is translucent. Give the overlay an opaque base so
+   conversation text cannot show through its header and activity list. */
+.theme-glass .dt-viewer-panel {
+  background-color: var(--background);
+}
 .dt-viewer-panel[data-open="true"] {
   transform: translateX(0);
   visibility: visible;
@@ -1547,4 +1680,52 @@ a[href^="#dt-locator-"]:hover {
 .learning-text .learning-text-excluded {
   font-size: 16px;
   line-height: 1.5;
+}
+
+/* ThemeScript stamps the root before hydration. Keep the viewport and sidebar
+   aligned with the Windows title bar tint and give the main area a rounded
+   card edge on desktop viewports. */
+@media (min-width: 768px) {
+  html[data-desktop-frame="windows"] {
+    --dt-desktop-shell-bg: var(--secondary);
+    --dt-desktop-card-border: rgba(0, 0, 0, 0.06);
+    --dt-desktop-card-shadow: -1px -1px 6px rgba(0, 0, 0, 0.025);
+  }
+
+  html[data-desktop-frame="windows"].theme-snow {
+    --dt-desktop-shell-bg: #f7f7f8;
+  }
+
+  html[data-desktop-frame="windows"].dark {
+    --dt-desktop-shell-bg: #171719;
+    --dt-desktop-card-border: rgba(255, 255, 255, 0.08);
+    --dt-desktop-card-shadow: none;
+  }
+
+  html[data-desktop-frame="windows"].theme-glass {
+    --dt-desktop-shell-bg: #0e0d1a;
+    --dt-desktop-card-border: rgba(255, 255, 255, 0.1);
+    --dt-desktop-card-shadow: none;
+  }
+
+  html[data-desktop-frame="windows"]:not(.theme-glass),
+  html[data-desktop-frame="windows"]:not(.theme-glass) body,
+  html[data-desktop-frame="windows"] [data-desktop-shell] {
+    background: var(--dt-desktop-shell-bg);
+  }
+
+  html[data-desktop-frame="windows"] [data-desktop-sidebar],
+  html[data-desktop-frame="windows"] [data-desktop-sidebar] > *,
+  html[data-desktop-frame="windows"] [data-desktop-sidebar] aside {
+    background: transparent;
+    border-right-width: 0;
+  }
+
+  html[data-desktop-frame="windows"] [data-desktop-main] {
+    background: var(--background);
+    border-top-left-radius: 16px;
+    border-top: 1px solid var(--dt-desktop-card-border);
+    border-left: 1px solid var(--dt-desktop-card-border);
+    box-shadow: var(--dt-desktop-card-shadow);
+  }
 }

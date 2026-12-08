@@ -55,7 +55,7 @@ export default function KbStatusBadge({
 
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${tone}`}
+      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-medium ${tone}`}
     >
       <Icon className="h-3 w-3" />
       {label}

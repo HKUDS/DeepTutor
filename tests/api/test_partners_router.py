@@ -610,6 +610,39 @@ class TestSoulLibraryEndpoints:
         assert "library" in body and "personas" in body
 
 
+def test_partner_scheduled_task_edit_round_trip(client, isolated_root, monkeypatch):
+    from deeptutor.services.cron import service as cron
+
+    _create(client)
+    store = isolated_root / "partners" / "ada" / "sessions"
+    store.mkdir(parents=True, exist_ok=True)
+    for key in ("web-first", "web-other"):
+        (store / f"{key}.jsonl").write_text(json.dumps({"role": "user", "content": "Hello"}) + "\n")
+    service = cron.CronService(store_path=isolated_root / "cron.sqlite3")
+    monkeypatch.setattr(cron, "get_cron_service", lambda: service)
+    path = "/api/partners/ada/scheduled-tasks"
+    query = {"session_key": "web-first"}
+    task = {
+        "name": "Practice",
+        "message": "One question",
+        "schedule": {"kind": "every", "every_seconds": 60},
+    }
+    created = client.post(path, params=query, json=task)
+    assert created.status_code == 201, created.text
+    job_id = created.json()["id"]
+    item = f"{path}/{job_id}"
+    task["message"] = "Two questions"
+    assert client.put(item, params={"session_key": "web-other"}, json=task).status_code == 404
+    task["schedule"]["every_seconds"] = 120
+    assert client.put(item, params=query, json=task).status_code == 200
+    saved = client.get(item, params=query).json()
+    assert saved["message"] == "Two questions"
+    assert saved["schedule"]["every_seconds"] == 120
+    assert len(cron.CronService(store_path=isolated_root / "cron.sqlite3").list_jobs()) == 1
+    task["schedule"]["every_seconds"] = 1
+    assert client.put(item, params=query, json=task).status_code == 422
+
+
 class TestHistory:
     def test_history_reads_session_store(self, client, isolated_root):
         _create(client)
@@ -700,6 +733,38 @@ class TestHistory:
         sessions = {s["session_key"]: s for s in client.get("/api/partners/ada/sessions").json()}
         assert sessions["web-a"]["archived"] is True
 
+    @pytest.mark.parametrize("existing_content", ["target text", ""])
+    def test_branch_rejects_existing_destination_and_keeps_active_session(
+        self, client, existing_content
+    ):
+        from deeptutor.api.routers import partners as router_mod
+
+        _create(client)
+        store = router_mod.get_partner_manager().session_store("ada")
+        store.append("web-a", "user", "source text")
+        if existing_content:
+            store.append("web-b", "user", existing_content)
+        else:
+            store._path("web-b").touch()
+        store.set_archived("web-b", True)
+        client.put(
+            "/api/partners/ada/web-continuity",
+            json={"enabled": True, "session_key": "web-a"},
+        )
+        paths = [store._path("web-a"), store._path("web-b"), store._index_path]
+        before = [path.read_bytes() for path in paths]
+
+        response = client.post(
+            "/api/partners/ada/sessions/branch",
+            json={"source_key": "web-a", "new_key": "web-b"},
+        )
+
+        assert response.status_code == 409
+        assert [path.read_bytes() for path in paths] == before
+        assert store.is_archived("web-a") is False
+        assert store.is_archived("web-b") is True
+        assert client.get("/api/partners/ada/web-continuity").json()["session_key"] == "web-a"
+
     def test_delete_session_endpoint(self, client, isolated_root):
         _create(client)
         self._seed_session(isolated_root, "web-a", "bye")
@@ -711,6 +776,37 @@ class TestHistory:
         assert (
             client.post("/api/partners/ada/sessions/delete", json={"session_key": "web-a"})
         ).status_code == 404
+
+    def test_image_only_history_is_paged_and_redacts_private_metadata(self, client):
+        from deeptutor.api.routers import partners as router_mod
+
+        _create(client)
+        store = router_mod.get_partner_manager().session_store("ada")
+        store.append("web-image", "user", "before")
+        attachment = {"type": "image", "filename": "photo.png", "path": "/tmp/photo.png"}
+        store.append("web-image", "user", "", attachments=[attachment])
+        store.append("web-image", "assistant", "saw it", metadata={"model_turn": {"private": True}})
+
+        history = client.get("/api/partners/ada/history?session_key=web-image").json()
+        assert [row["role"] for row in history] == ["user", "user", "assistant"]
+        assert history[1]["attachments"] == [attachment]
+        assert history[2]["metadata"] == {}
+        summary = client.get("/api/partners/ada/sessions").json()[0]
+        assert (summary["message_count"], summary["title"], summary["last_message"]) == (
+            3,
+            "before",
+            "saw it",
+        )
+        page = client.get("/api/partners/ada/history/page?session_key=web-image&limit=2").json()
+        assert page["messages"] == history[1:]
+        assert (page["start"], page["next_before"], page["total"]) == (1, 1, 3)
+
+        store.append("web-image", "user", "later")
+        older = client.get(
+            "/api/partners/ada/history/page?session_key=web-image&limit=2&before=1"
+        ).json()
+        assert older["messages"] == history[:1]
+        assert (older["start"], older["next_before"], older["total"]) == (0, None, 4)
 
     def test_history_pages_reach_the_beginning_with_stable_cursor(self, client):
         from deeptutor.api.routers import partners as router_mod

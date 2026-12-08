@@ -60,6 +60,7 @@ const ENGINE_DESCRIPTION_KEYS: Record<string, string> = {
     "Lightweight, no model downloads or CUDA — runs on low-end / GPU-less machines. PDF/e-book → Markdown and can extract images. PDF and e-book formats only.",
   liteparse:
     "Fast, lightweight PDF parser with spatial text extraction. Markdown output, optional image extraction. No model downloads. Developed by LlamaIndex.",
+  paddle: "Send PDFs and images to PaddleOCR AI Studio for layout-aware Markdown extraction.",
   tika: "Remote Apache Tika server. Broad format support, no local install or model downloads. Point at an existing tika-server container.",
 };
 
@@ -205,6 +206,29 @@ export default function DocumentParsingSettingsPage() {
           {data.engine === "text_only" && <TextOnlyPanel />}
 
           {data.engine === "mineru" && <MinerUEngineSettings />}
+
+          {data.engine === "paddle" && (
+            <SettingSection title={t("PaddleOCR AI Studio")}>
+              <SettingRow
+                title={t("AI Studio access token")}
+                description={t("Send PDFs and images to PaddleOCR AI Studio for layout-aware Markdown extraction.")}
+                control={
+                  <input
+                    type="password"
+                    aria-label={t("AI Studio access token")}
+                    autoComplete="off"
+                    disabled={busy}
+                    className={inputClass}
+                    placeholder={readiness.paddle?.ready ? TOKEN_MASK : ""}
+                    value={String(data.engines.paddle?.api_token ?? "")}
+                    onChange={(event) => void putDocumentParsing({
+                      engines: { paddle: { api_token: event.target.value } },
+                    })}
+                  />
+                }
+              />
+            </SettingSection>
+          )}
 
           {data.engine === "docling" && (
             <DoclingPanel
@@ -452,7 +476,7 @@ function DoclingPanel({
           description={
             isRemote
               ? t(
-                  "Documents are sent to a Docling Serve server for conversion.",
+                  "Docling Serve returns Markdown only here. Use local Docling for structured table, equation and image blocks.",
                 )
               : t(
                   "Parsing runs on this machine using the installed docling package.",
@@ -661,6 +685,15 @@ function DoclingPanel({
           />
         </SettingSection>
       )}
+      <SettingSection title={t("Docling enrichments")} description={t("Optional Docling models for formulas and pictures. Local mode respects automatic model download settings; prefetch required models when downloads are disabled.")}>
+        {([
+          ["do_formula_enrichment", "Recognize formulas"],
+          ["do_picture_classification", "Classify pictures"],
+          ["do_picture_description", "Describe pictures with Docling"],
+        ] as const).map(([key, label]) => (
+          <SettingRow key={key} title={t(label)} control={<Toggle checked={Boolean(slice[key])} disabled={busy} onChange={(value) => onSave({ [key]: value })} />} />
+        ))}
+      </SettingSection>
     </>
   );
 }

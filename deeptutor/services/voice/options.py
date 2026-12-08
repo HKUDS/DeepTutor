@@ -20,7 +20,7 @@ def is_qwen_audio_tts(model: str) -> bool:
     return model.startswith("qwen-audio-") and "-tts-" in model
 
 
-ISO_LANGUAGES = choices("zh en ja ko de fr es pt it ru ar id tr".split())
+ISO_LANGUAGES = choices("zh en ja ko de fr es pt it ru ar id tr hu".split())
 VOLC_LANGUAGES = choices(
     "zh-CN en-US ja-JP id-ID es-MX pt-BR de-DE fr-FR ko-KR fil-PH ms-MY th-TH ar-SA it-IT bn-BD el-GR nl-NL ru-RU tr-TR vi-VN pl-PL ro-RO ne-NP uk-UA yue-CN".split()
 )
@@ -136,6 +136,20 @@ def _tts_models(provider: str) -> tuple[list[dict], str]:
             )
             for m in audio_models
         ], "https://help.aliyun.com/zh/model-studio/qwen-tts-voice-list"
+    if provider == "deepseek":
+        return [
+            preset(
+                "deepseek-tts",
+                formats=["wav", "pcm"],
+                voices=choices(["stella", "tide"]),
+                max_input_chars=10000,
+                configuration_note=(
+                    "DeepSeek TTS has two fixed voices (stella, tide) and no speed "
+                    "control; the language is detected from the text. Audio is "
+                    "capped at 10,000 billed characters per request."
+                ),
+            )
+        ], "https://api-docs.deepseek.com/zh-cn/guides/tts/"
     if provider == "gemini":
         return [
             preset(
@@ -148,6 +162,8 @@ def _tts_models(provider: str) -> tuple[list[dict], str]:
                 ),
             )
             for model in [
+                "gemini-3.8-flash-tts",
+                "gemini-3.8-flash-lite-tts",
                 "gemini-2.5-flash-preview-tts",
                 "gemini-2.5-pro-preview-tts",
                 "gemini-3.1-flash-tts-preview",
@@ -228,6 +244,8 @@ def voice_options(provider: str, service: str) -> dict:
         elif provider == "dashscope":
             fallback = {**deepcopy(models[0]), "id": "", "voices": [], "instructions": False}
             fallback.pop("configuration_note", None)
+        elif provider == "deepseek":
+            fallback = {**deepcopy(models[0]), "id": ""}
         elif provider == "groq":
             fallback = preset("", formats=["wav"])
         elif provider == "xiaomi_mimo":

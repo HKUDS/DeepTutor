@@ -17,11 +17,12 @@ import { learningLibrary } from "@/lib/learning-library";
 import { useCreateRequest, requestedLearningCreation } from "@/components/learning/create-request";
 import { type MasteryTopic } from "@/lib/learning-api";
 import {
-  MASTERY_OPENING_SCOPE,
+  masteryOpeningScope,
   masteryOpeningMessage,
   masterySessionRoute,
 } from "@/lib/mastery-mode";
 import { setPendingPrompt } from "@/lib/pending-prompt";
+import { setPendingLLMSelection } from "@/lib/pending-llm-selection";
 
 function MasteryPathRoute() {
   const router = useRouter();
@@ -73,7 +74,7 @@ function MasteryPathRoute() {
         <CreateTopicWizard
           returnFocusRef={wizardTriggerRef}
           onClose={() => setWizardOpen(false)}
-          onCreated={async (topic) => {
+          onCreated={async (topic, selection) => {
             setWizardOpen(false);
             // Straight into the goal's outline session: a goal is created
             // without an outline, and that kind of session is the one that
@@ -83,7 +84,11 @@ function MasteryPathRoute() {
             // by sending it rather than by asking them to phrase it again.
             setPendingPrompt(
               masteryOpeningMessage("outline", t),
-              MASTERY_OPENING_SCOPE,
+              masteryOpeningScope(topic.path_id, "outline"),
+            );
+            setPendingLLMSelection(
+              `mastery.outline.${topic.path_id}`,
+              selection,
             );
             router.push(masterySessionRoute(topic.path_id, "outline"));
           }}

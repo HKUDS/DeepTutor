@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from contextvars import copy_context
+from dataclasses import replace
 import json
 import logging
 from pathlib import Path
@@ -17,6 +18,8 @@ from deeptutor.services.embedding import get_embedding_config
 from deeptutor.services.rag.embedding_signature import signature_from_embedding_config
 from deeptutor.services.rag.index_versioning import (
     EmbeddingSignature,
+    find_matching_version,
+    list_kb_versions,
     resolve_storage_dir_for_read,
     resolve_storage_dir_for_rebuild,
     write_version_meta,
@@ -28,6 +31,8 @@ from . import storage
 from .config import default_top_k, should_show_progress
 from .document_loader import LlamaIndexDocumentLoader
 from .embedding_adapter import (
+    CustomEmbedding,
+    bind_operation_embedding,
     configure_llamaindex_settings,
     set_progress_callback,
     verify_embedding_connectivity,
@@ -179,6 +184,8 @@ async def _run_with_stall_guard(
 class LlamaIndexPipeline:
     """Pipeline that indexes and retrieves KB content via LlamaIndex."""
 
+    supports_document_scope = True
+
     def __init__(
         self,
         kb_base_dir: Optional[str] = None,
@@ -191,8 +198,14 @@ class LlamaIndexPipeline:
         self._signature_provider = signature_provider or signature_from_embedding_config
         self.document_loader = document_loader or LlamaIndexDocumentLoader(self.logger)
 
-    def _configure_settings(self) -> None:
-        configure_llamaindex_settings(self.logger)
+    def _configure_settings(self) -> CustomEmbedding | None:
+        return configure_llamaindex_settings(self.logger)
+
+    async def _configure_settings_async(self) -> None:
+        """Build the provider in a worker; publish scoped state in the calling task."""
+        adapter = await asyncio.to_thread(self._configure_settings)
+        if adapter is not None:
+            bind_operation_embedding(adapter)
 
     async def _verify_embedding_connectivity(self) -> None:
         await verify_embedding_connectivity(self.logger)
@@ -226,7 +239,7 @@ class LlamaIndexPipeline:
         image_progress_callback = kwargs.get("image_progress_callback")
         kb_dir = resolve_kb_dir(self.kb_base_dir, kb_name)
         _ensure_index_worker_available(str(kb_dir.resolve()))
-        self._configure_settings()
+        await self._configure_settings_async()
 
         self.logger.info(
             f"Initializing KB '{kb_name}' with {len(file_paths)} files using LlamaIndex"
@@ -258,6 +271,7 @@ class LlamaIndexPipeline:
             )
             if not documents:
                 self.logger.error("No valid documents found")
+                self._cleanup_failed_version_dir(storage_dir, signature)
                 return False
 
             self.logger.info(
@@ -295,7 +309,17 @@ class LlamaIndexPipeline:
             self.logger.info(f"Index persisted to {storage_dir}")
             if resumed:
                 self.logger.info(f"Resumed interrupted LlamaIndex candidate at {storage_dir}")
-            await self._publish_verified(kb_dir, storage_dir, signature, documents)
+            dimension = await self._publish_verified(
+                kb_dir,
+                storage_dir,
+                signature,
+                documents,
+                inherited_inference=kwargs.get("on_embedding_dimension") is not None,
+                can_promote_signature=kwargs.get("on_embedding_dimension") is not None,
+                prepare_inference_publication=kwargs.get("prepare_inference_publication"),
+            )
+            if dimension and (callback := kwargs.get("on_embedding_dimension")):
+                callback(dimension)
             _notify_indexed_files(documents, kwargs.get("indexed_file_callback"))
 
             self.logger.info(f"KB '{kb_name}' initialized successfully with LlamaIndex")
@@ -339,7 +363,7 @@ class LlamaIndexPipeline:
             else:
                 if exact is not None:
                     return exact
-        self._configure_settings()
+        await self._configure_settings_async()
         self.logger.info(f"Searching KB '{kb_name}' with query: {query[:50]}...")
 
         kb_dir = resolve_kb_dir(self.kb_base_dir, kb_name)
@@ -386,11 +410,21 @@ class LlamaIndexPipeline:
         try:
             loop = asyncio.get_running_loop()
             top_k = kwargs.get("top_k") or default_top_k()
+            # Plain-text nodes carry no document_key; the scoped matcher also
+            # needs the raw root to recognise them by location (#2374).
+            scope_kwargs = (
+                {"document_keys": document_keys, "raw_root": kb_dir / "raw"}
+                if document_keys is not None
+                else {}
+            )
             nodes = await loop.run_in_executor(
                 None,
                 copy_context().run,
                 lambda: storage.retrieve_nodes(
-                    storage_dir, query, top_k=top_k, document_keys=kwargs.get("document_keys")
+                    storage_dir,
+                    query,
+                    top_k=top_k,
+                    **scope_kwargs,
                 ),
             )
 
@@ -486,7 +520,7 @@ class LlamaIndexPipeline:
         image_progress_callback = kwargs.get("image_progress_callback")
         kb_dir = resolve_kb_dir(self.kb_base_dir, kb_name)
         _ensure_index_worker_available(str(kb_dir.resolve()))
-        self._configure_settings()
+        await self._configure_settings_async()
 
         self.logger.info(f"Adding {len(file_paths)} documents to KB '{kb_name}' using LlamaIndex")
 
@@ -505,6 +539,8 @@ class LlamaIndexPipeline:
             )
             if not documents:
                 self.logger.warning("No valid documents to add")
+                if plan.existing_storage is None or plan.storage_dir != plan.existing_storage:
+                    self._cleanup_failed_version_dir(plan.storage_dir, signature)
                 return False
 
             VisualAssetStore(kb_dir).publish(visual_candidates)
@@ -531,7 +567,39 @@ class LlamaIndexPipeline:
                 )
                 self.logger.info(f"Created new index with {num_added} documents")
 
-            await self._publish_verified(kb_dir, plan.storage_dir, signature, documents)
+            source_version = next(
+                (
+                    v
+                    for v in list_kb_versions(kb_dir)
+                    if v.get("storage_path") == str(plan.existing_storage)
+                ),
+                {},
+            )
+            inherited = (
+                kwargs.get("on_embedding_dimension") is not None
+                or source_version.get("inferred_dimension") is True
+                or source_version.get("dimension") == 0
+            )
+            inferred_from = source_version.get("inferred_from_version")
+            if (
+                signature is not None
+                and signature.dimension == 0
+                and source_version.get("signature") == signature.hash()
+                and source_version.get("dimension") == 0
+            ):
+                inferred_from = source_version.get("version")
+            dimension = await self._publish_verified(
+                kb_dir,
+                plan.storage_dir,
+                signature,
+                documents,
+                inherited_inference=inherited,
+                can_promote_signature=kwargs.get("on_embedding_dimension") is not None,
+                inferred_from_version=inferred_from,
+                prepare_inference_publication=kwargs.get("prepare_inference_publication"),
+            )
+            if dimension and (callback := kwargs.get("on_embedding_dimension")):
+                callback(dimension)
             _notify_indexed_files(documents, kwargs.get("indexed_file_callback"))
             self.logger.info(f"Successfully added documents to KB '{kb_name}'")
             return True
@@ -547,18 +615,64 @@ class LlamaIndexPipeline:
         finally:
             set_progress_callback(None)
 
-    async def _publish_verified(self, kb_dir, storage_dir, signature, documents):
+    async def _publish_verified(
+        self,
+        kb_dir,
+        storage_dir,
+        signature,
+        documents,
+        *,
+        inherited_inference=False,
+        can_promote_signature=False,
+        inferred_from_version=None,
+        prepare_inference_publication=None,
+    ):
         from deeptutor.knowledge.indexing_run import current_run
         from deeptutor.services.file_io import atomic_write_json
 
         run = current_run()
         if run:
             run.phase("verifying")
-        await asyncio.to_thread(storage.verify_persisted_index, storage_dir)
+        dimension = await asyncio.to_thread(storage.verify_persisted_index, storage_dir)
         if run:
             await asyncio.to_thread(run.verify_sources)
+        inferred = bool(
+            signature is not None
+            and dimension
+            and (signature.dimension == 0 or inherited_inference)
+        )
+        if (
+            inherited_inference
+            and signature is not None
+            and signature.dimension > 0
+            and dimension != signature.dimension
+        ):
+            raise ValueError("Persisted index width differs from the inferred embedding dimension.")
         if signature is not None:
-            write_version_meta(kb_dir, signature, storage_dir=storage_dir)
+            inference_token = signature.recovery_token
+            observed_dimension = None
+            if inferred and signature.dimension == 0 and not can_promote_signature:
+                # Direct callers without a catalog binding cannot commit a
+                # new signature. Preserve their readable zero signature.
+                observed_dimension = dimension
+                inferred = False
+            if inferred:
+                if (
+                    prepare_inference_publication is not None
+                    and signature.dimension == 0
+                    and find_matching_version(kb_dir, signature) is None
+                ):
+                    inference_token = prepare_inference_publication()
+                signature = replace(signature, dimension=dimension)
+            write_version_meta(
+                kb_dir,
+                signature,
+                storage_dir=storage_dir,
+                inferred_dimension=inferred,
+                inferred_from_version=inferred_from_version,
+                inference_token=inference_token,
+                observed_dimension=observed_dimension,
+            )
         else:
             atomic_write_json(
                 storage_dir / "meta.json",
@@ -571,10 +685,13 @@ class LlamaIndexPipeline:
             )
         if run:
             run.data["usable_version"] = storage_dir.name
-            for document in documents:
-                path = (getattr(document, "metadata", None) or {}).get("file_path")
-                if path:
-                    run.document(Path(path), "completed")
+            paths = dict.fromkeys(
+                path
+                for document in documents
+                if (path := (getattr(document, "metadata", None) or {}).get("file_path"))
+            )
+            run.documents([Path(path) for path in paths], "completed")
+        return dimension if inferred else None
 
     async def delete(self, kb_name: str) -> bool:
         kb_dir = resolve_kb_dir(self.kb_base_dir, kb_name)

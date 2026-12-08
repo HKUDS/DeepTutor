@@ -21,8 +21,10 @@ from deeptutor.services.llm import (
 from deeptutor.services.llm import (
     stream as llm_stream,
 )
-from deeptutor.services.llm.reasoning_params import RETRY_REASONING_EFFORT
-from deeptutor.services.llm.structured_retry import json_payload_is_usable
+from deeptutor.services.llm.structured_retry import (
+    json_payload_is_usable,
+    retry_reasoning_effort,
+)
 from deeptutor.services.llm.types import StreamOutcome
 from deeptutor.services.prompt.language import append_language_directive
 from deeptutor.utils.json_parser import parse_json_response
@@ -47,6 +49,9 @@ async def llm_text(
     drifting between languages when prompts contain English token names,
     JSON keys, or non-matching source material.
     """
+    from deeptutor.book.generation_context import with_workspace_instructions
+
+    system_prompt = with_workspace_instructions(system_prompt)
     if language:
         system_prompt = append_language_directive(system_prompt, language)
 
@@ -192,7 +197,7 @@ async def llm_json(
     if json_payload_is_usable(data, expected_key):
         return data
 
-    retry_effort = RETRY_REASONING_EFFORT if reasoning_effort is None else reasoning_effort
+    retry_effort = retry_reasoning_effort() if reasoning_effort is None else reasoning_effort
     retry_data = await _once(retry_effort)
     if json_payload_is_usable(retry_data, expected_key):
         retry_data.setdefault("_metadata", {})["reasoning_retry"] = retry_effort

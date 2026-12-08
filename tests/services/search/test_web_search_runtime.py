@@ -310,6 +310,133 @@ def test_web_search_explicit_provider_uses_its_own_key(monkeypatch) -> None:
     assert captured["kwargs"]["api_key"] == "tavily-key"
 
 
+# --------------------------------------------------------------------------
+# The search profile's `search_engine` field (issue #2617) rides the resolved
+# config into the provider kwargs, the same way max_results/proxy do.
+# --------------------------------------------------------------------------
+
+
+def test_web_search_passes_resolved_engine_to_provider(monkeypatch) -> None:
+    captured: dict[str, object] = {}
+
+    def _fake_get_provider(name: str, **kwargs):
+        captured["provider"] = name
+        captured["kwargs"] = kwargs
+        return _FakeProvider(name)
+
+    _patch_runtime(
+        monkeypatch,
+        ResolvedSearchConfig(
+            provider="zhipu",
+            requested_provider="zhipu",
+            api_key="zhipu-key",
+            max_results=5,
+            search_engine="search_pro",
+        ),
+    )
+    monkeypatch.setattr("deeptutor.services.search.get_provider", _fake_get_provider)
+    web_search("hello")
+    assert captured["kwargs"]["search_engine"] == "search_pro"
+
+
+def test_web_search_request_engine_overrides_resolved_engine(monkeypatch) -> None:
+    captured: dict[str, object] = {}
+
+    def _fake_get_provider(name: str, **kwargs):
+        captured["kwargs"] = kwargs
+        return _FakeProvider(name)
+
+    _patch_runtime(
+        monkeypatch,
+        ResolvedSearchConfig(
+            provider="zhipu",
+            requested_provider="zhipu",
+            api_key="zhipu-key",
+            max_results=5,
+            search_engine="search_pro",
+        ),
+    )
+    monkeypatch.setattr("deeptutor.services.search.get_provider", _fake_get_provider)
+    web_search("hello", search_engine="search_std")
+    assert captured["kwargs"]["search_engine"] == "search_std"
+
+
+def test_web_search_omits_engine_when_unresolved(monkeypatch) -> None:
+    captured: dict[str, object] = {}
+
+    def _fake_get_provider(name: str, **kwargs):
+        captured["kwargs"] = kwargs
+        return _FakeProvider(name)
+
+    _patch_runtime(
+        monkeypatch,
+        ResolvedSearchConfig(
+            provider="zhipu",
+            requested_provider="zhipu",
+            api_key="zhipu-key",
+            max_results=5,
+        ),
+    )
+    monkeypatch.setattr("deeptutor.services.search.get_provider", _fake_get_provider)
+    web_search("hello")
+    assert "search_engine" not in captured["kwargs"]
+
+
+def test_web_search_profile_engine_reaches_zhipu_payload(monkeypatch) -> None:
+    """End to end: resolved engine -> real ZhipuProvider -> request payload."""
+    from deeptutor.services.search.providers.zhipu import DEFAULT_SEARCH_ENGINE
+
+    captured: list[dict[str, object]] = []
+
+    class _FakeZhipuResponse:
+        status_code = 200
+        text = ""
+
+        @staticmethod
+        def json() -> dict:
+            return {"search_result": [], "request_id": "req-1"}
+
+    class _FakeRequests:
+        @staticmethod
+        def post(url: str, **kwargs):
+            captured.append(kwargs)
+            return _FakeZhipuResponse()
+
+    monkeypatch.setattr("deeptutor.services.search.providers.zhipu.requests", _FakeRequests)
+    _patch_runtime(
+        monkeypatch,
+        ResolvedSearchConfig(
+            provider="zhipu",
+            requested_provider="zhipu",
+            api_key="zhipu-key",
+            max_results=5,
+            search_engine="search_pro",
+        ),
+    )
+
+    result = web_search("hello")
+
+    # `get_provider` is NOT patched here, so the real provider turns the
+    # resolved config into the `search_engine` field the API receives.
+    assert captured[-1]["json"]["search_engine"] == "search_pro"
+    assert result["provider"] == "zhipu"
+
+    # Same run without a configured engine: the payload stays backward
+    # compatible on `search_std`.
+    captured.clear()
+    _patch_runtime(
+        monkeypatch,
+        ResolvedSearchConfig(
+            provider="zhipu",
+            requested_provider="zhipu",
+            api_key="zhipu-key",
+            max_results=5,
+        ),
+    )
+    web_search("hello")
+    assert captured[-1]["json"]["search_engine"] == DEFAULT_SEARCH_ENGINE
+
+
 def test_source_filter_removes_unsafe_references_and_renumbers_ids() -> None:
     response = WebSearchResponse(
         query="safe references",
@@ -368,6 +495,36 @@ def test_source_filter_supports_blocked_and_trusted_domain_policies() -> None:
         "spam.example",
         "other.example",
     ]
+
+
+def test_source_filter_normalizes_wildcard_and_leading_dot_idn_domains() -> None:
+    def _make_response() -> WebSearchResponse:
+        return WebSearchResponse(
+            query="education",
+            answer="",
+            provider="test",
+            citations=[
+                Citation(id=1, reference="[1]", url="https://sub.münchen.de/a"),
+                Citation(id=2, reference="[2]", url="https://xn--mnchen-3ya.de/b"),
+            ],
+            search_results=[
+                SearchResult(title="Sub", url="https://sub.münchen.de/a", snippet="ok"),
+                SearchResult(title="Apex", url="https://xn--mnchen-3ya.de/b", snippet="ok"),
+            ],
+        )
+
+    for pattern in ("*.münchen.de", ".münchen.de"):
+        blocked = filter_web_search_response(_make_response(), blocked_domains=[pattern])
+        assert blocked.citations == []
+        assert blocked.search_results == []
+        assert blocked.metadata["source_filter"]["rejected_reasons"] == ["blocked_domain"]
+
+        trusted = filter_web_search_response(_make_response(), trusted_domains=[pattern])
+        assert [c.url for c in trusted.citations] == [
+            "https://sub.münchen.de/a",
+            "https://xn--mnchen-3ya.de/b",
+        ]
+        assert len(trusted.search_results) == 2
 
 
 def test_web_search_filters_provider_results_before_consolidation(monkeypatch) -> None:

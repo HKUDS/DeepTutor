@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import builtins
 import hashlib
 import importlib
+from importlib import metadata
 import json
 import logging
 from pathlib import Path
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -26,6 +29,7 @@ from deeptutor.services.rag.pipelines.ima.client import (
     ImaRateLimitError,
 )
 import deeptutor.services.rag.pipelines.ima.config as ima_config_module
+from deeptutor.services.rag.pipelines.ima.models import ImaDocument, ImaFolder, ImaKnowledgePage
 
 try:
     from fastapi import FastAPI, HTTPException
@@ -179,6 +183,11 @@ class _FakeKBManager:
 
     def _load_config(self) -> dict:
         return self.config
+
+    def catalog_transaction(self):
+        from contextlib import nullcontext
+
+        return nullcontext(self._load_config())
 
     def _save_config(self) -> None:
         pass
@@ -346,6 +355,72 @@ class _ImaListStub:
         if self.error is not None:
             raise self.error
         return self.result
+
+
+def test_browse_ima_files_uses_bound_library_and_paginates(monkeypatch) -> None:
+    def resolve(ref):
+        assert ref == "admin:kb:course"
+        return SimpleNamespace(name="course")
+
+    manager = SimpleNamespace(
+        config={
+            "knowledge_bases": {
+                "course": {
+                    "type": "ima",
+                    "knowledge_base_id": "bound-ima-kb",
+                    "client_id": "private-client",
+                    "api_key": "private-key",
+                }
+            }
+        }
+    )
+
+    manager._load_config = lambda: manager.config
+
+    class StubClient:
+        def __init__(self, config, *, timeout):
+            assert config.knowledge_base_id == "bound-ima-kb"
+            assert config.api_key == "private-key"
+
+        async def get_knowledge_list(self, *, folder_id, cursor, limit):
+            assert limit == 50
+            if not folder_id:
+                assert not cursor
+                return ImaKnowledgePage(
+                    folders=(ImaFolder("sub", "Notes"),),
+                    documents=(ImaDocument("root-file", "Syllabus.md"),),
+                    is_end=True,
+                )
+            assert folder_id == "sub"
+            if not cursor:
+                return ImaKnowledgePage(
+                    documents=(ImaDocument("first", "Limits.md"),),
+                    next_cursor="next",
+                )
+            assert cursor == "next"
+            return ImaKnowledgePage(
+                documents=(ImaDocument("last", "Series.md"),),
+                next_cursor="ignored",
+                is_end=True,
+            )
+
+    monkeypatch.setattr(knowledge_router_module, "resolve_kb", resolve)
+    monkeypatch.setattr(knowledge_router_module, "manager_for_resource", lambda _resource: manager)
+    monkeypatch.setattr(knowledge_router_module, "ImaClient", StubClient)
+    with TestClient(_build_app()) as client:
+        url = "/api/knowledge-bases/admin:kb:course/ima-files"
+        root = client.get(url)
+        assert root.status_code == 200
+        assert root.json() == {
+            "folders": [{"id": "sub", "name": "Notes"}],
+            "files": [{"id": "root-file", "name": "Syllabus.md"}],
+            "next_cursor": "",
+        }
+        assert "private-key" not in root.text
+        assert client.get(url, params={"folder_id": "sub"}).json()["next_cursor"] == "next"
+        last = client.get(url, params={"folder_id": "sub", "cursor": "next"}).json()
+        assert last["files"] == [{"id": "last", "name": "Series.md"}]
+        assert last["next_cursor"] == ""
 
 
 def test_list_ima_returns_normalized_page(monkeypatch) -> None:
@@ -656,42 +731,28 @@ def test_set_rag_provider_mode_persists_validates_and_reflects() -> None:
         )
 
 
-def test_supported_file_types_returns_upload_policy() -> None:
+def test_supported_file_types_returns_upload_policy(monkeypatch) -> None:
+    monkeypatch.setattr(
+        knowledge_router_module.FileTypeRouter,
+        "accepted_upload_extensions",
+        classmethod(lambda cls: {".pdf", ".md", ".docx"}),
+    )
     with TestClient(_build_app()) as client:
         response = client.get("/api/knowledge-bases/supported-file-types")
-
     assert response.status_code == 200
     payload = response.json()
-    assert ".pdf" in payload["extensions"]
-    assert ".docx" in payload["extensions"]
-    assert ".xlsx" in payload["extensions"]
-    assert ".pptx" in payload["extensions"]
-    assert ".md" in payload["extensions"]
-    assert ".png" in payload["extensions"]
-    assert ".pages" in payload["extensions"]
-    assert ".mp4" in payload["extensions"]
-    assert ".dclg.xml" in payload["extensions"]
-    assert ".tar.gz" in payload["extensions"]
-    assert ".ipynb" in payload["extensions"]
-    assert ".cbz" in payload["extensions"]
-    assert ".key" in payload["extensions"]
-    assert ".vsdx" in payload["extensions"]
-    assert ".sqlite3" in payload["extensions"]
+    assert payload["extensions"] == [".docx", ".md", ".pdf"]
     assert payload["max_file_size_bytes"] > 0
-    assert "max_pdf_size_bytes" not in payload
     assert ".pdf" in payload["accept"]
-    assert ".docx" in payload["accept"]
-    assert ".png" in payload["accept"]
-    assert ".tar.gz" in payload["accept"]
-    assert "image/png" in payload["accept"]
+    assert ".doc" not in payload["extensions"]
     assert payload["allow_any_extension"] is False
 
 
 def test_supported_file_types_can_delegate_all_extensions(monkeypatch) -> None:
     monkeypatch.setattr(
         knowledge_router_module.FileTypeRouter,
-        "active_parser_accepts_any_format",
-        classmethod(lambda cls: True),
+        "accepted_upload_extensions",
+        classmethod(lambda cls: set()),
     )
 
     with TestClient(_build_app()) as client:
@@ -2887,6 +2948,7 @@ def test_lightrag_config_endpoint_round_trips_the_indexing_knobs(
 
     initial = client.get("/api/knowledge-bases/rag-pipelines/lightrag/config")
     assert initial.status_code == 200
+    assert initial.json()["reranker_model"] == ""
     for key in ("top_k", "response_type", "max_concurrent_files", "llm_model_max_async"):
         assert key in initial.json(), f"{key} missing from the payload the UI reads"
 
@@ -2895,6 +2957,7 @@ def test_lightrag_config_endpoint_round_trips_the_indexing_knobs(
         json={
             "top_k": 42,
             "response_type": "Single Paragraph",
+            "reranker_model": " BAAI/bge-reranker-base ",
             "max_concurrent_files": 4,
             "llm_model_max_async": 8,
             "entity_extract_max_gleaning": 2,
@@ -2910,6 +2973,14 @@ def test_lightrag_config_endpoint_round_trips_the_indexing_knobs(
     assert again["max_concurrent_files"] == 4
     assert again["entity_extract_max_gleaning"] == 2
     assert again["top_k"] == 42
+    assert again["reranker_model"] == "BAAI/bge-reranker-base"
+
+    cleared = client.put(
+        "/api/knowledge-bases/rag-pipelines/lightrag/config", json={"reranker_model": ""}
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["reranker_model"] == ""
+    assert cleared.json()["top_k"] == 42
 
 
 def test_lightrag_server_defaults_are_redacted_and_reused_for_probe(
@@ -2968,6 +3039,94 @@ def test_lightrag_server_defaults_are_redacted_and_reused_for_probe(
 
     assert probed.status_code == 200
     assert calls == [("http://localhost:9621", "private-key")]
+
+
+@pytest.mark.parametrize(
+    ("package_metadata", "effective_profile"),
+    [
+        pytest.param(b"Version: 0.7.1\n", "hybrid", id="installed"),
+        pytest.param(None, "vector", id="not-installed"),
+        pytest.param(b"\xff", "vector", id="corrupt-metadata"),
+        pytest.param(b"", "vector", id="empty-metadata"),
+        pytest.param(b"Version: invalid\n", "vector", id="invalid-version"),
+        pytest.param(b"Name: llama-index-retrievers-bm25\n", "vector", id="missing-version"),
+        pytest.param(b"Version: \n", "vector", id="empty-version"),
+        pytest.param(PermissionError("unreadable metadata"), "vector", id="unreadable-metadata"),
+    ],
+)
+def test_llamaindex_status_uses_metadata_without_importing_retrievers(
+    monkeypatch, tmp_path, package_metadata, effective_profile
+):
+    service = RuntimeSettingsService(tmp_path, process_env={})
+    monkeypatch.setattr(config_module, "get_runtime_settings_service", lambda: service)
+
+    dist_info = tmp_path / "llama_index_retrievers_bm25-0.7.1.dist-info"
+    dist_info.mkdir()
+    if isinstance(package_metadata, bytes):
+        (dist_info / "METADATA").write_bytes(package_metadata)
+
+    original_distribution = metadata.distribution
+
+    def distribution(name):
+        if name != "llama-index-retrievers-bm25":
+            return original_distribution(name)
+        if package_metadata is None:
+            raise metadata.PackageNotFoundError(name)
+        if isinstance(package_metadata, OSError):
+            raise package_metadata
+        return metadata.PathDistribution(dist_info)
+
+    monkeypatch.setattr(metadata, "distribution", distribution)
+    forbidden_modules = (
+        "deeptutor.services.rag.pipelines.llamaindex.retrievers",
+        "llama_index.core",
+        "numpy",
+    )
+    attempted = []
+    original_import = builtins.__import__
+    original_import_module = importlib.import_module
+
+    def reject_heavy_import(name):
+        if any(name == target or name.startswith(target + ".") for target in forbidden_modules):
+            attempted.append(name)
+            raise ImportError(f"Status checks must not import {name}")
+
+    def guarded_import(name, globals=None, locals=None, fromlist=(), level=0):
+        package = (globals or {}).get("__package__")
+        qualified = importlib.util.resolve_name("." * level + name, package) if package else name
+        reject_heavy_import(qualified)
+        for member in fromlist or ():
+            reject_heavy_import(f"{qualified}.{member}")
+        return original_import(name, globals, locals, fromlist, level)
+
+    def guarded_import_module(name, package=None):
+        if name.startswith(".") and package:
+            reject_heavy_import(importlib.util.resolve_name(name, package))
+        else:
+            reject_heavy_import(name)
+        return original_import_module(name, package)
+
+    # Cover import attempts even when the modules were cached by earlier tests.
+    monkeypatch.setattr(builtins, "__import__", guarded_import)
+    monkeypatch.setattr(importlib, "import_module", guarded_import_module)
+    for name in (
+        "deeptutor.services.rag.pipelines.llamaindex.config",
+        "deeptutor.services.rag.preflight",
+    ):
+        if name in sys.modules:
+            importlib.reload(sys.modules[name])
+
+    client = TestClient(_build_app())
+    config = client.get("/api/knowledge-bases/rag-pipelines/llamaindex/config")
+    assert attempted == []
+    assert config.status_code == 200
+    assert config.json()["effective_retrieval_profile"] == effective_profile
+
+    preflight = client.get("/api/knowledge-bases/rag-pipelines/llamaindex/preflight")
+    assert attempted  # Explicit readiness probes the native import.
+    assert preflight.status_code == 200
+    bm25 = next(check for check in preflight.json()["checks"] if check["key"] == "bm25")
+    assert bm25["ok"] is False
 
 
 def test_llamaindex_config_endpoint_round_trips_vector_index_knobs(

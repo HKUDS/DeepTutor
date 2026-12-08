@@ -466,6 +466,7 @@ test('RESPONSE_LANGUAGE_OPTIONS covers the supported response languages exactly 
   const options = settingsContext.RESPONSE_LANGUAGE_OPTIONS
 
   assert.equal(option_label(options, "tr"), "Türkçe")
+  assert.equal(option_label(options, "hi"), "हिन्दी")
   const values = options.map(option => option.value)
   assert.equal(new Set(values).size, values.length, 'no duplicated codes')
   for (const value of values) {
@@ -641,4 +642,24 @@ test('servicePendingApply compares one service bucket at a time', () => {
   // Other buckets stay clean.
   assert.equal(settingsContext.servicePendingApply(catalog, draft, 'search'), false)
   assert.equal(settingsContext.servicePendingApply(catalog, draft, 'tts'), false)
+})
+
+test('nextLanguagePatch syncs response_language when aligned and preserves intentional divergence', () => {
+  assert.deepEqual(
+    settingsContext.nextLanguagePatch({ language: 'en', response_language: 'en' }, 'zh'),
+    { language: 'zh', response_language: 'zh' }
+  )
+  assert.deepEqual(
+    settingsContext.nextLanguagePatch({ language: 'zh', response_language: 'zh' }, 'fr'),
+    { language: 'fr', response_language: 'fr' }
+  )
+  // An explicitly chosen independent model output language stays intact.
+  assert.deepEqual(
+    settingsContext.nextLanguagePatch({ language: 'en', response_language: 'ja' }, 'de'),
+    { language: 'de' }
+  )
+  assert.deepEqual(
+    settingsContext.nextLanguagePatch({ language: 'zh', response_language: 'en' }, 'fr'),
+    { language: 'fr' }
+  )
 })

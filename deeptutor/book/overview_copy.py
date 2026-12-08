@@ -93,6 +93,25 @@ _COPY: dict[str, dict[str, Any]] = {
         "chapter_index_title": "章节索引",
         "chapter_index_heading": "## 章节索引",
     },
+    "zh-tw": {
+        "chapter_title": "本書導覽",
+        "chapter_summary": "自動產生的概念圖與章節索引，作為本書的入口。",
+        "objectives": [
+            "了解整本書的章節脈絡",
+            "掌握各章之間的概念相依關係",
+            "選擇最適合的閱讀順序",
+        ],
+        "intro_title": "如何閱讀這本書",
+        "intro_body": (
+            "下方的概念圖展示了本書 {concepts} 個核心概念以及它們之間的相依關係；"
+            "再下方是 {chapters} 個章節的入口。"
+            "你可以由上而下依序閱讀，也可以依自己的興趣或先備知識選擇切入點。"
+        ),
+        "untitled_book": "本書",
+        "concept_map_title": "概念圖",
+        "chapter_index_title": "章節索引",
+        "chapter_index_heading": "## 章節索引",
+    },
     "vi": {
         "chapter_title": "Cách đọc cuốn sách này",
         "chapter_summary": "Tổng quan được tạo tự động về sơ đồ khái niệm và mục lục các chương của sách.",
@@ -158,16 +177,57 @@ _COPY: dict[str, dict[str, Any]] = {
         "chapter_index_title": "Bölüm dizini",
         "chapter_index_heading": "## Bölüm dizini",
     },
+    "it": {
+        "chapter_title": "Come leggere questo libro",
+        "chapter_summary": (
+            "Panoramica generata automaticamente della mappa concettuale e dell'indice dei capitoli del libro."
+        ),
+        "objectives": [
+            "Avere una panoramica completa della mappa dei capitoli a colpo d'occhio",
+            "Comprendere le relazioni tra i concetti chiave",
+            "Scegliere il percorso di lettura più adatto ai propri obiettivi",
+        ],
+        "intro_title": "Come leggere questo libro",
+        "intro_body": (
+            "Il diagramma seguente mostra i {concepts} concetti fondamentali di questo libro e le loro "
+            "interconnessioni. L'indice successivo elenca tutti i {chapters} capitoli; puoi leggerli "
+            "in ordine sequenziale oppure passare direttamente al capitolo di tuo interesse."
+        ),
+        "untitled_book": "Questo libro",
+        "concept_map_title": "Mappa concettuale",
+        "chapter_index_title": "Indice dei capitoli",
+        "chapter_index_heading": "## Indice dei capitoli",
+    },
+    "hu": {
+        "chapter_title": "Így olvassa ezt a könyvet",
+        "chapter_summary": (
+            "A könyv fogalomgráfjából és fejezetjegyzékéből automatikusan készült áttekintés."
+        ),
+        "objectives": [
+            "Egy pillantással lássa a teljes fejezettérképet",
+            "Értse meg, hogyan függenek össze a fogalmak",
+            "Válassza ki a céljaihoz illő olvasási útvonalat",
+        ],
+        "intro_title": "Így olvassa ezt a könyvet",
+        "intro_body": (
+            "Az alábbi ábra a könyv {concepts} fő fogalmát és azok egymásra épülését mutatja. "
+            "A következő fejezetjegyzék mind a {chapters} fejezetet felsorolja — haladjon "
+            "fentről lefelé az ajánlott sorrendhez, vagy ugorjon egyenesen arra, ami a "
+            "leginkább érdekli."
+        ),
+        "untitled_book": "Ez a könyv",
+        "concept_map_title": "Fogalomtérkép",
+        "chapter_index_title": "Fejezetjegyzék",
+        "chapter_index_heading": "## Fejezetjegyzék",
+    },
 }
 
 
 def overview_copy(language: str | None) -> dict[str, Any]:
-    """Copy for *language*, falling back to English (then to the base tag).
-
-    ``zh-tw`` finds no exact entry, tries ``zh``, and only then falls back —
-    matching how the prompt layer resolves language tags.
-    """
-    code = (language or "en").strip().lower()
+    """Copy for *language*, preserving Traditional Chinese and falling back to base tag or English."""
+    code = (language or "en").strip().lower().replace("_", "-")
+    if code in {"zh-tw", "zh-hk", "zh-mo"} or code.startswith("zh-hant"):
+        return _COPY["zh-tw"]
     return _COPY.get(code) or _COPY.get(code.split("-", 1)[0]) or _COPY["en"]
 
 

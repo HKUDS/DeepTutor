@@ -115,6 +115,22 @@ def installed(name: str) -> bool:
         return False
 
 
+def installed_distributions() -> list[str]:
+    """Feature distributions this installation actually owns.
+
+    Core is deliberately excluded: callers update it separately and pin the
+    whole set to one target version. Source checkouts return nothing because
+    their modules are not separate distributions.
+    """
+    if source_checkout():
+        return []
+    return [
+        str(row["distribution"])
+        for name, row in manifests().items()
+        if name != "core" and row.get("distribution") and installed(name)
+    ]
+
+
 def module_enabled(name: str, *, selected: dict[str, bool] | None = None) -> bool:
     if name not in manifests():
         raise ValueError(f"Unknown module: {name}")
@@ -194,15 +210,21 @@ def dependents(name: str, *, enabled_only: bool = False) -> list[str]:
     ]
 
 
-def module_statuses() -> list[dict[str, Any]]:
+def module_statuses(
+    *, names: list[str] | None = None, probe_manim: bool = True
+) -> list[dict[str, Any]]:
     from deeptutor.__version__ import __version__
 
     selected = selection()
     rows = []
-    for name, manifest in manifests().items():
+    catalog = manifests()
+    names_to_check = list(catalog) if names is None else dependency_order(names)
+    for name in names_to_check:
+        manifest = catalog[name]
         present = installed(name)
         enabled = module_enabled(name, selected=selected)
         issues = []
+        runtime_unverified = False
         for dependency in manifest["requires"]:
             if not module_enabled(dependency, selected=selected):
                 issues.append(f"Required module unavailable: {dependency}")
@@ -211,26 +233,37 @@ def module_statuses() -> list[dict[str, Any]]:
                 version = metadata.version(manifest["distribution"])
                 if version != __version__:
                     issues.append(f"Module version {version} must match core {__version__}")
-            for raw in manifest["requirements"]:
-                requirement = Requirement(raw)
-                if requirement.marker and not requirement.marker.evaluate():
-                    continue
-                try:
-                    version = metadata.version(requirement.name)
-                    if version not in requirement.specifier:
-                        issues.append(f"Requires {raw}; installed {version}")
-                except metadata.PackageNotFoundError:
-                    issues.append(f"Missing package: {raw}")
-            for executable in manifest["executables"]:
-                if shutil.which(executable) is None:
-                    issues.append(f"Missing executable: {executable}")
+            if name == "renderer-manim":
+                # The renderer may use a separate Python; never import the
+                # optional feature into core just to inspect its readiness.
+                from deeptutor.services.manim_runtime import manim_runtime_issues
+
+                if enabled:
+                    runtime_issues = manim_runtime_issues(probe=probe_manim)
+                    runtime_unverified = runtime_issues is None
+                    if runtime_issues is not None:
+                        issues.extend(runtime_issues)
+            else:
+                for raw in manifest["requirements"]:
+                    requirement = Requirement(raw)
+                    if requirement.marker and not requirement.marker.evaluate():
+                        continue
+                    try:
+                        version = metadata.version(requirement.name)
+                        if version not in requirement.specifier:
+                            issues.append(f"Requires {raw}; installed {version}")
+                    except metadata.PackageNotFoundError:
+                        issues.append(f"Missing package: {raw}")
+                for executable in manifest["executables"]:
+                    if shutil.which(executable) is None:
+                        issues.append(f"Missing executable: {executable}")
         rows.append(
             {
                 "id": name,
                 "distribution": manifest["distribution"],
                 "installed": present,
                 "enabled": enabled,
-                "ready": enabled and not issues,
+                "ready": None if runtime_unverified and not issues else enabled and not issues,
                 "issues": issues,
                 "requires": manifest["requires"],
                 "navigation": manifest["navigation"],
@@ -242,7 +275,9 @@ def module_statuses() -> list[dict[str, Any]]:
     for name in dependency_order(list(by_id)):
         row = by_id[name]
         for dependency in row["requires"]:
-            if by_id[dependency]["enabled"] and not by_id[dependency]["ready"]:
+            if by_id[dependency]["enabled"] and by_id[dependency]["ready"] is False:
                 row["issues"].append(f"Required module not ready: {dependency}")
                 row["ready"] = False
+            elif by_id[dependency]["ready"] is None and row["ready"] is True:
+                row["ready"] = None
     return rows

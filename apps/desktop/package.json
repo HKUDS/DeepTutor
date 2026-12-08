@@ -9,6 +9,7 @@
   "main": "src/main.mjs",
   "scripts": {
     "start": "electron .",
+    "pretest": "node -e \"if (process.platform === 'win32') require('electron')\"",
     "test": "node --test test/*.test.mjs",
     "check": "node scripts/check.mjs",
     "icon": "swift scripts/make-icon.swift assets/mark.png assets/icon.icns && node scripts/make-ico.mjs assets/icon.icns assets/icon.ico",
@@ -19,5 +20,11 @@
   "devDependencies": {
     "@electron/packager": "20.3.0",
     "electron": "45.1.0"
+  },
+  "overrides": {
+    "@electron/asar": {
+      "glob": "14.0.2",
+      "minimatch": "11.0.1"
+    }
   }
 }

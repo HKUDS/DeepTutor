@@ -132,7 +132,15 @@ class NotebookManager:
     def _load_index(self) -> dict:
         try:
             with open(self.index_file, encoding="utf-8") as f:
-                return json.load(f)
+                index = json.load(f)
+            if not isinstance(index, dict) or not isinstance(index.get("notebooks"), list):
+                raise ValueError("notebook index must contain a notebooks list")
+            if any(
+                not isinstance(row, dict) or not isinstance(row.get("id"), str) or not row["id"]
+                for row in index["notebooks"]
+            ):
+                raise ValueError("notebook index rows must contain a notebook id")
+            return index
         except FileNotFoundError:
             return {"notebooks": []}
         except Exception as exc:
@@ -148,8 +156,7 @@ class NotebookManager:
             if path == self.index_file:
                 continue
             try:
-                with open(path, encoding="utf-8") as f:
-                    notebook = json.load(f)
+                notebook = self._load_notebook(path.stem, read_only=True)
             except Exception as exc:
                 # The file is left untouched on disk, so the damage stays
                 # visible and repairable: list_notebooks() re-adopts it as an
@@ -160,7 +167,8 @@ class NotebookManager:
                     exc,
                 )
                 continue
-            entries.append(self._index_row(notebook))
+            if notebook is not None:
+                entries.append(self._index_row(notebook))
         return entries
 
     @staticmethod
@@ -187,12 +195,13 @@ class NotebookManager:
             raise ValueError(f"notebook id escapes base directory: {notebook_id!r}")
         return target
 
-    def _load_notebook(self, notebook_id: str) -> dict | None:
+    def _load_notebook(self, notebook_id: str, *, read_only: bool = False) -> dict | None:
         """Return the notebook, or ``None`` when no such file exists.
 
         A file that exists but cannot be parsed raises
         :class:`NotebookCorruptedError` rather than returning ``None`` —
         conflating the two is what made damaged notebooks look deleted.
+        ``read_only`` sanitizes the returned copy without persisting repairs.
         """
         filepath = self._get_notebook_file(notebook_id)
         if not filepath.exists():
@@ -200,12 +209,21 @@ class NotebookManager:
         try:
             with open(filepath, encoding="utf-8") as f:
                 notebook = json.load(f)
+            if (
+                not isinstance(notebook, dict)
+                or not isinstance(notebook.get("id"), str)
+                or not notebook["id"]
+            ):
+                raise ValueError("notebook must be an object with an id")
+            records = notebook.get("records", [])
+            if not isinstance(records, list) or any(not isinstance(row, dict) for row in records):
+                raise ValueError("notebook records must be a list of objects")
         except FileNotFoundError:
             return None
         except Exception as exc:
             logger.error("notebook %s failed to load from %s: %s", notebook_id, filepath, exc)
             raise NotebookCorruptedError(notebook_id, filepath, exc) from exc
-        if self._sanitize_loaded_notebook(notebook):
+        if self._sanitize_loaded_notebook(notebook) and not read_only:
             try:
                 self._save_notebook(notebook_id, notebook)
             except Exception:
@@ -469,9 +487,24 @@ class NotebookManager:
         wanted = set(record_ids)
         return [record for record in records if str(record.get("id", "")) in wanted]
 
-    def get_record(self, notebook_id: str, record_id: str) -> dict | None:
-        records = self.get_records(notebook_id, [record_id])
-        return records[0] if records else None
+    def get_record(
+        self, notebook_id: str, record_id: str, *, read_only: bool = False
+    ) -> dict | None:
+        """Return one record; preserve the legacy repair behavior by default."""
+        if not read_only:
+            records = self.get_records(notebook_id, [record_id])
+            return records[0] if records else None
+        notebook = self._load_notebook(notebook_id, read_only=True)
+        if not notebook:
+            return None
+        return next(
+            (
+                record
+                for record in notebook.get("records", [])
+                if str(record.get("id", "")) == record_id
+            ),
+            None,
+        )
 
     def update_record(
         self,
@@ -726,14 +759,18 @@ class NotebookManager:
 
 
 _instances: dict[str, NotebookManager] = {}
+_instances_lock = threading.Lock()
 
 
 def get_notebook_manager() -> NotebookManager:
     base_dir = get_path_service().get_notebook_dir().resolve()
     key = str(base_dir)
-    if key not in _instances:
-        _instances[key] = NotebookManager(base_dir=str(base_dir))
-    return _instances[key]
+    # Managers own the write locks, so competing first callers must not
+    # construct separate instances for the same directory.
+    with _instances_lock:
+        if key not in _instances:
+            _instances[key] = NotebookManager(base_dir=str(base_dir))
+        return _instances[key]
 
 
 class _NotebookManagerProxy:

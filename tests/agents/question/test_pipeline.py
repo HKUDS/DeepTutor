@@ -23,7 +23,7 @@ from deeptutor.agents.question.pipeline import (
     QuizPlan,
     QuizTemplate,
 )
-from deeptutor.runtime.agentic import LabeledStepResult
+from deeptutor.runtime.agentic import LabeledStepResult, LoopOutcome
 from deeptutor.services.llm.config import LLMConfig
 from deeptutor.services.llm.reasoning_params import RETRY_REASONING_EFFORT
 
@@ -274,6 +274,56 @@ def test_parse_plan_truncates_to_requested() -> None:
     )
     plan = pipeline._parse_plan(raw, requested=2, allowed_types=[], target_difficulty="")
     assert len(plan.templates) == 2
+
+
+def test_parse_plan_enforces_per_type_counts() -> None:
+    """A planner that ignores the per-type targets must not decide the quiz mix."""
+    pipeline = _make_pipeline()
+    raw = json.dumps(
+        {
+            "templates": [
+                {"topic": f"T{i}", "question_type": "choice", "difficulty": "easy"}
+                for i in range(5)
+            ]
+        }
+    )
+    plan = pipeline._parse_plan(
+        raw,
+        requested=5,
+        allowed_types=["choice", "fill_in_blank"],
+        target_difficulty="",
+        per_type_counts={"choice": 3, "fill_in_blank": 2},
+    )
+    assert [t.question_type for t in plan.templates] == [
+        "choice",
+        "choice",
+        "choice",
+        "fill_in_blank",
+        "fill_in_blank",
+    ]
+    assert [t.topic for t in plan.templates] == [f"T{i}" for i in range(5)]
+    assert all(t.difficulty == "easy" for t in plan.templates)
+
+
+def test_parse_plan_keeps_types_that_already_match_counts() -> None:
+    pipeline = _make_pipeline()
+    raw = json.dumps(
+        {
+            "templates": [
+                {"topic": "A", "question_type": "coding"},
+                {"topic": "B", "question_type": "choice"},
+                {"topic": "C", "question_type": "choice"},
+            ]
+        }
+    )
+    plan = pipeline._parse_plan(
+        raw,
+        requested=3,
+        allowed_types=["choice", "coding"],
+        target_difficulty="",
+        per_type_counts={"choice": 2, "coding": 1},
+    )
+    assert [t.question_type for t in plan.templates] == ["coding", "choice", "choice"]
 
 
 # ---------------------------------------------------------------------------
@@ -848,10 +898,10 @@ def test_render_exploration_trace_walks_messages_in_order() -> None:
     # each header's index and assert ascending order.
     indices = []
     for marker in [
-        "Iteration 1 — Thought",
+        "Step 1 — Research note",
         "Iteration 2 — Tool call: rag",
         "Iteration 2 — Tool result (summarized): rag",
-        "Iteration 3 — Thought",
+        "Step 3 — Research note",
         "Final exploration preface",
     ]:
         idx = rendered.find(marker)
@@ -1039,6 +1089,65 @@ def test_summarize_tool_result_streams_chunks_and_returns_assembled_text() -> No
     assert joined == summary
 
 
+def test_summarize_tool_result_retries_without_stream_options_when_rejected() -> None:
+    """Providers that reject ``stream_options`` must not lose the summary.
+
+    Mirrors the retry in ``agent_loop`` / ``labeled_step``: the first call
+    raises an "unknown parameter: stream_options" error, the summarizer
+    retries once without it and still returns the summary.
+    """
+    pipeline = _make_pipeline()
+    bus = _StubStreamBus()
+
+    async def _thinking(text, source="", stage="", metadata=None):
+        return None
+
+    bus.thinking = _thinking  # type: ignore[assignment]
+
+    class _Delta:
+        content = "compressed"
+
+    class _Choice:
+        delta = _Delta()
+
+    class _Chunk:
+        choices = [_Choice()]
+        usage = None
+
+    async def _stream_chunks():
+        yield _Chunk()
+
+    calls: list[dict[str, Any]] = []
+
+    class _Completions:
+        async def create(self, **kwargs):
+            calls.append(dict(kwargs))
+            if "stream_options" in kwargs:
+                raise ValueError("unknown parameter: stream_options")
+            return _stream_chunks()
+
+    class _Chat:
+        completions = _Completions()
+
+    class _FakeClient:
+        chat = _Chat()
+
+    summary = asyncio.run(
+        pipeline._summarize_tool_result(
+            tool_name="rag",
+            tool_result="<long raw rag result here>",
+            iteration=1,
+            stream=bus,
+            client=_FakeClient(),
+        )
+    )
+
+    assert summary == "compressed"
+    assert len(calls) == 2
+    assert "stream_options" in calls[0]
+    assert "stream_options" not in calls[1]
+
+
 def test_summarize_tool_result_empty_input_returns_none() -> None:
     """No LLM call should fire for an empty/whitespace result — and the
     method must return None so the host keeps the original (empty) tool
@@ -1132,6 +1241,97 @@ def test_parse_quiz_payload_tolerates_trailing_brace_prose() -> None:
     assert parsed["explanation"] == "basic arithmetic"
 
 
+_CODING_QUIZ = {
+    "question_type": "coding",
+    "question": (
+        "Complete `total` so it returns the sum of `xs`:\n\n```python\ndef total(xs):\n    ...\n```"
+    ),
+    "options": None,
+    "correct_answer": "```python\ndef total(xs):\n    return sum(xs)\n```",
+    "explanation": "`sum()` adds up every element of the list.",
+}
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        pytest.param(json.dumps(_CODING_QUIZ), id="bare-object"),
+        pytest.param(
+            "```json\n" + json.dumps(_CODING_QUIZ, indent=2) + "\n```", id="json-fenced-object"
+        ),
+    ],
+)
+def test_parse_quiz_payload_keeps_code_fences_inside_fields(raw: str) -> None:
+    """``question`` is Markdown and a coding answer is code, so fields carry fences.
+
+    The parser took the first fence in the reply for a wrapper around the
+    JSON and parsed the code sample inside it instead, so the whole question
+    came back as ``{}``.
+    """
+    assert QuestionPipeline._parse_quiz_payload(raw) == _CODING_QUIZ
+
+
+def test_parse_quiz_payload_still_unwraps_a_fence_after_brace_prose() -> None:
+    """The fence still wins over a JSON object in the prose ahead of it."""
+    raw = (
+        'Following the {"question_id": "q1"} template:\n'
+        '```json\n{"question": "What is 2+2?", "correct_answer": "4", '
+        '"explanation": "basic arithmetic"}\n```'
+    )
+    assert QuestionPipeline._parse_quiz_payload(raw) == {
+        "question": "What is 2+2?",
+        "correct_answer": "4",
+        "explanation": "basic arithmetic",
+    }
+
+
+def test_coding_question_with_a_code_block_is_kept_without_a_repair_round() -> None:
+    """The learner got ``[Generation failed] <topic>`` for every such question.
+
+    The FINISH body was a valid question, but the parser returned ``{}`` for
+    it, so the pipeline spent a repair round whose reply the same parser
+    rejected again, then shipped the placeholder with ``N/A`` as the answer
+    and the explanation.
+    """
+    from deeptutor.core.context import UnifiedContext
+
+    pipeline = _make_pipeline()
+    template = QuizTemplate(
+        question_id="q1", topic="Python lists", question_type="coding", difficulty="easy"
+    )
+    body = json.dumps(_CODING_QUIZ)
+    repair_calls: list[dict[str, Any]] = []
+
+    async def _fake_repair_step(**kwargs: Any) -> LabeledStepResult:
+        repair_calls.append(kwargs)
+        return LabeledStepResult(label="FINISH", text=body)
+
+    loop = AsyncMock(return_value=LoopOutcome(final_label="FINISH", final_text=body, iterations=1))
+    with (
+        patch("deeptutor.agents.question.pipeline.run_agentic_loop", loop),
+        patch.object(QuestionPipeline, "_run_labeled_step", side_effect=_fake_repair_step),
+    ):
+        qa = asyncio.run(
+            pipeline._quiz_one(
+                template=template,
+                question_number=1,
+                total_questions=1,
+                exploration_trace="",
+                plan=QuizPlan(analysis="", templates=[template]),
+                previous_pairs=[],
+                image_attachments=[],
+                context=UnifiedContext(user_message="quiz me"),
+                stream=_StubStreamBus(),
+                client=object(),
+            )
+        )
+
+    assert repair_calls == []
+    assert qa.question == _CODING_QUIZ["question"]
+    assert qa.correct_answer == _CODING_QUIZ["correct_answer"]
+    assert qa.metadata == {}
+
+
 # ---------------------------------------------------------------------------
 # plan starvation (#1318)
 # ---------------------------------------------------------------------------
@@ -1210,6 +1410,35 @@ def test_plan_that_answers_first_time_is_not_asked_twice() -> None:
 
     assert len(plan.templates) == 2
     assert len(calls) == 1
+
+
+def test_plan_holds_the_planner_to_the_requested_per_type_counts() -> None:
+    """The quiz panel's per-type counts reach ``_plan``; the plan must honour them."""
+    pipeline = _make_pipeline()
+    raw = json.dumps(
+        {"templates": [{"topic": f"Topic {i}", "question_type": "choice"} for i in range(1, 6)]}
+    )
+
+    async def _fake_step(**_kwargs: Any) -> LabeledStepResult:
+        return LabeledStepResult(label="PLAN", text=raw)
+
+    with patch.object(QuestionPipeline, "_run_labeled_step", side_effect=_fake_step):
+        plan = asyncio.run(
+            pipeline._plan(
+                user_message="quiz me",
+                exploration_trace="",
+                num_questions=5,
+                difficulty="",
+                allowed_types=["choice", "fill_in_blank"],
+                per_type_counts={"choice": 3, "fill_in_blank": 2},
+                stream=_StubStreamBus(),
+                client=object(),
+            )
+        )
+
+    types = [t.question_type for t in plan.templates]
+    assert types.count("choice") == 3
+    assert types.count("fill_in_blank") == 2
 
 
 def test_plan_still_empty_after_the_retry_fails_instead_of_returning_nothing() -> None:
@@ -1366,3 +1595,29 @@ def test_a_clean_quiz_is_still_reported_successful() -> None:
     assert summary["completed"] == 2
     assert summary["failed"] == 0
     assert summary["success"] is True
+
+
+@pytest.mark.parametrize(
+    ("configured", "expected"),
+    [
+        ("none", "none"),
+        ("minimal", "minimal"),
+        ("minimum", "minimum"),
+        ("high", RETRY_REASONING_EFFORT),
+        (None, RETRY_REASONING_EFFORT),
+    ],
+)
+def test_reasoning_retry_does_not_turn_thinking_back_on(configured, expected) -> None:
+    """The plan and repair retries lower thinking; with it already off, they must keep it off."""
+    pipeline = _make_pipeline()
+    pipeline.reasoning_effort = configured
+    seen: list[Any] = []
+
+    def _capture(**kwargs: Any) -> dict[str, Any]:
+        seen.append(kwargs["reasoning_effort"])
+        return {}
+
+    with patch("deeptutor.agents.question.pipeline.build_completion_kwargs", side_effect=_capture):
+        pipeline._completion_kwargs(256, RETRY_REASONING_EFFORT)
+
+    assert seen == [expected]

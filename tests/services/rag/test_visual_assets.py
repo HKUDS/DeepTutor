@@ -6,6 +6,7 @@ import asyncio
 import base64
 import json
 from pathlib import Path
+import re
 from types import SimpleNamespace
 import zipfile
 
@@ -50,6 +51,115 @@ def _fixture(tmp_path: Path, *, suffix: str = ".pdf", engine: str = "mineru"):
         engine=engine,
     )
     return kb_dir, source, image, parsed
+
+
+def test_source_visual_matching_resolves_paths_linearly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Figure-heavy documents must not resolve every block path for every image."""
+    from dataclasses import replace
+
+    import deeptutor.services.rag.source_visuals  # load before counting filesystem operations
+
+    kb_dir, source, image, parsed = _fixture(tmp_path)
+    images = [image] + [image.parent / f"figure-{index:03}.png" for index in range(1, 24)]
+    pixels = image.read_bytes()
+    for path in images[1:]:
+        path.write_bytes(pixels)
+    blocks = [{"type": "text", "text": f"Paragraph {index}"} for index in range(64)]
+    blocks.extend(
+        {
+            "type": "image",
+            "img_path": str(path),
+            "page_idx": index,
+            "image_caption": [f"Figure {index + 1}"],
+        }
+        for index, path in enumerate(images)
+    )
+    parsed = replace(parsed, blocks=blocks)
+    resolve = Path.resolve
+    resolve_calls = 0
+
+    def counted_resolve(path: Path, strict: bool = False) -> Path:
+        nonlocal resolve_calls
+        resolve_calls += 1
+        return resolve(path, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", counted_resolve)
+    candidates = collect_visual_assets(parsed, source, kb_dir)
+    assert len(candidates) == len(images)
+    records = {candidate.path.name: candidate.record for candidate in candidates}
+    for index, path in enumerate(images):
+        assert records[path.name]["caption"] == f"Figure {index + 1}"
+        assert records[path.name]["page_index"] == index
+        assert records[path.name]["source_locator"] == f"blocks.json#/{64 + index}"
+    # Allow fixed/per-image validation work, but reject image-count * block-count scans.
+    assert resolve_calls <= 8 * len(images) + 2 * len(blocks) + 16
+
+
+def test_source_visual_path_index_preserves_first_reference_and_context(tmp_path: Path):
+    """Aliases and repeated references retain the first block's original provenance."""
+    from dataclasses import replace
+
+    kb_dir, source, image, parsed = _fixture(tmp_path)
+    alias = image.parent / ".." / image.parent.name / image.name
+    blocks = [
+        None,
+        {"type": "text", "text": "Before the table"},
+        {
+            "type": "table",
+            "path": str(alias),
+            "page_idx": 4,
+            "bbox": [10, 20, 100, 200],
+            "table_caption": ["Table 3"],
+            "table_body": "<table><tr><td>value</td></tr></table>",
+            "table_footnote": ["Measured values"],
+            "section_title": "Results",
+            "group_id": "table-group",
+        },
+        {"type": "text", "text": "After the table"},
+    ]
+    first = collect_visual_assets(replace(parsed, blocks=blocks), source, kb_dir)[0].record
+    duplicate = {
+        "type": "image",
+        "img_path": str(image),
+        "page_idx": 99,
+        "image_caption": ["Later duplicate"],
+    }
+    actual = collect_visual_assets(replace(parsed, blocks=blocks + [duplicate]), source, kb_dir)[
+        0
+    ].record
+    assert actual == first
+    assert actual["caption"] == "Table 3"
+    assert actual["context"] == "Before the table After the table"
+    assert actual["source_locator"] == "blocks.json#/2"
+    assert actual["page_index"] == 4
+    assert actual["page_number"] == 5
+    assert actual["bbox"] == [10, 20, 100, 200]
+    assert actual["kind"] == "table"
+    assert actual["section"] == "Results"
+    assert actual["group_id"] == "table-group"
+    assert actual["table_html"] == blocks[2]["table_body"]
+    assert actual["notes"] == "Measured values"
+
+
+def test_discarded_images_do_not_resolve_block_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Invalid image bytes are rejected before inspecting their block references."""
+    from dataclasses import replace
+
+    kb_dir, source, image, parsed = _fixture(tmp_path)
+    image.write_bytes(b"not an image")
+    parsed = replace(parsed, blocks=[{"img_path": "unused-image.png"}])
+    resolve = Path.resolve
+
+    def guarded_resolve(path: Path, strict: bool = False) -> Path:
+        assert path.name != "unused-image.png"
+        return resolve(path, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", guarded_resolve)
+    assert collect_visual_assets(parsed, source, kb_dir) == []
 
 
 @pytest.mark.parametrize(
@@ -388,6 +498,44 @@ def test_visual_document_is_searchable_with_text_embeddings(tmp_path: Path, monk
     result = LlamaIndexPipeline._nodes_to_result(None, "learning curve", [retrieved])
     assert result["sources"][0]["visual_asset_id"] == candidates[0].record["asset_id"]
     assert result["sources"][0]["chunk_id"] == "visual-node"
+
+
+def test_long_visual_caption_does_not_exhaust_chunk_metadata_budget(tmp_path: Path, monkeypatch):
+    """#2865: a long figure caption must not fail indexing at the default chunk size."""
+    pytest.importorskip("llama_index.core")
+    from llama_index.core.node_parser import SentenceSplitter
+
+    import deeptutor.services.parsing as parsing
+    from deeptutor.services.rag.pipelines.llamaindex.document_loader import LlamaIndexDocumentLoader
+
+    kb_dir, source, _image, parsed = _fixture(tmp_path, suffix=".epub")
+    caption = "图4.1-2 抛物线与直线相交于两点，讨论参数变化对交点位置和图像形状的影响。" * 12
+    parsed.blocks[0]["image_caption"] = [caption]
+
+    class Parser:
+        def parse(self, _source, **_kwargs):
+            return parsed
+
+    monkeypatch.setattr(parsing, "get_parse_service", lambda: Parser())
+    documents = asyncio.run(
+        LlamaIndexDocumentLoader().load([str(source)], kb_dir=kb_dir, visual_candidates=[])
+    )
+    visual = [doc for doc in documents if doc.metadata.get("content_type") == "source_visual"]
+    assert len(visual) == 1
+
+    # Split sentences on CJK and Latin end punctuation so the test does not need
+    # NLTK's punkt data, which the CI runners refuse to load.
+    splitter = SentenceSplitter(
+        chunk_size=512,
+        chunk_overlap=50,
+        chunking_tokenizer_fn=lambda text: re.findall(r"[^。！？.!?]+[。！？.!?]?", text),
+    )
+    nodes = splitter.get_nodes_from_documents(visual)
+
+    assert nodes
+    assert nodes[0].text.startswith("[Source visual] lesson.epub: 图4.1-2")
+    assert all(node.metadata["caption"] == caption for node in nodes)
+    assert all(node.metadata["visual_asset_id"] for node in nodes)
 
 
 def test_visual_preview_enforces_kb_scope_and_verified_bytes(tmp_path: Path, monkeypatch):
@@ -764,3 +912,23 @@ def test_visual_images_are_bounded_across_tool_rounds(monkeypatch):
     assert images == ["data:image/png;base64,10", "data:image/png;base64,11"]
     assert guard_estimates[2] >= 2 * IMAGE_TOKEN_GUARD_RESERVE
     assert "base64" not in str(result.messages)
+
+
+def test_managed_markdown_keeps_only_local_valid_images(tmp_path):
+    from PIL import Image
+
+    from deeptutor.services.rag.visual_assets import collect_markdown_visuals
+
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    image = raw / "my image.png"
+    Image.new("RGB", (4, 4)).save(image)
+    source = raw / "guide.md"
+    text = '![Diagram](<my image.png> "a title") ![outside](../other.png) ![](https://example.org/a.png) ![](missing.png)'
+    source.write_text(text)
+    Image.new("RGB", (4, 4)).save(tmp_path / "other.png")
+    candidates = collect_markdown_visuals(text, source, tmp_path)
+    assert [v.path for v in candidates] == [image]
+    assert candidates[0].record["caption"] == "Diagram"
+    assert candidates[0].record["source_path"] == "guide.md"
+    assert candidates[0].record["source_hash"]

@@ -98,6 +98,8 @@ EMBEDDING_PROVIDER_ALIASES = {
 }
 
 EMBEDDING_PROVIDER_LABELS = {
+    "volcengine": "Volcengine Ark",
+    "nvidia_nim": "NVIDIA NIM",
     "openai": "OpenAI",
     "mistral": "Mistral",
     "gemini": "Gemini",
@@ -111,7 +113,12 @@ EMBEDDING_PROVIDER_LABELS = {
     "cohere": "Cohere",
 }
 
+VOLCENGINE_TEXT_ENDPOINT = "https://ark.cn-beijing.volces.com/api/v3/embeddings"
+VOLCENGINE_VISION_ENDPOINT = VOLCENGINE_TEXT_ENDPOINT + "/multimodal"
+
 EMBEDDING_PROVIDER_DEFAULT_ENDPOINTS = {
+    "volcengine": VOLCENGINE_VISION_ENDPOINT,
+    "nvidia_nim": "https://integrate.api.nvidia.com/v1/embeddings",
     "openai": "https://api.openai.com/v1/embeddings",
     "mistral": "https://api.mistral.ai/v1/embeddings",
     "gemini": gemini_embedding_endpoint(GEMINI_DEFAULT_EMBEDDING_MODEL),
@@ -130,6 +137,7 @@ EMBEDDING_PROVIDER_DEFAULT_ENDPOINTS = {
 }
 
 EMBEDDING_PROVIDERS_REQUIRING_EMBEDDINGS_PATH = {
+    "nvidia_nim",
     "openai",
     "mistral",
     "openrouter",
@@ -168,6 +176,22 @@ def dashscope_embedding_endpoint(model: str | None) -> str:
     if is_dashscope_multimodal_embedding_model(model):
         return DASHSCOPE_MULTIMODAL_EMBEDDING_ENDPOINT
     return DASHSCOPE_TEXT_EMBEDDING_ENDPOINT
+
+
+def is_volcengine_vision_embedding_model(model: str | None) -> bool:
+    return "vision" in str(model or "").lower()
+
+
+def volcengine_embedding_endpoint(model: str | None) -> str:
+    return (
+        VOLCENGINE_VISION_ENDPOINT
+        if is_volcengine_vision_embedding_model(model)
+        else VOLCENGINE_TEXT_ENDPOINT
+    )
+
+
+def volcengine_embedding_dim(model: str | None) -> int:
+    return 2048 if is_volcengine_vision_embedding_model(model) else 1024
 
 
 def canonical_embedding_provider_name(name: str | None) -> str:

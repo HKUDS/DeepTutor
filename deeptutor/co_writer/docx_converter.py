@@ -74,7 +74,9 @@ _INLINE_RE = re.compile(
     r"|__(?P<b2>[^\n]+?)__"
     r"|~~(?P<strike>[^\n]+?)~~"
     r"|\*(?P<i1>[^\n]+?)\*"
-    r"|_(?P<i2>[^\n]+?)_"
+    # ``_`` emphasis only at a word boundary (CommonMark): ``snake_case_word``
+    # is literal, not italic ``case``. ``*`` above may still emphasise intra-word.
+    r"|(?<!\w)_(?!_)(?P<i2>[^\n]+?)(?<!_)_(?!\w)"
 )
 # Characters we escape when emitting markdown, and honour when parsing it.
 _ESCAPABLE = set("\\`*_[]~|<>#+-.!()")
@@ -350,19 +352,26 @@ def _run_to_markdown(run: Any) -> str:
         font_name = ""
     if font_name in _CODE_FONTS:
         return f"`{text}`" if "`" not in text else _escape_md(text)
-    out = _escape_md(text)
+    escaped = _escape_md(text)
+    # Markers wrap only the non-space core: CommonMark won't close ``**`` after
+    # a space, so Word's ``"Hello "`` bold run must become ``**Hello** ``.
+    out = escaped.strip()
+    if not out:
+        return escaped
+    lead = escaped[: len(escaped) - len(escaped.lstrip())]
+    trail = escaped[len(escaped.rstrip()) :]
     try:
         if run.font.strike:
             out = f"~~{out}~~"
     except Exception:
         pass
     if run.bold and run.italic:
-        return f"***{out}***"
-    if run.bold:
-        return f"**{out}**"
-    if run.italic:
-        return f"*{out}*"
-    return out
+        out = f"***{out}***"
+    elif run.bold:
+        out = f"**{out}**"
+    elif run.italic:
+        out = f"*{out}*"
+    return f"{lead}{out}{trail}"
 
 
 def _table_to_markdown(table: Any, table_ordinal: int | None = None) -> str:
