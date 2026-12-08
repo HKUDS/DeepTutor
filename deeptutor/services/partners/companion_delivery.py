@@ -247,6 +247,27 @@ def resolve_companion_actor_id(
     return personal_actor_id(owner)
 
 
+def _release_reservation(state_path: Path, mid: str, date_local: str, counted: bool) -> None:
+    """Undo a delivery reservation whose message never reached companion:main."""
+    try:
+        with _state_lock(state_path):
+            state = _read_state(state_path)
+            if state["delivery_records"].pop(mid, None) is None:
+                return
+            if mid in state["unread_message_ids"]:
+                state["unread_message_ids"].remove(mid)
+                state["unread_count"] = max(0, int(state.get("unread_count", 0)) - 1)
+            if mid in state["pending_reply_message_ids"]:
+                state["pending_reply_message_ids"].remove(mid)
+            state["pending_reply_timestamps"].pop(mid, None)
+            daily = state["daily_proactive_counts"]
+            if counted and int(daily.get(date_local, 0)) > 0:
+                daily[date_local] = int(daily[date_local]) - 1
+            _write_state(state_path, state)
+    except Exception:
+        logger.exception("Could not release delivery reservation %s", mid)
+
+
 def _local_date_str(now: datetime, timezone_name: str | None) -> str:
     if timezone_name:
         try:
@@ -853,6 +874,12 @@ class CompanionDeliveryService:
         started_monotonic = time.monotonic()
         current_time = now or datetime.now(timezone.utc)
         now_iso = current_time.isoformat()
+        # Set once the reservation is written and once the message is in
+        # companion:main: a failure in between must release the reservation,
+        # or a retry with the same message_id would find the record and
+        # report web_only for a message that was never saved.
+        reservation: tuple[Path, str, str, bool] | None = None
+        persisted = False
 
         try:
             mgr = get_partner_manager()
@@ -942,6 +969,7 @@ class CompanionDeliveryService:
                 state["delivery_records"][mid] = dict(initial_delivery)
                 _write_state(state_path, state)
                 unread_after_reserve = state["unread_count"]
+                reservation = (state_path, mid, today_local, not bypass_cap)
 
             # Step 2: Persist into authoritative companion:main JSONL session (unless already persisted).
             msg_metadata: dict[str, Any] = {
@@ -965,6 +993,7 @@ class CompanionDeliveryService:
                     channel="companion_proactive",
                     metadata=msg_metadata,
                 )
+            persisted = True
 
             record_companion_event(
                 companion_id,
@@ -1152,6 +1181,8 @@ class CompanionDeliveryService:
             )
         except Exception as exc:
             logger.exception("Unexpected error during proactive delivery for %s", companion_id)
+            if reservation is not None and not persisted:
+                _release_reservation(*reservation)
             return ProactiveDeliveryResult(
                 ok=False,
                 status="failed_fallback_web",

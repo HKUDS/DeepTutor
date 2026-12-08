@@ -134,6 +134,40 @@ async def test_idempotent_message_id_prevents_duplicate_writes(partners_root, mo
     assert svc.get_unread_state("comp-idem", actor="u1")["unread_count"] == 1
 
 
+@pytest.mark.asyncio
+async def test_failed_save_releases_message_id_for_retry(partners_root, monkeypatch):
+    mgr = _patch_manager(monkeypatch)
+    # cap 1: if the failed attempt kept its unit of the cap, the retry would be rate-limited.
+    mgr.save_config("comp-retry", PartnerConfig(name="Buddy", is_companion=True, disturbance_cap=1))
+    real_store = mgr.session_store
+    calls = {"n": 0}
+
+    def flaky_store(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise OSError("disk full")
+        return real_store(*args, **kwargs)
+
+    monkeypatch.setattr(mgr, "session_store", flaky_store)
+    svc = CompanionDeliveryService(retry_delays=())
+    now = datetime(2026, 12, 8, 2, 0, tzinfo=timezone.utc)
+
+    first = await svc.deliver_proactive_message(
+        "comp-retry", "Review chapter 3", actor="u1", message_id="cmp-e1", now=now
+    )
+    assert not first.ok and first.error_code == "unexpected_delivery_error"
+    assert svc.get_unread_state("comp-retry", actor="u1")["unread_count"] == 0
+
+    # The same id must deliver for real, not echo a record of a lost message.
+    second = await svc.deliver_proactive_message(
+        "comp-retry", "Review chapter 3", actor="u1", message_id="cmp-e1", now=now
+    )
+    assert second.ok and second.status == "web_only"
+    history = mgr.get_history("comp-retry", session_key=COMPANION_SESSION_KEY)
+    assert [m["content"] for m in history if m.get("role") == "assistant"] == ["Review chapter 3"]
+    assert svc.get_unread_state("comp-retry", actor="u1")["unread_count"] == 1
+
+
 def test_concurrent_state_updates_remain_consistent(partners_root, monkeypatch):
     mgr = _patch_manager(monkeypatch)
     mgr.save_config("comp-lock", PartnerConfig(name="Buddy", is_companion=True))
