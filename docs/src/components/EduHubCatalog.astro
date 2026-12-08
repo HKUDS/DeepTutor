@@ -1,0 +1,434 @@
+---
+import { loadEduHubSkills } from "../lib/eduhub";
+
+interface Props {
+  locale?: "en" | "zh";
+}
+
+const { locale = "en" } = Astro.props;
+const zh = locale === "zh";
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+const root = zh ? `${base}/zh-cn` : base;
+
+const skills = loadEduHubSkills();
+const categories = Array.from(new Set(skills.map((s) => s.category))).sort();
+
+const categoryLabels: Record<string, { en: string; zh: string }> = {
+  study: { en: "Study", zh: "学习" },
+  research: { en: "Research", zh: "研究" },
+  writing: { en: "Writing", zh: "写作" },
+  math: { en: "Math", zh: "数学" },
+  coding: { en: "Coding", zh: "编程" },
+  languages: { en: "Languages", zh: "语言" },
+  workflow: { en: "Workflow", zh: "工作流" },
+  other: { en: "Other", zh: "其他" },
+};
+
+const copy = zh
+  ? {
+      eyebrow: "开源社区目录 · PR 驱动",
+      title: "EduHub",
+      subtitle:
+        "无需登录或审核后台：直接向开源仓库提交 Pull Request 发布你的 Skill，并由 GitHub 账号归属权校验保护，只有原作者（或授权协作者）可以升级更新。",
+      submitBtn: "通过 PR 提交 Skill",
+      docsBtn: "查看文档",
+      searchPlaceholder: "搜索名称、作者、标签…",
+      all: "全部",
+      empty: "没有匹配的 Skill，试试其他关键词或提一个 PR 分享你的第一个 Skill。",
+      previewSkill: "查看 SKILL.md",
+      copySkill: "复制 SKILL.md",
+      copied: "已复制",
+      source: "GitHub 源文件",
+      count: (n: number) => `共 ${n} 个开源 Skill`,
+    }
+  : {
+      eyebrow: "Open-source · PR-driven catalog",
+      title: "EduHub",
+      subtitle:
+        "No login or admin backend: submit Skills via GitHub Pull Requests. Automated ownership checks bind each Skill to its GitHub author so only the owner (or authorized collaborators) can publish updates.",
+      submitBtn: "Submit a Skill via PR",
+      docsBtn: "Read Docs",
+      searchPlaceholder: "Search by name, owner, or tag…",
+      all: "All",
+      empty: "No matching Skills found. Try another filter or open a PR to contribute one.",
+      previewSkill: "Inspect SKILL.md",
+      copySkill: "Copy SKILL.md",
+      copied: "Copied",
+      source: "View on GitHub",
+      count: (n: number) => `${n} open-source ${n === 1 ? "Skill" : "Skills"}`,
+    };
+
+const submitUrl = "https://github.com/HKUDS/DeepTutor/tree/dev/eduhub#how-to-submit-a-skill";
+---
+
+<section class="eh-wrap">
+  <header class="eh-hero">
+    <p class="eh-eyebrow">{copy.eyebrow}</p>
+    <h1>{copy.title}</h1>
+    <p class="eh-sub">{copy.subtitle}</p>
+    <div class="eh-cta">
+      <a class="eh-btn eh-btn-primary" href={submitUrl} target="_blank" rel="noopener">
+        {copy.submitBtn}
+      </a>
+      <a class="eh-btn eh-btn-ghost" href={`${root}/welcome/`}>
+        {copy.docsBtn}
+      </a>
+    </div>
+  </header>
+
+  <div class="eh-controls">
+    <input
+      type="search"
+      class="eh-search"
+      data-eh-search
+      placeholder={copy.searchPlaceholder}
+      aria-label={copy.searchPlaceholder}
+    />
+    <div class="eh-cats" role="tablist" aria-label="Categories">
+      <button type="button" class="eh-pill is-active" data-eh-cat="all">
+        {copy.all}
+      </button>
+      {
+        categories.map((cat) => (
+          <button type="button" class="eh-pill" data-eh-cat={cat}>
+            {zh ? categoryLabels[cat]?.zh || cat : categoryLabels[cat]?.en || cat}
+          </button>
+        ))
+      }
+    </div>
+    <span class="eh-count" data-eh-count>{copy.count(skills.length)}</span>
+  </div>
+
+  <div class="eh-grid" data-eh-grid>
+    {
+      skills.map((skill) => {
+        const displayName = zh && skill.name_zh ? skill.name_zh : skill.name;
+        const displaySummary = zh && skill.summary_zh ? skill.summary_zh : skill.summary;
+        const catLabel = zh
+          ? categoryLabels[skill.category]?.zh || skill.category
+          : categoryLabels[skill.category]?.en || skill.category;
+        const searchBlob = [
+          skill.slug,
+          skill.owner,
+          skill.name,
+          skill.name_zh || "",
+          skill.summary,
+          skill.summary_zh || "",
+          skill.category,
+          ...skill.tags,
+        ]
+          .join(" ")
+          .toLowerCase();
+        const ghFileUrl = `https://github.com/HKUDS/DeepTutor/blob/dev/${skill.source_path}`;
+        return (
+          <article class="eh-card" data-eh-card data-cat={skill.category} data-search={searchBlob}>
+            <div class="eh-card-top">
+              <span class="eh-cat">{catLabel}</span>
+              <span class="eh-ver">v{skill.version}</span>
+            </div>
+            <h2 class="eh-name">{displayName}</h2>
+            <p class="eh-owner">
+              <code>@{skill.owner}/{skill.slug}</code> · {skill.license}
+            </p>
+            <p class="eh-summary">{displaySummary}</p>
+            {skill.tags.length > 0 && (
+              <div class="eh-tags">
+                {skill.tags.map((tag) => (
+                  <span class="eh-tag">#{tag}</span>
+                ))}
+              </div>
+            )}
+            <details class="eh-details">
+              <summary>{copy.previewSkill}</summary>
+              <pre class="eh-code"><code>{skill.skill_markdown}</code></pre>
+            </details>
+            <div class="eh-card-foot">
+              <button
+                type="button"
+                class="eh-copy"
+                data-eh-copy
+                data-copy-label={copy.copySkill}
+                data-copied-label={copy.copied}
+                data-markdown={skill.skill_markdown}
+              >
+                {copy.copySkill}
+              </button>
+              <a class="eh-source" href={ghFileUrl} target="_blank" rel="noopener">
+                {copy.source} ↗
+              </a>
+            </div>
+          </article>
+        );
+      })
+    }
+  </div>
+
+  <p class="eh-empty" data-eh-empty hidden>{copy.empty}</p>
+</section>
+
+<script is:inline>
+  (() => {
+    const searchInput = document.querySelector("[data-eh-search]");
+    const catButtons = Array.from(document.querySelectorAll("[data-eh-cat]"));
+    const cards = Array.from(document.querySelectorAll("[data-eh-card]"));
+    const emptyEl = document.querySelector("[data-eh-empty]");
+    let activeCat = "all";
+
+    const applyFilter = () => {
+      const q = (searchInput instanceof HTMLInputElement ? searchInput.value : "")
+        .trim()
+        .toLowerCase();
+      let visible = 0;
+      cards.forEach((card) => {
+        const cat = card.getAttribute("data-cat") || "";
+        const blob = card.getAttribute("data-search") || "";
+        const matchCat = activeCat === "all" || cat === activeCat;
+        const matchQuery = !q || blob.includes(q);
+        const show = matchCat && matchQuery;
+        card.toggleAttribute("hidden", !show);
+        if (show) visible += 1;
+      });
+      if (emptyEl) emptyEl.toggleAttribute("hidden", visible > 0);
+    };
+
+    if (searchInput) {
+      searchInput.addEventListener("input", applyFilter);
+    }
+
+    catButtons.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        activeCat = btn.getAttribute("data-eh-cat") || "all";
+        catButtons.forEach((b) => b.classList.toggle("is-active", b === btn));
+        applyFilter();
+      });
+    });
+
+    document.querySelectorAll("[data-eh-copy]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const md = btn.getAttribute("data-markdown") || "";
+        const orig = btn.getAttribute("data-copy-label") || "Copy";
+        const copied = btn.getAttribute("data-copied-label") || "Copied";
+        try {
+          await navigator.clipboard.writeText(md);
+          btn.textContent = copied;
+          setTimeout(() => {
+            btn.textContent = orig;
+          }, 1600);
+        } catch {}
+      });
+    });
+  })();
+</script>
+
+<style>
+  .eh-wrap {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 32px 16px 72px;
+  }
+  .eh-hero {
+    text-align: center;
+    max-width: 720px;
+    margin: 0 auto 36px;
+  }
+  .eh-eyebrow {
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--sl-color-text-accent);
+    margin: 0 0 10px;
+  }
+  .eh-hero h1 {
+    font-size: clamp(2rem, 4vw, 3rem);
+    margin: 0 0 12px;
+    line-height: 1.1;
+  }
+  .eh-sub {
+    color: var(--sl-color-gray-2);
+    font-size: 16px;
+    line-height: 1.6;
+    margin: 0 0 24px;
+  }
+  .eh-cta {
+    display: inline-flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
+  }
+  .eh-btn {
+    display: inline-flex;
+    align-items: center;
+    padding: 10px 18px;
+    border-radius: 999px;
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+    transition: opacity 0.15s ease, border-color 0.15s ease;
+  }
+  .eh-btn-primary {
+    background: var(--sl-color-text);
+    color: var(--sl-color-bg);
+  }
+  .eh-btn-primary:hover {
+    opacity: 0.88;
+  }
+  .eh-btn-ghost {
+    border: 1px solid var(--sl-color-hairline);
+    color: var(--sl-color-text);
+  }
+  .eh-btn-ghost:hover {
+    border-color: var(--sl-color-text);
+  }
+  .eh-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 24px;
+  }
+  .eh-search {
+    flex: 1 1 240px;
+    padding: 9px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--sl-color-hairline);
+    background: var(--sl-color-bg);
+    color: var(--sl-color-text);
+    font-size: 14px;
+  }
+  .eh-cats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .eh-pill {
+    padding: 6px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--sl-color-hairline);
+    background: transparent;
+    color: var(--sl-color-gray-2);
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .eh-pill.is-active {
+    background: var(--sl-color-text);
+    color: var(--sl-color-bg);
+    border-color: var(--sl-color-text);
+  }
+  .eh-count {
+    font-size: 13px;
+    color: var(--sl-color-gray-3);
+    margin-left: auto;
+  }
+  .eh-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 18px;
+  }
+  .eh-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 18px;
+    border-radius: 14px;
+    border: 1px solid var(--sl-color-hairline);
+    background: var(--sl-color-bg-nav);
+  }
+  .eh-card-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+  }
+  .eh-cat {
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: var(--sl-color-accent-low);
+    color: var(--sl-color-text-accent);
+    font-weight: 600;
+  }
+  .eh-ver {
+    color: var(--sl-color-gray-3);
+    font-family: var(--sl-font-mono);
+  }
+  .eh-name {
+    margin: 0;
+    font-size: 18px;
+    line-height: 1.3;
+  }
+  .eh-owner {
+    margin: 0;
+    font-size: 12px;
+    color: var(--sl-color-gray-3);
+  }
+  .eh-summary {
+    margin: 0;
+    font-size: 14px;
+    color: var(--sl-color-gray-2);
+    line-height: 1.55;
+  }
+  .eh-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .eh-tag {
+    font-size: 12px;
+    color: var(--sl-color-gray-3);
+  }
+  .eh-details {
+    margin-top: 4px;
+    font-size: 13px;
+  }
+  .eh-details summary {
+    cursor: pointer;
+    color: var(--sl-color-text-accent);
+    font-weight: 500;
+  }
+  .eh-code {
+    margin: 8px 0 0;
+    padding: 10px;
+    border-radius: 8px;
+    max-height: 220px;
+    overflow: auto;
+    font-size: 12px;
+    background: var(--sl-color-bg);
+    border: 1px solid var(--sl-color-hairline);
+  }
+  .eh-card-foot {
+    margin-top: auto;
+    padding-top: 8px;
+    border-top: 1px solid var(--sl-color-hairline);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+  }
+  .eh-copy {
+    padding: 6px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--sl-color-hairline);
+    background: var(--sl-color-bg);
+    color: var(--sl-color-text);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .eh-copy:hover {
+    border-color: var(--sl-color-text);
+  }
+  .eh-source {
+    font-size: 12px;
+    color: var(--sl-color-gray-2);
+    text-decoration: none;
+  }
+  .eh-source:hover {
+    color: var(--sl-color-text-accent);
+    text-decoration: underline;
+  }
+  .eh-empty {
+    text-align: center;
+    color: var(--sl-color-gray-3);
+    padding: 36px 0;
+  }
+</style>
