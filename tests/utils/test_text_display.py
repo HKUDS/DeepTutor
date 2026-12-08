@@ -2,7 +2,19 @@
 
 from __future__ import annotations
 
-from deeptutor.utils.text_display import decode_escaped_unicode_for_display
+from deeptutor.utils.text_display import (
+    decode_escaped_unicode_for_display,
+    inline_formatting_markers,
+)
+
+
+def _strip(text: str) -> str:
+    """Drop every character a marker points at, as the delivery check does."""
+    chars = list(text)
+    for start, end in inline_formatting_markers(text).items():
+        for index in range(start, end):
+            chars[index] = ""
+    return "".join(chars)
 
 
 def test_decodes_dense_non_ascii_runs() -> None:
@@ -30,3 +42,28 @@ def test_joins_surrogate_pairs_into_one_character() -> None:
 def test_leaves_runs_with_unpaired_surrogates_escaped() -> None:
     text = "\\u4f60\\u597d\\ud83d"
     assert decode_escaped_unicode_for_display(text) == text
+
+
+def test_delimiters_in_two_snippets_are_not_one_bold_span() -> None:
+    """Each snippet's ``**`` is code, and they must not pair across the gap.
+
+    The two snippets used to be read as a single bold span, so removing the
+    markers turned ``a`` and ``b`` into the whole visible text (#3263).
+    """
+    assert _strip("use `**a` and `b**` here") == "use **a and b** here"
+
+
+def test_delimiters_inside_one_snippet_are_code_not_emphasis() -> None:
+    assert _strip("see `**bold**` in code") == "see **bold** in code"
+
+
+def test_emphasis_outside_code_still_strips() -> None:
+    assert _strip("this is **bold** text") == "this is bold text"
+
+
+def test_emphasis_between_snippets_still_strips() -> None:
+    assert _strip("use `x` **and** `y`") == "use x and y"
+
+
+def test_doubled_operator_is_not_emphasis() -> None:
+    assert _strip("compute 2**3 now") == "compute 2**3 now"

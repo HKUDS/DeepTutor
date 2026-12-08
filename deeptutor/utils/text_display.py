@@ -9,13 +9,16 @@ import re
 # markdown decoder so mastery / ask_user cards do not leak literal escapes (#973).
 _ESCAPED_UNICODE_RUN = re.compile(r"(?:\\u[0-9a-fA-F]{4}){3,}")
 
+# Inline code is matched separately: code wins over emphasis, so a delimiter
+# written inside backticks is never a formatting marker.
+_CODE_WRAPPER = re.compile(r"(?<![\\\x60])(\x60+)[^\x60]+(\1)(?!\x60)")
+
 # Match paired delimiters and leave literal operators such as 2**3 intact.
 _FORMATTING_WRAPPERS = (
     re.compile(
         r"(?<![\\*A-Za-z0-9])(\*\*|__)(?=\S)(?:(?!\1).)+?(?<=\S)(\1)(?![*A-Za-z0-9])",
         re.DOTALL,
     ),
-    re.compile(r"(?<![\\\x60])(\x60+)[^\x60]+(\1)(?!\x60)"),
     re.compile(r"(?<![\\$])(\${1,2})[^$]+(\1)(?![$0-9])"),
     re.compile(r"(?<!\\)(\\\()(?:(?!\\[()]).)+?(\\\))", re.DOTALL),
     re.compile(r"(?<!\\)(\\\[)(?:(?!\\[\[\]]).)+?(\\\])", re.DOTALL),
@@ -23,11 +26,29 @@ _FORMATTING_WRAPPERS = (
 
 
 def inline_formatting_markers(text: str) -> dict[int, int]:
-    """Map inline wrapper starts to end offsets while keeping wrapped text."""
+    """Map inline wrapper starts to end offsets while keeping wrapped text.
+
+    Inline code wins over emphasis. A ``**`` written inside backticks is code,
+    and two separate snippets must not pair up across the text between them:
+    ``"use `**a` and `b**` here"`` used to lose both operators as one bold
+    span, turning the snippets into ``a`` and ``b``.
+    """
     markers = {}
+    code_spans = [(match.start(), match.end()) for match in _CODE_WRAPPER.finditer(text)]
+
+    def _in_code(position: int) -> bool:
+        return any(start <= position < end for start, end in code_spans)
+
+    for match in _CODE_WRAPPER.finditer(text):
+        for start, end in match.regs[1:]:
+            markers[start] = end
+
     for pattern in _FORMATTING_WRAPPERS:
         for match in pattern.finditer(text):
             for start, end in match.regs[1:]:
+                # A delimiter that opens or closes inside a code span is code.
+                if _in_code(start) or _in_code(end - 1):
+                    continue
                 markers[start] = end
     return markers
 
