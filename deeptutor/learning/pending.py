@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 import re
+from string import punctuation
 from typing import TYPE_CHECKING, Any
 
 from deeptutor.utils.text_display import (
@@ -24,6 +25,7 @@ if TYPE_CHECKING:
 
 
 OPTION_PREFIX_RE = re.compile(r"^\s*([A-Z])\s*[.:：、)）-]\s*(.+)$", re.IGNORECASE | re.DOTALL)
+_FULLWIDTH_PUNCTUATION = {ord(mark) + 0xFEE0: mark for mark in punctuation}
 
 
 def positional_label(index: int) -> str:
@@ -247,6 +249,14 @@ def supplemented_answer(previous: str, addition: str) -> str:
     if not addition or previous == addition or previous.endswith("\n\n" + addition):
         return previous
     return f"{previous}\n\n{addition}"
+
+
+def echoes_supplemented_answer(candidate: object, previous: str, addition: str) -> bool:
+    """Recognize both learner submissions when the tutor changes punctuation width."""
+    if not isinstance(candidate, str):
+        return False
+    expected = supplemented_answer(previous, addition)
+    return candidate.translate(_FULLWIDTH_PUNCTUATION) == expected.translate(_FULLWIDTH_PUNCTUATION)
 
 
 def supersedes_ungraded_reply(interaction: MasteryInteraction, incoming: str) -> str | None:

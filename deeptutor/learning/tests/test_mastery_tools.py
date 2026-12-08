@@ -1354,7 +1354,7 @@ async def test_grade_written_follow_up_keeps_original_work(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("question_type", ["short", "open"])
-@pytest.mark.parametrize("revision", ["supplement", "verbatim", "after-hint"])
+@pytest.mark.parametrize("revision", ["supplement", "verbatim", "punctuation-width", "after-hint"])
 @pytest.mark.parametrize("answer_map", [True, False], ids=["web-card", "text-only-card"])
 async def test_original_card_written_revision(
     path_id, session_store, monkeypatch, question_type, revision, answer_map
@@ -1368,7 +1368,7 @@ async def test_original_card_written_revision(
     monkeypatch.setattr("deeptutor.services.llm.config.get_llm_config", lambda: SimpleNamespace())
 
     original = "Could I have a hint?" if revision == "after-hint" else "return n * 2"
-    reply = "Multiplying by two gives the sum of two copies of n."
+    reply = "整数乘以二等于自身加自身，对负数、零和正数都成立。"
     expected = reply if revision == "after-hint" else f"{original}\n\n{reply}"
     judged = []
 
@@ -1405,6 +1405,9 @@ async def test_original_card_written_revision(
             args = {"supplements_previous_answer": True} if revision == "supplement" else {}
             if revision == "verbatim":
                 args["answer"] = expected
+            elif revision == "punctuation-width":
+                # The tutor echoed both submissions with an ASCII comma.
+                args["answer"] = expected.replace("，", ",")
             await MasteryGradeTool().execute(
                 _mastery_path_id=path_id,
                 question_id=qid,
@@ -1438,6 +1441,15 @@ async def test_original_card_written_revision(
     row = LearningStore().get_interaction(path_id, qid)
     assert row.status == InteractionStatus.GRADED
     assert row.user_answer == expected
+
+
+def test_supplement_echo_does_not_fold_math_or_code_indentation():
+    from deeptutor.learning.pending import echoes_supplemented_answer
+
+    code = "if x:\n    return x"
+    explanation = "The area is x²."
+    assert not echoes_supplemented_answer(f"{code}\n\nThe area is x2.", code, explanation)
+    assert not echoes_supplemented_answer(f"if x:\nreturn x\n\n{explanation}", code, explanation)
 
 
 @pytest.mark.asyncio

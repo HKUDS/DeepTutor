@@ -1955,9 +1955,9 @@ class MasteryGradeTool(BaseTool):
             # choice card (#1004), in which case a later readable answer may
             # still recover the gate.
             from deeptutor.learning.pending import (
+                echoes_supplemented_answer,
                 is_readable_choice_answer,
                 supersedes_ungraded_reply,
-                supplemented_answer,
             )
 
             stored = str(interaction.user_answer or "")
@@ -1978,7 +1978,7 @@ class MasteryGradeTool(BaseTool):
                 if supplement is None:
                     # Some tutors echo both submissions in the public answer argument.
                     # Match it only as a signal; storage uses the two learner originals.
-                    supplement = kwargs.get("answer") == supplemented_answer(stored, answer)
+                    supplement = echoes_supplemented_answer(kwargs.get("answer"), stored, answer)
                 supplement = supplement is True
                 try:
                     revised = service.record_question_answer(
