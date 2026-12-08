@@ -226,6 +226,25 @@ class CalendarStore:
             event = self._new(db, payload.model_dump())
             return {"event": event, "revision": self._changed(db)}
 
+    def import_plan_events(
+        self, events: dict[str, EventInput], *, confirm: bool = False
+    ) -> dict[str, EventInput]:
+        """Preview or atomically create only the missing plan blocks."""
+        with self.connect(write=confirm) as db:
+            existing = {
+                row[0]
+                for row in db.execute(
+                    "SELECT id FROM events WHERE id IN (SELECT value FROM json_each(?))",
+                    (json.dumps(list(events)),),
+                )
+            }
+            missing = {key: event for key, event in events.items() if key not in existing}
+            if confirm and missing:
+                for key, event in missing.items():
+                    self._new(db, event.model_dump(), id=key, source="dito")
+                self._changed(db)
+            return missing
+
     @staticmethod
     def _fields(event):
         return event.model_dump(include=set(EventInput.model_fields))

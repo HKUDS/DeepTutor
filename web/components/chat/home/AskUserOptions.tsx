@@ -1,6 +1,7 @@
 "use client";
 
 import { ChevronDown, ChevronLeft, ChevronRight, Pencil } from "lucide-react";
+import dynamic from "next/dynamic";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -19,6 +20,8 @@ import {
 import { shouldAppendEventContent } from "@/lib/stream";
 import { hasRenderableCallTrace } from "@/features/chat/trace/selectors";
 import type { StreamEvent } from "@/features/chat/model/protocol";
+
+const CalendarPlanCard = dynamic(() => import("./CalendarPlanCard"));
 
 /**
  * v3 ``ask_user`` payload. Mirrors ``deeptutor.tools.ask_user.AskUserPayload``.
@@ -48,6 +51,7 @@ export interface AskUserQuestion {
 }
 
 export interface AskUserPayload {
+  calendar_preview?: string[];
   intro: string | null;
   questions: AskUserQuestion[];
 }
@@ -947,7 +951,14 @@ function normaliseAskUserPayload(
         ? displayText((obj.intro as string).trim())
         : null;
     if (questions.length === 0 && !(allowNoQuestions && intro)) return null;
-    return { intro, questions };
+    const preview = obj.calendar_preview;
+    return {
+      intro,
+      questions,
+      ...(Array.isArray(preview) && preview.every((row) => typeof row === "string")
+        ? { calendar_preview: preview }
+        : {}),
+    };
   }
 
   // Legacy single-question shape from before the multi-question refactor.
@@ -1015,6 +1026,15 @@ export const AskUserOptions = memo(function AskUserOptions({
         answers={data.answers ?? []}
         collapsible={collapsible ?? false}
         defaultCollapsed={defaultCollapsed ?? false}
+      />
+    );
+  }
+  if (data.payload.calendar_preview?.length && data.payload.questions.length === 1) {
+    return (
+      <CalendarPlanCard
+        question={data.payload.questions[0]}
+        rows={data.payload.calendar_preview}
+        onSubmit={onSubmit}
       />
     );
   }
