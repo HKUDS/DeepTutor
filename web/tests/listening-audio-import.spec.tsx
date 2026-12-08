@@ -186,6 +186,8 @@ it('controls audio playback and follows changes made in the native player', asyn
   fireEvent.play(audio)
   expect(progress).toHaveAttribute('aria-valuetext', '0:03')
   expect(progress).toHaveAttribute('max', '60')
+  expect(progress.style.getPropertyValue('--playback-progress')).toBe('5%')
+  expect(screen.getByText('0:03').parentElement).toHaveTextContent('0:03/ 1:00')
   await user.click(screen.getByRole('button', { name: 'Pause' }))
   expect(pause).toHaveBeenCalledOnce()
 
@@ -200,6 +202,7 @@ it('controls audio playback and follows changes made in the native player', asyn
   fireEvent.pointerDown(progress, { button: 0, pointerId: 1 })
   fireEvent.change(progress, { target: { value: '42' } })
   expect(progress).toHaveAttribute('aria-valuetext', '0:42')
+  expect(progress.style.getPropertyValue('--playback-progress')).toBe('70%')
   expect(audio.currentTime).toBe(5)
   fireEvent.pointerUp(progress, { button: 0, pointerId: 1 })
   expect(audio.currentTime).toBe(42)

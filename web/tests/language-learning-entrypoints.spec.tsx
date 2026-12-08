@@ -184,11 +184,12 @@ it('shows the Bilibili player and lets imported captions override the platform t
     expect(screen.getByRole('status')).toHaveTextContent('正在加载字幕')
 
     const subtitleInput = container.querySelector('input[accept=".vtt,.srt"]')!
+    const captionFilename = 'language-learning-lesson-with-a-long-generated-filename.srt'
     fireEvent.change(subtitleInput, {
-      target: { files: [new File(['1\n00:00:19,000 --> 00:00:21,000\nImported caption.'], 'lesson.srt')] },
+      target: { files: [new File(['1\n00:00:19,000 --> 00:00:21,000\nImported caption.'], captionFilename)] },
     })
     expect(await screen.findByText('Imported caption.')).toBeVisible()
-    expect(screen.getByText('lesson.srt')).toHaveAttribute('title', 'lesson.srt')
+    expect(screen.queryByText(captionFilename)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '导入字幕' })).not.toBeInTheDocument()
     expect(screen.queryByText('支持 .vtt 和 .srt 格式文件')).not.toBeInTheDocument()
 
@@ -199,6 +200,10 @@ it('shows the Bilibili player and lets imported captions override the platform t
 
     const options = screen.getByRole('button', { name: '字幕选项' })
     fireEvent.click(options)
+    const menu = screen.getByRole('menu', { name: '字幕选项' })
+    expect(menu).toHaveAccessibleDescription(captionFilename)
+    expect(within(menu).getByTitle(captionFilename)).toBeVisible()
+    expect(within(menu).getByText('.srt')).toHaveClass('shrink-0')
     const replace = screen.getByRole('menuitem', { name: '更换字幕' })
     expect(replace).toHaveFocus()
     expect(replace).toHaveAccessibleDescription('支持 .vtt 和 .srt 格式文件')
@@ -220,10 +225,11 @@ it('shows the Bilibili player and lets imported captions override the platform t
     expect(await screen.findByText('Replacement caption.')).not.toHaveClass('italic')
     expect(screen.getByText('替换后的字幕。')).toHaveClass('mt-2', 'text-base', 'italic', 'text-muted-foreground')
     expect(screen.getByText('0:52')).toHaveClass('bg-muted', 'font-mono', 'text-sm')
-    expect(screen.getByText('replacement.vtt')).toBeVisible()
+    expect(screen.queryByText('replacement.vtt')).not.toBeInTheDocument()
     expect(screen.queryByText('Imported caption.')).not.toBeInTheDocument()
 
     fireEvent.click(options)
+    expect(within(screen.getByRole('menu', { name: '字幕选项' })).getByTitle('replacement.vtt')).toBeVisible()
     fireEvent.click(screen.getByRole('menuitem', { name: '移除字幕' }))
     expect(await screen.findByText('This is the second part.')).toBeVisible()
     expect(screen.queryByText('Replacement caption.')).toBeNull()

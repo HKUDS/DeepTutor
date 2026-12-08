@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowLeft, Ellipsis, ExternalLink, FileText, FolderOpen, Headphones, Loader2 } from 'lucide-react'
+import { ArrowLeft, Ellipsis, ExternalLink, FolderOpen, Headphones, Loader2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FeaturePage, PageHeader, pageActionClass } from '@/components/layout/FeaturePage'
@@ -94,11 +94,10 @@ function ImportedCaptionBar({ name, reading, onReplace, onRemove }: {
   const triggerRef = useRef<HTMLButtonElement>(null)
   const label = t('languageLearning.listening.captionActions')
   const replaceLabel = t('languageLearning.listening.replaceCaptions')
+  const extensionIndex = name.lastIndexOf('.')
 
   return (
-    <div className="flex min-w-0 items-center gap-2">
-      <FileText size={16} aria-hidden className="shrink-0 text-muted-foreground" />
-      <p className="min-w-0 flex-1 truncate text-sm" title={name}>{name}</p>
+    <div className="flex items-center justify-end gap-2">
       {reading && (
         <>
           <Loader2 size={15} aria-hidden className="shrink-0 animate-spin text-muted-foreground" />
@@ -125,7 +124,18 @@ function ImportedCaptionBar({ name, reading, onReplace, onRemove }: {
           <Ellipsis size={18} aria-hidden />
         </Button>
         {open && (
-          <div role="menu" aria-label={label} className={`dt-popover ${styles.captionMenu}`}>
+          <div
+            role="menu"
+            aria-label={label}
+            aria-describedby="listening-caption-filename"
+            className={`dt-popover ${styles.captionMenu}`}
+          >
+            <p id="listening-caption-filename" className="dt-menu-label flex" title={name}>
+              <span className="sr-only">{name}</span>
+              <span aria-hidden className="min-w-0 truncate">{name.slice(0, extensionIndex)}</span>
+              <span aria-hidden className="shrink-0">{name.slice(extensionIndex)}</span>
+            </p>
+            <div role="separator" className="dt-menu-divider" />
             <button
               type="button"
               role="menuitem"

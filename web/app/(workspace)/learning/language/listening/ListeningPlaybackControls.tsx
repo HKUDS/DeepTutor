@@ -1,5 +1,5 @@
 import { Check, ChevronUp, Pause, Play, RotateCcw, RotateCw } from 'lucide-react'
-import { useId, useRef, useState } from 'react'
+import { useId, useRef, useState, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { PlayerController } from '@/lib/video-player-controller'
 import { Button } from '@/shared/ui/Button'
@@ -91,6 +91,9 @@ export function ListeningPlaybackControls({ playback }: { playback: ListeningPla
   const [scrubTime, setScrubTime] = useState<number | null>(null)
   const { time = 0, duration = 0, playing = false, rate = 1, rates = [] } = playback ?? {}
   const position = Math.min(scrubTime ?? time, duration || Infinity)
+  const elapsed = formatCueTime(position)
+  const total = duration ? formatCueTime(duration) : '–:––'
+  const progress = duration ? position / duration * 100 : 0
   const playLabel = playing ? t('Pause') : t('Play')
   const backLabel = t('languageLearning.listening.skipBack')
   const forwardLabel = t('languageLearning.listening.skipForward')
@@ -103,41 +106,45 @@ export function ListeningPlaybackControls({ playback }: { playback: ListeningPla
     <div
       role="group"
       aria-label={t('languageLearning.listening.playbackControls')}
-      className="shrink-0 space-y-1 border-t border-border bg-card px-4 pb-2 pt-1"
+      className={`${styles.playbackControls} shrink-0 space-y-1 border-t border-border bg-card px-4 pb-3 pt-1`}
     >
-      <div className="flex items-center gap-3 text-xs font-medium tabular-nums text-muted-foreground">
-        <span className="min-w-[3ch]">{formatCueTime(position)}</span>
-        <input
-          type="range"
-          aria-label={t('languageLearning.listening.playbackPosition')}
-          aria-valuetext={formatCueTime(position)}
-          min={0}
-          max={duration || 1}
-          step="any"
-          value={duration ? position : 0}
-          disabled={!duration}
-          onPointerDown={event => {
-            if (event.button !== 0) return
-            event.currentTarget.setPointerCapture(event.pointerId)
-            setScrubTime(position)
-          }}
-          onPointerUp={event => {
-            if (scrubTime !== null) seek(event.currentTarget.valueAsNumber)
-            setScrubTime(null)
-          }}
-          onPointerCancel={() => setScrubTime(null)}
-          onLostPointerCapture={() => setScrubTime(null)}
-          onChange={event => {
-            const next = event.currentTarget.valueAsNumber
-            if (scrubTime === null) seek(next)
-            else setScrubTime(next)
-          }}
-          className="h-7 min-w-0 flex-1 cursor-pointer accent-[var(--primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-40"
-        />
-        <span className="min-w-[3ch] text-right">{duration ? formatCueTime(duration) : '–:––'}</span>
-      </div>
-      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-        <div className="col-start-2 flex items-center gap-1">
+      <input
+        type="range"
+        aria-label={t('languageLearning.listening.playbackPosition')}
+        aria-valuetext={elapsed}
+        min={0}
+        max={duration || 1}
+        step="any"
+        value={duration ? position : 0}
+        disabled={!duration}
+        onPointerDown={event => {
+          if (event.button !== 0) return
+          event.currentTarget.setPointerCapture(event.pointerId)
+          setScrubTime(position)
+        }}
+        onPointerUp={event => {
+          if (scrubTime !== null) seek(event.currentTarget.valueAsNumber)
+          setScrubTime(null)
+        }}
+        onPointerCancel={() => setScrubTime(null)}
+        onLostPointerCapture={() => setScrubTime(null)}
+        onChange={event => {
+          const next = event.currentTarget.valueAsNumber
+          if (scrubTime === null) seek(next)
+          else setScrubTime(next)
+        }}
+        style={{ '--playback-progress': `${progress}%` } as CSSProperties}
+        className={`${styles.playbackProgress} block h-6 w-full cursor-pointer appearance-none rounded-md bg-transparent focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-40`}
+      />
+      <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
+        <p className={`${styles.playbackTime} text-sm tabular-nums text-muted-foreground`}>
+          <span className="font-semibold text-foreground">{elapsed}</span>
+          <span className="whitespace-nowrap">
+            <span className={styles.timeSeparator} aria-hidden>/ </span>
+            {total}
+          </span>
+        </p>
+        <div className="flex items-center gap-1">
           <button
             type="button"
             title={backLabel}

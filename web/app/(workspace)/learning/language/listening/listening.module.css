@@ -27,6 +27,67 @@
   background-image: radial-gradient(ellipse at 50% 38%, #25364a, transparent 74%);
 }
 
+.playbackControls {
+  container: listening-controls / inline-size;
+}
+
+.playbackProgress {
+  --progress-track: linear-gradient(
+    to right,
+    var(--primary) var(--playback-progress),
+    color-mix(in srgb, var(--muted-foreground) 28%, var(--card)) var(--playback-progress)
+  );
+}
+
+.playbackProgress::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--progress-track);
+}
+
+.playbackProgress::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--progress-track);
+}
+
+.playbackProgress::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--primary);
+}
+
+.playbackProgress::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--primary);
+}
+
+.playbackTime {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.375rem;
+  line-height: 1.25;
+}
+
+@container listening-controls (max-width: 22rem) {
+  .playbackTime {
+    flex-direction: column;
+    row-gap: 2px;
+  }
+
+  .timeSeparator {
+    display: none;
+  }
+}
+
 .playbackRateMenu:global(.dt-popover) {
   inset: auto 0 calc(100% + 4px) auto;
   min-width: 6rem;
