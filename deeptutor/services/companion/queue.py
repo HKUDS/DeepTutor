@@ -112,7 +112,7 @@ class EventQueue:
         with self._store.tx() as conn:
             row = conn.execute(
                 "SELECT * FROM events WHERE companion_id = ? AND status IN ('pending', 'turn_done')"
-                " AND not_before_ms <= ? ORDER BY priority, not_before_ms, event_id LIMIT 1",
+                " AND not_before_ms <= ? ORDER BY priority, scheduled_at_ms, event_id LIMIT 1",
                 (companion_id, now),
             ).fetchone()
             if row is None:
