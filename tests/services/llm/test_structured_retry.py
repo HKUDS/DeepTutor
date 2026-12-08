@@ -12,10 +12,17 @@ happens, and deciding "the model answered" stays with the caller.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import pytest
 
+from deeptutor.services.llm.config import (
+    LLMConfig,
+    reset_scoped_llm_config,
+    set_scoped_llm_config,
+)
 from deeptutor.services.llm.reasoning_params import RETRY_REASONING_EFFORT
 from deeptutor.services.llm.structured_retry import (
     json_payload_is_usable,
@@ -50,6 +57,45 @@ async def test_a_starved_answer_is_retried_with_thinking_turned_down() -> None:
     result = await json_with_reasoning_retry(run, expected_key="spine")
     assert result == {"spine": [1]}
     assert efforts == [None, RETRY_REASONING_EFFORT]
+
+
+@contextmanager
+def configured_effort(effort: str | None) -> Iterator[None]:
+    token = set_scoped_llm_config(
+        LLMConfig(model="deepseek-v4-pro", api_key="k", binding="deepseek", reasoning_effort=effort)
+    )
+    try:
+        yield
+    finally:
+        reset_scoped_llm_config(token)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("configured", "retry_effort"),
+    [
+        ("none", None),
+        ("NONE", None),
+        ("minimal", None),
+        ("minimum", None),
+        ("high", RETRY_REASONING_EFFORT),
+        (None, RETRY_REASONING_EFFORT),
+    ],
+)
+async def test_the_retry_does_not_turn_thinking_back_on(
+    configured: str | None, retry_effort: str | None
+) -> None:
+    """With thinking configured off, the retry keeps the configured effort (#3133).
+
+    ``low`` is not a lower setting than ``none``: it turns thinking on, e.g.
+    ``thinking: enabled`` on DeepSeek and ``enable_thinking: True`` on
+    DashScope.
+    """
+    run, efforts = _recorder("", '{"spine": [1]}')
+    with configured_effort(configured):
+        result = await json_with_reasoning_retry(run, expected_key="spine")
+    assert result == {"spine": [1]}
+    assert efforts == [None, retry_effort]
 
 
 @pytest.mark.asyncio

@@ -515,9 +515,27 @@ function scanFragmentStart(line: string, commandIndex: number): number {
   return i;
 }
 
+/** Look up group and script context once, including for backtracked starts. */
+function blockedFragmentStarts(line: string): Uint8Array {
+  const blocked = new Uint8Array(line.length);
+  let depth = 0;
+  let previous = "";
+  let escaped = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    blocked[i] = Number(depth > 0 || previous === "^" || previous === "_");
+    if (!escaped && ch === "{") depth += 1;
+    if (!escaped && ch === "}") depth = Math.max(0, depth - 1);
+    if (ch !== " " && ch !== "\t") previous = escaped ? "" : ch;
+    escaped = !escaped && ch === "\\";
+  }
+  return blocked;
+}
+
 function wrapBareLatexInLine(line: string): string {
   if (!line.includes("\\")) return line;
 
+  const blocked = blockedFragmentStarts(line);
   const stopAtPipe = /^\s*\|/.test(line);
   let out = "";
   let i = 0;
@@ -543,6 +561,7 @@ function wrapBareLatexInLine(line: string): string {
 
     if (
       end <= i ||
+      blocked[start] ||
       fragment.includes("$") ||
       fragment.includes("`") ||
       fragment.includes(MASK_PREFIX) ||
@@ -579,6 +598,82 @@ function wrapBareLatex(text: string): string {
   return promoted.restore(
     promoted.masked.split("\n").map(wrapBareLatexInLine).join("\n"),
   );
+}
+
+// ---------------------------------------------------------------------------
+// display fences that were never closed
+// ---------------------------------------------------------------------------
+
+// A display block opens on a line that starts with `$$`; micromark's math flow
+// then runs to the closing fence line (a line of dollars alone) or, when there
+// is none, to the end of the document.
+const DISPLAY_FENCE_OPEN_RE = /^ {0,3}\$\$(?!\s*$)(?!.*\$\$)/;
+// An opener this pass already escaped; normalisation must stay idempotent.
+const ESCAPED_DISPLAY_FENCE_OPEN_RE = /^ {0,3}\\\$\\\$(?!\s*$)(?!.*\$\$)/;
+const DISPLAY_FENCE_BARE_RE = /^ {0,3}\$\$\s*$/;
+const DISPLAY_FENCE_CLOSE_RE = /^ {0,3}\${2,}\s*$/;
+
+/**
+ * Keep an abandoned `$$` from eating the rest of the answer.
+ *
+ * A reply cut at the model's output limit can end inside a display formula;
+ * the continuation then starts a new paragraph with no closing fence, and
+ * micromark runs one math block over every remaining line. KaTeX gets the
+ * whole tail as TeX, fails, and the lesson below the cut renders as a wall of
+ * red error text instead of prose. The fence has no partner, so escape it and
+ * let the line — formula source and all — render literally; the prose after
+ * it parses normally again.
+ *
+ * A matching fence may follow an opening line that already contains TeX.
+ * A new display expression starts a separate block and cannot close this one.
+ *
+ * The neutralised line is masked for the rest of the prose pass: the bare
+ * commands left on it (`\max`, `\Big\`) would otherwise be picked up by the
+ * bare-LaTeX wrapper and turned back into a formula, which fails again.
+ */
+function maskUnclosedDisplayFences(text: string): Mask {
+  if (!text.includes("$$")) return { masked: text, restore: (value) => value };
+  const spans: string[] = [];
+  const lines = text.split("\n");
+  let changed = false;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    let abandoned = false;
+    let escape = false;
+    if (ESCAPED_DISPLAY_FENCE_OPEN_RE.test(lines[i])) {
+      abandoned = true;
+    } else if (DISPLAY_FENCE_OPEN_RE.test(lines[i]) || DISPLAY_FENCE_BARE_RE.test(lines[i])) {
+      let close = -1;
+      for (let j = i + 1; j < lines.length; j += 1) {
+        if (DISPLAY_FENCE_CLOSE_RE.test(lines[j])) {
+          close = j;
+          break;
+        }
+        if (/^ {0,3}\$\$/.test(lines[j])) break;
+      }
+      if (close !== -1) {
+        i = close;
+        continue;
+      }
+      abandoned = true;
+      escape = true;
+    }
+    if (!abandoned) continue;
+    changed = true;
+    spans.push(escape ? lines[i].replace("$$", "\\$\\$") : lines[i]);
+    lines[i] = `${MASK_PREFIX}ABANDONED_FENCE${spans.length - 1}${MASK_SUFFIX}`;
+  }
+
+  if (!changed) return { masked: text, restore: (value) => value };
+  const placeholder = new RegExp(
+    `${MASK_PREFIX}ABANDONED_FENCE(\\d+)${MASK_SUFFIX}`,
+    "g",
+  );
+  return {
+    masked: lines.join("\n"),
+    restore: (value) =>
+      value.replace(placeholder, (_m, idx: string) => spans[Number(idx)] ?? ""),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -658,6 +753,24 @@ function escapeStrayDollars(text: string): string {
 // ---------------------------------------------------------------------------
 
 /**
+ * Is this slash-containing token a file path or URL rather than division?
+ *
+ * `\S*[\/\\]\S*` treats the whole of `1/(1+θ)` as a path and protects the
+ * maths around it. Require a shape only a path has: a drive or `./`/`../`/
+ * root prefix, a scheme, two separators, or a separator followed by a file
+ * extension.
+ */
+function looksLikePathToken(value: string): boolean {
+  return (
+    /^(?:[A-Za-z]:[\\/]|\.{1,2}[\\/]|\/)/.test(value) ||
+    /:\/\//.test(value) ||
+    (value.match(/[\\/]/g)?.length ?? 0) >= 2 ||
+    /^[\w.-]+[\\/][\w.-]+$/.test(value) ||
+    /[\\/][^\\/]*\.[A-Za-z0-9]{1,8}(?:[?#].*)?$/.test(value)
+  );
+}
+
+/**
  * Recover only single-letter scripted symbols; never rewrite Markdown code,
  * links, URLs or paths. Longer identifiers and unfinished scripts stay literal.
  * Routing uses this same transform so a recovered symbol always reaches KaTeX.
@@ -665,7 +778,7 @@ function escapeStrayDollars(text: string): string {
 export function wrapBareScriptMath(content: string): string {
   if (!/\b[A-Za-z]'?[_^]/.test(content)) return content;
   const scriptedSymbol =
-    /(?<![\p{L}\p{N}_\\/.@'"{}^:\-])[A-Za-z]'?(?:[_^](?:\{(?:\d+(?:\.\d+)?|[A-Za-z])\}|\d+|[A-Za-z])){1,2}(?![\p{L}\p{N}_{}^'"@:(\-]|\.[\p{L}\p{N}])/gu;
+    /(?<![\p{L}\p{N}_\\/.@'"{}^:])[A-Za-z]'?(?:[_^](?:\{(?:\d+(?:\.\d+)?|[A-Za-z])\}|\d+|[A-Za-z])){1,2}(?![\p{L}\p{N}_{}^'"@:\-]|\.[\p{L}\p{N}])/gu;
   const prose: [number, number][] = [];
   const visit = (node: Nodes): void => {
     // Text inside links is intentionally left alone too. Positions refer to
@@ -689,9 +802,14 @@ export function wrapBareScriptMath(content: string): string {
   const protectedRanges: [number, number][] = [];
   for (const pattern of [
     MATH_SPAN_RE,
-    /<code\b[^>]*>[\s\S]*?<\/code>|<pre\b[^>]*>[\s\S]*?<\/pre>|\b(?:[a-z][a-z0-9+.-]*:\/\/|www\.)\S+|\S*[\/\\]\S*/gi,
+    /<code\b[^>]*>[\s\S]*?<\/code>|<pre\b[^>]*>[\s\S]*?<\/pre>|\b(?:[a-z][a-z0-9+.-]*:\/\/|www\.)\S+/gi,
   ]) {
     for (const match of content.matchAll(pattern)) {
+      protectedRanges.push([match.index, match.index + match[0].length]);
+    }
+  }
+  for (const match of content.matchAll(/\S*[\/\\]\S*/g)) {
+    if (looksLikePathToken(match[0])) {
       protectedRanges.push([match.index, match.index + match[0].length]);
     }
   }
@@ -732,6 +850,17 @@ export function wrapBareScriptMath(content: string): string {
         !range || offset < range[0] || end > range[1] ||
         (protectedRange && protectedRange[0] < end)
       ) return symbol;
+      // `1-F_L(u)`: an uppercase symbol with a letter script, after a minus or
+      // before an argument list, is maths. A lowercase symbol is usually an
+      // identifier (`f_0()`), and an uppercase one with a numeric script is
+      // usually an identifier too (`E_1()`), so both keep their written shape.
+      const name = symbol.replace(/[{}]/g, "");
+      if (
+        (content[end] === "(" || content[offset - 1] === "-") &&
+        !(/^[A-Z]/.test(symbol) && /[_^][A-Za-z]/.test(name))
+      ) {
+        return symbol;
+      }
       // Duplicate subscripts/superscripts are not valid LaTeX.
       if (
         (symbol.match(/_/g)?.length ?? 0) > 1 ||
@@ -754,6 +883,8 @@ function normalizeProse(text: string, mathContext: boolean): string {
   const code = maskSpans(result, INLINE_CODE_SPAN_RE, "CODE");
   result = code.masked;
 
+  const abandoned = maskUnclosedDisplayFences(result);
+  result = abandoned.masked;
   result = normalizeDoubledDelimiters(result);
   // editor.md examples wrap `\( ... \)` inside `$$ ... $$`; strip the inner
   // pair rather than nesting delimiters.
@@ -772,7 +903,7 @@ function normalizeProse(text: string, mathContext: boolean): string {
   result = math.restore(wrapBareLatex(math.masked));
   result = escapeStrayDollars(result);
 
-  return code.restore(result);
+  return code.restore(abandoned.restore(result));
 }
 
 /**

@@ -199,6 +199,7 @@
   "Attachment processing": "Elaborazione degli allegati",
   "Attach": "Allega",
   "Attach files": "Allega file",
+  "Take photo": "Scatta foto",
   "Uploaded to DeepTutor": "Caricato su DeepTutor",
   "Sending to DeepTutor": "Invio a DeepTutor",
   "Sending to document parser": "Invio al parser del documento",
@@ -6926,5 +6927,8 @@
   "Sponsor": "Sponsor",
   "Get ModelGo Key": "Ottieni chiave ModelGo",
   "Configure in Settings": "Configura nelle impostazioni",
-  "partners.invocationDeclined": "Rifiutato"
+  "partners.invocationDeclined": "Rifiutato",
+  "Edit materials": "Modifica materiali",
+  "Changes apply from the next turn. Modules and progress are unchanged.": "Le modifiche si applicano dal turno successivo. Moduli e progressi restano invariati.",
+  "Some attached materials are no longer available and will be removed when you save:": "Alcuni materiali allegati non sono più disponibili e verranno rimossi al salvataggio:"
 }

@@ -1,5 +1,5 @@
 import { packager } from '@electron/packager';
-import { mkdir, rm, writeFile, cp, access, symlink } from 'node:fs/promises';
+import { mkdir, rm, writeFile, cp, access, symlink, lstat, readdir, chmod } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { appRoot } from '../../scripts/lib/target.mjs';
@@ -8,6 +8,7 @@ import { PACKAGER, stageApp } from '../../scripts/lib/stage.mjs';
 export const APPIMAGE_APP_SUBDIR = 'app';
 export const DEB_INSTALL_DIR = '/opt/open-deeptutor';
 export const EXECUTABLE_NAME = 'open-deeptutor';
+export const CHROME_SANDBOX = 'chrome-sandbox';
 
 export function appRunScript() {
   return [
@@ -30,6 +31,33 @@ export function desktopEntry(execPath) {
     'Categories=Education;',
     '',
   ].join('\n');
+}
+
+// The packaged tree keeps whatever modes the build left behind (a private 0700
+// top directory, world-writable files). dpkg installs modes exactly as packaged,
+// so give the payload ordinary ones: directories 0755, files 0644 or 0755, and
+// Chromium's SUID sandbox helper 4755 (root-owned via --root-owner-group).
+export async function normalizeDebModes(root) {
+  const sandbox = path.join(root, 'opt', EXECUTABLE_NAME, CHROME_SANDBOX);
+  async function visit(entry) {
+    const stats = await lstat(entry);
+    if (stats.isSymbolicLink()) return;
+    if (stats.isDirectory()) {
+      await chmod(entry, 0o755);
+      for (const name of await readdir(entry)) await visit(path.join(entry, name));
+    } else if (entry === sandbox) {
+      await chmod(entry, 0o4755);
+    } else {
+      await chmod(entry, stats.mode & 0o111 ? 0o755 : 0o644);
+    }
+  }
+  await visit(root);
+}
+
+/** Builds the .deb from a staged tree so installed files are root-owned with sane modes. */
+export async function buildDeb(debRoot, deb) {
+  await normalizeDebModes(debRoot);
+  execFileSync('dpkg-deb', ['--root-owner-group', '--build', debRoot, deb], { stdio: 'inherit' });
 }
 
 async function findTool(name) {
@@ -106,6 +134,6 @@ export default async function packageLinux(target) {
     '',
   ].join('\n'), { mode: 0o644 });
 
-  execFileSync('dpkg-deb', ['--build', debRoot, deb], { stdio: 'inherit' });
+  await buildDeb(debRoot, deb);
   return [appImage, deb];
 }

@@ -276,15 +276,15 @@ def test_bm25_available_reflects_the_import_check(monkeypatch: pytest.MonkeyPatc
 def test_effective_profile_degrades_hybrid_to_vector_without_bm25(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from deeptutor.services.rag.pipelines.llamaindex import retrievers as retriever_module
+    from deeptutor.services.rag.pipelines.llamaindex import config
 
-    monkeypatch.setattr(retriever_module, "_import_bm25_retriever", lambda: None)
-    assert retriever_module.effective_retrieval_profile("hybrid") == "vector"
+    monkeypatch.setattr(config, "bm25_installed", lambda: False)
+    assert config.effective_retrieval_profile("hybrid") == "vector"
     # Non-hybrid profiles are unaffected by BM25 availability.
-    assert retriever_module.effective_retrieval_profile("vector") == "vector"
+    assert config.effective_retrieval_profile("vector") == "vector"
 
-    monkeypatch.setattr(retriever_module, "_import_bm25_retriever", lambda: object)
-    assert retriever_module.effective_retrieval_profile("hybrid") == "hybrid"
+    monkeypatch.setattr(config, "bm25_installed", lambda: True)
+    assert config.effective_retrieval_profile("hybrid") == "hybrid"
 
 
 def test_hybrid_fallback_to_vector_warns_instead_of_staying_silent(

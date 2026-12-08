@@ -551,6 +551,7 @@ def _build_options(
         tools=[],
         setting_sources=[],
         max_turns=1,
+        include_partial_messages=True,
         **_reasoning_options(reasoning_effort),
         **_build_tool_options(sdk, tools),
     )

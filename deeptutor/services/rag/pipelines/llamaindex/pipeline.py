@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from contextvars import copy_context
+from dataclasses import replace
 import json
 import logging
 from pathlib import Path
@@ -17,6 +18,8 @@ from deeptutor.services.embedding import get_embedding_config
 from deeptutor.services.rag.embedding_signature import signature_from_embedding_config
 from deeptutor.services.rag.index_versioning import (
     EmbeddingSignature,
+    find_matching_version,
+    list_kb_versions,
     resolve_storage_dir_for_read,
     resolve_storage_dir_for_rebuild,
     write_version_meta,
@@ -306,7 +309,17 @@ class LlamaIndexPipeline:
             self.logger.info(f"Index persisted to {storage_dir}")
             if resumed:
                 self.logger.info(f"Resumed interrupted LlamaIndex candidate at {storage_dir}")
-            await self._publish_verified(kb_dir, storage_dir, signature, documents)
+            dimension = await self._publish_verified(
+                kb_dir,
+                storage_dir,
+                signature,
+                documents,
+                inherited_inference=kwargs.get("on_embedding_dimension") is not None,
+                can_promote_signature=kwargs.get("on_embedding_dimension") is not None,
+                prepare_inference_publication=kwargs.get("prepare_inference_publication"),
+            )
+            if dimension and (callback := kwargs.get("on_embedding_dimension")):
+                callback(dimension)
             _notify_indexed_files(documents, kwargs.get("indexed_file_callback"))
 
             self.logger.info(f"KB '{kb_name}' initialized successfully with LlamaIndex")
@@ -554,7 +567,39 @@ class LlamaIndexPipeline:
                 )
                 self.logger.info(f"Created new index with {num_added} documents")
 
-            await self._publish_verified(kb_dir, plan.storage_dir, signature, documents)
+            source_version = next(
+                (
+                    v
+                    for v in list_kb_versions(kb_dir)
+                    if v.get("storage_path") == str(plan.existing_storage)
+                ),
+                {},
+            )
+            inherited = (
+                kwargs.get("on_embedding_dimension") is not None
+                or source_version.get("inferred_dimension") is True
+                or source_version.get("dimension") == 0
+            )
+            inferred_from = source_version.get("inferred_from_version")
+            if (
+                signature is not None
+                and signature.dimension == 0
+                and source_version.get("signature") == signature.hash()
+                and source_version.get("dimension") == 0
+            ):
+                inferred_from = source_version.get("version")
+            dimension = await self._publish_verified(
+                kb_dir,
+                plan.storage_dir,
+                signature,
+                documents,
+                inherited_inference=inherited,
+                can_promote_signature=kwargs.get("on_embedding_dimension") is not None,
+                inferred_from_version=inferred_from,
+                prepare_inference_publication=kwargs.get("prepare_inference_publication"),
+            )
+            if dimension and (callback := kwargs.get("on_embedding_dimension")):
+                callback(dimension)
             _notify_indexed_files(documents, kwargs.get("indexed_file_callback"))
             self.logger.info(f"Successfully added documents to KB '{kb_name}'")
             return True
@@ -570,18 +615,64 @@ class LlamaIndexPipeline:
         finally:
             set_progress_callback(None)
 
-    async def _publish_verified(self, kb_dir, storage_dir, signature, documents):
+    async def _publish_verified(
+        self,
+        kb_dir,
+        storage_dir,
+        signature,
+        documents,
+        *,
+        inherited_inference=False,
+        can_promote_signature=False,
+        inferred_from_version=None,
+        prepare_inference_publication=None,
+    ):
         from deeptutor.knowledge.indexing_run import current_run
         from deeptutor.services.file_io import atomic_write_json
 
         run = current_run()
         if run:
             run.phase("verifying")
-        await asyncio.to_thread(storage.verify_persisted_index, storage_dir)
+        dimension = await asyncio.to_thread(storage.verify_persisted_index, storage_dir)
         if run:
             await asyncio.to_thread(run.verify_sources)
+        inferred = bool(
+            signature is not None
+            and dimension
+            and (signature.dimension == 0 or inherited_inference)
+        )
+        if (
+            inherited_inference
+            and signature is not None
+            and signature.dimension > 0
+            and dimension != signature.dimension
+        ):
+            raise ValueError("Persisted index width differs from the inferred embedding dimension.")
         if signature is not None:
-            write_version_meta(kb_dir, signature, storage_dir=storage_dir)
+            inference_token = signature.recovery_token
+            observed_dimension = None
+            if inferred and signature.dimension == 0 and not can_promote_signature:
+                # Direct callers without a catalog binding cannot commit a
+                # new signature. Preserve their readable zero signature.
+                observed_dimension = dimension
+                inferred = False
+            if inferred:
+                if (
+                    prepare_inference_publication is not None
+                    and signature.dimension == 0
+                    and find_matching_version(kb_dir, signature) is None
+                ):
+                    inference_token = prepare_inference_publication()
+                signature = replace(signature, dimension=dimension)
+            write_version_meta(
+                kb_dir,
+                signature,
+                storage_dir=storage_dir,
+                inferred_dimension=inferred,
+                inferred_from_version=inferred_from_version,
+                inference_token=inference_token,
+                observed_dimension=observed_dimension,
+            )
         else:
             atomic_write_json(
                 storage_dir / "meta.json",
@@ -600,6 +691,7 @@ class LlamaIndexPipeline:
                 if (path := (getattr(document, "metadata", None) or {}).get("file_path"))
             )
             run.documents([Path(path) for path in paths], "completed")
+        return dimension if inferred else None
 
     async def delete(self, kb_name: str) -> bool:
         kb_dir = resolve_kb_dir(self.kb_base_dir, kb_name)

@@ -64,6 +64,7 @@
   "Attachment processing": "Đang xử lý tệp đính kèm",
   "Attach": "Đính kèm",
   "Attach files": "Đính kèm tệp",
+  "Take photo": "Chụp ảnh",
   "Uploaded to DeepTutor": "Đã tải lên DeepTutor",
   "Sending to DeepTutor": "Đang gửi đến DeepTutor",
   "Sending to document parser": "Đang gửi đến trình phân tích tài liệu",
@@ -6908,5 +6909,8 @@
   "Sponsor": "Nhà tài trợ",
   "Get ModelGo Key": "Lấy khóa ModelGo",
   "Configure in Settings": "Cấu hình trong Cài đặt",
-  "partners.invocationDeclined": "Đã từ chối"
+  "partners.invocationDeclined": "Đã từ chối",
+  "Edit materials": "Chỉnh sửa tài liệu",
+  "Changes apply from the next turn. Modules and progress are unchanged.": "Thay đổi có hiệu lực từ lượt tiếp theo. Các mô-đun và tiến độ không thay đổi.",
+  "Some attached materials are no longer available and will be removed when you save:": "Một số tài liệu đã đính kèm không còn khả dụng và sẽ bị xóa khi bạn lưu:"
 }
