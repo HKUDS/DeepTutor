@@ -515,7 +515,13 @@ def create_resumable_index(
         checkpoint_documents.clear()
         checkpointed_at = time.monotonic()
     if index is not None:
-        if not remaining and retrievers.has_complete_bm25_sidecar(index, storage_dir):
+        # A Vector-profile rebuild has to drop a sidecar that an earlier Hybrid
+        # pass left behind, and that decision must come before the reuse check:
+        # reusing a complete sidecar skips _persist_bm25_sidecar, which is where
+        # the Vector guard lives.
+        if retrieval_config_from_settings().profile == VECTOR_PROFILE:
+            _persist_bm25_sidecar(index, storage_dir, record_snapshot=True)
+        elif not remaining and retrievers.has_complete_bm25_sidecar(index, storage_dir):
             _discard_sidecar_debris(storage_dir, storage_dir / retrievers.BM25_PERSIST_DIRNAME)
         else:
             _persist_bm25_sidecar(index, storage_dir, record_snapshot=True)

@@ -541,3 +541,61 @@ def test_failed_publish_drops_the_old_sidecar(
     assert storage._persist_bm25_sidecar(object(), storage_dir) is False
     assert not (storage_dir / "bm25_retriever").exists()
     assert not list(storage_dir.glob(".bm25_retriever.previous-*"))
+
+
+def test_resume_under_vector_profile_drops_a_completed_hybrid_sidecar(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Finishing under Hybrid and resuming under Vector must not keep the old
+    sidecar: the reuse check used to skip the Vector guard entirely."""
+    pytest.importorskip("bm25s")
+    pytest.importorskip("llama_index.retrievers.bm25")
+    from llama_index.core import Document, Settings
+    from llama_index.core.embeddings import MockEmbedding
+
+    from deeptutor.services.rag.pipelines.llamaindex import config, retrievers, storage
+
+    kb_dir = tmp_path / "kb"
+    raw = kb_dir / "raw"
+    raw.mkdir(parents=True)
+    names = ["first.txt", "second.txt"]
+    documents = []
+    for name in names:
+        path = raw / name
+        text = f"{name} explains Fourier transforms and sampling."
+        path.write_text(text, encoding="utf-8")
+        documents.append(Document(text=text, metadata={"file_path": str(path)}))
+
+    monkeypatch.setattr(Settings, "_embed_model", MockEmbedding(embed_dim=4))
+    monkeypatch.setattr(config, "_load_runtime_settings", lambda: {"retrieval_profile": "hybrid"})
+    storage_dir = kb_dir / "version-1"
+    storage.create_resumable_index(
+        documents,
+        storage_dir,
+        source_records=_records(kb_dir, names),
+        signature=None,
+        show_progress=False,
+    )
+    sidecar = storage_dir / retrievers.BM25_PERSIST_DIRNAME
+    assert (sidecar / "corpus.jsonl").is_file()
+
+    writes: list[Path] = []
+    monkeypatch.setattr(
+        retrievers,
+        "persist_bm25_retriever",
+        lambda index, target, *, top_k: writes.append(Path(target)) or True,
+    )
+    # The learner switched the knowledge base to a pure vector profile before the
+    # interrupted rebuild was resumed; every source is already embedded.
+    monkeypatch.setattr(config, "_load_runtime_settings", lambda: {"retrieval_profile": "vector"})
+
+    storage.create_resumable_index(
+        documents,
+        storage_dir,
+        source_records=_records(kb_dir, names),
+        signature=None,
+        show_progress=False,
+    )
+
+    assert writes == []
+    assert not sidecar.exists()
