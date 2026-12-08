@@ -63,12 +63,35 @@ _OLD_FOOTNOTE_RE = re.compile(rf"^\[\^(?P<id>{_ENTRY_ID_RE})\]:\s*(?P<refs>.*?)\
 _NEW_FOOTNOTE_RE = re.compile(r"^\[\^(?P<label>[^\]]+)\]:\s*(?P<ref>.*?)\s*$")
 
 _MARKER_RE = re.compile(r"\[\^([^\]]+)\]")
-# A literal numeric footnote-like token at the end of entry text is escaped as
-# ``\[^1]`` when serialized, so a citation label defined on another bullet
-# cannot be attached to text that never cited it. The lookbehind in
-# ``_NEW_BULLET_RE`` keeps an escaped token out of the marker group.
-_LITERAL_MARKER_TAIL_RE = re.compile(r"(?:\s*,?\s*\[\^\d+\])+$")
-_ESCAPED_MARKER_RE = re.compile(r"\\\[\^(\d+)\]")
+# A literal numeric footnote-like token run at the end of entry text gets one
+# leading backslash added per token when serialized (``[^1]`` → ``\[^1]``,
+# ``\[^1]`` → ``\\[^1]``), and ``parse`` strips one leading backslash from each
+# token in that trailing escaped run. Restricting both directions to the
+# trailing run preserves mid-text literal ``\[^N]`` sequences verbatim and makes
+# the transform strictly invertible on existing backslashes. The lookbehind in
+# ``_NEW_BULLET_RE`` keeps every escaped token out of the marker group.
+_LITERAL_MARKER_TAIL_RE = re.compile(r"\\*\[\^\d+\](?:\s*(?:,\s*)?\\*\[\^\d+\])*$")
+_ESCAPED_MARKER_TAIL_RE = re.compile(r"\\+\[\^\d+\](?:\s*(?:,\s*)?\\+\[\^\d+\])*$")
+_TAIL_MARKER_TOKEN_RE = re.compile(r"\\*\[\^\d+\]")
+_ESCAPED_TAIL_TOKEN_RE = re.compile(r"\\+\[\^\d+\]")
+
+
+def _escape_trailing_markers(text: str) -> str:
+    if not text.endswith("]") or "[^" not in text:
+        return text
+    return _LITERAL_MARKER_TAIL_RE.sub(
+        lambda tail: _TAIL_MARKER_TOKEN_RE.sub(lambda tok: "\\" + tok.group(0), tail.group(0)),
+        text,
+    )
+
+
+def _unescape_trailing_markers(text: str) -> str:
+    if not text.endswith("]") or "\\[^" not in text:
+        return text
+    return _ESCAPED_MARKER_TAIL_RE.sub(
+        lambda tail: _ESCAPED_TAIL_TOKEN_RE.sub(lambda tok: tok.group(0)[1:], tail.group(0)),
+        text,
+    )
 
 
 @dataclass
@@ -162,9 +185,7 @@ def parse(md: str) -> Document:
         m_new_b = _NEW_BULLET_RE.match(line)
         if m_new_b and current_entries is not None and current_section is not None:
             entry_id = m_new_b.group("id")
-            text = _ESCAPED_MARKER_RE.sub(
-                lambda escaped: f"[^{escaped.group(1)}]", m_new_b.group("text").rstrip()
-            )
+            text = _unescape_trailing_markers(m_new_b.group("text").rstrip())
             raw_markers = m_new_b.group("markers") or ""
             entry_refs: list[str] = []
             kept_markers: list[str] = []
@@ -241,9 +262,7 @@ def serialize(doc: Document) -> str:
             # "¹, ²" not "¹²" — important when the same bullet cites two
             # different sources.
             markers = ", ".join(f"[^{ref_to_label[r]}]" for r in entry.refs if r in ref_to_label)
-            text = _LITERAL_MARKER_TAIL_RE.sub(
-                lambda tail: tail.group(0).replace("[", "\\["), entry.text.rstrip()
-            )
+            text = _escape_trailing_markers(entry.text.rstrip())
             if markers:
                 lines.append(f"- {text} {markers} <!--{entry.id}-->")
             else:

@@ -349,3 +349,49 @@ def test_serialize_omits_marker_when_entry_has_no_refs() -> None:
     assert "- t <!--m_01HZK1ABCDEFGHJKMNPQRSTVWX-->" in rendered
     # No footnote definitions block at all when nothing has refs.
     assert "---" not in rendered
+
+
+def test_round_trip_preserves_mid_text_escaped_footnote_tokens() -> None:
+    """Mid-text ``\\[^N]`` is never escaped by serialize so parse must leave it intact."""
+    entry_id = "m_01HZK1ABCDEFGHJKMNPQRSTVWX"
+    samples = [
+        r"shown as \[^7] in source",
+        r"shown as \[^7] and ends with [^8]",
+        r"shown as \[^7] and ends with \[^8]",
+    ]
+    for sample in samples:
+        for refs in ([], ["notebook:abc"]):
+            doc = Document(
+                title="T",
+                sections=[("S", [Entry(id=entry_id, section="S", text=sample, refs=refs)])],
+            )
+            rendered = serialize(doc)
+            reparsed = parse(rendered)
+            assert reparsed.all_entries()[0].text == sample
+            assert reparsed.all_entries()[0].refs == refs
+            assert serialize(reparsed) == rendered
+
+    legacy_md = f"# T\n\n## S\n\n- {samples[0]} <!--{entry_id}-->\n"
+    assert parse(legacy_md).all_entries()[0].text == samples[0]
+
+
+def test_round_trip_is_invertible_for_trailing_backslashed_tokens() -> None:
+    """Trailing escaped tokens get +1/-1 backslashes so existing escapes survive."""
+    entry_id = "m_01HZK1ABCDEFGHJKMNPQRSTVWX"
+    samples = [
+        r"already escaped \[^7]",
+        r"double escaped \\[^7]",
+        r"mixed \[^7], [^8]",
+        r"mixed [^7], \[^8]",
+    ]
+    for sample in samples:
+        for refs in ([], ["notebook:abc"]):
+            doc = Document(
+                title="T",
+                sections=[("S", [Entry(id=entry_id, section="S", text=sample, refs=refs)])],
+            )
+            rendered = serialize(doc)
+            reparsed = parse(rendered)
+            assert reparsed.all_entries()[0].text == sample
+            assert reparsed.all_entries()[0].refs == refs
+            assert serialize(reparsed) == rendered
