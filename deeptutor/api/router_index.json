@@ -1812,6 +1812,112 @@
         ]
       }
     ],
+    "deeptutor.language_learning.routes:router": [
+      {
+        "path": "/materials",
+        "name": "list_language_materials",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/materials",
+        "name": "create_language_material",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/materials/import/co-writer",
+        "name": "import_cowriter_material",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/materials/import/docx",
+        "name": "import_docx_material",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/writing/tasks",
+        "name": "list_writing_tasks",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/writing/tasks",
+        "name": "create_writing_task",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/writing/tasks/{task_id}",
+        "name": "get_writing_task",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/writing/tasks/{task_id}/attempts",
+        "name": "open_writing_attempt",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/writing/attempts/{attempt_id}",
+        "name": "get_writing_attempt",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/writing/attempts/{attempt_id}/draft",
+        "name": "save_writing_draft",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/writing/attempts/{attempt_id}/submissions",
+        "name": "list_writing_submissions",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/writing/attempts/{attempt_id}/submissions",
+        "name": "submit_writing_draft",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/writing/submissions/{submission_id}/feedback",
+        "name": "generate_writing_feedback",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      }
+    ],
     "deeptutor.api.routers.notebook:router": [
       {
         "path": "/notebooks/health",

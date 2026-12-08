@@ -4,6 +4,7 @@
 -r modules/calendar.txt
 -r modules/co-writer.txt
 -r modules/knowledge.txt
+-r modules/language-learning.txt
 -r modules/mastery.txt
 -r modules/memory.txt
 -r modules/notebook.txt
