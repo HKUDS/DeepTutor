@@ -206,3 +206,36 @@ async def test_openai_compat_appends_only_azure_query_string(
     )
     await adapter.embed(EmbeddingRequest(texts=["hi"], model="text-embedding-3-large"))
     assert captured["url"] == f"{CUSTOM_URL}?api-version=2024-02-01"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("prefix", ["", "/proxy/ollama"])
+async def test_ollama_missing_model_probe_keeps_path_prefix(
+    monkeypatch: pytest.MonkeyPatch, prefix: str
+) -> None:
+    """The 404 diagnostic must query `/api/tags` on the same route as the
+    embed URL, not on the gateway root."""
+    real_client = httpx.AsyncClient
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.path == f"{prefix}/api/tags":
+            return httpx.Response(200, json={"models": [{"name": "nomic-embed-text"}]})
+        if request.url.path == "/api/tags":
+            return httpx.Response(200, json=[])  # the gateway's own listing
+        return httpx.Response(404)
+
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda **kwargs: real_client(**kwargs, transport=httpx.MockTransport(respond)),
+    )
+    adapter = OllamaEmbeddingAdapter(
+        {
+            "base_url": f"https://gateway.test{prefix}/api/embed",
+            "model": "missing-model",
+            "dimensions": 0,
+            "request_timeout": 5,
+        }
+    )
+    with pytest.raises(ValueError, match="Available models: nomic-embed-text"):
+        await adapter.embed(EmbeddingRequest(texts=["hi"], model="missing-model"))

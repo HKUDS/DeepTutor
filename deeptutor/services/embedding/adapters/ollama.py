@@ -28,9 +28,12 @@ class OllamaEmbeddingAdapter(BaseEmbeddingAdapter):
         return self.send_dimensions is True
 
     def _tags_url(self) -> str:
-        # Probe `/api/tags` on the same host as the configured embed URL,
-        # regardless of which embed path the user chose.
+        # Probe `/api/tags` on the same route as the configured embed URL, so
+        # a gateway path prefix is kept.
         parsed = urlparse(self.base_url)
+        path = parsed.path.rstrip("/")
+        if path.endswith("/api/embed"):
+            return parsed._replace(path=path.removesuffix("/embed") + "/tags").geturl()
         if parsed.scheme and parsed.netloc:
             return urljoin(f"{parsed.scheme}://{parsed.netloc}", "/api/tags")
         return urljoin(self.base_url, "/api/tags")
