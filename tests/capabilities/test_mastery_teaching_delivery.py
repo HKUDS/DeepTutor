@@ -447,3 +447,42 @@ async def test_legacy_visibility_marker_cannot_retract_public_content():
     )
     snapshot = bus.public_content_snapshot(source="mastery_path", stage="responding")
     assert [part[2] for part in snapshot] == ["discarded", "accepted", "callless"]
+
+
+@pytest.mark.asyncio
+async def test_doubled_operator_marks_are_not_folded_into_their_operands(lesson):
+    published = "In Python, 2**3 evaluates to eight, and a**b is a valid identifier."
+    bus = StreamBus(assign_seq=True)
+    await bus.content(published, source="mastery_path", stage="responding")
+    # Folding a paired run would rewrite the maths, so a quote that dropped the
+    # operator must not bind to the streamed text.
+    result = await tools.MasteryNoteExplainedTool().execute(
+        _mastery_path_id="p",
+        _session_id="s",
+        _turn_id="t",
+        knowledge_point_id="kp",
+        summary="A quote that turned the power operator into plain concatenation.",
+        explanation_quote="In Python, 23 evaluates to eight, and ab is a valid identifier.",
+        _teaching_delivery=delivery(bus),
+    )
+    assert not result.success
+    assert not lesson.store.load("p").explained_objectives
+
+
+@pytest.mark.asyncio
+async def test_operator_text_is_recorded_exactly_as_streamed(lesson):
+    published = "In Python, 2**3 evaluates to eight."
+    bus = StreamBus(assign_seq=True)
+    await bus.content(published, source="mastery_path", stage="responding")
+    result = await tools.MasteryNoteExplainedTool().execute(
+        _mastery_path_id="p",
+        _session_id="s",
+        _turn_id="t",
+        knowledge_point_id="kp",
+        summary="Recorded the power-operator explanation verbatim.",
+        explanation_quote=published,
+        _teaching_delivery=delivery(bus),
+    )
+    assert result.success, result.content
+    recorded = lesson.store.load("p").explained_objectives["kp"]
+    assert recorded["explanation_quote"] == published

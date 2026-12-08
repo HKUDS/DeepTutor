@@ -982,6 +982,49 @@ def _DELIVERY_CJK(c: str) -> bool:
 _DELIVERY_FULL_WIDTH = str.maketrans({chr(c): chr(c - 0xFEE0) for c in range(0xFF01, 0xFF5F)})
 
 
+def _delivery_emphasis_marks(text: str) -> set[int]:
+    """Indices of ``**``/``__`` runs that really wrap emphasised content.
+
+    A run only counts as a format marker when it is paired with another run of
+    the same character: an opener is not followed by whitespace, a closer is not
+    preceded by one. A run sitting between two alphanumerics is an operator or an
+    identifier (``2**3``, ``x__y``), never emphasis, so it survives folding --
+    otherwise the tolerance rewrote ``2**3`` as ``23`` and matched an explanation
+    that was never streamed. Lone ``*``/``_`` are content and are handled by the
+    caller.
+    """
+    marks: set[int] = set()
+    openers: dict[str, list[tuple[int, int]]] = {"*": [], "_": []}
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c not in "*_":
+            i += 1
+            continue
+        j = i
+        while j < n and text[j] == c:
+            j += 1
+        # Only ASCII neighbours signal an operator: CJK text wraps emphasis
+        # directly (``採用**某原則**作為``) and must still be folded.
+        between_alnum = (
+            0 < i
+            and text[i - 1].isascii()
+            and text[i - 1].isalnum()
+            and j < n
+            and text[j].isascii()
+            and text[j].isalnum()
+        )
+        if j - i >= 2 and not between_alnum:
+            if 0 < i and not text[i - 1].isspace() and openers[c]:
+                start, end = openers[c].pop()
+                marks.update(range(start, end))
+                marks.update(range(i, j))
+            elif j < n and not text[j].isspace():
+                openers[c].append((i, j))
+        i = j
+    return marks
+
+
 def _delivery_comparable(text: str) -> tuple[str, list[int]]:
     """Fold benign delivery differences while keeping a segment position map.
 
@@ -996,18 +1039,18 @@ def _delivery_comparable(text: str) -> tuple[str, list[int]]:
     and it is not among the #2862 failure modes.
     """
     s = str(text or "").translate(_DELIVERY_FULL_WIDTH)
+    emphasis = _delivery_emphasis_marks(s)
     buf: list[str] = []
     pos: list[int] = []
     i, n = 0, len(s)
     while i < n:
         c = s[i]
+        if i in emphasis:  # a paired ** or __ marker, not content
+            i += 1
+            continue
         if c in "*_":
-            j = i
-            while j < n and s[j] == c:
-                j += 1
-            if j - i >= 2:  # an emphasis-marker run; a lone * or _ is content
-                i = j
-                continue
+            # A lone operator or identifier character stays: dropping it would
+            # silently rewrite the maths the learner was taught.
             buf.append(c)
             pos.append(i)
             i += 1
