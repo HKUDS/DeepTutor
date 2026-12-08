@@ -16,7 +16,7 @@ import {
   type CSSProperties,
 } from "react";
 import { useAppShell } from "@/context/AppShellContext";
-import { ChevronsLeft, ChevronsRight, PanelLeftClose, Search, SquarePen } from "lucide-react";
+import { ChevronsLeft, ChevronsRight, PanelLeftClose, Search, Settings, SquarePen } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useChatWorkspaces } from "@/hooks/useChatWorkspaces";
 
@@ -300,7 +300,7 @@ export function SidebarShell({
   /* ---- Collapsed state ---- */
   if (collapsed) {
     return (
-      <aside className={`${bodySlot ? "" : "dt-product-sidebar"} dt-rail relative flex h-dvh w-[60px] shrink-0 flex-col items-center bg-[var(--secondary)] py-3 transition-[width] duration-200`}>
+      <aside aria-label={t("navigation.categories")} className={`${bodySlot ? "" : "dt-product-sidebar"} dt-rail relative flex h-dvh w-[60px] shrink-0 flex-col items-center bg-[var(--secondary)] py-3 transition-[width] duration-200`}>
         {/* The open sidebar's header, stood on end: the workspace (with its
             menu of settings and account), the way back out, then search. */}
         {bodySlot ? (
@@ -347,6 +347,11 @@ export function SidebarShell({
                 <SquarePen size={17} strokeWidth={1.6} />
               </Link>
             </Tooltip>
+            <Tooltip label={t("Settings")} side="right">
+              <Link prefetch={false} href="/settings" onClick={() => drawer?.close()} aria-label={t("Settings")} className="dt-nav-icon">
+                <Settings size={17} strokeWidth={1.6} />
+              </Link>
+            </Tooltip>
           </div>
         )}
         {palette}
@@ -357,6 +362,7 @@ export function SidebarShell({
   /* ---- Expanded state ---- */
   return (
     <aside
+      aria-label={t("navigation.categories")}
       style={{ "--sidebar-width": `${resize.width}px` } as CSSProperties}
       className={`${bodySlot ? "" : "dt-product-sidebar"} relative flex h-dvh w-[var(--sidebar-width)] max-w-[45vw] shrink-0 flex-col bg-[var(--secondary)] max-md:w-[220px] max-md:max-w-[85vw]`}
     >
@@ -376,6 +382,7 @@ export function SidebarShell({
               width={1200}
               height={310}
               priority
+              sizes="120px"
               className="h-[22px] w-auto transition-transform duration-200 group-hover:scale-105"
             />
           </Link>
@@ -433,10 +440,15 @@ export function SidebarShell({
       {/* Secondary nav + footer */}
       {footerOverride ? footerOverride(false) : (
         <div className="dt-sidebar-footer">
-          <Tooltip label={t("navigation.newChat")} side="top" shortcut={SHORTCUTS.newChat} as="div" className="block w-full">
+          <Tooltip label={t("navigation.newChat")} side="top" shortcut={SHORTCUTS.newChat} as="div" className="min-w-0 flex-1">
             <Link prefetch={false} href="/chat" onClick={handleHomeClick} className="dt-new-conversation">
               <SquarePen size={16} strokeWidth={1.7} />
-              <span>{t("navigation.newChat")}</span>
+              <span className="truncate">{t("navigation.newChat")}</span>
+            </Link>
+          </Tooltip>
+          <Tooltip label={t("Settings")} side="top">
+            <Link prefetch={false} href="/settings" onClick={() => drawer?.close()} aria-label={t("Settings")} className="dt-sidebar-settings">
+              <Settings size={17} strokeWidth={1.65} />
             </Link>
           </Tooltip>
         </div>

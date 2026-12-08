@@ -595,6 +595,9 @@ class TurnExecutor:
                 language=payload.get("language", "en"),
                 on_event=_emit_context_event,
                 leaf_message_id=branch_parent_id,
+                current_message_id=(
+                    payload.get("regenerated_from_message_id") if is_regenerate else None
+                ),
             )
             memory_context = ""
             if memory_references:

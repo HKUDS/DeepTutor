@@ -14,9 +14,8 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { Bot, Check, Languages, UserRound } from "lucide-react";
-import ChatSpaceMenu, {
-  type ChatSpaceSelectionCounts,
-} from "@/components/chat/space/ChatSpaceMenu";
+import ChatSpaceMenu from "@/components/chat/space/LazyChatSpaceMenu";
+import type { ChatSpaceSelectionCounts } from "@/components/chat/space/ChatSpaceMenu";
 import { agentGlyph } from "@/components/agents/agent-icons";
 import { shouldSubmitOnEnter } from "@/lib/composer-keyboard";
 import { useAutoSizedTextarea } from "@/lib/use-auto-sized-textarea";

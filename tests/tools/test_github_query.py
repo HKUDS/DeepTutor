@@ -105,12 +105,16 @@ async def test_pr_argv_is_view_only() -> None:
         gh_available=lambda: True,
         command_runner=_runner(stdout='{"title":"x"}', record=record),
     )
+    # ``gh pr view owner/repo#42`` treats the whole string as a branch name and
+    # finds nothing; the number and repository have to be passed separately.
     assert record == [
         [
             "gh",
             "pr",
             "view",
-            "owner/repo#42",
+            "42",
+            "--repo",
+            "owner/repo",
             "--json",
             "title,state,statusCheckRollup,reviews,url,author,createdAt,body",
         ]
@@ -126,7 +130,25 @@ async def test_issue_argv_is_view_only() -> None:
         gh_available=lambda: True,
         command_runner=_runner(stdout='{"title":"x"}', record=record),
     )
-    assert record[0][:4] == ["gh", "issue", "view", "owner/repo#7"]
+    # ``gh issue view owner/repo#7`` fails with "invalid issue format".
+    assert record[0][:6] == ["gh", "issue", "view", "7", "--repo", "owner/repo"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("query_type", ["pr", "issue"])
+@pytest.mark.parametrize(
+    "target",
+    ["https://github.com/owner/repo/pull/42", "https://github.com/owner/repo/issues/7", "42"],
+)
+async def test_url_and_number_targets_pass_through(query_type: str, target: str) -> None:
+    record: list[list[str]] = []
+    await run_github_query(
+        query_type=query_type,
+        target=target,
+        gh_available=lambda: True,
+        command_runner=_runner(stdout='{"title":"x"}', record=record),
+    )
+    assert record[0][:5] == ["gh", query_type, "view", target, "--json"]
 
 
 @pytest.mark.asyncio
