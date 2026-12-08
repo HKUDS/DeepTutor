@@ -6909,5 +6909,8 @@
   "Sponsor": "スポンサー",
   "Get ModelGo Key": "ModelGo キーを取得",
   "Configure in Settings": "設定へ進む",
-  "partners.invocationDeclined": "却下"
+  "partners.invocationDeclined": "却下",
+  "Edit materials": "資料を編集",
+  "Changes apply from the next turn. Modules and progress are unchanged.": "変更は次回のターンから反映されます。モジュールと進捗は変わりません。",
+  "Some attached materials are no longer available and will be removed when you save:": "添付済みの資料の一部は利用できなくなっており、保存時に削除されます："
 }

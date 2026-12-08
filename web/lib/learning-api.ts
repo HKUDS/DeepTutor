@@ -838,6 +838,28 @@ export function updateMasteryTopicMap(
   );
 }
 
+/**
+ * Replace the materials an existing goal teaches from.
+ *
+ * The goal row is server-owned and is not sent; everything else is the
+ * learner's list. The outline and mastery evidence are untouched.
+ */
+export function updateMasteryTopicSources(
+  pathId: string,
+  sources: TopicSourceInput[],
+  expectedRevision?: number,
+): Promise<MasteryTopic> {
+  return masteryJson(
+    `/api/mastery-paths/topics/${encodeURIComponent(pathId)}/sources`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sources, expected_revision: expectedRevision }),
+    },
+    "update materials",
+  );
+}
+
 export function setMasteryObjectiveOverride(
   pathId: string,
   objectiveId: string,

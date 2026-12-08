@@ -6945,5 +6945,8 @@
   "ModelGo website": "Вебсайт ModelGo",
   "Get the provider URL:": "Отримати URL провайдера:",
   "Configuration documentation": "Документація з налаштування",
-  "partners.invocationDeclined": "Відхилено"
+  "partners.invocationDeclined": "Відхилено",
+  "Edit materials": "Редагувати матеріали",
+  "Changes apply from the next turn. Modules and progress are unchanged.": "Зміни застосуються з наступного ходу. Модулі та прогрес не зміняться.",
+  "Some attached materials are no longer available and will be removed when you save:": "Деякі прикріплені матеріали більше недоступні й будуть видалені після збереження:"
 }
