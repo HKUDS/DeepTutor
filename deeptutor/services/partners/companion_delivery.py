@@ -196,6 +196,57 @@ def _resolve_actor_id(actor: CurrentUser | str | None) -> str | None:
     return personal_actor_id(actor)
 
 
+def _owner_actor(partner_id: str, config: Any | None = None) -> CurrentUser | None:
+    """The companion owner's account, or ``None`` when it has none (or is gone)."""
+    if config is None:
+        from deeptutor.services.partners.manager import get_partner_manager
+
+        mgr = get_partner_manager()
+        instance = mgr.get_partner(partner_id)
+        config = instance.config if instance is not None else mgr.load_config(partner_id)
+    owner_id = str(getattr(config, "owner_id", "") or "").strip()
+    if not owner_id:
+        return None
+    from deeptutor.services.partners.interaction import actor_for_account
+
+    try:
+        return actor_for_account(owner_id)
+    except Exception:
+        logger.debug("Could not resolve companion owner %r", owner_id, exc_info=True)
+        return None
+
+
+def resolve_companion_actor_id(
+    partner_id: str,
+    actor: CurrentUser | str | None = None,
+    *,
+    config: Any | None = None,
+) -> str | None:
+    """The key that scopes one human's companion delivery state and unread stream.
+
+    Every reader and writer — proactive delivery, Web/IM reply sync, the unread
+    snapshot, mark-read, the SSE subscription and its publishes, delivery logs —
+    resolves through here, so an unread badge is never written under one key
+    and read under another.
+
+    - A ``CurrentUser`` maps through ``personal_actor_id`` exactly like the
+      Partner session stores: admins (including the single-user local admin)
+      share the partner-level scope (``None``).
+    - A string is an already-resolved personal actor id and is used as is.
+    - ``None`` means no human context (a scheduled reminder, an unlinked IM
+      sender): the state belongs to the companion's owner, resolved the same
+      way as a ``CurrentUser`` — so a ``local-admin`` owner maps to ``None``.
+    """
+    if actor is not None:
+        return _resolve_actor_id(actor)
+    owner = _owner_actor(partner_id, config)
+    if owner is None:
+        return None
+    from deeptutor.services.partners.interaction import personal_actor_id
+
+    return personal_actor_id(owner)
+
+
 def _local_date_str(now: datetime, timezone_name: str | None) -> str:
     if timezone_name:
         try:
@@ -302,7 +353,7 @@ class CompanionDeliveryService:
         *,
         actor: CurrentUser | str | None = None,
     ) -> dict[str, Any]:
-        actor_id = _resolve_actor_id(actor)
+        actor_id = resolve_companion_actor_id(partner_id, actor)
         path = _state_path(partner_id, actor_id)
         with _state_lock(path):
             state = _read_state(path)
@@ -337,7 +388,7 @@ class CompanionDeliveryService:
         actor: CurrentUser | str | None = None,
         limit: int = 50,
     ) -> list[dict[str, Any]]:
-        actor_id = _resolve_actor_id(actor)
+        actor_id = resolve_companion_actor_id(partner_id, actor)
         path = _state_path(partner_id, actor_id)
         with _state_lock(path):
             state = _read_state(path)
@@ -359,7 +410,7 @@ class CompanionDeliveryService:
         """Overlay latest delivery status onto history messages without rewriting JSONL."""
         if not messages:
             return messages
-        actor_id = _resolve_actor_id(actor)
+        actor_id = resolve_companion_actor_id(partner_id, actor)
         path = _state_path(partner_id, actor_id)
         if not path.exists():
             return messages
@@ -474,7 +525,7 @@ class CompanionDeliveryService:
             }
 
         logs = self.get_delivery_logs(partner_id, actor=actor, limit=20)
-        actor_id = _resolve_actor_id(actor)
+        actor_id = resolve_companion_actor_id(partner_id, actor, config=config)
         state_path = _state_path(partner_id, actor_id)
         dismissed_at = ""
         if state_path.exists():
@@ -514,7 +565,7 @@ class CompanionDeliveryService:
         *,
         actor: CurrentUser | str | None = None,
     ) -> dict[str, Any]:
-        actor_id = _resolve_actor_id(actor)
+        actor_id = resolve_companion_actor_id(partner_id, actor)
         path = _state_path(partner_id, actor_id)
         now_iso = datetime.now(timezone.utc).isoformat()
         with _state_lock(path):
@@ -633,12 +684,12 @@ class CompanionDeliveryService:
     def mark_companion_read(
         self,
         partner_id: str,
-        actor_id: str | None = None,
+        actor_id: CurrentUser | str | None = None,
         *,
         source: str = "web",
         read_at: datetime | None = None,
     ) -> dict[str, Any]:
-        cleaned_actor = _resolve_actor_id(actor_id)
+        cleaned_actor = resolve_companion_actor_id(partner_id, actor_id)
         now = read_at or datetime.now(timezone.utc)
         path = _state_path(partner_id, cleaned_actor)
         with _state_lock(path):
@@ -683,13 +734,13 @@ class CompanionDeliveryService:
     def on_user_reply(
         self,
         partner_id: str,
-        actor_id: str | None = None,
+        actor_id: CurrentUser | str | None = None,
         *,
         source: str = "web",
         replied_at: datetime | None = None,
     ) -> dict[str, Any]:
         """Clear Web unread and record F9 replied telemetry for pending proactive messages."""
-        cleaned_actor = _resolve_actor_id(actor_id)
+        cleaned_actor = resolve_companion_actor_id(partner_id, actor_id)
         now = replied_at or datetime.now(timezone.utc)
         path = _state_path(partner_id, cleaned_actor)
 
@@ -817,11 +868,13 @@ class CompanionDeliveryService:
                     error_message=f"Companion '{companion_id}' not found",
                 )
 
+            # No actor means a scheduler-style call on the owner's behalf; the
+            # state key must match what the owner's Web session reads.
+            actor_id = resolve_companion_actor_id(companion_id, actor, config=config)
             resolved_actor: CurrentUser | None = actor if isinstance(actor, CurrentUser) else None
-            actor_id = _resolve_actor_id(actor)
-            if actor_id is None and config.owner_id:
-                actor_id = config.owner_id
-            if resolved_actor is None and actor_id:
+            if actor is None:
+                resolved_actor = _owner_actor(companion_id, config)
+            elif resolved_actor is None and actor_id:
                 try:
                     from deeptutor.services.partners.interaction import actor_for_account
 
@@ -1327,13 +1380,13 @@ def get_channel_binding_summary(
 
 
 def mark_companion_read(
-    partner_id: str, actor_id: str | None = None, *, source: str = "web"
+    partner_id: str, actor_id: CurrentUser | str | None = None, *, source: str = "web"
 ) -> dict[str, Any]:
     return _service.mark_companion_read(partner_id, actor_id, source=source)
 
 
 def on_user_reply(
-    partner_id: str, actor_id: str | None = None, *, source: str = "web"
+    partner_id: str, actor_id: CurrentUser | str | None = None, *, source: str = "web"
 ) -> dict[str, Any]:
     return _service.on_user_reply(partner_id, actor_id, source=source)
 
@@ -1374,6 +1427,7 @@ __all__ = [
     "get_companion_unread_hub",
     "mark_companion_read",
     "on_user_reply",
+    "resolve_companion_actor_id",
     "resolve_user_companion_id",
     "send_via_primary_channel",
 ]

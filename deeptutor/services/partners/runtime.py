@@ -204,12 +204,12 @@ class PartnerRunner:
 
             msg.session_key_override = COMPANION_SESSION_KEY
             try:
-                reply_actor = personal_actor_id(msg.actor) or str(
-                    getattr(self.config, "owner_id", "") or ""
-                ) or None
+                # The actor (or, for an unlinked sender, the owner) resolves to
+                # the same unread-state key the Web reads; see
+                # resolve_companion_actor_id.
                 on_user_reply(
                     self.partner_id,
-                    reply_actor,
+                    msg.actor,
                     source=msg.channel,
                 )
             except Exception:
@@ -361,10 +361,7 @@ class PartnerRunner:
                 msg.session_key_override = COMPANION_SESSION_KEY
             if msg.channel == "web":
                 try:
-                    reply_actor = personal_actor_id(msg.actor) or str(
-                        getattr(self.config, "owner_id", "") or ""
-                    ) or None
-                    on_user_reply(self.partner_id, reply_actor, source="web")
+                    on_user_reply(self.partner_id, msg.actor, source="web")
                 except Exception:
                     logger.debug(
                         "Skipped companion web reply sync for partner %s",

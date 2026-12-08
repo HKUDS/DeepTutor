@@ -52,6 +52,7 @@ from deeptutor.services.partners.companion_delivery import (
     deliver_proactive_message,
     get_companion_delivery_service,
     get_companion_unread_hub,
+    resolve_companion_actor_id,
     resolve_user_companion_id,
 )
 from deeptutor.services.partners.companion_telemetry import record_companion_event
@@ -824,11 +825,15 @@ async def get_companion_unread(partner_id: str | None = None):
 async def stream_companion_unread(partner_id: str | None = None):
     """SSE stream pushing real-time ``unread_updated`` events to the sidebar."""
     from deeptutor.multi_user.context import get_current_user_or_none
-    from deeptutor.services.partners.interaction import personal_actor_id
 
     actor = get_current_user_or_none()
-    actor_id = personal_actor_id(actor)
     target_id = str(partner_id or "").strip() or resolve_user_companion_id(actor=actor)
+    # Same key the delivery/read paths write under, so publishes reach this stream.
+    actor_id = (
+        resolve_companion_actor_id(target_id or "", actor)
+        if target_id or actor is not None
+        else None
+    )
     hub = get_companion_unread_hub()
 
     async def event_generator() -> AsyncGenerator[str, None]:
@@ -1823,12 +1828,10 @@ async def post_companion_read(
 ):
     """Mark all companion proactive messages as read for the current user."""
     from deeptutor.multi_user.context import get_current_user_or_none
-    from deeptutor.services.partners.interaction import personal_actor_id
 
-    actor_id = personal_actor_id(get_current_user_or_none())
     source = (payload.source if payload else "web") or "web"
     return get_companion_delivery_service().mark_companion_read(
-        partner_id, actor_id, source=source
+        partner_id, get_current_user_or_none(), source=source
     )
 
 
