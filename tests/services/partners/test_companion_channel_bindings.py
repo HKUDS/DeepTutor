@@ -226,3 +226,50 @@ def test_channel_binding_summary_reports_weixin_proactive_readiness(partners_roo
     summary_after = svc.get_channel_binding_summary("comp-ready")
     assert summary_after["channels"]["weixin"]["proactive_ready"] is True
     assert summary_after["channels"]["weixin"]["needs_activation_message"] is False
+
+
+@pytest.mark.asyncio
+async def test_feishu_onboarding_apply_survives_telemetry_failure(partners_root, monkeypatch):
+    """A failing companion.im.bound event must not abort apply after the config is saved."""
+    mgr = _patch_manager(monkeypatch)
+    cfg = PartnerConfig(name="Buddy", is_companion=True)
+    mgr.save_config("comp-tele", cfg)
+    monkeypatch.setattr(mgr, "get_partner", lambda pid: SimpleNamespace(config=cfg))
+    reloaded: list[str] = []
+
+    async def _reload(pid: str) -> None:
+        reloaded.append(pid)
+
+    monkeypatch.setattr(mgr, "reload_channels", _reload)
+
+    def _boom(*args, **kwargs):
+        raise RuntimeError("telemetry disk full")
+
+    monkeypatch.setattr(
+        "deeptutor.services.partners.companion_telemetry.record_companion_event", _boom
+    )
+
+    onboarding = ChannelOnboardingManager()
+    session = OnboardingSession(
+        session_id="sess-feishu-tele",
+        partner_id="comp-tele",
+        channel="feishu",
+        feishu_domain="feishu",
+        status="ready",
+        qr_payload="https://open.feishu.cn/qr",
+        fallback_url="https://open.feishu.cn/app",
+        poll_interval_seconds=2.0,
+        deadline_monotonic=999999.0,
+        expires_at=datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc),
+        credentials={"app_id": "cli_t", "app_secret": "sec_t", "open_id": "ou_t"},
+    )
+    onboarding._sessions[session.session_id] = session
+
+    result = await onboarding.apply("comp-tele", session.session_id, mgr)
+
+    assert result["session"]["status"] == "applied"
+    assert session.status == "applied"
+    assert reloaded == ["comp-tele"]
+    loaded = mgr.load_config("comp-tele")
+    assert loaded is not None
+    assert loaded.channels["feishu"]["app_id"] == "cli_t"

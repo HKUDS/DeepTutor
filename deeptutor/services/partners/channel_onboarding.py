@@ -11,6 +11,7 @@ import asyncio
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 import io
+import logging
 import time
 from typing import Any, Callable, Literal
 from urllib.parse import quote
@@ -18,6 +19,8 @@ from uuid import uuid4
 
 import httpx
 from pydantic import ValidationError
+
+logger = logging.getLogger(__name__)
 
 ChannelName = Literal["feishu", "wecom"]
 OnboardingStatus = Literal[
