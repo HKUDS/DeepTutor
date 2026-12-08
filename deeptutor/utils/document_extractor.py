@@ -1089,6 +1089,20 @@ def _local_name(tag: str) -> str:
     return tag.rsplit("}", 1)[-1] if "}" in tag else tag
 
 
+def _attribute_by_local_name(node: Any, local: str) -> str:
+    """Read an attribute by its local name, ignoring the namespace URI.
+
+    Transitional and Strict Open XML put the same ``r:id`` attribute in different
+    namespaces (``.../officeDocument/2006/relationships`` vs
+    ``http://purl.oclc.org/ooxml/officeDocument/relationships``), so matching the
+    local name keeps both conformance modes working.
+    """
+    for key, value in node.attrib.items():
+        if _local_name(key) == local and value:
+            return value
+    return ""
+
+
 def _parse_xml_member(zf: zipfile.ZipFile, member: str, filename: str) -> Any | None:
     try:
         raw = zf.read(member)
@@ -1183,7 +1197,7 @@ def _xlsx_sheet_names(zf: zipfile.ZipFile, filename: str) -> dict[str, str] | No
     for node in root.iter():
         if _local_name(node.tag) != "sheet":
             continue
-        rid = node.get("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id")
+        rid = _attribute_by_local_name(node, "id")
         target = targets.get(rid, "")
         if not target:
             continue
@@ -1218,8 +1232,10 @@ def _extract_xlsx_ooxml(data: bytes, filename: str) -> str:
     with _open_ooxml(data, filename) as zf:
         shared_strings = _xlsx_shared_strings(zf, filename)
         sheet_names = _xlsx_sheet_names(zf, filename)
-        if sheet_names is None:
-            # Keep best-effort extraction for archives without workbook metadata.
+        if not sheet_names:
+            # Keep best-effort extraction for archives without workbook metadata,
+            # and for archives whose relationships resolve to nothing (a Strict
+            # workbook used to land here and produce an empty document).
             sheet_members = sorted(
                 (name for name in zf.namelist() if re.match(r"xl/worksheets/sheet\d+\.xml$", name)),
                 key=lambda name: [
