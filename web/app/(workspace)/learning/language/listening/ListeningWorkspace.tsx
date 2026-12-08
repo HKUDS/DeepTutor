@@ -2,16 +2,17 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowLeft, Captions, ExternalLink, Film, FolderOpen, Headphones, MessageCircle } from 'lucide-react'
+import { ArrowLeft, Captions, Ellipsis, ExternalLink, FolderOpen, Headphones } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FeaturePage, PageHeader, pageActionClass } from '@/components/layout/FeaturePage'
 import { LANGUAGE_HOME, listeningRoute } from '@/lib/learning-routes'
 import { randomUuid } from '@/lib/random-uuid'
-import { getSession } from '@/lib/session-api'
-import { notifySessionsChanged } from '@/lib/session-events'
+import { getSessionOrganization } from '@/lib/session-api'
+import { notifySessionsChanged, subscribeSessionChanges } from '@/lib/session-events'
 import { scopedUrl } from '@/lib/workspace-scope'
 import { ApiError } from '@/shared/api/errors'
+import { useMenuPopover } from '@/shared/ui/useMenuPopover'
 import { ListeningPlayer } from './ListeningPlayer'
 import { readCaptionFile, type ImportedCaptionCue } from './caption-file'
 import {
@@ -33,6 +34,53 @@ type CaptionImport = {
   track?: ImportedCaptions
 }
 
+function ListeningSourceMenu({ url }: { url: string }) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const rootRef = useMenuPopover<HTMLDivElement>(open, setOpen)
+  const label = t('More actions')
+
+  return (
+    <div
+      ref={rootRef}
+      className="relative"
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
+      }}
+    >
+      <button
+        type="button"
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        className="grid size-9 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+        onClick={() => setOpen(value => !value)}
+      >
+        <Ellipsis size={18} aria-hidden />
+      </button>
+      {open && (
+        <div role="menu" aria-label={label} className="dt-popover w-48">
+          <a
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+            role="menuitem"
+            tabIndex={-1}
+            className="dt-menu-item"
+            onClick={() => {
+              setOpen(false)
+              rootRef.current?.querySelector('button')?.focus()
+            }}
+          >
+            <ExternalLink size={15} aria-hidden />
+            {t('languageLearning.listening.openOriginal')}
+          </a>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   const { t } = useTranslation()
   const router = useRouter()
@@ -42,10 +90,9 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   const importRequest = useRef<AbortController | null>(null)
   const retryImport = useRef<{ key: string; requestId: string } | null>(null)
   const captionRead = useRef<AbortController | null>(null)
-  const [session, setSession] = useState<{ id: string; media: ListeningMedia } | null>(null)
+  const [session, setSession] = useState<{ id: string; media: ListeningMedia; title?: string } | null>(null)
   const [loadError, setLoadError] = useState(false)
   const [failedMedia, setFailedMedia] = useState<ListeningMedia | null>(null)
-  const [changingMedia, setChangingMedia] = useState(false)
   const [url, setUrl] = useState('')
   const [importing, setImporting] = useState(false)
   const [importError, setImportError] = useState('')
@@ -68,18 +115,35 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
 
   useEffect(() => {
     if (!sessionId) return
-    const request = new AbortController()
-    void getSession(encodeURIComponent(sessionId), request.signal).then(
-      ({ preferences }) => {
-        if (request.signal.aborted) return
-        if (preferences?.listening_media) setSession({ id: sessionId, media: preferences.listening_media })
-        else setLoadError(true)
-      },
-      () => {
-        if (!request.signal.aborted) setLoadError(true)
-      },
-    )
-    return () => request.abort()
+    let pending: AbortController | undefined
+    const refresh = () => {
+      pending?.abort()
+      const request = new AbortController()
+      pending = request
+      void getSessionOrganization(encodeURIComponent(sessionId), undefined, request.signal).then(
+        ({ preferences, title }) => {
+          if (request.signal.aborted) return
+          const savedMedia = preferences?.listening_media
+          if (!savedMedia) {
+            setLoadError(true)
+            return
+          }
+          setLoadError(false)
+          setSession(current => current?.id === sessionId
+            ? { ...current, title }
+            : { id: sessionId, media: savedMedia, title })
+        },
+        () => {
+          if (!request.signal.aborted) setLoadError(true)
+        },
+      )
+    }
+    refresh()
+    const unsubscribe = subscribeSessionChanges(refresh)
+    return () => {
+      unsubscribe()
+      pending?.abort()
+    }
   }, [sessionId])
 
   useEffect(() => () => {
@@ -100,13 +164,6 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
     )
     return () => request.abort()
   }, [remoteVideo])
-
-  function closeImport() {
-    retryImport.current = null
-    setImportError('')
-    setChangingMedia(false)
-    setUrl('')
-  }
 
   function removeCaptionFile() {
     captionRead.current?.abort()
@@ -161,10 +218,8 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
     try {
       const saved = await createListeningSession(input, requestId, request.signal)
       if (!request.signal.aborted) {
-        removeCaptionFile()
-        setFailedMedia(null)
+        retryImport.current = null
         setSession({ id: saved.session_id, media: saved.media })
-        closeImport()
         notifySessionsChanged()
         router.replace(scopedUrl(listeningRoute(saved.session_id)))
       }
@@ -190,7 +245,8 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   }
 
   const openingSession = Boolean(sessionId && !session && !loadError)
-  const showImport = !openingSession && (!media || changingMedia)
+  const showImport = !openingSession && !media
+  const title = session?.title?.trim() || (media && ('name' in media ? media.name : media.video_id))
   const importedTrack = captionImport?.track
   const captionRows = importedTrack?.cues ?? currentCaptions?.captions?.cues ?? []
   const readingCaptions = captionImport?.status === 'reading'
@@ -198,7 +254,8 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   return (
     <FeaturePage className={styles.page}>
       <PageHeader
-        title={t('languageLearning.listening')}
+        title={title || t('languageLearning.listening')}
+        meta={originalUrl && <ListeningSourceMenu url={originalUrl} />}
         action={
           <Link href={LANGUAGE_HOME} className={pageActionClass('secondary')}>
             <ArrowLeft size={14} aria-hidden />
@@ -208,15 +265,13 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
       />
       {openingSession && <p role="status">{t('languageLearning.listening.openingSession')}</p>}
       {loadError && !session && <p role="alert" className="mb-3 text-sm text-destructive">{t('languageLearning.listening.sessionError')}</p>}
-      <input ref={audioInput} type="file" accept={audioFileAccept} hidden onChange={event => selectFile(event, 'audio')} />
-      <input ref={videoInput} type="file" accept="video/*,.mp4,.webm,.mov" hidden onChange={event => selectFile(event, 'video')} />
       {showImport && (
         <section
           aria-labelledby="listening-import-heading"
-          className={`${media ? 'mb-3' : styles.firstImport} rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-6`}
+          className={`${styles.firstImport} rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-6`}
         >
           <h2 id="listening-import-heading" className="mb-4 text-lg font-semibold">
-            {t(media ? 'languageLearning.listening.changeMedia' : 'languageLearning.listening.importMedia')}
+            {t('languageLearning.listening.importMedia')}
           </h2>
           <form className="flex flex-wrap items-stretch gap-2" onSubmit={importLink}>
             <label htmlFor="listening-media-link" className="sr-only">{t('languageLearning.listening.mediaLink')}</label>
@@ -233,61 +288,27 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
               {t(importing ? 'languageLearning.listening.importing' : 'languageLearning.listening.importLink')}
             </button>
           </form>
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap gap-2">
-              <button type="button" disabled={importing} className={pageActionClass('secondary')} onClick={() => audioInput.current?.click()}>
-                <Headphones size={15} aria-hidden />
-                {t('languageLearning.listening.chooseAudio')}
-              </button>
-              <button type="button" disabled={importing} className={pageActionClass('secondary')} onClick={() => videoInput.current?.click()}>
-                <FolderOpen size={15} aria-hidden />
-                {t('languageLearning.listening.chooseVideo')}
-              </button>
-            </div>
-            {media && (
-              <button type="button" disabled={importing} className={pageActionClass('secondary')} onClick={closeImport}>
-                {t('Cancel')}
-              </button>
-            )}
+          <input ref={audioInput} type="file" accept={audioFileAccept} hidden onChange={event => selectFile(event, 'audio')} />
+          <input ref={videoInput} type="file" accept="video/*,.mp4,.webm,.mov" hidden onChange={event => selectFile(event, 'video')} />
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button type="button" disabled={importing} className={pageActionClass('secondary')} onClick={() => audioInput.current?.click()}>
+              <Headphones size={15} aria-hidden />
+              {t('languageLearning.listening.chooseAudio')}
+            </button>
+            <button type="button" disabled={importing} className={pageActionClass('secondary')} onClick={() => videoInput.current?.click()}>
+              <FolderOpen size={15} aria-hidden />
+              {t('languageLearning.listening.chooseVideo')}
+            </button>
           </div>
           {importError && <p role="alert" className="mt-3 text-sm text-destructive">{t(importError)}</p>}
         </section>
       )}
       {media && (
         <div className={styles.layout}>
-          <section className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm" aria-labelledby="listening-player-heading">
-            <div className="flex min-h-12 shrink-0 items-center justify-between gap-3 border-b border-border px-4">
-              <h2 id="listening-player-heading" className="flex items-center gap-2 text-sm font-semibold">
-                {audio
-                  ? <Headphones size={17} aria-hidden className="shrink-0 text-muted-foreground" />
-                  : <Film size={17} aria-hidden className="shrink-0 text-muted-foreground" />}
-                {t(audio ? 'languageLearning.listening.audioPlayer' : 'languageLearning.listening.player')}
-              </h2>
-              <div className="flex flex-wrap justify-end gap-2 py-1">
-                {session && (
-                  <Link href={scopedUrl(`/chat/${encodeURIComponent(session.id)}`)} className={pageActionClass('secondary')}>
-                    <MessageCircle size={15} aria-hidden />
-                    {t('Open chat session')}
-                  </Link>
-                )}
-                {!showImport && (
-                  <button
-                    type="button"
-                    className={pageActionClass('secondary')}
-                    onClick={() => setChangingMedia(true)}
-                  >
-                    {t('languageLearning.listening.changeMedia')}
-                  </button>
-                )}
-                {originalUrl && (
-                  <a href={originalUrl} target="_blank" rel="noopener noreferrer" className={pageActionClass('secondary')}>
-                    <ExternalLink size={15} aria-hidden />
-                    {t('languageLearning.listening.openOriginal')}
-                  </a>
-                )}
-              </div>
-            </div>
-
+          <section
+            className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm"
+            aria-label={t(audio ? 'languageLearning.listening.audioPlayer' : 'languageLearning.listening.player')}
+          >
             {remoteVideo && playbackError && (
               <p role="alert" className="shrink-0 border-b border-border px-4 py-2 text-sm text-muted-foreground">
                 {t('languageLearning.listening.embedError')}

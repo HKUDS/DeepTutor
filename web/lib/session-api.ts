@@ -400,6 +400,7 @@ export async function updateSessionTitle(
   });
   const data = await expectJson<{ session: SessionDetail }>(response);
   invalidateClientCache("sessions:");
+  notifySessionsChanged();
   return data.session;
 }
 

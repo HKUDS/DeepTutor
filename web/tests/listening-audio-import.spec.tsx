@@ -5,14 +5,14 @@ import ListeningPage from '@/app/(workspace)/learning/language/listening/page'
 import { ListeningWorkspace } from '@/app/(workspace)/learning/language/listening/ListeningWorkspace'
 import { initI18n } from '@/i18n/init'
 import { sessionRoute } from '@/lib/mastery-session'
-import { getSession, type SessionDetail, type SessionSummary } from '@/lib/session-api'
+import { getSessionOrganization, type SessionSummary } from '@/lib/session-api'
 import { notifySessionsChanged } from '@/lib/session-events'
 import { requestJson } from '@/shared/api/client'
 import type { YouTubeNamespace } from '@/lib/youtube-iframe-api'
 
 vi.mock('@/shared/api/client', () => ({ requestJson: vi.fn() }))
 vi.mock('@/lib/session-api', async importOriginal => ({
-  ...await importOriginal<typeof import('@/lib/session-api')>(), getSession: vi.fn(),
+  ...await importOriginal<typeof import('@/lib/session-api')>(), getSessionOrganization: vi.fn(),
 }))
 vi.mock('@/lib/session-events', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/session-events')>(), notifySessionsChanged: vi.fn(),
@@ -22,22 +22,20 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ replace }) }))
 
 initI18n('en')
 
-it('persists local audio and creates a separate conversation for a replacement video', async () => {
+it('persists local audio and opens a listening session', async () => {
   const api = vi.mocked(requestJson)
   api.mockResolvedValueOnce({
     session_id: 'audio-session', media: { provider: 'local', kind: 'audio', name: 'Practice.MP3' },
-  }).mockResolvedValueOnce({
-    session_id: 'video-session', media: { provider: 'local', kind: 'video', name: 'clip.mp4' },
   })
   const user = userEvent.setup()
   const { container } = render(<ListeningPage />)
   const audioInput = container.querySelector<HTMLInputElement>('input[accept^="audio/"]')!
-  const videoInput = container.querySelector<HTMLInputElement>('input[accept^="video/"]')!
   const localAudio = new File(['audio'], 'Practice.MP3')
 
   await user.upload(audioInput, localAudio)
   const importedAudio = await screen.findByLabelText<HTMLAudioElement>('Practice.MP3')
   expect(importedAudio).toHaveAttribute('src', '/api/listening/sessions/audio-session/media?dt_workspace=')
+  expect(screen.getByRole('heading', { level: 1, name: 'Practice.MP3' })).toBeVisible()
   Object.defineProperty(importedAudio, 'duration', { value: 60 })
   importedAudio.currentTime = 10
   fireEvent.loadedMetadata(importedAudio)
@@ -48,78 +46,86 @@ it('persists local audio and creates a separate conversation for a replacement v
   const audioBody = api.mock.calls[0][1]?.body as FormData
   expect(audioBody.get('file')).toBe(localAudio)
   expect(audioBody.get('kind')).toBe('audio')
+  expect(screen.queryByRole('textbox', { name: 'Listening material link' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Change material' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'More actions' })).not.toBeInTheDocument()
+})
 
-  await user.click(screen.getByRole('button', { name: 'Change material' }))
-  await user.upload(videoInput, new File(['video'], 'clip.mp4', { type: 'video/mp4' }))
+it('opens a new listening session from a local video', async () => {
+  const api = vi.mocked(requestJson)
+  api.mockResolvedValueOnce({
+    session_id: 'video-session', media: { provider: 'local', kind: 'video', name: 'clip.mp4' },
+  })
+  const user = userEvent.setup()
+  const { container } = render(<ListeningPage />)
+  const videoInput = container.querySelector<HTMLInputElement>('input[accept^="video/"]')!
+  const file = new File(['video'], 'clip.mp4', { type: 'video/mp4' })
+
+  await user.upload(videoInput, file)
   expect(await screen.findByLabelText('clip.mp4')).toHaveAttribute('src', '/api/listening/sessions/video-session/media?dt_workspace=')
   expect(screen.getByRole('slider', { name: 'Playback position' })).toBeDisabled()
   expect(screen.getByRole('slider', { name: 'Playback position' })).toHaveAttribute('aria-valuetext', '0:00')
-  expect(container.querySelector('audio')).toBeNull()
-  expect(replace).toHaveBeenLastCalledWith('/learning/language/listening/video-session?dt_workspace=')
-  expect(notifySessionsChanged).toHaveBeenCalledTimes(2)
-  const videoBody = api.mock.calls[1][1]?.body as FormData
-  expect(videoBody.get('request_id')).not.toBe(audioBody.get('request_id'))
+  expect(replace).toHaveBeenCalledWith('/learning/language/listening/video-session?dt_workspace=')
+  expect(notifySessionsChanged).toHaveBeenCalledOnce()
+  const videoBody = api.mock.calls[0][1]?.body as FormData
+  expect(videoBody.get('file')).toBe(file)
+  expect(videoBody.get('kind')).toBe('video')
 })
 
-it('switches from video captions to an audio link and lets the user retry playback', async () => {
+it('shows video captions and opens the original site from the listening header menu', async () => {
   const api = vi.mocked(requestJson)
   const videoUrl = 'https://www.bilibili.com/video/BV1ab411C7mD/'
   const video = {
     provider: 'bilibili', video_id: 'BV1ab411C7mD', original_url: videoUrl, page: 1, start_seconds: 0,
   }
-  const audioUrl = 'https://example.com/English%20Practice.M4A?token=sample'
-  const audio = { provider: 'audio-link', name: 'English Practice.M4A', url: audioUrl }
   api.mockResolvedValueOnce(video).mockResolvedValueOnce({
     session_id: 'video', media: video,
   }).mockResolvedValueOnce({
     language: 'en', cues: [{ start_seconds: 2, text: 'Video caption' }],
-  }).mockResolvedValueOnce({
-    session_id: 'audio', media: audio,
-  }).mockResolvedValueOnce({
-    session_id: 'audio-retry', media: audio,
   })
   const user = userEvent.setup()
-  const { container } = render(<ListeningPage />)
+  render(<ListeningPage />)
 
-  async function importLink(url: string) {
-    fireEvent.change(screen.getByRole('textbox', { name: 'Listening material link' }), { target: { value: url } })
-    await user.click(screen.getByRole('button', { name: 'Import link' }))
-  }
-
-  await importLink(videoUrl)
+  fireEvent.change(screen.getByRole('textbox', { name: 'Listening material link' }), { target: { value: videoUrl } })
+  await user.click(screen.getByRole('button', { name: 'Import link' }))
   expect(await screen.findByText('Video caption')).toBeInTheDocument()
   expect(api).toHaveBeenCalledTimes(3)
-
-  await user.click(screen.getByRole('button', { name: 'Change material' }))
-  await importLink(audioUrl)
-  expect(container.querySelector('audio')).toHaveAttribute('src', audioUrl)
-  expect(screen.getByText('English Practice.M4A')).toBeInTheDocument()
-  expect(screen.queryByText('Video caption')).not.toBeInTheDocument()
-  expect(api).toHaveBeenCalledTimes(4)
-
-  fireEvent.error(container.querySelector('audio')!)
-  expect(screen.getByRole('alert')).toHaveTextContent('Could not play this audio')
-  await user.click(screen.getByRole('button', { name: 'Change material' }))
-  await importLink(audioUrl)
-  await waitFor(() => expect(container.querySelector('audio')).toHaveAttribute('src', audioUrl))
-  expect(replace).toHaveBeenLastCalledWith('/learning/language/listening/audio-retry?dt_workspace=')
+  expect(screen.queryByRole('heading', { name: 'Video player' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Open on original site' })).not.toBeInTheDocument()
+  const menu = screen.getByRole('button', { name: 'More actions' })
+  await user.click(menu)
+  const original = screen.getByRole('menuitem', { name: 'Open on original site' })
+  expect(original).toHaveFocus()
+  expect(original).toHaveAttribute('href', videoUrl)
+  expect(original).toHaveAttribute('target', '_blank')
+  await user.keyboard('{Escape}')
+  expect(menu).toHaveFocus()
+  expect(menu).toHaveAttribute('aria-expanded', 'false')
 })
 
-it('clears imported subtitles when changing audio, even if a replacement file is still being read', async () => {
+it('imports a direct audio link and reports playback errors', async () => {
+  const audioUrl = 'https://example.com/English%20Practice.M4A?token=sample'
   vi.mocked(requestJson).mockResolvedValueOnce({
-    session_id: 'first', media: { provider: 'audio-link', name: 'first.mp3', url: 'https://example.com/first.mp3' },
-  }).mockResolvedValueOnce({
-    session_id: 'second', media: { provider: 'audio-link', name: 'second.mp3', url: 'https://example.com/second.mp3' },
+    session_id: 'audio', media: { provider: 'audio-link', name: 'English Practice.M4A', url: audioUrl },
   })
   const user = userEvent.setup()
-  const { container } = render(<ListeningPage />)
+  render(<ListeningPage />)
+  fireEvent.change(screen.getByRole('textbox', { name: 'Listening material link' }), { target: { value: audioUrl } })
+  await user.click(screen.getByRole('button', { name: 'Import link' }))
+  const audio = await screen.findByLabelText('English Practice.M4A')
+  expect(audio).toHaveAttribute('src', audioUrl)
+  expect(requestJson).toHaveBeenCalledOnce()
+  fireEvent.error(audio)
+  expect(screen.getByRole('alert')).toHaveTextContent('Could not play this audio')
+})
 
-  async function importAudio(url: string) {
-    fireEvent.change(screen.getByRole('textbox', { name: 'Listening material link' }), { target: { value: url } })
-    await user.click(screen.getByRole('button', { name: 'Import link' }))
-  }
-
-  await importAudio('https://example.com/first.mp3')
+it('keeps imported subtitles within the open listening session', async () => {
+  vi.mocked(getSessionOrganization).mockImplementation(async id => ({
+    preferences: { listening_media: { provider: 'audio-link', name: `${id}.mp3`, url: `https://example.com/${id}.mp3` } },
+  }) as SessionSummary)
+  const user = userEvent.setup()
+  const { container, rerender } = render(<ListeningWorkspace key="first" sessionId="first" />)
+  await screen.findByLabelText('first.mp3')
   const subtitleInput = container.querySelector<HTMLInputElement>('input[accept=".vtt,.srt"]')!
   const file = new File(['WEBVTT\n\n00:01.000 --> 00:03.000\nFirst audio caption.'], 'first.vtt')
   await user.upload(subtitleInput, file)
@@ -132,35 +138,36 @@ it('clears imported subtitles when changing audio, even if a replacement file is
   await user.upload(subtitleInput, file)
   expect(screen.getByRole('button', { name: 'Importing…' })).toBeDisabled()
 
-  await user.click(screen.getByRole('button', { name: 'Change material' }))
-  await importAudio('https://example.com/second.mp3')
+  rerender(<ListeningWorkspace key="second" sessionId="second" />)
+  await screen.findByLabelText('second.mp3')
   await act(async () => finishRead(buffer))
 
   expect(screen.queryByText('First audio caption.')).not.toBeInTheDocument()
   expect(screen.getByRole('status')).toHaveTextContent('No captions for this audio yet.')
-  expect(requestJson).toHaveBeenCalledTimes(2)
 })
 
 it('opens the scoped listening material from a conversation in history', async () => {
-  const preferences: SessionDetail['preferences'] = {
+  const preferences: SessionSummary['preferences'] = {
     listening_media: { provider: 'local', kind: 'audio', name: 'Review.wav', media_type: 'audio/wav', attachment_id: 'file' },
   }
-  vi.mocked(getSession).mockResolvedValue({ preferences } as SessionDetail)
+  vi.mocked(getSessionOrganization).mockResolvedValue({ title: 'Morning review', preferences } as SessionSummary)
   const history = { session_id: 'listening-id', content_workspace_id: 'english', preferences } as SessionSummary
   expect(sessionRoute(history)).toBe('/learning/language/listening/listening-id?dt_workspace=english')
 
   render(<ListeningWorkspace sessionId="listening-id" />)
   expect(await screen.findByLabelText('Review.wav')).toHaveAttribute('src', '/api/listening/sessions/listening-id/media?dt_workspace=')
-  expect(screen.getByRole('link', { name: 'Open chat session' })).toHaveAttribute('href', '/chat/listening-id?dt_workspace=')
-  expect(getSession).toHaveBeenCalledWith('listening-id', expect.any(AbortSignal))
+  expect(screen.getByRole('heading', { level: 1, name: 'Morning review' })).toBeVisible()
+  expect(screen.queryByRole('link', { name: 'Open chat session' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Change material' })).not.toBeInTheDocument()
+  expect(getSessionOrganization).toHaveBeenCalledWith('listening-id', undefined, expect.any(AbortSignal))
   expect(requestJson).not.toHaveBeenCalled()
 })
 
 it('controls audio playback and follows changes made in the native player', async () => {
-  const preferences: SessionDetail['preferences'] = {
+  const preferences: SessionSummary['preferences'] = {
     listening_media: { provider: 'audio-link', name: 'Practice', url: 'https://example.com/practice.wav' },
   }
-  vi.mocked(getSession).mockResolvedValue({ preferences } as SessionDetail)
+  vi.mocked(getSessionOrganization).mockResolvedValue({ preferences } as SessionSummary)
   const user = userEvent.setup()
   render(<ListeningWorkspace sessionId="audio-controls" />)
   const audio = await screen.findByLabelText<HTMLAudioElement>('Practice')
@@ -213,10 +220,10 @@ it('controls audio playback and follows changes made in the native player', asyn
 })
 
 it('uses the YouTube player state, time and available playback rates', async () => {
-  const preferences: SessionDetail['preferences'] = {
+  const preferences: SessionSummary['preferences'] = {
     listening_media: { provider: 'youtube', video_id: 'example0000', original_url: 'https://youtu.be/example0000', page: 1, start_seconds: 0 },
   }
-  vi.mocked(getSession).mockResolvedValue({ preferences } as SessionDetail)
+  vi.mocked(getSessionOrganization).mockResolvedValue({ preferences } as SessionSummary)
   vi.mocked(requestJson).mockResolvedValue({ language: 'en', cues: [] })
   const player = {
     getCurrentTime: vi.fn(() => 20),

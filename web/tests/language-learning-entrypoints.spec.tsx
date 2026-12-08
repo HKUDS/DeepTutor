@@ -2,11 +2,13 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import LanguageLearningPage from '@/app/(workspace)/learning/language/page'
 import ListeningPage from '@/app/(workspace)/learning/language/listening/page'
+import { ListeningWorkspace } from '@/app/(workspace)/learning/language/listening/ListeningWorkspace'
 import SpeakingPage from '@/app/(workspace)/learning/language/speaking/page'
 import ReadingPage from '@/app/(workspace)/learning/language/reading/page'
 import WritingPage from '@/app/(workspace)/learning/language/writing/page'
 import { PageBar } from '@/components/sidebar/PageBar'
 import { ensureLanguage, initI18n } from '@/i18n/init'
+import { updateSessionTitle } from '@/lib/session-api'
 import { loadYouTubeApi, type YouTubeNamespace } from '@/lib/youtube-iframe-api'
 
 const navigation = vi.hoisted(() => ({ pathname: vi.fn(), push: vi.fn() }))
@@ -91,35 +93,54 @@ it.each(routes)('opens $slug as a standalone page with a return to the chooser',
   }
 })
 
-it('updates the player and caption state when switching local videos', async () => {
-  const saved = (id: string, name: string) => Response.json({
-    session_id: id, media: { provider: 'local', kind: 'video', name },
+it('shows the local video playback error without reopening the import form', async () => {
+  const saved = Response.json({
+    session_id: 'local-video', media: { provider: 'local', kind: 'video', name: 'clip.mp4' },
   })
-  vi.stubGlobal('fetch', vi.fn()
-    .mockResolvedValueOnce(saved('first', 'first.mp4'))
-    .mockResolvedValueOnce(saved('second', 'second.mp4')))
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(saved))
 
   const { container, unmount } = render(<ListeningPage />)
   try {
     const input = container.querySelector('input[accept^="video/"]')!
-    fireEvent.change(input, { target: { files: [new File([], 'first.mp4', { type: 'video/mp4' })] } })
-    const video = await screen.findByLabelText('first.mp4')
-    expect(video).toHaveAttribute('src', '/api/listening/sessions/first/media?dt_workspace=')
+    fireEvent.change(input, { target: { files: [new File([], 'clip.mp4', { type: 'video/mp4' })] } })
+    const video = await screen.findByLabelText('clip.mp4')
+    expect(video).toHaveAttribute('src', '/api/listening/sessions/local-video/media?dt_workspace=')
     expect(screen.getByRole('status')).toHaveTextContent('当前视频暂无字幕。')
     expect(screen.queryByLabelText('听力材料链接')).toBeNull()
 
     fireEvent.error(video)
     expect(screen.getByRole('alert')).toHaveTextContent('无法播放此视频')
 
-    fireEvent.click(screen.getByRole('button', { name: '更换材料' }))
-    expect(screen.getByRole('button', { name: '选择本地视频' })).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: '取消' }))
     expect(screen.queryByLabelText('听力材料链接')).toBeNull()
-    expect(screen.getByRole('alert')).toHaveTextContent('无法播放此视频')
+    expect(screen.queryByRole('button', { name: '更换材料' })).toBeNull()
+  } finally {
+    unmount()
+    vi.unstubAllGlobals()
+  }
+})
 
-    fireEvent.click(screen.getByRole('button', { name: '更换材料' }))
-    fireEvent.change(input, { target: { files: [new File([], 'second.mp4', { type: 'video/mp4' })] } })
-    expect(await screen.findByLabelText('second.mp4')).toHaveAttribute('src', '/api/listening/sessions/second/media?dt_workspace=')
+it('updates the listening title after a session rename without restarting playback', async () => {
+  const session = {
+    title: '原来的标题',
+    preferences: { listening_media: { provider: 'local', kind: 'audio', name: 'practice.wav' } },
+  }
+  const renamed = { ...session, title: '本周听力复习' }
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(Response.json({ session }))
+    .mockResolvedValueOnce(Response.json({ session: renamed }))
+    .mockResolvedValueOnce(Response.json({ session: renamed }))
+  vi.stubGlobal('fetch', fetch)
+  const { unmount } = render(<ListeningWorkspace sessionId="practice" />)
+  try {
+    expect(await screen.findByRole('heading', { level: 1, name: session.title })).toBeVisible()
+    const audio = screen.getByLabelText<HTMLAudioElement>('practice.wav')
+    audio.currentTime = 12
+
+    await act(async () => { await updateSessionTitle('practice', renamed.title) })
+
+    expect(await screen.findByRole('heading', { level: 1, name: renamed.title })).toBeVisible()
+    expect(screen.getByLabelText('practice.wav')).toBe(audio)
+    expect(audio.currentTime).toBe(12)
   } finally {
     unmount()
     vi.unstubAllGlobals()
@@ -156,7 +177,6 @@ it('shows the Bilibili player and lets imported captions override the platform t
     expect(embed.origin + embed.pathname).toBe('https://player.bilibili.com/player.html')
     expect(embed.searchParams.get('p')).toBe('2')
     expect(embed.searchParams.get('t')).toBe('18.5')
-    expect(screen.getByRole('link', { name: '在原站打开' })).toHaveAttribute('href', link)
     expect(screen.getByRole('status')).toHaveTextContent('正在加载字幕')
 
     const subtitleInput = container.querySelector('input[accept=".vtt,.srt"]')!
@@ -221,7 +241,8 @@ it('passes the start time to the official YouTube API and surfaces player errors
     const [, options] = createPlayer.mock.calls[0]
     act(() => options.events.onError({ data: 101 }))
     expect(screen.getByRole('alert')).toHaveTextContent('站内播放器无法播放此视频')
-    expect(screen.getByRole('link', { name: '在原站打开' })).toHaveAttribute('href', source.original_url)
+    fireEvent.click(screen.getByRole('button', { name: '更多操作' }))
+    expect(screen.getByRole('menuitem', { name: '在原站打开' })).toHaveAttribute('href', source.original_url)
   } finally {
     unmount()
     vi.unstubAllGlobals()
