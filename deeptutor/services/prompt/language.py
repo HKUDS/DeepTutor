@@ -28,6 +28,7 @@ _LANGUAGE_LABELS: dict[str, str] = {
     "tr": "Türkçe",
     "hi": "हिन्दी",
     "hu": "Magyar",
+    "fa": "فارسی",
 }
 
 
@@ -55,11 +56,17 @@ def language_label(language: str | None) -> str:
 _OVERRIDE_ZH = (
     "以上是默认输出语言；若用户在对话中明确要求改用其他语言作答，"
     "则以用户当次的要求为准，并在本次对话中延续该语言。"
+    "仅仅使用其他语言提问、说“重试”或“继续”，以及历史回复使用了其他语言，"
+    "都不算明确要求切换回复语言；这些情况下仍须使用以上选定的输出语言。"
 )
 _OVERRIDE_EN = (
     "This is the default output language, not a restriction on the reader: if "
     "the user explicitly asks you to answer in another language, honour that "
     "request and keep to it for the rest of the conversation."
+    " Merely writing a question in another language, saying 'retry' or 'continue', "
+    "or having earlier replies in another language is NOT an explicit request "
+    "to change the reply language; in those cases use the selected output "
+    "language above."
 )
 
 

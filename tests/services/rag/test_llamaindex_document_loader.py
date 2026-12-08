@@ -744,3 +744,32 @@ def test_loader_falls_back_to_ocr_when_scanned_pdf_has_no_extracted_assets(
     documents = asyncio.run(LlamaIndexDocumentLoader().load([str(pdf_path)]))
     assert calls == [("scan.pdf", None), ("scan.pdf", "liteparse")]
     assert [item.text for item in documents] == ["Recovered scan"]
+
+
+def test_loader_records_document_statuses_with_one_journal_write_per_status(tmp_path, monkeypatch):
+    """#3046: per-source journal rewrites made status recording O(n^2) on the event loop."""
+    pytest.importorskip("llama_index.core")
+    from deeptutor.knowledge.indexing_run import IndexingRun
+    from deeptutor.services.rag.pipelines.llamaindex.document_loader import LlamaIndexDocumentLoader
+
+    sources = []
+    for index in range(30):
+        source = tmp_path / f"note-{index}.txt"
+        source.write_text(f"usable note {index}", encoding="utf-8")
+        sources.append(source)
+    empty = tmp_path / "empty.txt"
+    empty.write_text("   ", encoding="utf-8")
+    sources.append(empty)
+    names = [str(source) for source in sources]
+
+    with IndexingRun(tmp_path, names) as run:
+        saves = []
+        save = run._save
+        monkeypatch.setattr(run, "_save", lambda: (saves.append(1), save())[1])
+        documents = asyncio.run(LlamaIndexDocumentLoader().load(names))
+
+        assert len(documents) == 30
+        assert len(saves) == 2
+        statuses = {key: doc["status"] for key, doc in run.data["documents"].items()}
+        assert statuses.pop(run.source_key(empty)) == "failed"
+        assert set(statuses.values()) == {"embedding"}

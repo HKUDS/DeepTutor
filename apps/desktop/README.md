@@ -10,6 +10,56 @@ Settings; no credentials or user data ship with the app. Optional external
 tools (Manim/LaTeX, partner CLIs, remote services) keep their usual
 requirements.
 
+## Optional Manim renderer
+
+The bundled backend does not include Manim or a TeX distribution. To use Math
+Animator, Book animation blocks, or Visualize's Manim output, an operator can
+set `DEEPTUTOR_MANIM_PYTHON` to the **absolute executable path** of a separate
+Python environment containing Manim. The same interpreter is used for the
+dependency check, layout probe, and video/image render. No DeepTutor package
+is needed in that environment.
+
+Create the environment with an independently installed Python, not the
+packaged desktop Python. For example, after installing the system prerequisites
+described in [Manim's installation guide](https://docs.manim.community/en/stable/installation/uv.html):
+
+```sh
+/absolute/path/to/python3 -m venv "$HOME/.venvs/deeptutor-manim"
+"$HOME/.venvs/deeptutor-manim/bin/python" -m pip install 'manim>=0.19.0'
+```
+
+Quit the desktop app before changing its launch environment. On macOS, launch
+it with the variable explicitly supplied (Finder does not inherit terminal
+exports):
+
+```sh
+open --env "DEEPTUTOR_MANIM_PYTHON=$HOME/.venvs/deeptutor-manim/bin/python" \
+  -a "/Applications/Open DeepTutor.app"
+```
+
+FFmpeg and, for formula scenes, `latex`, `dvisvgm` and the required TeX packages
+must also be available on the launch PATH or in the renderer environment's
+`bin` directory (`Scripts` on Windows). Module readiness includes these tools;
+plain text/geometry rendering can run without TeX. Interpreter import results
+are cached for up to 30 seconds, so allow that interval after installing packages.
+The first native import can take longer and has a 60-second timeout. Concurrent
+execution checks share one probe and its result, cached for 30 seconds after
+completion. The Web module inventory reads only recent cached results without
+waiting or starting imports; otherwise it reports Manim as unverified. Settings
+readiness and actual rendering check the runtime.
+
+An invalid explicit path or failed native import produces an actionable error;
+it never silently falls back to the bundled Python. Without the variable, the
+current backend Python is used as before. Source, wheel and Docker deployments
+can use the same variable. This is operator configuration, not a model or
+per-conversation setting.
+
+The renderer's Python starts with isolated imports, separate from the backend's
+`PYTHONPATH` and user site. A venv created from a hardened, signed bundled Python
+can retain that interpreter's library-validation restrictions; creating a venv
+alone does not solve a signing Team ID mismatch. Keep the desktop app's signing
+and macOS protections intact and use an independently maintained renderer.
+
 ## Editions
 
 | Target        | Name                                          | Short                   | Downloads                                                  |
@@ -17,6 +67,7 @@ requirements.
 | `macos-arm64` | Open DeepTutor for MacOS with Apple Silicon   | MacOS (Apple Silicon)   | `Open-DeepTutor-MacOS-Apple-Silicon-v<version>.dmg`        |
 | `macos-x64`   | Open DeepTutor for MacOS with Intel Silicon   | MacOS (Intel)           | `Open-DeepTutor-MacOS-Intel-v<version>.dmg`                |
 | `windows-x64` | Open DeepTutor for Windows                    | Windows                 | `Open-DeepTutor-Windows-v<version>-Setup.exe`, `…-Portable.zip` |
+| `linux-x64`   | Open DeepTutor for Linux                      | Linux                   | `Open-DeepTutor-Linux-v<version>.AppImage`, `…-v<version>.deb` |
 
 - The app version is the DeepTutor version it bundles, read from
   `deeptutor/__version__.py` via the sealed runtime, so `package.json` stays at
@@ -87,7 +138,9 @@ unavailable, use **Back to conversation** to close its preview.
 
 Prerequisites (developers only): Node/npm and `uv`. MacOS targets build on a
 Mac (`macos-x64` also on Apple Silicon, through Rosetta); `windows-x64` builds
-on Windows 10+ with NSIS (`makensis`) installed.
+on Windows 10+ with NSIS (`makensis`) installed; `linux-x64` builds on Linux
+with `appimagetool` and `dpkg-deb` available (the CI installs `appimagetool`
+itself).
 
 ```sh
 cd apps/desktop
@@ -178,3 +231,28 @@ opens the actual Electron window with a fresh data path containing spaces and
 Chinese characters, checks UI/API readiness and service shutdown on window
 close, then verifies uninstall preserves learning data and unrelated files.
 `OPEN_DEEPTUTOR_TEST_HOME` selects a disposable desktop home for UI checks.
+
+On Windows, `npm test` also launches real Electron windows for the content-zoom
+regression check (no bundled core or Python services required). It measures the
+rendered viewport and device pixel ratio after zoom commands, Ctrl+Shift+Plus,
+and reload, then starts a second Electron process with a fresh Chromium profile
+to verify the saved factor on a new loopback origin. The private shell, native
+window bounds and a same-origin companion view must stay unscaled. This native
+check is skipped on other platforms; the controller unit tests still run there.
+To run only the native check, use `node --test test/content-zoom-native.test.mjs`
+from `apps/desktop` on an interactive Windows desktop.
+
+On Windows, `npm test` also runs `test/window-native.test.mjs` against real
+Electron windows and the shipped `src/main.mjs`. Each case uses a fresh
+throwaway home, closes through the app's quit handler, checks the saved state,
+and launches a second Electron process to verify cold-start restoration. The
+fixture replaces bundle installation only; it does not launch Python or Next.js
+or modify the installed app's data. It covers rapid minimize/quit, maximized
+and fullscreen state, display-change recovery, and invalid saved configuration.
+Non-Windows hosts skip these native cases.
+
+Display removal and work-area events in this suite are synthetic, not physical
+monitor disconnection. Physical multi-monitor dragging, mixed-DPI transitions,
+and unplug/replug still need hardware verification. For each, check ordinary,
+minimized, maximized and fullscreen windows, return to normal, and confirm the
+title bar is reachable and the normal bounds survive closing and reopening.

@@ -60,29 +60,29 @@ class ResumeCandidate:
     index: Any
 
 
-def _storage_path_from_version_entry(entry: dict[str, Any]) -> Path | None:
-    storage_path = entry.get("storage_path")
-    if storage_path:
-        return Path(str(storage_path))
-
-    version_path = entry.get("version_path")
-    if not version_path:
-        return None
-
-    path = Path(str(version_path))
-    layout = str(entry.get("layout") or "")
-    if layout == "nested_legacy":
-        return path / "llamaindex_storage"
-    return path
+_EMPTY_VERSION_MARKERS = frozenset({"meta.json", ".building.json"})
+_EMBEDDING_CHECKPOINT_FILENAME = ".embedding-checkpoint.json"
 
 
 def cleanup_failed_version_dir(storage_dir: Path) -> bool:
-    """Remove an empty flat version dir created by a failed indexing attempt."""
+    """Remove an unpublished flat version dir created by a failed indexing attempt.
+
+    Publication-guarded candidates start with ``.building.json`` before any
+    index files are written. Removing an unpublished directory that has no
+    resumable embedding checkpoint keeps a failed first upload from leaving
+    behind an unusable ``version-1`` that blocks subsequent uploads.
+    """
     if not storage_dir.is_dir() or not storage_dir.name.startswith("version-"):
         return False
-    storage_empty = not any(child for child in storage_dir.iterdir() if child.name != "meta.json")
-    meta_path = storage_dir / "meta.json"
-    if storage_empty and not meta_path.exists():
+    if (storage_dir / "meta.json").exists():
+        return False
+    if (storage_dir / _EMBEDDING_CHECKPOINT_FILENAME).exists():
+        return False
+    has_building_guard = (storage_dir / ".building.json").exists()
+    storage_empty = not any(
+        child for child in storage_dir.iterdir() if child.name not in _EMPTY_VERSION_MARKERS
+    )
+    if has_building_guard or storage_empty:
         shutil.rmtree(storage_dir, ignore_errors=True)
         return True
     return False
@@ -345,14 +345,16 @@ def _write_embedding_snapshot(
 
 
 def _discard_sidecar_debris(storage_dir: Path, target: Path) -> None:
-    """Drop staging/backup directories a crashed sidecar publish may have left."""
-    for stale in storage_dir.glob(".bm25-sidecar-*"):
-        shutil.rmtree(stale, ignore_errors=True)
-    for stale in storage_dir.glob(f".{target.name}.previous-*"):
-        shutil.rmtree(stale, ignore_errors=True)
+    """Try to drop staging and backup directories from an interrupted publish."""
+    try:
+        for pattern in (".bm25-sidecar-*", f".{target.name}.previous-*"):
+            for stale in storage_dir.glob(pattern):
+                shutil.rmtree(stale, ignore_errors=True)
+    except OSError as exc:
+        logger.debug("Could not clean up BM25 sidecar debris in %s: %s", storage_dir, exc)
 
 
-def _persist_bm25_sidecar(index: Any, storage_dir: Path) -> bool:
+def _persist_bm25_sidecar(index: Any, storage_dir: Path, *, record_snapshot: bool = False) -> bool:
     """Write the BM25 sidecar once, after the candidate index is complete.
 
     Each checkpoint would rebuild the BM25 sidecar from all indexed sources,
@@ -376,8 +378,11 @@ def _persist_bm25_sidecar(index: Any, storage_dir: Path) -> bool:
         shutil.rmtree(target, ignore_errors=True)
         return False
     try:
+        staged = staging / retrievers.BM25_PERSIST_DIRNAME
         try:
             persisted = retrievers.persist_bm25_retriever(index, staging, top_k=_BM25_SIDECAR_TOP_K)
+            if persisted and staged.is_dir() and record_snapshot:
+                retrievers.record_bm25_snapshot(storage_dir, staged)
         except Exception as exc:  # noqa: BLE001 - the sidecar is optional
             # e.g. a path-length or permission error escaping the helper; a
             # missing accelerator must not fail an otherwise complete rebuild.
@@ -393,7 +398,6 @@ def _persist_bm25_sidecar(index: Any, storage_dir: Path) -> bool:
                     "BM25 retriever package unavailable; skipped sidecar for %s", storage_dir
                 )
             return False
-        staged = staging / retrievers.BM25_PERSIST_DIRNAME
         if not staged.is_dir():
             shutil.rmtree(target, ignore_errors=True)
             return False
@@ -502,7 +506,10 @@ def create_resumable_index(
         checkpoint_documents.clear()
         checkpointed_at = time.monotonic()
     if index is not None:
-        _persist_bm25_sidecar(index, storage_dir)
+        if not remaining and retrievers.has_complete_bm25_sidecar(index, storage_dir):
+            _discard_sidecar_debris(storage_dir, storage_dir / retrievers.BM25_PERSIST_DIRNAME)
+        else:
+            _persist_bm25_sidecar(index, storage_dir, record_snapshot=True)
     return len(documents)
 
 
@@ -757,7 +764,8 @@ def delete_kb_dir(kb_dir: Path) -> bool:
     return False
 
 
-def verify_persisted_index(storage_dir: Path) -> None:
+def verify_persisted_index(storage_dir: Path) -> int | None:
+    """Verify retrieval and return the persisted default vector width if uniform."""
     index = vector_store.load_index(storage_dir)
     _validate_persisted_embeddings(index, storage_dir)
     if not index.docstore.docs:
@@ -778,3 +786,10 @@ def verify_persisted_index(storage_dir: Path) -> None:
         QueryBundle(query_str="", embedding=sample)
     ):
         raise ValueError("Persisted index failed a retrieval probe with a stored vector.")
+
+    default_store = index.vector_store
+    default_vectors = getattr(getattr(default_store, "data", None), "embedding_dict", None)
+    if default_vectors:
+        return vector_store._uniform_dimension(default_vectors.values())
+    client = getattr(default_store, "client", None)
+    return int(client.d) if client is not None and client.ntotal > 0 and client.d > 0 else None

@@ -25,11 +25,20 @@ vi.mock('@/lib/notes-api', () => ({
   reviewSuggestion: vi.fn(),
   exportNoteFlashcards: vi.fn(),
 }))
+const foldTest = vi.hoisted(() => ({
+  open: null as { key: string; sessionId: string; blockId: string } | null,
+  close: vi.fn(),
+  pending: undefined as Promise<never> | undefined,
+  failLoad: undefined as (() => void) | undefined,
+}))
+vi.mock('@/features/notes/model/fold-motion', () => foldTest.pending ??= new Promise<never>((_resolve, reject) => {
+  foldTest.failLoad = () => reject(new Error('chunk unavailable'))
+}))
 // The page's conversations run in the chat runtime; autosave does not.
 vi.mock('@/features/notes/components/useNoteThreads', () => ({
   useNoteThreads: () => ({
     threads: [],
-    open: null,
+    open: foldTest.open,
     bound: false,
     hasMessages: false,
     prefill: null,
@@ -39,7 +48,7 @@ vi.mock('@/features/notes/components/useNoteThreads', () => ({
     generateBlock: vi.fn(),
     regenerate: vi.fn(),
     removeThread: vi.fn(),
-    close: vi.fn(),
+    close: foldTest.close,
   }),
 }))
 vi.mock('@/features/notes/components/NoteEditor', () => ({
@@ -213,4 +222,25 @@ it('keeps a recovery draft on conflict instead of overwriting a newer page', asy
     { timeout: 3000 }
   )
   expect(localStorage.getItem(`deeptutor.notes.draft:local:${page.id}`)).toContain('Unsaved')
+})
+
+
+it('keeps a new thread open when the old fold chunk fails, and can close the current thread', async () => {
+  const Companion = ({onClose}: {onClose: () => void}) => <button onClick={onClose}>Fold thread</button>
+  const thread = (id: string) => ({ key: id, sessionId: id, blockId: 'a' })
+  foldTest.open = thread('first')
+  try {
+    const view = render(<NoteWorkspace docId={page.id} companion={Companion} />)
+    fireEvent.click(await screen.findByRole('button', {name: 'Fold thread'}))
+    await waitFor(() => expect(foldTest.failLoad).toBeTypeOf('function'))
+    foldTest.open = thread('second')
+    view.rerender(<NoteWorkspace docId={page.id} companion={Companion} />)
+    foldTest.failLoad!()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(foldTest.close).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', {name: 'Fold thread'}))
+    await waitFor(() => expect(foldTest.close).toHaveBeenCalledTimes(1))
+  } finally {
+    foldTest.open = null
+  }
 })

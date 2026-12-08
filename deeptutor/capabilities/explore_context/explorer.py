@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import logging
 from typing import Any, Callable
 
@@ -41,7 +41,9 @@ from deeptutor.runtime.agentic import (
     dispatch_tool_calls,
 )
 from deeptutor.runtime.agentic.messages import assistant_message, assistant_message_with_tool_calls
+from deeptutor.runtime.agentic.prompt_caching import apply_gateway_prompt_caching
 from deeptutor.runtime.agentic.tool_call_stream import ToolCallAccumulator
+from deeptutor.runtime.agentic.tool_dispatch import refuse_truncated_tool_calls
 from deeptutor.runtime.agentic.usage import (
     UsageTracker,
     message_content_chars,
@@ -50,7 +52,12 @@ from deeptutor.runtime.agentic.usage import (
 from deeptutor.runtime.registry.tool_registry import get_tool_registry
 from deeptutor.runtime.stream_bus import StreamBus
 from deeptutor.services.config.loader import get_capability_params
-from deeptutor.services.llm import clean_thinking_tags, get_llm_config, get_token_limit_kwargs
+from deeptutor.services.llm import (
+    clean_thinking_tags,
+    finish_was_truncated,
+    get_llm_config,
+    get_token_limit_kwargs,
+)
 from deeptutor.services.llm import stream as llm_stream
 from deeptutor.services.llm.capabilities import threads_session_id
 from deeptutor.services.llm.exceptions import LLMProviderTransportError
@@ -70,7 +77,12 @@ EXPLORE_SOURCE = "chat"
 
 # Agentic-loop budget: at most this many LLM rounds; the model normally
 # finishes earlier by writing its investigation without a tool call. The last
-# round runs with tools disabled so it is always forced to finish.
+# round is told to stop calling tools. It still sends the same tools, so its
+# request keeps the cached prefix of the rounds before it (caches key on tools
+# first; dropping them, or ``tool_choice="none"`` as measured on DeepSeek,
+# re-sends the whole exploration uncached). A tool call it returns anyway is
+# not run: it gets one repair round, then the pre-pass degrades to the single
+# pass.
 MAX_LOOP_ROUNDS = 5
 
 # Pre-loading attached sources into the *stable* prefix. The pre-pass starts
@@ -144,6 +156,9 @@ class _CallResult:
     # the thinking mode must be passed back to the API".
     response_output_items: list[dict[str, Any]] = field(default_factory=list)
     thinking_blocks: list[dict[str, Any]] = field(default_factory=list)
+    # The provider terminal reason; a round cut off at the output cap is not
+    # safe to dispatch because its tool arguments may be partial.
+    finish_reason: str | None = None
 
 
 class ContextExplorer:
@@ -301,6 +316,7 @@ class ContextExplorer:
         investigation = ""
         nudged_empty_finish = False
         forced_finish_appended = False
+        forced_finish_repaired = False
         async with stream.stage(EXPLORE_STAGE, source=EXPLORE_SOURCE, metadata=stage_meta):
             await stream.progress(
                 self._status_exploring(),
@@ -310,17 +326,19 @@ class ContextExplorer:
                     stage_meta, {"trace_kind": "call_status", "call_state": "running"}
                 ),
             )
-            for round_idx in range(MAX_LOOP_ROUNDS):
-                is_last = round_idx == MAX_LOOP_ROUNDS - 1
+            # One iteration past the budget is reachable only by the forced
+            # finish's single repair round.
+            for round_idx in range(MAX_LOOP_ROUNDS + 1):
+                is_last = round_idx >= MAX_LOOP_ROUNDS - 1
                 if is_last and not forced_finish_appended:
                     # Budget exhausted while still calling tools — force a
-                    # tool-less finish from what has been gathered.
+                    # finish from what has been gathered.
                     messages.append({"role": "user", "content": self._forced_finish_instruction()})
                     forced_finish_appended = True
                 result = await self._call_llm(
                     client,
                     messages,
-                    tool_schemas if not is_last else None,
+                    tool_schemas,
                     chunk_meta,
                     stream,
                     context.session_id,
@@ -362,7 +380,32 @@ class ContextExplorer:
                         forced_finish_appended = True
                         continue
                     break
+                if is_last:
+                    # The forced finish called a tool anyway. It is not run;
+                    # the round stays in the history as text only, since a
+                    # call without its result is rejected on the next request.
+                    logger.warning(
+                        "context exploration forced finish returned %d tool call(s); not executed",
+                        len(result.tool_calls),
+                    )
+                    messages.append(_assistant_message_with_provider_state(self._skipped(result)))
+                    if forced_finish_repaired:
+                        investigation = ""
+                        break
+                    messages.append({"role": "user", "content": self._forced_finish_repair()})
+                    forced_finish_repaired = True
+                    continue
                 messages.append(_assistant_message_with_provider_state(result))
+                if result.tool_calls and finish_was_truncated(result.finish_reason):
+                    messages.extend(
+                        await refuse_truncated_tool_calls(
+                            tool_calls=result.tool_calls,
+                            stream=stream,
+                            source=EXPLORE_SOURCE,
+                            stage=EXPLORE_STAGE,
+                        )
+                    )
+                    continue
                 dispatch = await dispatch_tool_calls(
                     tool_calls=result.tool_calls,
                     context=context,
@@ -414,11 +457,17 @@ class ContextExplorer:
                 reasoning_effort=self.reasoning_effort,
             ),
         }
-        if threads_session_id(self.binding):
+        wire_api = getattr(getattr(self, "_client_config", None), "wire_api", None)
+        if threads_session_id(self.binding, wire_api=wire_api) or getattr(
+            client, "_threads_session_id", False
+        ):
             kwargs["deeptutor_session_id"] = f"{session_id}:explore"
         if tool_schemas:
             kwargs["tools"] = tool_schemas
             kwargs["tool_choice"] = "auto"
+        # ``_cache_shaped_messages`` keeps the prefix stable; the breakpoints
+        # let a gateway-routed Claude actually cache it (#3087).
+        apply_gateway_prompt_caching(kwargs, self.binding)
 
         text_parts: list[str] = []
         reasoning_parts: list[str] = []
@@ -427,6 +476,7 @@ class ContextExplorer:
         tool_acc = ToolCallAccumulator()
         output_chars = 0
         last_usage = None
+        finish_reason: str | None = None
         # Bound connection setup as well as the idle reads below, the same way
         # the answer loop does: a provider that hangs while opening the stream
         # parks the turn just as effectively as one that stalls mid-stream.
@@ -448,6 +498,8 @@ class ContextExplorer:
                 if not choices:
                     continue
                 choice = choices[0]
+                # The final chunk carries the reason and commonly no delta.
+                finish_reason = getattr(choice, "finish_reason", None) or finish_reason
                 provider_fields = getattr(choice, "provider_specific_fields", None)
                 if isinstance(provider_fields, dict):
                     native_items = provider_fields.get("native_output_items")
@@ -498,6 +550,7 @@ class ContextExplorer:
             reasoning_content="".join(reasoning_parts),
             response_output_items=response_output_items,
             thinking_blocks=thinking_blocks,
+            finish_reason=finish_reason,
         )
 
     def _read_source_schemas(self, source_index: dict[str, str]) -> list[dict[str, Any]]:
@@ -742,6 +795,37 @@ class ContextExplorer:
                 "objective, detailed investigation now from what you have gathered."
             ),
         )
+
+    def _forced_finish_repair(self) -> str:
+        return self._t(
+            "loop.forced_finish_repair",
+            default=(
+                "That tool call was not run: the investigation budget is spent. "
+                "Do not call tools. Write your investigation now from what you "
+                "have gathered."
+            ),
+        )
+
+    def _skipped(self, result: _CallResult) -> _CallResult:
+        """The forced-finish round without the tool calls that were not run.
+
+        Native Responses items holding a ``function_call`` are dropped (they
+        replay verbatim, and a call without its output is rejected), and a
+        round that only called a tool keeps a short note: an empty text block
+        next to thinking blocks is rejected too.
+        """
+        text = (
+            result.text
+            if result.text.strip()
+            else self._t(
+                "loop.forced_finish_tool_call_skipped",
+                default="(Tool call not run: the investigation must finish now.)",
+            )
+        )
+        items = result.response_output_items
+        if any(isinstance(item, dict) and item.get("type") == "function_call" for item in items):
+            items = []
+        return replace(result, text=text, tool_calls=[], response_output_items=items)
 
     def _status_exploring(self) -> str:
         return self._t(

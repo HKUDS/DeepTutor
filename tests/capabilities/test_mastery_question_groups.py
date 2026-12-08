@@ -486,3 +486,155 @@ async def test_grade_tool_cannot_redirect_stale_id_to_active_group(service, monk
     assert not result.success
     assert not service._store.load("p").quiz_attempts
     assert service._store.get_active_interaction("p").interaction_id == "g"
+
+
+@pytest.mark.parametrize("action", ["correct", "void"])
+@pytest.mark.parametrize(
+    "legacy", ["other", "target", "ambiguous", "ambiguous_single_row", "no_evidence"]
+)
+def test_repair_matches_same_objective_evidence_before_legacy_fallback(service, action, legacy):
+    questions = group()
+    questions.questions[1].knowledge_point_id = "kp1"
+    questions.questions[1].prompt = "What follows alpha?"
+    service.register_question("p", questions)
+    service.grade_interaction(
+        "p", answer="", question_id="g", answers={"q1": "alpha", "q2": "gamma"}
+    )
+
+    def seed_legacy(tx):
+        first, second = tx.progress.learning_evidence
+        first.feedback = "Q1 feedback"
+        if legacy in {"other", "ambiguous", "ambiguous_single_row"}:
+            first.question_id = ""
+        if legacy in {"target", "ambiguous"}:
+            second.question_id = ""
+        if legacy == "ambiguous_single_row":
+            tx.progress.learning_evidence.pop()
+        if legacy == "no_evidence":
+            tx.progress.learning_evidence.clear()
+        tx.touch()
+
+    before, _ = service.store.mutate("p", seed_legacy)
+    kwargs = {"action": action, "reason": "Q2 key corrected", "expected_answer": "gamma"}
+    if legacy in {"ambiguous", "ambiguous_single_row"}:
+        with pytest.raises(MasteryInteractionError, match="(?i)legacy evidence"):
+            service.repair_question("p", "q2", **kwargs)
+        assert service.store.load("p") == before
+        return
+
+    repaired, _ = service.repair_question("p", "q2", **kwargs)
+    if action == "void":
+        assert repaired.quiz_attempts[1].voided
+    else:
+        assert repaired.quiz_attempts[1].is_correct
+    if legacy == "no_evidence":
+        assert repaired.learning_evidence == []
+        return
+
+    rows = list(reversed(service.store.list_learning_evidence("p")))
+    assert rows[0] == before.learning_evidence[0]
+    if action == "void":
+        assert len(rows) == 1
+    else:
+        assert rows[1].result == "correct"
+        assert rows[1].feedback == "Q2 key corrected"
+
+
+@pytest.mark.parametrize("action", ["correct", "void"])
+@pytest.mark.parametrize(
+    "other_time,legacy_times,outcome",
+    [
+        (None, [13], "matched"),  # only one attempt and one row, three seconds apart
+        (40, [40, 13], "matched"),  # the other row's timestamp accounts for it
+        (40, [40], "absent"),  # only the other question has evidence
+        (40, [20, 30], "ambiguous"),  # no usable timestamps on either side
+        (40, [], "absent"),
+    ],
+)
+def test_legacy_repair_accounts_for_clock_skew_and_unrelated_rows(
+    service, action, other_time, legacy_times, outcome
+):
+    service.register_question("p", leaf(expected="alpha"))
+    service.grade_interaction("p", answer="gamma", question_id="q1")
+    if other_time is not None:
+        other = leaf(question_id="other", expected="beta")
+        other.prompt = "What follows alpha?"
+        service.register_question("p", other)
+        service.grade_interaction("p", answer="beta", question_id="other")
+
+    def set_legacy_times(tx):
+        tx.progress.quiz_attempts[0].timestamp = 10
+        if other_time is not None:
+            tx.progress.quiz_attempts[1].timestamp = other_time
+        original = tx.progress.learning_evidence[0]
+        external = original.model_copy(
+            update={"source": "book", "question_id": "q1", "timestamp": 10}
+        )
+        tx.progress.learning_evidence = [external] + [
+            original.model_copy(update={"question_id": "", "timestamp": ts, "feedback": str(ts)})
+            for ts in legacy_times
+        ]
+        tx.touch()
+
+    before, _ = service.store.mutate("p", set_legacy_times)
+    kwargs = {"action": action, "expected_answer": "gamma", "reason": "Reviewed Q1"}
+    if outcome == "ambiguous":
+        with pytest.raises(MasteryInteractionError, match="legacy evidence"):
+            service.repair_question("p", "q1", **kwargs)
+        assert service.store.load("p") == before
+        return
+
+    progress, _ = service.repair_question("p", "q1", **kwargs)
+    assert (
+        progress.quiz_attempts[0].voided
+        if action == "void"
+        else progress.quiz_attempts[0].is_correct
+    )
+    unchanged = [event for event in progress.learning_evidence if event.timestamp != 13]
+    assert unchanged == [event for event in before.learning_evidence if event.timestamp != 13]
+    target = [event for event in progress.learning_evidence if event.timestamp == 13]
+    if action == "correct" and outcome == "matched":
+        assert [(event.result, event.feedback) for event in target] == [("correct", "Reviewed Q1")]
+    else:
+        assert target == []
+
+
+@pytest.mark.parametrize("action", ["correct", "void"])
+@pytest.mark.parametrize(
+    "times, row_times, target",
+    [
+        ([10, 12.3], [10.4, 12.4], 0),
+        # Each event also fits the following attempt. Only the full chain fits.
+        ([10 + 2.3 * i for i in range(10)], [10.4 + 2.3 * i for i in range(10)], 5),
+        # The final two can exchange rows; the first cannot.
+        ([10, 12.3, 13], [10.4, 12.5, 13.1], 0),
+    ],
+)
+def test_legacy_repair_uses_forced_pairs_in_a_time_window_chain(
+    service, action, times, row_times, target
+):
+    for index in range(len(times)):
+        question = leaf(question_id=f"q{index}")
+        question.prompt = f"Question {index}"
+        service.register_question("p", question)
+        service.grade_interaction("p", answer="beta", question_id=question.question_id)
+
+    def remove_ids(tx):
+        for attempt, event, at, when in zip(
+            tx.progress.quiz_attempts, tx.progress.learning_evidence, times, row_times, strict=True
+        ):
+            attempt.timestamp = at
+            event.question_id = ""
+            event.timestamp = when
+        tx.touch()
+
+    before, _ = service.store.mutate("p", remove_ids)
+    after, _ = service.repair_question(
+        "p", f"q{target}", action=action, reason="Reviewed", expected_answer="beta"
+    )
+    unchanged = [e for e in after.learning_evidence if e.timestamp != row_times[target]]
+    assert unchanged == [e for e in before.learning_evidence if e.timestamp != row_times[target]]
+    result = [
+        (e.result, e.feedback) for e in after.learning_evidence if e.timestamp == row_times[target]
+    ]
+    assert result == ([] if action == "void" else [("correct", "Reviewed")])
