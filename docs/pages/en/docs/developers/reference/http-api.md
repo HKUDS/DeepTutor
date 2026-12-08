@@ -806,6 +806,7 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | --- | --- |
 | `POST` | `/api/question-notebook/entries/upsert` |
 | `GET` | `/api/question-notebook/entries` |
+| `GET` | `/api/question-notebook/entries/export` |
 | `GET` | `/api/question-notebook/entries/lookup/by-question` |
 | `GET` | `/api/question-notebook/entries/{entry_id}` |
 | `PATCH` | `/api/question-notebook/entries/{entry_id}` |

@@ -6946,5 +6946,10 @@
   "Import document": "Importar documento",
   "The Markdown file is empty.": "O arquivo Markdown está vazio.",
   "Choose a Word, Markdown or PDF document.": "Escolha um documento Word, Markdown ou PDF.",
-  "No text was found in this PDF. For a scan, run OCR first.": "Nenhum texto foi encontrado neste PDF. Se for uma digitalização, execute primeiro o reconhecimento de texto (OCR)."
+  "No text was found in this PDF. For a scan, run OCR first.": "Nenhum texto foi encontrado neste PDF. Se for uma digitalização, execute primeiro o reconhecimento de texto (OCR).",
+  "Export": "Exportar",
+  "Export selected ({{count}})": "Exportar selecionadas ({{count}})",
+  "Export format": "Formato de exportação",
+  "CSV": "CSV",
+  "Excel (XLSX)": "Excel (XLSX)"
 }

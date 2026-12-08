@@ -6928,5 +6928,10 @@
   "Import document": "Belge içe aktar",
   "The Markdown file is empty.": "Markdown dosyası boş.",
   "Choose a Word, Markdown or PDF document.": "Bir Word, Markdown veya PDF belgesi seçin.",
-  "No text was found in this PDF. For a scan, run OCR first.": "Bu PDF içinde metin bulunamadı. Taranmış bir belgeyse önce OCR uygulayın."
+  "No text was found in this PDF. For a scan, run OCR first.": "Bu PDF içinde metin bulunamadı. Taranmış bir belgeyse önce OCR uygulayın.",
+  "Export": "Dışa aktar",
+  "Export selected ({{count}})": "Seçilenleri dışa aktar ({{count}})",
+  "Export format": "Dışa aktarma biçimi",
+  "CSV": "CSV",
+  "Excel (XLSX)": "Excel (XLSX)"
 }
