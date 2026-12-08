@@ -20,7 +20,7 @@ from deeptutor.utils.text_display import (
 )
 
 if TYPE_CHECKING:
-    from deeptutor.learning.models import PendingQuestion
+    from deeptutor.learning.models import MasteryInteraction, PendingQuestion
 
 
 OPTION_PREFIX_RE = re.compile(r"^\s*([A-Z])\s*[.:：、)）-]\s*(.+)$", re.IGNORECASE | re.DOTALL)
@@ -249,26 +249,23 @@ def supplemented_answer(previous: str, addition: str) -> str:
     return f"{previous}\n\n{addition}"
 
 
-def supersedes_ungraded_reply(stored: Any, incoming: Any, result: dict | None) -> str | None:
-    """The new reply that replaces one the judge already ruled non-final.
+def supersedes_ungraded_reply(interaction: MasteryInteraction, incoming: str) -> str | None:
+    """Return the learner's new text for a single written answer still awaiting a verdict.
 
-    The committed ``user_answer`` is authoritative: the pause/resume boundary
-    stored the learner's exact words, and a later model round must not
-    paraphrase them into a different answer. It stops being authoritative once
-    the learner has said something else *and* the stored reply was never ruled
-    on — on a free-text question that reply is usually a question ("I don't get
-    it, explain"), so keeping it re-graded the help request forever and left
-    the question unclearable (#2595, the free-text half of #1004).
-
-    Returns the trimmed incoming reply when it should replace the stored one,
-    or ``None`` to keep the stored answer. A repeated, empty, or
-    whitespace-identical reply is never a revision.
+    The tutor decides whether it completes the earlier work or replaces a help request.
+    Repeated, empty, or whitespace-identical replies leave the stored answer in place.
     """
+    from deeptutor.learning.models import InteractionStatus
 
-    if not result or result.get("final") is not False:
+    if (
+        interaction.status != InteractionStatus.ANSWERED
+        or interaction.question.questions
+        or interaction.question.question_type == "choice"
+        or interaction.result.get("final") is not False
+    ):
         return None
-    previous = str(stored or "").strip()
-    fresh = str(incoming or "").strip()
+    previous = interaction.user_answer.strip()
+    fresh = incoming.strip()
     if not fresh or fresh == previous:
         return None
     return fresh

@@ -1353,6 +1353,94 @@ async def test_grade_written_follow_up_keeps_original_work(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("question_type", ["short", "open"])
+@pytest.mark.parametrize("revision", ["supplement", "verbatim", "after-hint"])
+@pytest.mark.parametrize("answer_map", [True, False], ids=["web-card", "text-only-card"])
+async def test_original_card_written_revision(
+    path_id, session_store, monkeypatch, question_type, revision, answer_map
+):
+    from types import SimpleNamespace
+
+    from deeptutor.core.stream import StreamEvent, StreamEventType
+    from deeptutor.learning import semantic_assessment
+    from deeptutor.services.session.turn_runtime import TurnRuntimeManager
+
+    monkeypatch.setattr("deeptutor.services.llm.config.get_llm_config", lambda: SimpleNamespace())
+
+    original = "Could I have a hint?" if revision == "after-hint" else "return n * 2"
+    reply = "Multiplying by two gives the sum of two copies of n."
+    expected = reply if revision == "after-hint" else f"{original}\n\n{reply}"
+    judged = []
+
+    async def judge(_config, items):
+        (item,) = items
+        judged.append(item["answer"])
+        return {
+            item["question_id"]: semantic_assessment.Verdict(
+                result="ungraded" if len(judged) == 1 else "correct",
+                confidence=0.99,
+                feedback="Checked.",
+            )
+        }
+
+    monkeypatch.setattr(semantic_assessment, "judge_answers", judge)
+    await _build_basic(path_id)
+    status = tool_payload(await MasteryStatusTool().execute(_mastery_path_id=path_id))
+    question = tool_payload(
+        await MasteryQuizTool().execute(
+            _mastery_path_id=path_id,
+            knowledge_point_id=status["next"]["knowledge_point_id"],
+            question="Double a number and explain your answer.",
+            expected_answer="A doubling function and an explanation.",
+            question_type=question_type,
+        )
+    )
+    qid = question["question_id"]
+    runtime = TurnRuntimeManager(session_store)
+    eager_grades = []
+
+    async def tutor(context):
+        eager_grades.append(bool(context.metadata.get("mastery_card_grade")))
+        if not eager_grades[-1]:
+            args = {"supplements_previous_answer": True} if revision == "supplement" else {}
+            if revision == "verbatim":
+                args["answer"] = expected
+            await MasteryGradeTool().execute(
+                _mastery_path_id=path_id,
+                question_id=qid,
+                _learner_message=context.user_message,
+                **args,
+            )
+        yield StreamEvent(type=StreamEventType.DONE, source="chat")
+
+    monkeypatch.setattr(runtime.turn_engine, "execute", tutor)
+    session = await session_store.ensure_session("card-session")
+    for text in (original, reply):
+        _, turn = await runtime.start_turn(
+            {
+                "type": "start_turn",
+                "session_id": session["id"],
+                "capability": "mastery_path",
+                "mastery_path_id": path_id,
+                "content": text,
+                "mastery_answer": {
+                    "question_id": qid,
+                    "text": text,
+                    **({"answers": {qid: text}} if answer_map else {}),
+                },
+            }
+        )
+        async for _ in runtime.subscribe_turn(turn["id"]):
+            pass
+
+    assert judged == [original, expected]
+    assert eager_grades == [True, False]
+    row = LearningStore().get_interaction(path_id, qid)
+    assert row.status == InteractionStatus.GRADED
+    assert row.user_answer == expected
+
+
+@pytest.mark.asyncio
 async def test_grade_recovers_a_free_text_clarification_answer(path_id):
     """A help request that was ruled ungraded must not shadow the real answer.
 

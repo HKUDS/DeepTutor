@@ -1969,10 +1969,8 @@ class MasteryGradeTool(BaseTool):
             # call outside a mastery turn could replace a committed learner
             # reply with its own text and credit mastery for it.
             superseded = (
-                supersedes_ungraded_reply(stored, answer, interaction.result)
+                supersedes_ungraded_reply(interaction, answer)
                 if "_learner_message" in kwargs
-                and question.question_type != "choice"
-                and not question.questions
                 else None
             )
             if superseded is not None:

@@ -1157,9 +1157,13 @@ class LearningService:
         interaction_id: str = "",
         session_id: str = "",
         turn_id: str = "",
-        supplements_previous_answer: bool = False,
+        supplements_previous_answer: bool | None = False,
     ) -> MasteryInteraction | None:
-        """Durably record a reply before the LLM gets another reasoning round."""
+        """Durably record a reply before the LLM gets another reasoning round.
+
+        Pass supplements_previous_answer=None to defer a non-final written revision
+        until the tutor has classified the new text.
+        """
 
         def record(tx):
             interaction = (
@@ -1219,6 +1223,11 @@ class LearningService:
                 interaction.status == InteractionStatus.ANSWERED
                 and interaction.result.get("final") is False
             ):
+                if (
+                    supplements_previous_answer is None
+                    and interaction.question.question_type != "choice"
+                ):
+                    return interaction
                 revised_answer = str(answer or "")
                 if supplements_previous_answer and interaction.question.question_type != "choice":
                     from deeptutor.learning.pending import supplemented_answer
