@@ -1213,31 +1213,57 @@ def _xlsx_shared_strings(zf: zipfile.ZipFile, filename: str) -> list[str]:
 
 
 def _xlsx_sheet_names(zf: zipfile.ZipFile, filename: str) -> dict[str, str] | None:
-    """Resolve worksheet parts and titles in workbook order, when available."""
+    """Resolve worksheet parts and titles in workbook order, when available.
+
+    ``None`` means the archive has no ``workbook.xml`` or declares no sheet at
+    all, so the caller may fall back to scanning parts. An empty dict means the
+    workbook does declare sheets but none of them could be located: scanning
+    every ``sheet*.xml`` then would read parts the workbook never referenced
+    (orphans left behind by a deleted sheet).
+    """
     root = _parse_xml_member(zf, "xl/workbook.xml", filename)
-    rels = _parse_xml_member(zf, "xl/_rels/workbook.xml.rels", filename)
-    if root is None or rels is None:
+    if root is None:
         return None
-    targets = {
-        node.get("Id"): node.get("Target", "")
-        for node in rels
-        if _local_name(node.tag) == "Relationship" and node.get("TargetMode") != "External"
-    }
+    rels = _parse_xml_member(zf, "xl/_rels/workbook.xml.rels", filename)
+    targets: dict[str, str] = {}
+    external_ids: set[str] = set()
+    for node in rels if rels is not None else []:
+        if _local_name(node.tag) != "Relationship":
+            continue
+        rid = node.get("Id")
+        if node.get("TargetMode") == "External":
+            # The part lives outside the package; a worksheet of that number in
+            # this file is a different sheet and must not stand in for it.
+            external_ids.add(rid)
+            continue
+        targets[rid] = node.get("Target", "")
     members = set(zf.namelist())
     out: dict[str, str] = {}
+    declared = 0
     for node in root.iter():
         if _local_name(node.tag) != "sheet":
             continue
+        declared += 1
+        title = node.get("name") or f"sheet{declared}"
         rid = _attribute_by_local_name(node, "id")
-        target = targets.get(rid, "")
-        if not target:
+        if rid in external_ids:
             continue
-        member = posixpath.normpath(
-            target.lstrip("/") if target.startswith("/") else f"xl/{target}"
-        )
-        if member in members:
-            out[member] = node.get("name") or f"sheet{len(out) + 1}"
-    return out
+        target = targets.get(rid, "")
+        if target:
+            member = posixpath.normpath(
+                target.lstrip("/") if target.startswith("/") else f"xl/{target}"
+            )
+            if member in members:
+                out[member] = title
+                continue
+        # The relationship did not resolve (a Strict workbook before the local
+        # name fix, or a missing/stale rels file). Excel writes worksheet parts
+        # as ``sheetN.xml`` in workbook order, so the declaration ordinal is the
+        # best remaining link — and it still names only declared sheets.
+        ordinal = f"xl/worksheets/sheet{declared}.xml"
+        if ordinal in members:
+            out[ordinal] = title
+    return out if declared else None
 
 
 def _xlsx_cell_text(cell: Any, shared_strings: list[str]) -> str:
@@ -1265,10 +1291,10 @@ def _extract_xlsx_ooxml(data: bytes, filename: str) -> str:
     with _open_ooxml(data, filename) as zf:
         shared_strings = _xlsx_shared_strings(zf, filename)
         sheet_names = _xlsx_sheet_names(zf, filename)
-        if not sheet_names:
-            # Keep best-effort extraction for archives without workbook metadata,
-            # and for archives whose relationships resolve to nothing (a Strict
-            # workbook used to land here and produce an empty document).
+        if sheet_names is None:
+            # Best-effort extraction for archives with no workbook metadata at
+            # all. A workbook that does declare sheets keeps its own list, so
+            # parts it never referenced are not read.
             sheet_members = sorted(
                 (name for name in zf.namelist() if re.match(r"xl/worksheets/sheet\d+\.xml$", name)),
                 key=lambda name: [
