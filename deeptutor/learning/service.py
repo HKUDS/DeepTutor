@@ -1159,14 +1159,22 @@ class LearningService:
         session_id: str = "",
         turn_id: str = "",
         answer_images: list[dict[str, str]] | None = None,
+        supplements_previous_answer: bool | None = False,
     ) -> MasteryInteraction | None:
         """Durably record a reply before the LLM gets another reasoning round.
+
+        Pass supplements_previous_answer=None to defer a non-final written revision
+        until the tutor has classified the new text.
 
         ``answer_images`` are references to photos submitted with the reply
         (see :mod:`deeptutor.learning.answer_images`); they are part of the
         answer and are replaced together with it.
         """
         from deeptutor.learning.answer_images import image_digests
+
+        if answer_images and supplements_previous_answer is None:
+            # A photo answer is a complete replacement, never deferred or merged.
+            supplements_previous_answer = False
 
         def record(tx):
             interaction = (
@@ -1243,6 +1251,24 @@ class LearningService:
                     and image_digests(answer_images) != image_digests(interaction.answer_images)
                 )
             ):
+                if (
+                    supplements_previous_answer is None
+                    and interaction.question.question_type != "choice"
+                ):
+                    return interaction
+                revised_answer = str(answer or "")
+                if supplements_previous_answer and interaction.question.question_type != "choice":
+                    from deeptutor.learning.pending import supplemented_answer
+
+                    previous = interaction.user_answer or ""
+                    revised_answer = supplemented_answer(previous, revised_answer)
+                    if revised_answer == previous:
+                        return interaction
+                    if len(revised_answer) > 10000:
+                        raise MasteryInteractionError(
+                            "The combined answer exceeds 10000 characters. "
+                            "Ask the learner for a shorter complete answer."
+                        )
                 tx.emit(
                     "assessment.revised",
                     {
@@ -1254,7 +1280,7 @@ class LearningService:
                     session_id=session_id,
                     turn_id=turn_id,
                 )
-                interaction.user_answer = str(answer or "")
+                interaction.user_answer = revised_answer
                 interaction.answer_images = list(answer_images or [])
                 interaction.session_id = session_id or interaction.session_id
                 interaction.turn_id = turn_id or interaction.turn_id

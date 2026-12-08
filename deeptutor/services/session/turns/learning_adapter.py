@@ -104,7 +104,8 @@ class LearningTurnAdapter:
                 interaction_id=question_id,
                 session_id=session_id,
                 turn_id=turn_id,
-                **({"answers": answers} if answers is not None else {}),
+                answers=answers,
+                supplements_previous_answer=None,
                 **({"answer_images": answer_images} if answer_images else {}),
             )
 
@@ -221,8 +222,16 @@ class LearningTurnAdapter:
         # only entry point; calling it here keeps that logic in one place
         # rather than growing a second copy on the runtime side.
         from deeptutor.capabilities.mastery.tools import MasteryGradeTool
+        from deeptutor.learning.pending import supersedes_ungraded_reply
+        from deeptutor.learning.storage import LearningStore
 
         try:
+            interaction = await asyncio.to_thread(
+                LearningStore().get_interaction, path_id, question_id
+            )
+            if interaction is not None and supersedes_ungraded_reply(interaction, text) is not None:
+                # The tutor will grade this message with the conversation that prompted it.
+                return None
             result = await MasteryGradeTool().execute(
                 _mastery_path_id=path_id,
                 _session_id=execution.session_id,

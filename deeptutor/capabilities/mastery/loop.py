@@ -171,6 +171,17 @@ class MasteryLoopCapability:
                 # final delivery round; an old packet must not reopen the loop.
                 state.pop("quiz_recovery_receipt", None)
                 updated["_end_turn_on_card"] = _card_end_marker(context)
+                # A verdict the learner has not heard about yet must not be
+                # followed straight by the next card (#3330). Refuse once; the
+                # retry is never refused, so a silent model still gets its card.
+                # Claimed when the quiz runs, not here: the dispatcher re-binds
+                # a round's calls after a rebinding tool (``mastery_mode``), and
+                # a flag spent at the first bind would vanish on the second.
+
+                def claim_grade_feedback():
+                    return bool(state.pop("grade_uncommented", False))
+
+                updated["_comment_on_grade_first"] = claim_grade_feedback
             elif tool_name == "mastery_grade":
                 state["quiz_awaiting_grade"] = False
                 state["quiz_graded"] = True
@@ -179,6 +190,11 @@ class MasteryLoopCapability:
                 updated["_answer_images"] = list(
                     context.metadata.get("mastery_card_answer_images") or []
                 )
+
+                def grade_recorded():
+                    state["grade_uncommented"] = True
+
+                updated["_grade_recorded"] = grade_recorded
             updated["_mastery_path_id"] = path_id
             updated["_attached_kb_names"] = list(context.knowledge_bases)
             updated["_inspected_image_hashes"] = list(
@@ -345,6 +361,19 @@ class MasteryLoopCapability:
             updated["_tutoring_path_id"] = path_id
             return updated
         return kwargs
+
+    def tool_round_output_policy(
+        self, context: UnifiedContext, final_text: str, tool_names: tuple[str, ...]
+    ) -> str:
+        """Note when a tool round tells the learner something; never reclassify it.
+
+        Runs before the round's calls are dispatched, so prose written in the
+        same round as ``mastery_grade`` precedes the verdict and does not count
+        as feedback on it. Prose in any later round does.
+        """
+        if self.is_active(context) and final_text.strip():
+            context.extension("mastery").pop("grade_uncommented", None)
+        return ""
 
     def settlement_recovery(self, context: UnifiedContext) -> tuple[str, tuple[str, ...]] | None:
         """Spend one final card-only round when a failed quiz's source was repaired."""

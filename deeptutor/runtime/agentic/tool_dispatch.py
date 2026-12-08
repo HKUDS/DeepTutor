@@ -591,11 +591,13 @@ RESERVED_ARGUMENT_NAMES = frozenset(
         "_bind_active_path",
         "_bind_lesson_objective",
         "_claim_assessment_preparation",
+        "_comment_on_grade_first",
         "_creation_context",
         "_cron_in_context",
         "_cron_owner",
         "_db_path",
         "_end_turn_on_card",
+        "_grade_recorded",
         "_inspected_image_hashes",
         "_language",
         "_learner_message",
@@ -1083,6 +1085,11 @@ async def _collect_outcome(
                 if image_count and model_image_count + image_count <= 2:
                     model_messages.append({**private_message, "_after_tool_call_id": tool_call_id})
                     model_image_count += image_count
+                elif image_count:
+                    tool_messages[-1]["content"] += (
+                        "\n[Images from this tool call were omitted because the round's image "
+                        "limit was reached. Request the relevant source separately to view them.]"
+                    )
         if isinstance(tool_extra_meta, dict) and tool_extra_meta:
             tool_metadata_by_id[tool_call_id] = dict(tool_extra_meta)
         if result.get("terminate_turn") and not terminate:
