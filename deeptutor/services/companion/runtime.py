@@ -41,7 +41,8 @@ TURN_TIMEOUT_S = 60.0
 MAX_ATTEMPTS = 3
 RETRY_DELAYS_MS = (60_000, 5 * 60_000)
 TICK_INTERVAL_S = 5.0
-_RETRYABLE_DELIVERY_ERRORS = {"delivery_unavailable", "delivery_crashed"}
+# C answered but will never accept this companion: retrying cannot help.
+_PERMANENT_DELIVERY_ERRORS = {"partner_not_found"}
 
 
 def _now_ms() -> int:
@@ -82,8 +83,21 @@ class CompanionScheduler:
 
     # ── settings ────────────────────────────────────────────────────
 
-    def timezone_for(self, settings: CompanionSettings) -> str:
-        return settings.timezone or self._default_timezone() or "UTC"
+    def timezone_for(self, settings: CompanionSettings, event: QueuedEvent | None = None) -> str:
+        """The user's zone for quiet hours and the daily cap.
+
+        The companion setting wins; otherwise an agreement's own zone (an IANA
+        name, required and validated on create). The server's zone is only the
+        last resort: in a container it is usually UTC, which would put a
+        Shanghai user's 10:30 reminder inside 23:00–08:00 quiet hours.
+        """
+        if settings.timezone:
+            return settings.timezone
+        if event is not None and event.agreement_id:
+            agreement = self.agreements.get_any(event.agreement_id)
+            if agreement is not None and agreement.spec.schedule.tz:
+                return agreement.spec.schedule.tz
+        return self._default_timezone() or "UTC"
 
     # ── gate (rule 3: before any LLM call) ──────────────────────────
 
@@ -96,7 +110,7 @@ class CompanionScheduler:
                 return "skip_inactive"
         if settings.paused:
             return "skip_paused"
-        tz = self.timezone_for(settings)
+        tz = self.timezone_for(settings, event)
         if in_quiet_hours(self._now_ms(), tz, settings.quiet_start, settings.quiet_end):
             return "skip_quiet"
         if not event.turn_done:
@@ -136,7 +150,7 @@ class CompanionScheduler:
             self.queue.finish(event.event_id, "failed", detail="companion_not_found")
             return Outcome(event.event_id, "failed", "companion_not_found")
         settings = self.queue.get_settings(event.companion_id)
-        tz = self.timezone_for(settings)
+        tz = self.timezone_for(settings, event)
 
         decision = self.gate(event, info, settings)
         if decision == "skip_quiet":
@@ -180,10 +194,20 @@ class CompanionScheduler:
                 event.event_id, "skipped", detail="skip_cap", delivery_status="rate_limited"
             )
             return Outcome(event.event_id, "skipped", "skip_cap")
-        if not delivery.ok and delivery.error_code in _RETRYABLE_DELIVERY_ERRORS:
-            return self._retry_or_fail(
-                event, f"delivery: {delivery.error_code}: {delivery.error_message or ''}"
-            )
+        if not delivery.ok:
+            # ok=False means nothing landed, not even on Web: never record it
+            # as delivered. The stored turn is kept, so a retry re-sends it
+            # without calling the model again.
+            error = f"delivery: {delivery.error_code or delivery.status}: {delivery.error_message or ''}"
+            if delivery.error_code in _PERMANENT_DELIVERY_ERRORS:
+                self.queue.finish(
+                    event.event_id,
+                    "failed",
+                    detail=error[:500],
+                    delivery_status=delivery.status,
+                )
+                return Outcome(event.event_id, "failed", error)
+            return self._retry_or_fail(event, error)
         self.queue.finish(
             event.event_id,
             "delivered",

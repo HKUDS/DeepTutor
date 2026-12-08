@@ -209,3 +209,86 @@ async def test_one_companion_runs_one_turn_at_a_time(harness: Harness) -> None:
     outcomes = await first
     assert [o.status for o in outcomes] == ["delivered", "delivered"]
     assert started == ["a", "b"]
+
+
+class _FlakyDelivery(MockDelivery):
+    """C answers ok=False (nothing saved, not even on Web) for the first
+    ``failures`` calls, with the given error code."""
+
+    def __init__(self, failures: int, error_code: str) -> None:
+        super().__init__()
+        self.failures = failures
+        self.error_code = error_code
+
+    async def deliver(self, companion_id, content, **kwargs):
+        from deeptutor.services.companion.contracts import DeliveryResult
+
+        if self.failures > 0:
+            self.failures -= 1
+            self.calls += 1
+            return DeliveryResult(
+                ok=False,
+                status="failed_fallback_web",
+                message_id=kwargs["message_id"],
+                error_code=self.error_code,
+                error_message="disk full",
+            )
+        return await super().deliver(companion_id, content, **kwargs)
+
+
+@pytest.mark.asyncio
+async def test_a_failed_delivery_is_retried_not_recorded_as_delivered(harness: Harness) -> None:
+    flaky = _FlakyDelivery(failures=1, error_code="unexpected_delivery_error")
+    harness.scheduler._delivery = lambda: flaky
+    agreement = _once(harness, local_ms(2026, 12, 7, 10, 30))
+    harness.clock.advance(minutes=30)
+    outcomes = await harness.scheduler.tick()
+    assert [o.status for o in outcomes] == ["pending"]
+    row = _event(harness, agreement)
+    assert row["status"] == "turn_done"
+    assert row["turn_content"] == "[reminder] 背单词"
+    harness.clock.advance(minutes=2)
+    await harness.scheduler.tick()
+    row = _event(harness, agreement)
+    assert row["status"] == "delivered"
+    assert harness.delivery.delivered == {}
+    assert flaky.delivered[row["message_id"]]["content"] == "[reminder] 背单词"
+    assert len(harness.brain.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_companion_fails_without_retrying(harness: Harness) -> None:
+    flaky = _FlakyDelivery(failures=99, error_code="partner_not_found")
+    harness.scheduler._delivery = lambda: flaky
+    agreement = _once(harness, local_ms(2026, 12, 7, 10, 30))
+    harness.clock.advance(minutes=30)
+    outcomes = await harness.scheduler.tick()
+    assert [o.status for o in outcomes] == ["failed"]
+    row = _event(harness, agreement)
+    assert row["status"] == "failed"
+    assert "partner_not_found" in row["detail"]
+    harness.clock.advance(hours=1)
+    await harness.scheduler.tick()
+    assert flaky.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_quiet_hours_use_the_agreement_zone_not_the_server_zone(harness: Harness) -> None:
+    # A container without TZ: the server zone is UTC. 10:30 in Shanghai is
+    # 02:30 UTC, inside 23:00–08:00 if the gate used the server's zone.
+    harness.scheduler._default_timezone = lambda: "UTC"
+    agreement = _once(harness, local_ms(2026, 12, 7, 10, 30))
+    harness.clock.advance(minutes=30)
+    outcomes = await harness.scheduler.tick()
+    assert [o.status for o in outcomes] == ["delivered"]
+    assert _event(harness, agreement)["status"] == "delivered"
+
+
+@pytest.mark.asyncio
+async def test_the_companion_zone_setting_wins_over_the_agreement_zone(harness: Harness) -> None:
+    harness.scheduler.queue.save_settings(CompanionSettings(companion_id="c1", timezone="UTC"))
+    agreement = _once(harness, local_ms(2026, 12, 7, 10, 30))
+    harness.clock.advance(minutes=30)
+    outcomes = await harness.scheduler.tick()
+    assert [o.detail for o in outcomes] == ["skip_quiet"]
+    assert _event(harness, agreement)["status"] == "pending"
