@@ -258,6 +258,10 @@ function plausibleMathBody(body: string, tight: boolean): boolean {
 
   if (value.length > 60) return false;
 
+  // `$5-$10`: the closing dollar follows the operator of a price range, not a
+  // formula that was never finished.
+  if (/[+\-*/]$/.test(value)) return false;
+
   if (CJK_RE.test(value)) {
     // "速度 = 路程/时间" is a formula a Chinese tutor writes; "5 和 " is the gap
     // between two prices. Require the shape of an equation, tightly delimited,
@@ -285,6 +289,17 @@ function tightenInlineMathBody(body: string): string {
   const trimmed = body.trim();
   const trailingBackslashes = trimmed.match(/\\+$/)?.[0].length ?? 0;
   return trailingBackslashes % 2 === 1 ? `${trimmed} {}` : trimmed;
+}
+
+/**
+ * Does the body of a learner's `$...$` pair read as a formula?
+ *
+ * Exposes the same currency/prose heuristics assistant markdown goes through,
+ * so the opt-in user-message renderer does not grow a second parser.
+ */
+export function looksLikeInlineMathBody(body: string): boolean {
+  const tight = !/^\s/.test(body) && !/\s$/.test(body);
+  return plausibleMathBody(body, tight);
 }
 
 /**
@@ -733,9 +748,8 @@ function escapeStrayDollars(text: string): string {
     }
 
     const body = text.slice(i + 1, close);
-    const tight = !/^\s/.test(body) && !/\s$/.test(body);
 
-    if (!plausibleMathBody(body, tight)) {
+    if (!looksLikeInlineMathBody(body)) {
       out += "\\$";
       i += 1;
       continue;
@@ -959,9 +973,7 @@ export function hasInlineMathCandidate(content: string): boolean {
   if (!content.includes("$")) return false;
   const withoutEscaped = content.replace(/\\\$/g, "");
   for (const match of withoutEscaped.matchAll(/\$([^$\n]{1,400})\$/g)) {
-    const body = match[1];
-    const tight = !/^\s/.test(body) && !/\s$/.test(body);
-    if (plausibleMathBody(body, tight)) return true;
+    if (looksLikeInlineMathBody(match[1])) return true;
   }
   return false;
 }
