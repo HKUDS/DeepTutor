@@ -871,6 +871,7 @@ async def update_path_review_strategy(path_id: str, body: PathReviewStrategyRequ
                 retention is None or retention == tx.progress.desired_retention
             ):
                 return
+            previous_scheduler = scheduler_for_progress(tx.progress)
             if template is None:
                 tx.progress.review_strategy = None
             else:
@@ -878,7 +879,9 @@ async def update_path_review_strategy(path_id: str, body: PathReviewStrategyRequ
                 retention = template.desired_retention
             if retention is not None:
                 tx.progress.desired_retention = retention
-            scheduler_for_progress(tx.progress).rebuild_from_evidence(tx.progress)
+            scheduler_for_progress(tx.progress).rebuild_from_evidence(
+                tx.progress, previous_scheduler=previous_scheduler
+            )
             tx.touch()
             tx.emit(
                 "review.strategy_changed",
