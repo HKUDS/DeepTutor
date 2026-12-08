@@ -15,9 +15,25 @@ logger = logging.getLogger(__name__)
 
 async def execute_job(job: CronJob) -> tuple[str, str | None]:
     """Returns ``(status, error)`` — status is ok/error/skipped."""
+    if job.owner.kind == "companion":
+        return _route_companion_job(job)
     if job.owner.kind == "partner":
         return await _execute_partner_job(job)
     return await _execute_chat_job(job)
+
+
+def _route_companion_job(job: CronJob) -> tuple[str, str | None]:
+    """Companion jobs are scheduled by the companion module (决议 D1): the
+    firing is handed to its queue instead of running a turn here."""
+    try:
+        from deeptutor.services.companion.cron_bridge import route_companion_cron_job
+    except ImportError:
+        return "skipped", "companion module unavailable"
+    try:
+        return route_companion_cron_job(job)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Routing companion cron job %s failed", job.id)
+        return "error", str(exc)
 
 
 def _reminder_prompt(job: CronJob) -> str:
