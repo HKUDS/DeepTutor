@@ -1,5 +1,5 @@
 {
-  "fingerprint": "eb530b5f6849ea3a569f50e5079784473799023ee93422f22856922835ed0694",
+  "fingerprint": "fde2d33f0d851e88d25047e664c500d1c13a86baa503e137989b24059da18e2f",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -5801,6 +5801,72 @@
         "kind": "http",
         "methods": [
           "POST"
+        ]
+      }
+    ],
+    "deeptutor.api.routers.companion:router": [
+      {
+        "path": "",
+        "name": "overview",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/agreements",
+        "name": "list_agreements",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/agreements",
+        "name": "create_agreement",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/agreements/{agreement_id}",
+        "name": "update_agreement",
+        "kind": "http",
+        "methods": [
+          "PATCH"
+        ]
+      },
+      {
+        "path": "/agreements/{agreement_id}",
+        "name": "delete_agreement",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/settings",
+        "name": "get_settings",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/settings",
+        "name": "update_settings",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/events",
+        "name": "recent_events",
+        "kind": "http",
+        "methods": [
+          "GET"
         ]
       }
     ],

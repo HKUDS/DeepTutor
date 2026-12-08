@@ -15,7 +15,7 @@ delivery and A is never asked again.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 import sqlite3
 import time
@@ -239,8 +239,13 @@ class EventQueue:
         )
 
     def save_settings(self, settings: CompanionSettings) -> CompanionSettings:
-        parse_hhmm(settings.quiet_start)
-        parse_hhmm(settings.quiet_end)
+        start_h, start_m = parse_hhmm(settings.quiet_start)
+        end_h, end_m = parse_hhmm(settings.quiet_end)
+        settings = replace(
+            settings,
+            quiet_start=f"{start_h:02d}:{start_m:02d}",
+            quiet_end=f"{end_h:02d}:{end_m:02d}",
+        )
         if settings.timezone:
             zone(settings.timezone)
         with self._store.tx() as conn:
