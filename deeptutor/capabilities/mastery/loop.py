@@ -170,6 +170,8 @@ class MasteryLoopCapability:
                 # Only preparation after the latest failed attempt can earn a
                 # final delivery round; an old packet must not reopen the loop.
                 state.pop("quiz_recovery_receipt", None)
+                # A new quiz attempt supersedes an earlier pivot to teaching.
+                state.pop("teaching_pivot", None)
                 updated["_end_turn_on_card"] = _card_end_marker(context)
                 # A verdict the learner has not heard about yet must not be
                 # followed straight by the next card (#3330). Refuse once; the
@@ -289,6 +291,14 @@ class MasteryLoopCapability:
 
                 # Always override model-supplied private kwargs.
                 updated["_teaching_delivery"] = teaching_delivery
+
+                def mark_teaching_pivot():
+                    # The tutor delivered a recorded explanation after the quiz
+                    # it selected could not be posed. That is an explicit pivot
+                    # to teaching, not a skipped required step (#2860).
+                    state["teaching_pivot"] = True
+
+                updated["_mark_teaching_pivot"] = mark_teaching_pivot
 
             if tool_name == "mastery_revise":
                 updated["_revision_request_id"] = str(
@@ -468,6 +478,15 @@ class MasteryLoopCapability:
                 "successful receipt. Do not delay teaching with repeated optional profile retries."
             )
         if state.get("quiz_requested") and not state.get("card_posted"):
+            if state.get("teaching_pivot"):
+                # The selected quiz could not be posed, and the tutor pivoted to
+                # teaching: an explanation was delivered in the visible reply and
+                # recorded against the objective. The turn did real work, so it
+                # completes instead of failing as an incomplete step (#2860).
+                state["quiz_requested"] = False
+                state["quiz_awaiting_grade"] = False
+                state.pop("teaching_pivot", None)
+                return None
             return (
                 "This turn selected mastery_quiz, but no question card was successfully "
                 "posted. Inspect the tool error and retry mastery_quiz with corrected "

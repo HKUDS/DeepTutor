@@ -1213,6 +1213,13 @@ class MasteryNoteExplainedTool(BaseTool):
             await asyncio.to_thread(service.store.mutate, path_id, note)
         except (ValueError, FileNotFoundError) as exc:
             return ToolResult(content=str(exc), success=False)
+        # A stored explanation that was delivered in the visible reply is real
+        # teaching, even when the quiz selected earlier in the turn failed. The
+        # loop uses this to end such a turn as delivered teaching instead of
+        # rejecting it as an incomplete interactive step (#2860).
+        mark_pivot = kwargs.get("_mark_teaching_pivot")
+        if callable(mark_pivot):
+            mark_pivot()
         return _json_result(
             {
                 "knowledge_point_id": kp_id,
