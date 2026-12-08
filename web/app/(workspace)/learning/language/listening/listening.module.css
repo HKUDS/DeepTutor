@@ -27,6 +27,14 @@
   background-image: radial-gradient(ellipse at 50% 38%, #25364a, transparent 74%);
 }
 
+.playbackRateMenu:global(.dt-popover) {
+  inset: auto 0 calc(100% + 4px) auto;
+  min-width: 6rem;
+  max-height: min(16rem, 42vh);
+  overflow-y: auto;
+  transform-origin: bottom right;
+}
+
 @container feature-page (min-width: 700px) {
   .layout {
     flex: 1;

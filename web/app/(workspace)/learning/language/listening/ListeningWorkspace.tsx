@@ -12,8 +12,7 @@ import { getSession } from '@/lib/session-api'
 import { notifySessionsChanged } from '@/lib/session-events'
 import { scopedUrl } from '@/lib/workspace-scope'
 import { ApiError } from '@/shared/api/errors'
-import { BilibiliListeningPlayer } from './BilibiliListeningPlayer'
-import { YouTubeListeningPlayer } from './YouTubeListeningPlayer'
+import { ListeningPlayer } from './ListeningPlayer'
 import { readCaptionFile, type ImportedCaptionCue } from './caption-file'
 import {
   audioFileAccept,
@@ -294,41 +293,13 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
                 {t('languageLearning.listening.embedError')}
               </p>
             )}
-            <div className={`${audio ? 'flex-1' : styles.stage} relative flex min-h-48 items-center justify-center overflow-hidden bg-slate-950 text-white`}>
-              {audio && !playbackError ? (
-                <div className="flex w-full max-w-lg flex-col items-center gap-3 px-4 py-6 sm:px-8">
-                  <p className="max-w-full break-words text-center text-sm font-medium">{audio.name}</p>
-                  <audio
-                    key={audioUrl}
-                    src={audioUrl}
-                    aria-label={audio.name}
-                    className="w-full"
-                    controls
-                    preload="metadata"
-                    onError={reportPlaybackError}
-                  />
-                </div>
-              ) : remoteVideo?.provider === 'youtube' ? (
-                <YouTubeListeningPlayer key={remoteVideo.original_url} source={remoteVideo} onError={reportPlaybackError} />
-              ) : remoteVideo?.provider === 'bilibili' ? (
-                <BilibiliListeningPlayer key={remoteVideo.original_url} source={remoteVideo} onError={reportPlaybackError} />
-              ) : localMedia?.kind === 'video' && !playbackError ? (
-                <video
-                  key={localUrl}
-                  src={localUrl}
-                  aria-label={localMedia.name}
-                  className="absolute inset-0 size-full bg-black object-contain"
-                  controls
-                  playsInline
-                  preload="metadata"
-                  onError={reportPlaybackError}
-                />
-              ) : (
-                <p className="p-4 text-center text-sm text-slate-200" role="alert">
-                  {t(audio ? 'languageLearning.listening.audioError' : 'languageLearning.listening.videoError')}
-                </p>
-              )}
-            </div>
+            <ListeningPlayer
+              key={session?.id}
+              media={media}
+              url={audioUrl}
+              playbackError={playbackError}
+              onError={reportPlaybackError}
+            />
           </section>
 
           <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm" aria-labelledby="listening-captions-heading">

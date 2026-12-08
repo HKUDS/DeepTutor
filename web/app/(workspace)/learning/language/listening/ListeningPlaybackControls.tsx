@@ -1,0 +1,181 @@
+import { Check, ChevronUp, Pause, Play, RotateCcw, RotateCw } from 'lucide-react'
+import { useId, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import type { PlayerController } from '@/lib/video-player-controller'
+import { Button } from '@/shared/ui/Button'
+import { useMenuPopover } from '@/shared/ui/useMenuPopover'
+import { formatCueTime } from './media'
+import styles from './listening.module.css'
+
+export type ReportListeningPlayback = (controller: PlayerController, playing: boolean, rates: readonly number[]) => void
+
+export type ListeningPlayback = {
+  controller: PlayerController
+  time: number
+  duration: number
+  playing: boolean
+  rate: number
+  rates: readonly number[]
+}
+
+const SKIP_SECONDS = 5
+const controlClass = 'grid size-10 place-items-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40'
+const skipClass = `${controlClass} relative rounded-lg text-muted-foreground enabled:hover:bg-muted enabled:hover:text-foreground`
+
+function PlaybackRateMenu({ rate, rates, onSelect }: {
+  rate: number
+  rates: readonly number[]
+  onSelect: (rate: number) => void
+}) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const id = useId()
+  const disabled = rates.length < 2
+  const visible = open && !disabled
+  const rootRef = useMenuPopover<HTMLDivElement>(visible, setOpen, 'menuitemradio')
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const label = t('Playback speed')
+  const options = rates.includes(rate) ? rates : [...rates, rate]
+
+  return (
+    <div
+      ref={rootRef}
+      className="relative max-w-full justify-self-end"
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
+      }}
+    >
+      <Button
+        ref={triggerRef}
+        variant="secondary"
+        size="sm"
+        className="max-w-full gap-1.5 px-2 tabular-nums"
+        aria-label={`${label} ${rate}×`}
+        aria-haspopup="menu"
+        aria-expanded={visible}
+        aria-controls={visible ? id : undefined}
+        disabled={disabled}
+        onClick={() => setOpen(value => !value)}
+      >
+        {rate}×
+        <ChevronUp size={13} aria-hidden className="shrink-0" />
+      </Button>
+      {visible && (
+        <div id={id} role="menu" aria-label={label} className={`dt-popover ${styles.playbackRateMenu}`}>
+          {options.map(value => (
+            <button
+              key={value}
+              type="button"
+              role="menuitemradio"
+              aria-checked={value === rate}
+              tabIndex={-1}
+              className="dt-menu-item tabular-nums"
+              onClick={() => {
+                onSelect(value)
+                setOpen(false)
+                triggerRef.current?.focus()
+              }}
+            >
+              <span className="flex-1">{value}×</span>
+              {value === rate && <Check size={14} aria-hidden />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function ListeningPlaybackControls({ playback }: { playback: ListeningPlayback | null }) {
+  const { t } = useTranslation()
+  const [scrubTime, setScrubTime] = useState<number | null>(null)
+  const { time = 0, duration = 0, playing = false, rate = 1, rates = [] } = playback ?? {}
+  const position = Math.min(scrubTime ?? time, duration || Infinity)
+  const playLabel = playing ? t('Pause') : t('Play')
+  const backLabel = t('languageLearning.listening.skipBack')
+  const forwardLabel = t('languageLearning.listening.skipForward')
+
+  function seek(seconds: number) {
+    if (duration > 0) playback?.controller.seek(Math.max(0, Math.min(seconds, duration)))
+  }
+
+  return (
+    <div
+      role="group"
+      aria-label={t('languageLearning.listening.playbackControls')}
+      className="shrink-0 space-y-1 border-t border-border bg-card px-4 pb-2 pt-1"
+    >
+      <div className="flex items-center gap-3 text-xs font-medium tabular-nums text-muted-foreground">
+        <span className="min-w-[3ch]">{formatCueTime(position)}</span>
+        <input
+          type="range"
+          aria-label={t('languageLearning.listening.playbackPosition')}
+          aria-valuetext={formatCueTime(position)}
+          min={0}
+          max={duration || 1}
+          step="any"
+          value={duration ? position : 0}
+          disabled={!duration}
+          onPointerDown={event => {
+            if (event.button !== 0) return
+            event.currentTarget.setPointerCapture(event.pointerId)
+            setScrubTime(position)
+          }}
+          onPointerUp={event => {
+            if (scrubTime !== null) seek(event.currentTarget.valueAsNumber)
+            setScrubTime(null)
+          }}
+          onPointerCancel={() => setScrubTime(null)}
+          onLostPointerCapture={() => setScrubTime(null)}
+          onChange={event => {
+            const next = event.currentTarget.valueAsNumber
+            if (scrubTime === null) seek(next)
+            else setScrubTime(next)
+          }}
+          className="h-7 min-w-0 flex-1 cursor-pointer accent-[var(--primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-40"
+        />
+        <span className="min-w-[3ch] text-right">{duration ? formatCueTime(duration) : '–:––'}</span>
+      </div>
+      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+        <div className="col-start-2 flex items-center gap-1">
+          <button
+            type="button"
+            title={backLabel}
+            aria-label={backLabel}
+            disabled={!duration || time <= 0}
+            onClick={() => seek(time - SKIP_SECONDS)}
+            className={skipClass}
+          >
+            <RotateCcw size={23} strokeWidth={1.6} aria-hidden />
+            <span aria-hidden className="absolute text-[10px] font-semibold">{SKIP_SECONDS}</span>
+          </button>
+          <button
+            type="button"
+            title={playLabel}
+            aria-label={playLabel}
+            disabled={!playback}
+            onClick={() => {
+              if (playing) playback?.controller.pause()
+              else playback?.controller.play()
+            }}
+            className={`${controlClass} rounded-full bg-primary text-primary-foreground enabled:hover:opacity-85`}
+          >
+            {playing ? <Pause size={17} fill="currentColor" aria-hidden /> : <Play size={17} fill="currentColor" aria-hidden />}
+          </button>
+          <button
+            type="button"
+            title={forwardLabel}
+            aria-label={forwardLabel}
+            disabled={!duration || time >= duration}
+            onClick={() => seek(time + SKIP_SECONDS)}
+            className={skipClass}
+          >
+            <RotateCw size={23} strokeWidth={1.6} aria-hidden />
+            <span aria-hidden className="absolute text-[10px] font-semibold">{SKIP_SECONDS}</span>
+          </button>
+        </div>
+        <PlaybackRateMenu rate={rate} rates={rates} onSelect={value => playback?.controller.setPlaybackRate(value)} />
+      </div>
+    </div>
+  )
+}
