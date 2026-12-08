@@ -7,6 +7,7 @@ import {
   normalizeReasoningEffort,
   reasoningEffortOptions,
   reasoningEffortOptionsFromSupportedLevels,
+  resolveReasoningControl,
   setModelReasoningEffort,
   supportedReasoningEffortValues,
   VALID_REASONING_EFFORTS,
@@ -22,6 +23,45 @@ test("MiniMax Flash exposes adaptive effort levels and preserves saved values", 
     ]);
     assert.deepEqual(values(binding, "MiniMax-M3"), ["", "none", "adaptive"]);
     assert.equal(values(binding, "MiniMax-M3.1-Flash", "none").includes("none"), true);
+  }
+});
+
+test("MiniMax-M3 Thinking toggle sends a value the composer validation keeps", () => {
+  for (const provider of ["minimax", "minimax_anthropic"]) {
+    // Backend-resolved control (mirrors resolve_reasoning_control).
+    const withBackend = {
+      provider,
+      model: "MiniMax-M3",
+      reasoning_control: {
+        mode: "toggle" as const,
+        off_value: "none",
+        on_value: "high",
+        default_on: false,
+      },
+    };
+    // Client-only fallback (no reasoning_control from the server).
+    const tableOnly = { provider, model: "MiniMax-M3" };
+    for (const option of [withBackend, tableOnly]) {
+      const control = resolveReasoningControl(option);
+      assert.equal(control.kind, "toggle");
+      if (control.kind !== "toggle") continue;
+      assert.equal(control.offValue, "none");
+      assert.equal(control.onValue, "high");
+      // Turning Thinking on must survive the pre-send filter.
+      assert.equal(effectiveReasoningEffort(option, control.onValue), "high");
+      assert.equal(effectiveReasoningEffort(option, control.offValue), "none");
+      assert.deepEqual(
+        dropUnvalidatedReasoningEffort({ reasoning_effort: "high" }, option),
+        { reasoning_effort: "high" },
+      );
+    }
+    // A saved "adaptive" config means thinking is on by default.
+    const saved = resolveReasoningControl({
+      provider,
+      model: "MiniMax-M3",
+      reasoning_effort: "adaptive",
+    });
+    assert.equal(saved.kind === "toggle" && saved.defaultOn, true);
   }
 });
 
@@ -81,7 +121,7 @@ test("provider aliases resolve to the canonical adapter", () => {
 test("effort-based Claude families offer adaptive, older ones do not", () => {
   // Opus 4.7+ reject enabled+budget_tokens and every real level collapses to
   // adaptive; the older families 400 on adaptive instead.
-  for (const model of ["claude-opus-4-7", "claude-opus-5", "claude-fable-5"]) {
+  for (const model of ["claude-opus-4-7", "claude-opus-5", "claude-haiku-5", "claude-fable-5"]) {
     assert.deepEqual(values("anthropic", model), ["", "none", "adaptive"]);
   }
   assert.equal(
@@ -388,4 +428,178 @@ test("a restored xhigh override never reaches the wire once the model restricts 
   } = { profile_id: "p-alt", model_id: "m-alt" };
   assert.equal(dropUnvalidatedReasoningEffort(plain, null), plain);
   assert.equal(dropUnvalidatedReasoningEffort(null, option), null);
+});
+
+test("deepseek-flash and deepseek-v4-flash expose binary thinking controls in settings and chat", () => {
+  assert.deepEqual(values("deepseek", "deepseek-flash"), ["", "minimal", "high"]);
+  assert.deepEqual(values("deepseek", "deepseek-v4-flash"), ["", "minimal", "high"]);
+
+  assert.deepEqual(
+    resolveReasoningControl({ provider: "deepseek", model: "deepseek-flash" }),
+    { kind: "toggle", offValue: "minimal", onValue: "high", defaultOn: true },
+  );
+  assert.deepEqual(
+    resolveReasoningControl({ provider: "deepseek", model: "deepseek-v4-flash" }),
+    { kind: "toggle", offValue: "minimal", onValue: "high", defaultOn: true },
+  );
+  assert.deepEqual(
+    resolveReasoningControl({ provider: "deepseek", model: "deepseek-chat" }),
+    { kind: "toggle", offValue: "minimal", onValue: "high", defaultOn: false },
+  );
+  assert.deepEqual(
+    resolveReasoningControl({ provider: "deepseek", model: "deepseek-reasoner" }),
+    { kind: "toggle", offValue: "minimal", onValue: "high", defaultOn: true },
+  );
+  assert.deepEqual(
+    resolveReasoningControl({ provider: "dashscope", model: "qwen3-max" }),
+    { kind: "toggle", offValue: "minimal", onValue: "high", defaultOn: true },
+  );
+  assert.deepEqual(
+    resolveReasoningControl({
+      provider: "deepseek",
+      model: "deepseek-chat",
+      reasoning_effort: "high",
+    }),
+    { kind: "toggle", offValue: "minimal", onValue: "high", defaultOn: true },
+  );
+  assert.deepEqual(
+    resolveReasoningControl({ provider: "custom", model: "gateway/unknown-model" }),
+    { kind: "toggle", offValue: "none", onValue: "high", defaultOn: false },
+  );
+  assert.equal(
+    resolveReasoningControl({ provider: "openai", model: "gpt-5.2" }).kind,
+    "levels",
+  );
+  assert.equal(
+    resolveReasoningControl({
+      provider: "openai_codex",
+      model: "gpt-5.3-codex",
+      supported_reasoning_efforts: ["low", "medium", "high"],
+    }).kind,
+    "levels",
+  );
+  assert.deepEqual(
+    resolveReasoningControl({
+      provider: "openai",
+      model: "gpt-4o",
+      declared_reasoning: false,
+    }),
+    { kind: "none" },
+  );
+  // Backend single-source-of-truth reasoning_control wins over local heuristics.
+  assert.deepEqual(
+    resolveReasoningControl({
+      provider: "custom",
+      model: "future-vendor-model",
+      reasoning_control: { mode: "levels", levels: ["low", "high"] },
+    }).kind,
+    "levels",
+  );
+  assert.deepEqual(
+    resolveReasoningControl({
+      provider: "openai",
+      model: "gpt-5.2",
+      reasoning_control: {
+        mode: "toggle",
+        off_value: "none",
+        on_value: "high",
+        default_on: true,
+      },
+    }),
+    { kind: "toggle", offValue: "none", onValue: "high", defaultOn: true },
+  );
+});
+
+test("supportedReasoningEffortValues and dropUnvalidatedReasoningEffort align with reasoning_control for domestic toggle vendors", () => {
+  const cases = [
+    { provider: "volcengine", model: "doubao-seed-1-6-250615" },
+    { provider: "siliconflow", model: "deepseek-ai/DeepSeek-R1" },
+    { provider: "zhipu", model: "glm-4-plus" },
+    { provider: "zhipu", model: "glm-5" },
+    { provider: "moonshot", model: "kimi-k2-0711-preview" },
+    { provider: "deepseek", model: "deepseek-chat" },
+  ];
+
+  for (const base of cases) {
+    // Both client fallback (without reasoning_control) and backend SSOT (with reasoning_control)
+    // must validate "high" and "minimal" so ChatComposer does not reset and ChatStateAdapter does not strip them.
+    for (const option of [
+      base,
+      {
+        ...base,
+        supported_reasoning_efforts: null,
+        reasoning_control: {
+          mode: "toggle" as const,
+          off_value: "minimal",
+          on_value: "high",
+          default_on: false,
+        },
+      },
+    ]) {
+      const supported = supportedReasoningEffortValues(option);
+      assert.ok(supported.includes("high"), `${base.provider}/${base.model} should support high`);
+      assert.ok(
+        supported.includes("minimal"),
+        `${base.provider}/${base.model} should support minimal`,
+      );
+      assert.equal(effectiveReasoningEffort(option, "high"), "high");
+      assert.equal(effectiveReasoningEffort(option, "minimal"), "minimal");
+      const selection = { profile_id: "p1", model_id: "m1", reasoning_effort: "high" };
+      assert.equal(dropUnvalidatedReasoningEffort(selection, option)?.reasoning_effort, "high");
+    }
+  }
+
+  // Non-admin null supported_reasoning_efforts must not crash resolveReasoningControl (#2732).
+  assert.equal(
+    resolveReasoningControl({
+      provider: "gemini",
+      model: "gemini-3.6-flash",
+      supported_reasoning_efforts: null,
+    }).kind,
+    "levels",
+  );
+
+  // Qwen Instruct variants and non-boundary "r1" substrings expose no toggle.
+  assert.deepEqual(
+    resolveReasoningControl({
+      provider: "dashscope",
+      model: "Qwen/Qwen3-VL-30B-A3B-Instruct",
+    }),
+    { kind: "none" },
+  );
+  assert.deepEqual(
+    supportedReasoningEffortValues({
+      provider: "dashscope",
+      model: "Qwen/Qwen3-VL-30B-A3B-Instruct",
+    }),
+    [],
+  );
+  assert.deepEqual(
+    resolveReasoningControl({
+      provider: "siliconflow",
+      model: "tier1-chat",
+    }),
+    { kind: "none" },
+  );
+
+  // Manual declared_reasoning=true works for unlisted Anthropic models too.
+  assert.deepEqual(
+    resolveReasoningControl({
+      provider: "anthropic",
+      model: "claude-custom-preview",
+    }),
+    { kind: "none" },
+  );
+  const customClaude = resolveReasoningControl({
+    provider: "anthropic",
+    model: "claude-custom-preview",
+    declared_reasoning: true,
+  });
+  assert.equal(customClaude.kind, "levels");
+  if (customClaude.kind === "levels") {
+    assert.deepEqual(
+      customClaude.options.map((item) => item.value),
+      ["", "none", "low", "medium", "high"],
+    );
+  }
 });

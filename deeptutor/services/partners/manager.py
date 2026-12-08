@@ -872,7 +872,14 @@ class PartnerManager:
                         if not (msg.metadata or {}).get("_web_activity_mirrored"):
                             instance.activity_feed.publish(
                                 None,
-                                {"type": "proactive", "content": msg.content or ""},
+                                {
+                                    "type": "proactive",
+                                    "content": msg.content or "",
+                                    "scheduled_description": metadata.get("_scheduled_description"),
+                                    "scheduled_job_id": metadata.get("_cron_job_id"),
+                                    "scheduled_trigger": bool(metadata.get("_cron_job_id")),
+                                    "session_key": metadata.get("_cron_session_key"),
+                                },
                             )
                         await event_bus.publish(
                             Event(

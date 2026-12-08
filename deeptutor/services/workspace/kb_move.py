@@ -6,6 +6,7 @@ until the destination, catalog entries, and redirects have been published.
 
 from __future__ import annotations
 
+from contextlib import ExitStack
 from copy import deepcopy
 import hashlib
 import json
@@ -17,6 +18,7 @@ import uuid
 
 from deeptutor.knowledge.kb_types import MARGINNOTE4_KB_TYPE, is_connected_kb
 from deeptutor.multi_user.context import get_current_user
+from deeptutor.services.config.catalog_lock import catalog_lock
 from deeptutor.services.file_io import atomic_write_json
 from deeptutor.services.path_service import get_path_service
 from deeptutor.services.rag.factory import has_ready_provider_index
@@ -325,7 +327,7 @@ def _rebase_llamaindex_paths(
 
 def move_kb(source_id: str, target_workspace_id: str) -> dict:
     """Publish one verified KB copy and preserve qualified saved references."""
-    with data_activity(exclusive=True):
+    with data_activity(exclusive=True), ExitStack() as locks:
         assert_no_pending_recovery(reject_unreadable=True)
         plan = preview_kb_move(source_id, target_workspace_id)
         if plan["blockers"]:
@@ -335,6 +337,8 @@ def move_kb(source_id: str, target_workspace_id: str) -> dict:
         target_root, _ = _root(plan["target_workspace_id"])
         source_path = source_root / name
         target_path = target_root / name
+        for root in sorted({source_root.resolve(), target_root.resolve()}):
+            locks.enter_context(catalog_lock(root / "kb_config.json"))
         source_before = _config(source_root)
         target_before = _config(target_root)
         aliases_before = move_aliases()

@@ -435,6 +435,11 @@ def test_first_line_label_prefers_a_markdown_heading() -> None:
     assert first_line_label("\n\n") == ""
 
 
+def test_first_line_label_keeps_a_trailing_hash_in_the_title() -> None:
+    assert first_line_label("# Intro to C#\nbody") == "Intro to C#"
+    assert first_line_label("## Closed heading ##\nbody") == "Closed heading"
+
+
 # ---------------------------------------------------------------------------
 # store
 # ---------------------------------------------------------------------------

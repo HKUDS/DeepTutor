@@ -128,6 +128,7 @@ class SettingSpec:
 _LANGUAGE_CHOICES: tuple[tuple[str, str, str], ...] = (
     ("en", "English", "Interface and replies in English."),
     ("zh", "简体中文", "Interface and replies in Simplified Chinese."),
+    ("zh-tw", "繁體中文", "Interface and replies in Traditional Chinese."),
     ("fr", "Français", "Interface and replies in French."),
     ("de", "Deutsch", "Interface and replies in German."),
     ("uk", "Українська", "Interface and replies in Ukrainian."),
@@ -663,6 +664,10 @@ _FETCH_BACKEND_DESCRIPTIONS = {
     "deepseek": (
         "Server-side extraction to Markdown via the DeepSeek Fetch API; "
         "reuses the DeepSeek chat API key and is billed per successful page."
+    ),
+    "webrouter": (
+        "Extraction to Markdown through WebRouter's keyless backends, with "
+        "fallback between them; no API key."
     ),
 }
 

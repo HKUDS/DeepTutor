@@ -99,8 +99,8 @@ test('the selected knowledge base rests beside Resources and unfolds on hover', 
   await expect.poll(async () => (await label.boundingBox())?.width ?? 0).toBeGreaterThan(20)
   await page.screenshot({ path: test.info().outputPath('composer-kb-hover.png') })
 
-  // The model and reasoning pickers live in the tray bar now.
+  // The model selector lives inside the composer surface (with reasoning in its hover flyout).
   const tray = page.locator('.dt-composer-tray')
-  await expect(tray.getByRole('button', { name: 'Select model' })).toBeVisible()
-  await expect(surface.getByRole('button', { name: 'Select model' })).toHaveCount(0)
+  await expect(surface.getByRole('button', { name: 'Select model' })).toBeVisible()
+  await expect(tray.getByRole('button', { name: 'Select model' })).toHaveCount(0)
 })
