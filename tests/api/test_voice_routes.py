@@ -74,34 +74,50 @@ def test_tts_wraps_pcm_bytes_as_browser_playable_wav(
 
 
 @pytest.mark.parametrize("complete", [True, False])
-def test_tts_negotiates_stream_and_signals_completion(client, monkeypatch, complete):
+@pytest.mark.parametrize(
+    "media_type,expected",
+    [
+        ("application/x-ndjson", {"pcm": "MTI=", "sample_rate": 24000}),
+        ("application/vnd.deeptutor.mp3+ndjson", {"mp3": "MTI="}),
+    ],
+)
+def test_tts_negotiates_stream_and_signals_completion(
+    client, monkeypatch, complete, media_type, expected
+):
     async def samples():
         yield b"12"
         if not complete:
             raise VoiceProviderError("private upstream response")
 
-    async def playback(text, *, voice, replay_for_user):
+    async def playback(text, *, voice, replay_for_user, stream_mp3):
         assert (text, voice) == ("hello", "speaker")
+        assert stream_mp3 == ("mp3" in expected)
         return samples()
 
     monkeypatch.setattr(voice_router, "synthesize_for_playback", playback)
     response = client.post(
         "/api/voice/tts",
         json={"text": "hello", "voice": "speaker"},
-        headers={"Accept": "application/x-ndjson, audio/*"},
+        headers={"Accept": f"{media_type}, audio/*"},
     )
-    assert response.headers["content-type"].startswith("application/x-ndjson")
+    assert response.headers["content-type"] == media_type
     audio, terminal = [json.loads(line) for line in response.iter_lines()]
-    assert audio == {"pcm": "MTI=", "sample_rate": 24000}
+    assert audio == expected
     assert terminal == ({"done": True} if complete else {"error": "Speech synthesis failed."})
 
 
-def test_tts_file_only_adapter_serves_the_negotiated_request_once(client, monkeypatch):
+@pytest.mark.parametrize(
+    "media_type", ["application/x-ndjson", "application/vnd.deeptutor.mp3+ndjson"]
+)
+def test_tts_file_only_adapter_serves_the_negotiated_request_once(client, monkeypatch, media_type):
+    from deeptutor.services import voice
     from deeptutor.services.config import provider_runtime
     from deeptutor.services.voice.adapters import get_tts_adapter
     from deeptutor.services.voice.config import TTSConfig
+    from deeptutor.services.voice.replay import AudioReplayCache
 
     config = TTSConfig(model="tts-1", adapter="openai_compat")
+    monkeypatch.setattr(voice, "read_aloud_cache", AudioReplayCache())
     monkeypatch.setattr(provider_runtime, "resolve_tts_runtime_config", lambda **_: config)
     calls = []
 
@@ -113,7 +129,7 @@ def test_tts_file_only_adapter_serves_the_negotiated_request_once(client, monkey
     response = client.post(
         "/api/voice/tts",
         json={"text": "hello"},
-        headers={"Accept": "application/x-ndjson, audio/*"},
+        headers={"Accept": f"{media_type}, audio/*"},
     )
     assert calls == ["hello"]
     assert response.headers["content-type"] == "audio/mpeg"
