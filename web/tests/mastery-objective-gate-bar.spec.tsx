@@ -54,6 +54,19 @@ describe("objective gate bar", () => {
     ).toBeTruthy();
   });
 
+  it("shows partial credit in the attempt history", () => {
+    const detail = report();
+    detail.attempts[0] = {
+      ...detail.attempts[0],
+      is_correct: false,
+      result: "partial",
+    };
+    detail.correct_count = 0;
+    render(<ObjectiveDetail report={detail} zh={false} />);
+    expect(screen.getByText("Partially correct")).toBeTruthy();
+    expect(screen.getByText("Attempts (0/1 correct)")).toBeTruthy();
+  });
+
   it("fills the bar once the qualitative gate actually opens", () => {
     render(
       <ObjectiveDetail

@@ -46,10 +46,9 @@ export default function SpaceDashboard({
   groups?: DashboardGroup[];
   onNavigate?: (href: string) => void;
 } = {}) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const spaceLabel = useUiLayoutLabel("space");
-  const zh = i18n.language?.toLowerCase().startsWith("zh");
-  const tr = useCallback((l: Lang) => (zh ? l.zh : t(l.en)), [zh, t]);
+  const tr = useCallback((l: Lang) => t(l.en), [t]);
 
   const [counts, setCounts] = useState<Partial<Record<DashKey, number>>>({});
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from typing import Any
@@ -92,7 +93,7 @@ class VisualizeCapability(TurnCapability):
     async def run(self, context: UnifiedContext, stream: StreamBus) -> None:
         request_config = validate_visualize_request_config(context.config_overrides)
         render_mode = request_config.render_mode
-        i18n = StatusI18n(self.name, context.language, module="visualize")
+        i18n = StatusI18n(self.name, context.status_language, module="visualize")
         registry = get_visualizer_registry()
 
         history_context = str(context.metadata.get("conversation_context_text", "") or "").strip()
@@ -168,8 +169,8 @@ class VisualizeCapability(TurnCapability):
         # Read the visualize budget instead of stating it here: a reasoning
         # model can spend most of one round on chain-of-thought, which truncated
         # the submit_visualization arguments mid-JSON and left a blank canvas
-        # with no error (#1546). The defaults are the values this call used to
-        # hardcode, so an untouched install behaves exactly as before.
+        # with no error (#1546). Each request is capped to the model's output
+        # limit, so the 32k default does not break models that stop at 16k.
         try:
             params = get_visualize_params()
         except Exception as exc:  # pragma: no cover - defensive config read
@@ -179,7 +180,7 @@ class VisualizeCapability(TurnCapability):
             language=context.language,
             max_rounds=5,
             temperature=params.get("temperature", 0.15),
-            max_tokens=params.get("max_tokens", 16000),
+            max_tokens=params.get("max_tokens", 32768),
             event_source=self.name,
             event_stage="generating",
             emit_result=False,
@@ -273,18 +274,13 @@ class VisualizeCapability(TurnCapability):
         the final result with ``render_type`` as the discriminator so the
         unified frontend dispatcher can route to ``MathAnimatorViewer``.
         """
-        import importlib.util
         import time
 
         from deeptutor.modules.catalog import require_module
+        from deeptutor.services.manim_runtime import require_manim_runtime
 
         require_module("renderer-manim")
-        if importlib.util.find_spec("manim") is None:
-            raise RuntimeError(
-                "Manim rendering requires optional dependencies. "
-                "Install with `pip install 'deeptutor[math-animator]'` "
-                "or `pip install -r requirements/math-animator.txt`."
-            )
+        manim_runtime = await asyncio.to_thread(require_manim_runtime)
 
         from deeptutor.agents.math_animator.pipeline import MathAnimatorPipeline
         from deeptutor.agents.math_animator.request_config import MathAnimatorRequestConfig
@@ -292,7 +288,7 @@ class VisualizeCapability(TurnCapability):
         from deeptutor.services.llm.config import get_llm_config
 
         if i18n is None:
-            i18n = StatusI18n(self.name, context.language, module="visualize")
+            i18n = StatusI18n(self.name, context.status_language, module="visualize")
         output_mode = "image" if render_type == "manim_image" else "video"
         request_config = MathAnimatorRequestConfig(
             output_mode=output_mode,  # type: ignore[arg-type]
@@ -304,6 +300,7 @@ class VisualizeCapability(TurnCapability):
         llm_config = get_llm_config()
         workspace = context.runtime.workspace
         pipeline = MathAnimatorPipeline(
+            manim_runtime=manim_runtime,
             api_key=llm_config.api_key,
             base_url=llm_config.base_url,
             api_version=llm_config.api_version,

@@ -1,6 +1,12 @@
 from __future__ import annotations
 
-from deeptutor.services.memory.document import Document, Entry, parse, serialize
+from deeptutor.services.memory.document import (
+    Document,
+    Entry,
+    anchor_new_entries,
+    parse,
+    serialize,
+)
 
 _SAMPLE = """\
 # Chat memory
@@ -438,3 +444,35 @@ def test_parse_keeps_the_separator_of_a_repeated_citation_between_literal_tokens
 
     assert parsed.text == "alpha [^9], [^9]"
     assert parsed.refs == ["notebook:abc"]
+
+
+def test_anchor_new_entries_keeps_hand_written_bullets() -> None:
+    md = """# X
+
+- before any section
+
+## S
+- typed by hand [^1]
+- kept <!--m_01HZK1ABCDEFGHJKMNPQRSTVWX-->
+
+some prose
+
+---
+
+[^1]: chat:01
+"""
+    anchored = anchor_new_entries(md)
+    entries = parse(anchored).all_entries()
+    assert [(e.text, e.refs) for e in entries] == [
+        ("typed by hand", ["chat:01"]),
+        ("kept", []),
+    ]
+    assert entries[1].id == "m_01HZK1ABCDEFGHJKMNPQRSTVWX"
+    # Only the unanchored bullet inside a section changes.
+    changed = [line for line in anchored.splitlines() if line not in md.splitlines()]
+    assert len(changed) == 1 and changed[0].startswith("- typed by hand [^1] <!--m_")
+
+
+def test_anchor_new_entries_leaves_serialized_docs_unchanged() -> None:
+    assert anchor_new_entries(_SAMPLE) == _SAMPLE
+    assert anchor_new_entries(_NEW_SAMPLE) == _NEW_SAMPLE
