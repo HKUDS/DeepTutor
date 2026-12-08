@@ -17,14 +17,19 @@ vi.mock('@/hooks/useVoiceAutoplay', () => ({
 vi.mock('@/components/chat/home/ResponderList', () => ({ default: () => null }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (s: string) => s }) }))
 
-class MockAudio {
+class MockAudio extends EventTarget {
   src = ''
+  currentTime = 0
+  playbackRate = 1
+  preservesPitch = false
+  removeAttribute = vi.fn()
   onended: (() => void) | null = null
   onerror: (() => void) | null = null
   play = vi.fn(async () => undefined)
   pause = vi.fn()
   load = vi.fn()
   constructor(src: string) {
+    super()
     this.src = src
     mock.audio.push(this)
   }
@@ -176,30 +181,32 @@ describe('selected-text speech', () => {
 })
 
 describe('streaming chat speech', () => {
-  function useWebAudio(duration = 2 / 24000) {
-    const clock = { now: 1 }
-    const close = vi.fn(async () => {})
-    const resume = vi.fn(async () => {})
-    const start = vi.fn()
-    const sources: Array<{ onended: (() => void) | null }> = []
-    const samples = new Float32Array(2)
-    vi.stubGlobal('AudioContext', class {
-      get currentTime() { return clock.now }
-      destination = {}
-      resume = resume
-      close = close
-      createBuffer = () => ({ duration, getChannelData: () => samples })
-      createBufferSource = () => {
-        const source = { onended: null, connect: vi.fn(), start, stop: vi.fn(), playbackRate: { value: 1 } }
-        sources.push(source)
-        return source
-      }
+  const streamType = 'application/vnd.deeptutor.mp3+ndjson'
+  const frame = '{"mp3":"AQID"}\n'
+
+  function useMediaSource() {
+    const buffer = Object.assign(new EventTarget(), {
+      buffered: { length: 1, start: () => 0 },
+      appendBuffer: vi.fn((_data: Uint8Array) => {
+        queueMicrotask(() => buffer.dispatchEvent(new Event('updateend')))
+      }),
+      remove: vi.fn((_start: number, _end: number) => {
+        queueMicrotask(() => buffer.dispatchEvent(new Event('updateend')))
+      }),
     })
-    return { clock, close, resume, start, samples, sources }
+    const end = vi.fn()
+    const add = vi.fn(() => buffer)
+    vi.stubGlobal('MediaSource', class extends EventTarget {
+      static isTypeSupported = (type: string) => type === 'audio/mpeg'
+      readyState = 'open'
+      addSourceBuffer = add
+      endOfStream = end
+    })
+    return { add, buffer, end }
   }
 
-  function clickSpeaker() {
-    const view = render(<PlayAudioButton content="A short reply." autoPlayFresh={false} />)
+  function clickSpeaker(rate = 1) {
+    const view = render(<PlayAudioButton content="A short reply." autoPlayFresh={false} playbackRate={rate} />)
     fireEvent.click(screen.getByRole('button', { name: 'Play aloud' }))
     return view
   }
@@ -207,7 +214,7 @@ describe('streaming chat speech', () => {
   function streamResponse() {
     let input!: ReadableStreamDefaultController<Uint8Array>
     const body = new ReadableStream<Uint8Array>({ start(controller) { input = controller } })
-    mock.fetch.mockResolvedValue(new Response(body, { headers: { 'Content-Type': 'application/x-ndjson' } }))
+    mock.fetch.mockResolvedValue(new Response(body, { headers: { 'Content-Type': streamType } }))
     return {
       send: (text: string) => act(async () => input.enqueue(new TextEncoder().encode(text))),
       end: () => act(async () => input.close()),
@@ -216,87 +223,94 @@ describe('streaming chat speech', () => {
 
   afterEach(() => vi.unstubAllGlobals())
 
-  it('unlocks Web Audio during the click and releases it if stopped before the response arrives', async () => {
-    const audio = useWebAudio()
+  it('unlocks the element in the click task and ignores a response arriving after Stop', async () => {
+    const source = useMediaSource()
     let respond!: (response: Response) => void
     mock.fetch.mockReturnValue(new Promise<Response>(resolve => { respond = resolve }))
     clickSpeaker()
-    expect(audio.resume).toHaveBeenCalledBefore(mock.fetch)
+    expect(mock.audio[0].play).toHaveBeenCalledBefore(mock.fetch)
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
-    expect(audio.close).toHaveBeenCalledOnce()
-    await act(async () => respond(new Response('{"done":true}\n', {
-      headers: { 'Content-Type': 'application/x-ndjson' },
-    })))
-    expect(audio.start).not.toHaveBeenCalled()
+    await act(async () => respond(new Response('', { headers: { 'Content-Type': streamType } })))
+    expect(mock.fetch.mock.calls[0][1].signal.aborted).toBe(true)
+    expect(source.add).not.toHaveBeenCalled()
     expect(mock.notify).not.toHaveBeenCalled()
+  })
+
+  it('plays before DONE and updates speed without losing pitch, position or the active request', async () => {
+    const { add, buffer, end } = useMediaSource()
+    const response = streamResponse()
+    const { rerender } = clickSpeaker(1.25)
+    expect(mock.fetch.mock.calls[0][1].headers.Accept).toContain(streamType)
+    // A provider frame may span network packets.
+    await response.send('{"mp3":"AQ')
+    await response.send('ID"}\n')
+    await waitFor(() => expect(buffer.appendBuffer).toHaveBeenCalledOnce())
+    expect(add).toHaveBeenCalledWith('audio/mpeg')
+    expect(Array.from(buffer.appendBuffer.mock.calls[0][0])).toEqual([1, 2, 3])
+    const audio = mock.audio[0]
+    expect(audio.preservesPitch).toBe(true)
+    expect(audio.playbackRate).toBe(1.25)
+    await act(async () => audio.dispatchEvent(new Event('playing')))
+    expect(screen.getByRole('button', { name: 'Stop' })).toHaveAttribute('aria-busy', 'false')
+    audio.currentTime = 0.3
+    rerender(<PlayAudioButton content="A short reply." autoPlayFresh={false} playbackRate={2} />)
+    expect(audio.playbackRate).toBe(2)
+    expect(audio.currentTime).toBe(0.3)
+    expect(audio.play).toHaveBeenCalledTimes(2) // unlock + start, no restart on rate change
+    await response.send('{"done":true}\n')
+    await response.end()
+    await waitFor(() => expect(end).toHaveBeenCalledOnce())
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeVisible()
+    await act(async () => audio.dispatchEvent(new Event('ended')))
+    await screen.findByRole('button', { name: 'Play aloud' })
+    expect(mock.fetch).toHaveBeenCalledOnce()
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:speech')
+  })
+
+  it.each([true, false])('plays a file from the same request (supports streaming: %s)', async supported => {
+    if (supported) useMediaSource()
+    mock.fetch.mockResolvedValue(new Response('audio', { headers: { 'Content-Type': 'audio/mpeg' } }))
+    clickSpeaker(1.5)
+    await waitFor(() => expect(mock.audio[0].src).toBe('blob:speech'))
+    expect(mock.audio[0].playbackRate).toBe(1.5)
+    expect(mock.audio[0].preservesPitch).toBe(true)
+    expect(mock.fetch.mock.calls[0][1].headers.Accept?.includes(streamType) ?? false).toBe(supported)
     expect(mock.fetch).toHaveBeenCalledOnce()
   })
 
-  it('plays signed PCM as soon as the first frame arrives and waits for queued audio to finish', async () => {
-    const audio = useWebAudio()
+  it('reports an incomplete stream without repeating synthesis', async () => {
+    const { buffer } = useMediaSource()
     const response = streamResponse()
     clickSpeaker()
-    expect(mock.fetch.mock.calls[0][1].headers.Accept).toContain('application/x-ndjson')
-    // The first event is split across two network packets.
-    await response.send('{"pcm":"AID/')
-    await response.send('fw==","sample_rate":24000}\n')
-    await waitFor(() => expect(audio.start).toHaveBeenCalledOnce())
-    expect(Array.from(audio.samples)).toEqual([-1, 32767 / 32768])
-    await response.send('{"done":true}\n')
+    await response.send(frame)
+    await waitFor(() => expect(buffer.appendBuffer).toHaveBeenCalledOnce())
     await response.end()
-    expect(screen.getByRole('button', { name: 'Stop' })).toBeVisible()
-    await act(async () => audio.sources[0].onended?.())
-    await screen.findByRole('button', { name: 'Play aloud' })
-    expect(mock.fetch).toHaveBeenCalledTimes(1)
-    expect(audio.close).toHaveBeenCalledOnce()
+    await waitFor(() => expect(mock.notify).toHaveBeenCalledOnce())
+    expect(mock.fetch).toHaveBeenCalledOnce()
   })
 
-  it('plays an ordinary audio response from the same request', async () => {
-    const audio = useWebAudio()
-    mock.fetch.mockResolvedValue(new Response('audio', { headers: { 'Content-Type': 'audio/mpeg' } }))
-    clickSpeaker()
-    await waitFor(() => expect(mock.audio[0].src).toBe('blob:speech'))
-    expect(mock.fetch).toHaveBeenCalledTimes(1)
-    expect(audio.start).not.toHaveBeenCalled()
-    expect(audio.close).toHaveBeenCalledOnce()
-  })
-
-  it('applies speed changes to queued frames from the current playback position', async () => {
-    const audio = useWebAudio(1)
-    const response = streamResponse()
-    const { rerender } = clickSpeaker()
-    const frame = '{"pcm":"AAAAAA==","sample_rate":24000}\n'
-    await response.send(frame + frame)
-    await waitFor(() => expect(audio.start).toHaveBeenCalledTimes(2))
-    audio.clock.now = audio.start.mock.calls[0][0] + 0.5
-    rerender(<PlayAudioButton content="A short reply." autoPlayFresh={false} playbackRate={2} />)
-    const [, , current, next] = audio.start.mock.calls
-    expect(current[1]).toBeCloseTo(0.5)
-    expect(next[0] - current[0]).toBeCloseTo(0.25)
-    fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
-  })
-
-  it('reports a truncated stream without repeating the synthesis request', async () => {
-    const audio = useWebAudio()
+  it('releases the source even when stopped during a pending append', async () => {
+    const { buffer } = useMediaSource()
+    buffer.appendBuffer.mockImplementation(() => {})
     const response = streamResponse()
     clickSpeaker()
-    await response.send('{"pcm":"AAAAAA==","sample_rate":24000}\n')
-    await waitFor(() => expect(audio.start).toHaveBeenCalledOnce())
-    await response.end()
-    await waitFor(() => expect(mock.notify).toHaveBeenCalled())
-    expect(audio.close).toHaveBeenCalledOnce()
-    expect(mock.fetch).toHaveBeenCalledTimes(1)
-  })
-
-  it('closes the audio context and aborts the request when playback is stopped', async () => {
-    const audio = useWebAudio()
-    const response = streamResponse()
-    clickSpeaker()
-    await response.send('{"pcm":"AAAAAA==","sample_rate":24000}\n')
-    await waitFor(() => expect(audio.start).toHaveBeenCalledOnce())
+    await response.send(frame)
+    await waitFor(() => expect(buffer.appendBuffer).toHaveBeenCalledOnce())
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
     expect(mock.fetch.mock.calls[0][1].signal.aborted).toBe(true)
-    expect(audio.close).toHaveBeenCalledOnce()
+    await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:speech'))
     expect(mock.notify).not.toHaveBeenCalled()
+  })
+
+  it('evicts elapsed audio on quota pressure and retries the same append', async () => {
+    const { buffer } = useMediaSource()
+    buffer.appendBuffer.mockImplementationOnce(() => { throw new DOMException('quota', 'QuotaExceededError') })
+    const response = streamResponse()
+    clickSpeaker()
+    mock.audio[0].currentTime = 6
+    await response.send(frame)
+    await waitFor(() => expect(buffer.appendBuffer).toHaveBeenCalledTimes(2))
+    expect(buffer.remove).toHaveBeenCalledWith(0, 5)
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
   })
 })
