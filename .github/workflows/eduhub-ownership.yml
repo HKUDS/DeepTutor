@@ -1,0 +1,46 @@
+name: EduHub Ownership & Schema
+
+# Enforces schema validity and strict per-author ownership for all PRs touching
+# the open-source EduHub catalog (`eduhub/**`).
+#
+# Ownership is verified against GitHub's authenticated PR author (`user.login`
+# and immutable numeric `user.id`), never against spoofable git commit metadata.
+# Add this check as a Required Status Check in Branch Protection / Rulesets.
+
+on:
+  pull_request:
+    branches: [dev, main]
+    paths:
+      - "eduhub/**"
+      - "scripts/validate_eduhub.py"
+      - ".github/workflows/eduhub-ownership.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eduhub-ownership-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  verify-eduhub:
+    name: Verify EduHub schema & author ownership
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PR branch with history
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Validate EduHub schema and PR ownership
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_AUTHOR_LOGIN: ${{ github.event.pull_request.user.login }}
+          PR_AUTHOR_ID: ${{ github.event.pull_request.user.id }}
+        run: python3 -X utf8 scripts/validate_eduhub.py --check-pr-ownership

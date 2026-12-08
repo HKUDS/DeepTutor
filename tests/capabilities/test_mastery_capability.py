@@ -455,6 +455,87 @@ def test_quiz_obligation_does_not_leak_into_another_turn() -> None:
     assert capability.finish_instruction(other_turn, "先解释一下冒泡排序。") is None
 
 
+def _grade_round(capability, context, *, prose: str = "") -> None:
+    """One model round that calls mastery_grade, and the verdict it returns."""
+    capability.tool_round_output_policy(context, prose, ("mastery_grade",))
+    capability.augment_kwargs("mastery_grade", {}, context)["_grade_recorded"]()
+
+
+def _quiz_round(capability, context, *, prose: str = "") -> bool:
+    """Whether the quiz this round would be sent back for feedback first."""
+    capability.tool_round_output_policy(context, prose, ("mastery_quiz",))
+    claim = capability.augment_kwargs("mastery_quiz", {}, context)["_comment_on_grade_first"]
+    return claim()
+
+
+def test_silent_quiz_after_a_grade_is_sent_back_once():
+    """#3330: grade, then a next card in a round with no word to the learner.
+
+    The event order from the report: the grade round and the quiz round are
+    separate model calls and neither carries prose. The first quiz is sent back
+    for feedback; the retry is not, so the card is still posed exactly once.
+    """
+    capability = MasteryLoopCapability()
+    context = _context()
+
+    _grade_round(capability, context)
+    assert _quiz_round(capability, context) is True
+    assert _quiz_round(capability, context) is False
+
+
+def test_binding_a_quiz_does_not_spend_the_refusal():
+    """The dispatcher may bind a quiz more than once before it runs.
+
+    Only running it spends the one-shot refusal, so a re-bound call still
+    carries it.
+    """
+    capability = MasteryLoopCapability()
+    context = _context()
+
+    _grade_round(capability, context)
+    first = capability.augment_kwargs("mastery_quiz", {}, context)
+    second = capability.augment_kwargs("mastery_quiz", {}, context)
+    assert second["_comment_on_grade_first"]() is True
+    assert first["_comment_on_grade_first"]() is False
+
+
+def test_feedback_after_the_grade_lets_the_next_card_through():
+    capability = MasteryLoopCapability()
+    context = _context()
+
+    _grade_round(capability, context)
+    assert (
+        _quiz_round(capability, context, prose="空结果的解释是对的，接下来练习参数校验。") is False
+    )
+
+
+def test_prose_before_the_verdict_is_not_feedback_on_it():
+    """Text written in the grading round precedes the result it would discuss."""
+    capability = MasteryLoopCapability()
+    context = _context()
+
+    _grade_round(capability, context, prose="Let me check your answer.")
+    assert _quiz_round(capability, context) is True
+
+
+def test_a_quiz_without_a_grade_this_turn_is_not_held_back():
+    capability = MasteryLoopCapability()
+    context = _context()
+
+    assert _quiz_round(capability, context) is False
+    # A grade that was selected but returned no verdict asks for nothing either.
+    capability.augment_kwargs("mastery_grade", {}, context)
+    assert _quiz_round(capability, context) is False
+
+
+def test_tool_round_prose_is_never_reclassified():
+    capability = MasteryLoopCapability()
+    context = _context()
+
+    assert capability.tool_round_output_policy(context, "Nice work.", ("mastery_quiz",)) == ""
+    assert capability.tool_round_output_policy(UnifiedContext(), "", ("mastery_quiz",)) == ""
+
+
 def test_runtime_grading_also_frees_the_review_to_finish():
     """A ruling the runtime made counts as this turn having graded.
 
@@ -924,6 +1005,71 @@ async def test_a_mode_switch_and_a_quiz_in_one_round_use_the_new_mode(tmp_path, 
     quiz = next(message for message in results.tool_messages if message.get("tool_call_id") == "c1")
     assert "belongs to the" not in str(quiz.get("content", "")), quiz
     assert context.metadata["mastery_session_mode"] == "study"
+
+
+@pytest.mark.asyncio
+async def test_a_mode_switch_does_not_rebind_away_the_feedback_refusal(tmp_path, monkeypatch):
+    """#3330 through the real dispatcher, in a round that re-binds the quiz.
+
+    A grade is recorded, then the next round says nothing to the learner and
+    calls ``mastery_mode`` together with ``mastery_quiz``. The dispatcher binds
+    the whole round, runs the mode switch, then binds the quiz again; the
+    refusal must survive that second bind, or the next card goes out with no
+    word about the graded answer.
+    """
+    from deeptutor.runtime.agentic.tool_dispatch import dispatch_tool_calls
+
+    _use_store_root(monkeypatch, tmp_path)
+    LearningStore().save(_built_path("path-a"))
+
+    context = UnifiedContext(
+        user_message="继续",
+        session_id="session-1",
+        metadata={
+            "mastery_mode": True,
+            "mastery_path_id": "path-a",
+            "mastery_session_mode": "study",
+            "turn_id": "turn-1",
+        },
+    )
+    capability = MasteryLoopCapability()
+    pipeline = AgenticChatPipeline(language="en")
+    _grade_round(capability, context)
+
+    def silent_round():
+        capability.tool_round_output_policy(context, "", ("mastery_mode", "mastery_quiz"))
+        return dispatch_tool_calls(
+            tool_calls=[
+                {
+                    "id": "c1",
+                    "name": "mastery_quiz",
+                    "arguments": json.dumps(
+                        {
+                            "knowledge_point_id": "path-a-kp1",
+                            "question": "What is slope?",
+                            "expected_answer": "rise over run",
+                        }
+                    ),
+                },
+                {"id": "c2", "name": "mastery_mode", "arguments": '{"mode": "study"}'},
+            ],
+            context=context,
+            stream=StreamBus(),
+            source="chat",
+            stage="responding",
+            iteration_index=0,
+            kwarg_augmenter=pipeline._augment_tool_kwargs,
+            rebinding_tools=frozenset(capability.rebinding_tools),
+        )
+
+    def quiz_content(results) -> str:
+        quiz = next(m for m in results.tool_messages if m.get("tool_call_id") == "c1")
+        return str(quiz.get("content", ""))
+
+    refused = quiz_content(await silent_round())
+    assert "No question was posed" in refused, refused
+    # Sent back once only: the retry poses the card.
+    assert "No question was posed" not in quiz_content(await silent_round())
 
 
 @pytest.mark.parametrize(
