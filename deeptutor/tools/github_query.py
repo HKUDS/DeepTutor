@@ -28,6 +28,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 import logging
+import re
 import shutil
 from typing import Awaitable, Callable
 
@@ -149,13 +150,28 @@ async def run_github_query(
 # ---------------------------------------------------------------------------
 
 
+_OWNER_REPO_NUMBER = re.compile(r"(?P<repo>[\w.-]+/[\w.-]+)#(?P<number>\d+)")
+
+
+def _view_target(target: str) -> list[str]:
+    """``owner/repo#42`` → ``42 --repo owner/repo``; URLs and numbers pass through.
+
+    ``gh pr view`` and ``gh issue view`` reject the ``owner/repo#42`` shorthand
+    the tool advertises, so it is split into a number and an explicit repo.
+    """
+    match = _OWNER_REPO_NUMBER.fullmatch(target)
+    if match is None:
+        return [target]
+    return [match["number"], "--repo", match["repo"]]
+
+
 def _build_argv(query_type: str, target: str) -> list[str] | None:
     if query_type == "pr":
         return [
             "gh",
             "pr",
             "view",
-            target,
+            *_view_target(target),
             "--json",
             _PR_FIELDS,
         ]
@@ -164,7 +180,7 @@ def _build_argv(query_type: str, target: str) -> list[str] | None:
             "gh",
             "issue",
             "view",
-            target,
+            *_view_target(target),
             "--json",
             _ISSUE_FIELDS,
         ]

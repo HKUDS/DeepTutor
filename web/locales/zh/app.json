@@ -6915,5 +6915,9 @@
   "PaddleOCR AI Studio": "飞桨 AI Studio",
   "AI Studio access token": "AI Studio 访问令牌",
   "Send PDFs and images to PaddleOCR AI Studio for layout-aware Markdown extraction.": "将 PDF 和图片发送到飞桨 AI Studio，按原页面布局提取 Markdown。",
-  "partners.invocationDeclined": "已拒绝"
+  "partners.invocationDeclined": "已拒绝",
+  "Take photo": "拍照",
+  "Edit materials": "编辑资料",
+  "Changes apply from the next turn. Modules and progress are unchanged.": "修改从下一轮开始生效，已有模块和学习进度不受影响。",
+  "Some attached materials are no longer available and will be removed when you save:": "以下已挂资料当前不可用，保存后将被移除："
 }

@@ -963,6 +963,20 @@ export function PdfDocumentView({
     return true;
   }, []);
 
+  const handleInternalLinkClick = useCallback(
+    (targetLocator: number) => {
+      const clamped = Math.min(Math.max(1, targetLocator), unitCount);
+      onSelection(null);
+      setVisibleLocator(clamped);
+      if (!scrollToLocator(clamped)) {
+        window.setTimeout(() => {
+          scrollToLocator(clamped);
+        }, 0);
+      }
+    },
+    [unitCount, onSelection, scrollToLocator],
+  );
+
   useEffect(() => {
     if (!jump || !doc) return;
     const locator = Math.min(Math.max(1, jump.locator), unitCount);
@@ -1206,6 +1220,7 @@ export function PdfDocumentView({
                       </>
                     ) : undefined
                   }
+                  onInternalLinkClick={handleInternalLinkClick}
                 />
               ),
             )}

@@ -13,11 +13,12 @@
 //  - `types.ts`, `ThinkingOrb.tsx` — a `superSample` prop, because the
 //    upstream `min(2, dpr)` bitmap cap leaves inline-size dots blurred by
 //    their own antialiasing.
+//  - `ThinkingOrb.tsx` — schedule decorative canvas redraws at 20 FPS
+//    to reduce work on high-refresh displays.
 //
 // Upstream is a single-maintainer package a few versions old; vendoring
-// trades its upgrade path for the ability to make the two changes above and
-// removes the dependency risk. Re-syncing means re-applying those three
-// hunks by hand.
+// trades its upgrade path for the ability to make these changes and
+// removes the dependency risk. Re-syncing means re-applying them by hand.
 
 export { ThinkingOrb } from './ThinkingOrb';
 

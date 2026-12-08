@@ -183,6 +183,7 @@
   "Attachment processing": "Melléklet feldolgozása",
   "Attach": "Csatolás",
   "Attach files": "Fájlok csatolása",
+  "Take photo": "Fénykép készítése",
   "Uploaded to DeepTutor": "Feltöltve a DeepTutorba",
   "Sending to DeepTutor": "Küldés a DeepTutorba",
   "Sending to document parser": "Küldés a dokumentumfeldolgozónak",
@@ -6915,5 +6916,8 @@
   "Sponsor": "Szponzor",
   "Get ModelGo Key": "ModelGo kulcs beszerzése",
   "Configure in Settings": "Beállítás a Beállításokban",
-  "partners.invocationDeclined": "Elutasítva"
+  "partners.invocationDeclined": "Elutasítva",
+  "Edit materials": "Anyagok szerkesztése",
+  "Changes apply from the next turn. Modules and progress are unchanged.": "A módosítások a következő körben lépnek életbe. A modulok és a haladás változatlan marad.",
+  "Some attached materials are no longer available and will be removed when you save:": "Néhány csatolt anyag már nem érhető el, és mentéskor eltávolításra kerül:"
 }

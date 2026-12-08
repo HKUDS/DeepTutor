@@ -6933,5 +6933,9 @@
   "PaddleOCR AI Studio": "PaddleOCR no AI Studio",
   "AI Studio access token": "Token de acesso ao AI Studio",
   "Send PDFs and images to PaddleOCR AI Studio for layout-aware Markdown extraction.": "Envie arquivos PDF e imagens ao PaddleOCR AI Studio para extrair o conteúdo em Markdown levando em conta o layout.",
-  "partners.invocationDeclined": "Recusado"
+  "partners.invocationDeclined": "Recusado",
+  "Take photo": "Tirar foto",
+  "Edit materials": "Editar materiais",
+  "Changes apply from the next turn. Modules and progress are unchanged.": "As alterações aplicam-se a partir do próximo turno. Módulos e progresso permanecem inalterados.",
+  "Some attached materials are no longer available and will be removed when you save:": "Alguns materiais anexados já não estão disponíveis e serão removidos ao guardar:"
 }

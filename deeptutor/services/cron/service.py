@@ -393,8 +393,19 @@ class CronService:
     async def _tick(self) -> None:
         self._load()
         now = _now_ms()
-        for job in list(self._jobs.values()):
-            if not job.enabled or not job.state.next_run_at_ms:
+        due_ids = [
+            job.id
+            for job in self._jobs.values()
+            if job.enabled and job.state.next_run_at_ms and job.state.next_run_at_ms <= now
+        ]
+        for job_id in due_ids:
+            # Each run awaits a whole model turn, and any worker may cancel or
+            # edit a job meanwhile. Re-read the store before every run so a job
+            # that was cancelled, disabled or rescheduled since the tick began
+            # is judged by its current state, not by the tick's first snapshot.
+            self._load()
+            job = self._jobs.get(job_id)
+            if job is None or not job.enabled or not job.state.next_run_at_ms:
                 continue
             if job.state.next_run_at_ms > now:
                 continue
