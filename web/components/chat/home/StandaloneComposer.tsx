@@ -337,6 +337,9 @@ function StandaloneComposerImpl({
   const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBaseSummary[]>(
     [],
   );
+  const [knowledgeBasesLoaded, setKnowledgeBasesLoaded] = useState(false);
+  const knowledgeBasesRequest = useRef(0);
+  const mountedRef = useRef(true);
   const [llmOptions, setLLMOptions] = useState<LLMOption[]>([]);
   const [activeLLMDefault, setActiveLLMDefault] = useState<LLMSelection | null>(
     null,
@@ -349,20 +352,60 @@ function StandaloneComposerImpl({
   const [llmOptionsError, setLLMOptionsError] = useState(false);
 
   useEffect(() => {
-    let cancelled = false;
-    const run = async () => {
-      try {
-        const list = await listKnowledgeBases({ force: false });
-        if (!cancelled) setKnowledgeBases(list);
-      } catch {
-        if (!cancelled) setKnowledgeBases([]);
-      }
-    };
-    void run();
+    mountedRef.current = true;
     return () => {
-      cancelled = true;
+      mountedRef.current = false;
     };
   }, []);
+
+  const refreshKnowledgeBases = useCallback(
+    async (options?: { force?: boolean }) => {
+      const request = ++knowledgeBasesRequest.current;
+      try {
+        const list = await listKnowledgeBases({
+          force: options?.force ?? false,
+        });
+        if (!mountedRef.current || request !== knowledgeBasesRequest.current) {
+          return;
+        }
+        setKnowledgeBases(list);
+        setKnowledgeBasesLoaded(true);
+      } catch {
+        if (!mountedRef.current || request !== knowledgeBasesRequest.current) {
+          return;
+        }
+        setKnowledgeBasesLoaded(false);
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    void refreshKnowledgeBases();
+  }, [refreshKnowledgeBases]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const refresh = () => {
+      void refreshKnowledgeBases({ force: true });
+    };
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    window.addEventListener("focus", refresh);
+    window.addEventListener("pageshow", refresh);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("pageshow", refresh);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+    };
+  }, [refreshKnowledgeBases]);
+
+  const availableKbNames = useMemo(
+    () => new Set(knowledgeBases.map(knowledgeBaseRef)),
+    [knowledgeBases],
+  );
 
   // Connected subagents arrive as `type: subagent` knowledge bases and travel
   // the same request path, but they are a different question — "who else
@@ -429,6 +472,24 @@ function StandaloneComposerImpl({
     },
     [controlledKnowledgeBases, onKnowledgeBasesChange],
   );
+
+  // A physical KB delete does not cascade into persisted session preferences.
+  // Reconcile only after a successful fetch: an empty result then means every
+  // KB was deleted, while a failed request must keep the existing selection.
+  useEffect(() => {
+    if (!knowledgeBasesLoaded) return;
+    const pruned = selectedKnowledgeBases.filter((name) =>
+      availableKbNames.has(name),
+    );
+    if (pruned.length !== selectedKnowledgeBases.length) {
+      applyKnowledgeBases(pruned);
+    }
+  }, [
+    applyKnowledgeBases,
+    availableKbNames,
+    knowledgeBasesLoaded,
+    selectedKnowledgeBases,
+  ]);
 
   // Click-outside handlers for menu chrome (cap / space).
   useEffect(() => {
