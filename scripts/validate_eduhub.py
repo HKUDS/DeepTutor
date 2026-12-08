@@ -13,10 +13,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
+from pathlib import Path
 import re
 import subprocess
 import sys
-from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 EDUHUB_DIR = ROOT / "eduhub"
@@ -163,7 +163,9 @@ def check_pr_ownership(base_ref: str, author_login: str, author_id: int) -> list
     maintainers = load_maintainers()
     author_lower = author_login.strip().lower()
     if author_lower in maintainers:
-        print(f"PR author @{author_login} is in eduhub/MAINTAINERS.json; moderation override enabled.")
+        print(
+            f"PR author @{author_login} is in eduhub/MAINTAINERS.json; moderation override enabled."
+        )
         return errors
 
     proc = subprocess.run(
@@ -214,9 +216,8 @@ def check_pr_ownership(base_ref: str, author_login: str, author_id: int) -> list
         base_collabs = {str(c).lower() for c in base_data.get("collaborators", [])}
 
         is_owner = (
-            (isinstance(base_owner_id, int) and base_owner_id > 0 and base_owner_id == author_id)
-            or (base_owner_id == 0 and base_owner.lower() == author_lower)
-        )
+            isinstance(base_owner_id, int) and base_owner_id > 0 and base_owner_id == author_id
+        ) or (base_owner_id == 0 and base_owner.lower() == author_lower)
         is_collab = author_lower in base_collabs
 
         if not is_owner and not is_collab:
@@ -270,9 +271,7 @@ def main() -> int:
         if not args.author_login or not args.author_id:
             errors.append("Missing PR_AUTHOR_LOGIN or PR_AUTHOR_ID for ownership verification.")
         else:
-            errors.extend(
-                check_pr_ownership(args.base_ref, args.author_login, int(args.author_id))
-            )
+            errors.extend(check_pr_ownership(args.base_ref, args.author_login, int(args.author_id)))
 
     if errors:
         for err in errors:
