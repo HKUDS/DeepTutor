@@ -29,7 +29,7 @@
   <a href="README_PL.md"><img alt="Polski" height="40" src="https://img.shields.io/badge/Polski-CDCFD4"></a>
 </p>
 
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](../../LICENSE) [![GitHub release](https://img.shields.io/github/v/release/HKUDS/DeepTutor?style=flat-square&color=brightgreen)](https://github.com/HKUDS/DeepTutor/releases) [![arXiv](https://img.shields.io/badge/arXiv-2604.26962-b31b1b?style=flat-square&logo=arxiv&logoColor=white)](https://arxiv.org/abs/2604.26962) [![Discord](https://img.shields.io/badge/Discord-Community-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/eRsjPgMU4t) [![Feishu](https://img.shields.io/badge/Feishu-Group-00D4AA?style=flat-square&logo=feishu&logoColor=white)](../../Communication.md) [![WeChat](https://img.shields.io/badge/WeChat-Group-07C160?style=flat-square&logo=wechat&logoColor=white)](https://github.com/HKUDS/DeepTutor/issues/78)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](../../LICENSE) [![GitHub release](https://img.shields.io/github/v/release/HKUDS/DeepTutor?style=flat-square&color=brightgreen)](https://github.com/HKUDS/DeepTutor/releases) [![arXiv](https://img.shields.io/badge/arXiv-2604.26962-b31b1b?style=flat-square&logo=arxiv&logoColor=white)](https://arxiv.org/abs/2604.26962) [![Discord](https://img.shields.io/badge/Discord-Community-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/eRsjPgMU4t) [![Feishu](https://img.shields.io/badge/Feishu-Group-00D4AA?style=flat-square&logo=feishu&logoColor=white)](../../assets/figs/community/feishu-group.png) [![WeChat](https://img.shields.io/badge/WeChat-Group-07C160?style=flat-square&logo=wechat&logoColor=white)](https://ucn26x8r4a7l.feishu.cn/wiki/DmEJwWEowimznCkcdeycLGhunCg?from=from_copylink)
 
 [主要功能](#-主要功能) · [開始使用](#-開始使用) · [探索](#-探索-deeptutor) · [CLI](#️-deeptutor-cli--代理程式原生介面) · [生態系](#-生態系--eduhub-與技能社群) · [社群](#-社群)
 
@@ -42,6 +42,49 @@
 <div align="center">
 <img src="../../assets/figs/web-dev/overview.png" alt="DeepTutor 首頁與工作區導覽" width="900">
 </div>
+
+### 贊助商與合作夥伴
+
+#### 贊助商
+
+<table>
+  <tr>
+    <td width="240" align="center" valign="middle">
+      <a href="https://modelgo.ai/?utm_source=deeptutor&amp;utm_medium=sponsorship&amp;utm_content=readme&amp;campaign_id=deeptutor&amp;ad_group_id=readme">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="../../assets/figs/partners/modelgo-dark.svg">
+          <source media="(prefers-color-scheme: light)" srcset="../../assets/figs/partners/modelgo.svg">
+          <img src="../../assets/figs/partners/modelgo.svg" alt="ModelGo" height="38">
+        </picture>
+      </a>
+    </td>
+    <td valign="middle">ModelGo 是一個 AI API 平台，提供對主流模型的統一存取，包括 Claude、GPT、Gemini 與 DeepSeek（v4.1 Flash 享 6 折優惠）。<a href="https://modelgo.ai/?utm_source=deeptutor&amp;utm_medium=sponsorship&amp;utm_content=readme&amp;campaign_id=deeptutor&amp;ad_group_id=readme">註冊帳號</a>，儲值最高可享 $25 贈金。</td>
+  </tr>
+</table>
+
+#### 合作夥伴
+
+<p align="center">
+  <a href="https://modelscope.cn/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../../assets/figs/partners/modelscope-dark.png">
+      <source media="(prefers-color-scheme: light)" srcset="../../assets/figs/partners/modelscope.png">
+      <img src="../../assets/figs/partners/modelscope.png" alt="ModelScope" height="26">
+    </picture>
+  </a>
+  &nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://www.siliconflow.cn/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../../assets/figs/partners/siliconflow-dark.svg">
+      <source media="(prefers-color-scheme: light)" srcset="../../assets/figs/partners/siliconflow.svg">
+      <img src="../../assets/figs/partners/siliconflow.svg" alt="SiliconFlow" height="26">
+    </picture>
+  </a>
+</p>
+
+<p align="center">
+  <a href="#贊助商與合作夥伴政策">為什麼我會看到這個？</a>
+</p>
 
 ### 📰 最新消息
 
@@ -68,6 +111,18 @@ DeepTutor 是代理程式原生的學習工作區，在同一個可擴充系統�
 
 選擇符合你使用 DeepTutor 方式的安裝路徑。透過終端機安裝的版本共用同一個執行環境目錄：私有設定會儲存在啟動目錄下的 `data/user/settings/`；若明確設定 `DEEPTUTOR_HOME` 或 `deeptutor start --home`，則改儲存在該位置。啟動應用程式後，請在 **Settings → Providers** 與 **Language models** 設定供應商與模型。
 
+### 讓代理程式為你完成設定
+
+將這段提示詞複製到可存取你 DeepTutor 安裝環境終端機的代理程式（例如 Codex 或 Claude Code）：
+
+```text
+Help me configure my existing DeepTutor installation: https://github.com/HKUDS/DeepTutor.
+First read SKILL.md and docs-for-dev/AGENT_SETUP.md in the matching checkout (or in that repository if no local source is available).
+Identify the installation, version, running instance, account, and runtime home. Reuse my environment and preserve existing files, settings, and pending drafts.
+Help me connect a provider and select a chat model; configure embedding, search, and other services only as needed. Ask for missing model choices or credential sources; do not ask me to paste API keys into chat or print them.
+Follow the guide and the installed CLI's --help to configure and verify this same instance. Finish with what changed, actual check results, and any remaining steps.
+```
+
 <details>
 <summary><b>桌面版 — macOS 與 Windows（預覽）</b></summary>
 
@@ -80,6 +135,7 @@ DeepTutor 是代理程式原生的學習工作區，在同一個可擴充系統�
 | **搭載 Apple Silicon 的 Mac** | `macos-arm64` | 開啟 DMG，將 **Open DeepTutor** 拖入 **Applications**。 |
 | **搭載 Intel 的 Mac** | `macos-x64` | 開啟 DMG，將 **Open DeepTutor** 拖入 **Applications**。 |
 | **Windows x64** | `windows-x64` | 執行 Setup `.exe`，或解壓縮可攜版 ZIP 並啟動 `Open DeepTutor.exe`。 |
+| **Linux x64** | `linux-x64` | 執行 `.AppImage`，或安裝 `.deb` 套件。 |
 
 Windows 預覽構建未經簽署，可能會顯示 SmartScreen 警告。簽署、本機資料與原始碼構建方式請參閱[桌面版指南](../../apps/desktop/README.md)。
 
@@ -201,7 +257,7 @@ Chat 是預設能力，也是大多數工作的起點。單一對話可以進行
 
 使用者可切換的工具包括 `brainstorm`、`web_search`、`paper_search`、`zotero_search`、`reason` 與 `geogebra_analysis`；設定對應的生成模型後，還會有 `imagegen` 與 `videogen`。`rag`、`kb_files`、`knowledge_frontier`、`read_source`、`read_memory`、`write_memory`、`read_skill`、`load_tools`、`exec`、`web_fetch`、`ask_user`、`list_favorites`、`save_favorite`、`write_note`、`search_notes`、`question_bank`、`github`、`consult_subagent`、`workspace_list`、`workspace_read`、`workspace_search`、`workspace_present` 與 `workspace_export` 等情境式工具，會在回合具有相符情境時自動掛載。
 
-情境分成兩類：**固定的工作階段情境**（能力、工作區或課程、工具、知識庫、角色設定、模型，以及 Reading／Mastery 狀態）會延續到後續回合；**參照**（檔案、聊天記錄、書籍、閱讀章節、筆記本、選定的題庫題目、匯入的代理程式）則從 `+` 選單加入，預設只用於單一回合，固定後則用於每一回合。語音按鈕只會轉錄目前的訊息。
+情境分成兩類：**固定的工作階段情境**（能力、工作區或課程、工具、知識庫、角色設定、模型及其支援的推理強度，以及 Reading／Mastery 狀態）會延續到後續回合；**參照**（檔案、聊天記錄、書籍、閱讀章節、筆記本、選定的題庫題目、匯入的代理程式）則從 `+` 選單加入，預設只用於單一回合，固定後則用於每一回合。語音按鈕只會轉錄目前的訊息。
 
 **僅輸出推理時的額度限制。** 當內部推理耗盡輸出額度，卻未產生回答或工具操作時，共用代理程式迴圈會重試一次。預設的 `prompt` 策略會維持原額度。若要立即停止，請在執行環境的 `settings/agents.yaml` 中，於 `capabilities.chat.reasoning_budget_recovery` 下設定 `strategy: stop`。明確提高額度可協助需要更多空間的模型，但也可能增加延遲與用量：
 
@@ -216,6 +272,8 @@ capabilities:
 ```
 
 恢復額度必須高於一般輸出上限，且不得超過 131072；請選擇模型支援的數值。此設定只套用於一次恢復呼叫，保留既有的回合數與請求逾時限制，也不改變推理強度。軌跡會記錄策略、舊／新上限、每次呼叫的實際額度與累計用量。可見回答遭截斷時仍沿用一般的續寫流程。使用實驗性的 `typescript-native` 執行階段時，明確設定 `stop` 或 `increase_output_budget` 策略，會在回合開始前選用共用的 Python effects host 搭配 TypeScript 排程器；結果中會說明此相容性原因。
+
+Python 歷史記錄建構器也會在濃縮後執行歷史記錄預算計畫。若保留的完整往返對話仍超過額度，該回合會在生成回答前以 `history_budget_exceeded` 停止。已儲存的訊息與工具呼叫／結果配對會保持完整；請開始新對話，或縮短先前過大的往返對話後繼續。此歷史記錄額度與模型完整的情境視窗容量分開計算。
 
 在完整安裝組合中，Home 讓 **Chat**、**Ask Questions**、**Quiz**、**Visualize** 與 **Video Lesson** 一鍵可達；用於建立附引用報告的 **Research** 與提供完整推理解題的 **Solve**，則位於 *More Capabilities* 之下。選取回答中的文字即可開啟 **Little Tutor**，這個專注的側邊欄對話會保持巢狀依附於來源對話。至少傳送三則訊息後，空間允許時左側邊界會為每個問題顯示一個刻度；將游標懸停可預覽、點擊可跳回，或使用 **Alt/Option + ↑/↓** 在問題之間移動。
 
@@ -276,6 +334,8 @@ Learning 是目前工作區的學習區域。從 **Learning → New learning** �
 
 Book 會將選定來源轉換成互動式**活書**；它不是靜態 PDF，而是由具型別區塊組成的閱讀環境。書籍可從知識庫、Favorites、題庫或聊天記錄建立；生成內容前，建立流程會先提出章節大綱，讓你審視整體架構，而非直接接受無從確認的單次輸出。
 
+若只輸入主題，Book 會使用所設定模型的一般知識。若要納入網路上的最新資訊，請先在 Chat 中使用 Web Search 研究該主題，再於建立書籍時選取該對話作為來源。只輸入主題時，Book 不會自動執行 Web Search 或 Web Fetch。
+
 <p align="center">
 <img src="../../assets/figs/web-dev/book-quiz.png" alt="Book 測驗區塊" width="31%">
 &nbsp;
@@ -284,7 +344,7 @@ Book 會將選定來源轉換成互動式**活書**；它不是靜態 PDF，而�
 <img src="../../assets/figs/web-dev/book-widget.png" alt="Book 互動式元件區塊" width="31%">
 </p>
 
-每章都會編譯成可編輯的具型別區塊：文字、提示框、測驗、單字卡、時間軸、程式碼、圖表、互動式 HTML、動畫、概念圖、深入探討與使用者筆記，並有自己的 Page Chat。你可以插入、移動、重新生成、重寫區塊或切換其型別；選取的段落會進入可供檢視的學習摘錄收件匣。即使管理員將書籍以唯讀或共同編輯方式共享，每位讀者的進度、書籤、測驗嘗試、學習摘錄與 Page Chat 仍為私有；共享書籍仍只能由管理員刪除。任何書籍皆可匯出為 Markdown，長時間的編譯可暫停並續行，`deeptutor book health` 會標記來源漂移，`deeptutor book refresh-fingerprints` 則會更新來源基準。
+每章都會編譯成可編輯的具型別區塊：文字、提示框、測驗、單字卡、時間軸、程式碼、圖表、互動式 HTML、動畫、概念圖、深入探討與使用者筆記，並有自己的 Page Chat。你可以檢視並復原章或節的編輯，插入、移動、重新生成、重寫或切換區塊；選取的段落會進入學習摘錄收件匣。即使管理員將書籍以唯讀或共同編輯方式共享，每位讀者的進度、書籤、測驗嘗試、學習摘錄與 Page Chat 仍為私有；共享書籍仍只能由管理員刪除。任何書籍皆可匯出為 Markdown，長時間的編譯可暫停並續行，`deeptutor book health` 會標記來源漂移，`deeptutor book refresh-fingerprints` 則會更新來源基準。
 
 </details>
 
@@ -315,6 +375,8 @@ Resources 是目前工作區中可重複使用的資源庫。在這裡保留原�
 內建的 LightRAG 引擎可透過 `pip install 'deeptutor[rag-lightrag]'` 安裝；此額外套件包含明確支援的 LightRAG SDK，但不會安裝 MinerU。若需要結構化解析，請在 Document Parsing 中另行選擇 MinerU，並設定其雲端模式，或安裝目前的本機 CLI。MinerU 支援 PDF、常見點陣圖格式、DOCX、PPTX 與 XLSX；舊版 `magic-pdf` 仍僅支援 PDF。Text-only 與其他解析引擎不需要 MinerU。
 
 原生 LightRAG 的查詢與增量索引，需要已發布索引所記錄的 embedding 設定，包括模型、維度與端點身分。若該設定有變更，請還原原始設定，或以目前的 embedding 重建索引；未記錄 embedding 身分的索引則必須重建。知識庫詳細資料與索引版本檢視會顯示恢復指引，檔案仍可正常檢視與下載。
+
+帶有明確向量索引的 OpenAI 相容 HTTP embedding 回應，會還原為輸入順序。重複、缺漏或無效的索引會在向量進入索引建立流程前遭到拒絕；不含索引的代理回應則保留位置順序。若閘道先前曾回傳順序變動且帶有索引的向量，請重建受影響的索引，以取代舊的文字／向量對應關係。既有索引檔案會予以保留。
 
 **評估知識庫。** 有多種引擎可選擇時，「哪個引擎在這裡檢索得最好？」需要實際測量，而 `deeptutor kb eval` 就能回答這個問題。建立 QA 資料集（每行一個 JSON 物件，包含 `query` 與理想檢索應回傳的 `gold` 段落），再使用 `deeptutor kb eval <name> --dataset qa.jsonl --top-k 5 [--mode hybrid] [--save baseline.json]` 評估知識庫。每個案例都透過與聊天回合相同的路徑檢索，依完全相同的文字或詞彙重疊程度，將排序後的引用與標準段落配對（可用 `--min-ratio` 調整門檻；不評估語意等價性），並回報 **Recall@k／Precision@k／nDCG@k／MRR／MAP／Hit@k**。指標是依排序計算的純函式，無須模型評判輸出。使用 `deeptutor kb eval-diff baseline.json candidate.json` 比較已儲存的報告，查看各指標與各案例的變化。在 `kb eval` 中使用 `--rewrite off` 或 `--rewrite standalone`，可比較原始查詢與改寫後的查詢；報告會保留查詢改寫紀錄。搜尋失敗的案例（例如缺少索引或憑證錯誤）不會計分，而是另外回報，避免拉低平均值。PageIndex 透過推理進行檢索，不回傳已排序的區塊，因此不納入評估。
 
@@ -383,7 +445,7 @@ Personalization 會隨帳號跨工作區沿用。你可以選擇導師應如何�
 <img src="../../assets/figs/web-dev/agents.png" alt="DeepTutor My Agents 工作區" width="900">
 </div>
 
-**連接即時代理程式** — Claude Code、Codex、Grok CLI、Antigravity、Kimi、opencode、MiMo Code、Hermes Agent、OpenClaw、DeepSeek Harness 或一位 Partner — 並從 Chat 回合中諮詢它。DeepTutor 會執行選定的代理程式，透過 `consult_subagent` 將其工作即時串流至 Activity 面板；Agent chip 或 `@` 會讓此連線持續附著於工作階段。本機代理程式執行框架使用各自的驗證、工作目錄與工作階段儲存機制。
+**連接即時代理程式** — Claude Code、Codex、Grok CLI、Antigravity、Kimi、opencode、MiMo Code、Hermes Agent、OpenClaw、DeepSeek Harness、已設定的 ACP 代理程式或一位 Partner — 並從 Chat 回合中諮詢它。DeepTutor 會執行選定的代理程式，透過 `consult_subagent` 將其工作即時串流至 Activity 面板；Agent chip 或 `@` 會讓此連線持續附著於工作階段。本機代理程式執行框架使用各自的驗證、工作目錄與工作階段儲存機制。
 
 **匯入過往對話** — 將 ChatGPT、Claude Code 與 Codex 的對話匯入為可搜尋、可繼續的參照。ChatGPT 使用官方的 `conversations.json` 匯出檔；Claude 記錄依專案或工作目錄選取，Codex 記錄則依日期選取。透過 `+` → My Agents 參照匯入的對話，而不會將其變成 DeepTutor 自己的口吻。
 
@@ -657,6 +719,10 @@ deeptutor chat                              # restart the CLI; use start for an 
 
 </details>
 
+### Agent plugin
+
+Codex 可從 [plugin marketplace](../../.agents/plugins/marketplace.json) 安裝 [`plugins/deeptutor`](../../plugins/deeptutor)。此外掛程式將 [CLI 技能](../../SKILL.md)納入為 `deeptutor-cli`，並新增 `deeptutor-setup`（基於 [AGENT_SETUP.md](../../docs-for-dev/AGENT_SETUP.md)）與 `deeptutor-knowledge-bases`。
+
 ## 🧩 生態系 — EduHub 與技能社群
 
 DeepTutor 技能採用開放的 **Agent-Skills** 格式，也就是包含 `SKILL.md` 操作手冊（YAML frontmatter＋Markdown）與選用參考檔案的資料夾。這個格式並非 DeepTutor 專屬，因此任何支援此格式的 registry 都能成為你的技能庫來源。DeepTutor 內建我們以教育為核心的技能 registry **[EduHub](https://eduhub.deeptutor.info/)**，並將其設為預設 hub。
@@ -718,21 +784,9 @@ deeptutor skill install clawhub:udiedrichsen/stock-analysis
 
 </details>
 
-## 🤝 開放原始碼合作夥伴
+## 贊助商與合作夥伴政策
 
-<p align="center">
-  <a href="https://github.com/VectifyAI/PageIndex" target="_blank">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="../../assets/figs/partners/pageindex-mark-dark.svg">
-      <source media="(prefers-color-scheme: light)" srcset="../../assets/figs/partners/pageindex-mark.svg">
-      <img src="../../assets/figs/partners/pageindex-mark.svg" alt="PageIndex" height="38">
-    </picture>
-  </a>
-</p>
-
-<p align="center">
-  使用代碼：<b><code>DEEPTUTOR20</code></b> — 首次 <a href="https://developer.pageindex.ai/">PageIndex 訂閱</a>可享 20 美元折扣！
-</p>
+我們希望 DeepTutor 能夠獨立、自由且有效率地持續迭代，而我們的贊助商讓這一切成為可能。我們歡迎任何形式的贊助，並會為贊助商提供我們所能給予的曝光與支持。我們也同樣歡迎開放原始碼合作夥伴。透過與開放原始碼社群的合作與交流，我們希望能持續發掘有價值的迭代方向，共同打造富有價值的生態系。由贊助商或合作夥伴提供的內容一律會明確標示。
 
 ## 🌐 社群
 
@@ -743,6 +797,17 @@ deeptutor skill install clawhub:udiedrichsen/stock-analysis
     <td align="center"><a href="https://github.com/pancacake"><img src="https://avatars.githubusercontent.com/u/150592536?v=4&s=80" width="80" height="80" alt="Bingxi Zhao"><br><strong>Bingxi Zhao</strong></a></td>
     <td align="center"><a href="https://github.com/TyrionH-is-coding"><img src="https://avatars.githubusercontent.com/u/275607548?v=4&s=80" width="80" height="80" alt="Xingyu Hou"><br><strong>Xingyu Hou</strong></a></td>
     <td align="center"><a href="https://github.com/zzhtx258"><img src="https://avatars.githubusercontent.com/u/175302980?v=4&s=80" width="80" height="80" alt="Jiahao Zhang"><br><strong>Jiahao Zhang</strong></a></td>
+    <td align="center"><a href="https://github.com/ZQR1101"><img src="https://avatars.githubusercontent.com/u/278034003?v=4&s=80" width="80" height="80" alt="ZQR1101"><br><strong>ZQR1101</strong></a></td>
+    <td align="center"><a href="https://github.com/zszz3"><img src="https://avatars.githubusercontent.com/u/91608029?v=4&s=80" width="80" height="80" alt="zszz3"><br><strong>zszz3</strong></a></td>
+    <td align="center"><a href="https://github.com/AleFlyX"><img src="https://avatars.githubusercontent.com/u/167876494?v=4&s=80" width="80" height="80" alt="AleFlyX"><br><strong>AleFlyX</strong></a></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="https://github.com/Qiuner"><img src="https://avatars.githubusercontent.com/u/149919158?v=4&s=80" width="80" height="80" alt="Qiuner"><br><strong>Qiuner</strong></a></td>
+    <td align="center"><a href="https://github.com/OrdoAbChao7"><img src="https://avatars.githubusercontent.com/u/58732249?v=4&s=80" width="80" height="80" alt="OrdoAbChao7"><br><strong>OrdoAbChao7</strong></a></td>
+    <td align="center"><a href="https://github.com/JinhangHE126"><img src="https://avatars.githubusercontent.com/u/92627816?v=4&s=80" width="80" height="80" alt="JinhangHE126"><br><strong>JinhangHE126</strong></a></td>
+    <td align="center"><a href="https://github.com/panghufattiger996-maker"><img src="https://avatars.githubusercontent.com/u/273328597?v=4&s=80" width="80" height="80" alt="panghufattiger996-maker"><br><strong>panghufattiger996-maker</strong></a></td>
+    <td align="center"><a href="https://github.com/LIziak112"><img src="https://avatars.githubusercontent.com/u/129184753?v=4&s=80" width="80" height="80" alt="LIziak112"><br><strong>LIziak112</strong></a></td>
+    <td align="center"><a href="https://github.com/Frant1cc"><img src="https://avatars.githubusercontent.com/u/159453313?v=4&s=80" width="80" height="80" alt="Frant1cc"><br><strong>Frant1cc</strong></a></td>
   </tr>
 </table>
 

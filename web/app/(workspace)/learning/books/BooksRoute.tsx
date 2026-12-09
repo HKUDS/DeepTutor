@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
-import { ArrowLeft, Loader2, MessageSquare } from 'lucide-react'
+import { ArrowLeft, ListTree, Loader2, MessageSquare } from 'lucide-react'
 import { notify } from '@/lib/notifications'
 import { randomUuid } from '@/lib/random-uuid'
 import { learningLibrary } from '@/lib/learning-library'
@@ -19,6 +19,7 @@ import type {
   BookDepth,
   BookDetail,
   BookProposal,
+  GenerationTiming,
   Page,
   Spine,
   LearningCapture,
@@ -27,6 +28,7 @@ import { RESET_BOOK_PROGRESS, emptyBookProgress, reduceBookEvent } from '@/lib/b
 import { bookEventKind, bookEventPageId, useBookStream } from '@/lib/use-book-stream'
 
 import BookChatPanel from './components/BookChatPanel'
+import BookStructureEditor from './components/BookStructureEditor'
 import BookCreator from './components/BookCreator'
 import BookHealthBanner from './components/BookHealthBanner'
 import BookLibrary from './components/BookLibrary'
@@ -115,6 +117,7 @@ function BookPageInner() {
   const [booksError, setBooksError] = useState<string | null>(null)
   const [view, setView] = useState<View>(requestedBookId ? 'opening' : requestedLearningCreation() ? 'creator' : 'list')
 
+  const [structureOpen, setStructureOpen] = useState(false)
   const [selectedBookId, setSelectedBookId] = useState<string | null>(null)
   const selectionRequestRef = useRef(0)
   const [detail, setDetail] = useState<BookDetail | null>(null)
@@ -136,6 +139,9 @@ function BookPageInner() {
   const [pendingDeepDiveTopic, setPendingDeepDiveTopic] = useState<string | null>(null)
   const [chatOpen, setChatOpen] = useState(Boolean(requestedChatId))
   const [shownChatId, setShownChatId] = useState(requestedChatId)
+  // Below `lg` the chapter rail becomes a modal drawer; above it stays inline.
+  const [chaptersOpen, setChaptersOpen] = useState(false)
+  const chaptersButtonRef = useRef<HTMLButtonElement | null>(null)
   if (shownChatId !== requestedChatId) {
     setShownChatId(requestedChatId)
     if (requestedChatId) setChatOpen(true)
@@ -146,6 +152,29 @@ function BookPageInner() {
   const [supplementingBlockId, setSupplementingBlockId] = useState<string | null>(null)
   const [learningCaptures, setLearningCaptures] = useState<LearningCapture[]>([])
   const [loadingLearningCaptures, setLoadingLearningCaptures] = useState(false)
+
+  const closeChapters = useCallback(() => {
+    setChaptersOpen(false)
+    window.requestAnimationFrame(() => chaptersButtonRef.current?.focus())
+  }, [])
+
+  useEffect(() => {
+    if (!chaptersOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeChapters()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [chaptersOpen, closeChapters])
+
+  useEffect(() => {
+    const wide = window.matchMedia('(min-width: 1024px)')
+    const onChange = () => {
+      if (wide.matches) setChaptersOpen(false)
+    }
+    wide.addEventListener('change', onChange)
+    return () => wide.removeEventListener('change', onChange)
+  }, [])
 
   // Phase 5 — live BookEngine progress timeline state.
   const [progress, dispatchProgress] = useReducer(reduceBookEvent, null, emptyBookProgress)
@@ -225,14 +254,20 @@ function BookPageInner() {
   }, [])
 
   /** Replace one page in-place, leaving the rest of the book untouched. */
-  const mergePage = useCallback((page: Page) => {
+  const mergePage = useCallback((page: Page, generation?: GenerationTiming | null) => {
     setDetail(current => {
       if (!current || current.book.id !== page.book_id) return current
       const index = current.pages.findIndex(p => p.id === page.id)
       if (index < 0) return current
       const pages = [...current.pages]
       pages[index] = page
-      return { ...current, pages }
+      return {
+        ...current,
+        pages,
+        generation: generation && current.generation
+          ? { ...current.generation, ...generation }
+          : current.generation,
+      }
     })
   }, [])
 
@@ -245,8 +280,8 @@ function BookPageInner() {
     async (pageId: string) => {
       if (!selectedBookId) return
       try {
-        const { page } = await bookApi.getPage(selectedBookId, pageId)
-        mergePage(page)
+        const { page, generation } = await bookApi.getPage(selectedBookId, pageId)
+        mergePage(page, generation)
       } catch (err) {
         console.error('hydratePage failed:', err)
       }
@@ -652,6 +687,7 @@ function BookPageInner() {
           )
           applyBookRevision(book_revision)
           mergePage(page)
+          schedulePageRefresh(pageId)
         }
         try {
           await run()
@@ -675,7 +711,10 @@ function BookPageInner() {
         setCompilingPageId(current => (current === pageId ? null : current))
       }
     },
-    [selectedBookId, canEditBook, currentRevision, applyBookRevision, mergePage, loadBookDetail, t]
+    [
+      selectedBookId, canEditBook, currentRevision, applyBookRevision, mergePage,
+      schedulePageRefresh, loadBookDetail, t,
+    ]
   )
 
   const handleSelectPage = useCallback(
@@ -1008,6 +1047,13 @@ function BookPageInner() {
       )
     })
 
+  const refreshAfterEdit = async () => {
+    if (!selectedBookId) return
+    const data = await loadBookDetail(selectedBookId)
+    if (selectedPageId && data.pages.some(page => page.id === selectedPageId)) await hydratePage(selectedPageId)
+    else setSelectedPageId(data.pages[0]?.id || null)
+  }
+
   // ── Render ─────────────────────────────────────────────────────────
 
   // A client-side route change may arrive before the next book's detail.
@@ -1018,28 +1064,111 @@ function BookPageInner() {
   const openBook = detail?.book || pendingBook || null
   return (
     <div className="flex h-full w-full min-w-0 flex-col">
-      {/* 「书 / this book」: the book switches to the others from the bar. */}
-      {requestedBookId && openBook && (
-        <div className="flex min-w-0 shrink-0 items-center">
-          <BookCrumb id={openBook.id} label={openBook.title || t('Untitled book')} />
+      {/* 「书 / this book」: the book switches to the others from the bar. The
+          row keeps its height before the detail lands so the reader does not
+          jump when the crumb appears. */}
+      {requestedBookId && (
+        <div
+          className={`min-w-0 shrink-0 items-center ${
+            detail?.spine && canEditBook ? "flex min-h-[30px]" : "flex min-h-[30px] lg:hidden"
+          }`}
+        >
+          {openBook ? (
+            <BookCrumb id={openBook.id} label={openBook.title || t('Untitled book')} />
+          ) : (
+            <div
+              aria-hidden
+              className="h-[30px] w-40 animate-pulse rounded-md bg-[var(--muted)]"
+            />
+          )}
+          <div className="ml-auto flex shrink-0 items-center gap-2 pl-2">
+            {displayView === 'reader' && (
+              <button
+                ref={chaptersButtonRef}
+                type="button"
+                onClick={() => setChaptersOpen(true)}
+                aria-haspopup="dialog"
+                aria-expanded={chaptersOpen}
+                aria-controls="book-chapters-drawer"
+                className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)]/40 hover:text-[var(--foreground)] lg:hidden"
+              >
+                <ListTree className="h-3.5 w-3.5" />
+                {t('Chapters')}
+              </button>
+            )}
+            {detail?.spine && canEditBook && (
+              <button
+                className="mr-1 text-xs sm:text-sm"
+                onClick={() => setStructureOpen(true)}
+              >
+                {t('Edit book structure')}
+              </button>
+            )}
+          </div>
         </div>
       )}
-      <div className="flex min-h-0 min-w-0 flex-1">
-      {displayView !== 'list' && displayView !== 'creator' && displayView !== 'opening' && (
-        <BookSidebar
-          book={detail?.book || pendingBook || null}
-          onBackToLibrary={() => void handleSelectBook(null)}
-          pages={detail?.pages || []}
-          selectedPageId={selectedPageId}
-          onSelectPage={handleSelectPage}
-          onRebuild={detail && canEditBook ? () => void handleRebuildBook() : undefined}
-          rebuilding={rebuildingBook}
-          visitedPageIds={detail?.progress.visited_page_ids}
-          bookmarkedPageIds={detail?.progress.bookmarked_page_ids}
-        />
+
+      {chaptersOpen && displayView === 'reader' && (
+        <div className="fixed inset-0 z-[60] lg:hidden">
+          <div
+            aria-hidden
+            className="absolute inset-0 bg-[var(--overlay)]"
+            onClick={closeChapters}
+          />
+          <div
+            id="book-chapters-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('Chapters')}
+            className="absolute inset-y-0 left-0 w-[232px] max-w-[86vw] bg-[var(--secondary)] shadow-xl"
+          >
+            <BookSidebar
+              book={detail?.book || pendingBook || null}
+              onBackToLibrary={() => {
+                setChaptersOpen(false)
+                void handleSelectBook(null)
+              }}
+              pages={detail?.pages || []}
+              selectedPageId={selectedPageId}
+              onSelectPage={pageId => {
+                setChaptersOpen(false)
+                handleSelectPage(pageId)
+              }}
+              onRebuild={detail && canEditBook ? () => void handleRebuildBook() : undefined}
+              rebuilding={rebuildingBook}
+              visitedPageIds={detail?.progress.visited_page_ids}
+              bookmarkedPageIds={detail?.progress.bookmarked_page_ids}
+              onClose={closeChapters}
+            />
+          </div>
+        </div>
       )}
 
-      <main className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-[var(--background)]">
+      <div className="flex min-h-0 min-w-0 flex-1">
+      {displayView === 'opening' && (
+        <div
+          aria-hidden
+          className="hidden w-[232px] shrink-0 lg:block"
+        />
+      )}
+      {displayView !== 'list' && displayView !== 'creator' && displayView !== 'opening' && (
+        <div className="hidden shrink-0 lg:flex">
+          <BookSidebar
+            book={detail?.book || pendingBook || null}
+            onBackToLibrary={() => void handleSelectBook(null)}
+            pages={detail?.pages || []}
+            selectedPageId={selectedPageId}
+            onSelectPage={handleSelectPage}
+            onRebuild={detail && canEditBook ? () => void handleRebuildBook() : undefined}
+            rebuilding={rebuildingBook}
+            visitedPageIds={detail?.progress.visited_page_ids}
+            bookmarkedPageIds={detail?.progress.bookmarked_page_ids}
+          />
+        </div>
+      )}
+
+      <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-[var(--background)]">
+        {structureOpen && detail?.spine && canEditBook && <BookStructureEditor key={detail.book.id} detail={detail} onChanged={refreshAfterEdit} onClose={() => setStructureOpen(false)} />}
         {/* One slot, one place, every view. The predecessor put a gradient
             progress card *inside* the creator's scrolling content and a
             second chip floating over the corner, so starting generation
@@ -1238,7 +1367,7 @@ function BookPageInner() {
         {displayView === 'reader' && !chatOpen && (
           <button
             onClick={() => setChatOpen(true)}
-            className="absolute bottom-4 right-4 inline-flex items-center gap-2 rounded-full bg-[var(--primary)] px-4 py-2 text-sm font-medium text-[var(--primary-foreground)] shadow-lg hover:opacity-90"
+            className="absolute bottom-20 right-4 inline-flex items-center gap-2 rounded-full bg-[var(--primary)] px-4 py-2 text-sm font-medium text-[var(--primary-foreground)] shadow-lg hover:opacity-90"
           >
             <MessageSquare className="h-4 w-4" />
             {t('Chat')}
@@ -1253,9 +1382,10 @@ function BookPageInner() {
             onClose={() => setChatOpen(false)}
             initialSessionId={selectedPageChatSessionId}
             onSessionResolved={sessionId => void handlePageChatSession(sessionId)}
+            onBookChanged={refreshAfterEdit}
           />
         )}
-      </main>
+      </div>
       </div>
     </div>
   )

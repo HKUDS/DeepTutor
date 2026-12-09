@@ -2,19 +2,12 @@
 
 import { useState, type MouseEvent } from 'react'
 import Link from 'next/link'
+import dynamic from 'next/dynamic'
 import { useTranslation } from 'react-i18next'
 import {
-  ArrowLeft,
-  Bookmark,
-  Check,
-  ChevronRight,
-  CornerUpRight,
-  FileDown,
-  FileText,
   MoreHorizontal,
   PanelLeft,
   Pin,
-  PinOff,
   Sparkles,
 } from 'lucide-react'
 import Tooltip from '@/shared/ui/Tooltip'
@@ -22,7 +15,7 @@ import { useMenuPopover } from '@/shared/ui/useMenuPopover'
 import { FeatureCrumb, InstanceCrumb } from '@/components/layout/LocationCrumbs'
 import { useShelfFeature } from '@/components/sidebar/PageBar'
 import type { NotePage, NoteSummary } from '@/lib/notes-api'
-import { pageHasFlashcards } from '../model/flashcards'
+const NotePageMenu = dynamic(() => import('./NotePageMenu'), { ssr: false })
 
 export type NoteSaveStatus = 'Saved' | 'Saving…' | 'Unsaved changes' | 'Save failed'
 
@@ -84,17 +77,7 @@ export default function NoteTopBar({
 }) {
   const { t } = useTranslation()
   const feature = useShelfFeature('/co-writer')
-  const [open, setOpenState] = useState(false)
-  const [moving, setMoving] = useState(false)
-  const [query, setQuery] = useState('')
-  const setOpen = (value: boolean | ((current: boolean) => boolean)) => {
-    const next = typeof value === 'function' ? value(open) : value
-    setOpenState(next)
-    if (!next) {
-      setMoving(false)
-      setQuery('')
-    }
-  }
+  const [open, setOpen] = useState(false)
   const menu = useMenuPopover<HTMLDivElement>(open, setOpen)
   const byId = new Map(pages.map(p => [p.id, p]))
   const ancestors: NoteSummary[] = []
@@ -106,13 +89,6 @@ export default function NoteTopBar({
     ancestors.unshift(parent)
   // Deep pages keep their first and last ancestor; the middle folds away.
   const shown = ancestors.length > 2 ? [ancestors[0], null, ancestors.at(-1)!] : ancestors
-  const targets = pages
-    .filter(p => p.id !== page?.id && !invalidParents.has(p.id))
-    .filter(p => (p.title || '').toLowerCase().includes(query.trim().toLowerCase()))
-  const move = (parent_id: string | null) => {
-    setOpen(false)
-    onMetadata({ parent_id })
-  }
   return (
     <header className="dt-note-topbar">
       <Tooltip label={t(treeOpen ? 'Hide pages' : 'Show pages')} side="bottom">
@@ -205,131 +181,16 @@ export default function NoteTopBar({
           </button>
         </Tooltip>
         {open && page && (
-          <div className="dt-popover dt-note-page-menu" role="menu">
-            {moving ? (
-              <>
-                <button role="menuitem" className="dt-menu-item is-quiet" onClick={() => setMoving(false)}>
-                  <ArrowLeft size={14} />
-                  {t('Move to')}
-                </button>
-                <input
-                  className="dt-note-menu-search"
-                  aria-label={t('Search pages')}
-                  placeholder={t('Search pages…')}
-                  value={query}
-                  autoFocus
-                  onChange={e => setQuery(e.target.value)}
-                />
-                <div className="dt-note-move-list">
-                  {!query.trim() && (
-                    <button
-                      role="menuitem"
-                      className="dt-menu-item"
-                      disabled={busy}
-                      onClick={() => move(null)}
-                    >
-                      <FileText size={14} />
-                      <span className="flex-1 truncate">{t('Top level')}</span>
-                      {!page.parent_id && <Check size={14} />}
-                    </button>
-                  )}
-                  {targets.map(target => (
-                    <button
-                      key={target.id}
-                      role="menuitem"
-                      className="dt-menu-item"
-                      disabled={busy}
-                      onClick={() => move(target.id)}
-                    >
-                      <span className="dt-note-menu-glyph" aria-hidden>
-                        {target.icon || <FileText size={14} />}
-                      </span>
-                      <span className="flex-1 truncate">{target.title || t('Untitled')}</span>
-                      {page.parent_id === target.id && <Check size={14} />}
-                    </button>
-                  ))}
-                  {!targets.length && query.trim() && (
-                    <p className="dt-note-menu-empty">{t('No matching pages')}</p>
-                  )}
-                </div>
-              </>
-            ) : (
-              <>
-                <button
-                  role="menuitem"
-                  className="dt-menu-item"
-                  disabled={busy}
-                  onClick={() => {
-                    setOpen(false)
-                    onMetadata({ pinned: !page.pinned })
-                  }}
-                >
-                  {page.pinned ? <PinOff size={14} /> : <Pin size={14} />}
-                  {t(page.pinned ? 'Unpin' : 'Pin to top')}
-                </button>
-                <button
-                  role="menuitem"
-                  className="dt-menu-item"
-                  disabled={busy}
-                  onClick={() => setMoving(true)}
-                >
-                  <CornerUpRight size={14} />
-                  <span className="flex-1">{t('Move to')}</span>
-                  <ChevronRight size={13} className="opacity-50" />
-                </button>
-                <button
-                  role="menuitem"
-                  className="dt-menu-item"
-                  onClick={() => {
-                    setOpen(false)
-                    onInsertFavorite()
-                  }}
-                >
-                  <Bookmark size={14} />
-                  {t('Insert favorite')}
-                </button>
-                <div className="dt-menu-divider" />
-                <button
-                  role="menuitem"
-                  className="dt-menu-item"
-                  onClick={() => {
-                    setOpen(false)
-                    onExport('md')
-                  }}
-                >
-                  <FileDown size={14} />
-                  {t('Export Markdown')}
-                </button>
-                <button
-                  role="menuitem"
-                  className="dt-menu-item"
-                  onClick={() => {
-                    setOpen(false)
-                    onExport('docx')
-                  }}
-                >
-                  <FileDown size={14} />
-                  <span className="flex-1">{t('Export Word')}</span>
-                </button>
-                {pageHasFlashcards(page.blocks) && (
-                  <button
-                    role="menuitem"
-                    className="dt-menu-item"
-                    onClick={() => {
-                      setOpen(false)
-                      onExport('anki')
-                    }}
-                  >
-                    <FileDown size={14} />
-                    {t('Export flashcards (Anki)')}
-                  </button>
-                )}
-                <p className="dt-note-menu-note">
-                  {t('Word export keeps text and source links; interactive blocks become static.')}
-                </p>
-              </>
-            )}
-          </div>
+          <NotePageMenu
+            page={page}
+            pages={pages}
+            invalidParents={invalidParents}
+            busy={busy}
+            onClose={() => setOpen(false)}
+            onMetadata={onMetadata}
+            onInsertFavorite={onInsertFavorite}
+            onExport={onExport}
+          />
         )}
       </div>
     </header>

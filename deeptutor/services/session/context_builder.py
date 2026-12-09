@@ -28,6 +28,7 @@ from .ask_user_trace import (
 )
 from .model_history import (
     SUMMARY_SNAPSHOT_NAME,
+    has_model_turn,
     history_groups,
     model_turn,
     replay_history,
@@ -35,6 +36,7 @@ from .model_history import (
 )
 from .protocol import SessionStoreProtocol
 from .provider_response_state import normalize_provider_response_state
+from .token_encoding import get_local_encoding
 
 logger = logging.getLogger(__name__)
 
@@ -103,13 +105,21 @@ def sanitize_summary(text: str) -> str:
 
 
 def count_tokens(text: str) -> int:
-    """Estimate token count with tiktoken when available."""
+    """Estimate token count with a locally verified tiktoken when available.
+
+    The encoding comes from :func:`token_encoding.get_local_encoding`, which
+    never starts a download, never blocks, and only ever hands back a
+    ``cl100k_base`` built from locally hash-verified ranks (acquired in the
+    background): while that is pending, or with a cold, disabled or corrupt
+    cache, this stays on the chars/4 heuristic instead of letting
+    ``get_encoding`` hang the event loop on a no-timeout CDN fetch (#2522).
+    """
     if not text:
         return 0
+    encoding = get_local_encoding()
+    if encoding is None:
+        return max(1, len(text) // 4)
     try:
-        import tiktoken
-
-        encoding = tiktoken.get_encoding("cl100k_base")
         return len(encoding.encode(text))
     except Exception:
         return max(1, len(text) // 4)
@@ -147,7 +157,20 @@ def _count_model_context_tokens(value: Any) -> int:
 
 
 def _count_projected_model_tokens(replay: list[dict[str, Any]]) -> int:
-    projected_tokens = _count_model_context_tokens(deduplicate_user_images(replay))
+    projected = deduplicate_user_images(replay)
+    for message in projected:
+        # Chat Completions sends one reasoning field. The store can also keep
+        # the same text in private state so the provider can restore it.
+        reasoning = message.get("reasoning_content")
+        state = message.get("_provider_response_state")
+        if (
+            message.get("role") == "assistant"
+            and isinstance(reasoning, str)
+            and isinstance(state, dict)
+            and reasoning == state.get("reasoning_content")
+        ):
+            del message["reasoning_content"]
+    projected_tokens = _count_model_context_tokens(projected)
     if logger.isEnabledFor(logging.DEBUG):
         logger.debug(
             "History budget: raw_replay_tokens=%d projected_replay_tokens=%d",
@@ -155,6 +178,67 @@ def _count_projected_model_tokens(replay: list[dict[str, Any]]) -> int:
             projected_tokens,
         )
     return projected_tokens
+
+
+def _replay_tokens_with_summary(replay: list[dict[str, Any]], summary: str) -> int:
+    tokens = _count_projected_model_tokens(replay)
+    # The answer loop only appends a summary snapshot if its revision changed.
+    pending = summary_snapshot(summary)
+    if pending is not None:
+        previous = next(
+            (
+                m.get("content")
+                for m in reversed(replay)
+                if m.get("_context_snapshot") == SUMMARY_SNAPSHOT_NAME
+            ),
+            None,
+        )
+        if previous != pending["content"]:
+            tokens += _count_model_context_tokens(pending)
+    return tokens
+
+
+def _fit_tool_arguments(replay: list[dict[str, Any]], summary: str, budget: int) -> int | None:
+    """Omit the fewest large argument payloads on the detached replay that can fit."""
+    marker = '{"_omitted":"Earlier tool arguments omitted to fit the context window."}'
+    marker_tokens = count_tokens(json.dumps(marker))
+    candidates = []
+    for message in replay:
+        calls = message.get("tool_calls") or []
+        state = message.get("_provider_response_state")
+        # Native Responses items and Gemini thought signatures refer to the
+        # original tool round. Keep every call in such a round together.
+        if (isinstance(state, dict) and state.get("responses_output_items")) or any(
+            call.get("extra_content") for call in calls
+        ):
+            continue
+        for call in calls:
+            function = call["function"]
+            arguments = function.get("arguments")
+            if isinstance(arguments, str):
+                savings = count_tokens(json.dumps(arguments, ensure_ascii=False)) - marker_tokens
+                if savings > 0:
+                    candidates.append((savings, function, arguments))
+
+    if not candidates:
+        return None
+    candidates.sort(key=lambda entry: entry[0], reverse=True)
+
+    def measure(omitted: int) -> int:
+        for index, (_, function, original) in enumerate(candidates):
+            function["arguments"] = marker if index < omitted else original
+        return _replay_tokens_with_summary(replay, summary)
+
+    # Measure the complete request, including the summary. Binary search bounds
+    # the number of full tokenizations for exchanges with many tool calls.
+    low, high = 1, len(candidates)
+    while low < high:
+        middle = (low + high) // 2
+        if measure(middle) <= budget:
+            high = middle
+        else:
+            low = middle + 1
+    return measure(low)
 
 
 def trim_incomplete_tail(text: str) -> str:
@@ -264,11 +348,47 @@ class _ContextSummaryAgent(BaseAgent):
         raise NotImplementedError
 
 
+class HistoryBudgetExceeded(ValueError):
+    """Retained history cannot fit without cutting a complete exchange."""
+
+    error_code = "history_budget_exceeded"
+    retryable = False
+
+    def __init__(self, token_count: int, budget: int) -> None:
+        self.token_count = token_count
+        self.budget = budget
+        super().__init__(
+            f"Retained conversation history exceeds its budget ({token_count} estimated tokens "
+            f"for a {budget}-token plan). Start a new conversation or shorten the oversized "
+            "earlier exchange. Stored messages have been preserved."
+        )
+
+
+def without_current_message(
+    messages: list[dict[str, Any]], current_message_id: int | str | None
+) -> list[dict[str, Any]]:
+    """Drop the turn's own saved user row from the end of its history.
+
+    A regenerated turn reuses the user message that is already stored, so the
+    ancestor walk ends on that row. The answer loop appends the turn's user
+    message itself; leaving the stored copy in the history sends the question
+    to the model twice.
+    """
+    if (
+        current_message_id is not None
+        and messages
+        and messages[-1].get("role") == "user"
+        and str(messages[-1].get("id")) == str(current_message_id)
+    ):
+        return messages[:-1]
+    return messages
+
+
 class ContextBuilder:
     """Construct history against a bounded plan plus optional summary trace.
 
-    The budget is a planning target, not destructive truncation: the newest
-    non-empty message is retained even when that single message exceeds it.
+    Older whole exchanges can be omitted from the request. If the remaining
+    exchange still exceeds the plan, fail explicitly and preserve stored data.
     """
 
     def __init__(
@@ -355,7 +475,7 @@ class ContextBuilder:
         route: dict[str, str] | None = None,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         groups = history_groups(messages)
-        if any(model_turn(row) is not None for row in messages):
+        if any(has_model_turn(row) for row in messages):
             # Rebuild each group once, then find the longest fitting suffix.
             # Images are shared across turns: adding per-group costs overcounts
             # repeats, while replaying every growing tail is quadratic work.
@@ -364,7 +484,7 @@ class ContextBuilder:
             while start < end:
                 middle = (start + end) // 2
                 candidate = [message for group in replay_groups[middle:] for message in group]
-                if _count_projected_model_tokens(candidate) <= recent_budget:
+                if self._recent_history_tokens(candidate) <= recent_budget:
                     end = middle
                 else:
                     start = middle + 1
@@ -388,29 +508,27 @@ class ContextBuilder:
         cutoff = len(messages) - len(selected)
         return messages[:cutoff], selected
 
+    def _recent_history_tokens(self, replayed: list[dict[str, Any]]) -> int:
+        """Size a replayed tail when choosing how much history stays exact."""
+        return _count_projected_model_tokens(replayed)
+
     def _model_tokens(
         self,
         messages: list[dict[str, Any]],
         summary: str = "",
         route: dict[str, str] | None = None,
     ) -> int:
-        if any(model_turn(row) is not None for row in messages):
+        if any(has_model_turn(row) for row in messages):
             replayed = replay_history(messages, route=route)
-            tokens = _count_projected_model_tokens(replayed)
-            # The answer loop appends the summary as a trailing snapshot, but
-            # only when it differs from the revision already replayed with the
-            # history. Count what the request will actually carry.
-            pending = summary_snapshot(summary)
-            if pending is not None and not any(
-                item.get("_context_snapshot") == SUMMARY_SNAPSHOT_NAME
-                and item.get("content") == pending["content"]
-                for item in replayed
-            ):
-                tokens += _count_model_context_tokens(pending)
-            return tokens
+            return _replay_tokens_with_summary(replayed, summary)
         return count_tokens(build_history_text(self._build_history(summary, messages))) + sum(
             _provider_response_state_tokens(row) for row in messages
         )
+
+    def _check_history_budget(self, token_count: int, budget: int) -> None:
+        """Validate the final plan; exact-recall builders can defer until projection."""
+        if token_count > budget:
+            raise HistoryBudgetExceeded(token_count, budget)
 
     async def _summarize(
         self,
@@ -599,14 +717,18 @@ class ContextBuilder:
         llm_config: LLMConfig,
         language: str = "en",
         on_event: Callable[[StreamEvent], Awaitable[None]] | None = None,
-        leaf_message_id: int | None = None,
+        leaf_message_id: int | str | None = None,
+        current_message_id: int | str | None = None,
     ) -> ContextBuildResult:
         session = await self.store.get_session(session_id)
         # When ``leaf_message_id`` is given (edit-branch turn), only the
         # ancestor path of that message is included in context — sibling
-        # branches at any depth are excluded.
-        messages = await self.store.get_messages_for_context(
-            session_id, leaf_message_id=leaf_message_id
+        # branches at any depth are excluded. ``current_message_id`` names a
+        # stored user row that this turn is answering (regenerate), which the
+        # answer loop sends as the new user message, not as history.
+        messages = without_current_message(
+            await self.store.get_messages_for_context(session_id, leaf_message_id=leaf_message_id),
+            current_message_id,
         )
         if session is None:
             return ContextBuildResult([], "", "", [], 0, self._history_budget(llm_config))
@@ -779,6 +901,34 @@ class ContextBuilder:
         ):
             retained_groups.pop(0)
             retained_rows = [row for group in retained_groups for row in group]
+        final_tokens = self._model_tokens(retained_rows, stored_summary, route)
+        replay = replay_history(retained_rows, stored_summary, route)
+        try:
+            self._check_history_budget(final_tokens, budget)
+        except HistoryBudgetExceeded:
+            fitted_tokens = _fit_tool_arguments(replay, stored_summary, budget)
+            if fitted_tokens is None:
+                raise
+            final_tokens = fitted_tokens
+            self._check_history_budget(final_tokens, budget)
+            prompts = get_prompt_manager().load_prompts("chat", "context_summary_agent", language)
+            await self._append_event(
+                events,
+                StreamEvent(
+                    type=StreamEventType.PROGRESS,
+                    source="history_replay",
+                    stage="compact_history",
+                    content=prompts["tool_arguments_omitted"],
+                    metadata=build_trace_metadata(
+                        call_id=new_call_id("history-replay"),
+                        phase="compact_history",
+                        label=prompts["history_replay_label"],
+                        call_kind="history_replay",
+                        call_state="complete",
+                    ),
+                ),
+                on_event,
+            )
         final_history = self._build_history(stored_summary, retained_rows)
 
         final_text = build_history_text(final_history)
@@ -787,9 +937,9 @@ class ContextBuilder:
             conversation_summary=stored_summary,
             context_text=final_text,
             events=events,
-            token_count=self._model_tokens(retained_rows, stored_summary, route),
+            token_count=final_tokens,
             budget=budget,
-            model_history=replay_history(retained_rows, stored_summary, route),
+            model_history=replay,
             previous_model_turn=previous_model_turn,
         )
 
@@ -797,6 +947,7 @@ class ContextBuilder:
 __all__ = [
     "ContextBuildResult",
     "ContextBuilder",
+    "HistoryBudgetExceeded",
     "TRUNCATION_GUARD_RATIO",
     "build_history_text",
     "count_tokens",

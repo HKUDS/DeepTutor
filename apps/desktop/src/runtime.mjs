@@ -4,7 +4,7 @@ import { constants } from 'node:fs';
 import path from 'node:path';
 import { validateConfig } from './config.mjs';
 import { ProcessGroup, availablePort, waitReady, probe } from './processes.mjs';
-import { WINDOWS } from './platform.mjs';
+import { WINDOWS, runtimePath } from './platform.mjs';
 
 const SKIP = new Set(['node_modules', 'dist', 'out', 'coverage', 'playwright-report', 'test-results', '.git']);
 
@@ -88,7 +88,7 @@ export class SourceRuntime extends EventEmitter {
       const url = `http://127.0.0.1:${frontendPort}`;
       const env = {
         ...process.env,
-        PATH: [path.dirname(config.nodePath), path.dirname(config.pythonPath), process.env.PATH].filter(Boolean).join(path.delimiter),
+        PATH: runtimePath(config.nodePath, config.pythonPath),
         PYTHONPATH: config.sourcePath,
         PYTHONUNBUFFERED: '1',
         PYTHONDONTWRITEBYTECODE: '1',
@@ -103,6 +103,7 @@ export class SourceRuntime extends EventEmitter {
       delete env.DEEPTUTOR_LAUNCHER_PID;
       delete env.ELECTRON_RUN_AS_NODE;
       delete env.PYTHONHOME;
+      delete env.DEEPTUTOR_DESKTOP_FILE_KEY;
       await this.group.run(config.pythonPath, ['-m', 'deeptutor_cli.main', 'init', '--non-interactive', '--home', config.runtimeHome],
         { cwd: config.runtimeHome, env });
       let auth = {};
@@ -124,7 +125,14 @@ export class SourceRuntime extends EventEmitter {
       this.update({ step: 'startingCore' });
       this.backend = this.group.spawn(config.pythonPath,
         ['-m', 'deeptutor_cli.main', 'serve', '--host', '127.0.0.1', '--port', String(backendPort)],
-        { cwd: config.runtimeHome, env });
+        {
+          cwd: config.runtimeHome,
+          stopOnStdinClose: WINDOWS,
+          env: {
+            ...env, DEEPTUTOR_DESKTOP_FILE_KEY: process.env.DEEPTUTOR_DESKTOP_FILE_KEY,
+            DEEPTUTOR_DESKTOP_STOP_ON_STDIN_CLOSE: WINDOWS ? '1' : undefined,
+          },
+        });
       await waitReady(`${backendURL}/health/ready`, {
         signal: this.controller.signal, alive: () => this.group.alive(this.backend),
       });
@@ -145,17 +153,29 @@ export class SourceRuntime extends EventEmitter {
           if (this.state.phase === 'ready') void this.fail(new Error('A core process exited. Restart the core.'));
         });
       }
-      this.monitor = setInterval(async () => {
-        if (this.checking || this.state.phase !== 'ready') return;
-        this.checking = true;
-        try {
-          this.misses = await probe(`${backendURL}/health/ready`) ? 0 : (this.misses ?? 0) + 1;
-          if (this.misses >= 3 && this.state.phase === 'ready') await this.fail(new Error('The core failed three health checks in a row. Restart the core.'));
-        } finally { this.checking = false; }
-      }, 10000);
+      this.monitor = setInterval(() => void this.checkHealth(backendURL), 10000);
     } catch (error) {
       if (this.state.phase !== 'stopping' && this.state.phase !== 'stopped') await this.fail(error);
     }
+  }
+
+  async checkHealth(backendURL) {
+    if (this.checking || this.state.phase !== 'ready') return;
+    this.checking = true;
+    try {
+      const healthy = await probe(`${backendURL}/health/ready`, { timeout: 10000 });
+      if (this.state.phase !== 'ready') return;
+      if (healthy) {
+        if (this.unhealthySince !== undefined) this.group.log('[desktop] Core health recovered.\n');
+        this.unhealthySince = undefined;
+        return;
+      }
+      // Readiness can stall during local work; a missed deadline is not a process exit.
+      this.unhealthySince ??= Date.now();
+      const elapsed = Date.now() - this.unhealthySince;
+      this.group.log(`[desktop] Core health probe failed; recovery wait ${Math.floor(elapsed / 1000)}/90 seconds.\n`);
+      if (elapsed >= 90000) await this.fail(new Error('The core remained unresponsive for 90 seconds. Restart the core.'));
+    } finally { this.checking = false; }
   }
 
   async fail(error) {

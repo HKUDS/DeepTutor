@@ -22,6 +22,7 @@ export const PROVIDER_ICONS: Readonly<Record<string, ProviderIconSpec>> = {
   dashscope: { file: "bailian-color.svg" },
   deepseek: { file: "deepseek-color.svg" },
   doubao: { file: "doubao.png" },
+  doubao_custom: { file: "doubao.png" },
   duckduckgo: { file: "duckduckgo.svg" },
   edge: { file: "microsoft-color.svg" },
   you: { file: "youcom.ico" },
@@ -41,6 +42,7 @@ export const PROVIDER_ICONS: Readonly<Record<string, ProviderIconSpec>> = {
   minimax: { file: "minimax-color.svg" },
   minimax_anthropic: { file: "minimax-color.svg" },
   mistral: { file: "mistral-color.svg" },
+  modelgo: { file: "modelgo.svg" },
   moonshot: { file: "moonshot.svg", mono: true },
   novita: { file: "novita-official.svg", mono: true },
   nvidia_nim: { file: "nvidia-color.svg" },
@@ -56,10 +58,13 @@ export const PROVIDER_ICONS: Readonly<Record<string, ProviderIconSpec>> = {
   qianfan: { file: "baiducloud-color.svg" },
   requesty: { file: "requesty.png" },
   runcrate: { file: "runcrate.png" },
+  searchapi: { file: "searchapi.svg" },
   searxng: { file: "searxng.svg" },
   serper: { file: "serper.png" },
   serply: { file: "serply.png" },
+  specstream: { file: "specstream.ico" },
   siliconflow: { file: "siliconcloud-color.svg" },
+  standardcompute: { file: "standardcompute.svg" },
   stepfun: { file: "stepfun-color.svg" },
   tavily: { file: "tavily-color.svg" },
   unifically: { file: "unifically.webp" },
@@ -67,6 +72,7 @@ export const PROVIDER_ICONS: Readonly<Record<string, ProviderIconSpec>> = {
   volcengine: { file: "volcengine-color.svg" },
   volcengine_coding_plan: { file: "volcengine-color.svg" },
   volcengine_speech: { file: "volcengine-color.svg" },
+  webrouter: { file: "webrouter.png" },
   xiaomi_mimo: { file: "xiaomimimo.svg", mono: true },
   zhipu: { file: "zhipu-color.svg" },
 };
@@ -102,7 +108,7 @@ const PROVIDER_ALIASES: Readonly<Record<string, string>> = {
 const CHINESE_NAMES: Readonly<Record<string, { name: string; labels: string[] }>> = {
   aihubmix: {"name": "推理时代", "labels": ["AiHubMix"]},
   siliconflow: {"name": "硅基流动", "labels": ["SiliconFlow"]},
-  volcengine: {"name": "火山引擎", "labels": ["VolcEngine", "Volcengine Ark (Seedream)", "Volcengine Ark (Seedance)"]},
+  volcengine: {"name": "火山引擎", "labels": ["VolcEngine", "Volcengine Ark", "Volcengine Ark (Seedream)", "Volcengine Ark (Seedance)"]},
   volcengine_coding_plan: {"name": "火山引擎", "labels": ["VolcEngine Coding Plan"]},
   volcengine_speech: {"name": "火山引擎豆包语音", "labels": ["Volcengine Speech (Doubao)"]},
   deepseek: {"name": "深度求索", "labels": ["DeepSeek"]},
@@ -118,13 +124,24 @@ const CHINESE_NAMES: Readonly<Record<string, { name: string; labels: string[] }>
   qianfan: {"name": "百度智能云千帆", "labels": ["Qianfan", "Baidu Qianfan"]},
   bocha: {"name": "博查", "labels": ["Bocha"]},
   doubao: {"name": "豆包", "labels": ["Doubao"]},
+  doubao_custom: {"name": "豆包搜索 Custom 版", "labels": ["Doubao Search Custom"]},
   codebuddy: {"name": "腾讯代码助手", "labels": ["CodeBuddy/WorkBuddy", "CodeBuddy"]},
   baidu: {"name": "百度", "labels": ["Baidu"]},
+};
+
+const PROVIDER_BADGES: Readonly<Record<string, "Partner" | "Sponsor">> = {
+  siliconflow: "Partner",
+  modelgo: "Sponsor",
 };
 
 export function canonicalProviderBrand(provider?: string | null): string {
   const key = provider?.trim().toLowerCase() ?? "";
   return Object.hasOwn(PROVIDER_ALIASES, key) ? PROVIDER_ALIASES[key] : key;
+}
+
+export function providerBadge(provider?: string | null): "Partner" | "Sponsor" | undefined {
+  const key = canonicalProviderBrand(provider);
+  return Object.hasOwn(PROVIDER_BADGES, key) ? PROVIDER_BADGES[key] : undefined;
 }
 
 export function providerIconSpec(provider?: string | null): ProviderIconSpec | undefined {

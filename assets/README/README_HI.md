@@ -29,9 +29,9 @@
   <a href="README_PL.md"><img alt="Polski" height="40" src="https://img.shields.io/badge/Polski-CDCFD4"></a>
 </p>
 
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](../../LICENSE) [![GitHub release](https://img.shields.io/github/v/release/HKUDS/DeepTutor?style=flat-square&color=brightgreen)](https://github.com/HKUDS/DeepTutor/releases) [![arXiv](https://img.shields.io/badge/arXiv-2604.26962-b31b1b?style=flat-square&logo=arxiv&logoColor=white)](https://arxiv.org/abs/2604.26962) [![Discord](https://img.shields.io/badge/Discord-Community-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/eRsjPgMU4t) [![Feishu](https://img.shields.io/badge/Feishu-Group-00D4AA?style=flat-square&logo=feishu&logoColor=white)](../../Communication.md) [![WeChat](https://img.shields.io/badge/WeChat-Group-07C160?style=flat-square&logo=wechat&logoColor=white)](https://github.com/HKUDS/DeepTutor/issues/78)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](../../LICENSE) [![GitHub release](https://img.shields.io/github/v/release/HKUDS/DeepTutor?style=flat-square&color=brightgreen)](https://github.com/HKUDS/DeepTutor/releases) [![arXiv](https://img.shields.io/badge/arXiv-2604.26962-b31b1b?style=flat-square&logo=arxiv&logoColor=white)](https://arxiv.org/abs/2604.26962) [![Discord](https://img.shields.io/badge/Discord-Community-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/eRsjPgMU4t) [![Feishu](https://img.shields.io/badge/Feishu-Group-00D4AA?style=flat-square&logo=feishu&logoColor=white)](../../assets/figs/community/feishu-group.png) [![WeChat](https://img.shields.io/badge/WeChat-Group-07C160?style=flat-square&logo=wechat&logoColor=white)](https://ucn26x8r4a7l.feishu.cn/wiki/DmEJwWEowimznCkcdeycLGhunCg?from=from_copylink)
 
-[विशेषताएं](#-मुख्य-विशेषताएं) · [शुरू करें](#-शुरू-करें) · [एक्सप्लोर करें](#-deeptutor-को-एक्सप्लोर-करें) · [CLI](#️-deeptutor-cli--एजेंट-नेटिव-इंटरफेस) · [इकोसिस्टम](#-इकोसिस्टम--eduhub-और-skills-community) · [समुदाय](#-समुदाय)
+[विशेषताएं](#-मुख्य-विशेषताएं) · [शुरू करें](#-शुरू-करें) · [एक्सप्लोर करें](#-deeptutor-को-एक्सप्लोर-करें) · [CLI](#%EF%B8%8F-deeptutor-cli--एजेंट-नेटिव-इंटरफेस) · [इकोसिस्टम](#-इकोसिस्टम--eduhub-और-skills-community) · [समुदाय](#-समुदाय)
 
 </div>
 
@@ -42,6 +42,49 @@
 <div align="center">
 <img src="../../assets/figs/web-dev/overview.png" alt="DeepTutor Home और workspace नेविगेशन" width="900">
 </div>
+
+### प्रायोजक और भागीदार
+
+#### प्रायोजक
+
+<table>
+  <tr>
+    <td width="240" align="center" valign="middle">
+      <a href="https://modelgo.ai/?utm_source=deeptutor&amp;utm_medium=sponsorship&amp;utm_content=readme&amp;campaign_id=deeptutor&amp;ad_group_id=readme">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="../../assets/figs/partners/modelgo-dark.svg">
+          <source media="(prefers-color-scheme: light)" srcset="../../assets/figs/partners/modelgo.svg">
+          <img src="../../assets/figs/partners/modelgo.svg" alt="ModelGo" height="38">
+        </picture>
+      </a>
+    </td>
+    <td valign="middle">ModelGo एक AI API platform है जो Claude, GPT, Gemini, और DeepSeek सहित mainstream models तक unified access प्रदान करता है (v4.1 Flash पर 40% छूट)। <a href="https://modelgo.ai/?utm_source=deeptutor&amp;utm_medium=sponsorship&amp;utm_content=readme&amp;campaign_id=deeptutor&amp;ad_group_id=readme">साइन अप करें</a> और top up करने पर $25 तक का bonus पाएं।</td>
+  </tr>
+</table>
+
+#### भागीदार
+
+<p align="center">
+  <a href="https://modelscope.cn/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../../assets/figs/partners/modelscope-dark.png">
+      <source media="(prefers-color-scheme: light)" srcset="../../assets/figs/partners/modelscope.png">
+      <img src="../../assets/figs/partners/modelscope.png" alt="ModelScope" height="26">
+    </picture>
+  </a>
+  &nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://www.siliconflow.cn/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../../assets/figs/partners/siliconflow-dark.svg">
+      <source media="(prefers-color-scheme: light)" srcset="../../assets/figs/partners/siliconflow.svg">
+      <img src="../../assets/figs/partners/siliconflow.svg" alt="SiliconFlow" height="26">
+    </picture>
+  </a>
+</p>
+
+<p align="center">
+  <a href="#प्रायोजकों-और-भागीदारों-की-नीतियां">मुझे यह क्यों दिख रहा है?</a>
+</p>
 
 ### 📰 समाचार
 
@@ -68,6 +111,18 @@ DeepTutor एक agent-native learning workspace है जो tutoring, researc
 
 DeepTutor उपयोग करने के अपने पसंदीदा तरीके के अनुसार installation path चुनें। Terminal-based installs एक runtime home share करते हैं: private settings launch directory के नीचे `data/user/settings/` में रहती हैं, या explicitly set करने पर `DEEPTUTOR_HOME` / `deeptutor start --home` के नीचे। App शुरू करने के बाद, **Settings → Providers** और **Language models** में provider और model configure करें।
 
+### अपने एजेंट से सेटअप कराएं
+
+इस prompt को ऐसे agent में copy करें जिसके पास आपके DeepTutor installation तक terminal access हो, जैसे Codex या Claude Code:
+
+```text
+Help me configure my existing DeepTutor installation: https://github.com/HKUDS/DeepTutor.
+First read SKILL.md and docs-for-dev/AGENT_SETUP.md in the matching checkout (or in that repository if no local source is available).
+Identify the installation, version, running instance, account, and runtime home. Reuse my environment and preserve existing files, settings, and pending drafts.
+Help me connect a provider and select a chat model; configure embedding, search, and other services only as needed. Ask for missing model choices or credential sources; do not ask me to paste API keys into chat or print them.
+Follow the guide and the installed CLI's --help to configure and verify this same instance. Finish with what changed, actual check results, and any remaining steps.
+```
+
 <details>
 <summary><b>Desktop — macOS और Windows (Preview)</b></summary>
 
@@ -80,6 +135,7 @@ Development previews के लिए सफल [Desktop Release workflow run](h
 | **Apple Silicon वाला Mac** | `macos-arm64` | DMG खोलें और **Open DeepTutor** को **Applications** में drag करें। |
 | **Intel वाला Mac** | `macos-x64` | DMG खोलें और **Open DeepTutor** को **Applications** में drag करें। |
 | **Windows x64** | `windows-x64` | Setup `.exe` चलाएं, या portable ZIP extract करके `Open DeepTutor.exe` launch करें। |
+| **Linux x64** | `linux-x64` | `.AppImage` चलाएं, या `.deb` package install करें। |
 
 Windows preview builds unsigned हैं और SmartScreen warning दिखा सकते हैं। Signing, local data, और source builds के लिए [desktop guide](../../apps/desktop/README.md) देखें।
 
@@ -152,7 +208,7 @@ deeptutor init --cli
 deeptutor chat
 ```
 
-Core में Chat, Ask Questions, CLI, और SDK शामिल हैं; अन्य capabilities और management commands के लिए उनके matching feature modules चाहिए। Current `dev` source installation और optional dependencies के लिए [CLI-only guide](https://docs.deeptutor.info/get-started/cli-only/) देखें। नीचे दिया [CLI reference](#️-deeptutor-cli--एजेंट-नेटिव-इंटरफेस) one-shot runs और machine-readable output cover करता है।
+Core में Chat, Ask Questions, CLI, और SDK शामिल हैं; अन्य capabilities और management commands के लिए उनके matching feature modules चाहिए। Current `dev` source installation और optional dependencies के लिए [CLI-only guide](https://docs.deeptutor.info/get-started/cli-only/) देखें। नीचे दिया [CLI reference](#%EF%B8%8F-deeptutor-cli--एजेंट-नेटिव-इंटरफेस) one-shot runs और machine-readable output cover करता है।
 
 </details>
 
@@ -201,7 +257,7 @@ Tutor जरूरत के अनुसार tools call करता है �
 
 User-toggleable tools हैं `brainstorm`, `web_search`, `paper_search`, `zotero_search`, `reason`, और `geogebra_analysis` — साथ ही `imagegen` और `videogen` जब आप matching generation model configure करें। Contextual tools जैसे `rag`, `kb_files`, `knowledge_frontier`, `read_source`, `read_memory`, `write_memory`, `read_skill`, `load_tools`, `exec`, `web_fetch`, `ask_user`, `list_favorites`, `save_favorite`, `write_note`, `search_notes`, `question_bank`, `github`, `consult_subagent`, `workspace_list`, `workspace_read`, `workspace_search`, `workspace_present`, और `workspace_export` तब automatically mount होते हैं जब turn के पास सही context हो।
 
-Context दो प्रकार की होती है: **sticky session context** (capability, workspace या course, tools, knowledge bases, persona, model, और Reading / Mastery state) turns के पार persist करती है; **references** (files, chat history, books, reading sections, notebooks, चुनी हुई question-bank entries, imported agents) default रूप से एक turn के लिए `+` menu से आते हैं, या pin करने पर हर turn में। Voice button केवल current message को transcribe करता है।
+Context दो प्रकार की होती है: **sticky session context** (capability, workspace या course, tools, knowledge bases, persona, model और supported reasoning effort, और Reading / Mastery state) turns के पार persist करती है; **references** (files, chat history, books, reading sections, notebooks, चुनी हुई question-bank entries, imported agents) default रूप से एक turn के लिए `+` menu से आते हैं, या pin करने पर हर turn में। Voice button केवल current message को transcribe करता है।
 
 **केवल reasoning में output budget खत्म होने पर।** जब internal reasoning पूरा output budget खर्च कर दे, लेकिन कोई answer या tool action न दे, तो साझा agent loop एक बार retry करता है। Default `prompt` strategy वही budget बनाए रखती है। तुरंत रुकने के लिए runtime के `settings/agents.yaml` में `capabilities.chat.reasoning_budget_recovery` के तहत `strategy: stop` सेट करें। जिन models को अधिक जगह चाहिए, उनके लिए स्पष्ट रूप से बड़ा budget मदद कर सकता है, लेकिन इससे latency और usage बढ़ सकते हैं:
 
@@ -216,6 +272,8 @@ capabilities:
 ```
 
 Recovery limit सामान्य output limit से अधिक और अधिकतम 131072 होनी चाहिए; अपने model द्वारा समर्थित मान चुनें। यह केवल एक recovery call पर लागू होती है, मौजूदा round और request-timeout सीमाएं बनाए रखती है, और reasoning effort नहीं बदलती। Trace में policy, पुरानी/नई limits, हर call का effective budget और accumulated usage दर्ज होते हैं। दिखाई देने वाला answer अधूरा कटने पर सामान्य continuation ही उपयोग होता है। Experimental `typescript-native` runtime में, स्पष्ट `stop` या `increase_output_budget` policy turn शुरू होने से पहले साझा Python effects host और TypeScript scheduler का चयन करती है; result में compatibility के इस कारण की जानकारी मिलती है।
+
+Python history builder condensation के बाद भी अपना history plan लागू करता है। यदि सुरक्षित रखा गया कोई पूरा exchange अब भी उस budget से बड़ा है, तो answer generation से पहले turn `history_budget_exceeded` के साथ रुक जाता है। Stored messages और tool-call/result pairs ज्यों के त्यों रहते हैं; आगे बढ़ने के लिए नई conversation शुरू करें या पहले के बहुत बड़े exchange को छोटा करें। यह history allowance model की पूरी context-window capacity से अलग है।
 
 Full profile में Home से **Chat**, **Ask Questions**, **Quiz**, **Visualize** और **Video Lesson** एक क्लिक में खुलते हैं; cited reports के लिए **Research** और worked reasoning के लिए **Solve**, *More Capabilities* के नीचे रहते हैं। किसी answer में text select करके **Little Tutor** खोलें — एक focused sidebar thread जो source conversation के नीचे nested रहता है। कम से कम तीन messages भेजने पर, जगह होने पर left gutter हर question के लिए एक tick दिखाता है; preview के लिए hover करें, वापस जाने के लिए click करें, या questions के बीच जाने के लिए **Alt/Option + ↑/↓** उपयोग करें।
 
@@ -276,6 +334,8 @@ Learning current workspace का study area है। **Learning → New learni
 
 Book selected sources को एक interactive **living book** में बदलता है — एक static PDF नहीं, बल्कि typed blocks से बना एक reading environment। एक book knowledge bases, Favorites, question banks, या chat history से शुरू हो सकती है; creation flow content generate होने से पहले एक chapter outline propose करता है, इसलिए आप blind one-shot output accept करने की बजाय shape review करते हैं।
 
+अगर आप केवल कोई topic दर्ज करते हैं, तो Book configured model के general knowledge का उपयोग करता है। Web से ताज़ा जानकारी शामिल करने के लिए, पहले Chat से Web Search के साथ उस topic पर research करने को कहें, फिर book बनाते समय उस conversation को source के रूप में चुनें। जब आप कोई topic दर्ज करते हैं, तो Book अपने आप Web Search या Web Fetch नहीं चलाता।
+
 <p align="center">
 <img src="../../assets/figs/web-dev/book-quiz.png" alt="पुस्तक quiz block" width="31%">
 &nbsp;
@@ -284,7 +344,7 @@ Book selected sources को एक interactive **living book** में बद
 <img src="../../assets/figs/web-dev/book-widget.png" alt="पुस्तक interactive widget block" width="31%">
 </p>
 
-हर chapter editable typed blocks में compile होता है — text, callouts, quizzes, flash cards, timelines, code, figures, interactive HTML, animations, concept graphs, deep dives, और user notes — और उसका अपना Page Chat होता है। किसी block को insert, move, regenerate, rewrite, या उसका type switch करें; selected passages review की जा सकने वाली learning-capture inbox में जाते हैं। Progress, bookmarks, quiz attempts, captures, और Page Chat हर reader के लिए private रहते हैं, भले admin की book read-only या collaborative editing के लिए share की गई हो; shared deletion admin-only रहता है। कोई भी book Markdown में export हो सकती है, लंबी compiles pause और resume होती हैं, `deeptutor book health` source drift flag करता है, और `deeptutor book refresh-fingerprints` source baseline refresh करता है।
+हर chapter editable typed blocks में compile होता है — text, callouts, quizzes, flash cards, timelines, code, figures, interactive HTML, animations, concept graphs, deep dives, और user notes — और उसका अपना Page Chat होता है। Chapter या section edits की review करें और उन्हें undo करें; blocks को insert, move, regenerate, rewrite या switch करें; selected passages learning-capture inbox में जाते हैं। Progress, bookmarks, quiz attempts, captures, और Page Chat हर reader के लिए private रहते हैं, भले admin की book read-only या collaborative editing के लिए share की गई हो; shared deletion admin-only रहता है। कोई भी book Markdown में export हो सकती है, लंबी compiles pause और resume होती हैं, `deeptutor book health` source drift flag करता है, और `deeptutor book refresh-fingerprints` source baseline refresh करता है।
 
 </details>
 
@@ -315,6 +375,8 @@ KB बनाते समय, आप **नया create** कर सकते �
 Built-in LightRAG engine `pip install 'deeptutor[rag-lightrag]'` से install होता है। उस extra में supported LightRAG SDK शामिल है लेकिन यह MinerU install नहीं करता। Document Parsing में MinerU को स्वतंत्र रूप से चुनें और structured parsing चाहिए हो तो या तो इसका cloud mode configure करें या इसका current local CLI install करें। MinerU PDF, common raster images, DOCX, PPTX, और XLSX स्वीकार करता है; legacy `magic-pdf` command PDF-only रहता है। Text-only और बाकी parsing engines को MinerU की जरूरत नहीं होती।
 
 Native LightRAG queries और incremental indexing को उस embedding configuration की जरूरत होती है जो published index द्वारा record की गई है, जिसमें model, dimension, और endpoint identity शामिल हैं। अगर यह बदल जाती है, तो original configuration restore करें या current embedding के साथ rebuild करें; जिन indexes में recorded embedding identity नहीं है उन्हें rebuild करना जरूरी है। Knowledge-base detail और index-version views recovery guidance दिखाते हैं, जबकि files viewing और download के लिए उपलब्ध रहती हैं।
+
+Explicit vector indices वाली OpenAI-compatible HTTP embedding responses को input order में वापस रखा जाता है। Repeated, missing या invalid indices को vectors की indexing से पहले reject किया जाता है; indices के बिना आने वाली proxy responses positional ordering बनाए रखती हैं। यदि किसी gateway ने पहले indexed vectors को बदले हुए क्रम में लौटाया था, तो प्रभावित indexes को rebuild करें ताकि उनके पुराने text/vector associations बदले जा सकें। Existing index files सुरक्षित रहती हैं।
 
 **Knowledge base का मूल्यांकन।** कई engines उपलब्ध हों, तो “यहां कौन सबसे अच्छा retrieval करता है?” का जवाब परीक्षण से मिलता है — `deeptutor kb eval` यही करता है। एक QA set लिखें (हर line पर एक JSON object: एक `query` और `gold` passages जो आदर्श retrieval में मिलने चाहिए), फिर `deeptutor kb eval <name> --dataset qa.jsonl --top-k 5 [--mode hybrid] [--save baseline.json]` से KB का मूल्यांकन करें। हर case उसी path से retrieve होता है जो chat turn उपयोग करता है; उसके ranked citations को exact text या lexical overlap से gold passages के साथ match किया जाता है (thresholds `--min-ratio` से बदले जा सकते हैं; semantic equivalence का मूल्यांकन नहीं होता), और run **Recall@k / Precision@k / nDCG@k / MRR / MAP / Hit@k** report करता है। Metrics ranking पर pure functions हैं; कोई model output को judge नहीं करता। हर metric और case के बदलाव देखने के लिए saved reports को `deeptutor kb eval-diff baseline.json candidate.json` से compare करें। Original और rewritten queries की तुलना के लिए `kb eval` में `--rewrite off` या `--rewrite standalone` उपयोग करें; reports में rewrite provenance बनी रहती है। जिन cases की search fail हुई (missing index या गलत credentials), उनका score नहीं होता और उन्हें अलग report किया जाता है, जिससे वे averages को नीचे नहीं खींचते। PageIndex retrieval के लिए reasoning उपयोग करता है और ranked chunks नहीं लौटाता, इसलिए उसे शामिल नहीं किया जाता।
 
@@ -383,7 +445,7 @@ Personalization account के साथ सभी workspaces में चल�
 <img src="../../assets/figs/web-dev/agents.png" alt="DeepTutor My Agents कार्यक्षेत्र" width="900">
 </div>
 
-**Live agent connect करें** — Claude Code, Codex, Grok CLI, Antigravity, Kimi, opencode, MiMo Code, Hermes Agent, OpenClaw, DeepSeek Harness, या Partner — और Chat turn से उससे सलाह लें। DeepTutor selected agent चलाता है और `consult_subagent` के जरिए उसके काम को Activity panel में stream करता है; Agent chip या `@` connection को session से जुड़ा रखता है। Local harnesses अपनी authentication, working directory, और session storage उपयोग करते हैं।
+**Live agent connect करें** — Claude Code, Codex, Grok CLI, Antigravity, Kimi, opencode, MiMo Code, Hermes Agent, OpenClaw, DeepSeek Harness, configured ACP agent, या Partner — और Chat turn से उससे सलाह लें। DeepTutor selected agent चलाता है और `consult_subagent` के जरिए उसके काम को Activity panel में stream करता है; Agent chip या `@` connection को session से जुड़ा रखता है। Local harnesses अपनी authentication, working directory, और session storage उपयोग करते हैं।
 
 ChatGPT, Claude Code, और Codex से **पिछली conversations import करें**, searchable, resumable references के रूप में। ChatGPT official `conversations.json` export उपयोग करता है; Claude history project या working directory से, और Codex history date से चुनी जाती है। Imported conversation को `+` → My Agents से reference करें, बिना उसे DeepTutor की अपनी voice में बदले।
 
@@ -659,6 +721,11 @@ deeptutor chat                              # restart the CLI; use start for an 
 
 </details>
 
+### एजेंट प्लगइन
+
+Codex [plugin marketplace](../../.agents/plugins/marketplace.json) से [`plugins/deeptutor`](../../plugins/deeptutor) install कर सकता है। इस plugin में [CLI skill](../../SKILL.md) `deeptutor-cli` के रूप में शामिल है और यह
+`deeptutor-setup` ([AGENT_SETUP.md](../../docs-for-dev/AGENT_SETUP.md) पर आधारित) तथा `deeptutor-knowledge-bases` जोड़ता है।
+
 ## 🧩 इकोसिस्टम — EduHub और Skills Community
 
 DeepTutor skills open **Agent-Skills** format उपयोग करती हैं — एक `SKILL.md` playbook (YAML frontmatter + Markdown) और optional reference files के साथ एक folder। इसमें DeepTutor-specific कुछ नहीं है, इसलिए format बोलने वाली कोई भी registry आपकी library के लिए एक source बन जाती है। DeepTutor **[EduHub](https://eduhub.deeptutor.info/)** के साथ ship होता है — हमारी अपनी education-focused skill registry — default hub के रूप में wired in।
@@ -720,21 +787,9 @@ deeptutor skill install clawhub:udiedrichsen/stock-analysis
 
 </details>
 
-## 🤝 ओपन सोर्स पार्टनर्स
+## प्रायोजकों और भागीदारों की नीतियां
 
-<p align="center">
-  <a href="https://github.com/VectifyAI/PageIndex" target="_blank">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="../../assets/figs/partners/pageindex-mark-dark.svg">
-      <source media="(prefers-color-scheme: light)" srcset="../../assets/figs/partners/pageindex-mark.svg">
-      <img src="../../assets/figs/partners/pageindex-mark.svg" alt="PageIndex" height="38">
-    </picture>
-  </a>
-</p>
-
-<p align="center">
-  कोड का उपयोग करें: <b><code>DEEPTUTOR20</code></b> — अपनी पहली <a href="https://developer.pageindex.ai/">PageIndex subscription</a> पर $20 की छूट पाएं!
-</p>
+हम चाहते हैं कि DeepTutor स्वतंत्र, मुक्त और कुशलता से आगे बढ़ता रहे, और हमारे sponsors इसे संभव बनाते हैं। हम किसी भी रूप में sponsorship का स्वागत करते हैं और sponsors को हर संभव visibility या सहायता प्रदान करते हैं। हम open-source partners का भी स्वागत करते हैं। Open-source community के साथ सहयोग और चर्चा के माध्यम से, हम आगे बढ़ने की मूल्यवान दिशाएं खोजते रहने और मिलकर एक उपयोगी ecosystem बनाने की उम्मीद करते हैं। Sponsors या partners द्वारा दी गई सामग्री हमेशा स्पष्ट रूप से इसी रूप में चिह्नित की जाती है।
 
 ## 🌐 समुदाय
 
@@ -745,6 +800,17 @@ deeptutor skill install clawhub:udiedrichsen/stock-analysis
     <td align="center"><a href="https://github.com/pancacake"><img src="https://avatars.githubusercontent.com/u/150592536?v=4&s=80" width="80" height="80" alt="Bingxi Zhao"><br><strong>Bingxi Zhao</strong></a></td>
     <td align="center"><a href="https://github.com/TyrionH-is-coding"><img src="https://avatars.githubusercontent.com/u/275607548?v=4&s=80" width="80" height="80" alt="Xingyu Hou"><br><strong>Xingyu Hou</strong></a></td>
     <td align="center"><a href="https://github.com/zzhtx258"><img src="https://avatars.githubusercontent.com/u/175302980?v=4&s=80" width="80" height="80" alt="Jiahao Zhang"><br><strong>Jiahao Zhang</strong></a></td>
+    <td align="center"><a href="https://github.com/ZQR1101"><img src="https://avatars.githubusercontent.com/u/278034003?v=4&s=80" width="80" height="80" alt="ZQR1101"><br><strong>ZQR1101</strong></a></td>
+    <td align="center"><a href="https://github.com/zszz3"><img src="https://avatars.githubusercontent.com/u/91608029?v=4&s=80" width="80" height="80" alt="zszz3"><br><strong>zszz3</strong></a></td>
+    <td align="center"><a href="https://github.com/AleFlyX"><img src="https://avatars.githubusercontent.com/u/167876494?v=4&s=80" width="80" height="80" alt="AleFlyX"><br><strong>AleFlyX</strong></a></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="https://github.com/Qiuner"><img src="https://avatars.githubusercontent.com/u/149919158?v=4&s=80" width="80" height="80" alt="Qiuner"><br><strong>Qiuner</strong></a></td>
+    <td align="center"><a href="https://github.com/OrdoAbChao7"><img src="https://avatars.githubusercontent.com/u/58732249?v=4&s=80" width="80" height="80" alt="OrdoAbChao7"><br><strong>OrdoAbChao7</strong></a></td>
+    <td align="center"><a href="https://github.com/JinhangHE126"><img src="https://avatars.githubusercontent.com/u/92627816?v=4&s=80" width="80" height="80" alt="JinhangHE126"><br><strong>JinhangHE126</strong></a></td>
+    <td align="center"><a href="https://github.com/panghufattiger996-maker"><img src="https://avatars.githubusercontent.com/u/273328597?v=4&s=80" width="80" height="80" alt="panghufattiger996-maker"><br><strong>panghufattiger996-maker</strong></a></td>
+    <td align="center"><a href="https://github.com/LIziak112"><img src="https://avatars.githubusercontent.com/u/129184753?v=4&s=80" width="80" height="80" alt="LIziak112"><br><strong>LIziak112</strong></a></td>
+    <td align="center"><a href="https://github.com/Frant1cc"><img src="https://avatars.githubusercontent.com/u/159453313?v=4&s=80" width="80" height="80" alt="Frant1cc"><br><strong>Frant1cc</strong></a></td>
   </tr>
 </table>
 

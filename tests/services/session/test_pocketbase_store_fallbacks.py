@@ -317,6 +317,10 @@ async def test_delete_session_degrades_and_preserves_every_row(flaky_pb) -> None
         session = await store.create_session(session_id="s_del")
         await store.add_message(session["id"], "user", "keep me")
         assert await store.delete_session("s_del") is False
+        client.failures["messages.delete"] = ConnectionError("pb down")
+        with pytest.raises(ConnectionError, match="pb down"):
+            await store.delete_session("s_del", raise_on_error=True)
+        assert await store.delete_session("missing", raise_on_error=True) is False
     assert len(client.collection("sessions").get_full_list()) == 1
     assert len(client.collection("messages").get_full_list()) == 1
 

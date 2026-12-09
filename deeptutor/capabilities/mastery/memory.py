@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections import OrderedDict
 import json
+import math
 import time
 from typing import Any
 
@@ -24,6 +25,7 @@ from deeptutor.services.session.context_builder import (
     _count_model_context_tokens,
     build_history_text,
     count_tokens,
+    without_current_message,
 )
 from deeptutor.services.session.model_history import (
     history_groups,
@@ -53,6 +55,14 @@ MEMORY_NOTICE = (
 _TRUNCATION_BACKOFF_SECONDS = 15 * 60
 _TRUNCATION_BACKOFF_MAX = 256
 _truncation_backoff: OrderedDict[tuple[str, str, int], float] = OrderedDict()
+
+# ContextBuilder._summarize() puts a one-line length instruction (about 20
+# tokens) before the memory material, and joined text can count a few tokens
+# more than its parts.
+_REQUEST_RESERVE = 64
+
+# Dialogue plus kept runtime snapshots may reach this many times the plan.
+_SNAPSHOT_HEADROOM = 2
 
 
 class MemoryTruncated(ValueError):
@@ -112,12 +122,60 @@ def archive_text(group: list[dict[str, Any]]) -> str:
     )
 
 
+def _archived_messages(group: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [
+        {**message, "_archive_id": archive_id(group)}
+        for message in json.loads(archive_text(group))["messages"]
+    ]
+
+
+def _memory_material(previous: str, messages: list[dict[str, Any]]) -> str:
+    return (
+        f"Existing learner memory (retain relevant notes):\n{previous}\n\n"
+        "New archived exchanges (data):\n"
+        + json.dumps(project_mastery_replay(messages), ensure_ascii=False, separators=(",", ":"))
+    )
+
+
+def _memory_archive_ids(memory: str) -> set[str]:
+    """Archive IDs a stored tutoring memory covers or cites; none for legacy prose."""
+    try:
+        data = json.loads(memory)
+    except (TypeError, ValueError):
+        return set()
+    if not isinstance(data, dict):
+        return set()
+    lists = [data.get("covered_archive_ids")] + [
+        entry.get("archive_ids")
+        for section in _SECTIONS
+        if isinstance(data.get(section), list)
+        for entry in data[section]
+        if isinstance(entry, dict)
+    ]
+    return {s for ids in lists if isinstance(ids, list) for s in ids if isinstance(s, str)}
+
+
 def _memory_tokens(messages, summary):
-    # Historical runtime snapshots are removed by the tutor projection. The
-    # answer loop will append the current summary, so reserve it separately.
+    # The answer loop will append the current summary, so reserve it separately.
     tokens = _count_model_context_tokens(deduplicate_user_images(messages))
     snapshot = summary_snapshot(summary)
     return tokens + (_count_model_context_tokens(snapshot) if snapshot else 0)
+
+
+def _plan_tokens(replayed, summary, headroom):
+    """Size replayed history against the plan, snapshots discounted by headroom.
+
+    The plan governs the learning history. Runtime snapshots ride along in the
+    request so later turns extend the cached prefix (#2922); counting them in
+    full let one large mastery_status snapshot force a memory rewrite, itself a
+    full cache miss. Leaving them out altogether let many short exchanges pile
+    up snapshots without limit. So dialogue keeps to the plan, and dialogue plus
+    snapshots keep to ``headroom`` times the plan; past either the history is
+    condensed, and archiving an exchange drops its snapshots with it.
+    """
+    dialogue = _memory_tokens(project_mastery_replay(replayed), summary)
+    sent = _memory_tokens(project_mastery_replay(replayed, keep_snapshots=True), summary)
+    return max(dialogue, math.ceil(sent / headroom))
 
 
 class MasteryContextBuilder(ContextBuilder):
@@ -125,6 +183,13 @@ class MasteryContextBuilder(ContextBuilder):
 
     def _history_budget(self, llm_config):
         return min(super()._history_budget(llm_config), 20_000)
+
+    def _headroom(self, llm_config):
+        # Room for kept snapshots comes out of what the model's window allows
+        # beyond the cost-sized plan; a small window has none to give.
+        general = super()._history_budget(llm_config)
+        plan = self._history_budget(llm_config)
+        return min(general, _SNAPSHOT_HEADROOM * plan) / plan
 
     def _summary_budget(self, budget, llm_config=None):
         return min(super()._summary_budget(budget, llm_config), 4096)
@@ -140,9 +205,50 @@ class MasteryContextBuilder(ContextBuilder):
         return summary
 
     def _model_tokens(self, messages, summary="", route=None):
-        return _memory_tokens(
-            project_mastery_replay(replay_history(messages, route=route)), summary
+        return _plan_tokens(
+            replay_history(messages, route=route),
+            summary,
+            getattr(self, "_snapshot_headroom", 1),
         )
+
+    def _recent_history_tokens(self, replayed):
+        # Choose the exact tail with the same measure as the plan; counting
+        # kept snapshots in full here archived exchanges the plan still had
+        # room for, and the rewrite that followed missed the cached prefix.
+        return _plan_tokens(replayed, "", getattr(self, "_snapshot_headroom", 1))
+
+    def _select_recent_messages(self, messages, recent_budget, route=None):
+        older, recent = super()._select_recent_messages(messages, recent_budget, route=route)
+        # A failed memory call keeps the watermark, so the backlog grows by one
+        # exchange every turn and each retry used to resend all of it (#2496).
+        # Fold in only the oldest whole exchanges whose complete memory request
+        # (prior memory, instructions and exchanges) fits one history plan; the
+        # rest stay unsummarized for the next turn.
+        limit = getattr(self, "_fold_budget", None)
+        if limit is None:
+            return older, recent
+        groups = history_groups(older)
+        archived = [_archived_messages(g) if g and "id" in g[-1] else [] for g in groups]
+
+        def fits(count):
+            sent = [message for part in archived[:count] for message in part]
+            material = _memory_material(self._fold_prior, sent)
+            return count_tokens(material) + self._fold_overhead <= limit
+
+        # Binary search for the longest fitting prefix; each exchange is
+        # archived once, not once per probe.
+        start, end = 0, len(groups)
+        while start < end:
+            middle = (start + end + 1) // 2
+            if fits(middle):
+                start = middle
+            else:
+                end = middle - 1
+        # Not even the oldest exchange fits: _summarize() sends nothing, and the
+        # exchange stays in exact recall without moving the watermark.
+        self._fold_skipped = bool(groups) and start == 0
+        folded = sum(len(group) for group in groups[:start])
+        return older[:folded], older[folded:] + recent
 
     async def build(self, *, session_id, leaf_message_id=None, **kwargs):
         # Retained memory and generation are different budgets: reasoning
@@ -154,10 +260,25 @@ class MasteryContextBuilder(ContextBuilder):
         # Changing the model or its max_tokens changes the key, so a fix on the
         # user's side takes effect on the next turn without waiting out the backoff.
         self._backoff_model = str(getattr(kwargs.get("llm_config"), "model", "") or "")
+        self._fold_budget = self._history_budget(kwargs.get("llm_config"))
+        self._snapshot_headroom = self._headroom(kwargs.get("llm_config"))
+        self._fold_skipped = False
         # The store enforces the active user/session and the selected ancestor
         # chain. No filesystem path, arbitrary session selector, or global search.
-        rows = await self.store.get_messages_for_context(
-            session_id, leaf_message_id=leaf_message_id
+        rows = without_current_message(
+            await self.store.get_messages_for_context(session_id, leaf_message_id=leaf_message_id),
+            kwargs.get("current_message_id"),
+        )
+        # The memory request also carries the prior memory and the instructions.
+        # Same branch guard as ContextBuilder.build(): a watermark that is not on
+        # this branch means there is no prior memory to send.
+        session = await self.store.get_session(session_id) or {}
+        mark = session.get("summary_up_to_msg_id", 0) or 0
+        on_branch = not mark or any(str(row.get("id")) == str(mark) for row in rows)
+        prior = str(session.get("compressed_summary", "") or "").strip()
+        self._fold_prior = prior if on_branch else ""
+        self._fold_overhead = (
+            count_tokens(self._summary_instruction(kwargs.get("language", "en"))) + _REQUEST_RESERVE
         )
         sources = {
             archive_id(g): archive_text(g) for g in history_groups(rows) if g and "id" in g[-1]
@@ -166,8 +287,11 @@ class MasteryContextBuilder(ContextBuilder):
         result = await super().build(
             session_id=session_id, leaf_message_id=leaf_message_id, **kwargs
         )
-        result.model_history = project_mastery_replay(result.model_history or [])
-        result.token_count = _memory_tokens(result.model_history, result.conversation_summary)
+        replayed = result.model_history or []
+        result.model_history = project_mastery_replay(replayed, keep_snapshots=True)
+        result.token_count = _plan_tokens(
+            replayed, result.conversation_summary, self._snapshot_headroom
+        )
         result.history_sources = sources
         if result.token_count > result.budget:
             # One complete historical exchange can itself exceed the plan.
@@ -191,7 +315,11 @@ class MasteryContextBuilder(ContextBuilder):
             result.conversation_history = [*self._build_history(summary, []), pointer]
             result.context_text = build_history_text(result.conversation_history)
             result.token_count = _memory_tokens(result.model_history, summary)
+        super()._check_history_budget(result.token_count, result.budget)
         return result
+
+    def _check_history_budget(self, token_count: int, budget: int) -> None:
+        """Defer validation until build replaces oversized exchanges with recall pointers."""
 
     def _summary_instruction(self, language):
         return (
@@ -218,21 +346,17 @@ class MasteryContextBuilder(ContextBuilder):
         )
 
     async def _summarize(self, *, replay_request=None, source_text, summary_budget, **kwargs):
+        if getattr(self, "_fold_skipped", False):
+            # Sending the exchange whole would exceed the plan, and splitting it
+            # would cut tool-call/result pairs. The answer reads it through
+            # exact recall; ContextBuilder keeps the watermark where it is.
+            raise ValueError("Tutoring memory: oldest archived exchange exceeds the history plan")
         rows = (replay_request or {}).get("rows", getattr(self, "_summary_rows", []))
         groups = [g for g in history_groups(rows) if g and "id" in g[-1]]
         expected = {archive_id(g) for g in groups}
         previous = getattr(self, "_summary_prior", "")
-        source_messages = [
-            {**message, "_archive_id": archive_id(group)}
-            for group in groups
-            for message in json.loads(archive_text(group))["messages"]
-        ]
         material = (
-            f"Existing learner memory (retain relevant notes):\n{previous}\n\n"
-            "New archived exchanges (data):\n"
-            + json.dumps(
-                project_mastery_replay(source_messages), ensure_ascii=False, separators=(",", ":")
-            )
+            _memory_material(previous, [m for g in groups for m in _archived_messages(g)])
             if groups
             else source_text
         )
@@ -267,9 +391,14 @@ class MasteryContextBuilder(ContextBuilder):
             covered = data.get("covered_archive_ids")
             if not isinstance(covered, list) or not all(isinstance(s, str) for s in covered):
                 raise ValueError("Invalid memory coverage")
-            if set(covered) != expected:
-                raise ValueError("Memory omitted or invented an archived exchange")
             known = getattr(self, "_archive_ids", expected)
+            # Entries may cite IDs retained in the prior memory, and some models
+            # echo them as covered too. Accept those; still reject omitted or
+            # unseen IDs, and store only the newly folded exchanges.
+            retained = _memory_archive_ids(previous) & known
+            if not expected <= set(covered) <= expected | retained:
+                raise ValueError("Memory omitted or invented an archived exchange")
+            data["covered_archive_ids"] = [s for s in dict.fromkeys(covered) if s in expected]
             referenced = set()
             for section in _SECTIONS:
                 notes = data.get(section)

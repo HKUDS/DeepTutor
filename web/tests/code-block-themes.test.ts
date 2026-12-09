@@ -9,6 +9,28 @@ import {
   getCodeBlockThemeBackground,
 } from "../components/common/code-block-themes";
 
+test("Notebook uses the Prism palette for every saved theme", () => {
+  const css = readFileSync(
+    path.resolve("features/notes/components/notes.css"),
+    "utf8",
+  );
+  for (const { id, style } of CODE_BLOCK_THEME_OPTIONS) {
+    const backgroundColor = getCodeBlockThemeBackground(style) ?? "#1f2937";
+    const textColor =
+      style['code[class*="language-"]']?.color ??
+      style['pre[class*="language-"]']?.color ??
+      "#e5e7eb";
+    let background = backgroundColor;
+    if (id === "funky") background = `#1f2937 ${backgroundColor}`;
+    if (id === "synthwave84") background = "#1f2937";
+    const selector = id === "oneDark" ? ":root" : `:root[data-code-block-theme='${id}']`;
+    assert.ok(
+      css.includes(`${selector} {\n  --dt-note-code-background: ${background};\n  --dt-note-code-foreground: ${textColor};\n}`),
+      id,
+    );
+  }
+});
+
 test("code-block-themes: default theme ID is oneDark", () => {
   assert.equal(DEFAULT_CODE_BLOCK_THEME_ID, "oneDark");
 });

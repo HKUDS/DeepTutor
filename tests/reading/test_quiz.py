@@ -47,6 +47,17 @@ def _model_response(evidence: str = "verified phrase supports the answer") -> st
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("evidence", ["--------", "1234\n5678"])
+async def test_quiz_rejects_evidence_that_normalizes_to_empty(monkeypatch, evidence):
+    async def complete(**_kwargs):
+        return _model_response(evidence)
+
+    monkeypatch.setattr("deeptutor.reading.quiz.complete", complete)
+    with pytest.raises(ValueError, match="evidence must come from"):
+        await ReadingQuizExtension().run_action("start", _context())
+
+
+@pytest.mark.asyncio
 async def test_quiz_returns_a_bounded_quiz_without_grounding_metadata(monkeypatch):
     calls = []
 
@@ -243,6 +254,9 @@ def test_quiz_crosses_the_api_boundary_with_stored_text(monkeypatch, tmp_path):
     body = response.json()
     assert body["type"] == "quiz"
     assert len(body["payload"]["questions"]) == 3
+    for question in body["payload"]["questions"]:
+        assert set(question) == {"id", "prompt", "choices", "can_answer"}
+        assert question["can_answer"] is True
     assert len(calls) == 2
     prompt = json.loads(calls[1]["prompt"])
     assert prompt["selection"] == "verified phrase supports the answer"
