@@ -35,6 +35,7 @@ async def test_yir_videogen_submit_poll_download(monkeypatch) -> None:
     def handle(request: httpx.Request) -> httpx.Response:
         if request.url.host == "gateway.yir.ai":
             assert request.headers["authorization"] == "Bearer test-key"
+            assert request.headers["user-agent"].startswith("DeepTutor/")
         else:
             assert "authorization" not in request.headers
         if request.url.path == "/v1/videos/generations":

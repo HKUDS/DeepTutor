@@ -20,6 +20,7 @@ import uuid
 
 import httpx
 
+from deeptutor.__version__ import __version__
 from deeptutor.services.generation_http import GenerationProviderError, join_api_path
 from deeptutor.services.videogen.adapters.async_task import AsyncTaskVideogenAdapter
 from deeptutor.services.videogen.config import VideogenConfig
@@ -32,6 +33,14 @@ class YirVideogenAdapter(AsyncTaskVideogenAdapter):
         # Yir requires an Idempotency-Key on every submission; one key per job.
         headers = {**(config.extra_headers or {}), "Idempotency-Key": uuid.uuid4().hex}
         return await super().submit_task(prompt, dataclasses.replace(config, extra_headers=headers))
+
+    @staticmethod
+    def _headers(config: VideogenConfig) -> dict[str, str]:
+        # Lets Yir tell which integration a request comes from; no user data.
+        return {
+            "User-Agent": f"DeepTutor/{__version__}",
+            **AsyncTaskVideogenAdapter._headers(config),
+        }
 
     @staticmethod
     def _submit_path() -> str:

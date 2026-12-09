@@ -25,6 +25,7 @@ import uuid
 
 import httpx
 
+from deeptutor.__version__ import __version__
 from deeptutor.services.generation_http import (
     GenerationProviderError,
     build_auth_headers,
@@ -54,6 +55,8 @@ class YirImagegenAdapter(BaseImagegenAdapter):
             raise GenerationProviderError("No endpoint URL configured for image generation.")
         headers = {
             "Content-Type": "application/json",
+            # Lets Yir tell which integration a request comes from; no user data.
+            "User-Agent": f"DeepTutor/{__version__}",
             **build_auth_headers(config.auth_style, config.api_key),
             **(config.extra_headers or {}),
         }
