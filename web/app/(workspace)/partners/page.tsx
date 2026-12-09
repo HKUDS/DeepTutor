@@ -20,6 +20,7 @@ import ChannelIcon from "@/components/partners/ChannelIcon";
 import { useDiscussionModeLabel } from "@/components/partners/group/DiscussionModePicker";
 import PartnerAvatar from "@/components/partners/PartnerAvatar";
 import { isApiError } from "@/shared/api/errors";
+import { browserReturnPath, loginHref } from "@/shared/auth/return-url";
 
 function channelNames(partner: PartnerInfo): string[] {
   if (Array.isArray(partner.channels)) {
@@ -31,7 +32,7 @@ function channelNames(partner: PartnerInfo): string[] {
 }
 
 type DirectoryList<T> =
-  | { status: "loading" | "forbidden" | "failed" }
+  | { status: "loading" | "sign-in" | "forbidden" | "failed" }
   | { status: "ready"; items: T[] };
 
 function useDirectoryList<T>(load: () => Promise<T[]>) {
@@ -47,7 +48,8 @@ function useDirectoryList<T>(load: () => Promise<T[]>) {
       },
       (error: unknown) => {
         if (cancelled) return;
-        setResult({ status: isApiError(error) && error.status === 403 ? "forbidden" : "failed" });
+        const status = isApiError(error) ? error.status : undefined;
+        setResult({ status: status === 401 ? "sign-in" : status === 403 ? "forbidden" : "failed" });
       },
     );
     return () => {
@@ -63,7 +65,15 @@ function useDirectoryList<T>(load: () => Promise<T[]>) {
   return { result, retry };
 }
 
-function DirectoryAlert({ message, retry }: { message: string; retry?: () => void }) {
+function DirectoryAlert({
+  message,
+  retry,
+  signIn,
+}: {
+  message: string;
+  retry?: () => void;
+  signIn?: boolean;
+}) {
   const { t } = useTranslation();
   return (
     <div
@@ -79,6 +89,11 @@ function DirectoryAlert({ message, retry }: { message: string; retry?: () => voi
           {t("Retry")}
         </button>
       )}
+      {signIn && (
+        <Link href={loginHref(browserReturnPath(window.location))} className={pageActionClass("secondary")}>
+          {t("Sign in")}
+        </Link>
+      )}
     </div>
   );
 }
@@ -93,7 +108,8 @@ export default function PartnersPage() {
   const partnersLoading = partnerList.status === "loading";
   const anyAssigned = partners.some((partner) => partner.can_manage === false);
   const canFormGroup = groupList.status === "ready" && partners.length >= 2;
-  const showGroups = groupList.status === "forbidden" || groupList.status === "failed" ||
+  const showGroups = groupList.status === "sign-in" ||
+    groupList.status === "forbidden" || groupList.status === "failed" ||
     groups.length > 0 || partners.length > 0;
 
   useEffect(() => {
@@ -129,6 +145,8 @@ export default function PartnersPage() {
         <div className="flex min-h-[320px] items-center justify-center">
           <Loader2 className="h-5 w-5 animate-spin text-[var(--muted-foreground)]" />
         </div>
+      ) : partnerList.status === "sign-in" ? (
+        <DirectoryAlert message={t("Sign in to your account")} signIn />
       ) : partnerList.status === "forbidden" ? (
         <DirectoryAlert message={t("You don't have access to partners")} />
       ) : partnerList.status === "failed" ? (
@@ -242,6 +260,8 @@ export default function PartnersPage() {
             <div className="flex min-h-32 items-center justify-center">
               <Loader2 className="h-5 w-5 animate-spin text-[var(--muted-foreground)]" />
             </div>
+          ) : groupList.status === "sign-in" ? (
+            <DirectoryAlert message={t("Sign in to your account")} signIn />
           ) : groupList.status === "forbidden" ? (
             <DirectoryAlert message={t("You don't have access to groups")} />
           ) : groupList.status === "failed" ? (

@@ -9,16 +9,18 @@ import { Plus, ChevronRight, MessageCircle, Users } from 'lucide-react'
 import PartnerAvatar from '@/components/partners/PartnerAvatar'
 import { usePartnerNavigation } from '@/hooks/usePartnerNavigation'
 import { partnerSessionHref } from '@/lib/navigation'
+import { browserReturnPath, loginHref } from '@/shared/auth/return-url'
 
 export function PartnerNavigation({ active = true }: { active?: boolean }) {
   const { t } = useTranslation()
   const search = useSearchParams()
   const pathname = usePathname()
-  const { data, loading, error, forbidden, retry } = usePartnerNavigation(active)
+  const { data, loading, error, forbidden, signIn, retry } = usePartnerNavigation(active)
   const view = useRecordView('deeptutor.navigation.partners.sort')
-  const partners = forbidden ? [] : data.partners
-  const groups = forbidden ? [] : data.groups
-  const sessions = forbidden ? [] : data.sessions
+  const canDisplayData = !forbidden && !signIn
+  const partners = canDisplayData ? data.partners : []
+  const groups = canDisplayData ? data.groups : []
+  const sessions = canDisplayData ? data.sessions : []
   const partnersById = new Map(partners.map(partner => [partner.partner_id, partner]))
   const sessionRows = sessions.filter(row =>
     matches(`${row.title} ${row.owner_name}`, view.query)
@@ -103,7 +105,14 @@ export function PartnerNavigation({ active = true }: { active?: boolean }) {
           </p>
         )}
       </section>
-      {forbidden ? (
+      {signIn ? (
+        <div role="status" className="px-3 py-2 text-xs text-muted-foreground">
+          {t('Sign in to your account')}{' '}
+          <Link className="underline" href={loginHref(browserReturnPath(window.location))}>
+            {t('Sign in')}
+          </Link>
+        </div>
+      ) : forbidden ? (
         <p role="status" className="px-3 py-2 text-xs text-muted-foreground">
           {t("You don't have access to partners")}
         </p>
@@ -156,8 +165,8 @@ export function PartnerNavigation({ active = true }: { active?: boolean }) {
                 )
               }}
               empty={
-                !loading &&
-                !error && (
+                listsReady &&
+                data.unavailable.length === 0 && (
                   <p className="dt-navigation-empty">
                     {t(view.query ? 'navigation.noResults' : 'navigation.noSessions')}
                   </p>

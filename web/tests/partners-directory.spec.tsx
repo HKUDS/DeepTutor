@@ -57,6 +57,24 @@ it("shows both permission denials without showing empty or creation states", asy
   expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
 });
 
+it.each(["partners", "groups"] as const)(
+  "offers sign-in when the %s request gets a 401 before auth is initialized",
+  async (deniedList) => {
+    const unauthorized = async () => new Response(null, { status: 401 });
+    renderDirectory(
+      deniedList === "partners" ? unauthorized : async () => Response.json([partner]),
+      deniedList === "groups" ? unauthorized : async () => Response.json([group]),
+    );
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Sign in to your account");
+    expect(within(alert).getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login?next=%2F");
+    expect(within(alert).queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: deniedList === "partners" ? /Study circle/ : /Ada/ }))
+      .toBeInTheDocument();
+  },
+);
+
 it("lets users retry a network failure without reloading the groups", async () => {
   const partners = vi.fn(async () => Response.json([]))
     .mockRejectedValueOnce(new TypeError("Failed to fetch"));
