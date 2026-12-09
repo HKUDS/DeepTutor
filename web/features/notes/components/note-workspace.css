@@ -368,7 +368,7 @@ a.dt-note-crumb:hover {
   overflow: hidden;
   background: transparent;
   outline: none;
-  font-family: var(--font-serif), Georgia, serif;
+  font-family: var(--font-serif), var(--font-hangul), Georgia, serif;
   font-size: 38px;
   font-weight: 600;
   line-height: 1.22;

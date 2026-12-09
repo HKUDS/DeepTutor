@@ -242,3 +242,38 @@ test("a failed sweep is reported as failed, not silently skipped", () => {
   assert.equal(sweep?.state, "error");
   assert.equal(sweep?.detail, "Retrieval failed — written from the plan alone");
 });
+
+test("a book built from notes is not reported as unsourced", () => {
+  // ``source_quality.requested_kbs`` only covers knowledge bases. A book created
+  // from notes has none, but it is not reading from general knowledge either
+  // (#2762 review).
+  const activity = buildBookActivity({
+    book: book({
+      metadata: { source_quality: { status: "ready", requested_kbs: [], chunk_count: 0, warnings: [] } },
+      sources: [{ kind: "notebook", label: "My notes", source_id: "nb-1", available: true }],
+    }),
+    pages: [page()],
+    generation: generation(),
+    progress: emptyBookProgress(),
+    t,
+  });
+
+  const sweep = activity.preparation.find((row) => row.id === "exploration");
+  assert.notEqual(sweep?.detail, "No sources selected — general knowledge");
+});
+
+test("a book with a saved knowledge base is not reported as unsourced", () => {
+  const activity = buildBookActivity({
+    book: book({
+      metadata: { source_quality: { status: "ready", requested_kbs: [], chunk_count: 0, warnings: [] } },
+      knowledge_bases: ["course-kb"],
+    }),
+    pages: [page()],
+    generation: generation(),
+    progress: emptyBookProgress(),
+    t,
+  });
+
+  const sweep = activity.preparation.find((row) => row.id === "exploration");
+  assert.notEqual(sweep?.detail, "No sources selected — general knowledge");
+});

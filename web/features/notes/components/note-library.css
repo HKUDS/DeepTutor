@@ -318,7 +318,7 @@
   text-align: center;
 }
 .dt-notes-review-card .is-front {
-  font-family: var(--font-serif), Georgia, serif;
+  font-family: var(--font-serif), var(--font-hangul), Georgia, serif;
   font-size: 19px;
   line-height: 1.45;
 }

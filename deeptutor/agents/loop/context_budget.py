@@ -186,14 +186,12 @@ def _build(
     counter: TokenCounter,
 ) -> dict[str, Any]:
     block_totals = _prompt_block_tokens(blocks, counter)
-    from .prompt_blocks import RUNTIME_BLOCK_NAMES
+    from .prompt_blocks import is_runtime_block
 
     runtime_snapshot = next(
         (m for m in reversed(request.messages) if m.get("_context_snapshot")), None
     )
-    dynamic_blocks = (
-        [b for b in blocks if b.name in RUNTIME_BLOCK_NAMES] if runtime_snapshot else []
-    )
+    dynamic_blocks = [b for b in blocks if is_runtime_block(b)] if runtime_snapshot else []
     system_blocks = [b for b in blocks if b not in dynamic_blocks]
     dynamic_tokens = sum(_prompt_block_tokens(dynamic_blocks, counter).values())
     totals: dict[str, int] = {}
