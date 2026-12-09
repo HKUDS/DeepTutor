@@ -1,6 +1,7 @@
 import type { YouTubePlayerLike } from "@/lib/video-player-controller";
 
 export interface YouTubeIframePlayer extends YouTubePlayerLike {
+  cueVideoById(videoId: string, startSeconds: number): void;
   getAvailablePlaybackRates(): number[];
 }
 

@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { html5PlayerController, WATCHING_PLAYBACK_RATES } from '@/lib/video-player-controller'
 import { BilibiliListeningPlayer } from './BilibiliListeningPlayer'
@@ -8,29 +8,18 @@ import type { ListeningMedia } from './media'
 import styles from './listening.module.css'
 
 const HTML_PLAYBACK_RATES = [0.5, ...WATCHING_PLAYBACK_RATES]
-const MEDIA_EVENTS = ['loadedmetadata', 'durationchange', 'timeupdate', 'play', 'pause', 'ended', 'ratechange', 'seeked'] as const
+const MEDIA_EVENTS = ['loadedmetadata', 'durationchange', 'timeupdate', 'play', 'pause', 'ended', 'ratechange', 'seeking', 'seeked'] as const
 
-export function ListeningPlayer({ media, url, playbackError, onError }: {
+export function ListeningPlayer({ media, url, playback, playbackError, onError, onPlayback }: {
   media: ListeningMedia
   url?: string
+  playback: ListeningPlayback | null
   playbackError: boolean
   onError: () => void
+  onPlayback: ReportListeningPlayback
 }) {
   const { t } = useTranslation()
-  const [playback, setPlayback] = useState<ListeningPlayback | null>(null)
   const audio = media.provider === 'audio-link' || (media.provider === 'local' && media.kind === 'audio')
-
-  const reportPlayback = useCallback<ReportListeningPlayback>((controller, playing, rates) => {
-    const length = controller.duration()
-    const duration = Number.isFinite(length) && length > 0 ? length : 0
-    const time = Math.max(0, Math.min(controller.currentTime(), duration || Infinity))
-    const rate = controller.playbackRate()
-    setPlayback(previous => {
-      if (previous?.controller === controller && previous.time === time && previous.duration === duration &&
-          previous.playing === playing && previous.rate === rate && previous.rates === rates) return previous
-      return { controller, time, duration, playing, rate, rates }
-    })
-  }, [])
 
   const attachMedia = useCallback((element: HTMLMediaElement | null) => {
     if (!element) return
@@ -38,13 +27,13 @@ export function ListeningPlayer({ media, url, playbackError, onError }: {
       ...html5PlayerController(element),
       play: () => { void element.play().catch(() => {}) },
     }
-    const refresh = () => reportPlayback(controller, !element.paused && !element.ended, HTML_PLAYBACK_RATES)
+    const refresh = () => onPlayback(controller, !element.paused && !element.ended, HTML_PLAYBACK_RATES)
     for (const event of MEDIA_EVENTS) element.addEventListener(event, refresh)
     refresh()
     return () => {
       for (const event of MEDIA_EVENTS) element.removeEventListener(event, refresh)
     }
-  }, [reportPlayback])
+  }, [onPlayback])
 
   return (
     <>
@@ -55,7 +44,7 @@ export function ListeningPlayer({ media, url, playbackError, onError }: {
             <audio ref={attachMedia} src={url} aria-label={media.name} className="w-full" controls preload="metadata" onError={onError} />
           </div>
         ) : media.provider === 'youtube' ? (
-          <YouTubeListeningPlayer source={media} onError={onError} onPlayback={reportPlayback} />
+          <YouTubeListeningPlayer source={media} onError={onError} onPlayback={onPlayback} />
         ) : media.provider === 'bilibili' ? (
           <BilibiliListeningPlayer source={media} onError={onError} />
         ) : media.provider === 'local' && media.kind === 'video' && !playbackError ? (

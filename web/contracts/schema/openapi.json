@@ -2231,6 +2231,17 @@
       },
       "CaptionCue": {
         "properties": {
+          "end_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Seconds"
+          },
           "start_seconds": {
             "title": "Start Seconds",
             "type": "number"

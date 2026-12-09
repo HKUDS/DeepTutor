@@ -1,8 +1,10 @@
 import { useEffect, useRef } from 'react'
-import { youtubePlayerController, type PlayerController } from '@/lib/video-player-controller'
+import { youtubePlayerController } from '@/lib/video-player-controller'
 import { loadYouTubeApi, type YouTubeNamespace } from '@/lib/youtube-iframe-api'
-import type { ReportListeningPlayback } from './ListeningPlaybackControls'
+import type { ListeningPlayerController, ReportListeningPlayback } from './ListeningPlaybackControls'
 import type { ListeningSource } from './media'
+
+const PLAYBACK_POLL_MS = 250
 
 export function YouTubeListeningPlayer({
   source,
@@ -22,12 +24,15 @@ export function YouTubeListeningPlayer({
     const mount = document.createElement('div')
     root.appendChild(mount)
     let player: InstanceType<YouTubeNamespace['Player']> | undefined
-    let controller: PlayerController | undefined
+    let controller: ListeningPlayerController | undefined
     let cancelled = false
     let failed = false
     let readyTimeout: number | undefined
     let progressTimer: number | undefined
+    let state = -1
     let playing = false
+    let queuedTime: number | null = start > 0 ? start : null
+    let progressSample: { time: number; at: number } | undefined
     let rates: readonly number[] = []
 
     function reportPlayback() {
@@ -60,18 +65,48 @@ export function YouTubeListeningPlayer({
           onReady: ({ target }) => {
             if (cancelled || failed) return
             window.clearTimeout(readyTimeout)
-            controller = youtubePlayerController(target)
+            const youtubeController = youtubePlayerController(target)
+            const currentTime = () => queuedTime ?? youtubeController.currentTime()
+            controller = {
+              ...youtubeController,
+              currentTime,
+              progressTime: () => {
+                const time = currentTime()
+                if (state !== 1) return time
+                const now = performance.now()
+                if (progressSample?.time !== time) progressSample = { time, at: now }
+                const elapsed = Math.min(now - progressSample.at, PLAYBACK_POLL_MS) / 1000
+                return time + elapsed * youtubeController.playbackRate()
+              },
+              seek: (seconds) => {
+                progressSample = undefined
+                if (playing || state === 2) {
+                  youtubeController.seek(seconds)
+                } else {
+                  // Seeking a cued or ended YouTube video starts playback.
+                  queuedTime = seconds
+                  target.cueVideoById(videoId, seconds)
+                  reportPlayback()
+                }
+              },
+            }
             rates = target.getAvailablePlaybackRates()
             reportPlayback()
-            progressTimer = window.setInterval(reportPlayback, 250)
+            progressTimer = window.setInterval(reportPlayback, PLAYBACK_POLL_MS)
           },
           onStateChange: ({ data }) => {
             // Buffering can occur during a seek, so retain the play/pause state.
+            progressSample = undefined
+            state = data
             if (data !== 3) playing = data === 1
+            if (data === 0 || data === 1 || data === 2) queuedTime = null
             if (data === 1 || data === 5) readRates()
             reportPlayback()
           },
-          onPlaybackRateChange: reportPlayback,
+          onPlaybackRateChange: () => {
+            progressSample = undefined
+            reportPlayback()
+          },
           onError: reportError,
         },
       })

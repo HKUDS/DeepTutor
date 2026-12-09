@@ -98,6 +98,7 @@ class ListeningSession(BaseModel):
 class CaptionCue(BaseModel):
     start_seconds: float
     text: str
+    end_seconds: float | None = None
 
 
 class ListeningCaptions(BaseModel):
@@ -441,7 +442,11 @@ def _youtube_captions(video_id: str) -> ListeningCaptions:
             return ListeningCaptions(
                 language=track.language_code,
                 cues=[
-                    CaptionCue(start_seconds=row.start, text=row.text)
+                    CaptionCue(
+                        start_seconds=row.start,
+                        text=row.text,
+                        end_seconds=row.start + row.duration if row.duration > 0 else None,
+                    )
                     for row in track.fetch()
                     if row.text.strip()
                 ],
@@ -517,7 +522,7 @@ async def _bilibili_captions(source: ListeningSource) -> ListeningCaptions:
         )
 
 
-@router.post("/captions")
+@router.post("/captions", response_model_exclude_none=True)
 async def get_listening_captions(payload: ImportLink) -> ListeningCaptions:
     try:
         source = _source(payload.url)

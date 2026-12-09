@@ -102,6 +102,35 @@
   transform-origin: top right;
 }
 
+.captions {
+  max-height: 50dvh;
+}
+
+.captions::after {
+  display: block;
+  height: var(--caption-scroll-tail, 0px);
+  content: '';
+}
+
+.captionProgress {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 3px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--primary) 20%, transparent);
+  pointer-events: none;
+}
+
+.captionProgress::before {
+  position: absolute;
+  inset: 0;
+  background: var(--primary);
+  content: '';
+  transform: scaleY(var(--caption-progress));
+  transform-origin: top;
+}
+
 @container feature-page (min-width: 700px) {
   .layout {
     flex: 1;
@@ -116,6 +145,7 @@
 
   .captions {
     flex: 1;
+    max-height: none;
     contain: size;
   }
 }

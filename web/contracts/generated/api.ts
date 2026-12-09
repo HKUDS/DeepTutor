@@ -13060,6 +13060,8 @@ export interface components {
     };
     /** CaptionCue */
     readonly CaptionCue: {
+      /** End Seconds */
+      readonly end_seconds?: number | null;
       /** Start Seconds */
       readonly start_seconds: number;
       /** Text */

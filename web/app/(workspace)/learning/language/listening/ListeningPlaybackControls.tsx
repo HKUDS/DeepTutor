@@ -7,10 +7,14 @@ import { useMenuPopover } from '@/shared/ui/useMenuPopover'
 import { formatCueTime } from './media'
 import styles from './listening.module.css'
 
-export type ReportListeningPlayback = (controller: PlayerController, playing: boolean, rates: readonly number[]) => void
+export type ListeningPlayerController = PlayerController & {
+  progressTime?: () => number
+}
+
+export type ReportListeningPlayback = (controller: ListeningPlayerController, playing: boolean, rates: readonly number[]) => void
 
 export type ListeningPlayback = {
-  controller: PlayerController
+  controller: ListeningPlayerController
   time: number
   duration: number
   playing: boolean

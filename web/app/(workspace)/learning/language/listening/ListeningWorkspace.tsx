@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { ArrowLeft, Ellipsis, ExternalLink, FolderOpen, Headphones, Loader2 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FeaturePage, PageHeader, pageActionClass } from '@/components/layout/FeaturePage'
 import { LANGUAGE_HOME, listeningRoute } from '@/lib/learning-routes'
@@ -14,12 +14,13 @@ import { scopedUrl } from '@/lib/workspace-scope'
 import { ApiError } from '@/shared/api/errors'
 import { Button } from '@/shared/ui/Button'
 import { useMenuPopover } from '@/shared/ui/useMenuPopover'
+import { ListeningCaptionList } from './ListeningCaptionList'
 import { ListeningPlayer } from './ListeningPlayer'
-import { readCaptionFile, splitCaptionTranslation } from './caption-file'
+import type { ListeningPlayback, ReportListeningPlayback } from './ListeningPlaybackControls'
+import { readCaptionFile } from './caption-file'
 import {
   audioFileAccept,
   createListeningSession,
-  formatCueTime,
   listeningFileUrl,
   loadListeningCaptionTrack,
   loadListeningCaptions,
@@ -197,6 +198,7 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   const [session, setSession] = useState<{ id: string; media: ListeningMedia; title?: string } | null>(null)
   const [loadError, setLoadError] = useState(false)
   const [failedMedia, setFailedMedia] = useState<ListeningMedia | null>(null)
+  const [playbackState, setPlaybackState] = useState<{ media: ListeningMedia; playback: ListeningPlayback } | null>(null)
   const [url, setUrl] = useState('')
   const [importing, setImporting] = useState(false)
   const [importError, setImportError] = useState('')
@@ -217,6 +219,21 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   const originalUrl = audioLink?.url ?? remoteVideo?.original_url
   const playbackError = media !== null && failedMedia === media
   const reportPlaybackError = useCallback(() => setFailedMedia(media), [media])
+  const playback = !playbackError && playbackState?.media === media ? playbackState.playback : null
+  const reportPlayback = useCallback<ReportListeningPlayback>((controller, playing, rates) => {
+    if (!media) return
+    const length = controller.duration()
+    const duration = Number.isFinite(length) && length > 0 ? length : 0
+    const time = Math.max(0, Math.min(controller.currentTime(), duration || Infinity))
+    const rate = controller.playbackRate()
+    setPlaybackState(previous => {
+      const lastPlayback = previous?.playback
+      if (previous?.media === media && lastPlayback?.controller === controller &&
+          lastPlayback.time === time && lastPlayback.duration === duration && lastPlayback.playing === playing &&
+          lastPlayback.rate === rate && lastPlayback.rates === rates) return previous
+      return { media, playback: { controller, time, duration, playing, rate, rates } }
+    })
+  }, [media])
   const currentCaptions = remoteVideo && captionResult?.source === remoteVideo ? captionResult : null
 
   useEffect(() => {
@@ -377,7 +394,8 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   const showImport = !openingSession && !media
   const title = session?.title?.trim() || (media && ('name' in media ? media.name : media.video_id))
   const importedTrack = activeCaptionImport?.track
-  const captionRows = importedTrack?.cues ?? currentCaptions?.captions?.cues ?? []
+  const captionCues = importedTrack?.cues ?? currentCaptions?.captions?.cues
+  const captionRows = useMemo(() => [...(captionCues ?? [])].sort((a, b) => a.start_seconds - b.start_seconds), [captionCues])
   const hasCaptions = captionRows.length > 0
   const loadingCaptionTrack = activeCaptionImport === null
   const pendingCaptionLabel = activeCaptionImport?.status === 'importing'
@@ -456,8 +474,10 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
               key={session?.id}
               media={media}
               url={audioUrl}
+              playback={playback}
               playbackError={playbackError}
               onError={reportPlaybackError}
+              onPlayback={reportPlayback}
             />
           </section>
 
@@ -523,30 +543,15 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
               )}
             </div>
             {hasCaptions && (
-              <ol
-                className={`${styles.captions} divide-y divide-border overflow-y-auto rounded-b-2xl px-4 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring`}
-                lang={importedTrack ? undefined : currentCaptions?.captions?.language || undefined}
-                tabIndex={0}
-              >
-                {captionRows.map(({ start_seconds: start, text }, index) => {
-                  const bilingual = splitCaptionTranslation(text)
-                  return (
-                    <li key={index} className="grid grid-cols-[minmax(3.75rem,max-content)_minmax(0,1fr)] gap-3 py-3.5 text-lg leading-7">
-                      <span className="mt-0.5 self-start justify-self-start rounded-md bg-muted px-1.5 py-0.5 font-mono text-sm font-medium leading-5 text-foreground tabular-nums">
-                        {formatCueTime(start)}
-                      </span>
-                      <span className="whitespace-pre-line break-words">
-                        {bilingual?.original ?? text}
-                        {bilingual && (
-                          <i className="mt-2 block text-base italic leading-6 text-muted-foreground">
-                            {bilingual.translation}
-                          </i>
-                        )}
-                      </span>
-                    </li>
-                  )
-                })}
-              </ol>
+              <ListeningCaptionList
+                cues={captionRows}
+                time={playback?.time}
+                playing={playback?.playing}
+                readProgressTime={playback?.controller.progressTime ?? playback?.controller.currentTime}
+                language={importedTrack ? undefined : currentCaptions?.captions?.language || undefined}
+                duration={playback?.duration ?? 0}
+                onSeek={playback?.controller.seek}
+              />
             )}
           </section>
         </div>

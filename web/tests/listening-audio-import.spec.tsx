@@ -254,17 +254,136 @@ it('controls audio playback and follows changes made in the native player', asyn
   expect(speed).toHaveAttribute('aria-expanded', 'false')
 })
 
+it('follows video time and seeks only from caption timestamps without toggling playback', async () => {
+  const preferences: SessionSummary['preferences'] = {
+    listening_media: { provider: 'local', kind: 'video', name: 'Dialogue.mp4', media_type: 'video/mp4', attachment_id: 'file' },
+  }
+  vi.mocked(getSessionOrganization).mockResolvedValue({ preferences } as SessionSummary)
+  vi.mocked(requestJson).mockResolvedValueOnce({
+    name: 'dialogue.srt',
+    cues: [
+      { start_seconds: 1.25, end_seconds: 4, text: 'First line.' },
+      { start_seconds: 8, end_seconds: 11, text: 'Second line.' },
+      { start_seconds: 15, end_seconds: 18, text: 'Near the edge.' },
+      { start_seconds: 19, end_seconds: 22, text: 'After scrolling.' },
+      { start_seconds: 39.5, end_seconds: 46, text: 'Last line.' },
+    ],
+  })
+  const user = userEvent.setup()
+  render(<ListeningWorkspace sessionId="video-captions" />)
+  const video = await screen.findByLabelText<HTMLVideoElement>('Dialogue.mp4')
+  const first = (await screen.findByText('First line.')).closest('li')!
+  const second = screen.getByText('Second line.').closest('li')!
+  const nearEdge = screen.getByText('Near the edge.').closest('li')!
+  const afterScroll = screen.getByText('After scrolling.').closest('li')!
+  const last = screen.getByText('Last line.').closest('li')!
+  const captions = first.parentElement!
+  const scrollTo = vi.fn(({ top }) => { captions.scrollTop = Math.min(top, captions.scrollHeight - captions.clientHeight) })
+  Object.defineProperties(captions, {
+    clientHeight: { value: 200 },
+    scrollHeight: { get: () => 360 + (Number.parseFloat(captions.style.getPropertyValue('--caption-scroll-tail')) || 0) },
+    scrollTo: { value: scrollTo },
+  })
+  const rowPositions = [[first, 55], [second, 135], [nearEdge, 155], [afterScroll, 195], [last, 320]] as const
+  for (const [row, offset] of rowPositions) {
+    vi.spyOn(row, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, offset - captions.scrollTop, 300, 40))
+  }
+  const play = vi.spyOn(video, 'play').mockResolvedValue(undefined)
+  const pause = vi.spyOn(video, 'pause').mockImplementation(() => {})
+  Object.defineProperties(video, { duration: { value: 60 }, paused: { value: true, writable: true } })
+  fireEvent.loadedMetadata(video)
+
+  await user.click(screen.getByText('First line.'))
+  expect(video.currentTime).toBe(0)
+  await user.click(screen.getByRole('button', { name: 'Jump to 0:01' }))
+  expect(video.currentTime).toBe(1.25)
+  fireEvent.seeked(video)
+  expect(first).toHaveAttribute('aria-current', 'true')
+  expect(captions.style.getPropertyValue('--caption-progress')).toBe('0')
+  expect(scrollTo).not.toHaveBeenCalled()
+
+  const requestFrame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(42)
+  const cancelFrame = vi.spyOn(window, 'cancelAnimationFrame')
+  Object.defineProperty(video, 'paused', { value: false })
+  fireEvent.play(video)
+  const fill = first.querySelector<HTMLElement>('[aria-hidden="true"]')!
+  video.currentTime = 2.625
+  requestFrame.mock.lastCall![0](100)
+  expect(fill.style.getPropertyValue('--caption-progress')).toBe('0.5')
+  expect(captions.style.getPropertyValue('--caption-progress')).toBe('0')
+  Object.defineProperty(video, 'paused', { value: true })
+  fireEvent.pause(video)
+  expect(cancelFrame).toHaveBeenCalledWith(42)
+  expect(fill.style.getPropertyValue('--caption-progress')).toBe('')
+  expect(captions.style.getPropertyValue('--caption-progress')).toBe('0.5')
+  requestFrame.mockRestore()
+
+  Object.defineProperty(video, 'paused', { value: false })
+  video.currentTime = 3
+  fireEvent.timeUpdate(video)
+  await user.click(screen.getByRole('button', { name: 'Go forward 5 seconds' }))
+  fireEvent.seeked(video)
+  expect(second).toHaveAttribute('aria-current', 'true')
+  await user.click(screen.getByRole('button', { name: 'Go back 5 seconds' }))
+  fireEvent.seeked(video)
+  expect(first).toHaveAttribute('aria-current', 'true')
+  expect(scrollTo).not.toHaveBeenCalled()
+
+  video.currentTime = 15
+  fireEvent.timeUpdate(video)
+  expect(nearEdge).toHaveAttribute('aria-current', 'true')
+  expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 155, behavior: 'smooth' })
+
+  video.currentTime = 19
+  fireEvent.timeUpdate(video)
+  expect(afterScroll).toHaveAttribute('aria-current', 'true')
+  expect(scrollTo).toHaveBeenCalledTimes(1)
+
+  const progress = screen.getByRole('slider', { name: 'Playback position' })
+  Object.defineProperty(progress, 'setPointerCapture', { value: vi.fn() })
+  fireEvent.pointerDown(progress, { button: 0, pointerId: 1 })
+  fireEvent.change(progress, { target: { value: '42' } })
+  fireEvent.pointerUp(progress, { button: 0, pointerId: 1 })
+  fireEvent.seeked(video)
+  expect(last).toHaveAttribute('aria-current', 'true')
+  expect(scrollTo).toHaveBeenCalledTimes(2)
+  expect(scrollTo).toHaveBeenLastCalledWith({ top: 320, behavior: 'smooth' })
+  expect(last.getBoundingClientRect().top).toBe(0)
+
+  await user.click(screen.getByRole('button', { name: 'Jump to 0:39' }))
+  expect(video.currentTime).toBe(39.5)
+  fireEvent.seeked(video)
+  expect(captions.style.getPropertyValue('--caption-progress')).toBe('0')
+  expect(play).not.toHaveBeenCalled()
+  expect(pause).not.toHaveBeenCalled()
+  video.currentTime = 46
+  fireEvent.timeUpdate(video)
+  expect(last).not.toHaveAttribute('aria-current')
+  expect(captions.style.getPropertyValue('--caption-progress')).toBe('')
+
+  video.currentTime = 8
+  fireEvent.seeked(video)
+  expect(second).toHaveAttribute('aria-current', 'true')
+  expect(scrollTo).toHaveBeenLastCalledWith({ top: 135, behavior: 'smooth' })
+})
+
 it('uses the YouTube player state, time and available playback rates', async () => {
   const preferences: SessionSummary['preferences'] = {
     listening_media: { provider: 'youtube', video_id: 'example0000', original_url: 'https://youtu.be/example0000', page: 1, start_seconds: 0 },
   }
   vi.mocked(getSessionOrganization).mockResolvedValue({ preferences } as SessionSummary)
-  vi.mocked(requestJson).mockResolvedValueOnce(null).mockResolvedValueOnce({ language: 'en', cues: [] })
+  vi.mocked(requestJson).mockResolvedValueOnce(null).mockResolvedValueOnce({
+    language: 'en', cues: [
+      { start_seconds: 5, end_seconds: 9, text: 'Early cue.' },
+      { start_seconds: 20, end_seconds: 23, text: 'Current cue.' },
+    ],
+  })
   const player = {
     getCurrentTime: vi.fn(() => 20),
     getDuration: () => 60,
     getPlaybackRate: vi.fn(() => 1),
     getAvailablePlaybackRates: () => [0.5, 1, 1.5],
+    cueVideoById: vi.fn(),
     seekTo: vi.fn(),
     setPlaybackRate: vi.fn(),
     playVideo: vi.fn(),
@@ -285,6 +404,19 @@ it('uses the YouTube player state, time and available playback rates', async () 
 
     const progress = screen.getByRole('slider', { name: 'Playback position' })
     expect(progress).toHaveAttribute('aria-valuetext', '0:20')
+    expect((await screen.findByText('Current cue.')).closest('li')).toHaveAttribute('aria-current', 'true')
+    await user.click(screen.getByRole('button', { name: 'Jump to 0:05' }))
+    expect(player.cueVideoById).toHaveBeenCalledWith('example0000', 5)
+    expect(player.seekTo).not.toHaveBeenCalled()
+    expect(progress).toHaveAttribute('aria-valuetext', '0:05')
+    expect(screen.getByText('Early cue.').closest('li')).toHaveAttribute('aria-current', 'true')
+    expect(player.playVideo).not.toHaveBeenCalled()
+
+    player.getCurrentTime.mockReturnValue(5)
+    act(() => events.onStateChange?.({ data: 2 }))
+    await user.click(screen.getByRole('button', { name: 'Jump to 0:20' }))
+    expect(player.seekTo).toHaveBeenCalledWith(20, true)
+    expect(player.playVideo).not.toHaveBeenCalled()
     const speed = screen.getByRole('button', { name: 'Playback speed 1×' })
     await user.click(speed)
     expect(screen.queryByRole('menuitemradio', { name: '0.75×' })).toBeNull()
@@ -293,6 +425,20 @@ it('uses the YouTube player state, time and available playback rates', async () 
     player.getPlaybackRate.mockReturnValue(1.5)
     act(() => events.onPlaybackRateChange?.({ data: 1.5 }))
     expect(speed).toHaveAccessibleName('Playback speed 1.5×')
+
+    const requestFrame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(42)
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(1_000)
+    player.getCurrentTime.mockReturnValue(20)
+    act(() => events.onStateChange?.({ data: 1 }))
+    const fill = screen.getByText('Current cue.').closest('li')!.querySelector<HTMLElement>('[aria-hidden="true"]')!
+    clock.mockReturnValue(1_120)
+    requestFrame.mock.lastCall![0](1_120)
+    expect(Number(fill.style.getPropertyValue('--caption-progress'))).toBeCloseTo(0.06)
+    act(() => events.onStateChange?.({ data: 3 }))
+    requestFrame.mock.lastCall![0](1_120)
+    expect(fill.style.getPropertyValue('--caption-progress')).toBe('0')
+    clock.mockRestore()
+    requestFrame.mockRestore()
 
     player.getCurrentTime.mockReturnValue(58)
     act(() => events.onStateChange?.({ data: 1 }))

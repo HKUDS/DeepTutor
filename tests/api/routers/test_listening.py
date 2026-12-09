@@ -47,6 +47,31 @@ def test_resolve_youtube_link(client: TestClient, url: str) -> None:
     }
 
 
+def test_youtube_captions_include_the_end_of_each_timed_cue(client: TestClient) -> None:
+    from youtube_transcript_api import FetchedTranscriptSnippet
+
+    with patch("youtube_transcript_api.YouTubeTranscriptApi") as api:
+        track = api.return_value.list.return_value.find_transcript.return_value
+        track.language_code = "en"
+        track.fetch.return_value = [
+            FetchedTranscriptSnippet(text="First line", start=2.5, duration=1.25),
+            FetchedTranscriptSnippet(text="Second line", start=8, duration=0),
+        ]
+        response = client.post(
+            "/api/listening/captions",
+            json={"url": "https://youtu.be/TcHeUQ0XNf4"},
+        )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "language": "en",
+        "cues": [
+            {"start_seconds": 2.5, "end_seconds": 3.75, "text": "First line"},
+            {"start_seconds": 8, "text": "Second line"},
+        ],
+    }
+
+
 def test_resolve_bilibili_short_link_keeps_part_and_time(client: TestClient) -> None:
     def redirect(request: httpx.Request) -> httpx.Response:
         assert str(request.url) == "https://b23.tv/ABC123"
