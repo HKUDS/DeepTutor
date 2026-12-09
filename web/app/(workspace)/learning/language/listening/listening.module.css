@@ -27,8 +27,32 @@
   background-image: radial-gradient(ellipse at 50% 38%, #25364a, transparent 74%);
 }
 
+.videoSubtitleMask {
+  position: absolute;
+  border: 1px solid rgb(255 255 255 / 0.35);
+  border-radius: 6px;
+  background: rgb(15 23 42 / 0.22);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  pointer-events: auto;
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .videoSubtitleMask {
+    background: rgb(15 23 42 / 0.94);
+  }
+}
+
 .playbackControls {
   container: listening-controls / inline-size;
+}
+
+.playbackRow {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+}
+
+.playbackRowWithAction {
+  grid-template-columns: minmax(3rem, 1fr) auto minmax(max-content, 1fr);
 }
 
 .playbackProgress {
@@ -85,6 +109,21 @@
 
   .timeSeparator {
     display: none;
+  }
+}
+
+@container listening-controls (max-width: 19rem) {
+  .playbackRowWithAction {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .playbackRowWithAction .playbackTime {
+    grid-column: 1 / -1;
+    flex-direction: row;
+  }
+
+  .playbackRowWithAction .timeSeparator {
+    display: inline;
   }
 }
 

@@ -1,9 +1,10 @@
-import { useCallback } from 'react'
+import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { html5PlayerController, WATCHING_PLAYBACK_RATES } from '@/lib/video-player-controller'
 import { BilibiliListeningPlayer } from './BilibiliListeningPlayer'
 import { ListeningPlaybackControls, type ListeningPlayback, type ListeningPlayerController, type ReportListeningPlayback } from './ListeningPlaybackControls'
 import { YouTubeListeningPlayer } from './YouTubeListeningPlayer'
+import { VideoSubtitleMask, VideoSubtitleMaskToggle } from './VideoSubtitleMask'
 import type { ListeningMedia } from './media'
 import styles from './listening.module.css'
 
@@ -21,7 +22,11 @@ export function ListeningPlayer({ media, url, playback, playbackError, onError, 
   onNativeSeek: (controller: ListeningPlayerController, time: number) => void
 }) {
   const { t } = useTranslation()
+  const [maskEnabled, setMaskEnabled] = useState(false)
   const audio = media.provider === 'audio-link' || (media.provider === 'local' && media.kind === 'audio')
+  const maskToggle = !audio && !playbackError && (
+    <VideoSubtitleMaskToggle enabled={maskEnabled} onToggle={() => setMaskEnabled(enabled => !enabled)} />
+  )
 
   const attachMedia = useCallback((element: HTMLMediaElement | null) => {
     if (!element) return
@@ -68,8 +73,15 @@ export function ListeningPlayer({ media, url, playback, playbackError, onError, 
             {t(audio ? 'languageLearning.listening.audioError' : 'languageLearning.listening.videoError')}
           </p>
         )}
+        {maskToggle && <VideoSubtitleMask enabled={maskEnabled} />}
       </div>
-      {media.provider !== 'bilibili' && !playbackError && <ListeningPlaybackControls playback={playback} onSeek={onSeek} />}
+      {!playbackError && (media.provider === 'bilibili' ? (
+        <div className="flex shrink-0 justify-end border-t border-border bg-card px-4 py-1">
+          {maskToggle}
+        </div>
+      ) : (
+        <ListeningPlaybackControls playback={playback} onSeek={onSeek} trailingAction={maskToggle} />
+      ))}
     </>
   )
 }

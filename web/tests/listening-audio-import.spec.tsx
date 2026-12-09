@@ -55,6 +55,7 @@ it('persists local audio and opens a listening session', async () => {
   expect(screen.queryByRole('textbox', { name: 'Listening material link' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Change material' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'More actions' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Mask embedded subtitles' })).not.toBeInTheDocument()
 })
 
 it('opens a new listening session from a local video', async () => {
@@ -78,6 +79,57 @@ it('opens a new listening session from a local video', async () => {
   expect(videoBody.get('kind')).toBe('video')
 })
 
+it('moves and resizes the video subtitle mask within the player and keeps its position when toggled', async () => {
+  const preferences: SessionSummary['preferences'] = {
+    listening_media: { provider: 'local', kind: 'video', name: 'Captioned.mp4', media_type: 'video/mp4', attachment_id: 'file' },
+  }
+  vi.mocked(getSessionOrganization).mockResolvedValue({ preferences } as SessionSummary)
+  const user = userEvent.setup()
+  render(<ListeningWorkspace sessionId="video-mask" />)
+
+  const toggle = await screen.findByRole('button', { name: 'Mask embedded subtitles' })
+  const controls = screen.getByRole('group', { name: 'Playback controls' })
+  expect(controls).toContainElement(toggle)
+  expect(toggle.parentElement?.parentElement).toContainElement(screen.getByRole('button', { name: 'Playback speed 1×' }))
+  expect(screen.getByLabelText('Captioned.mp4').parentElement?.nextElementSibling).toBe(controls)
+  expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  await user.click(toggle)
+  expect(toggle).toHaveAttribute('aria-pressed', 'true')
+
+  const move = screen.getByRole('button', { name: 'Move subtitle mask' })
+  const resize = screen.getByRole('button', { name: 'Resize subtitle mask' })
+  const mask = move.parentElement!
+  vi.spyOn(mask.parentElement!, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 200))
+  Object.defineProperty(move, 'setPointerCapture', { value: vi.fn() })
+  Object.defineProperty(resize, 'setPointerCapture', { value: vi.fn() })
+
+  fireEvent.pointerDown(move, { pointerId: 1, button: 0, clientX: 100, clientY: 160 })
+  fireEvent.pointerMove(move, { pointerId: 1, clientX: 140, clientY: 140 })
+  fireEvent.pointerUp(move, { pointerId: 1 })
+  expect(mask).toHaveStyle({ left: '24%', top: '62%' })
+
+  fireEvent.pointerDown(resize, { pointerId: 1, button: 0, clientX: 384, clientY: 156 })
+  fireEvent.pointerMove(resize, { pointerId: 1, clientX: 304, clientY: 176 })
+  fireEvent.pointerUp(resize, { pointerId: 1 })
+  expect(mask).toHaveStyle({ width: '52%', height: '26%' })
+
+  fireEvent.keyDown(move, { key: 'ArrowRight', shiftKey: true })
+  fireEvent.keyDown(resize, { key: 'ArrowDown', shiftKey: true })
+  expect(mask).toHaveStyle({ left: '29%', height: '31%' })
+
+  fireEvent.pointerDown(move, { pointerId: 2, button: 0, clientX: 140, clientY: 140 })
+  fireEvent.pointerMove(move, { pointerId: 2, clientX: 500, clientY: 500 })
+  fireEvent.pointerCancel(move, { pointerId: 2 })
+  expect(mask).toHaveStyle({ left: '48%', top: '69%' })
+
+  await user.click(toggle)
+  expect(screen.queryByRole('button', { name: 'Move subtitle mask' })).not.toBeInTheDocument()
+  await user.click(toggle)
+  expect(screen.getByRole('button', { name: 'Move subtitle mask' }).parentElement).toHaveStyle({
+    left: '48%', top: '69%', width: '52%', height: '31%',
+  })
+})
+
 it('shows video captions and opens the original site from the listening header menu', async () => {
   const api = vi.mocked(requestJson)
   const videoUrl = 'https://www.bilibili.com/video/BV1ab411C7mD/'
@@ -95,6 +147,10 @@ it('shows video captions and opens the original site from the listening header m
   fireEvent.change(screen.getByRole('textbox', { name: 'Listening material link' }), { target: { value: videoUrl } })
   await user.click(screen.getByRole('button', { name: 'Import link' }))
   expect(await screen.findByText('Video caption')).toBeInTheDocument()
+  const maskToggle = screen.getByRole('button', { name: 'Mask embedded subtitles' })
+  expect(maskToggle).toBeEnabled()
+  const embedStage = screen.getByTitle('Video player').parentElement
+  expect(embedStage?.nextElementSibling).toContainElement(maskToggle)
   expect(api).toHaveBeenCalledTimes(4)
   expect(screen.queryByRole('heading', { name: 'Video player' })).not.toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Open on original site' })).not.toBeInTheDocument()

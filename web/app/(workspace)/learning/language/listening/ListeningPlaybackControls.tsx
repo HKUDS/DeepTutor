@@ -1,5 +1,5 @@
 import { Check, ChevronUp, Pause, Play, RotateCcw, RotateCw } from 'lucide-react'
-import { useId, useRef, useState, type CSSProperties } from 'react'
+import { useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { PlayerController } from '@/lib/video-player-controller'
 import { Button } from '@/shared/ui/Button'
@@ -91,7 +91,11 @@ function PlaybackRateMenu({ rate, rates, onSelect }: {
   )
 }
 
-export function ListeningPlaybackControls({ playback, onSeek }: { playback: ListeningPlayback | null; onSeek: (time: number) => void }) {
+export function ListeningPlaybackControls({ playback, onSeek, trailingAction }: {
+  playback: ListeningPlayback | null
+  onSeek: (time: number) => void
+  trailingAction?: ReactNode
+}) {
   const { t } = useTranslation()
   const [scrubTime, setScrubTime] = useState<number | null>(null)
   const { time = 0, duration = 0, playing = false, rate = 1, rates = [] } = playback ?? {}
@@ -141,7 +145,7 @@ export function ListeningPlaybackControls({ playback, onSeek }: { playback: List
         style={{ '--playback-progress': `${progress}%` } as CSSProperties}
         className={`${styles.playbackProgress} block h-6 w-full cursor-pointer appearance-none rounded-md bg-transparent focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-40`}
       />
-      <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
+      <div className={`${trailingAction ? styles.playbackRowWithAction : styles.playbackRow} grid items-center gap-2`}>
         <p className={`${styles.playbackTime} text-sm tabular-nums text-muted-foreground`}>
           <span className="font-semibold text-foreground">{elapsed}</span>
           <span className="whitespace-nowrap">
@@ -186,7 +190,10 @@ export function ListeningPlaybackControls({ playback, onSeek }: { playback: List
             <span aria-hidden className="absolute text-[10px] font-semibold">{SKIP_SECONDS}</span>
           </button>
         </div>
-        <PlaybackRateMenu rate={rate} rates={rates} onSelect={value => playback?.controller.setPlaybackRate(value)} />
+        <div className="flex items-center justify-end gap-1 justify-self-end">
+          <PlaybackRateMenu rate={rate} rates={rates} onSelect={value => playback?.controller.setPlaybackRate(value)} />
+          {trailingAction}
+        </div>
       </div>
     </div>
   )
