@@ -107,7 +107,7 @@ _BOOK_LEVEL_RANK: dict[str, int] = {"none": 0, "read": 1, "edit": 2}
 
 
 def access_grew(before: BookPermission, after: BookPermission) -> bool:
-    """Whether a saved permission opens a book that was previously closed.
+    """Whether a saved permission lets the learner reach more book content.
 
     The book surface follows the permission, so the share path only touches the
     stored ``allowed_surfaces`` list when this is true — narrowing a permission,
@@ -116,6 +116,13 @@ def access_grew(before: BookPermission, after: BookPermission) -> bool:
     Compared over the effective level of every book either side mentions, not
     just the new overrides: dropping a ``none`` override makes that book fall
     back to the default, which can open it without any entry in ``after``.
+
+    This deliberately over-approximates. The catalogue is not available here,
+    so a book neither side mentions could start at the new default, and a level
+    rise may come with a default drop that closes more books than it opens.
+    When in doubt the answer is ``True``: the cost is a books surface with
+    nothing in it, which is visible and harmless, whereas ``False`` would leave
+    a readable book unreachable.
     """
     default_before = _BOOK_LEVEL_RANK.get(before.default, 0)
     default_after = _BOOK_LEVEL_RANK.get(after.default, 0)
