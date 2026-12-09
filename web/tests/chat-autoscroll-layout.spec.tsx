@@ -95,6 +95,19 @@ it("recognizes manual scrollbar movement without requiring a wheel gesture", () 
   expect(following.current).toBe(false);
 });
 
+it("lets a short scrollbar drag leave the live end and a final small movement resume following", () => {
+  render(<Harness />); flushLayout();
+  const transcript = screen.getByTestId("scroll");
+  top = 780; fireEvent.scroll(transcript);
+  expect(following.current).toBe(false);
+  // Simulate a trackpad returning in increments below the movement tolerance.
+  for (const position of [784, 788, 792, 796, 800]) {
+    top = position;
+    fireEvent.scroll(transcript);
+  }
+  expect(following.current).toBe(true);
+});
+
 it("respects even a small deliberate upward scroll near the live end", () => {
   render(<Harness />); flushLayout();
   fireEvent.wheel(screen.getByTestId("scroll"), { deltaY: -20 });

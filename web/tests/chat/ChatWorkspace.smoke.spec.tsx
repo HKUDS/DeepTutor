@@ -506,6 +506,69 @@ describe('ChatWorkspace smoke', () => {
     view.unmount()
   })
 
+  it('offers a way back to the latest message while the reader scrolls through history', async () => {
+    const messages: MessageItem[] = [
+      { id: 1, role: 'user', content: 'Explain photosynthesis' },
+      { id: 2, role: 'assistant', content: 'Plants convert' },
+    ]
+    applyState({ messages, isStreaming: true })
+    const view = renderWorkspace()
+    await act(async () => {})
+
+    const transcript = screen.getByTestId('message-list').closest<HTMLDivElement>('[data-chat-scroll-root]')!
+    const jumpButton = () => screen.queryByRole('button', { name: 'Jump to latest' })
+    let height = 1000
+    let top = 800
+    Object.defineProperties(transcript, {
+      clientHeight: { get: () => 200 },
+      scrollHeight: { get: () => height },
+      scrollTop: {
+        get: () => top,
+        set: (value: number) => { top = Math.min(value, height - 200) },
+      },
+    })
+    // Finish the initial pin with the measured transcript size.
+    applyState({ isStreaming: false })
+    view.rerender(<ChatWorkspace />)
+    expect(jumpButton()).not.toBeInTheDocument()
+
+    fireEvent.wheel(transcript, { deltaY: -120 })
+    top = 500
+    fireEvent.scroll(transcript)
+    expect(jumpButton()).toBeVisible()
+
+    top = 320
+    fireEvent.scroll(transcript)
+    height = 1200
+    applyState({
+      isStreaming: true,
+      messages: [messages[0], { ...messages[1], content: 'Plants convert light into energy' }],
+    })
+    view.rerender(<ChatWorkspace />)
+    expect(top).toBe(320)
+    expect(jumpButton()).toBeVisible()
+
+    fireEvent.click(jumpButton()!)
+    expect(top).toBe(1000)
+    expect(jumpButton()).not.toBeInTheDocument()
+    expect(transcript).toHaveFocus()
+    height = 1300
+    applyState({ isStreaming: false })
+    view.rerender(<ChatWorkspace />)
+    expect(top).toBe(1100)
+
+    top = 650
+    fireEvent.scroll(transcript)
+    expect(jumpButton()).toBeVisible()
+    top = 1100
+    fireEvent.scroll(transcript)
+    expect(jumpButton()).not.toBeInTheDocument()
+    height = 1400
+    applyState({ isStreaming: true })
+    view.rerender(<ChatWorkspace />)
+    expect(top).toBe(1200)
+  })
+
   it('walks the streaming turn: sent → streaming → done', async () => {
     const view = renderWorkspace()
     await waitFor(() => expect(fixture.adapter.newSession).toHaveBeenCalled())

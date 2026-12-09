@@ -9,6 +9,7 @@ interface AutoScrollOptions {
   messageCount: number;
   lastMessageContent?: string;
   lastEventCount?: number;
+  onScrollAwayChange?: (scrolledAway: boolean) => void;
 }
 
 /** Follow layout changes until the reader intentionally leaves the live end.
@@ -18,12 +19,19 @@ interface AutoScrollOptions {
  */
 export function useChatAutoScroll({
   hasMessages, isStreaming, composerHeight, messageCount,
-  lastMessageContent, lastEventCount,
+  lastMessageContent, lastEventCount, onScrollAwayChange,
 }: AutoScrollOptions) {
   const containerRef = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const shouldAutoScrollRef = useRef(true);
+  const scrolledAwayRef = useRef(false);
   const positionRef = useRef({ top: 0, height: 0, viewport: 0 });
+
+  const reportScrollAway = useCallback((scrolledAway: boolean) => {
+    if (!onScrollAwayChange || scrolledAwayRef.current === scrolledAway) return;
+    scrolledAwayRef.current = scrolledAway;
+    onScrollAwayChange(scrolledAway);
+  }, [onScrollAwayChange]);
 
   const rememberPosition = useCallback((container: HTMLDivElement) => {
     positionRef.current = {
@@ -38,7 +46,8 @@ export function useChatAutoScroll({
     if (!container) return;
     container.scrollTop = container.scrollHeight;
     rememberPosition(container);
-  }, [rememberPosition]);
+    reportScrollAway(false);
+  }, [rememberPosition, reportScrollAway]);
 
   useLayoutEffect(() => {
     if (hasMessages && shouldAutoScrollRef.current) pinToBottom();
@@ -56,13 +65,21 @@ export function useChatAutoScroll({
     // reply grows between the drag and its scroll event, a gesture (#2072).
     const max = Math.max(0, container.scrollHeight - container.clientHeight);
     const expected = Math.min(previous.top, max);
-    const remaining = container.scrollHeight - container.scrollTop - container.clientHeight;
-    if (remaining < 80 && (shouldAutoScrollRef.current || container.scrollTop > expected + 4)) {
+    const movement = container.scrollTop - expected;
+    const remaining = max - container.scrollTop;
+    if (movement < -4) {
+      shouldAutoScrollRef.current = false;
+    } else if (
+      remaining < 80 &&
+      (shouldAutoScrollRef.current || movement > 4 || (remaining <= 1 && movement > 0))
+    ) {
       shouldAutoScrollRef.current = true;
+      reportScrollAway(false);
     }
-    else if (container.scrollTop < expected - 4) shouldAutoScrollRef.current = false;
+    // Opening a disclosure can pause following without moving the viewport.
+    if (movement < 0 && !shouldAutoScrollRef.current) reportScrollAway(true);
     rememberPosition(container);
-  }, [rememberPosition]);
+  }, [rememberPosition, reportScrollAway]);
 
   useEffect(() => {
     if (!hasMessages) return;

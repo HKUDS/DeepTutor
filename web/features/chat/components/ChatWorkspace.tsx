@@ -27,6 +27,7 @@ import { waitForReplyLanguageSave } from "@/features/chat/controllers/reply-lang
 
 import {
   AlertCircle,
+  ArrowDown,
   NotebookPen,
   PenLine,
   RotateCcw,
@@ -1185,6 +1186,7 @@ export default function ChatWorkspace() {
       ],
     );
   const lastMessage = state.messages[state.messages.length - 1];
+  const [scrolledAway, setScrolledAway] = useState(false);
   const {
     containerRef: messagesContainerRef,
     endRef: messagesEndRef,
@@ -1198,6 +1200,7 @@ export default function ChatWorkspace() {
     messageCount: state.messages.length,
     lastMessageContent: lastMessage?.content,
     lastEventCount: lastMessage?.events?.length,
+    onScrollAwayChange: setScrolledAway,
   });
 
   // ─── Turn navigator ───
@@ -2860,6 +2863,7 @@ export default function ChatWorkspace() {
                   <div
                     ref={messagesContainerRef}
                     data-chat-scroll-root="true"
+                    tabIndex={-1}
                     onScroll={handleMessagesScroll}
                     onClick={handleMessagesClick}
                     onCopy={handleMessagesCopy}
@@ -2972,6 +2976,22 @@ export default function ChatWorkspace() {
                   />
                 </div>
               )}
+
+              {hasMessages && scrolledAway ? (
+                <div className="mx-auto flex w-full max-w-[960px] shrink-0 justify-end px-6 pb-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resumeFollowingLatest();
+                      messagesContainerRef.current?.focus({ preventScroll: true });
+                    }}
+                    className="inline-flex min-h-10 max-w-full items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--popover)] px-3 py-1.5 text-sm font-medium text-[var(--popover-foreground)] shadow-sm hover:bg-[var(--muted)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                  >
+                    <ArrowDown size={16} className="shrink-0" aria-hidden="true" />
+                    {t("Jump to latest")}
+                  </button>
+                </div>
+              ) : null}
 
               {/* Submission failure banner (#1594): the server never received
                  the message, so the error belongs next to the composer — not
