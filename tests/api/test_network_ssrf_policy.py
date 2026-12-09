@@ -104,3 +104,25 @@ async def test_env_override_is_surfaced(monkeypatch, tmp_path) -> None:
     assert payload["settings"]["network_synthetic_ranges"] == []
     assert payload["effective"]["network_synthetic_ranges"] == ["fd27:712::/32"]
     assert payload["effective"]["ssrf_policy_env_override"] is True
+
+
+@pytest.mark.asyncio
+async def test_both_synthetic_range_env_vars_merge_in_effective_payload(
+    monkeypatch, tmp_path
+) -> None:
+    service = _service(
+        tmp_path,
+        process_env={
+            "DEEPTUTOR_SSRF_SYNTHETIC_RANGES": "fd27:712::/32",
+            "DEEPTUTOR_MCP_FAKE_IP_RANGES": "198.18.0.0/15,fd27:712::/32",
+        },
+    )
+    monkeypatch.setattr(settings_router, "get_runtime_settings_service", lambda: service)
+
+    payload = settings_router._network_settings_payload()
+
+    assert payload["effective"]["network_synthetic_ranges"] == [
+        "fd27:712::/32",
+        "198.18.0.0/15",
+    ]
+    assert payload["effective"]["ssrf_policy_env_override"] is True

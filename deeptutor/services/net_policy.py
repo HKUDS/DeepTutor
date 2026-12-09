@@ -218,6 +218,8 @@ def synthetic_ranges(policy: NetPolicy | None = None) -> tuple[Network, ...]:
 def is_always_refused(addr: Address) -> bool:
     """Whether *addr* stays refused however the operator configures anything."""
     normalized = normalize_addr(addr)
+    if normalized.is_multicast or normalized.is_unspecified:
+        return True
     return any(normalized in network for network in _ALWAYS_REFUSED)
 
 

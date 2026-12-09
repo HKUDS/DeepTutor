@@ -58,12 +58,19 @@ def test_loopback_host_stays_refused_with_a_declared_range(monkeypatch) -> None:
 def test_private_layer_switch_allows_lan_media_only(monkeypatch) -> None:
     _stub_resolver(
         monkeypatch,
-        {"lan.example": "10.1.2.3", "meta.example": "169.254.169.254"},
+        {
+            "lan.example": "10.1.2.3",
+            "meta.example": "169.254.169.254",
+            "mcast4.example": "224.0.0.1",
+            "mcast6.example": "ff02::1",
+        },
     )
     monkeypatch.setenv(net_policy.PROTECTION_ENABLED_ENV, "0")
 
     assert validate_url_target("https://lan.example/a.png") == (True, "")
     assert validate_url_target("https://meta.example/a.png")[0] is False
+    assert validate_url_target("https://mcast4.example/a.png")[0] is False
+    assert validate_url_target("https://mcast6.example/a.png")[0] is False
 
 
 def test_allow_loopback_still_works(monkeypatch) -> None:

@@ -1113,12 +1113,15 @@ class RuntimeSettingsService:
         if value := self._process_env_value("DEEPTUTOR_SSRF_PROTECTION_ENABLED"):
             payload["ssrf_protection_enabled"] = value
         # The MCP-only name from PR #2857 stays honoured so a deployment that
-        # already configured it does not have to migrate.
-        if value := (
-            self._process_env_value("DEEPTUTOR_SSRF_SYNTHETIC_RANGES")
-            or self._process_env_value("DEEPTUTOR_MCP_FAKE_IP_RANGES")
-        ):
-            payload["network_synthetic_ranges"] = value
+        # already configured it does not have to migrate; merge both when set
+        # so effective network settings match ``net_policy.current_policy()``.
+        synthetic_env_values = [
+            raw
+            for env_name in ("DEEPTUTOR_SSRF_SYNTHETIC_RANGES", "DEEPTUTOR_MCP_FAKE_IP_RANGES")
+            if (raw := self._process_env_value(env_name))
+        ]
+        if synthetic_env_values:
+            payload["network_synthetic_ranges"] = ",".join(synthetic_env_values)
         guard = dict(payload.get("security_guard") or {})
         for env_name, key in _SECURITY_GUARD_ENV_KEYS:
             if value := self._process_env_value(env_name):
