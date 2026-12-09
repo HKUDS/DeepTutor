@@ -141,7 +141,7 @@ def _rag_selector_error(message: str) -> ToolResult:
     )
 
 
-def _semantic_tool_result(
+async def _semantic_tool_result(
     result: dict[str, Any], *, query: str, kb_name: str, vision_supported: bool
 ) -> ToolResult:
     """Shape one semantic ``rag_search`` result into the tool's envelope."""
@@ -163,7 +163,7 @@ def _semantic_tool_result(
     ]
     model_message = None
     if visual_sources and vision_supported:
-        model_message = _rag_visual_model_message(kb_name, visual_sources)
+        model_message = await asyncio.to_thread(_rag_visual_model_message, kb_name, visual_sources)
         if model_message is None:
             content += "\nRetrieved source visuals were unavailable for pixel inspection."
     elif visual_sources:
@@ -439,7 +439,7 @@ class RAGTool(_PromptHintsMixin, BaseTool):
             from deeptutor.multi_user.knowledge_access import resolve_for_rag
             from deeptutor.services.rag.kb_paths import resolve_kb_dir
 
-            resource = resolve_for_rag(kb_name)
+            resource = await asyncio.to_thread(resolve_for_rag, kb_name)
             if resource is None:
                 return ToolResult(
                     content=f"Knowledge base '{kb_name}' is not accessible.", success=False
@@ -531,7 +531,7 @@ class RAGTool(_PromptHintsMixin, BaseTool):
             event_sink=event_sink,
             **extra_kwargs,
         )
-        return _semantic_tool_result(
+        return await _semantic_tool_result(
             result, query=query, kb_name=kb_name, vision_supported=vision_supported
         )
 
@@ -585,7 +585,7 @@ class RAGTool(_PromptHintsMixin, BaseTool):
             document_keys=[source_path],
         )
         if result.get("error_type") or result.get("needs_reindex"):
-            return _semantic_tool_result(
+            return await _semantic_tool_result(
                 result, query=query, kb_name=kb_name, vision_supported=vision_supported
             )
         matching, foreign = _split_scoped_sources(result.get("sources"), source_path)
@@ -619,7 +619,7 @@ class RAGTool(_PromptHintsMixin, BaseTool):
             )
         result["sources"] = matching
         result["source_scope"] = source_path
-        return _semantic_tool_result(
+        return await _semantic_tool_result(
             result, query=query, kb_name=kb_name, vision_supported=vision_supported
         )
 
