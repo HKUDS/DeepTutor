@@ -187,6 +187,8 @@ def _build_block(
         **params,
     }
     metadata: dict[str, Any] = {}
+    if block_type == BlockType.QUIZ:
+        metadata["origin"] = "page_planner"
     if transition_in:
         metadata["transition_in"] = transition_in
     return Block(
@@ -210,8 +212,7 @@ def deduplicate_planned_quizzes(blocks: list[Block]) -> list[Block]:
         block
         for block in blocks
         if block.type == BlockType.QUIZ
-        # _build_block supplies anchors; manually inserted blocks omit them.
-        and "anchors" in block.params
+        and block.metadata.get("origin") == "page_planner"
         and not block.metadata.get("edited_by_user")
         and not block.title
         and not block.model_extra
@@ -221,6 +222,7 @@ def deduplicate_planned_quizzes(blocks: list[Block]) -> list[Block]:
         block.id
         for block in planned_quizzes
         if block.status in {BlockStatus.PENDING, BlockStatus.GENERATING, BlockStatus.ERROR}
+        and not block.metadata.get("quiz_was_ready")
         and not block.payload
         and not block.source_anchors
     }

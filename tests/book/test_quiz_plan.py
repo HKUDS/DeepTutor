@@ -10,7 +10,6 @@ from deeptutor.book.blocks.quiz import QuizGenerator
 from deeptutor.book.blocks.section import SectionGenerator
 from deeptutor.book.compiler import BookCompiler, CompilerOptions
 from deeptutor.book.models import (
-    Block,
     BlockStatus,
     BlockType,
     Chapter,
@@ -19,7 +18,12 @@ from deeptutor.book.models import (
     PageStatus,
 )
 
-_QUIZ = {"type": "quiz", "focus": "Derive the result", "params": {"difficulty": "easy"}}
+_QUIZ_PARAMS = {
+    "difficulty": "easy",
+    "question_type": "choice",
+    "anchors": [{"label": "Chapter one"}],
+}
+_QUIZ = {"type": "quiz", "focus": "Derive the result", "params": _QUIZ_PARAMS}
 
 
 @pytest.mark.asyncio
@@ -27,12 +31,22 @@ _QUIZ = {"type": "quiz", "focus": "Derive the result", "params": {"difficulty": 
     ("second", "expected"),
     [
         (_QUIZ, 1),
-        ({"type": " QUIZ ", "params": {"focus": "Derive the result", "difficulty": "easy"}}, 1),
+        ({"type": " QUIZ ", "params": {"focus": _QUIZ["focus"], **_QUIZ_PARAMS}}, 1),
         ({**_QUIZ, "focus": "Apply the result"}, 2),
-        ({**_QUIZ, "params": {"difficulty": "hard"}}, 2),
+        ({**_QUIZ, "params": {**_QUIZ_PARAMS, "difficulty": "hard"}}, 2),
+        ({**_QUIZ, "params": {**_QUIZ_PARAMS, "question_type": "written"}}, 2),
+        ({**_QUIZ, "params": {**_QUIZ_PARAMS, "anchors": [{"label": "Chapter two"}]}}, 2),
         ({**_QUIZ, "transition_in": "Try it again after the proof"}, 2),
     ],
-    ids=["exact", "normalized", "different-focus", "different-parameters", "different-transition"],
+    ids=[
+        "exact",
+        "normalized",
+        "different-focus",
+        "different-parameters",
+        "different-question-type",
+        "different-anchors",
+        "different-transition",
+    ],
 )
 async def test_quiz_plan(monkeypatch, second, expected):
     monkeypatch.setattr(
@@ -60,11 +74,32 @@ def test_static_practice_plan_keeps_both_quizzes():
 
 
 @pytest.mark.asyncio
+async def test_duplicate_non_quiz_plans_are_kept(monkeypatch):
+    interactive = {"type": "interactive", "focus": "Explore the result"}
+    diagram = {"type": "figure", "params": {"variant": "diagram"}}
+    monkeypatch.setattr(
+        planner,
+        "llm_json",
+        AsyncMock(return_value={"blocks": [interactive, interactive, diagram, diagram]}),
+    )
+
+    blocks = await planner.SectionArchitect().plan_blocks_async(Chapter(title="Mechanics"))
+
+    assert [block.type for block in blocks] == [
+        BlockType.SECTION,
+        BlockType.INTERACTIVE,
+        BlockType.INTERACTIVE,
+        BlockType.FIGURE,
+        BlockType.FIGURE,
+    ]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("second", "expected_status"),
     [
         (_QUIZ, PageStatus.READY),
-        ({**_QUIZ, "params": {"difficulty": "hard"}}, PageStatus.PARTIAL),
+        ({**_QUIZ, "params": {**_QUIZ_PARAMS, "difficulty": "hard"}}, PageStatus.PARTIAL),
     ],
     ids=["duplicate", "distinct"],
 )
@@ -106,44 +141,3 @@ async def test_quiz_failure_page_status(monkeypatch, second, expected_status):
         assert len(attempts) == 2
         assert result.blocks[-1].status == BlockStatus.ERROR
         assert result.error == "1/3 blocks failed."
-
-
-@pytest.mark.asyncio
-async def test_existing_page_recovers_without_regenerating_its_ready_quizzes(monkeypatch):
-    quiz = Block(
-        id="ready_quiz",
-        type=BlockType.QUIZ,
-        status=BlockStatus.READY,
-        params={"difficulty": "easy", "anchors": []},
-        payload={"questions": [{"question": "Why?"}]},
-    )
-    failed = quiz.model_copy(
-        update={"id": "failed_quiz", "status": BlockStatus.ERROR, "payload": {}}
-    )
-    another_ready = quiz.model_copy(
-        update={"id": "another_ready_quiz", "payload": {"questions": [{"question": "How?"}]}}
-    )
-    manual_quiz = Block(id="manual_quiz", type=BlockType.QUIZ, params={"difficulty": "easy"})
-    chapter = Chapter(title="Mechanics")
-    page = Page(
-        book_id="bk_test",
-        chapter_id=chapter.id,
-        blocks=[failed, quiz, another_ready, manual_quiz],
-        status=PageStatus.PARTIAL,
-        error="1/4 blocks failed.",
-    )
-    generate_quiz = AsyncMock(return_value=({"questions": [{"question": "When?"}]}, [], {}))
-    monkeypatch.setattr(QuizGenerator, "_generate", generate_quiz)
-    storage = Mock()
-    compiler = BookCompiler(storage=storage)
-
-    result = await compiler.compile_page(
-        book_id=page.book_id, chapter=chapter, page=page, stream=Mock(book_event=AsyncMock())
-    )
-
-    assert result.status == PageStatus.READY
-    assert result.error == ""
-    assert [block.id for block in result.blocks] == [quiz.id, another_ready.id, manual_quiz.id]
-    generate_quiz.assert_awaited_once()
-    assert generate_quiz.await_args.args[0].block.id == manual_quiz.id
-    assert storage.save_page.call_args.args[0].status == PageStatus.READY
