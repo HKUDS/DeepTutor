@@ -581,7 +581,10 @@ async def test_a_long_backlog_is_folded_in_bounded_steps(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_an_oldest_exchange_over_the_plan_sends_no_memory_call(monkeypatch):
-    """#2510 review: "at least one" exchange sent a single 45k one to a 20k plan."""
+    """#2510 review: "at least one" exchange sent a single 45k one to a 20k plan.
+
+    #3361: it must still be folded, or it blocks the watermark on every turn.
+    """
     calls = []
 
     async def stream(_self, **kwargs):
@@ -592,12 +595,72 @@ async def test_an_oldest_exchange_over_the_plan_sends_no_memory_call(monkeypatch
     monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
     store = store_for(records(n=2, padding=15000))
     config = SimpleNamespace(model="deepseek-flash", context_window=1048576, max_tokens=8192)
-    for _ in range(2):
-        result = await MasteryContextBuilder(store).build(session_id="s", llm_config=config)
-        assert result.token_count <= result.budget
-        assert "distinct-0 " * 15000 in result.history_sources["hs-tutor-2"]
+    result = await MasteryContextBuilder(store).build(session_id="s", llm_config=config)
+    assert result.token_count <= result.budget
+    assert "distinct-0 " * 15000 in result.history_sources["hs-tutor-2"]
     assert calls == []
-    store.update_summary.assert_not_awaited()
+    store.update_summary.assert_awaited_once()
+    _, summary, watermark = store.update_summary.await_args.args
+    assert watermark == 2
+    data = json.loads(summary)
+    assert data["covered_archive_ids"] == ["hs-tutor-2"]
+    assert [entry["archive_ids"] for entry in data["teaching_history"]] == [["hs-tutor-2"]]
+
+
+def oversized_at(rows, index, padding=15000):
+    """Give one exchange of records() a tool result larger than the history plan."""
+    turn = rows[2 * index + 1]["metadata"]["model_turn"]["messages"]
+    turn[2]["content"] = json.dumps({"verdict": "partial", "reason": f"huge-{index} " * padding})
+    return rows
+
+
+@pytest.mark.asyncio
+async def test_an_oversized_oldest_exchange_no_longer_blocks_the_backlog(monkeypatch):
+    """#3361: the same exchange failed condensation on every later turn."""
+    from deeptutor.capabilities.mastery.memory import archive_id
+    from deeptutor.services.session.model_history import history_groups
+
+    covered = []
+
+    async def stream(_self, **kwargs):
+        ids = [archive_id(g) for g in history_groups(builders[-1]._summary_rows)]
+        covered.append(ids)
+        kwargs["outcome"].finish_reason = "stop"
+        yield memory(ids)
+
+    monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
+    rows = oversized_at(records(n=8), 0)
+    config = SimpleNamespace(model="deepseek-flash", context_window=1048576, max_tokens=8192)
+    builders = []
+    summary, watermark = "", 0
+    for _ in range(2):
+        store = store_for(rows, summary=summary, watermark=watermark)
+        builders.append(MasteryContextBuilder(store))
+        result = await builders[-1].build(session_id="s", llm_config=config)
+        store.update_summary.assert_awaited_once()
+        _, summary, watermark = store.update_summary.await_args.args
+        assert result.token_count <= result.budget
+        assert "huge-0 " * 15000 in result.history_sources["hs-tutor-2"]
+    # The oversized exchange is cited without a model call; the next turn
+    # folds the exchanges behind it as usual.
+    assert covered == [["hs-tutor-4", "hs-tutor-6", "hs-tutor-8"]]
+    assert watermark == 8
+
+
+def test_recall_only_memory_keeps_prior_notes_and_shares_one_entry():
+    from deeptutor.capabilities.mastery.memory import _recall_only_memory
+
+    first = json.loads(_recall_only_memory(memory(["hs-tutor-2"]), "hs-tutor-4"))
+    second = json.loads(_recall_only_memory(json.dumps(first), "hs-tutor-6"))
+    assert second["covered_archive_ids"] == ["hs-tutor-6"]
+    assert second["learner_state"] == json.loads(memory(["hs-tutor-2"]))["learner_state"]
+    assert [entry["archive_ids"] for entry in second["teaching_history"]] == [
+        ["hs-tutor-4", "hs-tutor-6"]
+    ]
+
+    legacy = json.loads(_recall_only_memory("Learner confuses A and B.", "hs-tutor-4"))
+    assert legacy["learner_state"] == [{"note": "Learner confuses A and B.", "archive_ids": []}]
+    assert legacy["covered_archive_ids"] == ["hs-tutor-4"]
 
 
 @pytest.mark.asyncio
