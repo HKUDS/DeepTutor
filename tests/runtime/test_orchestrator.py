@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from threading import Event
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -129,6 +130,108 @@ class TestOrchestratorRouting:
             release_validation.set()
 
         assert any(event.type == StreamEventType.CONTENT for event in result.result())
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("block_sdk_lookup", [False, True])
+    async def test_chat_health_probe_responds_during_kb_lookup_after_admission(
+        self, monkeypatch, tmp_path, block_sdk_lookup
+    ):
+        from fastapi import FastAPI
+        from httpx import ASGITransport, AsyncClient
+
+        from deeptutor.agents.chat.agentic_pipeline import AgenticChatPipeline
+        from deeptutor.agents.loop.agent_loop import AgentLoop
+        from deeptutor.api.main import health_ready
+        from deeptutor.services.config.catalog_lock import catalog_lock
+
+        loop = asyncio.get_running_loop()
+        admitted = Event()
+        catalog_locked = asyncio.Event()
+        lookup_started = asyncio.Event()
+        release_catalog = Event()
+        catalog_path = tmp_path / "model_catalog.json"
+
+        def validate(_kbs):
+            admitted.set()
+
+        def hold_catalog():
+            assert admitted.is_set()
+            with catalog_lock(catalog_path):
+                loop.call_soon_threadsafe(catalog_locked.set)
+                assert release_catalog.wait(timeout=3), "KB lookup blocked the health probe"
+
+        library = SimpleNamespace(base_dir=tmp_path, name="library")
+
+        def wait_for_catalog():
+            loop.call_soon_threadsafe(lookup_started.set)
+            with catalog_lock(catalog_path):
+                pass
+
+        def resolve_kb(*_args, **_kwargs):
+            if block_sdk_lookup:
+                wait_for_catalog()
+            return library
+
+        def is_pageindex_kb(_kb):
+            if not block_sdk_lookup:
+                wait_for_catalog()
+            return False
+
+        async def run_loop(agent):
+            await pipe._retrieve_kb_seed_block(agent.context, agent.stream)
+            assert "Attached knowledge bases: library" in pipe._kb_system_note(agent.context)
+            return {"answer": "ok"}
+
+        pipe = AgenticChatPipeline()
+        monkeypatch.setattr(pipe, "_build_openai_client", lambda: None)
+        monkeypatch.setattr(pipe, "_collect_kb_manifests", lambda _kbs: [])
+        monkeypatch.setattr(pipe, "_exec_allowed", AsyncMock(return_value=False))
+        monkeypatch.setattr(pipe, "_seed_search_one_kb", AsyncMock(return_value=None))
+        monkeypatch.setattr(AgentLoop, "run", run_loop)
+        monkeypatch.delenv("DEEPTUTOR_CHAT_ENGINE", raising=False)
+        monkeypatch.setattr("deeptutor.multi_user.knowledge_access.resolve_kb", resolve_kb)
+        monkeypatch.setattr(
+            "deeptutor.services.rag.pipelines.pageindex.validate_pageindex_oss_selection", validate
+        )
+        monkeypatch.setattr(
+            "deeptutor.services.rag.pipelines.pageindex.is_pageindex_kb", is_pageindex_kb
+        )
+
+        class ChatCapability(TurnCapability):
+            manifest = CapabilityManifest(name="chat", description="Run the chat pipeline.")
+
+            async def run(self, context, stream):
+                async with asyncio.TaskGroup() as tasks:
+                    tasks.create_task(asyncio.to_thread(hold_catalog))
+                    await catalog_locked.wait()
+                    await pipe.run(context, stream)
+                await stream.content("chat completed", source="chat")
+
+        app = FastAPI()
+        app.add_api_route("/health/ready", health_ready)
+        app.state.ready = True
+        app.state.application_container = MagicMock()
+        app.state.application_container.coordinator.health = AsyncMock(return_value=True)
+        orch = _make_orchestrator({"chat": ChatCapability()})
+        ctx = UnifiedContext(user_message="ping", knowledge_bases=["library"])
+
+        async def receive():
+            return [event async for event in orch.handle(ctx)]
+
+        async with asyncio.TaskGroup() as tasks:
+            turn = tasks.create_task(receive())
+            try:
+                await asyncio.wait_for(lookup_started.wait(), timeout=5)
+                async with AsyncClient(
+                    transport=ASGITransport(app=app), base_url="http://test"
+                ) as client:
+                    response = await client.get("/health/ready")
+                assert response.status_code == 200
+                assert not turn.done()
+            finally:
+                release_catalog.set()
+
+        assert any(event.type == StreamEventType.CONTENT for event in turn.result())
 
     @pytest.mark.asyncio
     async def test_routes_to_active_capability(self) -> None:
