@@ -43,7 +43,8 @@ dependencies = [
     "json-repair>=0.57.0,<1.0.0",
     "psutil>=5.9.0,<8.0.0",
     "python-docx>=1.1.0",
-    "openpyxl>=3.1.0"
+    "openpyxl>=3.1.0",
+    "defusedxml>=0.7.1"
 ]
 
 [project.scripts]
@@ -72,7 +73,7 @@ graphrag = ["graphrag>=3.0.1,<4.0.0; python_version < '3.14'"]
 rag-lightrag = ["lightrag-hku==1.5.7"]
 rag-rerank = ["sentence-transformers>=3.0.0,<6.0.0; python_version < '3.14'"]
 guard = ["fastapi-guard>=8.1.1,<9.0.0"]
-dev = ["deeptutor[server]=={version}", "pytest>=7.0.0", "pytest-asyncio>=0.23.0", "pre-commit>=3.0.0", "bandit>=1.8.0", "import-linter>=2.1.0,<3.0.0", "python-docx>=1.1.0", "openpyxl>=3.1.0", "python-pptx>=1.0.0", "pypdf>=4.0.0", "defusedxml>=0.7.1"]
+dev = ["deeptutor[server]=={version}", "pytest>=7.0.0", "pytest-asyncio>=0.23.0", "pytest-timeout>=2.3.1", "pre-commit>=3.0.0", "bandit>=1.8.0", "import-linter>=2.1.0,<3.0.0", "python-docx>=1.1.0", "openpyxl>=3.1.0", "python-pptx>=1.0.0", "pypdf>=4.0.0", "defusedxml>=0.7.1"]
 all = ["deeptutor[full,math-animator,dev]=={version}"]
 audio-overview = ["deeptutor-audio-overview=={version}"]
 solve = ["deeptutor-solve=={version}"]
@@ -158,6 +159,12 @@ extend-exclude = '''
 # Target Python version
 target-version = "py311"
 line-length = 100
+
+# Astro/Starlight pages: the Python inside their code fences is illustrative
+# prose, not project code. Linting and formatting it rewrites deliberately
+# compact samples (one argument per line), so the docs diff would churn on lint
+# runs instead of on content edits.
+extend-exclude = ["docs/src/content/docs"]
 
 [tool.ruff.lint]
 # Enable only foundational lint rules (intentionally relaxed)

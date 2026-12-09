@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import httpx
+import openai
 import pytest
 
 from deeptutor.agents.chat.agentic_pipeline import AgenticChatPipeline
@@ -24,7 +25,11 @@ from deeptutor.core.trace import ANSWER_BEARING_CALL_KINDS
 from deeptutor.learning.models import KnowledgePoint, LearningModule, LearningProgress
 from deeptutor.learning.storage import LearningStore
 from deeptutor.runtime.stream_bus import StreamBus
-from deeptutor.services.llm import LLMProviderTransportError, LLMReasoningBudgetExhausted
+from deeptutor.services.llm import (
+    LLMProviderError,
+    LLMProviderTransportError,
+    LLMReasoningBudgetExhausted,
+)
 from deeptutor.services.llm.provider_core.openai_responses import convert_messages
 
 
@@ -1222,7 +1227,8 @@ async def test_tool_batch_limit_preserves_all_call_results(
     )
 
     assert client.call_count == 2
-    assert ("tools" not in client.calls[1]) is forced_finish
+    # The hard finish keeps the tools of the round before it (prompt-cache prefix).
+    assert client.calls[1]["tools"] == client.calls[0]["tools"]
     assert [entry["kwargs"]["query"] for entry in registry.executed] == [
         f"q{i}" for i in range(min(call_count, 15))
     ]
@@ -1305,6 +1311,65 @@ async def test_tool_round_then_finish(monkeypatch: pytest.MonkeyPatch) -> None:
     # RESULT still reports the closing answer alone — it is what an SDK caller
     # or a title generator asked for, not the running commentary.
     assert result.metadata["response"] == "Found what was needed."
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("thinking", [True, False])
+async def test_reasoning_less_tool_rounds_send_back_declared_empty_reasoning(
+    monkeypatch: pytest.MonkeyPatch, thinking: bool
+) -> None:
+    """A thinking model can call tools without reasoning from the very first
+    round. It still sends ``reasoning_content: ""``; the rounds must go back
+    with that empty field, or DeepSeek rejects the next request of the turn
+    (#2976). A model that never sends the field gets nothing added."""
+    from deeptutor.runtime.agentic.client import _sanitize_chat_client
+
+    reasoning = "" if thinking else None
+
+    def tool_round(call_id: str, query: str) -> list[SimpleNamespace]:
+        return [
+            _llm_chunk(reasoning_content=reasoning),
+            _llm_chunk(
+                tool_calls=[
+                    {
+                        "id": call_id,
+                        "name": "web_search",
+                        "arguments": json.dumps({"query": query}),
+                    }
+                ]
+            ),
+        ]
+
+    registry = _Registry()
+    client = _ScriptedChatClient(
+        [
+            tool_round("call-1", "first"),
+            tool_round("call-2", "second"),
+            [_llm_chunk(content="Done.", reasoning_content=reasoning)],
+        ]
+    )
+    pipeline = AgenticChatPipeline(language="en")
+    pipeline.registry = registry
+    monkeypatch.setattr(pipeline, "_compose_enabled_tools", lambda _context: ["web_search"])
+    # The production wrapper around raw SDK clients, so the assertion is on
+    # what would actually cross the wire.
+    monkeypatch.setattr(pipeline, "_build_openai_client", lambda: _sanitize_chat_client(client))
+
+    await _run(
+        pipeline,
+        UnifiedContext(session_id="s1", user_message="Look it up", enabled_tools=["web_search"]),
+    )
+
+    assert client.call_count == 3
+    wire = client.calls[2]["messages"]
+    tool_rounds = [m for m in wire if m.get("role") == "assistant" and m.get("tool_calls")]
+    assert len(tool_rounds) == 2
+    for message in tool_rounds:
+        if thinking:
+            assert message["reasoning_content"] == ""
+        else:
+            assert "reasoning_content" not in message
+        assert "_provider_response_state" not in message
 
 
 @pytest.mark.asyncio
@@ -2081,6 +2146,148 @@ async def test_mastery_preparation_at_settlement_boundary_gets_one_delivery_roun
 
 
 @pytest.mark.asyncio
+async def test_settlement_recovery_survives_benign_writes_during_settlement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A benign settlement-phase write cannot abort a successful repair (#2860).
+
+    Between the repair (``mastery_prepare_lesson``) and the recovery round the
+    tutor may legitimately record teaching or a learner profile update. Each
+    write bumps the path version without touching the prepared evidence; the
+    receipt is bound to the evidence id, so recovery must still deliver the
+    card instead of silently discarding the turn.
+    """
+    from deeptutor.capabilities.mastery.tools import MasteryPrepareLessonTool
+    from deeptutor.learning import semantic_assessment
+
+    monkeypatch.setenv("DEEPTUTOR_WORKSPACE_ROOT", str(tmp_path))
+
+    def init_store(self, root=None):
+        self._root = tmp_path / "learning"
+        self._root.mkdir(parents=True, exist_ok=True)
+
+    monkeypatch.setattr(LearningStore, "__init__", init_store)
+    progress = LearningProgress(
+        book_id="p1",
+        modules=[
+            LearningModule(
+                id="m1",
+                name="Synthetic",
+                order=0,
+                knowledge_points=[
+                    KnowledgePoint(
+                        id="kp1", name="Synthetic objective", type="memory", module_id="m1"
+                    )
+                ],
+            )
+        ],
+    )
+    # A previously prepared evidence packet exists: its repair is what the
+    # settlement recovery is meant to deliver.
+    progress.lesson_evidence["kp1"] = {"id": "ev-1"}
+    LearningStore().save(progress)
+    repaired = False
+
+    async def verify(_store, _progress, _questions, config=None):
+        if not repaired:
+            raise semantic_assessment.AssessmentUnavailable("First attempt has no evidence yet.")
+
+    monkeypatch.setattr(semantic_assessment, "bind_questions", verify)
+    from deeptutor.learning import lesson_evidence
+
+    # The delivery registration re-snapshots the objective's source packet
+    # for itself. The synthetic fixture has no real topic scope, so keep the
+    # stored packet as its own snapshot; evidence freshness is tested in
+    # tests/capabilities — this test targets recovery's tolerance of benign
+    # settlement-phase writes.
+    monkeypatch.setattr(
+        lesson_evidence,
+        "question_snapshot",
+        lambda _store, _progress, _kp_id: {"id": "ev-1"},
+    )
+    quiz_args = {
+        "questions": [
+            {"knowledge_point_id": "kp1", "question": "Synthetic first?", "expected_answer": "one"},
+            {
+                "knowledge_point_id": "kp1",
+                "question": "Synthetic second?",
+                "expected_answer": "two",
+            },
+        ]
+    }
+
+    class Registry(_Registry):
+        def build_openai_schemas(self, _enabled):
+            return [
+                tool.get_definition().to_openai_schema()
+                for tool in (MasteryQuizTool(), MasteryPrepareLessonTool())
+            ]
+
+        async def execute(self, name, **kwargs):
+            self.executed.append({"name": name, "kwargs": kwargs})
+            if name == "mastery_quiz":
+                return await MasteryQuizTool().execute(**kwargs)
+            assert name == "mastery_prepare_lesson"
+            kwargs["_bind_lesson_objective"]("kp1")
+            nonlocal repaired
+            # The repair succeeded: questions posed from here verify cleanly.
+            repaired = True
+            # The tutor records teaching in the same settlement phase —
+            # a benign write that increments the path version.
+            LearningStore().mutate(
+                "p1",
+                lambda tx: (
+                    tx.touch(),
+                    tx.progress.explained_objectives.update(
+                        {"kp1": {"summary": "taught", "coverage": "partial"}}
+                    ),
+                ),
+            )
+            return ToolResult(content="Synthetic source preparation succeeded.", success=True)
+
+    def tool(name, args, call_id):
+        return [
+            _llm_chunk(
+                tool_calls=[{"id": call_id, "name": name, "arguments": json.dumps(args)}],
+                finish_reason="tool_calls",
+            )
+        ]
+
+    script = [
+        tool("mastery_quiz", quiz_args, "quiz-1"),
+        tool("mastery_quiz", quiz_args, "quiz-2"),
+        [_llm_chunk(content="Done.", finish_reason="stop")],
+        tool("mastery_prepare_lesson", {"knowledge_point_id": "kp1"}, "repair"),
+        tool("mastery_quiz", quiz_args, "delivery"),
+    ]
+    client, registry = _ScriptedChatClient(script), Registry()
+    pipeline = MasteryLoopPipeline(language="en")
+    pipeline._max_rounds = 1
+    pipeline.registry = registry
+    monkeypatch.setattr(
+        pipeline, "_compose_enabled_tools", lambda _ctx: ["mastery_quiz", "mastery_prepare_lesson"]
+    )
+    monkeypatch.setattr(pipeline, "_build_openai_client", lambda: client)
+    context = UnifiedContext(
+        session_id="s1",
+        user_message="Give me two practice questions.",
+        allowed_builtin_tools=["mastery_quiz", "mastery_prepare_lesson"],
+        metadata={
+            "mastery_mode": True,
+            "mastery_path_id": "p1",
+            "mastery_session_mode": "study",
+            "turn_id": "repair-turn",
+        },
+    )
+    events = await _run(pipeline, context)
+    assert client.call_count == 5
+    assert [schema["function"]["name"] for schema in client.calls[-1]["tools"]] == ["mastery_quiz"]
+    assert _result(events).metadata["completed"] is True
+    pending = LearningStore().load("p1").pending_question
+    assert pending is not None and len(pending.questions) == 2
+
+
+@pytest.mark.asyncio
 async def test_truncated_pure_reasoning_round_is_told_to_act_not_continue(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2404,7 +2611,7 @@ async def test_pending_recovery_budget_reaches_existing_terminal_call_without_ex
         UnifiedContext(session_id="s1", user_message="Solve", enabled_tools=["web_search"]),
     )
     assert [call["max_tokens"] for call in client.calls] == [1024, 1024, 1024, 1024, 2048]
-    assert "tools" not in client.calls[-1]
+    assert client.calls[-1]["tools"] == client.calls[-2]["tools"]
     assert _answer_text(events) == "Terminal answer"
 
 
@@ -2563,7 +2770,9 @@ async def test_context_full_round_is_reported_not_continued(
     monkeypatch.setattr(pipeline, "_compose_enabled_tools", lambda _context: [])
     monkeypatch.setattr(pipeline, "_build_openai_client", lambda: client)
 
-    events = await _run(pipeline, UnifiedContext(session_id="s1", user_message="explain"))
+    events = await _run(
+        pipeline, UnifiedContext(session_id="s1", user_message="explain", ui_language=language)
+    )
 
     assert client.call_count == 1
     warnings = [
@@ -2994,7 +3203,11 @@ async def test_midloop_transport_failure_retries_current_round(
         if e.type == StreamEventType.PROGRESS
         and e.metadata.get("error_code") == "provider_transport"
     ]
-    assert progress == ["The model provider connection was interrupted; retrying."]
+    # The retry is explicit in the trace, now naming what is being retried and
+    # which attempt this is (#2693 P0).
+    assert len(progress) == 1
+    assert "interrupted" in progress[0]
+    assert "retry 1/" in progress[0]
 
 
 @pytest.mark.asyncio
@@ -3070,6 +3283,8 @@ async def test_first_round_transport_failure_retries_then_becomes_structured_err
     pipeline = AgenticChatPipeline(language="en")
     pipeline.registry = _Registry()
     monkeypatch.setattr(agent_loop_mod, "_PROVIDER_RETRY_DELAYS", (0, 0))
+    # A configured alternative must be reported, not silently promised (#2693 P0).
+    monkeypatch.setattr(agent_loop_mod, "fallback_count", lambda *a, **k: 2)
     monkeypatch.setattr(pipeline, "_compose_enabled_tools", lambda _context: ["web_search"])
     monkeypatch.setattr(pipeline, "_build_openai_client", lambda: client)
 
@@ -3087,7 +3302,13 @@ async def test_first_round_transport_failure_retries_then_becomes_structured_err
     assert raised.value.error_code == "provider_transport"
     assert raised.value.retryable is True
     assert raised.value.partial_response is False
-    assert str(raised.value) == "Unable to reach the model provider. Please retry."
+    message = str(raised.value)
+    # Names the provider, the attempt count, and that an alternative exists but
+    # was not used — instead of a bare "please retry" (#2693 P0).
+    assert "Could not reach the model provider" in message
+    assert "3 attempt" in message
+    assert "2 other provider(s)" in message
+    assert "does not switch" in message
 
 
 @pytest.mark.asyncio
@@ -3294,6 +3515,118 @@ async def test_forced_finish_transport_failure_remains_structured(
     assert raised.value.error_code == "provider_transport"
     assert raised.value.retryable is True
     assert raised.value.partial_response is False
+
+
+@pytest.mark.asyncio
+async def test_forced_finish_provider_error_propagates_instead_of_empty_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Non-transport provider errors in forced finish must not become empty success."""
+
+    class _ToolThenProviderErrorClient:
+        def __init__(self) -> None:
+            self.call_count = 0
+            parent = self
+
+            class _Completions:
+                async def create(self, **kwargs):
+                    parent.call_count += 1
+                    if parent.call_count == 1:
+                        return _async_llm_stream(
+                            [
+                                _llm_chunk(
+                                    tool_calls=[
+                                        {
+                                            "id": "call-1",
+                                            "name": "web_search",
+                                            "arguments": json.dumps({"query": "q"}),
+                                        }
+                                    ]
+                                )
+                            ]
+                        )
+                    raise LLMProviderError("Error: unknown_parameter input[15].async_")
+
+            self.chat = SimpleNamespace(completions=_Completions())
+
+    client = _ToolThenProviderErrorClient()
+    pipeline = AgenticChatPipeline(language="en")
+    pipeline.registry = _Registry()
+    monkeypatch.setattr(agent_loop_mod, "_PROVIDER_RETRY_DELAYS", (0, 0))
+    monkeypatch.setattr(pipeline, "_compose_enabled_tools", lambda _context: ["web_search"])
+    monkeypatch.setattr(pipeline, "_build_openai_client", lambda: client)
+
+    context = UnifiedContext(session_id="s1", user_message="Look up", enabled_tools=["web_search"])
+    bus = StreamBus()
+    events, consumer = await _collect_bus_events(bus)
+    with pytest.raises(LLMProviderError, match="unknown_parameter"):
+        await pipeline.run(context, bus)
+    await bus.close()
+    await consumer
+
+    assert client.call_count == 3
+    assert "useful response" not in _answer_text(events).lower()
+    assert context.runtime.model_turn is not None
+    assert not any(
+        "useful response" in str(msg.get("content") or "").lower()
+        for msg in context.runtime.model_turn["messages"]
+    )
+
+
+@pytest.mark.asyncio
+async def test_forced_finish_openai_api_error_propagates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Direct OpenAI SDK APIError during forced finish must propagate."""
+
+    class _ToolThenBadRequestClient:
+        def __init__(self) -> None:
+            self.call_count = 0
+            parent = self
+
+            class _Completions:
+                async def create(self, **kwargs):
+                    parent.call_count += 1
+                    if parent.call_count == 1:
+                        return _async_llm_stream(
+                            [
+                                _llm_chunk(
+                                    tool_calls=[
+                                        {
+                                            "id": "call-1",
+                                            "name": "web_search",
+                                            "arguments": json.dumps({"query": "q"}),
+                                        }
+                                    ]
+                                )
+                            ]
+                        )
+                    req = httpx.Request("POST", "https://api.example.com/v1/responses")
+                    resp = httpx.Response(400, request=req)
+                    raise openai.BadRequestError(
+                        "invalid_request_error: malformed input", response=resp, body={}
+                    )
+
+            self.chat = SimpleNamespace(completions=_Completions())
+
+    client = _ToolThenBadRequestClient()
+    pipeline = AgenticChatPipeline(language="en")
+    pipeline.registry = _Registry()
+    monkeypatch.setattr(agent_loop_mod, "_PROVIDER_RETRY_DELAYS", (0, 0))
+    monkeypatch.setattr(pipeline, "_compose_enabled_tools", lambda _context: ["web_search"])
+    monkeypatch.setattr(pipeline, "_build_openai_client", lambda: client)
+
+    bus = StreamBus()
+    _events, consumer = await _collect_bus_events(bus)
+    with pytest.raises(openai.BadRequestError):
+        await pipeline.run(
+            UnifiedContext(session_id="s1", user_message="Look up", enabled_tools=["web_search"]),
+            bus,
+        )
+    await bus.close()
+    await consumer
+
+    assert client.call_count == 3
 
 
 @pytest.mark.asyncio
@@ -3637,6 +3970,76 @@ async def test_ask_questions_uses_a_card_when_provider_rejects_tool_schemas(
     ]
     assert _contents(events) == ["Which outcome matters most?", "Completed after clarification."]
     assert any(event.metadata.get("tool_schema_fallback") for event in events)
+
+
+@pytest.mark.asyncio
+async def test_reasoning_effort_tools_rejection_drops_reasoning_effort_and_keeps_tools(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When a provider rejects combining ``reasoning_effort`` with ``tools``,
+    the loop must drop ``reasoning_effort`` and keep native tools enabled rather
+    than degrading to tool-less prose (#2439).
+    """
+
+    class _ReasoningToolsRejectingClient:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, Any]] = []
+
+            class _Completions:
+                def __init__(self, parent: _ReasoningToolsRejectingClient) -> None:
+                    self.parent = parent
+
+                async def create(self, **kwargs):
+                    self.parent.calls.append(
+                        {**kwargs, "messages": list(kwargs.get("messages") or [])}
+                    )
+                    if kwargs.get("tools") and "reasoning_effort" in kwargs:
+                        raise ValueError(
+                            "400 Function tools with reasoning_effort are not supported for "
+                            "gpt-6-luna in /v1/chat/completions."
+                        )
+                    if len(self.parent.calls) == 2:
+                        return _async_llm_stream(
+                            [
+                                _llm_chunk(
+                                    tool_calls=[
+                                        {
+                                            "id": "call-search-1",
+                                            "name": "web_search",
+                                            "arguments": json.dumps({"query": "deep tutor"}),
+                                        }
+                                    ]
+                                )
+                            ]
+                        )
+                    return _async_llm_stream([_llm_chunk(content="Found it.")])
+
+            self.chat = SimpleNamespace(completions=_Completions(self))
+
+    registry = _Registry()
+    client = _ReasoningToolsRejectingClient()
+    pipeline = AgenticChatPipeline(language="en")
+    pipeline.registry = registry
+    monkeypatch.setattr(pipeline, "_compose_enabled_tools", lambda _context: ["web_search"])
+    monkeypatch.setattr(pipeline, "_build_openai_client", lambda: client)
+    monkeypatch.setattr(
+        pipeline,
+        "_completion_kwargs",
+        lambda max_tokens=4096: {"max_completion_tokens": max_tokens, "reasoning_effort": "high"},
+    )
+
+    events = await _run(
+        pipeline,
+        UnifiedContext(session_id="s-reasoning-tools", user_message="Search for deep tutor"),
+    )
+
+    assert len(client.calls) == 3
+    assert "tools" in client.calls[0] and client.calls[0].get("reasoning_effort") == "high"
+    assert "tools" in client.calls[1] and "reasoning_effort" not in client.calls[1]
+    assert "tools" in client.calls[2] and "reasoning_effort" not in client.calls[2]
+    assert [item["name"] for item in registry.executed] == ["web_search"]
+    assert not any(event.metadata.get("tool_schema_fallback") for event in events)
+    assert "Found it." in _contents(events)
 
 
 @pytest.mark.asyncio
@@ -4027,7 +4430,7 @@ async def test_budget_settlement_completes_quiz_ask_grade_and_feedback(
 
 
 @pytest.mark.asyncio
-async def test_settlement_hard_limit_forces_one_tool_less_finish(
+async def test_settlement_hard_limit_forces_one_finish_round(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A model that ignores settlement instructions cannot loop forever."""
@@ -4058,10 +4461,12 @@ async def test_settlement_hard_limit_forces_one_tool_less_finish(
         UnifiedContext(session_id="s1", user_message="Research", enabled_tools=["web_search"]),
     )
 
-    # N exploration calls + 3 tool-enabled settlement calls + 1 hard finish.
+    # N exploration calls + 3 tool-enabled settlement calls + 1 hard finish,
+    # which still sends the same tools so the cached prefix holds.
     assert client.call_count == 5
     assert all("tools" in call for call in client.calls[:4])
-    assert "tools" not in client.calls[4]
+    assert client.calls[4]["tools"] == client.calls[3]["tools"]
+    assert client.calls[4]["tool_choice"] == "auto"
     assert len(registry.executed) == 4
     result = _result(events)
     assert result.metadata["response"] == "Hard-stop answer."
@@ -4466,7 +4871,9 @@ async def test_truncated_tool_call_says_the_output_hit_the_limit(
     monkeypatch.setattr(pipeline, "_compose_enabled_tools", lambda _context: ["web_search"])
     monkeypatch.setattr(pipeline, "_build_openai_client", lambda: client)
 
-    events = await _run(pipeline, UnifiedContext(session_id="s1", user_message="画一张图"))
+    events = await _run(
+        pipeline, UnifiedContext(session_id="s1", user_message="画一张图", ui_language="zh")
+    )
 
     warnings = [
         str(event.content)

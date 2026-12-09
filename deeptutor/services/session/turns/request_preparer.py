@@ -41,6 +41,8 @@ from .._turn_runtime_shared import (
     _reading_material_id,
     _reading_material_revision,
     _reading_references,
+    _reading_selection_viewport,
+    _reading_viewport,
     _reading_workspace_id,
     _resolve_side_chat_context,
     _timed_media_id,
@@ -198,6 +200,11 @@ class TurnRequestPreparer:
             {key: value for key, value in payload.items() if key != "type"}
         ).to_payload()
         persona_explicit = "persona" in payload
+        from deeptutor.services.settings.interface_settings import get_ui_language
+
+        # Freeze display copy separately from the effective model language.
+        # A session reply-language override must not switch progress messages.
+        payload["_ui_language"] = get_ui_language(default="en")
         if not payload.get("language"):
             from deeptutor.services.settings.interface_settings import (
                 get_response_language,
@@ -814,6 +821,7 @@ class TurnRequestPreparer:
             )
             if lease is None:
                 raise ActiveTurnConflict("Session already has an active or recovering turn")
+        row_write: asyncio.Task[dict[str, Any]] | None = None
         try:
             if not payload.get("preserve_session_preferences"):
                 await self.store.update_session_preferences(session["id"], preference_update)
@@ -835,11 +843,11 @@ class TurnRequestPreparer:
             ):
                 submission_kwargs["submission_id"] = payload["client_submission_id"]
             if lease is None:
-                turn = await self.store.create_turn(
+                creation = self.store.create_turn(
                     session["id"], capability=capability, **submission_kwargs
                 )
             else:
-                turn = await self.store.begin_turn(
+                creation = self.store.begin_turn(
                     session["id"],
                     capability=capability,
                     turn_id=lease.turn_id,
@@ -847,10 +855,41 @@ class TurnRequestPreparer:
                     fencing_token=lease.fencing_token,
                     **submission_kwargs,
                 )
-        except Exception:
-            if lease is not None and self.coordinator is not None:
-                with contextlib.suppress(Exception):
-                    await self.coordinator.release_turn(lease)
+            # A cancelled await can lose a committed SQLite write's receipt.
+            # Keep the operation until we know which row, if any, we own.
+            row_write = asyncio.create_task(creation)
+            turn = await asyncio.shield(row_write)
+        except (Exception, asyncio.CancelledError) as exc:
+            cancelled = isinstance(exc, asyncio.CancelledError)
+
+            async def settle_admission() -> None:
+                try:
+                    if cancelled and row_write is not None:
+                        abandoned = await row_write
+                        if not abandoned.get(SUBMISSION_REPLAY_FIELD):
+                            await self.store.transition_turn(
+                                abandoned["id"],
+                                "cancelled",
+                                expected_status="running",
+                                fencing_token=lease.fencing_token if lease is not None else None,
+                                error="Turn cancelled during admission",
+                            )
+                finally:
+                    if lease is not None and self.coordinator is not None:
+                        await self.coordinator.release_turn(lease)
+
+            # Retain ownership until durable cleanup finishes, even if shutdown
+            # cancels this waiter again during a browser disconnect.
+            cleanup = asyncio.create_task(settle_admission())
+            try:
+                while not cleanup.done():
+                    try:
+                        await asyncio.shield(cleanup)
+                    except asyncio.CancelledError:
+                        continue
+                cleanup.result()
+            except Exception:
+                logger.exception("Failed to settle turn admission after interruption")
             raise
         if turn.pop(SUBMISSION_REPLAY_FIELD, False):
             if lease is not None and self.coordinator is not None:
@@ -875,6 +914,7 @@ class TurnRequestPreparer:
             capability=capability,
             payload=dict(payload),
             lease=lease,
+            replace_assistant_message_id=replace_assistant_message_id,
         )
         # Publish an ownership marker before trying to recover another path
         # lease. Two start_turn calls can otherwise interleave after the first
@@ -969,14 +1009,6 @@ class TurnRequestPreparer:
                     metadata=session_metadata,
                 ),
             )
-            # Regenerate must remove the old answer before the new task reads
-            # conversation history. Do it only after the new turn has passed
-            # admission (including workspace, capability, and model access),
-            # while no execution task has been scheduled yet. A rejected replay
-            # must leave the original assistant row and its id intact.
-            if replace_assistant_message_id is not None:
-                if not await self.store.delete_message(replace_assistant_message_id):
-                    raise RuntimeError("Unable to replace the previous assistant message")
             async with self._lock:
                 from deeptutor.services.workspace.activity import acquire_activity
 
@@ -1018,10 +1050,9 @@ class TurnRequestPreparer:
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         """Re-run the prior user message in ``session_id``.
 
-        Deletes the trailing assistant message (if any), then dispatches a new
-        turn with ``persist_user_message=False`` and ``regenerate=True`` so
-        the runtime knows not to duplicate the user row or refresh long-term
-        memory a second time. The original user message stays in place.
+        Reuses the saved user row and replaces the trailing assistant message
+        when the regenerated answer is persisted. The runtime skips long-term
+        memory refresh for the repeated question.
 
         ``overrides.replay_snapshot`` opts into restoring the saved per-turn
         request for a persisted failed-turn Resend. Without it, Regenerate
@@ -1089,7 +1120,12 @@ class TurnRequestPreparer:
             if overrides.get("mcp") is not None
             else preferences.get("mcp") or []
         )
-        language = str(overrides.get("language") or preferences.get("language") or "en")
+        from deeptutor.services.settings.interface_settings import get_response_language
+
+        # ``preferences.language`` is the last turn's effective language, not
+        # a durable choice. Resolve Auto from today's account setting; the
+        # explicit conversation selector is applied by start_turn as usual.
+        language = str(overrides.get("language") or get_response_language(default="en"))
 
         config: dict[str, Any] = dict(overrides.get("config") or {})
         consultation_fields = {}
@@ -1243,6 +1279,8 @@ class TurnRequestPreparer:
             payload["superseded_turn_id"] = previous_turn_id
         if llm_selection:
             payload["llm_selection"] = llm_selection
+        if "reply_language_override" in overrides:
+            payload["reply_language_override"] = overrides["reply_language_override"]
 
         if replay_snapshot:
             payload["preserve_session_preferences"] = True
@@ -1256,6 +1294,17 @@ class TurnRequestPreparer:
                     payload[field] = overrides[field]
                 elif snapshot_key in snapshot:
                     payload[field] = snapshot[snapshot_key]
+
+        if "reading_viewport" in overrides:
+            payload["reading_viewport"] = _reading_viewport(overrides["reading_viewport"])
+        elif (
+            payload.get("reading_material_id")
+            and payload["reading_material_id"] == snapshot.get("readingMaterialId")
+            and payload.get("reading_material_revision") == snapshot.get("readingMaterialRevision")
+        ):
+            viewport = _reading_selection_viewport(snapshot)
+            if viewport:
+                payload["reading_viewport"] = viewport
 
         # Validate the complete replay request before removing the answer it
         # supersedes. A malformed stored snapshot or override must leave the

@@ -496,3 +496,14 @@ def test_atomic_save_leaves_no_temporary_file(tmp_path: Path):
 
     assert catalog_path.exists()
     assert not list(tmp_path.glob(".model_catalog.json.*"))
+
+
+def test_catalog_lock_is_stable_across_saves(tmp_path):
+    path = tmp_path / "model_catalog.json"
+    service = ModelCatalogService(path=path)
+    service.save({"version": 1, "services": {}})
+    lock = tmp_path / ".locks" / "model_catalog.json.lock"
+    inode = lock.stat().st_ino
+    service.save({"version": 1, "services": {}})
+    assert lock.stat().st_ino == inode
+    assert not list(tmp_path.glob(".model_catalog.json.*"))

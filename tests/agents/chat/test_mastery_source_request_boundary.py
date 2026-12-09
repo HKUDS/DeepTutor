@@ -67,13 +67,14 @@ async def test_native_boundary_refreshes_each_round_and_keeps_tool_pixels_epheme
     assert len(checks) == client.call_count == 2
     assert "cached-page-image" in json.dumps(client.calls[0]["messages"])
     assert "fresh-tool-image" in json.dumps(client.calls[1]["messages"])
-    assert "cached-page-image" not in json.dumps(client.calls[1]["messages"])
+    assert "cached-page-image" in json.dumps(client.calls[1]["messages"])
     assert all("_lesson_packet" not in m for call in client.calls for m in call["messages"])
     assert "base64" not in json.dumps(context.runtime.model_turn)
     messages = client.calls[1]["messages"]
     call_index = next(i for i, m in enumerate(messages) if m.get("tool_calls"))
     assert messages[call_index + 1]["tool_call_id"] == "inspect"
-    assert ("tools" not in client.calls[1]) is forced_finish
+    # A hard finish keeps the previous round's tools (prompt-cache prefix).
+    assert client.calls[1]["tools"] == client.calls[0]["tools"]
 
 
 @pytest.mark.asyncio
