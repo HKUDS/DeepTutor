@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import sys
 
+import httpx
 import pytest
 
 from deeptutor.services.subagent import process as process_mod
@@ -1570,8 +1571,10 @@ def test_opencode_final_text_skips_synthetic_parts() -> None:
 
 class _FakeServerProc:
     def __init__(self):
+        self.pid = 12345
         self.returncode: int | None = None
         self.terminated = False
+        self.waited = False
 
     def terminate(self):
         self.terminated = True
@@ -1581,7 +1584,180 @@ class _FakeServerProc:
         self.returncode = -9
 
     async def wait(self):
+        self.waited = True
         return self.returncode
+
+
+@pytest.fixture
+def mock_opencode_server(monkeypatch):
+    from deeptutor.services.subagent import opencode_server as srv
+
+    proc = _FakeServerProc()
+    async_client = httpx.AsyncClient
+
+    async def spawn(*args, **kwargs):
+        return proc
+
+    def install(handler):
+        def make_client(**kwargs):
+            return async_client(transport=httpx.MockTransport(handler), **kwargs)
+
+        monkeypatch.setattr(srv.asyncio, "create_subprocess_exec", spawn)
+        monkeypatch.setattr(srv, "_servers", {})
+        monkeypatch.setattr(httpx, "AsyncClient", make_client)
+        return proc
+
+    return install
+
+
+_OPENCODE_DOC = {"openapi": "3.1.1", "paths": {"/session": {"post": {}}}}
+
+
+@pytest.mark.asyncio
+async def test_mimo_creates_session_with_control_only_openapi_doc(mock_opencode_server) -> None:
+    from deeptutor.services.subagent import opencode_server as srv
+    from deeptutor.services.subagent.opencode_family import MimoBackend
+
+    requests = []
+
+    def respond(request):
+        route = (request.method, request.url.path)
+        requests.append(route)
+        if route == ("GET", "/doc"):
+            return httpx.Response(200, json={"openapi": "3.1.1", "paths": {"/log": {"post": {}}}})
+        if route == ("POST", "/session"):
+            return httpx.Response(200, json={"id": "mimo-session"})
+        if route == ("GET", "/event"):
+            return httpx.Response(200, headers={"Content-Type": "text/event-stream"})
+        if route == ("POST", "/session/mimo-session/message"):
+            return httpx.Response(200, json={"parts": [{"type": "text", "text": "answer"}]})
+        pytest.fail(f"Unexpected MiMo request: {route}")
+
+    async def on_event(event):
+        pass
+
+    proc = mock_opencode_server(respond)
+    try:
+        result = await MimoBackend().consult("question", on_event=on_event)
+        assert result.success, result.error
+        assert result.session_id == "mimo-session"
+        assert result.final_text == "answer"
+        assert requests == [
+            ("GET", "/doc"),
+            ("POST", "/session"),
+            ("GET", "/event"),
+            ("POST", "/session/mimo-session/message"),
+        ]
+        assert not proc.terminated
+    finally:
+        await srv.shutdown_servers()
+
+
+@pytest.mark.asyncio
+async def test_opencode_readiness_retries_until_session_api_is_ready(
+    mock_opencode_server, monkeypatch
+) -> None:
+    from deeptutor.services.subagent import opencode_server as srv
+
+    probes = 0
+
+    def respond(request):
+        nonlocal probes
+        assert request.url.path == "/doc"
+        probes += 1
+        if probes == 1:
+            raise httpx.ConnectError("connection refused", request=request)
+        if probes == 2:
+            return httpx.Response(503, headers={"Content-Type": "text/html"})
+        return httpx.Response(200, json=_OPENCODE_DOC)
+
+    proc = mock_opencode_server(respond)
+    monkeypatch.setattr(srv, "_READY_POLL_SECONDS", 0)
+    try:
+        handle = await srv.acquire_server("opencode", cwd="", env_prefix="OPENCODE", username="u")
+        assert handle.process is proc
+        assert handle.alive
+        assert probes == 3
+    finally:
+        await srv.shutdown_servers()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("document", "reason"),
+    [
+        (httpx.Response(200, headers={"Content-Type": "text/html"}, text="<html>"), "Web UI"),
+        (httpx.Response(200, json={"version": "2.4.4"}), "OpenAPI"),
+        (httpx.Response(200, json={"openapi": "3.1.1", "paths": {}}), "POST /session"),
+        (
+            httpx.Response(200, headers={"Content-Type": "application/json"}, text="{"),
+            "OpenAPI",
+        ),
+        (httpx.Response(401, json=_OPENCODE_DOC), "401"),
+    ],
+)
+async def test_opencode_rejects_invalid_doc_and_reaps_the_child(
+    mock_opencode_server, document, reason
+) -> None:
+    from deeptutor.services.subagent import opencode_server as srv
+    from deeptutor.services.subagent.opencode_family import OpencodeBackend
+
+    requests = []
+    events = []
+
+    def respond(request):
+        requests.append((request.method, request.url.path))
+        return document
+
+    async def on_event(event):
+        events.append(event)
+
+    proc = mock_opencode_server(respond)
+    try:
+        result = await OpencodeBackend().consult("question", on_event=on_event)
+        assert not result.success
+        assert reason in result.error
+        assert events[0].text == result.error
+        if reason == "Web UI":
+            assert "OpenCode 2.x" in result.error
+            assert "OpenCode 1.x executable" in result.error
+            assert "可执行文件" in result.error
+        assert requests == [("GET", "/doc")]
+        assert proc.terminated and proc.waited
+        assert not srv._servers
+    finally:
+        await srv.shutdown_servers()
+
+
+@pytest.mark.asyncio
+async def test_opencode_session_405_explains_how_to_switch_versions(mock_opencode_server) -> None:
+    from deeptutor.services.subagent import opencode_server as srv
+    from deeptutor.services.subagent.opencode_family import OpencodeBackend
+
+    requests = []
+    events = []
+
+    def respond(request):
+        requests.append((request.method, request.url.path))
+        if request.url.path == "/doc":
+            return httpx.Response(200, json=_OPENCODE_DOC)
+        return httpx.Response(405)
+
+    async def on_event(event):
+        events.append(event)
+
+    mock_opencode_server(respond)
+    try:
+        result = await OpencodeBackend().consult("question", on_event=on_event)
+        assert not result.success
+        assert "POST /session returned HTTP 405" in result.error
+        assert "OpenCode 2.x" in result.error
+        assert "OpenCode 1.x executable" in result.error
+        assert "可执行文件" in result.error
+        assert events[0].text == result.error
+        assert requests == [("GET", "/doc"), ("POST", "/session")]
+    finally:
+        await srv.shutdown_servers()
 
 
 def test_server_registry_reaps_idle_and_dead_handles() -> None:
@@ -1605,6 +1781,65 @@ def test_server_registry_reaps_idle_and_dead_handles() -> None:
         assert fresh_proc.terminated is False
     finally:
         srv._servers.clear()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows command-file shim")
+async def test_opencode_reaps_windows_shim_and_child(mock_opencode_server, monkeypatch) -> None:
+    from deeptutor.services.subagent import opencode_server as srv
+
+    proc = mock_opencode_server(
+        lambda request: httpx.Response(200, headers={"Content-Type": "text/html"})
+    )
+    killed = []
+
+    def kill_tree(pid):
+        killed.append(pid)
+        proc.kill()
+
+    monkeypatch.setattr(srv, "resolve_cli_command", lambda *args, **kwargs: ["opencode.CMD"])
+    monkeypatch.setattr(srv, "kill_process_tree", kill_tree)
+    with pytest.raises(srv.IncompatibleSessionAPI, match="Web UI"):
+        await srv.acquire_server("opencode", cwd="", env_prefix="OPENCODE", username="u")
+    assert killed == [proc.pid]
+    assert proc.waited
+    assert not srv._servers
+
+
+def test_server_cleanup_skips_windows_shim_that_already_exited(monkeypatch) -> None:
+    from deeptutor.services.subagent import opencode_server as srv
+
+    proc = _FakeServerProc()
+    proc.returncode = 1
+    handle = srv.ServerHandle(
+        base_url="http://x", username="u", password="p", process=proc, windows_shim=True
+    )
+
+    def kill_tree(pid):
+        pytest.fail(f"Attempted to kill process tree for exited shim {pid}")
+
+    monkeypatch.setattr(srv, "kill_process_tree", kill_tree)
+    srv._terminate_sync(handle)
+    assert not proc.terminated
+    assert proc.returncode == 1
+
+
+def test_server_cleanup_falls_back_to_terminating_shim_on_tree_failure(monkeypatch, caplog) -> None:
+    from deeptutor.services.subagent import opencode_server as srv
+
+    proc = _FakeServerProc()
+    handle = srv.ServerHandle(
+        base_url="http://x", username="u", password="p", process=proc, windows_shim=True
+    )
+
+    def kill_tree(pid):
+        assert pid == proc.pid
+        raise OSError("taskkill failed")
+
+    monkeypatch.setattr(srv, "kill_process_tree", kill_tree)
+    srv._terminate_sync(handle)
+    assert proc.terminated
+    assert "Could not terminate the server process tree" in caplog.text
 
 
 @pytest.mark.asyncio
