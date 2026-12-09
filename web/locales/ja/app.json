@@ -65,6 +65,7 @@
   "Attachment processing": "添付ファイルを処理中",
   "Attach": "添付",
   "Attach files": "ファイルを添付",
+  "Take photo": "写真を撮る",
   "Uploaded to DeepTutor": "DeepTutor にアップロードしました",
   "Sending to DeepTutor": "DeepTutor に送信中",
   "Sending to document parser": "ドキュメントパーサーに送信中",
@@ -6919,5 +6920,8 @@
   "Sponsor": "スポンサー",
   "Get ModelGo Key": "ModelGo キーを取得",
   "Configure in Settings": "設定へ進む",
-  "partners.invocationDeclined": "却下"
+  "partners.invocationDeclined": "却下",
+  "Edit materials": "資料を編集",
+  "Changes apply from the next turn. Modules and progress are unchanged.": "変更は次回のターンから反映されます。モジュールと進捗は変わりません。",
+  "Some attached materials are no longer available and will be removed when you save:": "添付済みの資料の一部は利用できなくなっており、保存時に削除されます："
 }
