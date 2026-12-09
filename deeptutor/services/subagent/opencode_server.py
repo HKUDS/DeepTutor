@@ -157,7 +157,7 @@ async def _spawn(cli_command: str, *, cwd: str, env_prefix: str, username: str) 
 
 
 async def _wait_ready(handle: ServerHandle, *, env_prefix: str) -> None:
-    """Poll through startup until the server advertises the session API."""
+    """Poll through startup until the server returns a compatible OpenAPI document."""
     deadline = time.monotonic() + _READY_TIMEOUT_SECONDS
     async with httpx.AsyncClient(base_url=handle.base_url, auth=handle.auth) as client:
         while True:
@@ -198,6 +198,9 @@ def _check_session_doc(response: httpx.Response, *, env_prefix: str) -> None:
     version = doc.get("openapi") if isinstance(doc, dict) else None
     if not isinstance(version, str) or not version.startswith("3."):
         raise IncompatibleSessionAPI("GET /doc is not an OpenAPI 3 document", env_prefix=env_prefix)
+    # MiMo Code's /doc covers control routes. Sessions are mounted separately.
+    if env_prefix != "OPENCODE":
+        return
     paths = doc.get("paths")
     session = paths.get("/session") if isinstance(paths, dict) else None
     if not isinstance(session, dict) or not isinstance(session.get("post"), dict):
