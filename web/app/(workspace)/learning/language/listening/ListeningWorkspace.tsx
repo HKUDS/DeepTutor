@@ -405,7 +405,10 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   const importedTrack = activeCaptionImport?.track
   const captionCues = importedTrack?.cues ?? currentCaptions?.captions?.cues
   const captionRows = useMemo(() => [...(captionCues ?? [])].sort((a, b) => a.start_seconds - b.start_seconds), [captionCues])
-  const { loopIndex, rangeLoop, canLoop, toggleLoop, startRangeLoop, stopRangeLoop, seek, onNativeSeek } = useListeningLoop(captionRows, playback)
+  const {
+    loopIndex, rangeLoop, canLoop, toggleLoop, startRangeLoop, stopRangeLoop, seek, onNativeSeek,
+    skipGaps, canSkipGaps, toggleSkipGaps,
+  } = useListeningLoop(captionRows, playback)
   const rangeEditor = playback && rangeDraft?.cues === captionRows ? rangeDraft : null
   const duration = playback?.duration ?? 0
   const chosenRange = rangeEditor && rangeEditor.firstIndex !== null && rangeEditor.lastIndex !== null
@@ -521,6 +524,7 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
               onSeek={seek}
               onNativeSeek={onNativeSeek}
               captionNavigation={hasCaptions ? { cues: captionRows, loopIndex, onSeek: time => seek(time, { exitCaptionLoop: true }) } : undefined}
+              gapSkipping={{ enabled: skipGaps, available: canSkipGaps, onToggle: toggleSkipGaps }}
             />
           </section>
 

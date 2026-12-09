@@ -1,6 +1,9 @@
+import { FastForward } from 'lucide-react'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { html5PlayerController, WATCHING_PLAYBACK_RATES } from '@/lib/video-player-controller'
+import { Button } from '@/shared/ui/Button'
+import { Tooltip } from '@/shared/ui/Tooltip'
 import { BilibiliListeningPlayer } from './BilibiliListeningPlayer'
 import type { CaptionNavigationConfig } from './CaptionNavigation'
 import { ListeningPlaybackControls, type ListeningPlayback, type ListeningPlayerController, type ReportListeningPlayback } from './ListeningPlaybackControls'
@@ -12,7 +15,7 @@ import styles from './listening.module.css'
 const HTML_PLAYBACK_RATES = [0.5, ...WATCHING_PLAYBACK_RATES]
 const MEDIA_EVENTS = ['loadedmetadata', 'durationchange', 'timeupdate', 'play', 'pause', 'ended', 'ratechange', 'seeking', 'seeked'] as const
 
-export function ListeningPlayer({ media, url, playback, playbackError, onError, onPlayback, onSeek, onNativeSeek, captionNavigation }: {
+export function ListeningPlayer({ media, url, playback, playbackError, onError, onPlayback, onSeek, onNativeSeek, captionNavigation, gapSkipping }: {
   media: ListeningMedia
   url?: string
   playback: ListeningPlayback | null
@@ -22,6 +25,7 @@ export function ListeningPlayer({ media, url, playback, playbackError, onError, 
   onSeek: (time: number) => void
   onNativeSeek: (controller: ListeningPlayerController, time: number) => void
   captionNavigation?: CaptionNavigationConfig
+  gapSkipping: { enabled: boolean; available: boolean; onToggle: () => void }
 }) {
   const { t } = useTranslation()
   const [maskEnabled, setMaskEnabled] = useState(false)
@@ -29,6 +33,7 @@ export function ListeningPlayer({ media, url, playback, playbackError, onError, 
   const maskToggle = !audio && !playbackError && (
     <VideoSubtitleMaskToggle enabled={maskEnabled} onToggle={() => setMaskEnabled(enabled => !enabled)} />
   )
+  const skipGapsLabel = t('languageLearning.listening.skipCaptionGaps')
 
   const attachMedia = useCallback((element: HTMLMediaElement | null) => {
     if (!element) return
@@ -82,7 +87,29 @@ export function ListeningPlayer({ media, url, playback, playbackError, onError, 
           {maskToggle}
         </div>
       ) : (
-        <ListeningPlaybackControls playback={playback} onSeek={onSeek} trailingAction={maskToggle} captionNavigation={captionNavigation} />
+        <ListeningPlaybackControls
+          playback={playback}
+          onSeek={onSeek}
+          captionNavigation={captionNavigation}
+          trailingAction={(
+            <>
+              {maskToggle}
+              <Tooltip label={skipGapsLabel} description={t('languageLearning.listening.skipCaptionGapsDescription')} className="shrink-0">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="w-9 px-0 aria-pressed:bg-primary/10 aria-pressed:text-primary"
+                  aria-label={skipGapsLabel}
+                  aria-pressed={gapSkipping.available && gapSkipping.enabled}
+                  disabled={!gapSkipping.available}
+                  onClick={gapSkipping.onToggle}
+                >
+                  <FastForward size={17} aria-hidden />
+                </Button>
+              </Tooltip>
+            </>
+          )}
+        />
       ))}
     </>
   )

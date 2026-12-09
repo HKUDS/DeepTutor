@@ -1,9 +1,37 @@
 import type { SchemaCaptionCue } from '@/contracts/generated/api'
+import type { PlaybackRange } from './media'
 
 export type CaptionRange = { firstIndex: number; lastIndex: number }
+const MIN_CAPTION_GAP_SECONDS = 1.5
 
 export function captionEndTime(cues: readonly SchemaCaptionCue[], index: number) {
   return cues[index].end_seconds ?? cues[index + 1]?.start_seconds
+}
+
+export function captionGaps(cues: readonly SchemaCaptionCue[]) {
+  const gaps: PlaybackRange[] = []
+  let coveredUntil = 0
+  for (const [index, cue] of cues.entries()) {
+    if (!Number.isFinite(cue.start_seconds) || cue.start_seconds < 0) continue
+    if (cue.start_seconds - coveredUntil >= MIN_CAPTION_GAP_SECONDS) {
+      gaps.push({ start: coveredUntil, end: cue.start_seconds })
+    }
+    coveredUntil = Math.max(coveredUntil, cue.start_seconds, captionEndTime(cues, index) ?? Infinity)
+  }
+  return gaps
+}
+
+export function captionGapAt(gaps: readonly PlaybackRange[], time: number) {
+  let low = 0
+  let high = gaps.length - 1
+  while (low <= high) {
+    const index = Math.floor((low + high) / 2)
+    const gap = gaps[index]
+    if (time < gap.start) high = index - 1
+    else if (time >= gap.end) low = index + 1
+    else return gap
+  }
+  return undefined
 }
 
 export function captionRangeTimes(cues: readonly SchemaCaptionCue[], { firstIndex, lastIndex }: CaptionRange, duration: number) {

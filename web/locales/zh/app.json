@@ -5754,6 +5754,8 @@
   "languageLearning.listening.previousCaption": "上一句",
   "languageLearning.listening.nextCaption": "下一句",
   "languageLearning.listening.rangeRepeat": "A–B 复读",
+  "languageLearning.listening.skipCaptionGaps": "跳过空白",
+  "languageLearning.listening.skipCaptionGapsDescription": "根据字幕时间跳过较长的空档。",
   "languageLearning.listening.rangeStart": "起始字幕",
   "languageLearning.listening.rangeEnd": "结束字幕",
   "languageLearning.listening.pickRangeStart": "点选一条字幕作为起点。",

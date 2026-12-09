@@ -5618,6 +5618,8 @@
   "languageLearning.listening.previousCaption": "前の文",
   "languageLearning.listening.nextCaption": "次の文",
   "languageLearning.listening.rangeRepeat": "A–B リピート",
+  "languageLearning.listening.skipCaptionGaps": "空白をスキップ",
+  "languageLearning.listening.skipCaptionGapsDescription": "字幕間の長い空白をスキップします。",
   "languageLearning.listening.rangeStart": "開始字幕",
   "languageLearning.listening.rangeEnd": "終了字幕",
   "languageLearning.listening.pickRangeStart": "開始する字幕を選んでください。",

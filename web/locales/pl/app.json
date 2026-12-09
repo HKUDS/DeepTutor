@@ -5652,6 +5652,8 @@
   "languageLearning.listening.previousCaption": "Poprzednie zdanie",
   "languageLearning.listening.nextCaption": "Następne zdanie",
   "languageLearning.listening.rangeRepeat": "Powtarzanie A–B",
+  "languageLearning.listening.skipCaptionGaps": "Pomiń przerwy",
+  "languageLearning.listening.skipCaptionGapsDescription": "Pomija długie przerwy między napisami.",
   "languageLearning.listening.rangeStart": "Napis początkowy",
   "languageLearning.listening.rangeEnd": "Napis końcowy",
   "languageLearning.listening.pickRangeStart": "Wybierz pierwszy napis zakresu.",

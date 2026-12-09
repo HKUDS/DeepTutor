@@ -5754,6 +5754,8 @@
   "languageLearning.listening.previousCaption": "Previous sentence",
   "languageLearning.listening.nextCaption": "Next sentence",
   "languageLearning.listening.rangeRepeat": "A–B repeat",
+  "languageLearning.listening.skipCaptionGaps": "Skip gaps",
+  "languageLearning.listening.skipCaptionGapsDescription": "Skip long gaps between subtitles.",
   "languageLearning.listening.rangeStart": "Start subtitle",
   "languageLearning.listening.rangeEnd": "End subtitle",
   "languageLearning.listening.pickRangeStart": "Select the starting subtitle.",

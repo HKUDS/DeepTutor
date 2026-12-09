@@ -5745,6 +5745,8 @@
   "languageLearning.listening.previousCaption": "Előző mondat",
   "languageLearning.listening.nextCaption": "Következő mondat",
   "languageLearning.listening.rangeRepeat": "A–B ismétlés",
+  "languageLearning.listening.skipCaptionGaps": "Szünetek átugrása",
+  "languageLearning.listening.skipCaptionGapsDescription": "Átugorja a feliratok közötti hosszabb szüneteket.",
   "languageLearning.listening.rangeStart": "Kezdő felirat",
   "languageLearning.listening.rangeEnd": "Záró felirat",
   "languageLearning.listening.pickRangeStart": "Válassza ki a kezdő feliratot.",

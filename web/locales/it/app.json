@@ -5745,6 +5745,8 @@
   "languageLearning.listening.previousCaption": "Frase precedente",
   "languageLearning.listening.nextCaption": "Frase successiva",
   "languageLearning.listening.rangeRepeat": "Ripetizione A–B",
+  "languageLearning.listening.skipCaptionGaps": "Salta le pause",
+  "languageLearning.listening.skipCaptionGapsDescription": "Salta le pause lunghe tra i sottotitoli.",
   "languageLearning.listening.rangeStart": "Sottotitolo iniziale",
   "languageLearning.listening.rangeEnd": "Sottotitolo finale",
   "languageLearning.listening.pickRangeStart": "Seleziona il sottotitolo iniziale.",

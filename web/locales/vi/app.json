@@ -5617,6 +5617,8 @@
   "languageLearning.listening.previousCaption": "Câu trước",
   "languageLearning.listening.nextCaption": "Câu tiếp theo",
   "languageLearning.listening.rangeRepeat": "Lặp đoạn A–B",
+  "languageLearning.listening.skipCaptionGaps": "Bỏ qua khoảng trống",
+  "languageLearning.listening.skipCaptionGapsDescription": "Bỏ qua các khoảng trống dài giữa các phụ đề.",
   "languageLearning.listening.rangeStart": "Phụ đề bắt đầu",
   "languageLearning.listening.rangeEnd": "Phụ đề kết thúc",
   "languageLearning.listening.pickRangeStart": "Chọn phụ đề bắt đầu.",

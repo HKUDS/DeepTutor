@@ -5619,6 +5619,8 @@
   "languageLearning.listening.previousCaption": "Önceki cümle",
   "languageLearning.listening.nextCaption": "Sonraki cümle",
   "languageLearning.listening.rangeRepeat": "A–B tekrarı",
+  "languageLearning.listening.skipCaptionGaps": "Boşlukları atla",
+  "languageLearning.listening.skipCaptionGapsDescription": "Altyazılar arasındaki uzun boşlukları atlar.",
   "languageLearning.listening.rangeStart": "Başlangıç altyazısı",
   "languageLearning.listening.rangeEnd": "Bitiş altyazısı",
   "languageLearning.listening.pickRangeStart": "Başlangıç altyazısını seçin.",

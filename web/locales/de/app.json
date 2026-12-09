@@ -5636,6 +5636,8 @@
   "languageLearning.listening.previousCaption": "Vorheriger Satz",
   "languageLearning.listening.nextCaption": "Nächster Satz",
   "languageLearning.listening.rangeRepeat": "A–B-Wiederholung",
+  "languageLearning.listening.skipCaptionGaps": "Untertitelpausen überspringen",
+  "languageLearning.listening.skipCaptionGapsDescription": "Überspringt längere Pausen zwischen Untertiteln.",
   "languageLearning.listening.rangeStart": "Startuntertitel",
   "languageLearning.listening.rangeEnd": "Enduntertitel",
   "languageLearning.listening.pickRangeStart": "Wähle den ersten Untertitel aus.",

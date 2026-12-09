@@ -5617,6 +5617,8 @@
   "languageLearning.listening.previousCaption": "Frase anterior",
   "languageLearning.listening.nextCaption": "Próxima frase",
   "languageLearning.listening.rangeRepeat": "Repetição A–B",
+  "languageLearning.listening.skipCaptionGaps": "Saltar pausas",
+  "languageLearning.listening.skipCaptionGapsDescription": "Salta as pausas longas entre as legendas.",
   "languageLearning.listening.rangeStart": "Legenda inicial",
   "languageLearning.listening.rangeEnd": "Legenda final",
   "languageLearning.listening.pickRangeStart": "Selecione a legenda inicial.",

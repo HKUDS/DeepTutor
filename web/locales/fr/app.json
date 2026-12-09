@@ -6001,6 +6001,8 @@
   "languageLearning.listening.previousCaption": "Phrase précédente",
   "languageLearning.listening.nextCaption": "Phrase suivante",
   "languageLearning.listening.rangeRepeat": "Répétition A–B",
+  "languageLearning.listening.skipCaptionGaps": "Ignorer les silences",
+  "languageLearning.listening.skipCaptionGapsDescription": "Ignorer les longues pauses entre les sous-titres.",
   "languageLearning.listening.rangeStart": "Sous-titre de départ",
   "languageLearning.listening.rangeEnd": "Sous-titre de fin",
   "languageLearning.listening.pickRangeStart": "Sélectionnez le sous-titre de départ.",

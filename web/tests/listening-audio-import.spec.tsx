@@ -90,6 +90,9 @@ it('moves and resizes the video subtitle mask within the player and keeps its po
   const toggle = await screen.findByRole('button', { name: 'Mask embedded subtitles' })
   const controls = screen.getByRole('group', { name: 'Playback controls' })
   expect(controls).toContainElement(toggle)
+  const skipGaps = screen.getByRole('button', { name: 'Skip gaps' })
+  expect(toggle.parentElement?.parentElement).toContainElement(skipGaps)
+  expect(skipGaps).toBeDisabled()
   expect(toggle.parentElement?.parentElement).toContainElement(screen.getByRole('button', { name: 'Playback speed 1×' }))
   expect(screen.getByLabelText('Captioned.mp4').parentElement?.nextElementSibling).toBe(controls)
   expect(toggle).toHaveAttribute('aria-pressed', 'false')
@@ -591,7 +594,7 @@ it('repeats from the start of the first selected subtitle through the end of the
     name: 'range.srt',
     cues: [
       { start_seconds: 2, end_seconds: 4, text: 'Before the range.' },
-      { start_seconds: 8, end_seconds: 10, text: 'First selected subtitle.' },
+      { start_seconds: 8, end_seconds: 9.5, text: 'First selected subtitle.' },
       { start_seconds: 11, end_seconds: 12.5, text: 'Last selected subtitle.' },
       { start_seconds: 15, end_seconds: 17, text: 'After the range.' },
     ],
@@ -625,9 +628,10 @@ it('repeats from the start of the first selected subtitle through the end of the
   expect(video.currentTime).toBe(8)
   expect(play).toHaveBeenCalledOnce()
   fireEvent.seeking(video)
+  await user.click(screen.getByRole('button', { name: 'Skip gaps' }))
   Object.defineProperty(video, 'paused', { value: false })
   fireEvent.play(video)
-  video.currentTime = 11
+  video.currentTime = 9.5
   act(() => requestFrame.mock.lastCall![0](100))
   expect(video.currentTime).toBe(11)
   video.currentTime = 12.5
@@ -641,6 +645,51 @@ it('repeats from the start of the first selected subtitle through the end of the
   await user.click(screen.getByRole('button', { name: 'Stop repeat' }))
   expect(trigger).toHaveAttribute('data-active', 'false')
   expect(pause).not.toHaveBeenCalled()
+})
+
+it('skips long subtitle gaps while playing and leaves overlapping cues and short gaps alone', async () => {
+  const preferences: SessionSummary['preferences'] = {
+    listening_media: { provider: 'local', kind: 'video', name: 'Skip gaps.mp4', media_type: 'video/mp4', attachment_id: 'file' },
+  }
+  vi.mocked(getSessionOrganization).mockResolvedValue({ preferences } as SessionSummary)
+  vi.mocked(requestJson).mockResolvedValueOnce({
+    name: 'gaps.srt',
+    cues: [
+      { start_seconds: 3, end_seconds: 5, text: 'First subtitle.' },
+      { start_seconds: 8, end_seconds: 12, text: 'Second subtitle.' },
+      { start_seconds: 10, end_seconds: 13, text: 'Overlapping subtitle.' },
+      { start_seconds: 14.25, end_seconds: 16, text: 'After a short gap.' },
+      { start_seconds: 19, end_seconds: 22, text: 'Final subtitle.' },
+    ],
+  })
+  const user = userEvent.setup()
+  render(<ListeningWorkspace sessionId="skip-gaps" />)
+  const video = await screen.findByLabelText<HTMLVideoElement>('Skip gaps.mp4')
+  const skip = screen.getByRole('button', { name: 'Skip gaps' })
+  await screen.findByText('First subtitle.')
+  Object.defineProperties(video, { duration: { value: 25 }, paused: { value: true, writable: true } })
+  fireEvent.loadedMetadata(video)
+  const play = vi.spyOn(video, 'play').mockResolvedValue(undefined)
+  const requestFrame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(7)
+
+  await user.click(skip)
+  expect(skip).toHaveAttribute('aria-pressed', 'true')
+  expect(video.currentTime).toBe(0)
+  expect(play).not.toHaveBeenCalled()
+  Object.defineProperty(video, 'paused', { value: false })
+  fireEvent.play(video)
+
+  for (const [before, after] of [[0, 3], [4.9, 4.9], [5, 8], [12.5, 12.5], [13.1, 13.1], [16, 19], [22, 22]]) {
+    video.currentTime = before
+    act(() => requestFrame.mock.lastCall![0](100))
+    expect(video.currentTime).toBe(after)
+  }
+
+  await user.click(skip)
+  expect(skip).toHaveAttribute('aria-pressed', 'false')
+  video.currentTime = 6
+  fireEvent.timeUpdate(video)
+  expect(video.currentTime).toBe(6)
 })
 
 it('navigates to adjacent captions through gaps and exits a loop when jumping into an overlapping cue', async () => {

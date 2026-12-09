@@ -129,7 +129,7 @@
   }
 }
 
-@container listening-controls (max-width: 19rem) {
+@container listening-controls (max-width: 22rem) {
   .playbackRowWithAction {
     grid-template-columns: minmax(0, 1fr) auto;
   }
@@ -147,7 +147,7 @@
   }
 }
 
-@container listening-controls (max-width: 25rem) {
+@container listening-controls (max-width: 27rem) {
   .playbackRowWithCaptionNavigation {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas: 'transport transport' 'time options';
