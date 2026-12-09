@@ -48,9 +48,9 @@ export function useCaptionLoop(cues: readonly SchemaCaptionCue[], playback: List
     if (!playing) controller.play()
   }
 
-  const seek = useCallback((time: number) => {
+  const seek = useCallback((time: number, options?: { exitLoop?: boolean }) => {
     expectedSeek.current = null
-    setSelection(current => current && current.controller === controller && includesTime(current, time) ? current : null)
+    setSelection(current => current && !options?.exitLoop && current.controller === controller && includesTime(current, time) ? current : null)
     controller?.seek(time)
   }, [controller])
 

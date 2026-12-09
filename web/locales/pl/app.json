@@ -5649,6 +5649,8 @@
   "languageLearning.listening.hideCaptions": "Ukryj napisy",
   "languageLearning.listening.showCaptions": "Pokaż napisy",
   "languageLearning.listening.loopCurrentCaption": "Powtarzaj bieżące zdanie",
+  "languageLearning.listening.previousCaption": "Poprzednie zdanie",
+  "languageLearning.listening.nextCaption": "Następne zdanie",
   "languageLearning.listening.videoSubtitleMask": "Zasłoń napisy wbudowane w film",
   "languageLearning.listening.moveSubtitleMask": "Przesuń maskę napisów",
   "languageLearning.listening.resizeSubtitleMask": "Zmień rozmiar maski napisów",

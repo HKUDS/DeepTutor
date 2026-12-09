@@ -5751,6 +5751,8 @@
   "languageLearning.listening.hideCaptions": "Hide captions",
   "languageLearning.listening.showCaptions": "Show captions",
   "languageLearning.listening.loopCurrentCaption": "Repeat current sentence",
+  "languageLearning.listening.previousCaption": "Previous sentence",
+  "languageLearning.listening.nextCaption": "Next sentence",
   "languageLearning.listening.videoSubtitleMask": "Mask embedded subtitles",
   "languageLearning.listening.moveSubtitleMask": "Move subtitle mask",
   "languageLearning.listening.resizeSubtitleMask": "Resize subtitle mask",

@@ -5616,6 +5616,8 @@
   "languageLearning.listening.hideCaptions": "Altyazıları gizle",
   "languageLearning.listening.showCaptions": "Altyazıları göster",
   "languageLearning.listening.loopCurrentCaption": "Geçerli cümleyi tekrarla",
+  "languageLearning.listening.previousCaption": "Önceki cümle",
+  "languageLearning.listening.nextCaption": "Sonraki cümle",
   "languageLearning.listening.videoSubtitleMask": "Videoya gömülü altyazıları kapat",
   "languageLearning.listening.moveSubtitleMask": "Altyazı maskesini taşı",
   "languageLearning.listening.resizeSubtitleMask": "Altyazı maskesini yeniden boyutlandır",

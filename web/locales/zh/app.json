@@ -5751,6 +5751,8 @@
   "languageLearning.listening.hideCaptions": "隐藏字幕",
   "languageLearning.listening.showCaptions": "显示字幕",
   "languageLearning.listening.loopCurrentCaption": "单句重听",
+  "languageLearning.listening.previousCaption": "上一句",
+  "languageLearning.listening.nextCaption": "下一句",
   "languageLearning.listening.videoSubtitleMask": "遮挡视频字幕",
   "languageLearning.listening.moveSubtitleMask": "移动字幕遮挡板",
   "languageLearning.listening.resizeSubtitleMask": "调整字幕遮挡板大小",

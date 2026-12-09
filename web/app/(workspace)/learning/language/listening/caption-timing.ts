@@ -12,3 +12,21 @@ export function activeCaptionIndex(cues: readonly SchemaCaptionCue[], time: numb
   }
   return -1
 }
+
+export function adjacentCaptionStarts(cues: readonly SchemaCaptionCue[], time: number, duration: number, loopIndex?: number) {
+  const current = cues[loopIndex ?? activeCaptionIndex(cues, time)]
+  const position = current?.start_seconds ?? time
+  const limit = duration || Infinity
+  let previous: number | undefined
+  let next: number | undefined
+
+  for (const { start_seconds: start } of cues) {
+    if (start >= limit) break
+    if (start < position) previous = start
+    if (start > position) {
+      next = start
+      break
+    }
+  }
+  return { previous, next }
+}

@@ -567,6 +567,74 @@ it('loops the selected caption through its end, including at the end of the vide
   expect(video.currentTime).toBe(3.25)
 })
 
+it('navigates to adjacent captions through gaps and exits a loop when jumping into an overlapping cue', async () => {
+  const preferences: SessionSummary['preferences'] = {
+    listening_media: { provider: 'local', kind: 'video', name: 'Adjacent.mp4', media_type: 'video/mp4', attachment_id: 'file' },
+  }
+  vi.mocked(getSessionOrganization).mockResolvedValue({ preferences } as SessionSummary)
+  vi.mocked(requestJson).mockResolvedValueOnce({
+    name: 'adjacent.srt',
+    cues: [
+      { start_seconds: 2, end_seconds: 4, text: 'First sentence.' },
+      { start_seconds: 9, end_seconds: 12, text: 'Second sentence.' },
+      { start_seconds: 11, end_seconds: 13, text: 'Last playable sentence.' },
+      { start_seconds: 18, end_seconds: 20, text: 'Outside the video.' },
+    ],
+  })
+  const user = userEvent.setup()
+  render(<ListeningWorkspace sessionId="adjacent-captions" />)
+  const video = await screen.findByLabelText<HTMLVideoElement>('Adjacent.mp4')
+  Object.defineProperty(video, 'duration', { value: 15 })
+  fireEvent.loadedMetadata(video)
+  const play = vi.spyOn(video, 'play').mockResolvedValue(undefined)
+  const previous = await screen.findByRole('button', { name: 'Previous sentence' })
+  const next = screen.getByRole('button', { name: 'Next sentence' })
+  const controls = screen.getByRole('group', { name: 'Playback controls' })
+  const captions = screen.getByRole('region', { name: 'Captions' })
+  expect(controls).toContainElement(previous)
+  expect(controls).toContainElement(next)
+  expect(captions).not.toContainElement(next)
+  const playButton = screen.getByRole('button', { name: 'Play' })
+  expect(previous.parentElement?.parentElement).toBe(playButton.parentElement)
+  expect(next.parentElement?.parentElement).toBe(playButton.parentElement)
+  expect(previous.compareDocumentPosition(playButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(playButton.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+  expect(previous).toBeDisabled()
+  await user.click(next)
+  expect(video.currentTime).toBe(2)
+  fireEvent.seeked(video)
+  expect(previous).toBeDisabled()
+
+  video.currentTime = 7
+  fireEvent.timeUpdate(video)
+  await user.click(previous)
+  expect(video.currentTime).toBe(2)
+  fireEvent.seeked(video)
+
+  video.currentTime = 7
+  fireEvent.timeUpdate(video)
+  await user.click(next)
+  expect(video.currentTime).toBe(9)
+  fireEvent.seeked(video)
+  await user.click(previous)
+  expect(video.currentTime).toBe(2)
+  fireEvent.seeked(video)
+  expect(play).not.toHaveBeenCalled()
+
+  video.currentTime = 9
+  fireEvent.seeked(video)
+  const repeat = screen.getByRole('button', { name: 'Repeat current sentence' })
+  await user.click(repeat)
+  expect(repeat).toHaveAttribute('aria-pressed', 'true')
+  await user.click(next)
+  expect(repeat).toHaveAttribute('aria-pressed', 'false')
+  expect(video.currentTime).toBe(11)
+  fireEvent.seeked(video)
+  expect(next).toBeDisabled()
+  expect(play).toHaveBeenCalledOnce()
+})
+
 it('uses the YouTube player state, time and available playback rates', async () => {
   const preferences: SessionSummary['preferences'] = {
     listening_media: { provider: 'youtube', video_id: 'example0000', original_url: 'https://youtu.be/example0000', page: 1, start_seconds: 0 },
@@ -576,6 +644,8 @@ it('uses the YouTube player state, time and available playback rates', async () 
     language: 'en', cues: [
       { start_seconds: 5, end_seconds: 9, text: 'Early cue.' },
       { start_seconds: 20, end_seconds: 23, text: 'Current cue.' },
+      { start_seconds: 32, end_seconds: 35, text: 'Later cue.' },
+      { start_seconds: 45, end_seconds: 48, text: 'Last cue.' },
     ],
   })
   const player = {
@@ -617,6 +687,16 @@ it('uses the YouTube player state, time and available playback rates', async () 
     await user.click(screen.getByRole('button', { name: 'Jump to 0:20' }))
     expect(player.seekTo).toHaveBeenCalledWith(20, true)
     expect(player.playVideo).not.toHaveBeenCalled()
+
+    player.getCurrentTime.mockReturnValue(20)
+    act(() => events.onStateChange?.({ data: 2 }))
+    const next = screen.getByRole('button', { name: 'Next sentence' })
+    await user.click(next)
+    expect(player.seekTo).toHaveBeenLastCalledWith(32, true)
+    await user.click(next)
+    expect(player.seekTo).toHaveBeenLastCalledWith(45, true)
+    expect(player.playVideo).not.toHaveBeenCalled()
+
     const speed = screen.getByRole('button', { name: 'Playback speed 1×' })
     await user.click(speed)
     expect(screen.queryByRole('menuitemradio', { name: '0.75×' })).toBeNull()

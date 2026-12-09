@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { html5PlayerController, WATCHING_PLAYBACK_RATES } from '@/lib/video-player-controller'
 import { BilibiliListeningPlayer } from './BilibiliListeningPlayer'
+import type { CaptionNavigationConfig } from './CaptionNavigation'
 import { ListeningPlaybackControls, type ListeningPlayback, type ListeningPlayerController, type ReportListeningPlayback } from './ListeningPlaybackControls'
 import { YouTubeListeningPlayer } from './YouTubeListeningPlayer'
 import { VideoSubtitleMask, VideoSubtitleMaskToggle } from './VideoSubtitleMask'
@@ -11,7 +12,7 @@ import styles from './listening.module.css'
 const HTML_PLAYBACK_RATES = [0.5, ...WATCHING_PLAYBACK_RATES]
 const MEDIA_EVENTS = ['loadedmetadata', 'durationchange', 'timeupdate', 'play', 'pause', 'ended', 'ratechange', 'seeking', 'seeked'] as const
 
-export function ListeningPlayer({ media, url, playback, playbackError, onError, onPlayback, onSeek, onNativeSeek }: {
+export function ListeningPlayer({ media, url, playback, playbackError, onError, onPlayback, onSeek, onNativeSeek, captionNavigation }: {
   media: ListeningMedia
   url?: string
   playback: ListeningPlayback | null
@@ -20,6 +21,7 @@ export function ListeningPlayer({ media, url, playback, playbackError, onError, 
   onPlayback: ReportListeningPlayback
   onSeek: (time: number) => void
   onNativeSeek: (controller: ListeningPlayerController, time: number) => void
+  captionNavigation?: CaptionNavigationConfig
 }) {
   const { t } = useTranslation()
   const [maskEnabled, setMaskEnabled] = useState(false)
@@ -80,7 +82,7 @@ export function ListeningPlayer({ media, url, playback, playbackError, onError, 
           {maskToggle}
         </div>
       ) : (
-        <ListeningPlaybackControls playback={playback} onSeek={onSeek} trailingAction={maskToggle} />
+        <ListeningPlaybackControls playback={playback} onSeek={onSeek} trailingAction={maskToggle} captionNavigation={captionNavigation} />
       ))}
     </>
   )

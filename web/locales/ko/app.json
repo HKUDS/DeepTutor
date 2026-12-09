@@ -546,6 +546,8 @@
   "languageLearning.listening.hideCaptions": "자막 숨기기",
   "languageLearning.listening.showCaptions": "자막 표시",
   "languageLearning.listening.loopCurrentCaption": "현재 문장 반복",
+  "languageLearning.listening.previousCaption": "이전 문장",
+  "languageLearning.listening.nextCaption": "다음 문장",
   "languageLearning.listening.videoSubtitleMask": "영상에 삽입된 자막 가리기",
   "languageLearning.listening.moveSubtitleMask": "자막 가림막 이동",
   "languageLearning.listening.resizeSubtitleMask": "자막 가림막 크기 조정",

@@ -5627,6 +5627,8 @@
   "languageLearning.listening.hideCaptions": "Приховати субтитри",
   "languageLearning.listening.showCaptions": "Показати субтитри",
   "languageLearning.listening.loopCurrentCaption": "Повторювати поточне речення",
+  "languageLearning.listening.previousCaption": "Попереднє речення",
+  "languageLearning.listening.nextCaption": "Наступне речення",
   "languageLearning.listening.videoSubtitleMask": "Приховати вбудовані субтитри",
   "languageLearning.listening.moveSubtitleMask": "Перемістити маску субтитрів",
   "languageLearning.listening.resizeSubtitleMask": "Змінити розмір маски субтитрів",

@@ -5742,6 +5742,8 @@
   "languageLearning.listening.hideCaptions": "Feliratok elrejtése",
   "languageLearning.listening.showCaptions": "Feliratok megjelenítése",
   "languageLearning.listening.loopCurrentCaption": "Az aktuális mondat ismétlése",
+  "languageLearning.listening.previousCaption": "Előző mondat",
+  "languageLearning.listening.nextCaption": "Következő mondat",
   "languageLearning.listening.videoSubtitleMask": "Beégetett feliratok kitakarása",
   "languageLearning.listening.moveSubtitleMask": "A feliratmaszk mozgatása",
   "languageLearning.listening.resizeSubtitleMask": "A feliratmaszk átméretezése",

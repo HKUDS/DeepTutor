@@ -5615,6 +5615,8 @@
   "languageLearning.listening.hideCaptions": "字幕を隠す",
   "languageLearning.listening.showCaptions": "字幕を表示",
   "languageLearning.listening.loopCurrentCaption": "現在の文を繰り返す",
+  "languageLearning.listening.previousCaption": "前の文",
+  "languageLearning.listening.nextCaption": "次の文",
   "languageLearning.listening.videoSubtitleMask": "焼き付け字幕を隠す",
   "languageLearning.listening.moveSubtitleMask": "字幕マスクを移動",
   "languageLearning.listening.resizeSubtitleMask": "字幕マスクのサイズを変更",

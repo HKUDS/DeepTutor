@@ -5742,6 +5742,8 @@
   "languageLearning.listening.hideCaptions": "Nascondi sottotitoli",
   "languageLearning.listening.showCaptions": "Mostra sottotitoli",
   "languageLearning.listening.loopCurrentCaption": "Ripeti la frase corrente",
+  "languageLearning.listening.previousCaption": "Frase precedente",
+  "languageLearning.listening.nextCaption": "Frase successiva",
   "languageLearning.listening.videoSubtitleMask": "Copri i sottotitoli incorporati",
   "languageLearning.listening.moveSubtitleMask": "Sposta la maschera dei sottotitoli",
   "languageLearning.listening.resizeSubtitleMask": "Ridimensiona la maschera dei sottotitoli",

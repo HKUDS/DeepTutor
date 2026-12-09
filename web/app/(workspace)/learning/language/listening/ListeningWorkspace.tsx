@@ -487,6 +487,7 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
               onPlayback={reportPlayback}
               onSeek={seek}
               onNativeSeek={onNativeSeek}
+              captionNavigation={hasCaptions ? { cues: captionRows, loopIndex, onSeek: time => seek(time, { exitLoop: true }) } : undefined}
             />
           </section>
 

@@ -5614,6 +5614,8 @@
   "languageLearning.listening.hideCaptions": "Ocultar legendas",
   "languageLearning.listening.showCaptions": "Mostrar legendas",
   "languageLearning.listening.loopCurrentCaption": "Repetir a frase atual",
+  "languageLearning.listening.previousCaption": "Frase anterior",
+  "languageLearning.listening.nextCaption": "Próxima frase",
   "languageLearning.listening.videoSubtitleMask": "Cobrir legendas incorporadas no vídeo",
   "languageLearning.listening.moveSubtitleMask": "Mover a máscara de legendas",
   "languageLearning.listening.resizeSubtitleMask": "Redimensionar a máscara de legendas",

@@ -55,6 +55,23 @@
   grid-template-columns: minmax(3rem, 1fr) auto minmax(max-content, 1fr);
 }
 
+.playbackRowWithCaptionNavigation {
+  grid-template-columns: minmax(3rem, 1fr) auto minmax(max-content, 1fr);
+  grid-template-areas: 'time transport options';
+}
+
+.playbackRowWithCaptionNavigation .playbackPositionControls {
+  grid-area: time;
+}
+
+.playbackRowWithCaptionNavigation .playbackTransport {
+  grid-area: transport;
+}
+
+.playbackRowWithCaptionNavigation .playbackOptions {
+  grid-area: options;
+}
+
 .playbackProgress {
   --progress-track: linear-gradient(
     to right,
@@ -117,12 +134,34 @@
     grid-template-columns: minmax(0, 1fr) auto;
   }
 
-  .playbackRowWithAction .playbackTime {
+  .playbackRowWithAction .playbackPositionControls {
     grid-column: 1 / -1;
+  }
+
+  .playbackRowWithAction .playbackTime {
     flex-direction: row;
   }
 
   .playbackRowWithAction .timeSeparator {
+    display: inline;
+  }
+}
+
+@container listening-controls (max-width: 25rem) {
+  .playbackRowWithCaptionNavigation {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'transport transport' 'time options';
+  }
+
+  .playbackRowWithCaptionNavigation .playbackTransport {
+    justify-self: center;
+  }
+
+  .playbackRowWithCaptionNavigation .playbackTime {
+    flex-direction: row;
+  }
+
+  .playbackRowWithCaptionNavigation .timeSeparator {
     display: inline;
   }
 }

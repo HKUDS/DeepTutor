@@ -5614,6 +5614,8 @@
   "languageLearning.listening.hideCaptions": "Ẩn phụ đề",
   "languageLearning.listening.showCaptions": "Hiện phụ đề",
   "languageLearning.listening.loopCurrentCaption": "Lặp lại câu hiện tại",
+  "languageLearning.listening.previousCaption": "Câu trước",
+  "languageLearning.listening.nextCaption": "Câu tiếp theo",
   "languageLearning.listening.videoSubtitleMask": "Che phụ đề có sẵn trong video",
   "languageLearning.listening.moveSubtitleMask": "Di chuyển màn che phụ đề",
   "languageLearning.listening.resizeSubtitleMask": "Đổi kích thước màn che phụ đề",

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import type { PlayerController } from '@/lib/video-player-controller'
 import { Button } from '@/shared/ui/Button'
 import { useMenuPopover } from '@/shared/ui/useMenuPopover'
+import { CaptionNavigation, type CaptionNavigationConfig } from './CaptionNavigation'
 import { formatCueTime } from './media'
 import styles from './listening.module.css'
 
@@ -91,10 +92,11 @@ function PlaybackRateMenu({ rate, rates, onSelect }: {
   )
 }
 
-export function ListeningPlaybackControls({ playback, onSeek, trailingAction }: {
+export function ListeningPlaybackControls({ playback, onSeek, trailingAction, captionNavigation }: {
   playback: ListeningPlayback | null
   onSeek: (time: number) => void
   trailingAction?: ReactNode
+  captionNavigation?: CaptionNavigationConfig
 }) {
   const { t } = useTranslation()
   const [scrubTime, setScrubTime] = useState<number | null>(null)
@@ -106,6 +108,8 @@ export function ListeningPlaybackControls({ playback, onSeek, trailingAction }: 
   const playLabel = playing ? t('Pause') : t('Play')
   const backLabel = t('languageLearning.listening.skipBack')
   const forwardLabel = t('languageLearning.listening.skipForward')
+  const rowLayout = captionNavigation ? styles.playbackRowWithCaptionNavigation
+    : trailingAction ? styles.playbackRowWithAction : styles.playbackRow
 
   function seek(seconds: number) {
     if (duration > 0) onSeek(Math.max(0, Math.min(seconds, duration)))
@@ -145,52 +149,56 @@ export function ListeningPlaybackControls({ playback, onSeek, trailingAction }: 
         style={{ '--playback-progress': `${progress}%` } as CSSProperties}
         className={`${styles.playbackProgress} block h-6 w-full cursor-pointer appearance-none rounded-md bg-transparent focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-40`}
       />
-      <div className={`${trailingAction ? styles.playbackRowWithAction : styles.playbackRow} grid items-center gap-2`}>
-        <p className={`${styles.playbackTime} text-sm tabular-nums text-muted-foreground`}>
-          <span className="font-semibold text-foreground">{elapsed}</span>
-          <span className="whitespace-nowrap">
-            <span className={styles.timeSeparator} aria-hidden>/ </span>
-            {total}
-          </span>
-        </p>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            title={backLabel}
-            aria-label={backLabel}
-            disabled={!duration || time <= 0}
-            onClick={() => seek(time - SKIP_SECONDS)}
-            className={skipClass}
-          >
-            <RotateCcw size={23} strokeWidth={1.6} aria-hidden />
-            <span aria-hidden className="absolute text-[10px] font-semibold">{SKIP_SECONDS}</span>
-          </button>
-          <button
-            type="button"
-            title={playLabel}
-            aria-label={playLabel}
-            disabled={!playback}
-            onClick={() => {
-              if (playing) playback?.controller.pause()
-              else playback?.controller.play()
-            }}
-            className={`${controlClass} rounded-full bg-primary text-primary-foreground enabled:hover:opacity-85`}
-          >
-            {playing ? <Pause size={17} fill="currentColor" aria-hidden /> : <Play size={17} fill="currentColor" aria-hidden />}
-          </button>
-          <button
-            type="button"
-            title={forwardLabel}
-            aria-label={forwardLabel}
-            disabled={!duration || time >= duration}
-            onClick={() => seek(time + SKIP_SECONDS)}
-            className={skipClass}
-          >
-            <RotateCw size={23} strokeWidth={1.6} aria-hidden />
-            <span aria-hidden className="absolute text-[10px] font-semibold">{SKIP_SECONDS}</span>
-          </button>
+      <div className={`${rowLayout} grid items-center gap-2`}>
+        <div className={`${styles.playbackPositionControls} flex min-w-0 items-center justify-between gap-1`}>
+          <p className={`${styles.playbackTime} min-w-0 text-sm tabular-nums text-muted-foreground`}>
+            <span className="font-semibold text-foreground">{elapsed}</span>
+            <span className="whitespace-nowrap">
+              <span className={styles.timeSeparator} aria-hidden>/ </span>
+              {total}
+            </span>
+          </p>
         </div>
-        <div className="flex items-center justify-end gap-1 justify-self-end">
+        <div className={`${styles.playbackTransport} flex items-center gap-1`}>
+          <CaptionNavigation navigation={captionNavigation} playback={playback}>
+            <button
+              type="button"
+              title={backLabel}
+              aria-label={backLabel}
+              disabled={!duration || time <= 0}
+              onClick={() => seek(time - SKIP_SECONDS)}
+              className={skipClass}
+            >
+              <RotateCcw size={23} strokeWidth={1.6} aria-hidden />
+              <span aria-hidden className="absolute text-[10px] font-semibold">{SKIP_SECONDS}</span>
+            </button>
+            <button
+              type="button"
+              title={playLabel}
+              aria-label={playLabel}
+              disabled={!playback}
+              onClick={() => {
+                if (playing) playback?.controller.pause()
+                else playback?.controller.play()
+              }}
+              className={`${controlClass} rounded-full bg-primary text-primary-foreground enabled:hover:opacity-85`}
+            >
+              {playing ? <Pause size={17} fill="currentColor" aria-hidden /> : <Play size={17} fill="currentColor" aria-hidden />}
+            </button>
+            <button
+              type="button"
+              title={forwardLabel}
+              aria-label={forwardLabel}
+              disabled={!duration || time >= duration}
+              onClick={() => seek(time + SKIP_SECONDS)}
+              className={skipClass}
+            >
+              <RotateCw size={23} strokeWidth={1.6} aria-hidden />
+              <span aria-hidden className="absolute text-[10px] font-semibold">{SKIP_SECONDS}</span>
+            </button>
+          </CaptionNavigation>
+        </div>
+        <div className={`${styles.playbackOptions} flex items-center justify-end gap-1 justify-self-end`}>
           <PlaybackRateMenu rate={rate} rates={rates} onSelect={value => playback?.controller.setPlaybackRate(value)} />
           {trailingAction}
         </div>

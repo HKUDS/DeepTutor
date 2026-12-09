@@ -5633,6 +5633,8 @@
   "languageLearning.listening.hideCaptions": "Untertitel ausblenden",
   "languageLearning.listening.showCaptions": "Untertitel anzeigen",
   "languageLearning.listening.loopCurrentCaption": "Aktuellen Satz wiederholen",
+  "languageLearning.listening.previousCaption": "Vorheriger Satz",
+  "languageLearning.listening.nextCaption": "Nächster Satz",
   "languageLearning.listening.videoSubtitleMask": "Untertitel im Video verdecken",
   "languageLearning.listening.moveSubtitleMask": "Untertitelmaske verschieben",
   "languageLearning.listening.resizeSubtitleMask": "Größe der Untertitelmaske ändern",
