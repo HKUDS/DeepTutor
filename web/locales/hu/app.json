@@ -5739,6 +5739,8 @@
   "languageLearning.listening.importCaptions": "Felirat importálása",
   "languageLearning.listening.captionFormats": "A .vtt és .srt fájlok támogatottak",
   "languageLearning.listening.captionActions": "Feliratbeállítások",
+  "languageLearning.listening.hideCaptions": "Feliratok elrejtése",
+  "languageLearning.listening.showCaptions": "Feliratok megjelenítése",
   "languageLearning.listening.replaceCaptions": "Felirat cseréje",
   "languageLearning.listening.removeCaptions": "Felirat eltávolítása",
   "languageLearning.listening.captionRestoreError": "A mentett felirat nem tölthető be.",

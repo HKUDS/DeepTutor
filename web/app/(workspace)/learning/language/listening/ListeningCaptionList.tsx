@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SchemaCaptionCue } from '@/contracts/generated/api'
 import { splitCaptionTranslation } from './caption-file'
@@ -24,9 +24,12 @@ function progressWithinCue(time: number, start: number, end: number) {
 
 const timestampClass = 'mt-0.5 self-start justify-self-start rounded-md bg-muted px-1.5 py-0.5 font-mono text-sm font-medium leading-5 text-foreground tabular-nums'
 const CAPTION_EDGE_MARGIN = 12
+const FOLLOW_RESUME_MS = 3000
+const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '])
 
-export const ListeningCaptionList = memo(function ListeningCaptionList({ cues, time, playing, readProgressTime, language, duration, onSeek }: {
+export const ListeningCaptionList = memo(function ListeningCaptionList({ cues, textHidden, time, playing, readProgressTime, language, duration, onSeek }: {
   cues: readonly SchemaCaptionCue[]
+  textHidden: boolean
   time?: number
   playing?: boolean
   readProgressTime?: () => number
@@ -37,6 +40,9 @@ export const ListeningCaptionList = memo(function ListeningCaptionList({ cues, t
   const { t } = useTranslation()
   const listRef = useRef<HTMLOListElement>(null)
   const progressRef = useRef<HTMLSpanElement>(null)
+  const scrollTargetRef = useRef<number | null>(null)
+  const returnToCaptionRef = useRef(false)
+  const [followPaused, setFollowPaused] = useState(false)
   const activeIndex = time === undefined ? -1 : activeCaptionIndex(cues, time)
   const start = cues[activeIndex]?.start_seconds
   const end = activeIndex < 0 ? 0 : captionEndTime(cues, activeIndex) ?? duration
@@ -73,8 +79,74 @@ export const ListeningCaptionList = memo(function ListeningCaptionList({ cues, t
 
   useEffect(() => {
     const list = listRef.current
+    if (!list) return
+
+    let resumeTimer: number | undefined
+    let previousScrollTop = list.scrollTop
+
+    const pauseFollow = () => {
+      if (list.scrollHeight <= list.clientHeight) return
+
+      if (scrollTargetRef.current !== null) {
+        scrollTargetRef.current = null
+        list.scrollTo({ top: list.scrollTop, behavior: 'instant' })
+      }
+      returnToCaptionRef.current = true
+      setFollowPaused(true)
+      window.clearTimeout(resumeTimer)
+      resumeTimer = window.setTimeout(() => setFollowPaused(false), FOLLOW_RESUME_MS)
+    }
+
+    const onScroll = () => {
+      const previous = previousScrollTop
+      const top = list.scrollTop
+      previousScrollTop = top
+      if (top === previous) return
+
+      const target = scrollTargetRef.current
+      // Native smooth scrolling also emits scroll events. Ignore movement toward its target.
+      if (target !== null && top >= Math.min(previous, target) - 1 && top <= Math.max(previous, target) + 1) {
+        if (Math.abs(top - target) < 1) scrollTargetRef.current = null
+        return
+      }
+      pauseFollow()
+    }
+
+    const onWheel = (event: WheelEvent) => {
+      if (event.deltaY !== 0 && !event.ctrlKey) pauseFollow()
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return
+      if (SCROLL_KEYS.has(event.key) && (event.key !== ' ' || event.target === list)) pauseFollow()
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.pointerType !== 'mouse' || event.button !== 0 || event.target !== list) return
+      const contentLeft = list.getBoundingClientRect().left + list.clientLeft
+      if (event.clientX < contentLeft || event.clientX >= contentLeft + list.clientWidth) pauseFollow()
+    }
+
+    list.addEventListener('scroll', onScroll, { passive: true })
+    list.addEventListener('wheel', onWheel, { passive: true })
+    list.addEventListener('touchmove', pauseFollow, { passive: true })
+    list.addEventListener('keydown', onKeyDown)
+    list.addEventListener('pointerdown', onPointerDown)
+    return () => {
+      window.clearTimeout(resumeTimer)
+      list.removeEventListener('scroll', onScroll)
+      list.removeEventListener('wheel', onWheel)
+      list.removeEventListener('touchmove', pauseFollow)
+      list.removeEventListener('keydown', onKeyDown)
+      list.removeEventListener('pointerdown', onPointerDown)
+    }
+  }, [])
+
+  useEffect(() => {
+    const list = listRef.current
     const row = list?.children[activeIndex]
-    if (!list || !row) return
+    if (followPaused || !list || !row) return
+
+    const returnToCaption = returnToCaptionRef.current
+    returnToCaptionRef.current = false
 
     const viewportHeight = list.clientHeight
     const maxScrollTop = list.scrollHeight - viewportHeight
@@ -84,7 +156,7 @@ export const ListeningCaptionList = memo(function ListeningCaptionList({ cues, t
     const rowTop = rowRect.top - list.getBoundingClientRect().top - list.clientTop
     const rowBottom = rowTop + rowRect.height
     const edgeMargin = Math.max(0, Math.min(CAPTION_EDGE_MARGIN, (viewportHeight - rowRect.height) / 2))
-    if (rowTop >= edgeMargin && rowBottom <= viewportHeight - edgeMargin) return
+    if (!returnToCaption && rowTop >= edgeMargin && rowBottom <= viewportHeight - edgeMargin) return
 
     const targetTop = Math.max(0, list.scrollTop + rowTop)
     if (Math.abs(targetTop - list.scrollTop) < 1) return
@@ -96,8 +168,9 @@ export const ListeningCaptionList = memo(function ListeningCaptionList({ cues, t
     }
 
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    scrollTargetRef.current = targetTop
     list.scrollTo({ top: targetTop, behavior: reduceMotion ? 'instant' : 'smooth' })
-  }, [activeIndex, rows])
+  }, [activeIndex, followPaused, rows])
 
   const captionItems = useMemo(() => rows.map(({ start_seconds: start, text, timestamp, bilingual }, index) => (
     <li
@@ -118,7 +191,10 @@ export const ListeningCaptionList = memo(function ListeningCaptionList({ cues, t
       ) : (
         <span className={timestampClass}>{timestamp}</span>
       )}
-      <span className="whitespace-pre-line break-words">
+      <span
+        aria-hidden={textHidden || undefined}
+        className={`whitespace-pre-line break-words${textHidden ? ' select-none blur-[5px]' : ''}`}
+      >
         {bilingual?.original ?? text}
         {bilingual && (
           <i className="mt-2 block text-base italic leading-6 text-muted-foreground">
@@ -127,7 +203,7 @@ export const ListeningCaptionList = memo(function ListeningCaptionList({ cues, t
         )}
       </span>
     </li>
-  )), [rows, activeIndex, showProgress, duration, onSeek, t])
+  )), [rows, activeIndex, showProgress, duration, onSeek, textHidden, t])
 
   return (
     <ol

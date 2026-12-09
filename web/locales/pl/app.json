@@ -5646,6 +5646,8 @@
   "languageLearning.listening.importCaptions": "Importuj napisy",
   "languageLearning.listening.captionFormats": "Obsługuje pliki .vtt i .srt",
   "languageLearning.listening.captionActions": "Opcje napisów",
+  "languageLearning.listening.hideCaptions": "Ukryj napisy",
+  "languageLearning.listening.showCaptions": "Pokaż napisy",
   "languageLearning.listening.replaceCaptions": "Zastąp napisy",
   "languageLearning.listening.removeCaptions": "Usuń napisy",
   "languageLearning.listening.captionRestoreError": "Nie udało się wczytać zapisanych napisów.",

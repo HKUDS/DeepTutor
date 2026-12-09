@@ -5612,6 +5612,8 @@
   "languageLearning.listening.importCaptions": "字幕をインポート",
   "languageLearning.listening.captionFormats": ".vtt と .srt のファイルに対応",
   "languageLearning.listening.captionActions": "字幕のオプション",
+  "languageLearning.listening.hideCaptions": "字幕を隠す",
+  "languageLearning.listening.showCaptions": "字幕を表示",
   "languageLearning.listening.replaceCaptions": "字幕を置き換える",
   "languageLearning.listening.removeCaptions": "字幕を削除",
   "languageLearning.listening.captionRestoreError": "保存済みの字幕を読み込めませんでした。",

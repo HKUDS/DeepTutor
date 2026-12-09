@@ -5995,6 +5995,8 @@
   "languageLearning.listening": "Compréhension orale",
   "languageLearning.listening.captionFormats": "Fichiers .vtt et .srt pris en charge",
   "languageLearning.listening.captionActions": "Options des sous-titres",
+  "languageLearning.listening.hideCaptions": "Masquer les sous-titres",
+  "languageLearning.listening.showCaptions": "Afficher les sous-titres",
   "languageLearning.listening.replaceCaptions": "Remplacer les sous-titres",
   "languageLearning.listening.removeCaptions": "Retirer les sous-titres",
   "languageLearning.listening.captionRestoreError": "Impossible de charger les sous-titres enregistrés.",

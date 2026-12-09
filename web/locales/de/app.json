@@ -5630,6 +5630,8 @@
   "languageLearning.listening.importCaptions": "Untertitel importieren",
   "languageLearning.listening.captionFormats": ".vtt- und .srt-Dateien werden unterstützt",
   "languageLearning.listening.captionActions": "Untertiteloptionen",
+  "languageLearning.listening.hideCaptions": "Untertitel ausblenden",
+  "languageLearning.listening.showCaptions": "Untertitel anzeigen",
   "languageLearning.listening.replaceCaptions": "Untertitel ersetzen",
   "languageLearning.listening.removeCaptions": "Untertitel entfernen",
   "languageLearning.listening.captionRestoreError": "Die gespeicherten Untertitel konnten nicht geladen werden.",

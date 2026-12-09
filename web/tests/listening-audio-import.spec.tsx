@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vitest'
 import ListeningPage from '@/app/(workspace)/learning/language/listening/page'
+import { ListeningCaptionList } from '@/app/(workspace)/learning/language/listening/ListeningCaptionList'
 import { ListeningWorkspace } from '@/app/(workspace)/learning/language/listening/ListeningWorkspace'
 import { initI18n } from '@/i18n/init'
 import { sessionRoute } from '@/lib/mastery-session'
@@ -262,7 +263,7 @@ it('follows video time and seeks only from caption timestamps without toggling p
   vi.mocked(requestJson).mockResolvedValueOnce({
     name: 'dialogue.srt',
     cues: [
-      { start_seconds: 1.25, end_seconds: 4, text: 'First line.' },
+      { start_seconds: 1.25, end_seconds: 4, text: 'First line.\n第一句。' },
       { start_seconds: 8, end_seconds: 11, text: 'Second line.' },
       { start_seconds: 15, end_seconds: 18, text: 'Near the edge.' },
       { start_seconds: 19, end_seconds: 22, text: 'After scrolling.' },
@@ -272,7 +273,9 @@ it('follows video time and seeks only from caption timestamps without toggling p
   const user = userEvent.setup()
   render(<ListeningWorkspace sessionId="video-captions" />)
   const video = await screen.findByLabelText<HTMLVideoElement>('Dialogue.mp4')
-  const first = (await screen.findByText('First line.')).closest('li')!
+  const original = await screen.findByText('First line.')
+  const translation = screen.getByText('第一句。')
+  const first = original.closest('li')!
   const second = screen.getByText('Second line.').closest('li')!
   const nearEdge = screen.getByText('Near the edge.').closest('li')!
   const afterScroll = screen.getByText('After scrolling.').closest('li')!
@@ -301,6 +304,17 @@ it('follows video time and seeks only from caption timestamps without toggling p
   expect(first).toHaveAttribute('aria-current', 'true')
   expect(captions.style.getPropertyValue('--caption-progress')).toBe('0')
   expect(scrollTo).not.toHaveBeenCalled()
+
+  await user.click(screen.getByRole('button', { name: 'Hide captions' }))
+  expect(original).toHaveClass('blur-[5px]')
+  expect(original).toHaveAttribute('aria-hidden', 'true')
+  expect(translation.parentElement).toBe(original)
+  expect(first).not.toHaveClass('blur-[5px]')
+  expect(screen.getByRole('button', { name: 'Jump to 0:01' })).toBeEnabled()
+  expect(captions.style.getPropertyValue('--caption-progress')).toBe('0')
+  await user.click(screen.getByRole('button', { name: 'Show captions' }))
+  expect(original).not.toHaveClass('blur-[5px]')
+  expect(original).not.toHaveAttribute('aria-hidden')
 
   const requestFrame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(42)
   const cancelFrame = vi.spyOn(window, 'cancelAnimationFrame')
@@ -365,6 +379,61 @@ it('follows video time and seeks only from caption timestamps without toggling p
   fireEvent.seeked(video)
   expect(second).toHaveAttribute('aria-current', 'true')
   expect(scrollTo).toHaveBeenLastCalledWith({ top: 135, behavior: 'smooth' })
+})
+
+it('lets manual caption scrolling take over and follows the latest cue after three idle seconds', () => {
+  vi.useFakeTimers()
+  try {
+    const cues = [
+      { start_seconds: 1, end_seconds: 4, text: 'First line' },
+      { start_seconds: 8, end_seconds: 11, text: 'Second line' },
+      { start_seconds: 15, end_seconds: 18, text: 'Third line' },
+    ]
+    const captionsAt = (time: number) => <ListeningCaptionList cues={cues} time={time} duration={18} textHidden={false} />
+    const { rerender } = render(captionsAt(1))
+    const list = screen.getByRole('list')
+    const scrollTo = vi.fn()
+    Object.defineProperties(list, {
+      clientHeight: { value: 200 },
+      scrollHeight: { value: 600 },
+      scrollTo: { value: scrollTo },
+    })
+    for (const [index, row] of screen.getAllByRole('listitem').entries()) {
+      const offset = [20, 220, 340][index]
+      vi.spyOn(row, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, offset - list.scrollTop, 300, 40))
+    }
+
+    rerender(captionsAt(8))
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 220, behavior: 'smooth' })
+    list.scrollTop = 100
+    fireEvent.scroll(list)
+    list.scrollTop = 180
+    fireEvent.scroll(list)
+
+    fireEvent.wheel(list, { deltaY: -100 })
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 180, behavior: 'instant' })
+    scrollTo.mockClear()
+    rerender(captionsAt(15))
+    expect(screen.getByText('Third line').closest('li')).toHaveAttribute('aria-current', 'true')
+    act(() => vi.advanceTimersByTime(2_000))
+    expect(scrollTo).not.toHaveBeenCalled()
+
+    list.scrollTop = 90
+    fireEvent.scroll(list)
+    act(() => vi.advanceTimersByTime(2_999))
+    expect(scrollTo).not.toHaveBeenCalled()
+
+    rerender(captionsAt(8))
+    act(() => vi.advanceTimersByTime(1))
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 220, behavior: 'smooth' })
+    list.scrollTop = 220
+    fireEvent.scroll(list)
+
+    rerender(captionsAt(1))
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 20, behavior: 'smooth' })
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 it('uses the YouTube player state, time and available playback rates', async () => {

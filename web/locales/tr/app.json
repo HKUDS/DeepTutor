@@ -5613,6 +5613,8 @@
   "languageLearning.listening.importCaptions": "Altyazıları içe aktar",
   "languageLearning.listening.captionFormats": ".vtt ve .srt dosyaları desteklenir",
   "languageLearning.listening.captionActions": "Altyazı seçenekleri",
+  "languageLearning.listening.hideCaptions": "Altyazıları gizle",
+  "languageLearning.listening.showCaptions": "Altyazıları göster",
   "languageLearning.listening.replaceCaptions": "Altyazıyı değiştir",
   "languageLearning.listening.removeCaptions": "Altyazıyı kaldır",
   "languageLearning.listening.captionRestoreError": "Kaydedilen altyazılar yüklenemedi.",

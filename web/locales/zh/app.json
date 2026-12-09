@@ -5748,6 +5748,8 @@
   "languageLearning.listening.importCaptions": "导入字幕",
   "languageLearning.listening.captionFormats": "支持 .vtt 和 .srt 格式文件",
   "languageLearning.listening.captionActions": "字幕选项",
+  "languageLearning.listening.hideCaptions": "隐藏字幕",
+  "languageLearning.listening.showCaptions": "显示字幕",
   "languageLearning.listening.replaceCaptions": "更换字幕",
   "languageLearning.listening.removeCaptions": "移除字幕",
   "languageLearning.listening.captionRestoreError": "无法加载已保存的字幕。",

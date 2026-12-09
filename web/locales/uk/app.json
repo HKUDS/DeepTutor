@@ -5624,6 +5624,8 @@
   "languageLearning.listening": "Аудіювання",
   "languageLearning.listening.captionFormats": "Підтримуються файли .vtt і .srt",
   "languageLearning.listening.captionActions": "Параметри субтитрів",
+  "languageLearning.listening.hideCaptions": "Приховати субтитри",
+  "languageLearning.listening.showCaptions": "Показати субтитри",
   "languageLearning.listening.replaceCaptions": "Замінити субтитри",
   "languageLearning.listening.removeCaptions": "Видалити субтитри",
   "languageLearning.listening.captionRestoreError": "Не вдалося завантажити збережені субтитри.",

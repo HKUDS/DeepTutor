@@ -5739,6 +5739,8 @@
   "languageLearning.listening.importCaptions": "Importa sottotitoli",
   "languageLearning.listening.captionFormats": "Supporta i file .vtt e .srt",
   "languageLearning.listening.captionActions": "Opzioni dei sottotitoli",
+  "languageLearning.listening.hideCaptions": "Nascondi sottotitoli",
+  "languageLearning.listening.showCaptions": "Mostra sottotitoli",
   "languageLearning.listening.replaceCaptions": "Sostituisci sottotitoli",
   "languageLearning.listening.removeCaptions": "Rimuovi sottotitoli",
   "languageLearning.listening.captionRestoreError": "Impossibile caricare i sottotitoli salvati.",

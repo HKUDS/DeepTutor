@@ -5748,6 +5748,8 @@
   "languageLearning.listening.importCaptions": "Import captions",
   "languageLearning.listening.captionFormats": "Supports .vtt and .srt files",
   "languageLearning.listening.captionActions": "Caption options",
+  "languageLearning.listening.hideCaptions": "Hide captions",
+  "languageLearning.listening.showCaptions": "Show captions",
   "languageLearning.listening.replaceCaptions": "Replace captions",
   "languageLearning.listening.removeCaptions": "Remove captions",
   "languageLearning.listening.captionRestoreError": "Could not load the saved subtitles.",

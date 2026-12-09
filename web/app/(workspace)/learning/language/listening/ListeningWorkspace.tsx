@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowLeft, Ellipsis, ExternalLink, FolderOpen, Headphones, Loader2 } from 'lucide-react'
+import { ArrowLeft, Ellipsis, ExternalLink, Eye, EyeOff, FolderOpen, Headphones, Loader2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FeaturePage, PageHeader, pageActionClass } from '@/components/layout/FeaturePage'
@@ -13,6 +13,7 @@ import { notifySessionsChanged, subscribeSessionChanges } from '@/lib/session-ev
 import { scopedUrl } from '@/lib/workspace-scope'
 import { ApiError } from '@/shared/api/errors'
 import { Button } from '@/shared/ui/Button'
+import { Tooltip } from '@/shared/ui/Tooltip'
 import { useMenuPopover } from '@/shared/ui/useMenuPopover'
 import { ListeningCaptionList } from './ListeningCaptionList'
 import { ListeningPlayer } from './ListeningPlayer'
@@ -207,6 +208,7 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
     captions: ListeningCaptions | null
   } | null>(null)
   const [captionImport, setCaptionImport] = useState<CaptionImport | null>(null)
+  const [captionsHidden, setCaptionsHidden] = useState(false)
   const captionSessionId = session?.id
   const activeCaptionImport = captionImport?.sessionId === captionSessionId ? captionImport : null
   const media = session?.media ?? null
@@ -397,6 +399,7 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   const captionCues = importedTrack?.cues ?? currentCaptions?.captions?.cues
   const captionRows = useMemo(() => [...(captionCues ?? [])].sort((a, b) => a.start_seconds - b.start_seconds), [captionCues])
   const hasCaptions = captionRows.length > 0
+  const captionVisibilityLabel = t(captionsHidden ? 'languageLearning.listening.showCaptions' : 'languageLearning.listening.hideCaptions')
   const loadingCaptionTrack = activeCaptionImport === null
   const pendingCaptionLabel = activeCaptionImport?.status === 'importing'
     ? t('languageLearning.listening.importing')
@@ -487,9 +490,22 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
           >
             <input ref={captionInput} type="file" accept=".vtt,.srt" hidden onChange={selectCaptionFile} />
             <div className={hasCaptions
-              ? 'shrink-0 border-b border-border px-4 py-2'
+              ? 'grid shrink-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 border-b border-border px-4 py-2'
               : 'flex min-h-56 flex-1 flex-col items-center justify-center gap-4 px-6 py-10 text-center'}
             >
+              {hasCaptions && (
+                <Tooltip label={captionVisibilityLabel}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="w-9 px-0"
+                    aria-label={captionVisibilityLabel}
+                    onClick={() => setCaptionsHidden(hidden => !hidden)}
+                  >
+                    {captionsHidden ? <Eye size={17} aria-hidden /> : <EyeOff size={17} aria-hidden />}
+                  </Button>
+                </Tooltip>
+              )}
               {!hasCaptions && (
                 <p role="status" className="text-lg font-medium text-foreground">
                   {t(loadingCaptionTrack || (remoteVideo && !currentCaptions)
@@ -536,7 +552,7 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
               {captionErrorKey && (
                 <p
                   role="alert"
-                  className={`text-sm text-destructive${hasCaptions ? ' mt-2' : ''}`}
+                  className={`text-sm text-destructive${hasCaptions ? ' col-span-full mt-2' : ''}`}
                 >
                   {t(captionErrorKey)}
                 </p>
@@ -545,6 +561,7 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
             {hasCaptions && (
               <ListeningCaptionList
                 cues={captionRows}
+                textHidden={captionsHidden}
                 time={playback?.time}
                 playing={playback?.playing}
                 readProgressTime={playback?.controller.progressTime ?? playback?.controller.currentTime}

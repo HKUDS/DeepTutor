@@ -5611,6 +5611,8 @@
   "languageLearning.listening.importCaptions": "Importar legendas",
   "languageLearning.listening.captionFormats": "Aceita arquivos .vtt e .srt",
   "languageLearning.listening.captionActions": "Opções de legendas",
+  "languageLearning.listening.hideCaptions": "Ocultar legendas",
+  "languageLearning.listening.showCaptions": "Mostrar legendas",
   "languageLearning.listening.replaceCaptions": "Substituir legendas",
   "languageLearning.listening.removeCaptions": "Remover legendas",
   "languageLearning.listening.captionRestoreError": "Não foi possível carregar as legendas salvas.",
