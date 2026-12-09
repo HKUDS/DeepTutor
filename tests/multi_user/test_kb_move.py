@@ -18,7 +18,7 @@ from deeptutor.multi_user.knowledge_access import (
 from deeptutor.services.workspace import ContentWorkspaceService, WorkspaceError
 from deeptutor.services.workspace.context import workspace_context
 from deeptutor.services.workspace.kb_move import move_kb, preview_kb_move
-from deeptutor.services.workspace.knowledge import qualified_kb_id
+from deeptutor.services.workspace.knowledge import move_aliases, qualified_kb_id
 
 
 def _make_kb(name: str, marker: bytes) -> None:
@@ -90,6 +90,91 @@ def test_move_one_kb_into_nonempty_workspace_preserves_bytes_and_references(as_u
         assert selected["resources"]["knowledge_bases"] == [new_id]
 
 
+@pytest.mark.parametrize(
+    "route",
+    [
+        ("Research", ""),
+        ("", "Research"),
+        ("Research", "", "Archive"),
+    ],
+    ids=["return-to-workspace", "return-to-account-library", "return-after-multiple-moves"],
+)
+def test_move_kb_back_to_historical_id(as_user, route):
+    from deeptutor.services.file_io import atomic_write_json
+    from deeptutor.services.workspace.knowledge import _move_aliases_path
+
+    with as_user("alice"):
+        service = ContentWorkspaceService()
+        locations = [
+            service.create_workspace(name)["workspace_id"] if name else "" for name in route
+        ]
+        ids = [qualified_kb_id("atlas", location) for location in locations]
+        original = locations[0]
+        original_id = ids[0]
+        with workspace_context(original):
+            _make_kb("atlas", b"source")
+            original_root = current_kb_manager().base_dir
+        consumer = service.create_workspace(
+            "Consumer", resources={"knowledge_bases": [original_id]}
+        )
+
+        for source_id, target in zip(ids[:-1], locations[1:], strict=True):
+            assert move_kb(source_id, target)["target_id"] == qualified_kb_id("atlas", target)
+        assert not (original_root / "atlas").exists()
+        with workspace_context(original):
+            assert "atlas" not in current_kb_manager()._load_config()["knowledge_bases"]
+
+        current_id = ids[-1]
+        if len(ids) == 3:
+            # Exercise a persisted alias chain as well as the direct redirects.
+            aliases = move_aliases()
+            aliases[original_id] = ids[1]
+            atomic_write_json(_move_aliases_path(), aliases)
+        assert resolve_kb(original_id).id == current_id
+        preview = preview_kb_move(current_id, original)
+        assert preview["blockers"] == [], preview["blockers"]
+        assert move_kb(current_id, original)["target_id"] == original_id
+        assert move_aliases() == {
+            historical_id: original_id for historical_id in [*ids[1:], "user:kb:atlas"]
+        }
+        assignment = next(
+            row for row in service._catalog() if row["workspace_id"] == consumer["workspace_id"]
+        )
+        assert assignment["resources"]["knowledge_bases"] == [original_id]
+        with workspace_context(consumer["workspace_id"]):
+            assert [row["id"] for row in list_visible_knowledge_bases()] == [original_id]
+            for ref in [*ids, "user:kb:atlas"]:
+                assert resolve_kb(ref).id == original_id
+        folder = original_root / "atlas"
+        assert (folder / "raw" / "source.pdf").read_bytes() == b"source"
+        assert (folder / "version-1" / "index").read_bytes() == b"index:source"
+        with workspace_context(locations[-1]):
+            assert "atlas" not in current_kb_manager()._load_config()["knowledge_bases"]
+            assert not (current_kb_manager().base_dir / "atlas").exists()
+    with as_user("bob"):
+        assert move_aliases() == {}
+
+
+def test_move_blocks_historical_id_of_different_kb(as_user):
+    with as_user("alice"):
+        _make_kb("atlas", b"original")
+        service = ContentWorkspaceService()
+        moved_to = service.create_workspace("Research")["workspace_id"]
+        other = service.create_workspace("Independent")["workspace_id"]
+        account_id = qualified_kb_id("atlas")
+        move_kb(account_id, moved_to)
+        with workspace_context(other):
+            _make_kb("atlas", b"independent")
+        other_id = qualified_kb_id("atlas", other)
+        assert preview_kb_move(other_id, "")["blockers"] == [
+            "Destination ID is reserved by an earlier knowledge-base move."
+        ]
+        with pytest.raises(WorkspaceError, match="reserved by an earlier"):
+            move_kb(other_id, "")
+        assert resolve_kb(account_id).id == qualified_kb_id("atlas", moved_to)
+        assert resolve_kb(other_id).id == other_id
+
+
 def test_move_reports_name_conflict_without_touching_either_catalog(as_user):
     with as_user("alice"):
         _make_kb("atlas", b"source")
@@ -110,7 +195,10 @@ def test_move_reports_name_conflict_without_touching_either_catalog(as_user):
             ).read_bytes() == b"destination"
 
 
-def test_failed_publish_restores_source_destination_and_assignment(as_user, monkeypatch):
+@pytest.mark.parametrize("return_move", [False, True], ids=["first-move", "return-move"])
+def test_failed_publish_restores_source_destination_and_assignment(
+    as_user, monkeypatch, return_move
+):
     from deeptutor.services.workspace import kb_move
 
     with as_user("alice"):
@@ -119,13 +207,22 @@ def test_failed_publish_restores_source_destination_and_assignment(as_user, monk
         destination = service.create_workspace("Research")["workspace_id"]
         old_id = qualified_kb_id("atlas")
         consumer = service.create_workspace("Consumer", resources={"knowledge_bases": [old_id]})
-        source_config = current_kb_manager().config_file
+        source_workspace_id = ""
+        if return_move:
+            move_kb(old_id, destination)
+            source_workspace_id = destination
+            old_id = qualified_kb_id("atlas", source_workspace_id)
+            destination = ""
+        with workspace_context(source_workspace_id):
+            source_config = current_kb_manager().config_file
+        aliases_before = move_aliases()
         original = kb_move.atomic_write_json
         failed = False
 
         def fail_once(path, payload):
             nonlocal failed
             if path == source_config and not failed:
+                assert move_aliases() != aliases_before
                 failed = True
                 raise OSError("injected write failure")
             original(path, payload)
@@ -143,6 +240,7 @@ def test_failed_publish_restores_source_destination_and_assignment(as_user, monk
         )
         assert row["resources"]["knowledge_bases"] == [old_id]
         assert resolve_kb(old_id).base_dir == source_config.parent
+        assert move_aliases() == aliases_before
 
 
 def test_legacy_account_selection_redirect_is_private_to_owner(as_user):
