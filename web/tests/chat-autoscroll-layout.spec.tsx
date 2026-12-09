@@ -21,9 +21,11 @@ function flushLayout() {
   });
 }
 
-function Harness({ streaming = true }: { streaming?: boolean }) {
+function Harness({
+  streaming = true, onScrollAwayChange,
+}: { streaming?: boolean; onScrollAwayChange?: (away: boolean) => void }) {
   const { containerRef, endRef, handleScroll, shouldAutoScrollRef } = useChatAutoScroll({ hasMessages: true, isStreaming: streaming,
-    composerHeight: 0, messageCount: 2, lastMessageContent: "Reply" });
+    composerHeight: 0, messageCount: 2, lastMessageContent: "Reply", onScrollAwayChange });
   useLayoutEffect(() => { following = shouldAutoScrollRef; }, [shouldAutoScrollRef]);
   return <div data-testid="scroll" onScroll={handleScroll} ref={containerRef}>
     <div><p>Question</p><p>Reply</p><button>Open working notes</button><div ref={endRef} /></div>
@@ -95,6 +97,56 @@ it("recognizes manual scrollbar movement without requiring a wheel gesture", () 
   expect(following.current).toBe(false);
 });
 
+it("lets a short scrollbar drag leave the live end and a final small movement resume following", () => {
+  render(<Harness />); flushLayout();
+  const transcript = screen.getByTestId("scroll");
+  top = 780; fireEvent.scroll(transcript);
+  expect(following.current).toBe(false);
+  // Simulate a trackpad returning in increments below the movement tolerance.
+  for (const position of [784, 788, 792, 796, 800]) {
+    top = position;
+    fireEvent.scroll(transcript);
+  }
+  expect(following.current).toBe(true);
+});
+
+it("keeps reading position until the reader actually reaches the bottom", () => {
+  const onScrollAwayChange = vi.fn();
+  render(<Harness onScrollAwayChange={onScrollAwayChange} />); flushLayout();
+  const transcript = screen.getByTestId("scroll");
+  top = 600; fireEvent.scroll(transcript);
+  top = 735; fireEvent.scroll(transcript);
+  expect(following.current).toBe(false);
+  expect(onScrollAwayChange.mock.calls).toEqual([[true]]);
+  height = 1100; flushLayout();
+  expect(top).toBe(735);
+  top = 899; fireEvent.scroll(transcript);
+  expect(following.current).toBe(false);
+  top = 900; fireEvent.scroll(transcript);
+  expect(following.current).toBe(true);
+  expect(onScrollAwayChange.mock.calls).toEqual([[true], [false]]);
+});
+
+it("pauses following on consecutive small upward scrollbar movements", () => {
+  const onScrollAwayChange = vi.fn();
+  render(<Harness onScrollAwayChange={onScrollAwayChange} />); flushLayout();
+  const transcript = screen.getByTestId("scroll");
+  top = 796; fireEvent.scroll(transcript);
+  expect(following.current).toBe(false);
+  top = 792; fireEvent.scroll(transcript);
+  height = 1100; flushLayout();
+  expect(top).toBe(792);
+  expect(onScrollAwayChange.mock.calls).toEqual([[true]]);
+});
+
+it("clears the jump action when a resize removes all overflow without a scroll event", () => {
+  const onScrollAwayChange = vi.fn();
+  render(<Harness onScrollAwayChange={onScrollAwayChange} />); flushLayout();
+  top = 400; fireEvent.scroll(screen.getByTestId("scroll"));
+  height = 200; top = 0; flushLayout();
+  expect(onScrollAwayChange.mock.calls).toEqual([[true], [false]]);
+});
+
 it("respects even a small deliberate upward scroll near the live end", () => {
   render(<Harness />); flushLayout();
   fireEvent.wheel(screen.getByTestId("scroll"), { deltaY: -20 });
@@ -125,7 +177,7 @@ it("lets the reader drag the scrollbar up while the reply is still growing (#207
   height = 1400; flushLayout();
   expect(top).toBe(300);
   // Dragging back to the live end follows again, even as it grows.
-  top = 1180; height = 1420;
+  top = 1220; height = 1420;
   fireEvent.scroll(screen.getByTestId("scroll")); flushLayout();
   expect(following.current).toBe(true);
   height = 1600; flushLayout();

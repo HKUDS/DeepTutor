@@ -27,6 +27,7 @@ import { waitForReplyLanguageSave } from "@/features/chat/controllers/reply-lang
 
 import {
   AlertCircle,
+  ArrowDown,
   NotebookPen,
   PenLine,
   RotateCcw,
@@ -1185,6 +1186,9 @@ export default function ChatWorkspace() {
       ],
     );
   const lastMessage = state.messages[state.messages.length - 1];
+  const showTranscript = hasMessages && !sessionLoading && !sessionLoadFailed;
+  const transcriptKey = showTranscript ? `${sessionIdParam ?? ""}:${state.sessionKey}` : undefined;
+  const [scrolledAway, setScrolledAway] = useState(false);
   const {
     containerRef: messagesContainerRef,
     endRef: messagesEndRef,
@@ -1192,12 +1196,14 @@ export default function ChatWorkspace() {
     scrollToBottom,
     handleScroll: handleMessagesScroll,
   } = useChatAutoScroll({
-    hasMessages,
+    hasMessages: showTranscript,
     isStreaming: state.isStreaming,
     composerHeight,
     messageCount: state.messages.length,
     lastMessageContent: lastMessage?.content,
     lastEventCount: lastMessage?.events?.length,
+    transcriptKey,
+    onScrollAwayChange: setScrolledAway,
   });
 
   // ─── Turn navigator ───
@@ -2833,7 +2839,7 @@ export default function ChatWorkspace() {
                     />
                   </div>
                 </div>
-              ) : !hasMessages ? (
+              ) : !showTranscript ? (
                 // Clipped rather than pushed under the header when a short
                 // window leaves the greeting no room.
                 <div className="flex w-full flex-1 min-h-0 items-end justify-center overflow-hidden pb-14 animate-fade-in px-6">
@@ -2860,6 +2866,7 @@ export default function ChatWorkspace() {
                   <div
                     ref={messagesContainerRef}
                     data-chat-scroll-root="true"
+                    tabIndex={-1}
                     onScroll={handleMessagesScroll}
                     onClick={handleMessagesClick}
                     onCopy={handleMessagesCopy}
@@ -2972,6 +2979,22 @@ export default function ChatWorkspace() {
                   />
                 </div>
               )}
+
+              {showTranscript && scrolledAway ? (
+                <div className="mx-auto flex w-full max-w-[960px] shrink-0 justify-end px-6 pb-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resumeFollowingLatest();
+                      messagesContainerRef.current?.focus({ preventScroll: true });
+                    }}
+                    className="inline-flex min-h-10 max-w-full items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--popover)] px-3 py-1.5 text-sm font-medium text-[var(--popover-foreground)] shadow-sm hover:bg-[var(--muted)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                  >
+                    <ArrowDown size={16} className="shrink-0" aria-hidden="true" />
+                    {t("Jump to latest")}
+                  </button>
+                </div>
+              ) : null}
 
               {/* Submission failure banner (#1594): the server never received
                  the message, so the error belongs next to the composer — not
