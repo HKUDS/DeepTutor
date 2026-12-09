@@ -36,7 +36,7 @@ export function YouTubeListeningPlayer({
     let rates: readonly number[] = []
 
     function reportPlayback() {
-      if (!cancelled && !failed && controller) onPlayback(controller, playing, rates)
+      if (!cancelled && !failed && controller) onPlayback(controller, playing, rates, state === 0)
     }
 
     function readRates() {

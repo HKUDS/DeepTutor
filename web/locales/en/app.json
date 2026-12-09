@@ -5750,6 +5750,7 @@
   "languageLearning.listening.captionActions": "Caption options",
   "languageLearning.listening.hideCaptions": "Hide captions",
   "languageLearning.listening.showCaptions": "Show captions",
+  "languageLearning.listening.loopCurrentCaption": "Repeat current sentence",
   "languageLearning.listening.replaceCaptions": "Replace captions",
   "languageLearning.listening.removeCaptions": "Remove captions",
   "languageLearning.listening.captionRestoreError": "Could not load the saved subtitles.",

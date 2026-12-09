@@ -5648,6 +5648,7 @@
   "languageLearning.listening.captionActions": "Opcje napisów",
   "languageLearning.listening.hideCaptions": "Ukryj napisy",
   "languageLearning.listening.showCaptions": "Pokaż napisy",
+  "languageLearning.listening.loopCurrentCaption": "Powtarzaj bieżące zdanie",
   "languageLearning.listening.replaceCaptions": "Zastąp napisy",
   "languageLearning.listening.removeCaptions": "Usuń napisy",
   "languageLearning.listening.captionRestoreError": "Nie udało się wczytać zapisanych napisów.",

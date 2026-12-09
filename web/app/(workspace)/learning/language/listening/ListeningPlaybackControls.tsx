@@ -11,13 +11,14 @@ export type ListeningPlayerController = PlayerController & {
   progressTime?: () => number
 }
 
-export type ReportListeningPlayback = (controller: ListeningPlayerController, playing: boolean, rates: readonly number[]) => void
+export type ReportListeningPlayback = (controller: ListeningPlayerController, playing: boolean, rates: readonly number[], ended: boolean) => void
 
 export type ListeningPlayback = {
   controller: ListeningPlayerController
   time: number
   duration: number
   playing: boolean
+  ended: boolean
   rate: number
   rates: readonly number[]
 }
@@ -90,7 +91,7 @@ function PlaybackRateMenu({ rate, rates, onSelect }: {
   )
 }
 
-export function ListeningPlaybackControls({ playback }: { playback: ListeningPlayback | null }) {
+export function ListeningPlaybackControls({ playback, onSeek }: { playback: ListeningPlayback | null; onSeek: (time: number) => void }) {
   const { t } = useTranslation()
   const [scrubTime, setScrubTime] = useState<number | null>(null)
   const { time = 0, duration = 0, playing = false, rate = 1, rates = [] } = playback ?? {}
@@ -103,7 +104,7 @@ export function ListeningPlaybackControls({ playback }: { playback: ListeningPla
   const forwardLabel = t('languageLearning.listening.skipForward')
 
   function seek(seconds: number) {
-    if (duration > 0) playback?.controller.seek(Math.max(0, Math.min(seconds, duration)))
+    if (duration > 0) onSeek(Math.max(0, Math.min(seconds, duration)))
   }
 
   return (

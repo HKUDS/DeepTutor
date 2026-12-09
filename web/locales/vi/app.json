@@ -5613,6 +5613,7 @@
   "languageLearning.listening.captionActions": "Tùy chọn phụ đề",
   "languageLearning.listening.hideCaptions": "Ẩn phụ đề",
   "languageLearning.listening.showCaptions": "Hiện phụ đề",
+  "languageLearning.listening.loopCurrentCaption": "Lặp lại câu hiện tại",
   "languageLearning.listening.replaceCaptions": "Thay phụ đề",
   "languageLearning.listening.removeCaptions": "Gỡ phụ đề",
   "languageLearning.listening.captionRestoreError": "Không tải được phụ đề đã lưu.",

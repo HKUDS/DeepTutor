@@ -436,6 +436,81 @@ it('lets manual caption scrolling take over and follows the latest cue after thr
   }
 })
 
+it('loops the selected caption through its end, including at the end of the video', async () => {
+  const preferences: SessionSummary['preferences'] = {
+    listening_media: { provider: 'local', kind: 'video', name: 'Repeat.mp4', media_type: 'video/mp4', attachment_id: 'file' },
+  }
+  vi.mocked(getSessionOrganization).mockResolvedValue({ preferences } as SessionSummary)
+  vi.mocked(requestJson).mockResolvedValueOnce({
+    name: 'repeat.srt',
+    cues: [
+      { start_seconds: 3.25, end_seconds: 5.5, text: 'Repeat this line.' },
+      { start_seconds: 6, end_seconds: 8, text: 'Repeat the last line.' },
+    ],
+  })
+  const pendingFrames = new Map<number, FrameRequestCallback>()
+  let frameId = 0
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => {
+    pendingFrames.set(++frameId, callback)
+    return frameId
+  })
+  vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(id => { pendingFrames.delete(id) })
+  const drawFrame = () => {
+    const callbacks = [...pendingFrames.values()]
+    pendingFrames.clear()
+    act(() => { for (const callback of callbacks) callback(100) })
+  }
+
+  const user = userEvent.setup()
+  render(<ListeningWorkspace sessionId="repeat-video" />)
+  const video = await screen.findByLabelText<HTMLVideoElement>('Repeat.mp4')
+  const repeat = await screen.findByRole('button', { name: 'Repeat current sentence' })
+  expect(repeat).toBeDisabled()
+  Object.defineProperties(video, { duration: { value: 8 }, paused: { value: true, writable: true }, ended: { value: false, writable: true } })
+  const play = vi.spyOn(video, 'play').mockResolvedValue(undefined)
+  video.currentTime = 4
+  fireEvent.loadedMetadata(video)
+
+  await user.click(repeat)
+  expect(repeat).toHaveAttribute('aria-pressed', 'true')
+  expect(video.currentTime).toBe(3.25)
+  expect(play).toHaveBeenCalledOnce()
+  fireEvent.seeking(video)
+  Object.defineProperty(video, 'paused', { value: false })
+  fireEvent.play(video)
+  for (const time of [5.5, 5.6]) {
+    video.currentTime = time
+    drawFrame()
+    expect(video.currentTime).toBe(3.25)
+    fireEvent.seeking(video)
+    expect(repeat).toHaveAttribute('aria-pressed', 'true')
+  }
+
+  Object.defineProperty(video, 'paused', { value: true })
+  fireEvent.pause(video)
+  expect(repeat).toHaveAttribute('aria-pressed', 'true')
+  expect(pendingFrames.size).toBe(0)
+  await user.click(repeat)
+  expect(repeat).toHaveAttribute('aria-pressed', 'false')
+
+  video.currentTime = 7
+  fireEvent.seeked(video)
+  Object.defineProperty(video, 'paused', { value: false })
+  fireEvent.play(video)
+  await user.click(repeat)
+  expect(video.currentTime).toBe(6)
+  fireEvent.seeking(video)
+  video.currentTime = 8
+  Object.defineProperties(video, { paused: { value: true }, ended: { value: true } })
+  fireEvent.ended(video)
+  expect(video.currentTime).toBe(6)
+  expect(play).toHaveBeenCalledTimes(2)
+
+  await user.click(screen.getByRole('button', { name: 'Jump to 0:03' }))
+  expect(repeat).toHaveAttribute('aria-pressed', 'false')
+  expect(video.currentTime).toBe(3.25)
+})
+
 it('uses the YouTube player state, time and available playback rates', async () => {
   const preferences: SessionSummary['preferences'] = {
     listening_media: { provider: 'youtube', video_id: 'example0000', original_url: 'https://youtu.be/example0000', page: 1, start_seconds: 0 },
@@ -507,6 +582,23 @@ it('uses the YouTube player state, time and available playback rates', async () 
     requestFrame.mock.lastCall![0](1_120)
     expect(fill.style.getPropertyValue('--caption-progress')).toBe('0')
     clock.mockRestore()
+
+    act(() => events.onStateChange?.({ data: 1 }))
+    const repeat = screen.getByRole('button', { name: 'Repeat current sentence' })
+    await user.click(repeat)
+    expect(repeat).toHaveAttribute('aria-pressed', 'true')
+    player.seekTo.mockClear()
+    player.getCurrentTime.mockReturnValue(23)
+    requestFrame.mock.lastCall![0](1_200)
+    requestFrame.mock.lastCall![0](1_220)
+    expect(player.seekTo).toHaveBeenCalledExactlyOnceWith(20, true)
+    player.getCurrentTime.mockReturnValue(20)
+    requestFrame.mock.lastCall![0](1_240)
+    player.getCurrentTime.mockReturnValue(23)
+    requestFrame.mock.lastCall![0](1_260)
+    expect(player.seekTo).toHaveBeenCalledTimes(2)
+    await user.click(repeat)
+    expect(repeat).toHaveAttribute('aria-pressed', 'false')
     requestFrame.mockRestore()
 
     player.getCurrentTime.mockReturnValue(58)

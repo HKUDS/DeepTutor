@@ -2,7 +2,7 @@ import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { html5PlayerController, WATCHING_PLAYBACK_RATES } from '@/lib/video-player-controller'
 import { BilibiliListeningPlayer } from './BilibiliListeningPlayer'
-import { ListeningPlaybackControls, type ListeningPlayback, type ReportListeningPlayback } from './ListeningPlaybackControls'
+import { ListeningPlaybackControls, type ListeningPlayback, type ListeningPlayerController, type ReportListeningPlayback } from './ListeningPlaybackControls'
 import { YouTubeListeningPlayer } from './YouTubeListeningPlayer'
 import type { ListeningMedia } from './media'
 import styles from './listening.module.css'
@@ -10,13 +10,15 @@ import styles from './listening.module.css'
 const HTML_PLAYBACK_RATES = [0.5, ...WATCHING_PLAYBACK_RATES]
 const MEDIA_EVENTS = ['loadedmetadata', 'durationchange', 'timeupdate', 'play', 'pause', 'ended', 'ratechange', 'seeking', 'seeked'] as const
 
-export function ListeningPlayer({ media, url, playback, playbackError, onError, onPlayback }: {
+export function ListeningPlayer({ media, url, playback, playbackError, onError, onPlayback, onSeek, onNativeSeek }: {
   media: ListeningMedia
   url?: string
   playback: ListeningPlayback | null
   playbackError: boolean
   onError: () => void
   onPlayback: ReportListeningPlayback
+  onSeek: (time: number) => void
+  onNativeSeek: (controller: ListeningPlayerController, time: number) => void
 }) {
   const { t } = useTranslation()
   const audio = media.provider === 'audio-link' || (media.provider === 'local' && media.kind === 'audio')
@@ -27,13 +29,16 @@ export function ListeningPlayer({ media, url, playback, playbackError, onError, 
       ...html5PlayerController(element),
       play: () => { void element.play().catch(() => {}) },
     }
-    const refresh = () => onPlayback(controller, !element.paused && !element.ended, HTML_PLAYBACK_RATES)
+    const notifySeek = () => onNativeSeek(controller, element.currentTime)
+    const refresh = () => onPlayback(controller, !element.paused && !element.ended, HTML_PLAYBACK_RATES, element.ended)
+    element.addEventListener('seeking', notifySeek)
     for (const event of MEDIA_EVENTS) element.addEventListener(event, refresh)
     refresh()
     return () => {
+      element.removeEventListener('seeking', notifySeek)
       for (const event of MEDIA_EVENTS) element.removeEventListener(event, refresh)
     }
-  }, [onPlayback])
+  }, [onNativeSeek, onPlayback])
 
   return (
     <>
@@ -64,7 +69,7 @@ export function ListeningPlayer({ media, url, playback, playbackError, onError, 
           </p>
         )}
       </div>
-      {media.provider !== 'bilibili' && !playbackError && <ListeningPlaybackControls playback={playback} />}
+      {media.provider !== 'bilibili' && !playbackError && <ListeningPlaybackControls playback={playback} onSeek={onSeek} />}
     </>
   )
 }

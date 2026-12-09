@@ -5614,6 +5614,7 @@
   "languageLearning.listening.captionActions": "字幕のオプション",
   "languageLearning.listening.hideCaptions": "字幕を隠す",
   "languageLearning.listening.showCaptions": "字幕を表示",
+  "languageLearning.listening.loopCurrentCaption": "現在の文を繰り返す",
   "languageLearning.listening.replaceCaptions": "字幕を置き換える",
   "languageLearning.listening.removeCaptions": "字幕を削除",
   "languageLearning.listening.captionRestoreError": "保存済みの字幕を読み込めませんでした。",

@@ -2,21 +2,9 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSPr
 import { useTranslation } from 'react-i18next'
 import type { SchemaCaptionCue } from '@/contracts/generated/api'
 import { splitCaptionTranslation } from './caption-file'
+import { activeCaptionIndex, captionEndTime } from './caption-timing'
 import { formatCueTime } from './media'
 import styles from './listening.module.css'
-
-function captionEndTime(cues: readonly SchemaCaptionCue[], index: number) {
-  return cues[index].end_seconds ?? cues[index + 1]?.start_seconds
-}
-
-function activeCaptionIndex(cues: readonly SchemaCaptionCue[], time: number) {
-  for (let index = cues.length - 1; index >= 0; index -= 1) {
-    const cue = cues[index]
-    const end = captionEndTime(cues, index) ?? Infinity
-    if (cue.start_seconds <= time && time < end) return index
-  }
-  return -1
-}
 
 function progressWithinCue(time: number, start: number, end: number) {
   return Math.max(0, Math.min(1, (time - start) / (end - start)))
@@ -27,7 +15,7 @@ const CAPTION_EDGE_MARGIN = 12
 const FOLLOW_RESUME_MS = 3000
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '])
 
-export const ListeningCaptionList = memo(function ListeningCaptionList({ cues, textHidden, time, playing, readProgressTime, language, duration, onSeek }: {
+export const ListeningCaptionList = memo(function ListeningCaptionList({ cues, textHidden, time, playing, readProgressTime, language, duration, loopIndex, onSeek }: {
   cues: readonly SchemaCaptionCue[]
   textHidden: boolean
   time?: number
@@ -35,6 +23,7 @@ export const ListeningCaptionList = memo(function ListeningCaptionList({ cues, t
   readProgressTime?: () => number
   language?: string
   duration: number
+  loopIndex?: number
   onSeek?: (seconds: number) => void
 }) {
   const { t } = useTranslation()
@@ -43,7 +32,7 @@ export const ListeningCaptionList = memo(function ListeningCaptionList({ cues, t
   const scrollTargetRef = useRef<number | null>(null)
   const returnToCaptionRef = useRef(false)
   const [followPaused, setFollowPaused] = useState(false)
-  const activeIndex = time === undefined ? -1 : activeCaptionIndex(cues, time)
+  const activeIndex = loopIndex ?? (time === undefined ? -1 : activeCaptionIndex(cues, time))
   const start = cues[activeIndex]?.start_seconds
   const end = activeIndex < 0 ? 0 : captionEndTime(cues, activeIndex) ?? duration
   const progress = time !== undefined && start !== undefined && end > start

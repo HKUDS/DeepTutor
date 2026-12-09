@@ -5632,6 +5632,7 @@
   "languageLearning.listening.captionActions": "Untertiteloptionen",
   "languageLearning.listening.hideCaptions": "Untertitel ausblenden",
   "languageLearning.listening.showCaptions": "Untertitel anzeigen",
+  "languageLearning.listening.loopCurrentCaption": "Aktuellen Satz wiederholen",
   "languageLearning.listening.replaceCaptions": "Untertitel ersetzen",
   "languageLearning.listening.removeCaptions": "Untertitel entfernen",
   "languageLearning.listening.captionRestoreError": "Die gespeicherten Untertitel konnten nicht geladen werden.",

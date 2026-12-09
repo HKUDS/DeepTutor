@@ -5613,6 +5613,7 @@
   "languageLearning.listening.captionActions": "Opções de legendas",
   "languageLearning.listening.hideCaptions": "Ocultar legendas",
   "languageLearning.listening.showCaptions": "Mostrar legendas",
+  "languageLearning.listening.loopCurrentCaption": "Repetir a frase atual",
   "languageLearning.listening.replaceCaptions": "Substituir legendas",
   "languageLearning.listening.removeCaptions": "Remover legendas",
   "languageLearning.listening.captionRestoreError": "Não foi possível carregar as legendas salvas.",

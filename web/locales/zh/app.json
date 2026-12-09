@@ -5750,6 +5750,7 @@
   "languageLearning.listening.captionActions": "字幕选项",
   "languageLearning.listening.hideCaptions": "隐藏字幕",
   "languageLearning.listening.showCaptions": "显示字幕",
+  "languageLearning.listening.loopCurrentCaption": "单句重听",
   "languageLearning.listening.replaceCaptions": "更换字幕",
   "languageLearning.listening.removeCaptions": "移除字幕",
   "languageLearning.listening.captionRestoreError": "无法加载已保存的字幕。",

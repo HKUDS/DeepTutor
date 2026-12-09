@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowLeft, Ellipsis, ExternalLink, Eye, EyeOff, FolderOpen, Headphones, Loader2 } from 'lucide-react'
+import { ArrowLeft, Ellipsis, ExternalLink, Eye, EyeOff, FolderOpen, Headphones, Loader2, Repeat1 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FeaturePage, PageHeader, pageActionClass } from '@/components/layout/FeaturePage'
@@ -34,6 +34,7 @@ import {
   type ListeningSource,
 } from './media'
 import styles from './listening.module.css'
+import { useCaptionLoop } from './useCaptionLoop'
 
 type CaptionImport = {
   sessionId: string
@@ -222,7 +223,7 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   const playbackError = media !== null && failedMedia === media
   const reportPlaybackError = useCallback(() => setFailedMedia(media), [media])
   const playback = !playbackError && playbackState?.media === media ? playbackState.playback : null
-  const reportPlayback = useCallback<ReportListeningPlayback>((controller, playing, rates) => {
+  const reportPlayback = useCallback<ReportListeningPlayback>((controller, playing, rates, ended) => {
     if (!media) return
     const length = controller.duration()
     const duration = Number.isFinite(length) && length > 0 ? length : 0
@@ -232,8 +233,8 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
       const lastPlayback = previous?.playback
       if (previous?.media === media && lastPlayback?.controller === controller &&
           lastPlayback.time === time && lastPlayback.duration === duration && lastPlayback.playing === playing &&
-          lastPlayback.rate === rate && lastPlayback.rates === rates) return previous
-      return { media, playback: { controller, time, duration, playing, rate, rates } }
+          lastPlayback.rate === rate && lastPlayback.rates === rates && lastPlayback.ended === ended) return previous
+      return { media, playback: { controller, time, duration, playing, ended, rate, rates } }
     })
   }, [media])
   const currentCaptions = remoteVideo && captionResult?.source === remoteVideo ? captionResult : null
@@ -398,6 +399,9 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   const importedTrack = activeCaptionImport?.track
   const captionCues = importedTrack?.cues ?? currentCaptions?.captions?.cues
   const captionRows = useMemo(() => [...(captionCues ?? [])].sort((a, b) => a.start_seconds - b.start_seconds), [captionCues])
+  const { loopIndex, canLoop, toggleLoop, seek, onNativeSeek } = useCaptionLoop(captionRows, playback)
+  const loopActive = loopIndex !== undefined
+  const loopLabel = t('languageLearning.listening.loopCurrentCaption')
   const hasCaptions = captionRows.length > 0
   const captionVisibilityLabel = t(captionsHidden ? 'languageLearning.listening.showCaptions' : 'languageLearning.listening.hideCaptions')
   const loadingCaptionTrack = activeCaptionImport === null
@@ -481,6 +485,8 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
               playbackError={playbackError}
               onError={reportPlaybackError}
               onPlayback={reportPlayback}
+              onSeek={seek}
+              onNativeSeek={onNativeSeek}
             />
           </section>
 
@@ -494,17 +500,34 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
               : 'flex min-h-56 flex-1 flex-col items-center justify-center gap-4 px-6 py-10 text-center'}
             >
               {hasCaptions && (
-                <Tooltip label={captionVisibilityLabel}>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="w-9 px-0"
-                    aria-label={captionVisibilityLabel}
-                    onClick={() => setCaptionsHidden(hidden => !hidden)}
-                  >
-                    {captionsHidden ? <Eye size={17} aria-hidden /> : <EyeOff size={17} aria-hidden />}
-                  </Button>
-                </Tooltip>
+                <div className="flex items-center gap-1">
+                  <Tooltip label={captionVisibilityLabel}>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="w-9 px-0"
+                      aria-label={captionVisibilityLabel}
+                      onClick={() => setCaptionsHidden(hidden => !hidden)}
+                    >
+                      {captionsHidden ? <Eye size={17} aria-hidden /> : <EyeOff size={17} aria-hidden />}
+                    </Button>
+                  </Tooltip>
+                  {media.provider !== 'bilibili' && (
+                    <Tooltip label={loopLabel}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="w-9 px-0 aria-pressed:bg-primary/10 aria-pressed:text-primary"
+                        aria-label={loopLabel}
+                        aria-pressed={loopActive}
+                        disabled={!loopActive && !canLoop}
+                        onClick={toggleLoop}
+                      >
+                        <Repeat1 size={17} aria-hidden />
+                      </Button>
+                    </Tooltip>
+                  )}
+                </div>
               )}
               {!hasCaptions && (
                 <p role="status" className="text-lg font-medium text-foreground">
@@ -567,7 +590,8 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
                 readProgressTime={playback?.controller.progressTime ?? playback?.controller.currentTime}
                 language={importedTrack ? undefined : currentCaptions?.captions?.language || undefined}
                 duration={playback?.duration ?? 0}
-                onSeek={playback?.controller.seek}
+                loopIndex={loopIndex}
+                onSeek={playback ? seek : undefined}
               />
             )}
           </section>

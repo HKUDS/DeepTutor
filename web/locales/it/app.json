@@ -5741,6 +5741,7 @@
   "languageLearning.listening.captionActions": "Opzioni dei sottotitoli",
   "languageLearning.listening.hideCaptions": "Nascondi sottotitoli",
   "languageLearning.listening.showCaptions": "Mostra sottotitoli",
+  "languageLearning.listening.loopCurrentCaption": "Ripeti la frase corrente",
   "languageLearning.listening.replaceCaptions": "Sostituisci sottotitoli",
   "languageLearning.listening.removeCaptions": "Rimuovi sottotitoli",
   "languageLearning.listening.captionRestoreError": "Impossibile caricare i sottotitoli salvati.",

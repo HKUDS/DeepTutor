@@ -545,6 +545,7 @@
   "languageLearning.listening.captionActions": "자막 옵션",
   "languageLearning.listening.hideCaptions": "자막 숨기기",
   "languageLearning.listening.showCaptions": "자막 표시",
+  "languageLearning.listening.loopCurrentCaption": "현재 문장 반복",
   "languageLearning.listening.replaceCaptions": "자막 교체",
   "languageLearning.listening.removeCaptions": "자막 제거",
   "languageLearning.listening.captionRestoreError": "저장된 자막을 불러오지 못했습니다.",

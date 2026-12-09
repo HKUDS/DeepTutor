@@ -5615,6 +5615,7 @@
   "languageLearning.listening.captionActions": "Altyazı seçenekleri",
   "languageLearning.listening.hideCaptions": "Altyazıları gizle",
   "languageLearning.listening.showCaptions": "Altyazıları göster",
+  "languageLearning.listening.loopCurrentCaption": "Geçerli cümleyi tekrarla",
   "languageLearning.listening.replaceCaptions": "Altyazıyı değiştir",
   "languageLearning.listening.removeCaptions": "Altyazıyı kaldır",
   "languageLearning.listening.captionRestoreError": "Kaydedilen altyazılar yüklenemedi.",
