@@ -149,6 +149,8 @@ KNOWN_CONTEXT_WINDOWS: dict[str, int] = {
     "minimax-m3": 1000000,
     # https://platform.minimax.io/docs/api-reference/text-openai-api (2026-10-20)
     "minimax-m3.1-flash": 1000000,
+    # https://platform.minimax.io/docs/api-reference/text-openai-api
+    "minimax-m4": 1000000,
     # OpenRouter /api/v1/models (2026-10-20), not direct API capacities.
     "minimax/minimax-m3.1-flash:free": 1000000,
     "minimax/minimax-m3": 1048576,
