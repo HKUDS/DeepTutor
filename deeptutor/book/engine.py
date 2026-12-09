@@ -52,6 +52,7 @@ from deeptutor.services.workspace.activity import workspace_writer
 
 from . import progress as progress_ops
 from .agents.ideation_agent import IdeationAgent
+from .agents.page_planner import deduplicate_planned_quizzes
 from .agents.source_explorer import SourceExplorer
 from .agents.spine_synthesizer import SpineSynthesizer
 from .compiler import BookCompiler, CompilerOptions, systemic_failure_reason
@@ -523,8 +524,11 @@ class BookEngine:
             preserved_metadata = {
                 key: value
                 for key, value in (block.metadata or {}).items()
-                if key in {"transition_in", "deep_dive_page_id"}
+                if key in {"transition_in", "deep_dive_page_id", "origin", "quiz_was_ready"}
             }
+            if block.type == BlockType.QUIZ and block.status == BlockStatus.READY:
+                # Keep the quiz ID on resume even if force compilation is interrupted.
+                preserved_metadata["quiz_was_ready"] = True
             block.status = BlockStatus.PENDING
             block.payload = {}
             block.error = ""
@@ -1447,6 +1451,8 @@ class BookEngine:
             await self._maybe_finalize_book(book_id)
             return page
 
+        # Inspect saved quiz states before force clears generated quiz payloads.
+        page.blocks = deduplicate_planned_quizzes(page.blocks)
         if force:
             self._reset_page_for_force_compile(page)
             self.storage.save_page(page)
@@ -2011,7 +2017,12 @@ class BookEngine:
             "objectives": chapter.learning_objectives,
             **(params or {}),
         }
-        block = Block(type=block_type, status=BlockStatus.PENDING, params=merged_params)
+        block = Block(
+            type=block_type,
+            status=BlockStatus.PENDING,
+            params=merged_params,
+            metadata={"origin": "manual"} if block_type == BlockType.QUIZ else {},
+        )
         if position is None or position >= len(page.blocks) or position < 0:
             page.blocks.append(block)
         else:
@@ -2154,6 +2165,8 @@ class BookEngine:
         block = page.block_by_id(block_id)
         if block is None:
             return None
+        if new_type == BlockType.QUIZ:
+            block.metadata["origin"] = "manual"
         block.type = new_type
         block.status = BlockStatus.PENDING
         block.payload = {}

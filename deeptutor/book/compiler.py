@@ -25,7 +25,7 @@ from dataclasses import dataclass
 import logging
 import time
 
-from .agents.page_planner import SectionArchitect, deduplicate_planned_quizzes
+from .agents.page_planner import SectionArchitect
 from .blocks.base import BlockContext, get_block_registry
 from .blocks.text import generate_bridge_text
 from .models import (
@@ -411,7 +411,6 @@ class BookCompiler:
         exploration: ExplorationReport | None = None,
     ) -> None:
         if page.blocks:
-            page.blocks = deduplicate_planned_quizzes(page.blocks)
             return
         page.status = PageStatus.PLANNING
         self.storage.save_page(page)
