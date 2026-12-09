@@ -25,9 +25,9 @@ export default function NotePageActions({
   if (!onDelete) return null
   return (
     <>
-      {confirming && (!compact || hasChildren) && (
+      {confirming && (
         <p className="dt-notes-confirm" role="status">
-          {!compact && <strong title={page.title}>{page.title || t('Untitled')}</strong>}
+          <strong title={page.title}>{page.title || t('Untitled')}</strong>
           {t(
             hasChildren
               ? 'Delete this page? Its subpages move up one level.'

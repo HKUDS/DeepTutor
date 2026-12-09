@@ -45,19 +45,31 @@ type Destination = {
   Editor?: typeof import('./NoteEditor').default
 }
 
+export const NOTE_DESTINATION_TTL_MS = 10_000
+
 // Used only for the first render of the destination in the same workspace.
-let pending: Destination | null = null
+let pending: (Destination & { expiresAt: number }) | null = null
 
 export function prepareNoteDestination(destination: Destination) {
-  pending = destination
+  pending = { ...destination, expiresAt: Date.now() + NOTE_DESTINATION_TTL_MS }
+}
+
+export function clearNoteDestination() {
+  pending = null
 }
 
 export function useNoteDestination(id?: string) {
-  const [initial] = useState(() =>
-    pending && pending.doc?.id === id && pending.workspace === activeWorkspaceId() ? pending : null
-  )
+  const [{ initial, seen }] = useState(() => {
+    if (!pending) return { initial: null, seen: null }
+    if (Date.now() > pending.expiresAt) {
+      pending = null
+      return { initial: null, seen: null }
+    }
+    const matched = pending.doc?.id === id && pending.workspace === activeWorkspaceId() ? pending : null
+    return { initial: matched, seen: pending }
+  })
   useEffect(() => {
-    if (pending === initial) pending = null
-  }, [initial])
+    if (pending && (pending === seen || Date.now() > pending.expiresAt)) pending = null
+  }, [seen])
   return initial
 }

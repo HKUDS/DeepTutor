@@ -1,7 +1,12 @@
 import { useEffect } from 'react'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import NoteWorkspace from '@/features/notes/components/NoteWorkspace'
+import {
+  clearNoteDestination,
+  useNoteDestination,
+} from '@/features/notes/components/useNoteNavigation'
+import * as coWriter from '@/lib/co-writer-api'
 import {
   getNote,
   listNotes,
@@ -11,7 +16,8 @@ import {
   reviewSuggestion,
 } from '@/lib/notes-api'
 import type { NotePage, NoteSuggestion } from '@/lib/notes-api'
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
+const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }))
+vi.mock('next/navigation', () => ({ useRouter: () => router }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
 vi.mock('@/hooks/useAuthStatus', () => ({
   useAuthStatus: () => ({ statusAvailable: true, loading: false, enabled: false }),
@@ -106,6 +112,8 @@ const page: NotePage = {
   updated_at: 1,
 }
 beforeEach(() => {
+  vi.resetAllMocks()
+  clearNoteDestination()
   localStorage.clear()
   vi.mocked(getNote).mockResolvedValue({ ...page })
   vi.mocked(listNotes).mockResolvedValue({ documents: [{ ...page, preview: 'Body' }] })
@@ -243,4 +251,120 @@ it('keeps a new thread open when the old fold chunk fails, and can close the cur
   } finally {
     foldTest.open = null
   }
+})
+
+it('deletes the selected child while preserving unsaved edits on its same-named parent', async () => {
+  const parent = { ...page, preview: 'Body' }
+  const child = { ...parent, parent_id: parent.id, id: '123456abcdef' }
+  vi.mocked(listNotes)
+    .mockResolvedValueOnce({ documents: [parent, child] })
+    .mockResolvedValue({ documents: [parent] })
+  vi.mocked(saveNote).mockResolvedValue({ ...page, revision: 2 })
+  const remove = vi.spyOn(coWriter, 'deleteCoWriterDocument').mockResolvedValue(true)
+  render(<NoteWorkspace docId={parent.id} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit block' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Page tree' }))
+  const row = (await screen.findAllByRole('link', { name: parent.title }))
+    .find(link => link.getAttribute('href') === `/co-writer/${child.id}`)!
+  fireEvent.contextMenu(row)
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Delete page' }))
+  await waitFor(() => expect(remove).toHaveBeenCalledWith(child.id))
+  expect(saveNote).toHaveBeenCalledWith(parent.id, expect.objectContaining({ expected_revision: 1 }))
+  expect(screen.getByTestId('editor-snapshot')).toHaveTextContent('New content')
+  expect(router.replace).not.toHaveBeenCalled()
+  expect(router.push).not.toHaveBeenCalled()
+})
+
+it('reloads server-confirmed child state when deleting its parent page', async () => {
+  const parent = { ...page, id: 'parent123456', title: 'Parent', preview: '' }
+  const child: NotePage = {
+    ...page,
+    id: 'child1234567',
+    title: 'Child',
+    parent_id: parent.id,
+    revision: 1,
+  }
+  const serverChild: NotePage = {
+    ...child,
+    parent_id: null,
+    content: 'Updated elsewhere',
+    blocks: [{ id: 'srv', type: 'paragraph', props: {}, content: 'Updated elsewhere' }],
+    revision: 4,
+  }
+  vi.mocked(getNote)
+    .mockResolvedValueOnce(child)
+    .mockResolvedValueOnce(serverChild)
+  vi.mocked(listNotes)
+    .mockResolvedValueOnce({ documents: [parent, { ...child, preview: '' }] })
+    .mockResolvedValue({ documents: [{ ...serverChild, preview: '' }] })
+  const remove = vi.spyOn(coWriter, 'deleteCoWriterDocument').mockResolvedValue(true)
+  render(<NoteWorkspace docId={child.id} />)
+  await screen.findByTestId('editor-snapshot')
+  fireEvent.click(screen.getByRole('button', { name: 'Page tree' }))
+  const tree = await waitFor(() => {
+    const el = document.getElementById('note-page-tree')
+    expect(el).not.toBeNull()
+    return el!
+  })
+  const parentLink = await within(tree).findByRole('link', { name: 'Parent' })
+  fireEvent.contextMenu(parentLink)
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Delete page' }))
+  await waitFor(() => expect(remove).toHaveBeenCalledWith(parent.id))
+  await waitFor(() =>
+    expect(screen.getByTestId('editor-snapshot')).toHaveTextContent('Updated elsewhere')
+  )
+})
+
+it('notifies embedded hosts when the current note returns 404 or is deleted', async () => {
+  const onPageRemoved = vi.fn()
+  vi.mocked(getNote).mockRejectedValueOnce(Object.assign(new Error('Document not found'), { status: 404 }))
+  const first = render(<NoteWorkspace docId={page.id} embedded onPageRemoved={onPageRemoved} />)
+  await waitFor(() => expect(onPageRemoved).toHaveBeenCalledWith(page.id))
+  first.unmount()
+
+  onPageRemoved.mockClear()
+  vi.mocked(getNote).mockResolvedValueOnce({ ...page })
+  const remove = vi.spyOn(coWriter, 'deleteCoWriterDocument').mockResolvedValue(true)
+  render(<NoteWorkspace docId={page.id} embedded onPageRemoved={onPageRemoved} />)
+  await screen.findByTestId('editor-snapshot')
+  fireEvent.click(screen.getByRole('button', { name: 'More page actions' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete current page' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete page' }))
+  await waitFor(() => expect(remove).toHaveBeenCalledWith(page.id))
+  await waitFor(() => expect(onPageRemoved).toHaveBeenCalledWith(page.id))
+})
+
+it('passes the post-flush pages snapshot when switching pages after a title edit', async () => {
+  const other: NotePage = {
+    ...page,
+    id: 'other1234567',
+    title: 'Other page',
+    revision: 1,
+  }
+  vi.mocked(getNote).mockImplementation(async id => (id === other.id ? other : { ...page }))
+  vi.mocked(listNotes).mockResolvedValue({
+    documents: [
+      { ...page, preview: 'Body' },
+      { ...other, preview: 'Other' },
+    ],
+  })
+  vi.mocked(saveNote).mockResolvedValue({ ...page, title: 'Renamed', revision: 2 })
+  render(<NoteWorkspace docId={page.id} />)
+  const titleInput = await screen.findByRole('textbox', { name: 'Page title' })
+  fireEvent.change(titleInput, { target: { value: 'Renamed' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Page tree' }))
+  fireEvent.click(await screen.findByRole('link', { name: 'Other page' }))
+  await waitFor(() =>
+    expect(router.push).toHaveBeenCalledWith(expect.stringContaining(`/co-writer/${other.id}`), {
+      scroll: false,
+    })
+  )
+  const handoff = renderHook(() => useNoteDestination(other.id))
+  expect(handoff.result.current?.pages).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: page.id, title: 'Renamed', revision: 2 }),
+    ])
+  )
 })

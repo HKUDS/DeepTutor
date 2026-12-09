@@ -4,7 +4,7 @@ import { Dialog } from '@/shared/ui/Dialog'
 import { activeWorkspaceId, scopedUrl } from '@/lib/workspace-scope'
 import { notifyCoWriterChanged } from '@/lib/co-writer-events'
 import type { NoteSummary } from '@/lib/notes-api'
-import { prepareNoteDestination } from './useNoteNavigation'
+import { prepareNoteDestination, type NoteTreeView } from './useNoteNavigation'
 import { importNoteDocument, type ImportProgress } from '../model/import-document'
 
 export async function openImportedFile(
@@ -17,6 +17,7 @@ export async function openImportedFile(
     isMounted,
     pages,
     treeOpen,
+    getTreeView,
     navigate,
     t,
   }: {
@@ -25,8 +26,9 @@ export async function openImportedFile(
     showProgress: () => void
     workspace: string
     isMounted: () => boolean
-    pages: NoteSummary[]
+    pages: NoteSummary[] | (() => NoteSummary[])
     treeOpen: boolean
+    getTreeView?: () => NoteTreeView
     navigate: (url: string) => void
     t: (key: string) => string
   }
@@ -47,10 +49,12 @@ export async function openImportedFile(
   if (!isMounted()) return
   if (workspace !== activeWorkspaceId()) throw new Error(t('Cancelled'))
   report({ label: 'Opening document…' })
+  const currentPages = typeof pages === 'function' ? pages() : pages
   prepareNoteDestination({
     doc,
-    pages: [{ ...doc, preview: '' }, ...pages],
+    pages: [{ ...doc, preview: '' }, ...currentPages],
     treeOpen,
+    treeView: getTreeView?.(),
     workspace,
     Editor,
   })

@@ -7,6 +7,7 @@ import dynamic from 'next/dynamic'
 import { activeWorkspaceId } from '@/lib/workspace-scope'
 import type { NoteSummary } from '@/lib/notes-api'
 import type { ImportProgress } from '../model/import-document'
+import type { NoteTreeView } from './useNoteNavigation'
 
 export const noteDocumentTypes = '.docx,.md,.markdown,.pdf'
 const Progress = dynamic(
@@ -17,9 +18,10 @@ const Progress = dynamic(
 )
 
 export function useNoteImport(
-  pages: NoteSummary[],
+  pages: NoteSummary[] | (() => NoteSummary[]),
   onError: (message: string) => void,
-  treeOpen = false
+  treeOpen = false,
+  getTreeView?: () => NoteTreeView
 ) {
   const router = useRouter()
   const { t } = useTranslation()
@@ -54,6 +56,7 @@ export function useNoteImport(
         isMounted: () => mounted.current,
         pages,
         treeOpen,
+        getTreeView,
         navigate: url => router.push(url),
         t,
       })

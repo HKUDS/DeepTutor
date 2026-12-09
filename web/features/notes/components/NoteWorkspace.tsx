@@ -69,13 +69,32 @@ export default function NoteWorkspace({
   const Editor = initial?.Editor ?? LazyEditor
   const [page, setPage] = useState<NotePage | null>(initial?.doc ?? null)
   const [pages, setPages] = useState<NoteSummary[]>(initial?.pages ?? [])
+  const pagesRef = useRef<NoteSummary[]>(pages)
+  pagesRef.current = pages
   const importInput = useRef<HTMLInputElement>(null)
   const [error, setError] = useState('')
   const [reviewErrors, setReviewErrors] = useState<Record<string, string>>({})
   const [status, setStatus] = useState<NoteSaveStatus>('Saved')
   const [tree, setTreeOpen] = useState(initial?.treeOpen ?? false)
   const treeView = useRef<NoteTreeView>(initial?.treeView ?? { collapsed: new Set<string>(), scrollTop: 0 })
-  const noteImport = useNoteImport(pages, setError, tree)
+  const latest = useRef<NotePage | null>(initial?.doc ?? null)
+  const getFreshPages = useCallback(() => {
+    const current = latest.current
+    if (!current) return pagesRef.current
+    return pagesRef.current.map(p =>
+      p.id === current.id
+        ? {
+            ...p,
+            title: current.title,
+            revision: current.revision,
+            pinned: current.pinned,
+            parent_id: current.parent_id,
+            updated_at: current.updated_at,
+          }
+        : p
+    )
+  }, [])
+  const noteImport = useNoteImport(getFreshPages, setError, tree, () => treeView.current)
   const [outlineOpen, setOutlineOpenState] = useState(true)
   const setOutlineOpen = (open: boolean) => {
     setOutlineOpenState(open)
@@ -96,7 +115,6 @@ export default function NoteWorkspace({
   const [backlinks, setBacklinks] = useState<NoteSummary[]>([])
   const [recovery, setRecovery] = useState<{ title: string; blocks: NoteBlock[] } | null>(initial?.conflict ?? null)
   const editor = useRef<NoteEditorHandle | null>(null)
-  const latest = useRef<NotePage | null>(initial?.doc ?? null)
   const version = useRef(initial?.restored ? 1 : 0)
   const savedVersion = useRef(0)
   const inflight = useRef<Promise<void> | null>(null)
@@ -143,7 +161,12 @@ export default function NoteWorkspace({
           blocks: snapshot.blocks,
           expected_revision: snapshot.revision,
         })
-        latest.current = { ...latest.current, revision: result.revision, content: result.content }
+        latest.current = {
+          ...latest.current,
+          revision: result.revision,
+          content: result.content,
+          updated_at: result.updated_at ?? latest.current.updated_at,
+        }
         savedVersion.current = at
         if (version.current === at) {
           if (draftKey) browserStorage.removeRaw('local', draftKey)
@@ -535,7 +558,7 @@ export default function NoteWorkspace({
       await flush()
       const { applyPageAction } = await import('./note-page-mutations')
       navigating = await applyPageAction(action, {
-        current: latest.current!, pages, treeOpen: tree, treeView: treeView.current, workspace, owner, router,
+        current: latest.current!, pages: getFreshPages(), treeOpen: tree, treeView: treeView.current, workspace, owner, router,
         isMounted: () => !!root.current?.isConnected && pendingAction.current === action,
         onPageRemoved, refreshPages,
         updatePinned: updated => setPages(list => list.map(page => page.id === updated.id
