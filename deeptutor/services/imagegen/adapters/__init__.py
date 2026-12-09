@@ -12,6 +12,7 @@ from deeptutor.services.imagegen.adapters.atlascloud import AtlasCloudImagegenAd
 from deeptutor.services.imagegen.adapters.chat_completions import ChatCompletionsImagegenAdapter
 from deeptutor.services.imagegen.adapters.dashscope import DashScopeImagegenAdapter
 from deeptutor.services.imagegen.adapters.openai_compat import OpenAICompatImagegenAdapter
+from deeptutor.services.imagegen.adapters.yir import YirImagegenAdapter
 from deeptutor.services.imagegen.base import BaseImagegenAdapter
 
 IMAGEGEN_ADAPTERS: dict[str, BaseImagegenAdapter] = {
@@ -21,6 +22,7 @@ IMAGEGEN_ADAPTERS: dict[str, BaseImagegenAdapter] = {
     "chat_completions": ChatCompletionsImagegenAdapter(),
     "dashscope": DashScopeImagegenAdapter(),
     "atlascloud": AtlasCloudImagegenAdapter(),
+    "yir": YirImagegenAdapter(),
 }
 
 
@@ -36,4 +38,5 @@ __all__ = [
     "get_imagegen_adapter",
     "AtlasCloudImagegenAdapter",
     "DashScopeImagegenAdapter",
+    "YirImagegenAdapter",
 ]
