@@ -14,20 +14,23 @@ export function PartnerNavigation({ active = true }: { active?: boolean }) {
   const { t } = useTranslation()
   const search = useSearchParams()
   const pathname = usePathname()
-  const { data, loading, error, retry } = usePartnerNavigation(active)
+  const { data, loading, error, forbidden, retry } = usePartnerNavigation(active)
   const view = useRecordView('deeptutor.navigation.partners.sort')
-  const { partners, groups, sessions } = data
+  const partners = forbidden ? [] : data.partners
+  const groups = forbidden ? [] : data.groups
+  const sessions = forbidden ? [] : data.sessions
   const partnersById = new Map(partners.map(partner => [partner.partner_id, partner]))
   const sessionRows = sessions.filter(row =>
     matches(`${row.title} ${row.owner_name}`, view.query)
   )
+  const listsReady = !loading && !error
   return (
     <div className="dt-partner-navigation">
       <section className="dt-partner-preview" aria-labelledby="partner-preview-title">
         <div className="dt-navigation-heading">
           <h2 id="partner-preview-title">
             {t('navigation.partners')}{' '}
-            <span className="dt-navigation-count">{partners.length}</span>
+            {listsReady && <span className="dt-navigation-count">{partners.length}</span>}
           </h2>
           <div className="dt-navigation-actions">
             <Link
@@ -39,18 +42,20 @@ export function PartnerNavigation({ active = true }: { active?: boolean }) {
               {t('navigation.viewAll')}
               <ChevronRight size={12} />
             </Link>
-            <Link
-              prefetch={false}
-              href="/partners/new"
-              aria-label={t('New partner')}
-              className="dt-nav-icon"
-            >
-              <Plus size={15} strokeWidth={1.7} />
-            </Link>
+            {listsReady && (
+              <Link
+                prefetch={false}
+                href="/partners/new"
+                aria-label={t('New partner')}
+                className="dt-nav-icon"
+              >
+                <Plus size={15} strokeWidth={1.7} />
+              </Link>
+            )}
           </div>
         </div>
         <PartnerRoster partners={partners} activeHref={pathname} />
-        {!loading && !partners.length && (
+        {listsReady && !partners.length && (
           <p className="dt-navigation-empty">
             {t('No partners yet')}
           </p>
@@ -59,7 +64,8 @@ export function PartnerNavigation({ active = true }: { active?: boolean }) {
       <section className="dt-partner-preview" aria-labelledby="group-preview-title">
         <div className="dt-navigation-heading">
           <h2 id="group-preview-title">
-            {t('Groups')} <span className="dt-navigation-count">{groups.length}</span>
+            {t('Groups')}{' '}
+            {listsReady && <span className="dt-navigation-count">{groups.length}</span>}
           </h2>
           <div className="dt-navigation-actions">
             <Link
@@ -71,7 +77,7 @@ export function PartnerNavigation({ active = true }: { active?: boolean }) {
               {t('navigation.viewAll')}
               <ChevronRight size={12} />
             </Link>
-            {data.partners.length >= 2 && (
+            {listsReady && partners.length >= 2 && (
               <Link
                 prefetch={false}
                 className="dt-nav-icon"
@@ -91,70 +97,76 @@ export function PartnerNavigation({ active = true }: { active?: boolean }) {
             icon={Users}
           />
         ))}
-        {!loading && !groups.length && (
+        {listsReady && !groups.length && (
           <p className="dt-navigation-empty">
             {t('navigation.noGroups')}
           </p>
         )}
       </section>
-      <section className="dt-partner-sessions" aria-label={t('navigation.partnerSessions')}>
-        <RecordHeader
-          title={t('navigation.partnerSessions')}
-          count={sessionRows.length}
-          view={view}
-          searchLabel={t('navigation.searchPartnerSessions')}
-          // Partner transcripts record their last activity only.
-          sorts={['updatedAt']}
-        />
-        <div
-          className="dt-partner-session-list"
-          tabIndex={0}
-          role="region"
-          aria-label={t('navigation.partnerSessions')}
-        >
-          <Status loading={loading} error={error || data.unavailable.length > 0} retry={retry} />
-          <RecordGroups
-            rows={sessionRows}
+      {forbidden ? (
+        <p role="status" className="px-3 py-2 text-xs text-muted-foreground">
+          {t("You don't have access to partners")}
+        </p>
+      ) : (
+        <section className="dt-partner-sessions" aria-label={t('navigation.partnerSessions')}>
+          <RecordHeader
+            title={t('navigation.partnerSessions')}
+            count={sessionRows.length}
             view={view}
-            time={row => row.updated_at}
-            renderRow={row => {
-              const href = partnerSessionHref(row)
-              const partner = row.kind === 'partner' ? partnersById.get(row.owner_id) : undefined
-              return (
-                <NavigationRow
-                  key={`${row.kind}:${row.owner_id}:${row.session_key}`}
-                  href={href}
-                  label={row.title || t('New conversation')}
-                  detail={row.owner_name}
-                  icon={row.kind === 'group' ? Users : MessageCircle}
-                  active={
-                    pathname === href.split('?')[0] && search.get('session') === row.session_key
-                  }
-                  trailing={<RecordTime seconds={row.updated_at} />}
-                >
-                  {partner ? (
-                    <PartnerAvatar
-                      name={partner.name}
-                      emoji={partner.emoji}
-                      image={partner.avatar}
-                      color={partner.color}
-                      size={16}
-                    />
-                  ) : undefined}
-                </NavigationRow>
-              )
-            }}
-            empty={
-              !loading &&
-              !error && (
-                <p className="dt-navigation-empty">
-                  {t(view.query ? 'navigation.noResults' : 'navigation.noSessions')}
-                </p>
-              )
-            }
+            searchLabel={t('navigation.searchPartnerSessions')}
+            // Partner transcripts record their last activity only.
+            sorts={['updatedAt']}
           />
-        </div>
-      </section>
+          <div
+            className="dt-partner-session-list"
+            tabIndex={0}
+            role="region"
+            aria-label={t('navigation.partnerSessions')}
+          >
+            <Status loading={loading} error={error || data.unavailable.length > 0} retry={retry} />
+            <RecordGroups
+              rows={sessionRows}
+              view={view}
+              time={row => row.updated_at}
+              renderRow={row => {
+                const href = partnerSessionHref(row)
+                const partner = row.kind === 'partner' ? partnersById.get(row.owner_id) : undefined
+                return (
+                  <NavigationRow
+                    key={`${row.kind}:${row.owner_id}:${row.session_key}`}
+                    href={href}
+                    label={row.title || t('New conversation')}
+                    detail={row.owner_name}
+                    icon={row.kind === 'group' ? Users : MessageCircle}
+                    active={
+                      pathname === href.split('?')[0] && search.get('session') === row.session_key
+                    }
+                    trailing={<RecordTime seconds={row.updated_at} />}
+                  >
+                    {partner ? (
+                      <PartnerAvatar
+                        name={partner.name}
+                        emoji={partner.emoji}
+                        image={partner.avatar}
+                        color={partner.color}
+                        size={16}
+                      />
+                    ) : undefined}
+                  </NavigationRow>
+                )
+              }}
+              empty={
+                !loading &&
+                !error && (
+                  <p className="dt-navigation-empty">
+                    {t(view.query ? 'navigation.noResults' : 'navigation.noSessions')}
+                  </p>
+                )
+              }
+            />
+          </div>
+        </section>
+      )}
     </div>
   )
 }

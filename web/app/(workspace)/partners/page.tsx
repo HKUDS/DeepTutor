@@ -11,14 +11,15 @@
 import { FeaturePage, PageHeader, pageActionClass, pageGridClass } from '@/components/layout/FeaturePage'
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { HeartHandshake, Loader2, Plus, Users, MessageCircle } from "lucide-react";
+import { CircleAlert, HeartHandshake, Loader2, Plus, Users, MessageCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { listPartners, type PartnerInfo } from "@/lib/partners-api";
-import { listPartnerGroups, type PartnerGroup } from "@/lib/partner-groups-api";
+import { listPartnerGroups } from "@/lib/partner-groups-api";
 import { formatRelativeTime } from "@/lib/relative-time";
 import ChannelIcon from "@/components/partners/ChannelIcon";
 import { useDiscussionModeLabel } from "@/components/partners/group/DiscussionModePicker";
 import PartnerAvatar from "@/components/partners/PartnerAvatar";
+import { isApiError } from "@/shared/api/errors";
 
 function channelNames(partner: PartnerInfo): string[] {
   if (Array.isArray(partner.channels)) {
@@ -29,39 +30,73 @@ function channelNames(partner: PartnerInfo): string[] {
   return [];
 }
 
-export default function PartnersPage() {
-  const modeLabel = useDiscussionModeLabel();
-  const { t, i18n } = useTranslation();
-  // Anyone may build partners of their own; an admin may also assign theirs to
-  // other people. The list returns both — the caller's own partners in full and
-  // assigned ones as identity cards — so there is one source either way.
-  const [partners, setPartners] = useState<PartnerInfo[]>([]);
-  const [groups, setGroups] = useState<PartnerGroup[]>([]);
-  const [loading, setLoading] = useState(true);
-  const anyAssigned = partners.some((partner) => partner.can_manage === false);
-  // A group needs at least two members, so the entry point stays inert until
-  // there is something to convene.
-  const canFormGroup = partners.length >= 2;
+type DirectoryList<T> =
+  | { status: "loading" | "forbidden" | "failed" }
+  | { status: "ready"; items: T[] };
+
+function useDirectoryList<T>(load: () => Promise<T[]>) {
+  const [result, setResult] = useState<DirectoryList<T>>({ status: "loading" });
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    void (async () => {
-      const [partnerList, groupList] = await Promise.all([
-        listPartners().catch(() => [] as PartnerInfo[]),
-        listPartnerGroups().catch(() => [] as PartnerGroup[]),
-      ]);
-      if (cancelled) return;
-      setPartners(partnerList);
-      setGroups(groupList);
-      setLoading(false);
-    })();
+    void load().then(
+      (items) => {
+        if (cancelled) return;
+        setResult(Array.isArray(items) ? { status: "ready", items } : { status: "failed" });
+      },
+      (error: unknown) => {
+        if (cancelled) return;
+        setResult({ status: isApiError(error) && error.status === 403 ? "forbidden" : "failed" });
+      },
+    );
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [load, attempt]);
+
+  function retry() {
+    setResult({ status: "loading" });
+    setAttempt((current) => current + 1);
+  }
+
+  return { result, retry };
+}
+
+function DirectoryAlert({ message, retry }: { message: string; retry?: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <div
+      role="alert"
+      className="flex min-h-32 flex-wrap items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 text-[12.5px] text-[var(--foreground)]"
+    >
+      <div className="flex min-w-0 flex-1 items-center gap-3">
+        <CircleAlert size={16} strokeWidth={1.8} className="shrink-0 text-[var(--muted-foreground)]" aria-hidden />
+        <p className="font-medium">{message}</p>
+      </div>
+      {retry && (
+        <button type="button" className={pageActionClass("secondary")} onClick={retry}>
+          {t("Retry")}
+        </button>
+      )}
+    </div>
+  );
+}
+
+export default function PartnersPage() {
+  const modeLabel = useDiscussionModeLabel();
+  const { t, i18n } = useTranslation();
+  const { result: partnerList, retry: retryPartners } = useDirectoryList(listPartners);
+  const { result: groupList, retry: retryGroups } = useDirectoryList(listPartnerGroups);
+  const partners = partnerList.status === "ready" ? partnerList.items : [];
+  const groups = groupList.status === "ready" ? groupList.items : [];
+  const partnersLoading = partnerList.status === "loading";
+  const anyAssigned = partners.some((partner) => partner.can_manage === false);
+  const canFormGroup = groupList.status === "ready" && partners.length >= 2;
+  const showGroups = groupList.status === "forbidden" || groupList.status === "failed" ||
+    groups.length > 0 || partners.length > 0;
 
   useEffect(() => {
-    if (loading) return;
     const revealDirectorySection = () => {
       const section = window.location.hash.slice(1);
       if (section === "groups" || section === "partners") {
@@ -71,7 +106,7 @@ export default function PartnersPage() {
     revealDirectorySection();
     window.addEventListener("hashchange", revealDirectorySection);
     return () => window.removeEventListener("hashchange", revealDirectorySection);
-  }, [loading]);
+  }, [partnersLoading, showGroups]);
 
   return (
     <FeaturePage>
@@ -82,21 +117,22 @@ export default function PartnersPage() {
         description={anyAssigned
           ? t("Your companions, plus the ones shared with you — each with its own soul, library, and channels.")
           : t("Companions with their own soul, library, and channels — reachable from your IM apps.")}
-        action={
-        <Link
-          href="/partners/new"
-          className={pageActionClass()}
-        >
-          <Plus className="h-3.5 w-3.5" />
-          {t("New partner")}
-        </Link>
-        }
+        action={partnerList.status === "ready" ? (
+          <Link href="/partners/new" className={pageActionClass()}>
+            <Plus className="h-3.5 w-3.5" />
+            {t("New partner")}
+          </Link>
+        ) : null}
       />
 
-      {loading ? (
+      {partnersLoading ? (
         <div className="flex min-h-[320px] items-center justify-center">
           <Loader2 className="h-5 w-5 animate-spin text-[var(--muted-foreground)]" />
         </div>
+      ) : partnerList.status === "forbidden" ? (
+        <DirectoryAlert message={t("You don't have access to partners")} />
+      ) : partnerList.status === "failed" ? (
+        <DirectoryAlert message={t("Could not load partners")} retry={retryPartners} />
       ) : partners.length === 0 ? (
         <div className="flex min-h-[360px] flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border)] text-center">
           <HeartHandshake
@@ -185,7 +221,7 @@ export default function PartnersPage() {
         </div>
       )}
 
-      {!loading && partners.length > 0 ? (
+      {showGroups ? (
         <section id="groups" className="mt-9 scroll-mt-7 border-t border-[var(--border)] pt-7">
           <PageHeader
             level={2}
@@ -202,7 +238,15 @@ export default function PartnersPage() {
             ) : null}
           />
 
-          {groups.length === 0 ? (
+          {groupList.status === "loading" ? (
+            <div className="flex min-h-32 items-center justify-center">
+              <Loader2 className="h-5 w-5 animate-spin text-[var(--muted-foreground)]" />
+            </div>
+          ) : groupList.status === "forbidden" ? (
+            <DirectoryAlert message={t("You don't have access to groups")} />
+          ) : groupList.status === "failed" ? (
+            <DirectoryAlert message={t("Could not load groups")} retry={retryGroups} />
+          ) : groups.length === 0 ? (
             <div className="flex items-center gap-3 rounded-2xl border border-dashed border-[var(--border)] px-4 py-5">
               <Users
                 className="h-6 w-6 shrink-0 text-[var(--muted-foreground)]"

@@ -1,4 +1,7 @@
 {
+  "You don't have access to partners": "파트너를 볼 권한이 없습니다",
+  "You don't have access to groups": "그룹을 볼 권한이 없습니다",
+  "Could not load groups": "그룹을 불러오지 못했습니다",
   "Retrieved figure": "검색된 그림",
   "Scheduled task": "예약된 작업",
   "{{task}} triggered": "{{task}}이 시작되었습니다",

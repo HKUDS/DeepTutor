@@ -2,7 +2,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { readClientCache, withClientCache } from '@/lib/client-cache'
 import { usePathname } from 'next/navigation'
-import { apiFetch, apiUrl } from '@/lib/api'
+import { requestJson } from '@/shared/api/client'
+import { isApiError } from '@/shared/api/errors'
 import { subscribeSessionChanges } from '@/lib/session-events'
 import type { PartnerInfo } from '@/lib/partners-api'
 import type { PartnerGroup } from '@/lib/partner-groups-api'
@@ -36,7 +37,7 @@ export function usePartnerNavigation(enabled: boolean) {
       }
   )
   const [loading, setLoading] = useState(() => !readClientCache<PartnerNavigationData>(CACHE_KEY))
-  const [error, setError] = useState(false)
+  const [error, setError] = useState<'forbidden' | 'failed' | null>(null)
   const [revision, setRevision] = useState(0)
   const retry = useCallback(() => setRevision(value => value + 1), [])
   useEffect(() => {
@@ -49,21 +50,18 @@ export function usePartnerNavigation(enabled: boolean) {
       try {
         const next = await withClientCache(
           CACHE_KEY,
-          async () => {
-            const response = await apiFetch(apiUrl('/api/partners/navigation'), {
+          () =>
+            requestJson<PartnerNavigationData>('/api/partners/navigation', {
               signal: AbortSignal.timeout(20000),
-            })
-            if (!response.ok) throw new Error('Partner navigation unavailable')
-            return (await response.json()) as PartnerNavigationData
-          },
+            }),
           { force: true }
         )
         if (alive) {
           setData(next)
-          setError(false)
+          setError(null)
         }
-      } catch {
-        if (alive) setError(true)
+      } catch (cause) {
+        if (alive) setError(isApiError(cause) && cause.status === 403 ? 'forbidden' : 'failed')
       } finally {
         busy = false
         if (alive) setLoading(false)
@@ -82,5 +80,5 @@ export function usePartnerNavigation(enabled: boolean) {
       document.removeEventListener('visibilitychange', refresh)
     }
   }, [enabled, pathname, revision])
-  return { data, loading, error, retry }
+  return { data, loading, error: error !== null, forbidden: error === 'forbidden', retry }
 }

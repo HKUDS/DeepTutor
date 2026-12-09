@@ -1,0 +1,118 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+
+import PartnersPage from "@/app/(workspace)/partners/page";
+import { initI18n } from "@/i18n/init";
+
+initI18n("en");
+
+const partner = { partner_id: "ada", name: "Ada", channels: [] };
+const otherPartner = { partner_id: "bea", name: "Bea", channels: [] };
+const group = {
+  group_id: "study",
+  name: "Study circle",
+  member_ids: ["ada", "bea"],
+  members: [],
+};
+
+function renderDirectory(partners: () => Promise<Response>, groups: () => Promise<Response>) {
+  const listPartners = vi.fn(partners);
+  const listGroups = vi.fn(groups);
+  vi.stubGlobal("fetch", (input: string) => {
+    switch (new URL(input, window.location.origin).pathname) {
+      case "/api/partners":
+        return listPartners();
+      case "/api/partner-groups":
+        return listGroups();
+      default:
+        throw new Error(`Unexpected request: ${input}`);
+    }
+  });
+  render(<PartnersPage />);
+  return { listPartners, listGroups };
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+it("offers partner creation for a successful empty list", async () => {
+  renderDirectory(async () => Response.json([]), async () => Response.json([]));
+
+  expect(await screen.findByText("No partners yet")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Create your first partner" })).toHaveAttribute(
+    "href", "/partners/new",
+  );
+  expect(screen.getByRole("link", { name: "New partner" })).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("shows both permission denials without showing empty or creation states", async () => {
+  const denied = async () => Response.json({ detail: "Surface disabled" }, { status: 403 });
+  renderDirectory(denied, denied);
+
+  expect(await screen.findByText("You don't have access to partners")).toBeInTheDocument();
+  expect(await screen.findByText("You don't have access to groups")).toBeInTheDocument();
+  expect(screen.getAllByRole("alert")).toHaveLength(2);
+  expect(screen.queryByText("No partners yet")).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: /new partner|first partner|new group/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+});
+
+it("lets users retry a network failure without reloading the groups", async () => {
+  const partners = vi.fn(async () => Response.json([]))
+    .mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  const { listGroups } = renderDirectory(partners, async () => Response.json([group]));
+
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("Could not load partners");
+  expect(screen.queryByText("No partners yet")).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: /new partner|first partner/i })).not.toBeInTheDocument();
+  const groupLink = await screen.findByRole("link", { name: /Study circle/ });
+  fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+  expect(groupLink).toBeInTheDocument();
+
+  expect(await screen.findByText("No partners yet")).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(partners).toHaveBeenCalledTimes(2);
+  expect(listGroups).toHaveBeenCalledTimes(1);
+});
+
+it("keeps partners visible and lets users retry a group server failure", async () => {
+  const groups = vi.fn(async () => Response.json([group]))
+    .mockResolvedValueOnce(new Response("Service unavailable", { status: 503 }));
+  const { listPartners } = renderDirectory(
+    async () => Response.json([partner, otherPartner]),
+    groups,
+  );
+
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("Could not load groups");
+  const partnerLink = await screen.findByRole("link", { name: /Ada/ });
+  expect(screen.queryByRole("link", { name: "New group" })).not.toBeInTheDocument();
+  fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+  expect(partnerLink).toBeInTheDocument();
+
+  expect(await screen.findByRole("link", { name: /Study circle/ })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "New group" })).toBeInTheDocument();
+  expect(listPartners).toHaveBeenCalledTimes(1);
+  expect(groups).toHaveBeenCalledTimes(2);
+});
+
+it("keeps existing groups visible when partners are forbidden", async () => {
+  renderDirectory(async () => new Response(null, { status: 403 }), async () => Response.json([group]));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("You don't have access to partners");
+  expect(await screen.findByRole("link", { name: /Study circle/ })).toHaveAttribute(
+    "href", "/partners/groups/study",
+  );
+  expect(screen.queryByText("No partners yet")).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: /new partner|first partner|new group/i })).not.toBeInTheDocument();
+});
+
+it("shows a group permission denial even when the partner list is empty", async () => {
+  renderDirectory(async () => Response.json([]), async () => new Response(null, { status: 403 }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("You don't have access to groups");
+  expect(await screen.findByText("No partners yet")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Create your first partner" })).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "New group" })).not.toBeInTheDocument();
+});
