@@ -1614,6 +1614,46 @@ _OPENCODE_DOC = {"openapi": "3.1.1", "paths": {"/session": {"post": {}}}}
 
 
 @pytest.mark.asyncio
+async def test_mimo_creates_session_with_control_only_openapi_doc(mock_opencode_server) -> None:
+    from deeptutor.services.subagent import opencode_server as srv
+    from deeptutor.services.subagent.opencode_family import MimoBackend
+
+    requests = []
+
+    def respond(request):
+        route = (request.method, request.url.path)
+        requests.append(route)
+        if route == ("GET", "/doc"):
+            return httpx.Response(200, json={"openapi": "3.1.1", "paths": {"/log": {"post": {}}}})
+        if route == ("POST", "/session"):
+            return httpx.Response(200, json={"id": "mimo-session"})
+        if route == ("GET", "/event"):
+            return httpx.Response(200, headers={"Content-Type": "text/event-stream"})
+        if route == ("POST", "/session/mimo-session/message"):
+            return httpx.Response(200, json={"parts": [{"type": "text", "text": "answer"}]})
+        pytest.fail(f"Unexpected MiMo request: {route}")
+
+    async def on_event(event):
+        pass
+
+    proc = mock_opencode_server(respond)
+    try:
+        result = await MimoBackend().consult("question", on_event=on_event)
+        assert result.success, result.error
+        assert result.session_id == "mimo-session"
+        assert result.final_text == "answer"
+        assert requests == [
+            ("GET", "/doc"),
+            ("POST", "/session"),
+            ("GET", "/event"),
+            ("POST", "/session/mimo-session/message"),
+        ]
+        assert not proc.terminated
+    finally:
+        await srv.shutdown_servers()
+
+
+@pytest.mark.asyncio
 async def test_opencode_readiness_retries_until_session_api_is_ready(
     mock_opencode_server, monkeypatch
 ) -> None:
@@ -1764,6 +1804,42 @@ async def test_opencode_reaps_windows_shim_and_child(mock_opencode_server, monke
     assert killed == [proc.pid]
     assert proc.waited
     assert not srv._servers
+
+
+def test_server_cleanup_skips_windows_shim_that_already_exited(monkeypatch) -> None:
+    from deeptutor.services.subagent import opencode_server as srv
+
+    proc = _FakeServerProc()
+    proc.returncode = 1
+    handle = srv.ServerHandle(
+        base_url="http://x", username="u", password="p", process=proc, windows_shim=True
+    )
+
+    def kill_tree(pid):
+        pytest.fail(f"Attempted to kill process tree for exited shim {pid}")
+
+    monkeypatch.setattr(srv, "kill_process_tree", kill_tree)
+    srv._terminate_sync(handle)
+    assert not proc.terminated
+    assert proc.returncode == 1
+
+
+def test_server_cleanup_falls_back_to_terminating_shim_on_tree_failure(monkeypatch, caplog) -> None:
+    from deeptutor.services.subagent import opencode_server as srv
+
+    proc = _FakeServerProc()
+    handle = srv.ServerHandle(
+        base_url="http://x", username="u", password="p", process=proc, windows_shim=True
+    )
+
+    def kill_tree(pid):
+        assert pid == proc.pid
+        raise OSError("taskkill failed")
+
+    monkeypatch.setattr(srv, "kill_process_tree", kill_tree)
+    srv._terminate_sync(handle)
+    assert proc.terminated
+    assert "Could not terminate the server process tree" in caplog.text
 
 
 @pytest.mark.asyncio
