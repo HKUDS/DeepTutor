@@ -1,5 +1,5 @@
 'use client'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { readClientCache, withClientCache } from '@/lib/client-cache'
 import { usePathname } from 'next/navigation'
 import { requestJson } from '@/shared/api/client'
@@ -37,15 +37,17 @@ export function usePartnerNavigation(enabled: boolean) {
       }
   )
   const [loading, setLoading] = useState(() => !readClientCache<PartnerNavigationData>(CACHE_KEY))
-  const [error, setError] = useState<'forbidden' | 'failed' | null>(null)
-  const [revision, setRevision] = useState(0)
-  const retry = useCallback(() => setRevision(value => value + 1), [])
+  const [error, setError] = useState<'sign-in' | 'forbidden' | 'failed' | null>(null)
+  const retryRequest = useRef<(() => void) | null>(null)
+  const retry = useCallback(() => retryRequest.current?.(), [])
   useEffect(() => {
     if (!enabled) return
     let alive = true
     let busy = false
-    const refresh = async () => {
-      if (busy || document.visibilityState === 'hidden') return
+    const refresh = async (isRetry = false) => {
+      if (document.visibilityState === 'hidden') return
+      if (isRetry) setLoading(true)
+      if (busy) return
       busy = true
       try {
         const next = await withClientCache(
@@ -61,24 +63,30 @@ export function usePartnerNavigation(enabled: boolean) {
           setError(null)
         }
       } catch (cause) {
-        if (alive) setError(isApiError(cause) && cause.status === 403 ? 'forbidden' : 'failed')
+        if (alive) {
+          const status = isApiError(cause) ? cause.status : undefined
+          setError(status === 401 ? 'sign-in' : status === 403 ? 'forbidden' : 'failed')
+        }
       } finally {
         busy = false
         if (alive) setLoading(false)
       }
     }
-    void refresh()
-    const unsubscribe = subscribeSessionChanges(() => void refresh())
-    const timer = window.setInterval(refresh, 15000)
-    window.addEventListener('focus', refresh)
-    document.addEventListener('visibilitychange', refresh)
+    retryRequest.current = () => void refresh(true)
+    const backgroundRefresh = () => void refresh()
+    backgroundRefresh()
+    const unsubscribe = subscribeSessionChanges(backgroundRefresh)
+    const timer = window.setInterval(backgroundRefresh, 15000)
+    window.addEventListener('focus', backgroundRefresh)
+    document.addEventListener('visibilitychange', backgroundRefresh)
     return () => {
       alive = false
+      retryRequest.current = null
       unsubscribe()
       window.clearInterval(timer)
-      window.removeEventListener('focus', refresh)
-      document.removeEventListener('visibilitychange', refresh)
+      window.removeEventListener('focus', backgroundRefresh)
+      document.removeEventListener('visibilitychange', backgroundRefresh)
     }
-  }, [enabled, pathname, revision])
-  return { data, loading, error: error !== null, forbidden: error === 'forbidden', retry }
+  }, [enabled, pathname])
+  return { data, loading, error: error !== null, forbidden: error === 'forbidden', signIn: error === 'sign-in', retry }
 }
