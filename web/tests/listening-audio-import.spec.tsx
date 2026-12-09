@@ -565,6 +565,82 @@ it('loops the selected caption through its end, including at the end of the vide
   await user.click(screen.getByRole('button', { name: 'Jump to 0:03' }))
   expect(repeat).toHaveAttribute('aria-pressed', 'false')
   expect(video.currentTime).toBe(3.25)
+
+  Object.defineProperties(video, { paused: { value: false }, ended: { value: false } })
+  fireEvent.play(video)
+  await user.click(repeat)
+  expect(repeat).toHaveAttribute('aria-pressed', 'true')
+  const rangeRepeat = screen.getByRole('button', { name: 'A–B repeat' })
+  await user.click(rangeRepeat)
+  await user.click(screen.getByRole('button', { name: 'A · 0:03' }))
+  await user.click(screen.getByRole('button', { name: 'B · 0:06' }))
+  await user.click(screen.getByRole('button', { name: 'Start repeat' }))
+  expect(rangeRepeat).toHaveAttribute('data-active', 'true')
+  expect(repeat).toHaveAttribute('aria-pressed', 'false')
+  await user.click(repeat)
+  expect(rangeRepeat).toHaveAttribute('data-active', 'false')
+  expect(repeat).toHaveAttribute('aria-pressed', 'true')
+})
+
+it('repeats from the start of the first selected subtitle through the end of the last', async () => {
+  const preferences: SessionSummary['preferences'] = {
+    listening_media: { provider: 'local', kind: 'video', name: 'Range.mp4', media_type: 'video/mp4', attachment_id: 'file' },
+  }
+  vi.mocked(getSessionOrganization).mockResolvedValue({ preferences } as SessionSummary)
+  vi.mocked(requestJson).mockResolvedValueOnce({
+    name: 'range.srt',
+    cues: [
+      { start_seconds: 2, end_seconds: 4, text: 'Before the range.' },
+      { start_seconds: 8, end_seconds: 10, text: 'First selected subtitle.' },
+      { start_seconds: 11, end_seconds: 12.5, text: 'Last selected subtitle.' },
+      { start_seconds: 15, end_seconds: 17, text: 'After the range.' },
+    ],
+  })
+  const user = userEvent.setup()
+  render(<ListeningWorkspace sessionId="range-repeat" />)
+  const video = await screen.findByLabelText<HTMLVideoElement>('Range.mp4')
+  const trigger = await screen.findByRole('button', { name: 'A–B repeat' })
+  const captions = screen.getByRole('region', { name: 'Captions' })
+  expect(captions).toContainElement(trigger)
+  expect(screen.getByRole('group', { name: 'Playback controls' })).not.toContainElement(trigger)
+  Object.defineProperties(video, { duration: { value: 40 }, paused: { value: true, writable: true } })
+  const play = vi.spyOn(video, 'play').mockResolvedValue(undefined)
+  const pause = vi.spyOn(video, 'pause').mockImplementation(() => {})
+  const requestFrame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(7)
+  video.currentTime = 5
+  fireEvent.loadedMetadata(video)
+
+  await user.click(trigger)
+  expect(screen.getByRole('button', { name: 'Start repeat' })).toBeDisabled()
+  expect(screen.getAllByRole('slider')).toHaveLength(1)
+  await user.click(screen.getByRole('button', { name: 'A · 0:08' }))
+  expect(screen.getByRole('button', { name: 'B · 0:02' })).toBeDisabled()
+  await user.click(screen.getByRole('button', { name: 'B · 0:11' }))
+  expect(video.currentTime).toBe(5)
+  expect(play).not.toHaveBeenCalled()
+
+  await user.click(screen.getByRole('button', { name: 'Start repeat' }))
+  expect(trigger).toHaveAttribute('aria-expanded', 'false')
+  expect(trigger).toHaveAttribute('data-active', 'true')
+  expect(video.currentTime).toBe(8)
+  expect(play).toHaveBeenCalledOnce()
+  fireEvent.seeking(video)
+  Object.defineProperty(video, 'paused', { value: false })
+  fireEvent.play(video)
+  video.currentTime = 11
+  act(() => requestFrame.mock.lastCall![0](100))
+  expect(video.currentTime).toBe(11)
+  video.currentTime = 12.5
+  act(() => requestFrame.mock.lastCall![0](120))
+  expect(video.currentTime).toBe(8)
+  fireEvent.seeking(video)
+
+  await user.click(trigger)
+  expect(screen.getByRole('button', { name: 'A · Start subtitle' })).toHaveTextContent('0:08')
+  expect(screen.getByRole('button', { name: 'B · End subtitle' })).toHaveTextContent('0:11')
+  await user.click(screen.getByRole('button', { name: 'Stop repeat' }))
+  expect(trigger).toHaveAttribute('data-active', 'false')
+  expect(pause).not.toHaveBeenCalled()
 })
 
 it('navigates to adjacent captions through gaps and exits a loop when jumping into an overlapping cue', async () => {

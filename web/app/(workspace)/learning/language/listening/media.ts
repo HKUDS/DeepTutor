@@ -90,3 +90,6 @@ export function formatCueTime(seconds: number) {
   const remainder = String(Math.floor(seconds) % 60).padStart(2, '0')
   return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${remainder}` : `${minutes}:${remainder}`
 }
+
+export type PlaybackRange = { start: number; end: number }
+export const PLAYBACK_RANGE_MARKERS = { start: 'A', end: 'B' } as const

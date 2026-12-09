@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { ArrowLeft, Ellipsis, ExternalLink, Eye, EyeOff, FolderOpen, Headphones, Loader2, Repeat1 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FeaturePage, PageHeader, pageActionClass } from '@/components/layout/FeaturePage'
 import { LANGUAGE_HOME, listeningRoute } from '@/lib/learning-routes'
@@ -15,16 +15,19 @@ import { ApiError } from '@/shared/api/errors'
 import { Button } from '@/shared/ui/Button'
 import { Tooltip } from '@/shared/ui/Tooltip'
 import { useMenuPopover } from '@/shared/ui/useMenuPopover'
+import { CaptionRangeEditor, type CaptionRangeDraft } from './CaptionRangeEditor'
 import { ListeningCaptionList } from './ListeningCaptionList'
 import { ListeningPlayer } from './ListeningPlayer'
 import type { ListeningPlayback, ReportListeningPlayback } from './ListeningPlaybackControls'
 import { readCaptionFile } from './caption-file'
+import { captionRangeTimes } from './caption-timing'
 import {
   audioFileAccept,
   createListeningSession,
   listeningFileUrl,
   loadListeningCaptionTrack,
   loadListeningCaptions,
+  PLAYBACK_RANGE_MARKERS,
   removeListeningCaptionTrack,
   saveListeningCaptionTrack,
   type ListeningCaptions,
@@ -34,7 +37,7 @@ import {
   type ListeningSource,
 } from './media'
 import styles from './listening.module.css'
-import { useCaptionLoop } from './useCaptionLoop'
+import { useListeningLoop } from './useListeningLoop'
 
 type CaptionImport = {
   sessionId: string
@@ -104,7 +107,7 @@ function ImportedCaptionBar({ name, pendingLabel, onReplace, onRemove }: {
   const extensionIndex = name.lastIndexOf('.')
 
   return (
-    <div className="flex items-center justify-end gap-2">
+    <div className="ml-auto flex items-center justify-end gap-2">
       {pendingLabel && (
         <>
           <Loader2 size={15} aria-hidden className="shrink-0 animate-spin text-muted-foreground" />
@@ -193,6 +196,8 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   const audioInput = useRef<HTMLInputElement>(null)
   const videoInput = useRef<HTMLInputElement>(null)
   const captionInput = useRef<HTMLInputElement>(null)
+  const rangeTrigger = useRef<HTMLButtonElement>(null)
+  const rangeEditorId = useId()
   const focusCaptionImport = useRef(false)
   const importRequest = useRef<AbortController | null>(null)
   const retryImport = useRef<{ key: string; requestId: string } | null>(null)
@@ -210,6 +215,7 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   } | null>(null)
   const [captionImport, setCaptionImport] = useState<CaptionImport | null>(null)
   const [captionsHidden, setCaptionsHidden] = useState(false)
+  const [rangeDraft, setRangeDraft] = useState<CaptionRangeDraft | null>(null)
   const captionSessionId = session?.id
   const activeCaptionImport = captionImport?.sessionId === captionSessionId ? captionImport : null
   const media = session?.media ?? null
@@ -399,7 +405,34 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   const importedTrack = activeCaptionImport?.track
   const captionCues = importedTrack?.cues ?? currentCaptions?.captions?.cues
   const captionRows = useMemo(() => [...(captionCues ?? [])].sort((a, b) => a.start_seconds - b.start_seconds), [captionCues])
-  const { loopIndex, canLoop, toggleLoop, seek, onNativeSeek } = useCaptionLoop(captionRows, playback)
+  const { loopIndex, rangeLoop, canLoop, toggleLoop, startRangeLoop, stopRangeLoop, seek, onNativeSeek } = useListeningLoop(captionRows, playback)
+  const rangeEditor = playback && rangeDraft?.cues === captionRows ? rangeDraft : null
+  const duration = playback?.duration ?? 0
+  const chosenRange = rangeEditor && rangeEditor.firstIndex !== null && rangeEditor.lastIndex !== null
+    ? { firstIndex: rangeEditor.firstIndex, lastIndex: rangeEditor.lastIndex }
+    : null
+  const canStartRange = chosenRange !== null && Boolean(captionRangeTimes(captionRows, chosenRange, duration)) &&
+    (!rangeLoop || chosenRange.firstIndex !== rangeLoop.firstIndex || chosenRange.lastIndex !== rangeLoop.lastIndex)
+  const rangeLabel = t('languageLearning.listening.rangeRepeat')
+
+  function closeRangeEditor() {
+    setRangeDraft(null)
+    rangeTrigger.current?.focus()
+  }
+
+  const selectRangeCaption = useCallback((index: number) => {
+    setRangeDraft(current => {
+      if (current?.cues !== captionRows || !current.picking) return current
+      if (current.picking === 'start') {
+        const previousEnd = current.lastIndex
+        const lastIndex = previousEnd !== null && captionRangeTimes(captionRows, { firstIndex: index, lastIndex: previousEnd }, duration)
+          ? previousEnd : null
+        return { ...current, firstIndex: index, lastIndex, picking: 'end' }
+      }
+      if (current.firstIndex === null || !captionRangeTimes(captionRows, { firstIndex: current.firstIndex, lastIndex: index }, duration)) return current
+      return { ...current, lastIndex: index, picking: null }
+    })
+  }, [captionRows, duration])
   const loopActive = loopIndex !== undefined
   const loopLabel = t('languageLearning.listening.loopCurrentCaption')
   const hasCaptions = captionRows.length > 0
@@ -487,7 +520,7 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
               onPlayback={reportPlayback}
               onSeek={seek}
               onNativeSeek={onNativeSeek}
-              captionNavigation={hasCaptions ? { cues: captionRows, loopIndex, onSeek: time => seek(time, { exitLoop: true }) } : undefined}
+              captionNavigation={hasCaptions ? { cues: captionRows, loopIndex, onSeek: time => seek(time, { exitCaptionLoop: true }) } : undefined}
             />
           </section>
 
@@ -497,7 +530,7 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
           >
             <input ref={captionInput} type="file" accept=".vtt,.srt" hidden onChange={selectCaptionFile} />
             <div className={hasCaptions
-              ? 'grid shrink-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 border-b border-border px-4 py-2'
+              ? 'flex shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-border px-4 py-2'
               : 'flex min-h-56 flex-1 flex-col items-center justify-center gap-4 px-6 py-10 text-center'}
             >
               {hasCaptions && (
@@ -514,19 +547,42 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
                     </Button>
                   </Tooltip>
                   {media.provider !== 'bilibili' && (
-                    <Tooltip label={loopLabel}>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="w-9 px-0 aria-pressed:bg-primary/10 aria-pressed:text-primary"
-                        aria-label={loopLabel}
-                        aria-pressed={loopActive}
-                        disabled={!loopActive && !canLoop}
-                        onClick={toggleLoop}
-                      >
-                        <Repeat1 size={17} aria-hidden />
-                      </Button>
-                    </Tooltip>
+                    <>
+                      <Tooltip label={loopLabel}>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="w-9 px-0 aria-pressed:bg-primary/10 aria-pressed:text-primary"
+                          aria-label={loopLabel}
+                          aria-pressed={loopActive}
+                          disabled={!loopActive && !canLoop}
+                          onClick={toggleLoop}
+                        >
+                          <Repeat1 size={17} aria-hidden />
+                        </Button>
+                      </Tooltip>
+                      <Tooltip label={rangeLabel}>
+                        <Button
+                          ref={rangeTrigger}
+                          variant="ghost"
+                          size="sm"
+                          className="px-2 tabular-nums aria-expanded:bg-muted data-[active=true]:bg-primary/10 data-[active=true]:text-primary"
+                          aria-label={rangeLabel}
+                          aria-expanded={rangeEditor !== null}
+                          aria-controls={rangeEditor ? rangeEditorId : undefined}
+                          data-active={rangeLoop !== null}
+                          disabled={!playback}
+                          onClick={() => setRangeDraft(rangeEditor ? null : {
+                            cues: captionRows,
+                            firstIndex: rangeLoop?.firstIndex ?? null,
+                            lastIndex: rangeLoop?.lastIndex ?? null,
+                            picking: rangeLoop ? null : 'start',
+                          })}
+                        >
+                          {`${PLAYBACK_RANGE_MARKERS.start}–${PLAYBACK_RANGE_MARKERS.end}`}
+                        </Button>
+                      </Tooltip>
+                    </>
                   )}
                 </div>
               )}
@@ -549,7 +605,7 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
                   onRemove={() => void changeCaptionFile()}
                 />
               ) : (
-                <div className={hasCaptions ? 'flex justify-end' : 'flex flex-col items-center gap-2'}>
+                <div className={hasCaptions ? 'ml-auto flex justify-end' : 'flex flex-col items-center gap-2'}>
                   <Button
                     ref={button => {
                       if (button && focusCaptionImport.current) {
@@ -576,12 +632,28 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
               {captionErrorKey && (
                 <p
                   role="alert"
-                  className={`text-sm text-destructive${hasCaptions ? ' col-span-full mt-2' : ''}`}
+                  className={`text-sm text-destructive${hasCaptions ? ' mt-2 basis-full' : ''}`}
                 >
                   {t(captionErrorKey)}
                 </p>
               )}
             </div>
+            {rangeEditor && (
+              <CaptionRangeEditor
+                id={rangeEditorId}
+                draft={rangeEditor}
+                canStart={canStartRange}
+                active={rangeLoop !== null}
+                onChoose={endpoint => setRangeDraft({ ...rangeEditor, picking: endpoint })}
+                onStart={() => {
+                  if (!chosenRange || !canStartRange) return
+                  startRangeLoop(chosenRange)
+                  closeRangeEditor()
+                }}
+                onStop={() => { stopRangeLoop(); closeRangeEditor() }}
+                onClose={closeRangeEditor}
+              />
+            )}
             {hasCaptions && (
               <ListeningCaptionList
                 cues={captionRows}
@@ -590,9 +662,12 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
                 playing={playback?.playing}
                 readProgressTime={playback?.controller.progressTime ?? playback?.controller.currentTime}
                 language={importedTrack ? undefined : currentCaptions?.captions?.language || undefined}
-                duration={playback?.duration ?? 0}
+                duration={duration}
                 loopIndex={loopIndex}
                 onSeek={playback ? seek : undefined}
+                range={rangeEditor ?? rangeLoop}
+                pickingRange={rangeEditor?.picking}
+                onSelectRangeCaption={rangeEditor ? selectRangeCaption : undefined}
               />
             )}
           </section>
