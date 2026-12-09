@@ -5,6 +5,7 @@ from copy import deepcopy
 import json
 from threading import Event
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -113,6 +114,50 @@ async def test_search_yields_while_the_embedding_catalog_is_locked(
         release_catalog.set()
 
     assert result.result()["answer"] == "retrieved"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("concurrent_change", ["rebind", "delete"])
+async def test_legacy_migration_does_not_overwrite_concurrent_changes(
+    catalog, tmp_path, monkeypatch, concurrent_change
+):
+    from deeptutor.services.config.knowledge_base_config import KnowledgeBaseConfigService
+
+    write_entry(tmp_path, embedding_selection=None)
+    kb_config = KnowledgeBaseConfigService(tmp_path / "kb_config.json")
+    service = RAGService(kb_base_dir=str(tmp_path))
+    search = AsyncMock(return_value={"answer": "retrieved"})
+    service._pipelines["llamaindex"] = SimpleNamespace(search=search)
+    loop = asyncio.get_running_loop()
+    migration_started = asyncio.Event()
+    release_migration = Event()
+
+    def load_catalog():
+        loop.call_soon_threadsafe(migration_started.set)
+        assert release_migration.wait(timeout=3)
+        return catalog
+
+    replacement = binding.binding_fields(selection("b"), get_embedding_config(selection("b")))
+    monkeypatch.setattr(binding, "load_catalog", load_catalog)
+
+    async with asyncio.TaskGroup() as tasks:
+        result = tasks.create_task(service.search("query", "kb", rewrite=False))
+        try:
+            await asyncio.wait_for(migration_started.wait(), timeout=5)
+            if concurrent_change == "rebind":
+                kb_config.set_kb_config("kb", replacement)
+            else:
+                kb_config.delete_kb_config("kb")
+        finally:
+            release_migration.set()
+
+    if concurrent_change == "rebind":
+        persisted = read_entry(tmp_path)
+        assert {key: persisted[key] for key in replacement} == replacement
+    else:
+        assert "kb" not in kb_config.get_all_configs()["knowledge_bases"]
+    assert result.result()["error_type"] == "embedding_binding_unavailable"
+    search.assert_not_awaited()
 
 
 @pytest.mark.asyncio

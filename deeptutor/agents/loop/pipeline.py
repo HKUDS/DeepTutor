@@ -305,6 +305,7 @@ class AgenticLoopPipeline:
         self._deferred_loader: DeferredToolLoader | None = None
         self._deferred_pool: list[Any] = []
         self._exec_enabled = False
+        self._rag_kb_snapshot: tuple[list[str], list[str]] | None = None
         self._kb_manifests: list[KbManifest] = []
         # A selected capability may require one specific tool on the first
         # internal loop round. Later rounds return to model-directed selection.
@@ -461,6 +462,13 @@ class AgenticLoopPipeline:
                 session_id=context.session_id or "direct",
                 turn_id=context.runtime.turn_id or self._workspace_key(context),
             )
+        selected_kbs = self._selected_kbs(context)
+        # Resolve membership once before composing tools, seeding, or building
+        # the prompt. Resolving a mounted KB can wait on the model catalog lock.
+        rag_kbs = (
+            await asyncio.to_thread(self._classify_rag_kbs, selected_kbs) if selected_kbs else []
+        )
+        self._rag_kb_snapshot = (selected_kbs, rag_kbs)
         await self._prepare_deferred_tools(context)
         await self._prepare_kb_manifests(context)
         self._exec_enabled = await self._exec_allowed(context)
@@ -970,12 +978,15 @@ class AgenticLoopPipeline:
         from deeptutor.services.rag.pipelines.pageindex.tools import build_sdk_tool_bundle
         from deeptutor.services.rag.provider_binding import resolve_bound_provider
 
+        def resolve_provider(kb: str) -> tuple[str, str, str]:
+            resource = resolve_kb(kb, require_write=False)
+            base_dir = str(resource.base_dir)
+            return resource.name, base_dir, resolve_bound_provider(base_dir, resource.name)
+
         bundles = []
         seen_providers: set[str] = set()
         for kb in self._selected_kbs(context):
-            resource = resolve_kb(kb, require_write=False)
-            base_dir = str(resource.base_dir)
-            provider = resolve_bound_provider(base_dir, resource.name)
+            name, base_dir, provider = await asyncio.to_thread(resolve_provider, kb)
             if provider not in {PAGEINDEX_PROVIDER, PAGEINDEX_OSS_PROVIDER}:
                 continue
             # Cloud tools are account-wide and OSS selection already permits at
@@ -986,7 +997,7 @@ class AgenticLoopPipeline:
                 (
                     kb,
                     await build_sdk_tool_bundle(
-                        resource.name,
+                        name,
                         base_dir,
                         provider=provider,
                     ),
@@ -2428,11 +2439,19 @@ class AgenticLoopPipeline:
 
     def _rag_kbs(self, context: UnifiedContext) -> list[str]:
         """Attached KBs served by rag; PageIndex KBs use their SDK tools."""
-        if not self._selected_kbs(context):
+        selected_kbs = self._selected_kbs(context)
+        snapshot = getattr(self, "_rag_kb_snapshot", None)
+        if snapshot is not None and snapshot[0] == selected_kbs:
+            return snapshot[1]
+        return self._classify_rag_kbs(selected_kbs)
+
+    @staticmethod
+    def _classify_rag_kbs(selected_kbs: list[str]) -> list[str]:
+        if not selected_kbs:
             return []
         from deeptutor.services.rag.pipelines.pageindex import is_pageindex_kb
 
-        return [kb for kb in self._selected_kbs(context) if not is_pageindex_kb(kb)]
+        return [kb for kb in selected_kbs if not is_pageindex_kb(kb)]
 
     def _capability_owned_kbs(self, context: UnifiedContext) -> set[str]:
         """Selected KBs consumed by an active capability's own tools (not rag).
