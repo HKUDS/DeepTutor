@@ -45,11 +45,12 @@ _WORD = re.compile(r"[A-Za-z]+")
 #: ``\begin`` or ``\pi``. Only in the second does a ``\\`` mean a row break
 #: rather than one escaped backslash — so only then is it preserved.
 _LATEX_HINT = re.compile(
-    r"(?<!\\)\$"
-    r"|(?<!\\)\\[\(\[\{]"
-    r"|(?<!\\)\\begin\s*\{|(?<!\\)\\end\s*\{"
-    r"|(?<!\\)\\(?:frac|sqrt|left|right|text|mathrm|mathbf|sum|int|partial|infty)\b"
-    r"|(?<!\\)\\(?:alpha|beta|gamma|delta|theta|lambda|mu|sigma|pi|times|cdot|nabla)\b"
+    r"(?<!\\)(?:\\\\)*\\(?:"
+    r"[\(\[\{]"
+    r"|begin\s*\{|end\s*\{"
+    r"|(?:frac|sqrt|left|right|text|mathrm|mathbf|sum|int|partial|infty)\b"
+    r"|(?:alpha|beta|gamma|delta|theta|lambda|mu|sigma|pi|times|cdot|nabla)\b"
+    r")"
 )
 
 #: LaTeX commands whose first letter is ``n`` or ``t``. ``\n``/``\t`` are the
@@ -112,10 +113,10 @@ def preserve_latex_escapes(text: str) -> str:
             index += 6
             continue
 
-        if following == "r" and text[index + 2 : index + 3] == "n":
-            # A Windows line ending written as escapes, not `\right`.
-            out.append(text[index : index + 3])
-            index += 3
+        if following == "r" and text[index + 2 : index + 4] == "\\n":
+            # A Windows line ending written as escapes (`\r\n`), not `\right`.
+            out.append(text[index : index + 4])
+            index += 4
             continue
 
         if following in "nt":

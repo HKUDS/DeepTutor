@@ -22,7 +22,9 @@ from deeptutor.services.llm.provider_core.openai_responses.parsing import (
 from deeptutor.services.llm.provider_core.tool_arguments import (
     load_tool_arguments,
     preserve_latex_escapes,
+    repair_tool_arguments,
 )
+from deeptutor.tools.ask_user import build_ask_user_preview
 
 
 @contextlib.contextmanager
@@ -149,3 +151,22 @@ def test_escaping_leaves_already_escaped_text_alone() -> None:
     raw = r'{"q": "\\alpha"}'
 
     assert preserve_latex_escapes(raw) == raw
+
+
+def test_dollar_math_with_properly_escaped_latex_is_not_double_escaped() -> None:
+    raw = r'{"q": "Solve $\\alpha + \\frac{1}{2}$", "bad": "a"b"}'
+
+    assert load_tool_arguments(raw)["q"] == r"Solve $\alpha + \frac{1}{2}$"
+
+    truncated_preview = r'{"questions": [{"prompt": "Solve $\\frac{1}{2}$ and \\alpha"'
+    preview = build_ask_user_preview(truncated_preview)
+    assert preview is not None
+    assert preview["questions"][0]["prompt"] == r"Solve $\frac{1}{2}$ and \alpha"
+
+
+def test_crlf_escape_is_preserved_and_literal_rn_is_not_mistaken_for_crlf() -> None:
+    crlf_raw = '{"q": "line1\\r\\nline2", "bad": "a"b"}'
+    assert load_tool_arguments(crlf_raw)["q"] == "line1\r\nline2"
+
+    literal_rn = r'{"q": "foo\rnbar", "bad": "a"b"}'
+    assert repair_tool_arguments(literal_rn)["q"] == r"foo\rnbar"
