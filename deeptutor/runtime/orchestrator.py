@@ -80,7 +80,7 @@ class ChatOrchestrator:
                     validate_pageindex_oss_selection,
                 )
 
-                validate_pageindex_oss_selection(context.knowledge_bases)
+                await asyncio.to_thread(validate_pageindex_oss_selection, context.knowledge_bases)
         except ValueError as exc:
             bus = StreamBus()
             await bus.error(

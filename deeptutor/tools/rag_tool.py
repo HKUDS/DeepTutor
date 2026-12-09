@@ -36,7 +36,7 @@ async def rag_search(
     if kb_base_dir is None:
         from deeptutor.multi_user.knowledge_access import resolve_for_rag
 
-        resource = resolve_for_rag(kb_name)
+        resource = await asyncio.to_thread(resolve_for_rag, kb_name)
         if resource is None:
             raise ValueError(f"Knowledge base '{kb_name}' is not accessible.")
         kb_base_dir = str(resource.base_dir)
