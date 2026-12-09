@@ -43,9 +43,13 @@ class TaskIDManager:
         """
         self.cleanup_old_tasks()
         with self._lock:
-            # If task already exists, return existing ID
-            if task_key in self._task_ids:
-                return self._task_ids[task_key]
+            # If the task is still running, return existing ID
+            existing = self._task_ids.get(task_key)
+            if existing is not None:
+                if self._task_metadata.get(existing, {}).get("status") == "running":
+                    return existing
+                # Finished: drop the stale record so cleanup can't unmap the new task
+                self._task_metadata.pop(existing, None)
 
             # Generate new ID
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
