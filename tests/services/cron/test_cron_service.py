@@ -319,15 +319,17 @@ async def test_edit_during_partner_run_survives_completion(tmp_path):
     assert not saved.delete_after_run
 
 
-def _force_due(service: CronService) -> None:
-    """Make every stored job due now, in the shared store as well as in memory."""
+def _force_due_in_order(service: CronService, *job_ids: str) -> None:
+    """Make the jobs due in the given order regardless of the clock or job IDs."""
+    first_due_at = _now_ms() - len(job_ids)
 
-    def due(raw):
-        raw["state"]["next_run_at_ms"] = _now_ms() - 10
-        return raw
+    for position, job_id in enumerate(job_ids):
 
-    for job in service.list_jobs():
-        service.repository.change(job.id, due)
+        def due(raw, next_run_at_ms=first_due_at + position):
+            raw["state"]["next_run_at_ms"] = next_run_at_ms
+            return raw
+
+        service.repository.change(job_id, due)
     service.reload()
 
 
@@ -353,7 +355,7 @@ async def test_job_cancelled_while_an_earlier_due_job_runs_does_not_fire(tmp_pat
             schedule=CronSchedule(kind="every", every_seconds=3600),
             owner=_chat_owner(),
         ).id
-    _force_due(leader)
+    _force_due_in_order(leader, jobs["first"], jobs["second"])
 
     await leader._tick()
 
@@ -391,7 +393,7 @@ async def test_job_edited_while_an_earlier_due_job_runs_uses_the_edit(tmp_path):
             schedule=CronSchedule(kind="every", every_seconds=3600),
             owner=owner,
         ).id
-    _force_due(leader)
+    _force_due_in_order(leader, jobs["first"], jobs["second"])
 
     await leader._tick()
 
