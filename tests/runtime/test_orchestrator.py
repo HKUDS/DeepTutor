@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from threading import Event
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -96,6 +97,39 @@ def _make_orchestrator(
 
 
 class TestOrchestratorRouting:
+    @pytest.mark.asyncio
+    async def test_knowledge_base_validation_yields_while_resolving_provider(self, monkeypatch):
+        loop = asyncio.get_running_loop()
+        validation_started = asyncio.Event()
+        release_validation = Event()
+
+        def validate(knowledge_bases):
+            assert knowledge_bases == ["account:kb:rfid"]
+            loop.call_soon_threadsafe(validation_started.set)
+            assert release_validation.wait(timeout=2), (
+                "Knowledge-base validation blocked the turn loop"
+            )
+
+        monkeypatch.setattr(
+            "deeptutor.services.rag.pipelines.pageindex.validate_pageindex_oss_selection",
+            validate,
+        )
+        orch = _make_orchestrator({"echo": _EchoCapability()})
+        ctx = UnifiedContext(
+            user_message="ping", active_capability="echo", knowledge_bases=["account:kb:rfid"]
+        )
+
+        async def receive():
+            return [event async for event in orch.handle(ctx)]
+
+        async with asyncio.TaskGroup() as tasks:
+            result = tasks.create_task(receive())
+            await asyncio.wait_for(validation_started.wait(), timeout=5)
+            assert not result.done()
+            release_validation.set()
+
+        assert any(event.type == StreamEventType.CONTENT for event in result.result())
+
     @pytest.mark.asyncio
     async def test_routes_to_active_capability(self) -> None:
         echo = _EchoCapability()

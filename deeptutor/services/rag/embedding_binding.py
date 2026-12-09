@@ -6,6 +6,7 @@ from the current catalog; changing the global default never changes a binding.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import replace
 from functools import wraps
 import logging
@@ -434,8 +435,11 @@ def with_kb_embedding(method):
             if snapshot is not None:
                 frozen_config = snapshot.embedding_config
         explicit = selection is not None
+        # Catalog reads can wait on a Windows file lock while settings are saved.
         if not explicit:
-            if migrate_binding(entry, Path(self.kb_base_dir) / kb_name):
+            if not entry.get("embedding_selection") and await asyncio.to_thread(
+                migrate_binding, entry, Path(self.kb_base_dir) / kb_name
+            ):
                 service.set_kb_config(
                     kb_name, {k: v for k, v in entry.items() if k.startswith("embedding_")}
                 )
@@ -450,7 +454,8 @@ def with_kb_embedding(method):
                     return await method(self, *args, **kwargs)
         try:
             if selection:
-                status, config = binding_status(
+                status, config = await asyncio.to_thread(
+                    binding_status,
                     {**entry, "embedding_selection": selection},
                     kb_dir=Path(self.kb_base_dir) / kb_name,
                 )
@@ -471,14 +476,14 @@ def with_kb_embedding(method):
                 elif explicit:
                     # A deliberate rebuild resolves the selected catalog entry,
                     # not a width inherited from a previous inferred index.
-                    config = get_embedding_config(selection)
+                    config = await asyncio.to_thread(get_embedding_config, selection)
             else:
-                selection = default_selection()
+                selection = await asyncio.to_thread(default_selection)
                 if selection is None:
                     # Preserve legacy callers and installations without a
                     # configured catalog. The pipeline retains its own checks.
                     return await method(self, *args, **kwargs)
-                config = get_embedding_config(selection)
+                config = await asyncio.to_thread(get_embedding_config, selection)
         except ValueError as exc:
             if method.__name__ != "search":
                 raise

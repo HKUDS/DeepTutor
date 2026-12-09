@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from copy import deepcopy
 import json
+from threading import Event
 from types import SimpleNamespace
 
 import pytest
@@ -77,6 +78,41 @@ def write_entry(root, name="kb", model="a", **overrides):
 
 def read_entry(root, name="kb"):
     return json.loads((root / "kb_config.json").read_text())["knowledge_bases"][name]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("legacy", [False, True])
+async def test_search_yields_while_the_embedding_catalog_is_locked(
+    catalog, tmp_path, monkeypatch, legacy
+):
+    if legacy:
+        write_entry(tmp_path, embedding_selection=None)
+    else:
+        write_entry(tmp_path)
+    loop = asyncio.get_running_loop()
+    catalog_read_started = asyncio.Event()
+    release_catalog = Event()
+
+    def load_catalog():
+        loop.call_soon_threadsafe(catalog_read_started.set)
+        assert release_catalog.wait(timeout=2), "Catalog read blocked the search event loop"
+        return catalog
+
+    async def search(**_kwargs):
+        assert get_embedding_config().model == "embed-a"
+        return {"answer": "retrieved"}
+
+    monkeypatch.setattr(binding, "load_catalog", load_catalog)
+    service = RAGService(kb_base_dir=str(tmp_path))
+    service._pipelines["llamaindex"] = SimpleNamespace(search=search)
+
+    async with asyncio.TaskGroup() as tasks:
+        result = tasks.create_task(service.search("query", "kb", rewrite=False))
+        await asyncio.wait_for(catalog_read_started.wait(), timeout=5)
+        assert not result.done()
+        release_catalog.set()
+
+    assert result.result()["answer"] == "retrieved"
 
 
 @pytest.mark.asyncio
