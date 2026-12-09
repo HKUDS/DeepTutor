@@ -1186,6 +1186,8 @@ export default function ChatWorkspace() {
       ],
     );
   const lastMessage = state.messages[state.messages.length - 1];
+  const showTranscript = hasMessages && !sessionLoading && !sessionLoadFailed;
+  const transcriptKey = showTranscript ? `${sessionIdParam ?? ""}:${state.sessionKey}` : undefined;
   const [scrolledAway, setScrolledAway] = useState(false);
   const {
     containerRef: messagesContainerRef,
@@ -1194,12 +1196,13 @@ export default function ChatWorkspace() {
     scrollToBottom,
     handleScroll: handleMessagesScroll,
   } = useChatAutoScroll({
-    hasMessages,
+    hasMessages: showTranscript,
     isStreaming: state.isStreaming,
     composerHeight,
     messageCount: state.messages.length,
     lastMessageContent: lastMessage?.content,
     lastEventCount: lastMessage?.events?.length,
+    transcriptKey,
     onScrollAwayChange: setScrolledAway,
   });
 
@@ -2836,7 +2839,7 @@ export default function ChatWorkspace() {
                     />
                   </div>
                 </div>
-              ) : !hasMessages ? (
+              ) : !showTranscript ? (
                 // Clipped rather than pushed under the header when a short
                 // window leaves the greeting no room.
                 <div className="flex w-full flex-1 min-h-0 items-end justify-center overflow-hidden pb-14 animate-fade-in px-6">
@@ -2977,7 +2980,7 @@ export default function ChatWorkspace() {
                 </div>
               )}
 
-              {hasMessages && scrolledAway ? (
+              {showTranscript && scrolledAway ? (
                 <div className="mx-auto flex w-full max-w-[960px] shrink-0 justify-end px-6 pb-1">
                   <button
                     type="button"

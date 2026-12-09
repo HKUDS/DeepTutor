@@ -569,6 +569,63 @@ describe('ChatWorkspace smoke', () => {
     expect(top).toBe(1200)
   })
 
+  it('does not carry the jump action across a loading, cached, or empty conversation', async () => {
+    const messages: MessageItem[] = [{ id: 1, role: 'user', content: 'A long conversation' }]
+    applyState({ sessionId: 'first', sessionKey: 'first', messages })
+    fixture.routeSessionId = 'first'
+    const view = renderWorkspace()
+    await act(async () => {})
+    const jumpButton = () => screen.queryByRole('button', { name: 'Jump to latest' })
+    const reportUpwardScroll = () => {
+      const transcript = screen.getByTestId('message-list').closest<HTMLDivElement>('[data-chat-scroll-root]')!
+      let top = 800
+      Object.defineProperties(transcript, {
+        clientHeight: { configurable: true, get: () => 200 },
+        scrollHeight: { configurable: true, get: () => 1000 },
+        scrollTop: {
+          configurable: true,
+          get: () => top,
+          set: (value: number) => { top = Math.min(value, 800) },
+        },
+      })
+      applyState({ isStreaming: !fixture.adapter.state.isStreaming })
+      view.rerender(<ChatWorkspace />)
+      top = 400
+      fireEvent.scroll(transcript)
+      expect(jumpButton()).toBeVisible()
+    }
+
+    reportUpwardScroll()
+    let finishLoading!: (messages: never[]) => void
+    fixture.adapter.loadSession.mockImplementationOnce(() => new Promise(resolve => { finishLoading = resolve }))
+    fixture.routeSessionId = 'second'
+    view.rerender(<ChatWorkspace />)
+    expect(screen.queryByTestId('message-list')).not.toBeInTheDocument()
+    expect(jumpButton()).not.toBeInTheDocument()
+    applyState({ sessionId: 'second', sessionKey: 'second' })
+    await act(async () => finishLoading([]))
+    view.rerender(<ChatWorkspace />)
+    expect(jumpButton()).not.toBeInTheDocument()
+
+    reportUpwardScroll()
+    fixture.adapter.showCachedSession.mockImplementationOnce(() => {
+      applyState({ sessionId: 'cached', sessionKey: 'cached' })
+      return true
+    })
+    fixture.routeSessionId = 'cached'
+    view.rerender(<ChatWorkspace />)
+    await act(async () => {})
+    view.rerender(<ChatWorkspace />)
+    expect(jumpButton()).not.toBeInTheDocument()
+
+    reportUpwardScroll()
+    fixture.routeSessionId = null
+    applyState({ sessionId: null, sessionKey: 'draft:general', messages: [] })
+    view.rerender(<ChatWorkspace />)
+    expect(screen.queryByTestId('message-list')).not.toBeInTheDocument()
+    expect(jumpButton()).not.toBeInTheDocument()
+  })
+
   it('walks the streaming turn: sent → streaming → done', async () => {
     const view = renderWorkspace()
     await waitFor(() => expect(fixture.adapter.newSession).toHaveBeenCalled())

@@ -9,6 +9,7 @@ interface AutoScrollOptions {
   messageCount: number;
   lastMessageContent?: string;
   lastEventCount?: number;
+  transcriptKey?: string;
   onScrollAwayChange?: (scrolledAway: boolean) => void;
 }
 
@@ -19,13 +20,13 @@ interface AutoScrollOptions {
  */
 export function useChatAutoScroll({
   hasMessages, isStreaming, composerHeight, messageCount,
-  lastMessageContent, lastEventCount, onScrollAwayChange,
+  lastMessageContent, lastEventCount, transcriptKey, onScrollAwayChange,
 }: AutoScrollOptions) {
   const containerRef = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const shouldAutoScrollRef = useRef(true);
   const scrolledAwayRef = useRef(false);
-  const positionRef = useRef({ top: 0, height: 0, viewport: 0 });
+  const previousTopRef = useRef(0);
 
   const reportScrollAway = useCallback((scrolledAway: boolean) => {
     if (!onScrollAwayChange || scrolledAwayRef.current === scrolledAway) return;
@@ -34,12 +35,12 @@ export function useChatAutoScroll({
   }, [onScrollAwayChange]);
 
   const rememberPosition = useCallback((container: HTMLDivElement) => {
-    positionRef.current = {
-      top: container.scrollTop,
-      height: container.scrollHeight,
-      viewport: container.clientHeight,
-    };
-  }, []);
+    previousTopRef.current = container.scrollTop;
+    if (container.scrollHeight <= container.clientHeight) {
+      shouldAutoScrollRef.current = true;
+      reportScrollAway(false);
+    }
+  }, [reportScrollAway]);
 
   const pinToBottom = useCallback(() => {
     const container = containerRef.current;
@@ -50,34 +51,36 @@ export function useChatAutoScroll({
   }, [rememberPosition, reportScrollAway]);
 
   useLayoutEffect(() => {
+    shouldAutoScrollRef.current = true;
+    previousTopRef.current = 0;
+    reportScrollAway(false);
+  }, [transcriptKey, reportScrollAway]);
+
+  useLayoutEffect(() => {
     if (hasMessages && shouldAutoScrollRef.current) pinToBottom();
-  }, [pinToBottom, hasMessages, isStreaming, messageCount,
+  }, [pinToBottom, hasMessages, transcriptKey, isStreaming, messageCount,
     lastMessageContent, lastEventCount, composerHeight]);
 
   const handleScroll = useCallback(() => {
     const container = containerRef.current;
     if (!container) return;
-    const previous = positionRef.current;
     // The browser clamps scrollTop when content shrinks. That is not a user
     // gesture. Growth never moves it (overflow-anchor: none), so whatever the
     // layout did, the position without the reader is at most the new maximum.
     // Comparing against that keeps a scrollbar drag during streaming, when the
     // reply grows between the drag and its scroll event, a gesture (#2072).
     const max = Math.max(0, container.scrollHeight - container.clientHeight);
-    const expected = Math.min(previous.top, max);
+    const expected = Math.min(previousTopRef.current, max);
     const movement = container.scrollTop - expected;
     const remaining = max - container.scrollTop;
-    if (movement < -4) {
+    if (movement < 0) {
       shouldAutoScrollRef.current = false;
-    } else if (
-      remaining < 80 &&
-      (shouldAutoScrollRef.current || movement > 4 || (remaining <= 1 && movement > 0))
-    ) {
+      reportScrollAway(true);
+    } else if (movement > 0 && remaining < 1) {
+      // Scroll dimensions are rounded, but scrollTop can be fractional.
       shouldAutoScrollRef.current = true;
       reportScrollAway(false);
     }
-    // Opening a disclosure can pause following without moving the viewport.
-    if (movement < 0 && !shouldAutoScrollRef.current) reportScrollAway(true);
     rememberPosition(container);
   }, [rememberPosition, reportScrollAway]);
 
@@ -148,7 +151,7 @@ export function useChatAutoScroll({
       container.removeEventListener("pointerdown", onPointerDown, true);
       if (rafId) cancelAnimationFrame(rafId);
     };
-  }, [hasMessages, pinToBottom, rememberPosition]);
+  }, [hasMessages, transcriptKey, pinToBottom, rememberPosition]);
 
   const scrollToBottom = useCallback((_behavior: ScrollBehavior) => {
     void _behavior;
