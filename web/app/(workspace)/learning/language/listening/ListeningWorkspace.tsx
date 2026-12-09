@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowLeft, Ellipsis, ExternalLink, Eye, EyeOff, FolderOpen, Headphones, Loader2, Repeat1 } from 'lucide-react'
+import { ArrowLeft, Clock, Ellipsis, ExternalLink, Eye, EyeOff, FolderOpen, Headphones, Loader2, Repeat1 } from 'lucide-react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FeaturePage, PageHeader, pageActionClass } from '@/components/layout/FeaturePage'
@@ -15,12 +15,13 @@ import { ApiError } from '@/shared/api/errors'
 import { Button } from '@/shared/ui/Button'
 import { Tooltip } from '@/shared/ui/Tooltip'
 import { useMenuPopover } from '@/shared/ui/useMenuPopover'
+import { CaptionOffsetEditor } from './CaptionOffsetEditor'
 import { CaptionRangeEditor, type CaptionRangeDraft } from './CaptionRangeEditor'
 import { ListeningCaptionList } from './ListeningCaptionList'
 import { ListeningPlayer } from './ListeningPlayer'
 import type { ListeningPlayback, ReportListeningPlayback } from './ListeningPlaybackControls'
 import { readCaptionFile } from './caption-file'
-import { captionRangeTimes } from './caption-timing'
+import { captionRangeTimes, formatCaptionOffset, normalizeCaptionOffset, shiftCaptionCues } from './caption-timing'
 import {
   audioFileAccept,
   createListeningSession,
@@ -38,6 +39,8 @@ import {
 } from './media'
 import styles from './listening.module.css'
 import { useListeningLoop } from './useListeningLoop'
+
+const OFFSET_SAVE_DELAY_MS = 400
 
 type CaptionImport = {
   sessionId: string
@@ -197,11 +200,15 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   const videoInput = useRef<HTMLInputElement>(null)
   const captionInput = useRef<HTMLInputElement>(null)
   const rangeTrigger = useRef<HTMLButtonElement>(null)
+  const offsetTrigger = useRef<HTMLButtonElement>(null)
   const rangeEditorId = useId()
+  const offsetEditorId = useId()
   const focusCaptionImport = useRef(false)
   const importRequest = useRef<AbortController | null>(null)
   const retryImport = useRef<{ key: string; requestId: string } | null>(null)
   const captionRequest = useRef<AbortController | null>(null)
+  const offsetSaveTimer = useRef<number | null>(null)
+  const offsetSaveRequest = useRef<AbortController | null>(null)
   const [session, setSession] = useState<{ id: string; media: ListeningMedia; title?: string } | null>(null)
   const [loadError, setLoadError] = useState(false)
   const [failedMedia, setFailedMedia] = useState<ListeningMedia | null>(null)
@@ -216,6 +223,8 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   const [captionImport, setCaptionImport] = useState<CaptionImport | null>(null)
   const [captionsHidden, setCaptionsHidden] = useState(false)
   const [rangeDraft, setRangeDraft] = useState<CaptionRangeDraft | null>(null)
+  const [offsetEditorOpen, setOffsetEditorOpen] = useState(false)
+  const [remoteCaptionOffset, setRemoteCaptionOffset] = useState<{ source: ListeningSource; offset: number } | null>(null)
   const captionSessionId = session?.id
   const activeCaptionImport = captionImport?.sessionId === captionSessionId ? captionImport : null
   const media = session?.media ?? null
@@ -301,6 +310,12 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
       request.abort()
       captionRequest.current?.abort()
       captionRequest.current = null
+      if (offsetSaveTimer.current !== null) {
+        window.clearTimeout(offsetSaveTimer.current)
+        offsetSaveTimer.current = null
+      }
+      offsetSaveRequest.current?.abort()
+      offsetSaveRequest.current = null
     }
   }, [captionSessionId])
 
@@ -318,6 +333,43 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
     return () => request.abort()
   }, [remoteVideo])
 
+  function cancelPendingOffsetSave() {
+    if (offsetSaveTimer.current !== null) {
+      window.clearTimeout(offsetSaveTimer.current)
+      offsetSaveTimer.current = null
+    }
+    offsetSaveRequest.current?.abort()
+    offsetSaveRequest.current = null
+  }
+
+  function updateCaptionOffset(nextOffset: number) {
+    const normalized = normalizeCaptionOffset(nextOffset)
+    if (importedTrack && captionSessionId) {
+      if (captionRequest.current) return
+      const updatedTrack: ListeningCaptionTrack = { ...importedTrack, offset_seconds: normalized }
+      setCaptionImport({ sessionId: captionSessionId, status: 'ready', track: updatedTrack })
+      cancelPendingOffsetSave()
+      offsetSaveTimer.current = window.setTimeout(() => {
+        offsetSaveTimer.current = null
+        const request = new AbortController()
+        offsetSaveRequest.current = request
+        void saveListeningCaptionTrack(captionSessionId, updatedTrack, request.signal).catch(() => {
+          if (!request.signal.aborted) {
+            setCaptionImport(current => current?.sessionId === captionSessionId
+              ? { ...current, status: 'save-error' }
+              : current)
+          }
+        }).finally(() => {
+          if (offsetSaveRequest.current === request) offsetSaveRequest.current = null
+        })
+      }, OFFSET_SAVE_DELAY_MS)
+      return
+    }
+    if (remoteVideo) {
+      setRemoteCaptionOffset({ source: remoteVideo, offset: normalized })
+    }
+  }
+
   function selectCaptionFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0]
     event.currentTarget.value = ''
@@ -326,18 +378,22 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
 
   async function changeCaptionFile(file?: File) {
     if (!captionSessionId || !activeCaptionImport || captionRequest.current) return
+    cancelPendingOffsetSave()
     const request = new AbortController()
     captionRequest.current = request
     setCaptionImport({ ...activeCaptionImport, status: file ? 'importing' : 'removing' })
     let errorStatus: CaptionImport['status'] = 'invalid-file'
     try {
-      const track = file ? { name: file.name, cues: await readCaptionFile(file) } : undefined
+      const track = file ? { name: file.name, cues: await readCaptionFile(file), offset_seconds: 0 } : undefined
       if (request.signal.aborted) return
       errorStatus = 'save-error'
       if (track) await saveListeningCaptionTrack(captionSessionId, track, request.signal)
       else await removeListeningCaptionTrack(captionSessionId, request.signal)
       if (request.signal.aborted) return
-      if (!track) focusCaptionImport.current = true
+      if (!track) {
+        focusCaptionImport.current = true
+        setOffsetEditorOpen(false)
+      }
       setCaptionImport({ sessionId: captionSessionId, status: 'ready', track })
     } catch {
       if (!request.signal.aborted) {
@@ -404,7 +460,13 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   const title = session?.title?.trim() || (media && ('name' in media ? media.name : media.video_id))
   const importedTrack = activeCaptionImport?.track
   const captionCues = importedTrack?.cues ?? currentCaptions?.captions?.cues
-  const captionRows = useMemo(() => [...(captionCues ?? [])].sort((a, b) => a.start_seconds - b.start_seconds), [captionCues])
+  const captionOffset = importedTrack
+    ? normalizeCaptionOffset(importedTrack.offset_seconds ?? 0)
+    : remoteVideo && remoteCaptionOffset?.source === remoteVideo
+      ? remoteCaptionOffset.offset
+      : 0
+  const sortedCaptionCues = useMemo(() => [...(captionCues ?? [])].sort((a, b) => a.start_seconds - b.start_seconds), [captionCues])
+  const captionRows = useMemo(() => shiftCaptionCues(sortedCaptionCues, captionOffset), [sortedCaptionCues, captionOffset])
   const {
     loopIndex, rangeLoop, canLoop, toggleLoop, startRangeLoop, stopRangeLoop, seek, onNativeSeek,
     skipGaps, canSkipGaps, toggleSkipGaps,
@@ -417,11 +479,16 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   const canStartRange = chosenRange !== null && Boolean(captionRangeTimes(captionRows, chosenRange, duration)) &&
     (!rangeLoop || chosenRange.firstIndex !== rangeLoop.firstIndex || chosenRange.lastIndex !== rangeLoop.lastIndex)
   const rangeLabel = t('languageLearning.listening.rangeRepeat')
+  const offsetLabel = t('languageLearning.listening.captionOffset')
 
   function closeRangeEditor() {
     setRangeDraft(null)
     rangeTrigger.current?.focus()
   }
+
+  const closeOffsetEditor = useCallback(() => {
+    setOffsetEditorOpen(false)
+  }, [])
 
   const selectRangeCaption = useCallback((index: number) => {
     setRangeDraft(current => {
@@ -534,7 +601,7 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
           >
             <input ref={captionInput} type="file" accept=".vtt,.srt" hidden onChange={selectCaptionFile} />
             <div className={hasCaptions
-              ? 'flex shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-border px-4 py-2'
+              ? 'relative flex shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-border px-4 py-2'
               : 'flex min-h-56 flex-1 flex-col items-center justify-center gap-4 px-6 py-10 text-center'}
             >
               {hasCaptions && (
@@ -576,14 +643,39 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
                           aria-controls={rangeEditor ? rangeEditorId : undefined}
                           data-active={rangeLoop !== null}
                           disabled={!playback}
-                          onClick={() => setRangeDraft(rangeEditor ? null : {
-                            cues: captionRows,
-                            firstIndex: rangeLoop?.firstIndex ?? null,
-                            lastIndex: rangeLoop?.lastIndex ?? null,
-                            picking: rangeLoop ? null : 'start',
-                          })}
+                          onClick={() => {
+                            if (!rangeEditor) setOffsetEditorOpen(false)
+                            setRangeDraft(rangeEditor ? null : {
+                              cues: captionRows,
+                              firstIndex: rangeLoop?.firstIndex ?? null,
+                              lastIndex: rangeLoop?.lastIndex ?? null,
+                              picking: rangeLoop ? null : 'start',
+                            })
+                          }}
                         >
                           {`${PLAYBACK_RANGE_MARKERS.start}–${PLAYBACK_RANGE_MARKERS.end}`}
+                        </Button>
+                      </Tooltip>
+                      <Tooltip label={offsetLabel}>
+                        <Button
+                          ref={offsetTrigger}
+                          variant="ghost"
+                          size="sm"
+                          className={`${captionOffset !== 0 ? 'gap-1 px-2' : 'w-9 px-0'} tabular-nums aria-expanded:bg-muted data-[active=true]:bg-primary/10 data-[active=true]:text-primary`}
+                          aria-label={offsetLabel}
+                          aria-haspopup="dialog"
+                          aria-expanded={offsetEditorOpen}
+                          aria-controls={offsetEditorOpen ? offsetEditorId : undefined}
+                          data-active={captionOffset !== 0}
+                          onClick={() => {
+                            if (!offsetEditorOpen) setRangeDraft(null)
+                            setOffsetEditorOpen(open => !open)
+                          }}
+                        >
+                          <Clock size={16} aria-hidden />
+                          {captionOffset !== 0 && (
+                            <span className="font-mono text-xs">{formatCaptionOffset(captionOffset)}</span>
+                          )}
                         </Button>
                       </Tooltip>
                     </>
@@ -640,6 +732,15 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
                 >
                   {t(captionErrorKey)}
                 </p>
+              )}
+              {offsetEditorOpen && hasCaptions && media.provider !== 'bilibili' && (
+                <CaptionOffsetEditor
+                  id={offsetEditorId}
+                  offsetSeconds={captionOffset}
+                  triggerRef={offsetTrigger}
+                  onChange={updateCaptionOffset}
+                  onClose={closeOffsetEditor}
+                />
               )}
             </div>
             {rangeEditor && (

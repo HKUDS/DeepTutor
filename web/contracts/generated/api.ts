@@ -15231,6 +15231,11 @@ export interface components {
       readonly cues: readonly components["schemas"]["ImportedCaptionCue"][];
       /** Name */
       readonly name: string;
+      /**
+       * Offset Seconds
+       * @default 0
+       */
+      readonly offset_seconds: number;
     };
     /** ListeningLocalMedia */
     readonly ListeningLocalMedia: {

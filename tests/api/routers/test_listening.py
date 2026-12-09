@@ -229,16 +229,21 @@ def test_saved_caption_track_can_be_reloaded_replaced_and_removed(client, tmp_pa
     assert client.put(url, json=track).status_code == 204
     loaded = client.get(url)
     assert loaded.headers["Cache-Control"] == "private, no-store"
-    assert loaded.json() == track
+    assert loaded.json() == {**track, "offset_seconds": 0}
     assert client.get(other_url).json() is None
+
+    shifted = {**track, "offset_seconds": -1.5}
+    assert client.put(url, json=shifted).status_code == 204
+    assert client.get(url).json() == shifted
 
     invalid = {**track, "cues": [{"start_seconds": 2, "end_seconds": 1, "text": "Invalid"}]}
     assert client.put(url, json=invalid).status_code == 422
-    assert client.get(url).json() == track
+    assert client.put(url, json={**track, "offset_seconds": 9999}).status_code == 422
+    assert client.get(url).json() == shifted
 
     replacement = {**track, "name": "replacement.srt"}
     assert client.put(url, json=replacement).status_code == 204
-    assert client.get(url).json() == replacement
+    assert client.get(url).json() == {**replacement, "offset_seconds": 0}
     assert client.delete(url).status_code == 204
     assert client.delete(url).status_code == 204
     assert client.get(url).json() is None

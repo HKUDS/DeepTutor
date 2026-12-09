@@ -203,7 +203,9 @@ it('keeps imported subtitles within the open listening session', async () => {
   await user.upload(subtitleInput, file)
   expect(await screen.findByText('First audio caption.')).toBeInTheDocument()
   expect(savedTracks.get('/api/listening/sessions/first/captions')).toEqual({
-    name: 'first.vtt', cues: [{ start_seconds: 1, end_seconds: 3, text: 'First audio caption.' }],
+    name: 'first.vtt',
+    cues: [{ start_seconds: 1, end_seconds: 3, text: 'First audio caption.' }],
+    offset_seconds: 0,
   })
 
   const buffer = await file.arrayBuffer()
@@ -873,4 +875,109 @@ it('uses the YouTube player state, time and available playback rates', async () 
   } finally {
     vi.unstubAllGlobals()
   }
+})
+
+it('shifts imported caption timing in 0.5s steps, syncs playback, and persists the offset', async () => {
+  const preferences: SessionSummary['preferences'] = {
+    listening_media: { provider: 'local', kind: 'audio', name: 'Offset.mp3', media_type: 'audio/mpeg', attachment_id: 'file' },
+  }
+  vi.mocked(getSessionOrganization).mockResolvedValue({ preferences } as SessionSummary)
+  const savedTracks = new Map<string, unknown>([[
+    '/api/listening/sessions/offset-session/captions',
+    {
+      name: 'offset.srt',
+      offset_seconds: 0,
+      cues: [
+        { start_seconds: 0.25, end_seconds: 2.0, text: 'Opening line.' },
+        { start_seconds: 5.0, end_seconds: 8.0, text: 'Second line.' },
+      ],
+    },
+  ]])
+  vi.mocked(requestJson).mockImplementation(async path => savedTracks.get(String(path)) ?? null)
+  vi.mocked(requestVoid).mockImplementation(async (path, options) => {
+    if (options?.method === 'PUT') savedTracks.set(String(path), JSON.parse(String(options.body)))
+  })
+
+  const user = userEvent.setup()
+  const { rerender } = render(<ListeningWorkspace key="first" sessionId="offset-session" />)
+  const audio = await screen.findByLabelText<HTMLAudioElement>('Offset.mp3')
+  await screen.findByText('Second line.')
+  Object.defineProperties(audio, { duration: { value: 30 }, paused: { value: true, writable: true } })
+  audio.currentTime = 5.5
+  fireEvent.loadedMetadata(audio)
+
+  const secondRow = screen.getByText('Second line.').closest('li')!
+  expect(secondRow).toHaveAttribute('aria-current', 'true')
+
+  const trigger = screen.getByRole('button', { name: 'Subtitle timing offset' })
+  expect(trigger).toHaveAttribute('data-active', 'false')
+  await user.click(trigger)
+  expect(trigger).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByRole('dialog', { name: 'Subtitle timing offset' })).toBeInTheDocument()
+  const slider = screen.getByRole<HTMLInputElement>('slider', { name: 'Subtitle timing offset' })
+  expect(slider).toHaveValue('0')
+  expect(slider).toHaveAttribute('aria-valuetext', '0.0s')
+  expect(screen.getByRole('status')).toHaveTextContent('0.0s')
+  expect(screen.getByRole('button', { name: 'Reset timing offset' })).toBeDisabled()
+
+  // Dragging the slider updates the offset immediately, and +0.5s / -0.5s buttons fine-tune it.
+  fireEvent.change(slider, { target: { value: '1.5' } })
+  expect(screen.getByRole('status')).toHaveTextContent('+1.5s')
+  await user.click(screen.getByRole('button', { name: 'Shift subtitles earlier by 0.5 seconds' }))
+  expect(screen.getByRole('status')).toHaveTextContent('+1.0s')
+  expect(slider).toHaveValue('1')
+  expect(trigger).toHaveAttribute('data-active', 'true')
+  expect(trigger).toHaveTextContent('+1.0s')
+  expect(secondRow).not.toHaveAttribute('aria-current')
+
+  // Clicking outside closes the popover; clicking the shifted timestamp seeks to 6.0s.
+  fireEvent.pointerDown(document.body)
+  expect(screen.queryByRole('dialog', { name: 'Subtitle timing offset' })).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Jump to 0:06' }))
+  expect(audio.currentTime).toBe(6)
+  fireEvent.seeked(audio)
+  expect(secondRow).toHaveAttribute('aria-current', 'true')
+
+  // Debounced persistence saves the updated offset_seconds.
+  await waitFor(() => expect(savedTracks.get('/api/listening/sessions/offset-session/captions')).toEqual({
+    name: 'offset.srt',
+    offset_seconds: 1,
+    cues: [
+      { start_seconds: 0.25, end_seconds: 2.0, text: 'Opening line.' },
+      { start_seconds: 5.0, end_seconds: 8.0, text: 'Second line.' },
+    ],
+  }))
+
+  // Reopening the session restores the persisted offset.
+  rerender(<ListeningWorkspace key="reopened" sessionId="offset-session" />)
+  const reopenedAudio = await screen.findByLabelText<HTMLAudioElement>('Offset.mp3')
+  await screen.findByText('Second line.')
+  Object.defineProperty(reopenedAudio, 'duration', { value: 30 })
+  fireEvent.loadedMetadata(reopenedAudio)
+  const reopenedTrigger = screen.getByRole('button', { name: 'Subtitle timing offset' })
+  expect(reopenedTrigger).toHaveAttribute('data-active', 'true')
+  expect(reopenedTrigger).toHaveTextContent('+1.0s')
+  expect(screen.getByRole('button', { name: 'Jump to 0:06' })).toBeInTheDocument()
+
+  // Shift earlier past zero: Opening line clamps to 0:00, and resetting restores original 0.25s.
+  await user.click(reopenedTrigger)
+  const reopenedSlider = screen.getByRole<HTMLInputElement>('slider', { name: 'Subtitle timing offset' })
+  fireEvent.change(reopenedSlider, { target: { value: '-0.5' } })
+  expect(screen.getByRole('status')).toHaveTextContent('-0.5s')
+  await user.click(screen.getByRole('button', { name: 'Jump to 0:00' }))
+  expect(reopenedAudio.currentTime).toBe(0)
+
+  await user.click(reopenedTrigger)
+  await user.click(screen.getByRole('button', { name: 'Reset timing offset' }))
+  expect(screen.getByRole('status')).toHaveTextContent('0.0s')
+  expect(reopenedTrigger).toHaveAttribute('data-active', 'false')
+
+  // Escape closes the popover and returns focus to the trigger.
+  await user.keyboard('{Escape}')
+  expect(reopenedTrigger).toHaveFocus()
+  expect(reopenedTrigger).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.queryByRole('dialog', { name: 'Subtitle timing offset' })).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Jump to 0:00' }))
+  expect(reopenedAudio.currentTime).toBe(0.25)
 })

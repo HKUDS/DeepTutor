@@ -3,6 +3,36 @@ import type { PlaybackRange } from './media'
 
 export type CaptionRange = { firstIndex: number; lastIndex: number }
 const MIN_CAPTION_GAP_SECONDS = 1.5
+export const CAPTION_OFFSET_STEP_SECONDS = 0.5
+export const MAX_CAPTION_OFFSET_SECONDS = 3600
+
+function roundSeconds(value: number) {
+  const rounded = Math.round(value * 1000) / 1000
+  return rounded === 0 ? 0 : rounded
+}
+
+export function normalizeCaptionOffset(seconds: number) {
+  if (!Number.isFinite(seconds)) return 0
+  return roundSeconds(Math.max(-MAX_CAPTION_OFFSET_SECONDS, Math.min(MAX_CAPTION_OFFSET_SECONDS, seconds)))
+}
+
+export function formatCaptionOffset(seconds: number) {
+  const normalized = normalizeCaptionOffset(seconds)
+  const sign = normalized > 0 ? '+' : ''
+  return `${sign}${normalized.toFixed(1)}s`
+}
+
+export function shiftCaptionCues<T extends SchemaCaptionCue>(cues: readonly T[], offsetSeconds: number): readonly T[] {
+  const offset = normalizeCaptionOffset(offsetSeconds)
+  if (offset === 0) return cues
+  return cues.map(cue => {
+    const start = Math.max(0, roundSeconds(cue.start_seconds + offset))
+    const end = cue.end_seconds === undefined || cue.end_seconds === null
+      ? cue.end_seconds
+      : Math.max(0, roundSeconds(cue.end_seconds + offset))
+    return { ...cue, start_seconds: start, end_seconds: end }
+  })
+}
 
 export function captionEndTime(cues: readonly SchemaCaptionCue[], index: number) {
   return cues[index].end_seconds ?? cues[index + 1]?.start_seconds

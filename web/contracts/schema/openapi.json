@@ -7248,6 +7248,13 @@
             "pattern": "(?i)\\.(vtt|srt)$",
             "title": "Name",
             "type": "string"
+          },
+          "offset_seconds": {
+            "default": 0,
+            "maximum": 3600.0,
+            "minimum": -3600.0,
+            "title": "Offset Seconds",
+            "type": "number"
           }
         },
         "required": [

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { readCaptionFile, splitCaptionTranslation } from '@/app/(workspace)/learning/language/listening/caption-file'
+import { formatCaptionOffset, normalizeCaptionOffset, shiftCaptionCues } from '@/app/(workspace)/learning/language/listening/caption-timing'
 
 describe('listening caption file import', () => {
   it('reads WebVTT cue IDs, time ranges, settings, and multiline payloads', async () => {
@@ -63,5 +64,37 @@ describe('listening caption translation display', () => {
     'Hello.\n你好。\nHow are you?',
   ])('preserves captions that do not have a clear script boundary', text => {
     expect(splitCaptionTranslation(text)).toBeNull()
+  })
+})
+
+describe('listening caption timing offset', () => {
+  it('formats and normalizes offsets without negative zero', () => {
+    expect(normalizeCaptionOffset(-0)).toBe(0)
+    expect(normalizeCaptionOffset(0.1 + 0.2)).toBe(0.3)
+    expect(normalizeCaptionOffset(9999)).toBe(3600)
+    expect(normalizeCaptionOffset(-9999)).toBe(-3600)
+    expect(formatCaptionOffset(0)).toBe('0.0s')
+    expect(formatCaptionOffset(-0)).toBe('0.0s')
+    expect(formatCaptionOffset(0.5)).toBe('+0.5s')
+    expect(formatCaptionOffset(-1.5)).toBe('-1.5s')
+  })
+
+  it('shifts cue timestamps, clamps negative values to zero, and preserves long video timestamps', () => {
+    const cues = [
+      { start_seconds: 0.25, end_seconds: 1.5, text: 'Intro' },
+      { start_seconds: 4000, end_seconds: 4005, text: 'Long video' },
+      { start_seconds: 10, text: 'Open ended' },
+    ]
+    expect(shiftCaptionCues(cues, 0)).toBe(cues)
+    expect(shiftCaptionCues(cues, -0.5)).toEqual([
+      { start_seconds: 0, end_seconds: 1, text: 'Intro' },
+      { start_seconds: 3999.5, end_seconds: 4004.5, text: 'Long video' },
+      { start_seconds: 9.5, end_seconds: undefined, text: 'Open ended' },
+    ])
+    expect(shiftCaptionCues(cues, 1.5)).toEqual([
+      { start_seconds: 1.75, end_seconds: 3, text: 'Intro' },
+      { start_seconds: 4001.5, end_seconds: 4006.5, text: 'Long video' },
+      { start_seconds: 11.5, end_seconds: undefined, text: 'Open ended' },
+    ])
   })
 })

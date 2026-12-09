@@ -121,6 +121,7 @@ class ImportedCaptionCue(CaptionCue):
 class ListeningCaptionTrack(BaseModel):
     name: str = Field(max_length=255, pattern=r"(?i)\.(vtt|srt)$")
     cues: list[ImportedCaptionCue] = Field(min_length=1)
+    offset_seconds: float = Field(default=0, ge=-3600, le=3600, allow_inf_nan=False)
 
 
 def _split_url(value: str) -> SplitResult:
