@@ -3983,8 +3983,8 @@
   "The model credentials were rejected.": "Облікові дані моделі відхилено.",
   "The model provider was rate-limiting the requests.": "Постачальник моделі обмежував кількість запитів.",
   "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.": "Деякі типи блоків потребують додаткового пакета, який не встановлено. Виключіть ці типи з книги або встановіть додаток.",
-  "Repairing animation code\u2026": "Виправлення коду анімації…",
-  "Rendering animation\u2026": "Рендеринг анімації…",
+  "Repairing animation code…": "Виправлення коду анімації…",
+  "Rendering animation…": "Рендеринг анімації…",
   "Animation code repair failed.": "Не вдалося виправити код анімації.",
   "Layout check failed": "Помилка перевірки макета",
   "Manim rendering failed": "Помилка рендерингу Manim",
@@ -7040,5 +7040,7 @@
   "No paths in this folder yet.": "У цій теці ще немає шляхів навчання.",
   "A folder with this name already exists.": "Тека з такою назвою вже існує.",
   "Delete folder “{{name}}”?": "Видалити теку «{{name}}»?",
-  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Її шляхи перейдуть до «Без категорії». Жоден шлях, розмову чи прогрес навчання не буде видалено."
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Її шляхи перейдуть до «Без категорії». Жоден шлях, розмову чи прогрес навчання не буде видалено.",
+  "Books surface": "Розділ «Книги»",
+  "Learner can open books shared with them": "Учень може відкривати поділені з ним книги"
 }

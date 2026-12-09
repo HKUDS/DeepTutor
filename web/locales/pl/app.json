@@ -4076,8 +4076,8 @@
   "The model credentials were rejected.": "Dane uwierzytelniające modelu zostały odrzucone.",
   "The model provider was rate-limiting the requests.": "Dostawca modelu ograniczał częstotliwość żądań.",
   "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.": "Niektóre typy bloków wymagają opcjonalnego pakietu, który nie jest zainstalowany. Nie używaj tych typów w książce albo zainstaluj wymagany dodatek.",
-  "Repairing animation code\u2026": "Naprawianie kodu animacji…",
-  "Rendering animation\u2026": "Renderowanie animacji…",
+  "Repairing animation code…": "Naprawianie kodu animacji…",
+  "Rendering animation…": "Renderowanie animacji…",
   "Animation code repair failed.": "Naprawa kodu animacji nie powiodła się.",
   "Layout check failed": "Błąd kontroli układu",
   "Manim rendering failed": "Błąd renderowania Manim",
@@ -7040,5 +7040,7 @@
   "No paths in this folder yet.": "W tym folderze nie ma jeszcze ścieżek.",
   "A folder with this name already exists.": "Folder o tej nazwie już istnieje.",
   "Delete folder “{{name}}”?": "Usunąć folder „{{name}}”?",
-  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Jego ścieżki trafią do „Bez kategorii”. Żadna ścieżka, rozmowa ani postęp nauki nie zostaną usunięte."
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Jego ścieżki trafią do „Bez kategorii”. Żadna ścieżka, rozmowa ani postęp nauki nie zostaną usunięte.",
+  "Books surface": "Obszar książek",
+  "Learner can open books shared with them": "Uczeń może otwierać udostępnione mu książki"
 }
