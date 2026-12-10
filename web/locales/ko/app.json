@@ -781,11 +781,17 @@
   "One API key, every model.": "하나의 API 키로 모든 주요 모델을.",
   "Sponsor": "스폰서",
   "Get ModelGo Key": "ModelGo 키 받기",
+  "Skip this knowledge point for now": "이 지식 항목을 일단 건너뛰기",
+  "Deferred for now": "일단 보류됨",
+  "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "숙달을 확인하면 학습 진도에 반영되며 원래 평가 결과는 유지됩니다.",
+  "Skipping does not count as mastery. You can return to this knowledge point later.": "건너뛰어도 숙달로 인정되지 않습니다. 나중에 이 지식 항목으로 돌아올 수 있습니다.",
+  "Optional note": "메모 (선택 사항)",
   "PaddleOCR AI Studio": "PaddleOCR AI Studio",
   "AI Studio access token": "AI Studio 액세스 토큰",
   "Send PDFs and images to PaddleOCR AI Studio for layout-aware Markdown extraction.": "PDF와 이미지를 PaddleOCR AI Studio로 보내 페이지 레이아웃을 반영한 Markdown을 추출합니다.",
   "Configure in Settings": "설정에서 구성",
   "Edit materials": "자료 편집",
   "Changes apply from the next turn. Modules and progress are unchanged.": "변경 사항은 다음 턴부터 적용됩니다. 모듈과 진행 상황은 변경되지 않습니다.",
-  "Some attached materials are no longer available and will be removed when you save:": "첨부된 일부 자료를 더 이상 사용할 수 없으며 저장 시 제거됩니다:"
+  "Some attached materials are no longer available and will be removed when you save:": "첨부된 일부 자료를 더 이상 사용할 수 없으며 저장 시 제거됩니다:",
+  "Retry grading": "채점 다시 시도"
 }

@@ -6927,8 +6927,14 @@
   "ModelGo website": "Site officiel de ModelGo",
   "Get the provider URL:": "Obtenir l'URL du fournisseur :",
   "Configuration documentation": "Documentation de configuration",
+  "Skip this knowledge point for now": "Passer ce point pour le moment",
+  "Deferred for now": "Reporté pour le moment",
+  "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Confirmer la maîtrise compte dans la progression et conserve l’évaluation initiale.",
+  "Skipping does not count as mastery. You can return to this knowledge point later.": "Passer ce point ne le valide pas comme maîtrisé. Vous pourrez y revenir plus tard.",
+  "Optional note": "Note facultative",
   "partners.invocationDeclined": "Refusé",
   "Edit materials": "Modifier les documents",
   "Changes apply from the next turn. Modules and progress are unchanged.": "Les modifications s'appliquent dès le prochain tour. Les modules et la progression restent inchangés.",
-  "Some attached materials are no longer available and will be removed when you save:": "Certains documents associés ne sont plus disponibles et seront supprimés lors de l'enregistrement :"
+  "Some attached materials are no longer available and will be removed when you save:": "Certains documents associés ne sont plus disponibles et seront supprimés lors de l'enregistrement :",
+  "Retry grading": "Réessayer la correction"
 }

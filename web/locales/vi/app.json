@@ -6909,8 +6909,14 @@
   "Sponsor": "Nhà tài trợ",
   "Get ModelGo Key": "Lấy khóa ModelGo",
   "Configure in Settings": "Cấu hình trong Cài đặt",
+  "Skip this knowledge point for now": "Tạm bỏ qua điểm kiến thức này",
+  "Deferred for now": "Đã tạm hoãn",
+  "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Xác nhận nắm vững được tính vào tiến độ và giữ nguyên đánh giá ban đầu.",
+  "Skipping does not count as mastery. You can return to this knowledge point later.": "Bỏ qua không được tính là đã nắm vững. Bạn có thể quay lại điểm kiến thức này sau.",
+  "Optional note": "Ghi chú (không bắt buộc)",
   "partners.invocationDeclined": "Đã từ chối",
   "Edit materials": "Chỉnh sửa tài liệu",
   "Changes apply from the next turn. Modules and progress are unchanged.": "Thay đổi có hiệu lực từ lượt tiếp theo. Các mô-đun và tiến độ không thay đổi.",
-  "Some attached materials are no longer available and will be removed when you save:": "Một số tài liệu đã đính kèm không còn khả dụng và sẽ bị xóa khi bạn lưu:"
+  "Some attached materials are no longer available and will be removed when you save:": "Một số tài liệu đã đính kèm không còn khả dụng và sẽ bị xóa khi bạn lưu:",
+  "Retry grading": "Thử chấm lại"
 }

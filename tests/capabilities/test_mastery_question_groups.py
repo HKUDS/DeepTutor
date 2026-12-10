@@ -1,6 +1,8 @@
 """One durable parent, independently graded leaves, no answer-key projection."""
 
 import json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 from pydantic import ValidationError
 import pytest
@@ -136,6 +138,101 @@ def test_partial_answers_are_retained_and_graded_once_after_reload(service):
     assert [r["question_id"] for r in completed.result["results"]] == ["q1", "q2"]
     assert len(final.quiz_attempts) == len(final.learning_evidence) == 2
     assert final.pending_question is None
+
+
+def test_deferred_leaf_stays_skipped_while_unanswered_sibling_remains_available(service):
+    pending = group()
+    third = leaf("q3", "kp2", "gamma")
+    third.prompt = "Name another example."
+    pending.questions.append(third)
+    service.register_question("p", pending)
+    service.record_question_answer("p", "", interaction_id="g", answers={"q2": "beta"})
+    service.defer_objective("p", "kp1")
+
+    with pytest.raises(MasteryInteractionError, match="exact group question_id"):
+        service.record_question_answer("p", "", interaction_id="g", answers={"q1": "alpha"})
+    progress, partial, _ = service.grade_interaction("p", answer="", question_id="g")
+    assert [a.question_id for a in progress.quiz_attempts] == ["q2"]
+    assert partial.result["remaining_question_ids"] == ["q3"]
+    assert progress.pending_question.question_id == "g"
+
+    service.defer_objective("p", "kp1")
+    progress, completed, _ = service.grade_interaction(
+        "p", answer="", question_id="g", answers={"q3": "gamma"}
+    )
+    assert completed.result["complete"]
+    assert completed.result["results"][0]["skipped"]
+    assert [a.question_id for a in progress.quiz_attempts] == ["q2", "q3"]
+    assert progress.pending_question is None
+
+
+@pytest.mark.asyncio
+async def test_card_retry_grades_the_saved_answer_after_deferring_its_sibling(service, monkeypatch):
+    from deeptutor.capabilities.mastery import tools
+    from deeptutor.services.session.turns.learning_adapter import LearningTurnAdapter
+
+    monkeypatch.setattr(tools, "_new_service", lambda: service)
+    monkeypatch.setattr(tools, "_sync_mastery_attempt_to_question_bank", AsyncMock())
+    monkeypatch.setattr("deeptutor.learning.storage.LearningStore", lambda: service.store)
+
+    service.register_question("p", group(), session_id="study")
+    service.record_question_answer(
+        "p", "2. beta", interaction_id="g", answers={"q2": "beta"}, turn_id="cancelled"
+    )
+    service.defer_objective("p", "kp1")
+    assert not service.store.load("p").quiz_attempts
+
+    adapter = LearningTurnAdapter()
+    adapter._publish_live_event = AsyncMock()
+    execution = SimpleNamespace(session_id="study", turn_id="retry")
+    await adapter._commit_mastery_card_answer(
+        path_id="p", session_id="study", turn_id="retry", question_id="g", answer="Retry grading"
+    )
+    payload = {"question_id": "g", "text": "Retry grading"}
+    receipt = await adapter._grade_submitted_card_answer(execution, path_id="p", answer=payload)
+    assert receipt["complete"]
+    assert receipt["result"]["results"][0]["skipped"]
+    assert receipt["result"]["results"][1]["learner_answer"] == "beta"
+    assert service.store.get_interaction("p", "g").answers == {"q2": "beta"}
+    replay = await adapter._grade_submitted_card_answer(execution, path_id="p", answer=payload)
+    assert replay["replayed"]
+    assert [attempt.question_id for attempt in service.store.load("p").quiz_attempts] == ["q2"]
+
+
+@pytest.mark.parametrize("action", ["defer", "confirm"])
+@pytest.mark.parametrize("grade_first", [True, False])
+def test_outline_action_keeps_original_card_for_third_answer(service, action, grade_first):
+    from deeptutor.api.routers.mastery_path import _topic_payload
+
+    pending = group()
+    third = leaf("q3", "kp2", "gamma")
+    third.prompt = "Name another example."
+    pending.questions.append(third)
+    service.register_question("p", pending, session_id="original")
+    service.record_question_answer("p", "", interaction_id="g", answers={"q2": "beta"})
+    if grade_first:
+        service.grade_interaction("p", answer="", question_id="g")
+    if action == "confirm":
+        service.set_learner_mastery_override("p", "kp1", mastered=True)
+    else:
+        service.defer_objective("p", "kp1")
+
+    reloaded = LearningService(LearningStore(service._store._root))
+    step = _topic_payload(reloaded.store, "p")["next"]
+    assert step["session_id"] == "original"
+    assert step["knowledge_point_id"] == "kp2"
+    assert step["pending_prompt"] == third.prompt
+    assert step["active_group"] == {
+        "question_id": "g",
+        "states": {"q1": "skipped", "q2": "graded" if grade_first else "submitted", "q3": "open"},
+    }
+    recorded = reloaded.record_question_answer(
+        "p", "", interaction_id="g", answers={"q1": "stale draft", "q3": "gamma"}
+    )
+    assert recorded.answers == {"q2": "beta", "q3": "gamma"}
+    progress, completed, _ = reloaded.grade_interaction("p", answer="", question_id="g")
+    assert completed.result["complete"]
+    assert [attempt.question_id for attempt in progress.quiz_attempts] == ["q2", "q3"]
 
 
 def test_changed_partial_reply_rolls_back_without_affecting_siblings(service):
@@ -398,11 +495,11 @@ def test_unrelated_outline_change_keeps_pending_group_snapshot(service):
     assert service._store.get_active_interaction("p").model_dump() == before
 
 
-def test_defer_second_objective_retires_group_without_mastery_credit(service):
+def test_defer_second_objective_keeps_unanswered_sibling_without_mastery_credit(service):
     service.register_question("p", group())
     progress, _ = service.defer_objective("p", "kp2", note="Return later")
-    assert progress.pending_question is None and not progress.quiz_attempts
-    assert service._store.get_interaction("p", "g").status == InteractionStatus.ABANDONED
+    assert progress.pending_question.question_id == "g" and not progress.quiz_attempts
+    assert set(service._store.get_active_interaction("p").skipped_group_results) == {"q2"}
 
 
 def test_different_group_cannot_silently_reuse_existing(service):

@@ -309,6 +309,56 @@ describe("grouped mastery assessment", () => {
     expect(screen.getByRole("button", { name: "Submit" })).toBeDisabled();
   });
 
+  it("submits C from the original chat after the outline releases A", async () => {
+    const user = userEvent.setup();
+    const onAnswer = vi.fn(() => true);
+    const messages = [{ id: 1, role: "assistant" as const, content: "", parentMessageId: null,
+      capability: "mastery_path", events: [event({ mastery_question: {
+        ...group, questions: [...group.questions, leaf("part-c")],
+      } })] }];
+    const props = { messages, isStreaming: false, onCopyAssistantMessage: async () => undefined,
+      onRegenerateMessage: () => undefined, onAnswerMasteryQuestion: onAnswer };
+    const { rerender } = render(<ChatMessageList {...props} />);
+    await user.click(screen.getByRole("button", { name: /Matching description/ }));
+    rerender(<ChatMessageList {...props} activeGroup={{ question_id: group.question_id,
+      states: { "part-a": "skipped", "part-b": "submitted", "part-c": "open" } }} />);
+    expect(screen.getByRole("button", { name: /Matching description/ })).toBeDisabled();
+    const editable = screen.getAllByRole("textbox").filter(element => !element.hasAttribute("disabled"));
+    expect(editable).toHaveLength(1);
+    await user.type(editable[0], "Answer C");
+    await user.click(screen.getByRole("button", { name: "Submit" }));
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith({ questionId: group.question_id,
+      text: "3. Answer C", answers: [{ questionId: "part-c", text: "Answer C" }] });
+  });
+
+  it("retries the only saved answer from its card after grading stops", async () => {
+    const user = userEvent.setup();
+    const onAnswer = vi.fn(() => true);
+    const conversation = (isStreaming: boolean) => (
+      <ChatMessageList
+        messages={[{ id: 1, role: "assistant", content: "", parentMessageId: null,
+          capability: "mastery_path", events: [event({ mastery_question: group })] }]}
+        activeGroup={{ question_id: group.question_id,
+          states: { "part-a": "skipped", "part-b": "submitted" } }}
+        isStreaming={isStreaming}
+        onCopyAssistantMessage={async () => undefined}
+        onRegenerateMessage={() => undefined}
+        onAnswerMasteryQuestion={onAnswer}
+      />
+    );
+    const { rerender } = render(conversation(true));
+    expect(await screen.findByRole("button", { name: "Retry grading" })).toBeDisabled();
+    rerender(conversation(false));
+
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Retry grading" }));
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith({
+      questionId: group.question_id,
+      text: "Retry grading",
+      answers: undefined,
+    });
+  });
+
   it("forwards both answer IDs through the actual message list callback", async () => {
     const user = userEvent.setup();
     const onAnswer = vi.fn(() => true);

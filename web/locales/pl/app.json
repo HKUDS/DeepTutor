@@ -6945,8 +6945,14 @@
   "Sponsor": "Sponsor",
   "Get ModelGo Key": "Uzyskaj klucz ModelGo",
   "Configure in Settings": "Skonfiguruj w ustawieniach",
+  "Skip this knowledge point for now": "Pomiń na razie to zagadnienie",
+  "Deferred for now": "Odłożono na później",
+  "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Potwierdzenie opanowania liczy się do postępów i zachowuje pierwotną ocenę.",
+  "Skipping does not count as mastery. You can return to this knowledge point later.": "Pominięcie nie oznacza opanowania. Możesz wrócić do tego zagadnienia później.",
+  "Optional note": "Opcjonalna notatka",
   "partners.invocationDeclined": "Odrzucono",
   "Edit materials": "Edytuj materiały",
   "Changes apply from the next turn. Modules and progress are unchanged.": "Zmiany zaczną obowiązywać od następnej tury. Moduły i postęp pozostają bez zmian.",
-  "Some attached materials are no longer available and will be removed when you save:": "Niektóre dołączone materiały nie są już dostępne i zostaną usunięte po zapisaniu:"
+  "Some attached materials are no longer available and will be removed when you save:": "Niektóre dołączone materiały nie są już dostępne i zostaną usunięte po zapisaniu:",
+  "Retry grading": "Ponów ocenianie"
 }
