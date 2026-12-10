@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 import hashlib
 import json
 import math
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 import re
 from typing import Annotated, Literal, Self
 from urllib.parse import SplitResult, parse_qs, unquote, urlencode, urljoin, urlsplit
@@ -21,6 +21,13 @@ from deeptutor.services.listening_speech import (
     ListeningSpeechAnalysis,
     analyze_listening_sentence,
     normalize_speech_sentence,
+)
+from deeptutor.services.listening_transcription import (
+    ListeningTranscriptionError,
+    download_remote_audio_to_temp,
+    generated_caption_filename,
+    probe_listening_stt_ready,
+    transcribe_media_file,
 )
 from deeptutor.services.listening_translation import (
     DEFAULT_TRANSLATION_BATCH_SIZE,
@@ -171,6 +178,17 @@ class TranslateListeningCaptionsRequest(BaseModel):
     sentences: list[str] = Field(min_length=1, max_length=2000)
     target_language: str = Field(default="zh", max_length=32)
     force: bool = False
+
+
+class TranscribeListeningCaptionsRequest(BaseModel):
+    language: str | None = Field(default=None, max_length=32)
+
+
+class ListeningTranscriptionStatus(BaseModel):
+    active: bool = False
+    stage: Literal["idle", "downloading", "extracting", "transcribing"] = "idle"
+    completed: int = 0
+    total: int = 0
 
 
 def _split_url(value: str) -> SplitResult:
@@ -408,7 +426,7 @@ async def get_listening_media(session_id: str) -> FileResponse:
     )
 
 
-async def _require_listening_session(session_id: str) -> None:
+async def _require_listening_session_media(session_id: str) -> ListeningMedia:
     session = (
         await get_session_store().get_session(session_id)
         if _LISTENING_SESSION_ID.fullmatch(session_id)
@@ -416,6 +434,11 @@ async def _require_listening_session(session_id: str) -> None:
     )
     if session is None or not (session.get("preferences") or {}).get("listening_media"):
         raise HTTPException(404, detail="Listening session not found")
+    return _saved_listening_session(session).media
+
+
+async def _require_listening_session(session_id: str) -> None:
+    await _require_listening_session_media(session_id)
 
 
 async def _load_caption_track_raw(session_id: str) -> ListeningCaptionTrack | None:
@@ -707,6 +730,200 @@ def _same_caption_cues(
     )
 
 
+@dataclass
+class _TranscriptionJob:
+    session_id: str
+    stage: Literal["downloading", "extracting", "transcribing"] = "extracting"
+    completed: int = 0
+    total: int = 0
+    status: Literal["running", "done", "error", "cancelled"] = "running"
+    error_code: str | None = None
+    error_message: str | None = None
+    track: ListeningCaptionTrack | None = None
+    task: asyncio.Task[None] | None = None
+    subscribers: set[asyncio.Queue[dict | None]] = field(default_factory=set)
+
+    def broadcast(self, event: dict | None) -> None:
+        for queue in list(self.subscribers):
+            queue.put_nowait(event)
+
+
+_ACTIVE_TRANSCRIPTION_JOBS: dict[str, _TranscriptionJob] = {}
+
+
+async def _cancel_transcription_job(session_id: str) -> None:
+    job = _ACTIVE_TRANSCRIPTION_JOBS.pop(session_id, None)
+    if job is None:
+        return
+    job.status = "cancelled"
+    if job.task is not None and not job.task.done():
+        job.task.cancel()
+        try:
+            await job.task
+        except asyncio.CancelledError:
+            pass
+    job.broadcast(None)
+
+
+async def _persist_caption_track(session_id: str, track: ListeningCaptionTrack) -> None:
+    data = track.model_dump_json().encode()
+    if len(data) > _MAX_CAPTION_TRACK_BYTES:
+        raise ListeningTranscriptionError(
+            "captions_too_large",
+            "The generated subtitle track is too large to save.",
+        )
+    existing = await _load_caption_track_raw(session_id)
+    await get_attachment_store().put(
+        session_id=session_id,
+        attachment_id=_CAPTION_ATTACHMENT_ID,
+        filename=_CAPTION_FILENAME,
+        data=data,
+        mime_type="application/json",
+    )
+    if existing is not None and not _same_caption_cues(existing, track):
+        await _clear_speech_analyses(session_id)
+        await _clear_caption_translations(session_id)
+
+
+async def _run_transcription_job(
+    job: _TranscriptionJob,
+    media: ListeningLocalMedia | ListeningAudioLink,
+    *,
+    local_path: Path | None = None,
+    language: str | None = None,
+) -> None:
+    temp_path: Path | None = None
+    try:
+        probe_listening_stt_ready()
+
+        if isinstance(media, ListeningAudioLink):
+            job.stage = "downloading"
+            job.broadcast({"type": "progress", "stage": "downloading", "completed": 0, "total": 0})
+            temp_path = await download_remote_audio_to_temp(media.url)
+            source_path = temp_path
+        else:
+            if local_path is None or not local_path.is_file():
+                raise ListeningTranscriptionError(
+                    "media_missing",
+                    "The uploaded media file could not be found on the server.",
+                )
+            source_path = local_path
+
+        def _on_progress(stage: str, completed: int, total: int) -> None:
+            if stage in {"extracting", "transcribing"}:
+                job.stage = stage  # type: ignore[assignment]
+            job.completed = completed
+            job.total = total
+            job.broadcast(
+                {
+                    "type": "progress",
+                    "stage": job.stage,
+                    "completed": completed,
+                    "total": total,
+                }
+            )
+
+        stem = Path(media.name or "listening").stem.strip() or "listening"
+        rebased = await transcribe_media_file(
+            source_path,
+            stem=stem,
+            language=(language or "").strip() or None,
+            on_progress=_on_progress,
+        )
+        if not rebased:
+            raise ListeningTranscriptionError(
+                "no_speech",
+                "No recognizable speech was found in this media.",
+            )
+
+        track = ListeningCaptionTrack(
+            name=generated_caption_filename(media.name),
+            cues=[
+                ImportedCaptionCue(
+                    start_seconds=row.start_seconds,
+                    end_seconds=row.end_seconds,
+                    text=row.text,
+                )
+                for row in rebased
+            ],
+            offset_seconds=0,
+        )
+        await _persist_caption_track(job.session_id, track)
+        job.track = track
+        job.status = "done"
+        job.broadcast(
+            {
+                "type": "done",
+                "track": track.model_dump(),
+                "completed": job.completed,
+                "total": job.total,
+            }
+        )
+    except asyncio.CancelledError:
+        job.status = "cancelled"
+        raise
+    except ListeningTranscriptionError as exc:
+        job.status = "error"
+        job.error_code = exc.code
+        job.error_message = exc.message
+        job.broadcast({"type": "error", "code": exc.code, "message": exc.message})
+    except Exception:
+        job.status = "error"
+        job.error_code = "transcription_failed"
+        job.error_message = "Speech-to-text caption generation failed."
+        job.broadcast({"type": "error", "code": job.error_code, "message": job.error_message})
+    finally:
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
+        if _ACTIVE_TRANSCRIPTION_JOBS.get(job.session_id) is job:
+            _ACTIVE_TRANSCRIPTION_JOBS.pop(job.session_id, None)
+        job.broadcast(None)
+
+
+def _subscribe_transcription_job(
+    job: _TranscriptionJob,
+    request: Request,
+) -> StreamingResponse:
+    queue: asyncio.Queue[dict | None] = asyncio.Queue()
+    job.subscribers.add(queue)
+    initial_stage = job.stage
+    initial_completed = job.completed
+    initial_total = job.total
+
+    async def _stream():
+        try:
+            yield _sse_event(
+                {
+                    "type": "start",
+                    "stage": initial_stage,
+                    "completed": initial_completed,
+                    "total": initial_total,
+                }
+            )
+            while True:
+                if await request.is_disconnected():
+                    return
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=1.0)
+                except TimeoutError:
+                    continue
+                if event is None:
+                    return
+                yield _sse_event(event)
+        finally:
+            job.subscribers.discard(queue)
+
+    return StreamingResponse(
+        _stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Content-Encoding": "identity",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
 @router.get("/sessions/{session_id}/captions")
 async def get_listening_caption_track(
     session_id: str, response: Response
@@ -719,6 +936,7 @@ async def get_listening_caption_track(
 @router.put("/sessions/{session_id}/captions", status_code=204)
 async def save_listening_caption_track(session_id: str, track: ListeningCaptionTrack) -> None:
     await _require_listening_session(session_id)
+    await _cancel_transcription_job(session_id)
     data = track.model_dump_json().encode()
     if len(data) > _MAX_CAPTION_TRACK_BYTES:
         raise HTTPException(413, detail="The subtitle track is too large")
@@ -738,6 +956,7 @@ async def save_listening_caption_track(session_id: str, track: ListeningCaptionT
 @router.delete("/sessions/{session_id}/captions", status_code=204)
 async def remove_listening_caption_track(session_id: str) -> None:
     await _require_listening_session(session_id)
+    await _cancel_transcription_job(session_id)
     store = get_attachment_store()
     if (
         store.resolve_path(
@@ -755,6 +974,104 @@ async def remove_listening_caption_track(session_id: str) -> None:
         )
     await _clear_speech_analyses(session_id)
     await _clear_caption_translations(session_id)
+
+
+@router.get("/sessions/{session_id}/captions/transcribe")
+async def get_listening_transcription_status(
+    session_id: str, response: Response
+) -> ListeningTranscriptionStatus:
+    await _require_listening_session(session_id)
+    response.headers["Cache-Control"] = "private, no-store"
+    job = _ACTIVE_TRANSCRIPTION_JOBS.get(session_id)
+    if job is not None and job.status == "running":
+        return ListeningTranscriptionStatus(
+            active=True,
+            stage=job.stage,
+            completed=job.completed,
+            total=job.total,
+        )
+    return ListeningTranscriptionStatus()
+
+
+@router.post("/sessions/{session_id}/captions/transcribe/cancel", status_code=204)
+async def cancel_listening_transcription(session_id: str) -> None:
+    await _require_listening_session(session_id)
+    await _cancel_transcription_job(session_id)
+
+
+@router.get("/sessions/{session_id}/captions/transcribe/stream")
+async def subscribe_listening_transcription(
+    session_id: str,
+    request: Request,
+) -> StreamingResponse:
+    await _require_listening_session(session_id)
+    job = _ACTIVE_TRANSCRIPTION_JOBS.get(session_id)
+    if job is not None and job.status == "running":
+        return _subscribe_transcription_job(job, request)
+    saved = await _load_caption_track_raw(session_id)
+
+    async def _finished():
+        yield _sse_event({"type": "start", "stage": "transcribing", "completed": 0, "total": 0})
+        if saved is not None:
+            yield _sse_event(
+                {"type": "done", "track": saved.model_dump(), "completed": 0, "total": 0}
+            )
+        else:
+            yield _sse_event({"type": "done", "track": None, "completed": 0, "total": 0})
+
+    return StreamingResponse(
+        _finished(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Content-Encoding": "identity",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@router.post("/sessions/{session_id}/captions/transcribe/stream")
+async def stream_listening_transcription(
+    session_id: str,
+    request: Request,
+    payload: TranscribeListeningCaptionsRequest | None = None,
+) -> StreamingResponse:
+    media = await _require_listening_session_media(session_id)
+    if not isinstance(media, (ListeningLocalMedia, ListeningAudioLink)):
+        raise HTTPException(
+            400,
+            detail="AI caption generation is only available for uploaded media or direct audio links",
+        )
+
+    local_path: Path | None = None
+    if isinstance(media, ListeningLocalMedia):
+        local_path = get_attachment_store().resolve_path(
+            session_id=session_id,
+            attachment_id=media.attachment_id,
+            filename="media",
+        )
+        if local_path is None or not local_path.is_file():
+            raise HTTPException(404, detail="Listening file not found")
+
+    existing_job = _ACTIVE_TRANSCRIPTION_JOBS.get(session_id)
+    if existing_job is not None and existing_job.status == "running":
+        return _subscribe_transcription_job(existing_job, request)
+
+    initial_stage: Literal["downloading", "extracting"] = (
+        "downloading" if isinstance(media, ListeningAudioLink) else "extracting"
+    )
+    job = _TranscriptionJob(session_id=session_id, stage=initial_stage)
+    _ACTIVE_TRANSCRIPTION_JOBS[session_id] = job
+    response = _subscribe_transcription_job(job, request)
+    job.task = asyncio.create_task(
+        _run_transcription_job(
+            job,
+            media,
+            local_path=local_path,
+            language=payload.language if payload else None,
+        )
+    )
+    return response
 
 
 @router.get("/sessions/{session_id}/speech-analyses")

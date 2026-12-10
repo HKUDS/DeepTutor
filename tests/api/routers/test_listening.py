@@ -510,3 +510,158 @@ def test_stream_translate_listening_batch_parses_chunks_and_skips_thinking(monke
         ]
 
     assert asyncio.run(_collect()) == [(1, "你好，世界。"), (2, "今天天气不错。")]
+
+
+def _parse_sse_events(body: str) -> list[dict]:
+    import json
+
+    events: list[dict] = []
+    for block in body.split("\n\n"):
+        lines = [line[5:].strip() for line in block.splitlines() if line.startswith("data:")]
+        if lines:
+            events.append(json.loads("\n".join(lines)))
+    return events
+
+
+def test_rebase_transcript_cues_preserves_sentence_timings_and_handles_untimed() -> None:
+    from deeptutor.services.listening_transcription import rebase_transcript_cues
+    from deeptutor.services.voice import TranscriptCue
+
+    timed = rebase_transcript_cues(
+        [
+            TranscriptCue(1.2, 3.5, "Hello there.", timed=True),
+            TranscriptCue(4.0, 4.0, "Zero duration cue.", timed=True),
+        ],
+        chunk_start=300.0,
+        chunk_end=600.0,
+    )
+    assert len(timed) == 2
+    assert timed[0].start_seconds == 301.2
+    assert timed[0].end_seconds == 303.5
+    assert timed[0].text == "Hello there."
+    assert timed[1].start_seconds == 304.0
+    assert timed[1].end_seconds > timed[1].start_seconds
+
+    untimed = rebase_transcript_cues(
+        [TranscriptCue(0.0, 0.0, "Fallback chunk text.", timed=False)],
+        chunk_start=10.0,
+        chunk_end=25.0,
+    )
+    assert len(untimed) == 1
+    assert untimed[0].start_seconds == 10.0
+    assert untimed[0].end_seconds == 25.0
+
+
+def test_transcribe_local_media_generates_and_persists_caption_track(
+    client: TestClient, monkeypatch
+) -> None:
+    from deeptutor.services.listening_transcription import RebasedCaptionCue
+
+    created = client.post(
+        "/api/listening/sessions",
+        data={"request_id": str(uuid4()), "kind": "audio"},
+        files={"file": ("lesson-01.mp3", b"ID3fakeaudio", "audio/mpeg")},
+    )
+    assert created.status_code == 201
+    session_id = created.json()["session_id"]
+
+    monkeypatch.setattr(listening, "probe_listening_stt_ready", lambda: None)
+
+    async def fake_transcribe(path, *, stem="listening", language=None, on_progress=None, **_kw):
+        assert path.is_file()
+        assert stem == "lesson-01"
+        if on_progress:
+            on_progress("extracting", 0, 0)
+            on_progress("transcribing", 1, 2)
+            on_progress("transcribing", 2, 2)
+        return [
+            RebasedCaptionCue(0.5, 2.4, "Welcome to the lesson."),
+            RebasedCaptionCue(2.8, 5.1, "Let us begin."),
+        ]
+
+    monkeypatch.setattr(listening, "transcribe_media_file", fake_transcribe)
+
+    resp = client.post(f"/api/listening/sessions/{session_id}/captions/transcribe/stream", json={})
+    assert resp.status_code == 200
+    events = _parse_sse_events(resp.text)
+    done = [ev for ev in events if ev.get("type") == "done"]
+    assert len(done) == 1
+    assert done[0]["track"]["name"] == "lesson-01-asr.vtt"
+    assert len(done[0]["track"]["cues"]) == 2
+
+    saved = client.get(f"/api/listening/sessions/{session_id}/captions")
+    assert saved.status_code == 200
+    assert saved.json() == done[0]["track"]
+
+
+def test_transcribe_audio_link_downloads_and_cleans_temp_file(
+    client: TestClient, tmp_path, monkeypatch
+) -> None:
+    from deeptutor.services.listening_transcription import RebasedCaptionCue
+
+    created = client.post(
+        "/api/listening/sessions",
+        data={"request_id": str(uuid4()), "url": "https://cdn.example.com/podcast/ep1.mp3"},
+    )
+    assert created.status_code == 201
+    session_id = created.json()["session_id"]
+
+    temp_audio = tmp_path / "downloaded.mp3"
+    temp_audio.write_bytes(b"ID3remote")
+
+    monkeypatch.setattr(listening, "probe_listening_stt_ready", lambda: None)
+
+    async def fake_download(url: str, **_kw):
+        assert url == "https://cdn.example.com/podcast/ep1.mp3"
+        return temp_audio
+
+    async def fake_transcribe(path, **_kw):
+        assert path == temp_audio
+        return [RebasedCaptionCue(0.0, 3.0, "Podcast intro.")]
+
+    monkeypatch.setattr(listening, "download_remote_audio_to_temp", fake_download)
+    monkeypatch.setattr(listening, "transcribe_media_file", fake_transcribe)
+
+    resp = client.post(f"/api/listening/sessions/{session_id}/captions/transcribe/stream", json={})
+    assert resp.status_code == 200
+    events = _parse_sse_events(resp.text)
+    done = [ev for ev in events if ev.get("type") == "done"]
+    assert len(done) == 1
+    assert done[0]["track"]["name"] == "ep1-asr.vtt"
+    assert not temp_audio.exists()
+
+
+def test_transcribe_rejects_online_video_sources(client: TestClient) -> None:
+    created = client.post(
+        "/api/listening/sessions",
+        data={"request_id": str(uuid4()), "url": "https://youtu.be/TcHeUQ0XNf4"},
+    )
+    assert created.status_code == 201
+    session_id = created.json()["session_id"]
+
+    resp = client.post(f"/api/listening/sessions/{session_id}/captions/transcribe/stream", json={})
+    assert resp.status_code == 400
+
+
+def test_transcribe_emits_error_when_stt_not_configured(client: TestClient, monkeypatch) -> None:
+    from deeptutor.services.listening_transcription import ListeningTranscriptionError
+
+    created = client.post(
+        "/api/listening/sessions",
+        data={"request_id": str(uuid4()), "kind": "audio"},
+        files={"file": ("clip.mp3", b"ID3fakeaudio", "audio/mpeg")},
+    )
+    assert created.status_code == 201
+    session_id = created.json()["session_id"]
+
+    def fail_probe() -> None:
+        raise ListeningTranscriptionError("stt_not_configured", "No STT model")
+
+    monkeypatch.setattr(listening, "probe_listening_stt_ready", fail_probe)
+
+    resp = client.post(f"/api/listening/sessions/{session_id}/captions/transcribe/stream", json={})
+    assert resp.status_code == 200
+    events = _parse_sse_events(resp.text)
+    errors = [ev for ev in events if ev.get("type") == "error"]
+    assert len(errors) == 1
+    assert errors[0]["code"] == "stt_not_configured"

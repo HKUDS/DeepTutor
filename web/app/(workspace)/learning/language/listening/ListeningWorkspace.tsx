@@ -1543,6 +1543,17 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
                   className={`text-sm text-destructive${hasCaptions ? ' mt-2 basis-full' : ''}`}
                 >
                   {t(captionErrorKey || transcriptionErrorKey || translationErrorKey!)}
+                  {!captionErrorKey && transcriptionErrorKey === 'languageLearning.listening.transcribeNoModel' && (
+                    <>
+                      {' '}
+                      <Link
+                        href="/settings/voice"
+                        className="font-medium underline underline-offset-4 hover:opacity-80"
+                      >
+                        {t('languageLearning.listening.openVoiceSettings')}
+                      </Link>
+                    </>
+                  )}
                 </p>
               )}
               {offsetEditorOpen && hasCaptions && media.provider !== 'bilibili' && (
