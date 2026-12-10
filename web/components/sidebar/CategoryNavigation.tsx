@@ -19,6 +19,7 @@ import Tooltip from '@/shared/ui/Tooltip'
 import { categoryForPath, type NavigationCategory } from '@/lib/navigation'
 import { navVisibleUnderPolicy } from './nav-entries'
 import { useAuthStatus } from '@/hooks/useAuthStatus'
+import { useCompanionUnread } from '@/hooks/useCompanionUnread'
 import { navigateTask } from '@/lib/workspace-scope'
 import { NavigationRow, OverviewRow, Section } from './NavigationPrimitives'
 import { SHORTCUTS } from '@/lib/shortcuts'
@@ -100,6 +101,9 @@ export function CategoryTabs({
   const id = useId()
   const reduced = useReducedMotion()
   const [peek, setPeek] = useState(false)
+  const partnersCategoryVisible = nav.categories.some(item => item.id === 'partners')
+  const { badgeLabel: companionUnreadBadge, unreadCount: companionUnreadCount } =
+    useCompanionUnread(partnersCategoryVisible)
   const select = (category: (typeof CATEGORIES)[number]) => {
     nav.select(category.id)
     if (collapsed) navigateTask(category.href, router.push)
@@ -163,6 +167,15 @@ export function CategoryTabs({
           )}
           <item.icon size={20} strokeWidth={1.6} />
           <span>{t(item.label)}</span>
+          {item.id === 'partners' && companionUnreadBadge ? (
+            <i
+              data-testid="companion-unread-badge"
+              aria-label={t('companion.unread.badgeAria', { count: companionUnreadCount })}
+              className="dt-category-unread-badge pointer-events-none absolute right-0.5 top-0.5 z-[3] inline-flex min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-semibold not-italic leading-[16px] text-white shadow-sm"
+            >
+              {companionUnreadBadge}
+            </i>
+          ) : null}
         </button>
       </Tooltip>
     )

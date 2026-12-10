@@ -42,6 +42,9 @@ export interface PartnerInfo {
   enabled_tools?: string[] | null;
   builtin_tools?: string[] | null;
   mcp_tools?: string[] | null;
+  is_companion?: boolean;
+  primary_channel?: string;
+  disturbance_cap?: number;
   running: boolean;
   started_at: string | null;
   last_reload_error?: string | null;
@@ -780,4 +783,229 @@ export async function pollWeixinQr(
 export async function getPartnerConsultationSession(chatSessionId: string, partnerName: string): Promise<{ partner_id: string; session_key: string } | null> {
   const query = new URLSearchParams({ chat_session_id: chatSessionId, partner_name: partnerName });
   return json(await apiFetch(apiUrl(`/api/partners/consultation-session?${query}`)));
+}
+
+// ── Companion delivery, IM channel bindings & unread state (Module C) ────────
+
+export const COMPANION_SESSION_KEY = "companion:main";
+
+export type CompanionImChannel = "weixin" | "feishu";
+
+export function deliveryErrorMessage(
+  errorCode: string | null | undefined,
+  t: (key: string) => string,
+): string {
+  switch (errorCode) {
+    case "weixin_context_token_missing":
+      return t("companion.deliveryError.weixinContextTokenMissing");
+    case "weixin_session_expired":
+      return t("companion.deliveryError.weixinSessionExpired");
+    case "feishu_api_rejected":
+      return t("companion.deliveryError.feishuApiRejected");
+    case "recipient_missing":
+      return t("companion.deliveryError.recipientMissing");
+    case "channel_not_running":
+      return t("companion.deliveryError.channelNotRunning");
+    case "channel_not_configured":
+      return t("companion.deliveryError.channelNotConfigured");
+    case "network_timeout":
+    case "provider_5xx":
+      return t("companion.deliveryError.networkTimeout");
+    case "rate_limited":
+      return t("companion.deliveryError.rateLimited");
+    case "failed_fallback_web":
+      return t("companion.deliveryError.failedFallbackWeb");
+    default:
+      return t("companion.deliveryError.generic");
+  }
+}
+
+export interface CompanionDeliveryRecord {
+  message_id?: string;
+  target_channel: string;
+  status: "pending" | "delivered" | "web_only" | "failed";
+  attempted_at?: string | null;
+  delivered_at?: string | null;
+  error_code?: string | null;
+  error_message?: string | null;
+  retry_count?: number;
+}
+
+export interface CompanionChannelStatus {
+  bound: boolean;
+  enabled: boolean;
+  running: boolean;
+  connection_status?: string;
+  error_message?: string;
+  recipient_masked: string;
+  has_recipient: boolean;
+  proactive_ready: boolean;
+  needs_activation_message: boolean;
+  session_expired: boolean;
+  setup: Record<string, string>;
+}
+
+export interface CompanionChannelsSummary {
+  partner_id: string;
+  primary_channel: "" | CompanionImChannel;
+  disturbance_cap: number;
+  channels: Record<CompanionImChannel, CompanionChannelStatus>;
+  recent_failures: CompanionDeliveryRecord[];
+  recent_logs?: CompanionDeliveryRecord[];
+}
+
+export interface CompanionUnreadState {
+  companion_id: string | null;
+  unread_count: number;
+  last_proactive_at: string | null;
+  has_delivery_failure: boolean;
+}
+
+export interface ProactiveDeliveryResult {
+  ok: boolean;
+  status:
+    | "delivered"
+    | "web_only"
+    | "failed_fallback_web"
+    | "rate_limited"
+    | "in_progress";
+  message_id: string | null;
+  channel: string;
+  im_delivered: boolean;
+  error_code: string | null;
+  error_message: string | null;
+  retry_count: number;
+}
+
+export async function getCompanionChannels(
+  partnerId: string,
+): Promise<CompanionChannelsSummary> {
+  return json(
+    await apiFetch(
+      apiUrl(`/api/partners/${encodeURIComponent(partnerId)}/companion/channels`),
+      { cache: "no-store" },
+    ),
+  );
+}
+
+export async function updateCompanionPrimaryChannel(
+  partnerId: string,
+  body: { primary_channel?: string; disturbance_cap?: number },
+): Promise<CompanionChannelsSummary> {
+  return json(
+    await apiFetch(
+      apiUrl(
+        `/api/partners/${encodeURIComponent(partnerId)}/companion/primary-channel`,
+      ),
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    ),
+  );
+}
+
+export async function unbindCompanionChannel(
+  partnerId: string,
+  channel: CompanionImChannel,
+): Promise<{ ok: boolean } & CompanionChannelsSummary> {
+  return json(
+    await apiFetch(
+      apiUrl(
+        `/api/partners/${encodeURIComponent(partnerId)}/companion/channels/${encodeURIComponent(channel)}`,
+      ),
+      { method: "DELETE" },
+    ),
+  );
+}
+
+export async function sendCompanionTestDelivery(
+  partnerId: string,
+  content?: string,
+): Promise<ProactiveDeliveryResult> {
+  let timezoneName: string | undefined;
+  try {
+    timezoneName = Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    timezoneName = undefined;
+  }
+  const payload: Record<string, unknown> = {};
+  if (content) payload.content = content;
+  if (timezoneName) payload.timezone_name = timezoneName;
+  return json(
+    await apiFetch(
+      apiUrl(
+        `/api/partners/${encodeURIComponent(partnerId)}/companion/test-delivery`,
+      ),
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+    ),
+  );
+}
+
+export async function getCompanionUnread(
+  partnerId?: string,
+): Promise<CompanionUnreadState> {
+  const suffix = partnerId
+    ? `?partner_id=${encodeURIComponent(partnerId)}`
+    : "";
+  return json(
+    await apiFetch(apiUrl(`/api/partners/companion/unread${suffix}`), {
+      cache: "no-store",
+    }),
+  );
+}
+
+export function companionUnreadStreamUrl(partnerId?: string): string {
+  const suffix = partnerId
+    ? `?partner_id=${encodeURIComponent(partnerId)}`
+    : "";
+  return apiUrl(`/api/partners/companion/unread/stream${suffix}`);
+}
+
+export async function markCompanionRead(
+  partnerId: string,
+  source = "web",
+): Promise<{ ok: boolean; unread_count: number; cleared_count: number }> {
+  return json(
+    await apiFetch(
+      apiUrl(`/api/partners/${encodeURIComponent(partnerId)}/companion/read`),
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ source }),
+      },
+    ),
+  );
+}
+
+export async function getCompanionDeliveryLogs(
+  partnerId: string,
+  limit = 50,
+): Promise<{ items: CompanionDeliveryRecord[] }> {
+  return json(
+    await apiFetch(
+      apiUrl(
+        `/api/partners/${encodeURIComponent(partnerId)}/companion/delivery-logs?limit=${encodeURIComponent(String(limit))}`,
+      ),
+      { cache: "no-store" },
+    ),
+  );
+}
+
+export async function dismissCompanionFailures(
+  partnerId: string,
+): Promise<{ ok: boolean; dismissed_at: string }> {
+  return json(
+    await apiFetch(
+      apiUrl(
+        `/api/partners/${encodeURIComponent(partnerId)}/companion/failures/dismiss`,
+      ),
+      { method: "POST" },
+    ),
+  );
 }

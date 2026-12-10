@@ -8,6 +8,7 @@ import { usePathname, useSearchParams } from 'next/navigation'
 import { Plus, ChevronRight, MessageCircle, Users } from 'lucide-react'
 import PartnerAvatar from '@/components/partners/PartnerAvatar'
 import { usePartnerNavigation } from '@/hooks/usePartnerNavigation'
+import { useCompanionUnread } from '@/hooks/useCompanionUnread'
 import { partnerSessionHref } from '@/lib/navigation'
 
 export function PartnerNavigation({ active = true }: { active?: boolean }) {
@@ -15,6 +16,8 @@ export function PartnerNavigation({ active = true }: { active?: boolean }) {
   const search = useSearchParams()
   const pathname = usePathname()
   const { data, loading, error, retry } = usePartnerNavigation(active)
+  const { badgeLabel: companionUnreadBadge, unreadCount: companionUnreadCount } =
+    useCompanionUnread(active)
   const view = useRecordView('deeptutor.navigation.partners.sort')
   const { partners, groups, sessions } = data
   const partnersById = new Map(partners.map(partner => [partner.partner_id, partner]))
@@ -28,6 +31,15 @@ export function PartnerNavigation({ active = true }: { active?: boolean }) {
           <h2 id="partner-preview-title">
             {t('navigation.partners')}{' '}
             <span className="dt-navigation-count">{partners.length}</span>
+            {companionUnreadBadge ? (
+              <span
+                data-testid="companion-unread-badge"
+                aria-label={t('companion.unread.badgeAria', { count: companionUnreadCount })}
+                className="ml-1.5 inline-flex min-w-[18px] items-center justify-center rounded-full bg-red-500 px-1.5 text-[10.5px] font-semibold leading-[18px] text-white"
+              >
+                {companionUnreadBadge}
+              </span>
+            ) : null}
           </h2>
           <div className="dt-navigation-actions">
             <Link

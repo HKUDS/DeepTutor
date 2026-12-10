@@ -32,6 +32,7 @@ class BackgroundCommandKind(StrEnum):
     PARTNER_START = "partner_start"
     PARTNER_STOP = "partner_stop"
     PARTNER_RELOAD = "partner_reload"
+    COMPANION_PROACTIVE_DELIVER = "companion_proactive_deliver"
 
 
 @dataclass(frozen=True, slots=True)

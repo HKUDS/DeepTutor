@@ -11,6 +11,7 @@ import asyncio
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 import io
+import logging
 import time
 from typing import Any, Callable, Literal
 from urllib.parse import quote
@@ -18,6 +19,8 @@ from uuid import uuid4
 
 import httpx
 from pydantic import ValidationError
+
+logger = logging.getLogger(__name__)
 
 ChannelName = Literal["feishu", "wecom"]
 OnboardingStatus = Literal[
@@ -229,10 +232,12 @@ class ChannelOnboardingManager:
             # Feishu deliberately replaces the app binding: a new scan creates a
             # new app. Preserve other settings while replacing credentials and
             # binding the scanner as the initial allowed user.
+            captured_feishu_open_id = ""
             if session.channel == "feishu":
                 existing_allow = [item for item in current.get("allow_from", []) or [] if item]
                 next_config = self._feishu_config(session)
                 scanner = next_config["allow_from"][0]
+                captured_feishu_open_id = scanner
                 if existing_allow and scanner not in existing_allow:
                     existing_allow.append(scanner)
                 next_config["allow_from"] = existing_allow or [scanner]
@@ -251,10 +256,42 @@ class ChannelOnboardingManager:
                 raise ChannelOnboardingError(f"Invalid merged channels config: {exc}") from exc
 
             config.channels = merged
+            is_companion = bool(getattr(config, "is_companion", False))
+            auto_set_primary = False
+            if session.channel == "feishu" and is_companion:
+                if captured_feishu_open_id and hasattr(config, "channel_recipients"):
+                    recipients = dict(getattr(config, "channel_recipients", None) or {})
+                    recipients["feishu"] = captured_feishu_open_id
+                    config.channel_recipients = recipients
+                if (
+                    hasattr(config, "primary_channel")
+                    and not str(getattr(config, "primary_channel", "") or "").strip()
+                ):
+                    config.primary_channel = "feishu"
+                    auto_set_primary = True
             try:
                 partner_manager.save_config(partner_id, config)
             except Exception as exc:
                 raise ChannelOnboardingError("Failed to save channel configuration") from exc
+            if session.channel == "feishu" and is_companion:
+                try:
+                    from deeptutor.services.partners.companion_telemetry import (
+                        record_companion_event,
+                    )
+
+                    record_companion_event(
+                        partner_id,
+                        "companion.im.bound",
+                        payload={
+                            "channel": "feishu",
+                            "method": "qr",
+                            "auto_set_primary": auto_set_primary,
+                        },
+                    )
+                except Exception:
+                    logger.debug(
+                        "Skipped companion.im.bound telemetry for feishu on %s", partner_id
+                    )
             if instance:
                 try:
                     await partner_manager.reload_channels(partner_id)

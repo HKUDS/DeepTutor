@@ -1,5 +1,5 @@
 {
-  "fingerprint": "eb530b5f6849ea3a569f50e5079784473799023ee93422f22856922835ed0694",
+  "fingerprint": "416171b717e1c622b97647b772f2017a05b31f545c11952d4f9af6e1a0954556",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -5476,6 +5476,22 @@
         ]
       },
       {
+        "path": "/companion/unread",
+        "name": "get_companion_unread",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/companion/unread/stream",
+        "name": "stream_companion_unread",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
         "path": "/{partner_id}/channels/weixin/qr",
         "name": "start_weixin_qr",
         "kind": "http",
@@ -5721,6 +5737,62 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      },
+      {
+        "path": "/{partner_id}/companion/channels",
+        "name": "get_companion_channels",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{partner_id}/companion/primary-channel",
+        "name": "put_companion_primary_channel",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/{partner_id}/companion/channels/{channel}",
+        "name": "delete_companion_channel",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/{partner_id}/companion/test-delivery",
+        "name": "post_companion_test_delivery",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/{partner_id}/companion/read",
+        "name": "post_companion_read",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/{partner_id}/companion/delivery-logs",
+        "name": "get_companion_delivery_logs",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{partner_id}/companion/failures/dismiss",
+        "name": "post_companion_dismiss_failures",
+        "kind": "http",
+        "methods": [
+          "POST"
         ]
       },
       {
