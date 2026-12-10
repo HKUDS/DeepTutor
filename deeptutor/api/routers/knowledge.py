@@ -3577,7 +3577,7 @@ def _move_kb_file_with_ownership(kb_dir: Path, payload: MoveFilePayload):
     from deeptutor.services.rag.pipelines.lightrag.write_lock import write_ownership
 
     try:
-        with write_ownership(kb_dir):
+        with write_ownership(kb_dir), VisualAssetStore(kb_dir).transaction():
             return _move_indexed_kb_file(kb_dir, payload)
     except IndexingPolicyError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -3670,17 +3670,27 @@ async def serve_kb_visual_asset(kb_name: str, asset_id: str):
     """Serve a verified source image from an access checked local KB."""
     raw_dir = _resolve_kb_raw_dir(kb_name)
     assert raw_dir is not None
-    loaded = VisualAssetStore(raw_dir.parent).read(asset_id)
-    if loaded is None:
-        raise HTTPException(status_code=404, detail="Visual asset not found")
-    record, data = loaded
-    from deeptutor.services.rag.source_visuals import source_state
 
-    if source_state(raw_dir.parent, record) in {"changed", "missing"}:
-        raise HTTPException(
-            status_code=409,
-            detail="The referenced source changed or is missing. Select its current version explicitly.",
-        )
+    def read_current_asset():
+        from deeptutor.services.rag.source_visuals import source_state
+
+        store = VisualAssetStore(raw_dir.parent)
+        with store.transaction():
+            loaded = store.read(asset_id)
+            if loaded is None:
+                raise HTTPException(status_code=404, detail="Visual asset not found")
+            record, data = loaded
+            if source_state(raw_dir.parent, record) in {"changed", "missing"}:
+                raise HTTPException(
+                    status_code=409,
+                    detail="The referenced source changed or is missing. Select its current version explicitly.",
+                )
+            return record, data
+
+    try:
+        record, data = await asyncio.to_thread(read_current_asset)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Visual asset not found") from exc
     return Response(
         content=data,
         media_type=record["mime_type"],
@@ -3769,7 +3779,7 @@ async def delete_kb_file(kb_name: str, filename: str):
         )
     # Source figures are dropped by remove_raw_document, the layer every
     # deletion path (this route and both source syncs) shares.
-    removal = remove_raw_document(Path(kb_dir), target)
+    removal = await asyncio.to_thread(remove_raw_document, Path(kb_dir), target)
     return {
         "status": "ok",
         "path": removal.rel_path,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from bisect import bisect_left, bisect_right
 from collections import defaultdict, deque
 from heapq import heappop, heappush
@@ -1157,8 +1158,13 @@ class LearningService:
         interaction_id: str = "",
         session_id: str = "",
         turn_id: str = "",
+        supplements_previous_answer: bool | None = False,
     ) -> MasteryInteraction | None:
-        """Durably record a reply before the LLM gets another reasoning round."""
+        """Durably record a reply before the LLM gets another reasoning round.
+
+        Pass supplements_previous_answer=None to defer a non-final written revision
+        until the tutor has classified the new text.
+        """
 
         def record(tx):
             interaction = (
@@ -1218,6 +1224,24 @@ class LearningService:
                 interaction.status == InteractionStatus.ANSWERED
                 and interaction.result.get("final") is False
             ):
+                if (
+                    supplements_previous_answer is None
+                    and interaction.question.question_type != "choice"
+                ):
+                    return interaction
+                revised_answer = str(answer or "")
+                if supplements_previous_answer and interaction.question.question_type != "choice":
+                    from deeptutor.learning.pending import supplemented_answer
+
+                    previous = interaction.user_answer or ""
+                    revised_answer = supplemented_answer(previous, revised_answer)
+                    if revised_answer == previous:
+                        return interaction
+                    if len(revised_answer) > 10000:
+                        raise MasteryInteractionError(
+                            "The combined answer exceeds 10000 characters. "
+                            "Ask the learner for a shorter complete answer."
+                        )
                 tx.emit(
                     "assessment.revised",
                     {
@@ -1228,7 +1252,7 @@ class LearningService:
                     session_id=session_id,
                     turn_id=turn_id,
                 )
-                interaction.user_answer = str(answer or "")
+                interaction.user_answer = revised_answer
                 interaction.session_id = session_id or interaction.session_id
                 interaction.turn_id = turn_id or interaction.turn_id
                 tx.put_interaction(interaction)
@@ -3379,7 +3403,7 @@ class LearningService:
             InteractionStatus.GRADED,
             InteractionStatus.ABANDONED,
         }:
-            return self.grade_interaction(book_id, **kwargs)
+            return await asyncio.to_thread(self.grade_interaction, book_id, **kwargs)
         progress = self._store.load(book_id)
         state = semantic.fingerprint(interaction.model_dump())
         pending = interaction.question
@@ -3432,13 +3456,13 @@ class LearningService:
                         verified_visual_images,
                     )
 
-                    visual_result, diagnosis = evaluate_visual(
-                        question, answers[question.question_id]
+                    visual_result, diagnosis = await asyncio.to_thread(
+                        evaluate_visual, question, answers[question.question_id]
                     )
                     if visual_result in {"correct", "incorrect"}:
                         continue
                     try:
-                        images = verified_visual_images(question)
+                        images = await asyncio.to_thread(verified_visual_images, question)
                     except ValueError:
                         # A failed source/key/pixel check remains ungraded; a
                         # semantic model cannot promote missing authority.
@@ -3476,7 +3500,10 @@ class LearningService:
                 verdicts.update({key: value.receipt() for key, value in decisions.items()})
         except (semantic.AssessmentUnavailable, LessonUnavailable) as exc:
             raise MasteryInteractionError(str(exc)) from exc
-        return self.grade_interaction(
+        # The fenced commit revalidates source pixels too; it must leave the
+        # event loop just like the preliminary visual assessment above.
+        return await asyncio.to_thread(
+            self.grade_interaction,
             book_id,
             _assessment={
                 "state": state,
@@ -3490,7 +3517,7 @@ class LearningService:
     async def repair_question_semantic(self, book_id, question_id="", *, config=None, **kwargs):
         """A challenged grade is corrected durably, with the same source/answer fences."""
         if kwargs.get("action") != "correct":
-            return self.repair_question(book_id, question_id, **kwargs)
+            return await asyncio.to_thread(self.repair_question, book_id, question_id, **kwargs)
         from deeptutor.learning import semantic_assessment as semantic
         from deeptutor.learning.lesson_evidence import LessonUnavailable, objective_fingerprint
 
@@ -3547,12 +3574,13 @@ class LearningService:
                     verified_visual_images,
                 )
 
-                question.visual_context, question.accepted_answers = prepare_visual(
+                question.visual_context, question.accepted_answers = await asyncio.to_thread(
+                    prepare_visual,
                     {**question.visual_context, "accepted_answers": [], "key_status": "verified"},
                     expected_answer=question.expected_answer,
                     options=question.choice_map,
                 )
-                images = verified_visual_images(question)
+                images = await asyncio.to_thread(verified_visual_images, question)
             else:
                 images = []
             await semantic.bind_question(self._store, progress, question, config)
@@ -3579,7 +3607,8 @@ class LearningService:
                     )
         except (semantic.AssessmentUnavailable, LessonUnavailable, ValueError) as exc:
             raise MasteryInteractionError(str(exc)) from exc
-        return self.repair_question(
+        return await asyncio.to_thread(
+            self.repair_question,
             book_id,
             interaction.interaction_id,
             _assessment={
