@@ -84,6 +84,75 @@ export function removeListeningCaptionTrack(sessionId: string, signal: AbortSign
   return requestVoid(listeningCaptionTrackUrl(sessionId), { method: 'DELETE', signal })
 }
 
+export type SpeechPhenomenonKind = 'stress' | 'linking' | 'weak_form' | 'elision_change'
+
+export type ListeningSpeechAnalysisItem = {
+  kind: SpeechPhenomenonKind
+  target: string
+  pronunciation: string
+  explanation: string
+}
+
+export type ListeningSpeechAnalysis = {
+  sentence: string
+  annotated_text: string
+  items: ListeningSpeechAnalysisItem[]
+  note: string
+  accent: 'en-US'
+  language: string
+  analyzed_at: string
+}
+
+export type ListeningSpeechAnalysisMap = {
+  analyses: Record<string, ListeningSpeechAnalysis>
+}
+
+export type ListeningSpeechAnalysisResult = {
+  key: string
+  analysis: ListeningSpeechAnalysis
+  cached: boolean
+}
+
+export type AnalyzeListeningSpeechPayload = {
+  sentence: string
+  previous_sentences?: string[]
+  next_sentences?: string[]
+  language?: string
+  force?: boolean
+}
+
+export function normalizeSpeechSentence(sentence: string) {
+  return sentence.replace(/\s+/g, ' ').trim()
+}
+
+function listeningSpeechAnalysesUrl(sessionId: string) {
+  return `/api/listening/sessions/${encodeURIComponent(sessionId)}/speech-analyses`
+}
+
+export async function loadListeningSpeechAnalyses(
+  sessionId: string,
+  signal: AbortSignal,
+): Promise<Record<string, ListeningSpeechAnalysis>> {
+  const response = await requestJson<ListeningSpeechAnalysisMap | null>(
+    listeningSpeechAnalysesUrl(sessionId),
+    { signal, cache: 'no-store' },
+  )
+  return response?.analyses ?? {}
+}
+
+export function analyzeListeningSpeech(
+  sessionId: string,
+  payload: AnalyzeListeningSpeechPayload,
+  signal: AbortSignal,
+) {
+  return requestJson<ListeningSpeechAnalysisResult>(listeningSpeechAnalysesUrl(sessionId), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    signal,
+  })
+}
+
 export function formatCueTime(seconds: number) {
   const hours = Math.floor(seconds / 3600)
   const minutes = Math.floor(seconds / 60) % 60

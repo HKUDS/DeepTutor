@@ -20,14 +20,17 @@ import { CaptionRangeEditor, type CaptionRangeDraft } from './CaptionRangeEditor
 import { ListeningCaptionList } from './ListeningCaptionList'
 import { ListeningPlayer } from './ListeningPlayer'
 import type { ListeningPlayback, ReportListeningPlayback } from './ListeningPlaybackControls'
-import { readCaptionFile } from './caption-file'
+import { readCaptionFile, splitCaptionTranslation } from './caption-file'
 import { captionRangeTimes, formatCaptionOffset, normalizeCaptionOffset, shiftCaptionCues } from './caption-timing'
 import {
+  analyzeListeningSpeech,
   audioFileAccept,
   createListeningSession,
   listeningFileUrl,
   loadListeningCaptionTrack,
   loadListeningCaptions,
+  loadListeningSpeechAnalyses,
+  normalizeSpeechSentence,
   PLAYBACK_RANGE_MARKERS,
   removeListeningCaptionTrack,
   saveListeningCaptionTrack,
@@ -36,6 +39,7 @@ import {
   type ListeningImport,
   type ListeningMedia,
   type ListeningSource,
+  type ListeningSpeechAnalysis,
 } from './media'
 import styles from './listening.module.css'
 import { useListeningLoop } from './useListeningLoop'
@@ -194,7 +198,7 @@ function ImportedCaptionBar({ name, pendingLabel, onReplace, onRemove }: {
 }
 
 export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const router = useRouter()
   const audioInput = useRef<HTMLInputElement>(null)
   const videoInput = useRef<HTMLInputElement>(null)
@@ -209,6 +213,7 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   const captionRequest = useRef<AbortController | null>(null)
   const offsetSaveTimer = useRef<number | null>(null)
   const offsetSaveRequest = useRef<AbortController | null>(null)
+  const speechRequests = useRef<Map<string, AbortController>>(new Map())
   const [session, setSession] = useState<{ id: string; media: ListeningMedia; title?: string } | null>(null)
   const [loadError, setLoadError] = useState(false)
   const [failedMedia, setFailedMedia] = useState<ListeningMedia | null>(null)
@@ -225,6 +230,10 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   const [rangeDraft, setRangeDraft] = useState<CaptionRangeDraft | null>(null)
   const [offsetEditorOpen, setOffsetEditorOpen] = useState(false)
   const [remoteCaptionOffset, setRemoteCaptionOffset] = useState<{ source: ListeningSource; offset: number } | null>(null)
+  const [speechAnalyses, setSpeechAnalyses] = useState<Record<string, ListeningSpeechAnalysis>>({})
+  const [expandedSpeechKeys, setExpandedSpeechKeys] = useState<Set<string>>(() => new Set())
+  const [loadingSpeechKeys, setLoadingSpeechKeys] = useState<Set<string>>(() => new Set())
+  const [speechErrors, setSpeechErrors] = useState<Record<string, string>>({})
   const captionSessionId = session?.id
   const activeCaptionImport = captionImport?.sessionId === captionSessionId ? captionImport : null
   const media = session?.media ?? null
@@ -394,6 +403,12 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
         focusCaptionImport.current = true
         setOffsetEditorOpen(false)
       }
+      for (const controller of speechRequests.current.values()) controller.abort()
+      speechRequests.current.clear()
+      setSpeechAnalyses({})
+      setExpandedSpeechKeys(new Set())
+      setLoadingSpeechKeys(new Set())
+      setSpeechErrors({})
       setCaptionImport({ sessionId: captionSessionId, status: 'ready', track })
     } catch {
       if (!request.signal.aborted) {
@@ -514,6 +529,154 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   const loopActive = loopIndex !== undefined
   const loopLabel = t('languageLearning.listening.loopCurrentCaption')
   const hasCaptions = captionRows.length > 0
+
+  useEffect(() => {
+    for (const controller of speechRequests.current.values()) controller.abort()
+    speechRequests.current.clear()
+    setSpeechAnalyses({})
+    setExpandedSpeechKeys(new Set())
+    setLoadingSpeechKeys(new Set())
+    setSpeechErrors({})
+  }, [captionSessionId])
+
+  useEffect(() => {
+    if (!captionSessionId || !hasCaptions) return
+    const request = new AbortController()
+    void loadListeningSpeechAnalyses(captionSessionId, request.signal).then(
+      (analyses) => {
+        if (!request.signal.aborted && Object.keys(analyses).length > 0) {
+          setSpeechAnalyses(current => ({ ...analyses, ...current }))
+        }
+      },
+      () => {},
+    )
+    return () => request.abort()
+  }, [captionSessionId, hasCaptions])
+
+  const captionSourceText = useCallback((index: number) => {
+    const cue = captionRows[index]
+    if (!cue) return ''
+    return splitCaptionTranslation(cue.text)?.original ?? cue.text
+  }, [captionRows])
+
+  const requestSpeechAnalysis = useCallback((index: number, force = false) => {
+    if (!captionSessionId) return
+    const sourceText = captionSourceText(index)
+    const key = normalizeSpeechSentence(sourceText)
+    if (!key) return
+
+    const activeRequest = speechRequests.current.get(key)
+    if (activeRequest) {
+      if (!force) return
+      activeRequest.abort()
+    }
+
+    const previousSentences: string[] = []
+    for (let cursor = Math.max(0, index - 2); cursor < index; cursor += 1) {
+      const text = normalizeSpeechSentence(captionSourceText(cursor))
+      if (text) previousSentences.push(text)
+    }
+    const nextSentences: string[] = []
+    for (let cursor = index + 1; cursor <= Math.min(captionRows.length - 1, index + 2); cursor += 1) {
+      const text = normalizeSpeechSentence(captionSourceText(cursor))
+      if (text) nextSentences.push(text)
+    }
+
+    const controller = new AbortController()
+    speechRequests.current.set(key, controller)
+    setLoadingSpeechKeys(current => {
+      const next = new Set(current)
+      next.add(key)
+      return next
+    })
+    setSpeechErrors(current => {
+      if (!(key in current)) return current
+      const next = { ...current }
+      delete next[key]
+      return next
+    })
+
+    void analyzeListeningSpeech(
+      captionSessionId,
+      {
+        sentence: sourceText,
+        previous_sentences: previousSentences,
+        next_sentences: nextSentences,
+        language: i18n.language || 'zh',
+        force,
+      },
+      controller.signal,
+    ).then(
+      (result) => {
+        if (controller.signal.aborted) return
+        setSpeechAnalyses(current => ({ ...current, [result.key]: result.analysis }))
+      },
+      (error) => {
+        if (controller.signal.aborted) return
+        const status = error instanceof ApiError ? error.status : undefined
+        const errorKey = status === 503
+          ? 'languageLearning.listening.speechAnalysisNoModel'
+          : 'languageLearning.listening.speechAnalysisError'
+        setSpeechErrors(current => ({ ...current, [key]: errorKey }))
+      },
+    ).finally(() => {
+      if (speechRequests.current.get(key) === controller) {
+        speechRequests.current.delete(key)
+      }
+      setLoadingSpeechKeys(current => {
+        if (!current.has(key)) return current
+        const next = new Set(current)
+        next.delete(key)
+        return next
+      })
+    })
+  }, [captionRows.length, captionSessionId, captionSourceText, i18n.language])
+
+  const toggleSpeechAnalysis = useCallback((index: number) => {
+    const key = normalizeSpeechSentence(captionSourceText(index))
+    if (!key) return
+    if (expandedSpeechKeys.has(key)) {
+      setExpandedSpeechKeys(current => {
+        const next = new Set(current)
+        next.delete(key)
+        return next
+      })
+      return
+    }
+    setExpandedSpeechKeys(current => {
+      const next = new Set(current)
+      next.add(key)
+      return next
+    })
+    if (!speechAnalyses[key] && !loadingSpeechKeys.has(key)) {
+      requestSpeechAnalysis(index, false)
+    }
+  }, [captionSourceText, expandedSpeechKeys, loadingSpeechKeys, requestSpeechAnalysis, speechAnalyses])
+
+  const reanalyzeSpeech = useCallback((index: number) => {
+    const key = normalizeSpeechSentence(captionSourceText(index))
+    if (!key) return
+    setExpandedSpeechKeys(current => {
+      if (current.has(key)) return current
+      const next = new Set(current)
+      next.add(key)
+      return next
+    })
+    requestSpeechAnalysis(index, true)
+  }, [captionSourceText, requestSpeechAnalysis])
+
+  const speechAnalysisProps = useMemo(() => (
+    captionSessionId
+      ? {
+          analyses: speechAnalyses,
+          expanded: expandedSpeechKeys,
+          loading: loadingSpeechKeys,
+          errors: speechErrors,
+          onToggle: toggleSpeechAnalysis,
+          onReanalyze: reanalyzeSpeech,
+        }
+      : undefined
+  ), [captionSessionId, speechAnalyses, expandedSpeechKeys, loadingSpeechKeys, speechErrors, toggleSpeechAnalysis, reanalyzeSpeech])
   const captionVisibilityLabel = t(captionsHidden ? 'languageLearning.listening.showCaptions' : 'languageLearning.listening.hideCaptions')
   const loadingCaptionTrack = activeCaptionImport === null
   const pendingCaptionLabel = activeCaptionImport?.status === 'importing'
@@ -797,6 +960,7 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
                 pickingRange={rangeEditor?.picking ?? null}
                 pickingSingleEndpoint={Boolean(rangeEditor?.singleEndpoint)}
                 onSelectRangeCaption={rangeEditor ? selectRangeCaption : undefined}
+                speechAnalysis={speechAnalysisProps}
               />
             )}
           </section>

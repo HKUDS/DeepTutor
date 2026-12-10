@@ -16,6 +16,12 @@ import httpx
 from pydantic import BaseModel, Field, model_validator
 
 from deeptutor.multi_user.context import get_current_user
+from deeptutor.services.listening_speech import (
+    ListeningSpeechAnalysis,
+    analyze_listening_sentence,
+    normalize_speech_sentence,
+)
+from deeptutor.services.llm.exceptions import LLMConfigError, LLMError
 from deeptutor.services.session import get_session_store
 from deeptutor.services.storage import get_attachment_store
 from deeptutor.services.workspace.context import current_workspace_id
@@ -34,6 +40,9 @@ _LISTENING_SESSION_ID = re.compile(r"listening_[0-9a-f]{32}")
 _CAPTION_ATTACHMENT_ID = "listening-captions"
 _CAPTION_FILENAME = "track.json"
 _MAX_CAPTION_TRACK_BYTES = 8 * 1024 * 1024
+_SPEECH_ANALYSIS_ATTACHMENT_ID = "listening-speech-analyses"
+_SPEECH_ANALYSIS_FILENAME = "analyses.json"
+_MAX_SPEECH_ANALYSES_BYTES = 4 * 1024 * 1024
 _AUDIO_LINK_TYPES = {
     ".mp3": "audio/mpeg",
     ".m4a": "audio/mp4",
@@ -122,6 +131,24 @@ class ListeningCaptionTrack(BaseModel):
     name: str = Field(max_length=255, pattern=r"(?i)\.(vtt|srt)$")
     cues: list[ImportedCaptionCue] = Field(min_length=1)
     offset_seconds: float = Field(default=0, ge=-3600, le=3600, allow_inf_nan=False)
+
+
+class AnalyzeListeningSpeechRequest(BaseModel):
+    sentence: str = Field(min_length=1, max_length=1000)
+    previous_sentences: list[str] = Field(default_factory=list, max_length=2)
+    next_sentences: list[str] = Field(default_factory=list, max_length=2)
+    language: str = Field(default="zh", max_length=32)
+    force: bool = False
+
+
+class ListeningSpeechAnalysisMap(BaseModel):
+    analyses: dict[str, ListeningSpeechAnalysis] = Field(default_factory=dict)
+
+
+class ListeningSpeechAnalysisResult(BaseModel):
+    key: str
+    analysis: ListeningSpeechAnalysis
+    cached: bool = False
 
 
 def _split_url(value: str) -> SplitResult:
@@ -369,12 +396,7 @@ async def _require_listening_session(session_id: str) -> None:
         raise HTTPException(404, detail="Listening session not found")
 
 
-@router.get("/sessions/{session_id}/captions")
-async def get_listening_caption_track(
-    session_id: str, response: Response
-) -> ListeningCaptionTrack | None:
-    await _require_listening_session(session_id)
-    response.headers["Cache-Control"] = "private, no-store"
+async def _load_caption_track_raw(session_id: str) -> ListeningCaptionTrack | None:
     path = get_attachment_store().resolve_path(
         session_id=session_id, attachment_id=_CAPTION_ATTACHMENT_ID, filename=_CAPTION_FILENAME
     )
@@ -387,12 +409,89 @@ async def get_listening_caption_track(
     return None if saved == b"null" else ListeningCaptionTrack.model_validate_json(saved)
 
 
+async def _load_speech_analyses(session_id: str) -> dict[str, ListeningSpeechAnalysis]:
+    path = get_attachment_store().resolve_path(
+        session_id=session_id,
+        attachment_id=_SPEECH_ANALYSIS_ATTACHMENT_ID,
+        filename=_SPEECH_ANALYSIS_FILENAME,
+    )
+    if path is None:
+        return {}
+    try:
+        saved = await asyncio.to_thread(path.read_bytes)
+    except FileNotFoundError:
+        return {}
+    if not saved or saved == b"null":
+        return {}
+    try:
+        return ListeningSpeechAnalysisMap.model_validate_json(saved).analyses
+    except ValueError:
+        return {}
+
+
+async def _save_speech_analyses(
+    session_id: str, analyses: dict[str, ListeningSpeechAnalysis]
+) -> None:
+    payload = ListeningSpeechAnalysisMap(analyses=analyses).model_dump_json().encode()
+    if len(payload) > _MAX_SPEECH_ANALYSES_BYTES:
+        raise HTTPException(413, detail="Speech analysis cache is too large")
+    await get_attachment_store().put(
+        session_id=session_id,
+        attachment_id=_SPEECH_ANALYSIS_ATTACHMENT_ID,
+        filename=_SPEECH_ANALYSIS_FILENAME,
+        data=payload,
+        mime_type="application/json",
+    )
+
+
+async def _clear_speech_analyses(session_id: str) -> None:
+    store = get_attachment_store()
+    if (
+        store.resolve_path(
+            session_id=session_id,
+            attachment_id=_SPEECH_ANALYSIS_ATTACHMENT_ID,
+            filename=_SPEECH_ANALYSIS_FILENAME,
+        )
+        is not None
+    ):
+        await store.put(
+            session_id=session_id,
+            attachment_id=_SPEECH_ANALYSIS_ATTACHMENT_ID,
+            filename=_SPEECH_ANALYSIS_FILENAME,
+            data=b"null",
+            mime_type="application/json",
+        )
+
+
+def _same_caption_cues(
+    existing: ListeningCaptionTrack | None, incoming: ListeningCaptionTrack
+) -> bool:
+    if existing is None or len(existing.cues) != len(incoming.cues):
+        return False
+    return all(
+        left.text == right.text
+        and left.start_seconds == right.start_seconds
+        and left.end_seconds == right.end_seconds
+        for left, right in zip(existing.cues, incoming.cues, strict=True)
+    )
+
+
+@router.get("/sessions/{session_id}/captions")
+async def get_listening_caption_track(
+    session_id: str, response: Response
+) -> ListeningCaptionTrack | None:
+    await _require_listening_session(session_id)
+    response.headers["Cache-Control"] = "private, no-store"
+    return await _load_caption_track_raw(session_id)
+
+
 @router.put("/sessions/{session_id}/captions", status_code=204)
 async def save_listening_caption_track(session_id: str, track: ListeningCaptionTrack) -> None:
     await _require_listening_session(session_id)
     data = track.model_dump_json().encode()
     if len(data) > _MAX_CAPTION_TRACK_BYTES:
         raise HTTPException(413, detail="The subtitle track is too large")
+    existing = await _load_caption_track_raw(session_id)
     await get_attachment_store().put(
         session_id=session_id,
         attachment_id=_CAPTION_ATTACHMENT_ID,
@@ -400,6 +499,8 @@ async def save_listening_caption_track(session_id: str, track: ListeningCaptionT
         data=data,
         mime_type="application/json",
     )
+    if existing is not None and not _same_caption_cues(existing, track):
+        await _clear_speech_analyses(session_id)
 
 
 @router.delete("/sessions/{session_id}/captions", status_code=204)
@@ -420,6 +521,47 @@ async def remove_listening_caption_track(session_id: str) -> None:
             data=b"null",
             mime_type="application/json",
         )
+    await _clear_speech_analyses(session_id)
+
+
+@router.get("/sessions/{session_id}/speech-analyses")
+async def get_listening_speech_analyses(
+    session_id: str, response: Response
+) -> ListeningSpeechAnalysisMap:
+    await _require_listening_session(session_id)
+    response.headers["Cache-Control"] = "private, no-store"
+    return ListeningSpeechAnalysisMap(analyses=await _load_speech_analyses(session_id))
+
+
+@router.post("/sessions/{session_id}/speech-analyses")
+async def analyze_listening_speech(
+    session_id: str, payload: AnalyzeListeningSpeechRequest
+) -> ListeningSpeechAnalysisResult:
+    await _require_listening_session(session_id)
+    key = normalize_speech_sentence(payload.sentence)
+    if not key:
+        raise HTTPException(400, detail="Sentence must not be empty")
+
+    analyses = await _load_speech_analyses(session_id)
+    existing = analyses.get(key)
+    if not payload.force and existing is not None and existing.language == payload.language:
+        return ListeningSpeechAnalysisResult(key=key, analysis=existing, cached=True)
+
+    try:
+        analysis = await analyze_listening_sentence(
+            key,
+            previous_sentences=payload.previous_sentences,
+            next_sentences=payload.next_sentences,
+            language=payload.language,
+        )
+    except LLMConfigError as exc:
+        raise HTTPException(503, detail="No LLM model is configured for speech analysis") from exc
+    except (LLMError, RuntimeError, ValueError) as exc:
+        raise HTTPException(502, detail="Speech analysis is unavailable right now") from exc
+
+    analyses[key] = analysis
+    await _save_speech_analyses(session_id, analyses)
+    return ListeningSpeechAnalysisResult(key=key, analysis=analysis, cached=False)
 
 
 def _youtube_captions(video_id: str) -> ListeningCaptions:

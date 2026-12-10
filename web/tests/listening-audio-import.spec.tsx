@@ -154,7 +154,8 @@ it('shows video captions and opens the original site from the listening header m
   expect(maskToggle).toBeEnabled()
   const embedStage = screen.getByTitle('Video player').parentElement
   expect(embedStage?.nextElementSibling).toContainElement(maskToggle)
-  expect(api).toHaveBeenCalledTimes(4)
+  expect(api).toHaveBeenCalledTimes(5)
+  expect(api.mock.calls[4][0]).toBe('/api/listening/sessions/video/speech-analyses')
   expect(screen.queryByRole('heading', { name: 'Video player' })).not.toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Open on original site' })).not.toBeInTheDocument()
   const menu = screen.getByRole('button', { name: 'More actions' })
@@ -987,4 +988,88 @@ it('shifts imported caption timing in 0.5s steps, syncs playback, and persists t
 
   await user.click(screen.getByRole('button', { name: 'Jump to 0:00' }))
   expect(reopenedAudio.currentTime).toBe(0.25)
+})
+
+it('analyzes connected speech inline, caches per session, and hides controls in blind mode', async () => {
+  const preferences: SessionSummary['preferences'] = {
+    listening_media: { provider: 'audio-link', name: 'Speech.mp3', url: 'https://example.com/speech.mp3' },
+  }
+  vi.mocked(getSessionOrganization).mockResolvedValue({ preferences } as SessionSummary)
+
+  const cachedAnalyses: Record<string, unknown> = {}
+  const analyzePosts: Array<Record<string, unknown>> = []
+  vi.mocked(requestJson).mockImplementation(async (url, options) => {
+    if (url === '/api/listening/sessions/speech-session/captions') {
+      return {
+        name: 'speech.srt',
+        offset_seconds: 0,
+        cues: [
+          { start_seconds: 0, end_seconds: 2, text: 'Wait a minute.' },
+          { start_seconds: 2, end_seconds: 5, text: "I'm gonna get a cup of coffee.\n我要去买杯咖啡。" },
+        ],
+      }
+    }
+    if (url === '/api/listening/sessions/speech-session/speech-analyses' && !options?.method) {
+      return { analyses: { ...cachedAnalyses } }
+    }
+    if (url === '/api/listening/sessions/speech-session/speech-analyses' && options?.method === 'POST') {
+      const body = JSON.parse(String(options.body)) as Record<string, unknown>
+      analyzePosts.push(body)
+      const analysis = {
+        sentence: "I'm gonna get a cup of coffee.",
+        annotated_text: "I'm ˘gonna ˈge~t‿˘a ˈcup‿˘o(f) ˈcoffee.",
+        items: [
+          {
+            kind: 'linking',
+            target: 'get a',
+            pronunciation: '/ˈɡedə/',
+            explanation: 't links into a and flaps to a light d.',
+          },
+        ],
+        note: '',
+        accent: 'en-US',
+        language: 'en',
+        analyzed_at: '2026-12-10T00:00:00Z',
+      }
+      cachedAnalyses["I'm gonna get a cup of coffee."] = analysis
+      return { key: "I'm gonna get a cup of coffee.", analysis, cached: false }
+    }
+    return null
+  })
+
+  const user = userEvent.setup()
+  render(<ListeningWorkspace sessionId="speech-session" />)
+  await screen.findByText("I'm gonna get a cup of coffee.")
+
+  const trigger = screen.getByRole('button', { name: 'AI pronunciation guide · 0:02' })
+  await user.click(trigger)
+
+  expect(await screen.findByText('t links into a and flaps to a light d.')).toBeVisible()
+  expect(analyzePosts).toHaveLength(1)
+  expect(analyzePosts[0]).toMatchObject({
+    sentence: "I'm gonna get a cup of coffee.",
+    previous_sentences: ['Wait a minute.'],
+    next_sentences: [],
+    force: false,
+  })
+
+  // Collapsing and reopening reuses the cached analysis without another POST, while keeping symbols on the original caption.
+  const captionRow = screen.getByRole('button', { name: 'Hide pronunciation guide · 0:02' }).closest('li')!
+  expect(captionRow).toHaveTextContent("I'm ˘gonna ˈge~t‿˘a ˈcup‿˘o(f) ˈcoffee.")
+  await user.click(screen.getByRole('button', { name: 'Hide pronunciation guide · 0:02' }))
+  expect(screen.queryByRole('region', { name: 'Pronunciation guide' })).not.toBeInTheDocument()
+  expect(captionRow).toHaveTextContent("I'm ˘gonna ˈge~t‿˘a ˈcup‿˘o(f) ˈcoffee.")
+  await user.click(screen.getByRole('button', { name: 'Show pronunciation guide · 0:02' }))
+  expect(screen.getByRole('region', { name: 'Pronunciation guide' })).toBeVisible()
+  expect(analyzePosts).toHaveLength(1)
+
+  // Re-analyze triggers a forced POST request.
+  await user.click(screen.getByRole('button', { name: 'Re-analyze' }))
+  await waitFor(() => expect(analyzePosts).toHaveLength(2))
+  expect(analyzePosts[1]?.force).toBe(true)
+
+  // Hiding captions hides both inline analyze triggers and expanded analysis cards.
+  await user.click(screen.getByRole('button', { name: 'Hide captions' }))
+  expect(screen.queryByRole('region', { name: 'Pronunciation guide' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /pronunciation guide/i })).not.toBeInTheDocument()
 })

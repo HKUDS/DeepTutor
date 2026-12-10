@@ -254,3 +254,102 @@ def test_saved_caption_track_can_be_reloaded_replaced_and_removed(client, tmp_pa
     assert client.put(url, json=track).status_code == 404
     assert client.delete(url).status_code == 404
     assert not (tmp_path / "attachments" / session_id).exists()
+
+
+def test_speech_analyses_persist_cache_and_clear_on_caption_replacement(
+    client: TestClient, monkeypatch
+) -> None:
+    from deeptutor.services.listening_speech import ListeningSpeechAnalysis, SpeechAnalysisItem
+    from deeptutor.services.llm.exceptions import LLMConfigError
+
+    created = client.post(
+        "/api/listening/sessions",
+        data={"request_id": str(uuid4()), "url": "https://example.com/practice.mp3"},
+    )
+    assert created.status_code == 201
+    session_id = created.json()["session_id"]
+    captions_url = f"/api/listening/sessions/{session_id}/captions"
+    speech_url = f"/api/listening/sessions/{session_id}/speech-analyses"
+
+    track = {
+        "name": "lesson.vtt",
+        "cues": [
+            {"start_seconds": 0.0, "end_seconds": 3.0, "text": "I'm gonna get a cup of coffee."}
+        ],
+    }
+    assert client.put(captions_url, json=track).status_code == 204
+    assert client.get(speech_url).json() == {"analyses": {}}
+
+    calls = 0
+
+    async def fake_analyze(sentence: str, **kwargs) -> ListeningSpeechAnalysis:
+        nonlocal calls
+        calls += 1
+        return ListeningSpeechAnalysis(
+            sentence=sentence,
+            annotated_text="I'm ˘gonna ˈge~t‿˘a ˈcup‿˘o(f) ˈcoffee.",
+            items=[
+                SpeechAnalysisItem(
+                    kind="linking",
+                    target="get a",
+                    pronunciation="/ˈɡedə/",
+                    explanation="连读且 t 闪音化为轻 d。",
+                )
+            ],
+            language=kwargs.get("language", "zh"),
+            analyzed_at=f"2026-12-10T00:00:0{calls}Z",
+        )
+
+    monkeypatch.setattr(listening, "analyze_listening_sentence", fake_analyze)
+
+    first = client.post(
+        speech_url,
+        json={"sentence": "I'm gonna  get a cup of coffee.", "language": "zh"},
+    )
+    assert first.status_code == 200
+    assert first.json()["cached"] is False
+    assert first.json()["key"] == "I'm gonna get a cup of coffee."
+    assert calls == 1
+
+    # Second call hits cache without invoking the LLM again.
+    second = client.post(
+        speech_url,
+        json={"sentence": "I'm gonna get a cup of coffee.", "language": "zh"},
+    )
+    assert second.status_code == 200
+    assert second.json()["cached"] is True
+    assert calls == 1
+
+    # Persisted GET returns the cached analysis.
+    persisted = client.get(speech_url)
+    assert persisted.status_code == 200
+    assert "I'm gonna get a cup of coffee." in persisted.json()["analyses"]
+
+    # force=True bypasses cache and updates it.
+    forced = client.post(
+        speech_url,
+        json={"sentence": "I'm gonna get a cup of coffee.", "language": "zh", "force": True},
+    )
+    assert forced.status_code == 200
+    assert forced.json()["cached"] is False
+    assert calls == 2
+
+    # Adjusting caption offset_seconds alone preserves cached speech analyses.
+    assert client.put(captions_url, json={**track, "offset_seconds": 1.25}).status_code == 204
+    assert "I'm gonna get a cup of coffee." in client.get(speech_url).json()["analyses"]
+
+    # Replacing with a different subtitle track clears stale speech analyses.
+    new_track = {
+        "name": "other.vtt",
+        "cues": [{"start_seconds": 0.0, "end_seconds": 2.0, "text": "Brand new line."}],
+    }
+    assert client.put(captions_url, json=new_track).status_code == 204
+    assert client.get(speech_url).json() == {"analyses": {}}
+
+    # Missing LLM config surfaces as HTTP 503.
+    async def missing_llm(*_args, **_kwargs):
+        raise LLMConfigError("no llm")
+
+    monkeypatch.setattr(listening, "analyze_listening_sentence", missing_llm)
+    failed = client.post(speech_url, json={"sentence": "Brand new line.", "language": "zh"})
+    assert failed.status_code == 503
