@@ -237,9 +237,7 @@ def check_layout_and_forbidden_files(
             rel = path.relative_to(media_root).as_posix()
             top = rel.split("/", 1)[0]
             if top not in allowed_subdirs:
-                errors.append(
-                    f"docs/media/{rel}: must live under one of {sorted(allowed_subdirs)}"
-                )
+                errors.append(f"docs/media/{rel}: must live under one of {sorted(allowed_subdirs)}")
             ext = path.suffix.lower()
             if rel not in allowed_meta:
                 if ext in forbidden_exts or ext not in allowed_media_exts:
@@ -281,9 +279,7 @@ def _validate_prev_next(value: Any, ctx: str) -> list[str]:
     return [f"{ctx}: must be boolean, string, or {{link, label}} object"]
 
 
-def validate_frontmatter_dict(
-    data: dict[str, Any], schema: dict[str, Any], rel: str
-) -> list[str]:
+def validate_frontmatter_dict(data: dict[str, Any], schema: dict[str, Any], rel: str) -> list[str]:
     errors: list[str] = []
     props = schema["properties"]
     allowed_keys = set(props.keys())
@@ -375,7 +371,9 @@ def check_body_security(body: str, contract: dict[str, Any], rel: str) -> list[s
                 f"(allowed: {', '.join(sorted(allowed_tags))})"
             )
         if EVENT_HANDLER_RE.search(attrs):
-            errors.append(f"{rel}: inline event handler attribute (on*) is forbidden in <{raw_tag}>")
+            errors.append(
+                f"{rel}: inline event handler attribute (on*) is forbidden in <{raw_tag}>"
+            )
         if DANGEROUS_URI_RE.search(attrs):
             errors.append(f"{rel}: dangerous URI scheme in <{raw_tag}> attributes")
 
@@ -408,9 +406,7 @@ def check_staged_parity() -> list[str]:
         ["git", "ls-files", "-z", "--", pages_rel], cwd=ROOT, encoding="utf-8"
     )
     paths = {
-        path.removeprefix(f"{pages_rel}/")
-        for path in indexed.split("\0")
-        if path.endswith(".md")
+        path.removeprefix(f"{pages_rel}/") for path in indexed.split("\0") if path.endswith(".md")
     }
     return check_locale_paths(paths, contract)
 
@@ -705,7 +701,9 @@ def run_all_checks() -> list[str]:
     schema = load_frontmatter_schema(contract)
     audiences, data_errors = load_audiences(contract)
     valid_audiences = {
-        row["slug"] for row in audiences if isinstance(row, dict) and isinstance(row.get("slug"), str)
+        row["slug"]
+        for row in audiences
+        if isinstance(row, dict) and isinstance(row.get("slug"), str)
     }
     return (
         data_errors
