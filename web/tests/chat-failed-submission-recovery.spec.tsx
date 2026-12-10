@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { StrictMode, useEffect, useState } from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_CHAT_RESPONSE_TIMEOUT_SECONDS } from "@/context/app-shell-storage";
 import {
   ChatStateAdapterProvider,
   useChatStateAdapter,
@@ -8,6 +9,7 @@ import {
 import { buildVisiblePath } from "@/lib/message-branches";
 import { initI18n } from "@/i18n/init";
 import { updateRecoveryPrincipal } from "@/lib/recovery-principal";
+import { getSession } from "@/lib/session-api";
 import * as notifications from "@/lib/notifications";
 import {
   resetReadingTurnState, setReadingMaterial, setReadingViewport,
@@ -37,6 +39,7 @@ const fixture = vi.hoisted(() => ({
   emit: undefined as undefined | ((event: Record<string, unknown>) => void),
   close: undefined as undefined | (() => void),
   session: undefined as undefined | Record<string, unknown>,
+  sessionPending: null as Promise<void> | null,
   replacementCalls: [] as Array<{ original: string; request: Record<string, unknown> }>,
   replacementSupported: true,
   replacementFails: false,
@@ -79,14 +82,16 @@ vi.mock("@/lib/session-api", () => ({
     return { status: "started", session_id: "s1", submission_id: request.client_submission_id,
       turn: { id: "edited-turn", status: "running" } };
   },
-  getSession: async (sessionId: string) => {
+  getSession: vi.fn(async (sessionId: string) => {
     if (!fixture.session) throw new Error("no fixture session configured");
-    return {
+    const snapshot = {
       ...JSON.parse(JSON.stringify(fixture.session)),
       session_id: sessionId,
       id: sessionId,
     };
-  },
+    if (fixture.sessionPending) await fixture.sessionPending;
+    return snapshot;
+  }),
   getMessageTrace: async () => ({
     session_id: "",
     message_id: 0,
@@ -242,6 +247,7 @@ function Harness() {
         {String(state.submissionFailed)}
       </div>
       <div data-testid="submissionError">{state.submissionErrorMessage}</div>
+      <div data-testid="streaming">{String(state.isStreaming)}</div>
       <div data-testid="submissionNoLlmAccess">{String(state.submissionNoLlmAccess)}</div>
       <div data-testid="lastTurnFailed">{String(state.lastTurnFailed)}</div>
       <div data-testid="capability">{state.activeCapability}</div>
@@ -302,6 +308,7 @@ beforeEach(() => {
   fixture.deleted = [];
   fixture.emit = undefined;
   fixture.close = undefined;
+  fixture.sessionPending = null;
   fixture.replacementCalls = [];
   fixture.replacementFails = false;
   fixture.replacementSupported = true;
@@ -310,6 +317,101 @@ beforeEach(() => {
 });
 
 afterEach(() => vi.restoreAllMocks());
+
+describe("idle turn reconciliation", () => {
+  const idleWindow = DEFAULT_CHAT_RESPONSE_TIMEOUT_SECONDS * 1000;
+  const watchdogTick = 10_000;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    fixture.connected = true;
+    fixture.session = completedServerSession();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  async function advance(ms: number) {
+    await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  }
+
+  async function startWithoutTurnId() {
+    render(<ChatStateAdapterProvider><Harness /></ChatStateAdapterProvider>);
+    await act(async () => { fireEvent.click(screen.getByText("Load")); });
+    await act(async () => { fireEvent.click(screen.getByText("Send")); });
+    expect(screen.getByTestId("streaming")).toHaveTextContent("true");
+  }
+
+  it.each(["completed", "running"])("applies a %s server snapshot after the first frame never arrives", async (status) => {
+    await startWithoutTurnId();
+    await advance(idleWindow);
+    const snapshot = completedServerSession();
+    const submitted = fixture.sent.find((message) => message.type === "start_turn");
+    fixture.session = {
+      ...snapshot,
+      status,
+      active_turns: status === "running" ? [{ turn_id: "server-turn" }] : [],
+      messages: [
+        { ...snapshot.messages[0], content: "Hello offline", metadata: { client_submission_id: submitted?.client_submission_id } },
+        ...(status === "completed" ? [{ ...snapshot.messages[1], content: "Persisted reply" }] : []),
+      ],
+    };
+    await advance(watchdogTick);
+
+    expect(getSession).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("streaming")).toHaveTextContent(String(status === "running"));
+    if (status === "running") {
+      expect(fixture.sent.at(-1)).toMatchObject({ type: "subscribe_turn", turn_id: "server-turn", after_seq: 0 });
+    } else {
+      expect(readMessages().at(-1)?.content).toBe("Persisted reply");
+    }
+  });
+
+  it("does not stack requests on the same snapshot or overwrite a late stream frame", async () => {
+    await startWithoutTurnId();
+    fixture.session = {
+      ...completedServerSession(),
+      status: "running",
+      updated_at: (Date.now() + idleWindow) / 1000,
+      active_turns: [{ turn_id: "live-turn" }],
+    };
+    let finish!: () => void;
+    fixture.sessionPending = new Promise((resolve) => { finish = resolve; });
+    await advance(idleWindow + watchdogTick * 3);
+    expect(getSession).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      fixture.emit?.({ type: "session", session_id: "s1", turn_id: "live-turn" });
+      fixture.emit?.({ type: "content", turn_id: "live-turn", seq: 1, content: "Live reply" });
+      finish();
+    });
+
+    expect(screen.getByTestId("streaming")).toHaveTextContent("true");
+    expect(readMessages().at(-1)?.content).toBe("Live reply");
+    expect(fixture.sent.some((message) => message.type === "subscribe_turn")).toBe(false);
+  });
+
+  it("does not fetch a draft that has no server session", async () => {
+    render(<ChatStateAdapterProvider><Harness /></ChatStateAdapterProvider>);
+    await act(async () => { fireEvent.click(screen.getByText("Send")); });
+    expect(screen.getByTestId("streaming")).toHaveTextContent("true");
+    await advance(idleWindow + watchdogTick);
+    expect(getSession).not.toHaveBeenCalled();
+  });
+
+  it("keeps the turn running on a failed fetch and retries after the idle window", async () => {
+    await startWithoutTurnId();
+    const error = new Error("Session temporarily unavailable");
+    vi.mocked(getSession).mockRejectedValueOnce(error);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await advance(idleWindow + watchdogTick);
+    expect(warn).toHaveBeenCalledWith("Failed to reconcile an idle turn", error);
+    expect(screen.getByTestId("streaming")).toHaveTextContent("true");
+    await advance(idleWindow);
+    expect(getSession).toHaveBeenCalledTimes(2);
+    await advance(watchdogTick);
+    expect(getSession).toHaveBeenCalledTimes(3);
+    expect(screen.getByTestId("streaming")).toHaveTextContent("false");
+  });
+});
 
 it("drops account A's visible drafts and stale runner events while preserving A's recovery data", async () => {
   updateRecoveryPrincipal({ enabled: true, authenticated: true, user_id: "a" });

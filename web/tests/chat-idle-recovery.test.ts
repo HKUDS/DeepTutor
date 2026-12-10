@@ -127,24 +127,3 @@ test("the loader vets the stored status and skips subscribing to a stale turn", 
   // enough to hide a surface's empty state while rendering an empty bubble.
   assert.match(adapter, /\(message\.attachments\?\.length \?\? 0\) > 0/);
 });
-
-/* ── The watchdog's third verdict ─────────────────────────────────────────
-   `decideIdleTurnRecovery` has always been able to answer `reconcile`: the
-   idle window elapsed, no turn id ever reached this tab, so there is nothing
-   to re-subscribe to. Nothing handled it. The session kept saying `running`
-   indefinitely — the composer offered Stop with nothing to stop, and a
-   learning block kept its generating skeleton — while every turn on the
-   server had already finished. */
-
-test("the watchdog reconciles a turn whose id never arrived", () => {
-  const adapter = readFileSync("features/chat/ChatStateAdapter.tsx", "utf8");
-
-  // The reconcile verdict has to reach the server. A bare timestamp touch
-  // keeps the marker alive and is what left sessions running forever.
-  assert.match(adapter, /decision\.kind === "reconcile"/);
-  assert.match(adapter, /void loadSession\(key, \{ revalidate: true \}\)/);
-  // Drafts exist only in this tab; asking the server for one would 404.
-  assert.match(adapter, /if \(!key\.startsWith\("draft_"\)\)/);
-  // The reconcile runs inside the interval, so a rejection must not escape it.
-  assert.match(adapter, /Failed to reconcile an idle turn/);
-});
