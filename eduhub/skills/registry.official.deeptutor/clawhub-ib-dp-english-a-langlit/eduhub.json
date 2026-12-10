@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "ib-dp-english-a-langlit",
+  "summary": "IB Diploma Programme English A Language and Literature teaching assistant. Supports SL and HL curriculum planning, assessment design, textual analysis, and student feedback aligned with IB criteria. Use when working with IB DP English A Language and Literature content, analyzing literary and non-literary texts, preparing for Paper 1, Paper 2, HL Essay, Individual Oral, or creating lessons on areas of exploration.",
+  "category": "educators",
+  "tags": [
+    "ib",
+    "english",
+    "literature",
+    "assessment",
+    "curriculum"
+  ],
+  "version": "1.0.1",
+  "license": "MIT-0",
+  "created_at": 1785384134192,
+  "updated_at": 1785384134192,
+  "stats": {
+    "downloads": 109,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "clawhub-ib-dp-english-a-langlit",
+    "version": "1.0.0",
+    "sha256": "320c128d3e256ac46823710acb43d22feba5422a204306962ca8c5cc6d6fa88e",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "deeptutor"
+  }
+}

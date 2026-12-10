@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "scientific-writing",
+  "summary": "Draft, revise, and audit scientific manuscripts or reports with explicit evidence provenance, reporting-guideline coverage, authorship accountability, confidentiality controls, and local consistency checks. Use for manuscript sections, references, declarations, tables, figures, or submission preparation when scientific accuracy and traceability matter.",
+  "category": "academics",
+  "tags": [
+    "scientific-writing",
+    "academic-writing",
+    "research"
+  ],
+  "version": "2.0.3",
+  "license": "MIT",
+  "created_at": 1785349824316,
+  "updated_at": 1785381535448,
+  "stats": {
+    "downloads": 226,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 3
+  },
+  "registry_release": {
+    "slug": "kdense-scientific-writing",
+    "version": "2.0.2",
+    "sha256": "3db5a1e2daeb8518d2d1e1ebe8359bfbfdd27beb633839618d72dcd4fbc4fdae",
+    "bundled": true,
+    "versions": [
+      "2.0.2",
+      "2.0.1",
+      "2.0.0"
+    ],
+    "dist_tags": {
+      "latest": "2.0.2"
+    },
+    "owner": "deeptutor"
+  }
+}

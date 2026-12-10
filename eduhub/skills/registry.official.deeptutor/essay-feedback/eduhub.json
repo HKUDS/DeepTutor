@@ -1,0 +1,40 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "Essay Feedback",
+  "summary": "Give structured, rubric-based feedback on a piece of writing without rewriting it for the student. Use when someone shares an essay, paragraph, personal statement, or report and wants critique, grading, or \"how do I improve this\".",
+  "category": "educators",
+  "tags": [
+    "写作",
+    "批改",
+    "rubric"
+  ],
+  "version": "1.0.1",
+  "license": "MIT-0",
+  "created_at": 1781529724776,
+  "updated_at": 1781529724776,
+  "stats": {
+    "downloads": 511,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "essay-feedback",
+    "version": "1.0.0",
+    "sha256": "8c69775b873a2efa4a568a9c896d1ffcf67b8f7e66f1134c8a52a1ebcf06e595",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "deeptutor"
+  }
+}
