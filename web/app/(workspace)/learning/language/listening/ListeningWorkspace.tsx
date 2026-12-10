@@ -2,11 +2,10 @@
 
 import Link from 'next/link'
 import { ArrowLeft } from 'lucide-react'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FeaturePage, PageHeader, pageActionClass } from '@/components/layout/FeaturePage'
 import { LANGUAGE_HOME } from '@/lib/learning-routes'
-import { useCaptionNavigation } from './CaptionNavigation'
 import { CaptionRangeEditor } from './CaptionRangeEditor'
 import { ListeningCaptionList, type CaptionHiddenMode } from './ListeningCaptionList'
 import { ListeningCaptionToolbar } from './ListeningCaptionToolbar'
@@ -16,6 +15,7 @@ import { ListeningShortcutsPopover } from './ListeningShortcutsPopover'
 import { ListeningSourceMenu } from './ListeningSourceMenu'
 import type { ListeningCaptionTrack } from './media'
 import styles from './listening.module.css'
+import { useCaptionNavigation } from './useCaptionNavigation'
 import { useCaptionRangeEditor } from './useCaptionRangeEditor'
 import { useCaptionTranscription } from './useCaptionTranscription'
 import { useCaptionTranslation } from './useCaptionTranslation'
@@ -192,10 +192,12 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
     captionRows,
   })
 
-  resetDerivedRef.current = () => {
-    resetSpeechAnalysis()
-    resetTranslations()
-  }
+  useLayoutEffect(() => {
+    resetDerivedRef.current = () => {
+      resetSpeechAnalysis()
+      resetTranslations()
+    }
+  }, [resetSpeechAnalysis, resetTranslations])
 
   const handleTrackGenerated = useCallback((targetSessionId: string, track: ListeningCaptionTrack) => {
     applyGeneratedTrack(targetSessionId, track)

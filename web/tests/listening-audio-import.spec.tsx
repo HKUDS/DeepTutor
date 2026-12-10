@@ -181,7 +181,11 @@ it('imports a direct audio link and reports playback errors', async () => {
   await user.click(screen.getByRole('button', { name: 'Import link' }))
   const audio = await screen.findByLabelText('English Practice.M4A')
   expect(audio).toHaveAttribute('src', audioUrl)
-  expect(requestJson).toHaveBeenCalledTimes(2)
+  expect(vi.mocked(requestJson).mock.calls.map(([path]) => path)).toEqual([
+    '/api/listening/sessions',
+    '/api/listening/sessions/audio/captions',
+    '/api/listening/sessions/audio/captions/transcribe',
+  ])
   fireEvent.error(audio)
   expect(screen.getByRole('alert')).toHaveTextContent('Could not play this audio')
 })

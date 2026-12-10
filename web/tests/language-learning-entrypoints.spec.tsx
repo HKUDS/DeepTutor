@@ -129,11 +129,18 @@ it('updates the listening title after a session rename without restarting playba
     preferences: { listening_media: { provider: 'local', kind: 'audio', name: 'practice.wav' } },
   }
   const renamed = { ...session, title: '本周听力复习' }
-  const fetch = vi.fn()
-    .mockResolvedValueOnce(Response.json({ session }))
-    .mockResolvedValueOnce(Response.json(null))
-    .mockResolvedValueOnce(Response.json({ session: renamed }))
-    .mockResolvedValueOnce(Response.json({ session: renamed }))
+  let current = session
+  const fetch = vi.fn(async (input: RequestInfo | URL, options?: RequestInit) => {
+    const path = new URL(String(input), window.location.origin).pathname
+    if (path === '/api/sessions/practice/organization') return Response.json({ session: current })
+    if (path === '/api/listening/sessions/practice/captions') return Response.json(null)
+    if (path === '/api/listening/sessions/practice/captions/transcribe') return Response.json({ active: false })
+    if (path === '/api/sessions/practice' && options?.method === 'PATCH') {
+      current = { ...current, title: JSON.parse(String(options.body)).title }
+      return Response.json({ session: current })
+    }
+    throw new Error(`Unexpected request: ${options?.method ?? 'GET'} ${path}`)
+  })
   vi.stubGlobal('fetch', fetch)
   const { unmount } = render(<ListeningWorkspace sessionId="practice" />)
   try {
@@ -161,14 +168,20 @@ it('shows the Bilibili player and lets imported captions override the platform t
   const media = {
     provider: 'bilibili', video_id: 'BV1B7411m7LV', page: 2, start_seconds: 18.5, original_url: link,
   }
-  const fetch = vi.fn()
-    .mockReturnValueOnce(importRequest)
-    .mockResolvedValueOnce(Response.json({ session_id: 'bilibili', media }))
-    .mockResolvedValueOnce(Response.json(null))
-    .mockReturnValueOnce(captionRequest)
-    .mockResolvedValueOnce(new Response(null, { status: 204 }))
-    .mockResolvedValueOnce(new Response(null, { status: 204 }))
-    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+  const fetch = vi.fn(async (input: RequestInfo | URL, options?: RequestInit) => {
+    const path = new URL(String(input), window.location.origin).pathname
+    if (path === '/api/listening/resolve') return importRequest
+    if (path === '/api/listening/sessions') return Response.json({ session_id: 'bilibili', media })
+    if (path === '/api/listening/captions') return captionRequest
+    if (path === '/api/listening/sessions/bilibili/captions') {
+      return options?.method === 'PUT' || options?.method === 'DELETE'
+        ? new Response(null, { status: 204 })
+        : Response.json(null)
+    }
+    if (path === '/api/listening/sessions/bilibili/speech-analyses') return Response.json({ analyses: {} })
+    if (path === '/api/listening/sessions/bilibili/translations') return Response.json({ translations: {}, active: false })
+    throw new Error(`Unexpected request: ${options?.method ?? 'GET'} ${path}`)
+  })
   vi.stubGlobal('fetch', fetch)
   const { container, unmount } = render(<ListeningPage />)
   try {

@@ -30,6 +30,15 @@ export function useCaptionTranslation({
     total: number
   } | null>(null)
   const [translationErrorKey, setTranslationErrorKey] = useState<string | null>(null)
+  const [stateSessionId, setStateSessionId] = useState(sessionId)
+
+  if (stateSessionId !== sessionId) {
+    setStateSessionId(sessionId)
+    setCaptionTranslations({})
+    setTranslatingCaptions(false)
+    setTranslationProgress(null)
+    setTranslationErrorKey(null)
+  }
 
   const resetTranslations = useCallback(() => {
     translationRequest.current?.abort()
@@ -40,14 +49,10 @@ export function useCaptionTranslation({
     setTranslationErrorKey(null)
   }, [])
 
-  useEffect(() => {
-    resetTranslations()
-  }, [resetTranslations, sessionId])
-
   useEffect(() => () => {
     translationRequest.current?.abort()
     translationRequest.current = null
-  }, [])
+  }, [sessionId])
 
   const attachTranslationStream = useCallback((
     runStream: (
@@ -101,9 +106,8 @@ export function useCaptionTranslation({
           : 'languageLearning.listening.translationError',
       )
     }).finally(() => {
-      if (translationRequest.current === controller) {
-        translationRequest.current = null
-      }
+      if (translationRequest.current !== controller) return
+      translationRequest.current = null
       if (
         finishedCleanly ||
         controller.signal.aborted ||

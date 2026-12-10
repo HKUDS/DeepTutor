@@ -27,6 +27,15 @@ export function useSpeechAnalysis({
   const [expandedSpeechKeys, setExpandedSpeechKeys] = useState<Set<string>>(() => new Set())
   const [loadingSpeechKeys, setLoadingSpeechKeys] = useState<Set<string>>(() => new Set())
   const [speechErrors, setSpeechErrors] = useState<Record<string, string>>({})
+  const [stateSessionId, setStateSessionId] = useState(sessionId)
+
+  if (stateSessionId !== sessionId) {
+    setStateSessionId(sessionId)
+    setSpeechAnalyses({})
+    setExpandedSpeechKeys(new Set())
+    setLoadingSpeechKeys(new Set())
+    setSpeechErrors({})
+  }
 
   const resetSpeechAnalysis = useCallback(() => {
     for (const controller of speechRequests.current.values()) controller.abort()
@@ -37,14 +46,10 @@ export function useSpeechAnalysis({
     setSpeechErrors({})
   }, [])
 
-  useEffect(() => {
-    resetSpeechAnalysis()
-  }, [resetSpeechAnalysis, sessionId])
-
   useEffect(() => () => {
     for (const controller of speechRequests.current.values()) controller.abort()
     speechRequests.current.clear()
-  }, [])
+  }, [sessionId])
 
   useEffect(() => {
     if (!sessionId || !hasCaptions) return
@@ -121,9 +126,8 @@ export function useSpeechAnalysis({
         setSpeechErrors(current => ({ ...current, [key]: errorKey }))
       },
     ).finally(() => {
-      if (speechRequests.current.get(key) === controller) {
-        speechRequests.current.delete(key)
-      }
+      if (speechRequests.current.get(key) !== controller) return
+      speechRequests.current.delete(key)
       setLoadingSpeechKeys(current => {
         if (!current.has(key)) return current
         const next = new Set(current)

@@ -1,7 +1,7 @@
 'use client'
 
 import { Keyboard } from 'lucide-react'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import styles from './listening.module.css'
 
@@ -42,12 +42,12 @@ export function ListeningShortcutsPopover({
   const open = pinned || hovered || focused
   const title = t('languageLearning.listening.shortcutsTitle')
 
-  useEffect(() => {
-    if (!open || !rootRef.current) return
-    const rect = rootRef.current.getBoundingClientRect()
+  const alignPopover = useCallback((panel: HTMLDivElement | null) => {
+    if (!panel?.parentElement) return
+    const rect = panel.parentElement.getBoundingClientRect()
     const popoverWidth = Math.min(384, window.innerWidth - 32)
     setAlign(rect.left + popoverWidth > window.innerWidth - 16 ? 'end' : 'start')
-  }, [open])
+  }, [])
 
   useEffect(() => () => {
     if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current)
@@ -110,6 +110,7 @@ export function ListeningShortcutsPopover({
 
       {open && (
         <div
+          ref={alignPopover}
           id={panelId}
           role="region"
           aria-label={title}

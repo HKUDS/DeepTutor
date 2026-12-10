@@ -40,19 +40,20 @@ export function useCaptionTranscription({
     total: number
   } | null>(null)
   const [transcriptionErrorKey, setTranscriptionErrorKey] = useState<string | null>(null)
+  const [stateSessionId, setStateSessionId] = useState(sessionId)
 
-  useEffect(() => {
-    transcriptionRequest.current?.abort()
-    transcriptionRequest.current = null
+  // Reset session-scoped display state before rendering a different session.
+  if (stateSessionId !== sessionId) {
+    setStateSessionId(sessionId)
     setTranscribingCaptions(false)
     setTranscriptionProgress(null)
     setTranscriptionErrorKey(null)
-  }, [sessionId])
+  }
 
   useEffect(() => () => {
     transcriptionRequest.current?.abort()
     transcriptionRequest.current = null
-  }, [])
+  }, [sessionId])
 
   const attachTranscriptionStream = useCallback((
     sessionIdToAttach: string,
@@ -98,9 +99,8 @@ export function useCaptionTranscription({
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
       setTranscriptionErrorKey('languageLearning.listening.transcribeError')
     }).finally(() => {
-      if (transcriptionRequest.current === controller) {
-        transcriptionRequest.current = null
-      }
+      if (transcriptionRequest.current !== controller) return
+      transcriptionRequest.current = null
       if (
         finishedCleanly ||
         controller.signal.aborted ||
