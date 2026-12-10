@@ -1,0 +1,32 @@
+{
+  "owner": "Aris-lijinhe",
+  "owner_id": 172018508,
+  "collaborators": [],
+  "name": "openmaic-en",
+  "summary": "OpenMAIC assistant for setting up, generating, and extending OpenMAIC. Use when the user wants to use OpenMAIC, generate a multi-agent interactive classroom, or build on / extend / customize OpenMAIC and its @openmaic/* SDK (secondary development, 二开) — covers Live Demo or local setup, startup modes, provider keys, classroom generation, and secondary development (forking, providers/storage/themes, routes, or the renderer/editor).",
+  "category": "educators",
+  "tags": [
+    "openmaic",
+    "classroom",
+    "multi-agent",
+    "lesson-generation",
+    "general",
+    "AI classroom"
+  ],
+  "version": "1.0.1",
+  "license": "MIT",
+  "repo_url": "https://github.com/Aris-lijinhe",
+  "registry_release": {
+    "slug": "openmaic-en",
+    "version": "1.0.0",
+    "sha256": "b3f5c4cc9733ff016ab40cb58ce3fd47ab20cbda0d467c84a2b72f7112f4087a",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "Aris-lijinhe"
+  }
+}

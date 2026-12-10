@@ -2915,6 +2915,35 @@ class SQLiteSessionStore:
     async def get_messages(self, session_id: str) -> list[dict[str, Any]]:
         return await self._run(self._get_messages_sync, session_id)
 
+    async def get_messages_for_sources(self, session_id: str) -> list[dict[str, Any]]:
+        """Only user rows contribute source data; other roles link the branch."""
+
+        def read() -> list[dict[str, Any]]:
+            with self._connect() as conn:
+                rows = conn.execute(
+                    """
+                    SELECT id, parent_message_id, role,
+                           CASE WHEN role = 'user' THEN attachments_json END AS attachments,
+                           CASE WHEN role = 'user' AND json_valid(metadata_json)
+                                THEN json_quote(json_extract(metadata_json, '$.request_snapshot'))
+                           END AS snapshot
+                    FROM messages WHERE session_id = ? ORDER BY id
+                    """,
+                    (session_id,),
+                )
+                return [
+                    {
+                        "id": row["id"],
+                        "parent_message_id": row["parent_message_id"],
+                        "role": row["role"],
+                        "attachments": _json_loads(row["attachments"], []),
+                        "metadata": {"request_snapshot": _json_loads(row["snapshot"], None)},
+                    }
+                    for row in rows
+                ]
+
+        return await self._run(read)
+
     def _get_message_role_sync(self, session_id: str, message_id: int | str) -> str | None:
         with self._connect() as conn:
             row = conn.execute(

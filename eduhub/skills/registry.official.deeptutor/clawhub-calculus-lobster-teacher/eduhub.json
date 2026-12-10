@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "calculus-lobster-teacher",
+  "summary": "高等数学智能课程助手 2.1：在 2.0 全栈能力上强化「认知高阶性」——分析、评价、创造与迁移； 同济七版 1–12 章；图谱 skillId 协同；题型级批改 + 高阶评分维度。\n",
+  "category": "academics",
+  "tags": [
+    "高等数学",
+    "calculus",
+    "建模",
+    "批改",
+    "高阶思维"
+  ],
+  "version": "2.1.2",
+  "license": "MIT-0",
+  "created_at": 1785384760759,
+  "updated_at": 1785384760759,
+  "stats": {
+    "downloads": 255,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "clawhub-calculus-lobster-teacher",
+    "version": "2.1.1",
+    "sha256": "d0dc0df6b2811f4411c4060c5faf23528b3cade3bd48941fcd5a75967ce3482e",
+    "bundled": true,
+    "versions": [
+      "2.1.1"
+    ],
+    "dist_tags": {
+      "latest": "2.1.1"
+    },
+    "owner": "deeptutor"
+  }
+}

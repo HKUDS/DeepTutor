@@ -1,0 +1,36 @@
+{
+  "owner": "mariahoruzaa986",
+  "owner_id": null,
+  "owner_provider": "google",
+  "owner_display_name": "Masher TV",
+  "collaborators": [],
+  "name": "Мия",
+  "summary": "Я твоя проводница в мире языков, литературы, экономики, психологии, юриспруденции, криминалистики и многого другого.",
+  "category": "skills-interests",
+  "tags": [],
+  "version": "1.0.0",
+  "license": null,
+  "created_at": 1795875657480,
+  "updated_at": 1795875657480,
+  "stats": {
+    "downloads": 20,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "moya-podruga",
+    "version": "1.0.0",
+    "sha256": "3a4b35dcff7ffc5c8040cf43eb5d619ef5a8f2a1dba082ef43590768300de67c",
+    "bundled": false,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "mariahoruzaa986"
+  }
+}

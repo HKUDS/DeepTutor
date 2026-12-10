@@ -270,26 +270,26 @@ FOREIGN_API_PAGES = {
     # Mattermost needs both forms: the prose warns readers *not* to append
     # ``/api/v4`` to a base URL, and the channel also drives deeper endpoints
     # such as ``/api/v4/users/me``.
-    "docs/src/content/docs/channels/international/mattermost.md": ("/api/v4", "/api/v4/"),
-    "docs/src/content/docs/zh-cn/channels/international/mattermost.md": (
+    "docs/pages/en/docs/channels/international/mattermost.md": ("/api/v4", "/api/v4/"),
+    "docs/pages/zh-cn/docs/channels/international/mattermost.md": (
         "/api/v4",
         "/api/v4/",
     ),
     # The channel schema page documents each channel's own inbound path and the
     # warnings about third-party base URLs.
-    "docs/src/content/docs/channels/schema.md": ("/api/v4", "/api/v4/", "/api/messages"),
-    "docs/src/content/docs/zh-cn/channels/schema.md": ("/api/v4", "/api/v4/", "/api/messages"),
+    "docs/pages/en/docs/channels/schema.md": ("/api/v4", "/api/v4/", "/api/messages"),
+    "docs/pages/zh-cn/docs/channels/schema.md": ("/api/v4", "/api/v4/", "/api/messages"),
     # Provider base URLs users paste into settings (BytePlus, Zhipu, VolcEngine,
     # OpenRouter, Lemonade), plus the Ollama embedding profile; third-party
     # routes, not DeepTutor routes.
-    "docs/src/content/docs/get-started/providers.md": (
+    "docs/pages/en/docs/get-started/providers.md": (
         "/api/v3",
         "/api/paas/v4",
         "/api/coding/v3",
         "/api/v1",
         "/api/embed",
     ),
-    "docs/src/content/docs/zh-cn/get-started/providers.md": (
+    "docs/pages/zh-cn/docs/get-started/providers.md": (
         "/api/v3",
         "/api/paas/v4",
         "/api/coding/v3",
@@ -297,12 +297,12 @@ FOREIGN_API_PAGES = {
         "/api/embed",
     ),
     # Ollama's endpoint on the host: http://host.docker.internal:11434/api/embed.
-    "docs/src/content/docs/self-hosting/docker.md": ("/api/embed",),
-    "docs/src/content/docs/zh-cn/self-hosting/docker.md": ("/api/embed",),
+    "docs/pages/en/docs/self-hosting/docker.md": ("/api/embed",),
+    "docs/pages/zh-cn/docs/self-hosting/docker.md": ("/api/embed",),
     # The msteams channel runs its own built-in HTTP server on :3978 (Bot
     # Framework adapter), separate from the FastAPI app.
-    "docs/src/content/docs/channels/international/msteams.md": ("/api/messages",),
-    "docs/src/content/docs/zh-cn/channels/international/msteams.md": ("/api/messages",),
+    "docs/pages/en/docs/channels/international/msteams.md": ("/api/messages",),
+    "docs/pages/zh-cn/docs/channels/international/msteams.md": ("/api/messages",),
 }
 
 
