@@ -81,6 +81,7 @@ for (const width of [1280, 390]) {
     })
     expect(writes).toHaveLength(0)
     await page.getByRole('button', { name: 'Skip for now', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Skip for now', exact: true })).toHaveCount(0)
     await expect(page.getByText('Deferred for now')).toBeAttached()
     expect(topic.map.counts.mastered).toBe(0)
     await expect(page.getByText(/Skipping does not count as mastery/)).toBeVisible()
