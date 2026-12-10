@@ -659,7 +659,7 @@ Capability results `render.visual_review` expose करते हैं; book bl
 | `deeptutor chat` | Capability, tool, KB, notebook, और history controls के साथ interactive REPL |
 | `deeptutor partner list/create/start/stop` | IM-connected partners manage करें |
 | `deeptutor kb list/info/create/connect-kiwix/add/search/eval/eval-diff/set-default/delete/list-sources/sync` | Knowledge bases manage करें, Kiwix archives connect करें, retrieval runs का मूल्यांकन और तुलना करें, और registered GitHub/web sources sync करें (source add/remove commands के साथ) |
-| `deeptutor skill search/install/list/remove/login/logout/publish/update` | Skills manage करें, hubs से install करें, और अपनी खुद publish करें (default `eduhub:<slug>`, Ecosystem देखें) |
+| `deeptutor skill search/install/list/remove` | Skills manage करें और hubs से install करें (default `eduhub:<slug>`, Ecosystem देखें) |
 | `deeptutor memory show/clear` | L2/L3 memory docs inspect करें या L1/all memory clear करें |
 | `deeptutor session list/show/open/rename/delete` | Shared sessions manage करें |
 | `deeptutor notebook list/create/show/add-md/replace-md/remove-record` | Markdown files से notebooks manage करें |
@@ -728,12 +728,12 @@ Codex [plugin marketplace](../../.agents/plugins/marketplace.json) से [`plug
 
 ## 🧩 इकोसिस्टम — EduHub और Skills Community
 
-DeepTutor skills open **Agent-Skills** format उपयोग करती हैं — एक `SKILL.md` playbook (YAML frontmatter + Markdown) और optional reference files के साथ एक folder। इसमें DeepTutor-specific कुछ नहीं है, इसलिए format बोलने वाली कोई भी registry आपकी library के लिए एक source बन जाती है। DeepTutor **[EduHub](https://eduhub.deeptutor.info/)** के साथ ship होता है — हमारी अपनी education-focused skill registry — default hub के रूप में wired in।
+DeepTutor skills open **Agent-Skills** format उपयोग करती हैं — एक `SKILL.md` playbook (YAML frontmatter + Markdown) और optional reference files के साथ एक folder। इसमें DeepTutor-specific कुछ नहीं है, इसलिए format बोलने वाली कोई भी registry आपकी library के लिए एक source बन जाती है। DeepTutor **[EduHub](https://deeptutor.info/eduhub/)** के साथ ship होता है — हमारी अपनी education-focused skill registry — default hub के रूप में wired in।
 
 <details>
 <summary><b>EduHub — DeepTutor का स्किल इकोसिस्टम</b></summary>
 
-[**EduHub**](https://eduhub.deeptutor.info/) वह community hub है जिसे DeepTutor ने teaching-oriented agent skills share करने के लिए launch किया — Socratic tutors, flashcard builders, essay feedback, exam blueprints, concept explainers, और बहुत कुछ। यह DeepTutor में built in है, इसलिए configure करने की कोई जरूरत नहीं: एक bare slug या `eduhub:` prefix इसे resolve करता है।
+[**EduHub**](https://deeptutor.info/eduhub/) वह community hub है जिसे DeepTutor ने teaching-oriented agent skills share करने के लिए launch किया — Socratic tutors, flashcard builders, essay feedback, exam blueprints, concept explainers, और बहुत कुछ। यह DeepTutor में built in है, इसलिए configure करने की कोई जरूरत नहीं: एक bare slug या `eduhub:` prefix इसे resolve करता है।
 
 **ढूंढें और install करें** — browser में, catalog browse करने और directly आपकी library में skill download करने के लिए **Personalization → Skills → Import from EduHub** खोलें। Terminal से:
 
@@ -744,15 +744,15 @@ deeptutor skill install eduhub:socratic-tutor@1.2.0   # pin a hub and a version
 deeptutor skill list                                  # local skills with their hub provenance
 ```
 
-**अपनी खुद publish करें** — एक `SKILL.md` package करें और community के साथ share करें:
+**अपनी खुद publish करें** — अपना skill folder जोड़ने वाला pull request खोलें; [Contribute](https://deeptutor.info/contribute/) page आपको (या आपके coding agent को) पूरा तरीका बताता है:
 
-```bash
-deeptutor skill login                                 # browser sign-in to EduHub
-deeptutor skill publish ./my-skill                    # interactive: pick a track + tags, then upload
-deeptutor skill update                                # roll back or release a new version
+```text
+eduhub/skills/<github-username>/<skill-name>/
+├── SKILL.md        # the skill (Agent Skills format; name = folder name)
+└── eduhub.json     # catalog card: owner, category, version, license
 ```
 
-EduHub एक standalone, ClawHub-compatible registry भी है, इसलिए DeepTutor नहीं होने वाले agents (Claude Code, Codex, …) इसे `eduhub` CLI के जरिए directly use कर सकते हैं — `npx eduhub install socratic-tutor`।
+हर EduHub download एक standard Agent Skills folder में unpack होता है, इसलिए DeepTutor नहीं होने वाले agents (Claude Code, Codex, …) इसे सीधे use कर सकते हैं — और उनके लिए लिखी skill बिना बदलाव submit की जा सकती है।
 
 </details>
 
@@ -763,7 +763,7 @@ Source चाहे जो भी हो, हर import आपके workspace �
 
 - registry का **security verdict** पहले check होता है — flagged packages refuse किए जाते हैं जब तक आप `--allow-unverified` pass नहीं करते;
 - archives path-traversal, entry-count, size, compression-ratio, suffix, और symlink checks के साथ defensively extract होते हैं; executable bits strip हो जाते हैं, जबकि extensionless files allowed रहती हैं;
-- frontmatter DeepTutor के schema में normalize होता है और `always:` **stripped** होता है, इसलिए एक downloaded skill खुद को हर system prompt में force नहीं कर सकती;
+- frontmatter [Agent Skills](https://agentskills.io/specification) format में normalize होता है और always-on flag **stripped** होता है, इसलिए एक downloaded skill खुद को हर system prompt में force नहीं कर सकती;
 - provenance — hub, version, verdict, और install time — audits और updates के लिए `.hub-lock.json` में लिखा जाता है।
 
 Multi-user deployments में, browser imports authenticated caller की skill layer में आते हैं, जबकि CLI और admin-console installs owner/admin workspace को target करते हैं; admin skills grant होने तक सामान्य users से hidden और read-only रहती हैं।

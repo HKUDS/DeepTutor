@@ -646,7 +646,7 @@ deeptutor run visualize "Animate a sine wave" \
 | `deeptutor chat` | Interactive REPL พร้อมตัวควบคุม capability, tool, KB, notebook และ history |
 | `deeptutor partner list/create/start/stop` | จัดการ partners ที่เชื่อมต่อผ่าน IM |
 | `deeptutor kb list/info/create/connect-kiwix/add/search/eval/eval-diff/set-default/delete/list-sources/sync` | จัดการ knowledge bases, เชื่อมต่อ Kiwix archives, ประเมินและเปรียบเทียบ retrieval runs และ synchronize GitHub/web sources ที่ลงทะเบียนไว้ (พร้อมคำสั่งเพิ่ม/ลบ source) |
-| `deeptutor skill search/install/list/remove/login/logout/publish/update` | จัดการ skills ติดตั้งจาก hubs และเผยแพร่ของคุณเอง (`eduhub:<slug>` โดยค่าเริ่มต้น ดู Ecosystem) |
+| `deeptutor skill search/install/list/remove` | จัดการ skills และติดตั้งจาก hubs (`eduhub:<slug>` โดยค่าเริ่มต้น ดู Ecosystem) |
 | `deeptutor memory show/clear` | ตรวจสอบ L2/L3 memory docs หรือล้าง L1/all memory |
 | `deeptutor session list/show/open/rename/delete` | จัดการ shared sessions |
 | `deeptutor notebook list/create/show/add-md/replace-md/remove-record` | จัดการ notebooks จาก Markdown files |
@@ -714,12 +714,12 @@ Codex สามารถติดตั้ง [`plugins/deeptutor`](../../plugin
 
 ## 🧩 ระบบนิเวศ — EduHub และชุมชน Skills
 
-DeepTutor skills ใช้รูปแบบ **Agent-Skills** แบบเปิด — โฟลเดอร์ที่มี `SKILL.md` playbook (YAML frontmatter + Markdown) และไฟล์อ้างอิงแบบเสริม ไม่มีส่วนใดเจาะจงสำหรับ DeepTutor ดังนั้น registry ใด ๆ ที่รองรับรูปแบบนี้จึงเป็นแหล่งสำหรับ library ของคุณได้ DeepTutor มาพร้อม **[EduHub](https://eduhub.deeptutor.info/)** — skill registry ที่เน้นการศึกษาของเราเอง — เชื่อมต่อเป็นฮับเริ่มต้น
+DeepTutor skills ใช้รูปแบบ **Agent-Skills** แบบเปิด — โฟลเดอร์ที่มี `SKILL.md` playbook (YAML frontmatter + Markdown) และไฟล์อ้างอิงแบบเสริม ไม่มีส่วนใดเจาะจงสำหรับ DeepTutor ดังนั้น registry ใด ๆ ที่รองรับรูปแบบนี้จึงเป็นแหล่งสำหรับ library ของคุณได้ DeepTutor มาพร้อม **[EduHub](https://deeptutor.info/eduhub/)** — skill registry ที่เน้นการศึกษาของเราเอง — เชื่อมต่อเป็นฮับเริ่มต้น
 
 <details>
 <summary><b>EduHub — ระบบนิเวศทักษะของ DeepTutor</b></summary>
 
-[**EduHub**](https://eduhub.deeptutor.info/) คือ community hub ที่ DeepTutor เปิดตัวสำหรับแชร์ agent skills เชิงสอน — Socratic tutors, flashcard builders, essay feedback, exam blueprints, concept explainers และอื่น ๆ ถูกสร้างไว้ใน DeepTutor จึงไม่มีอะไรต้องกำหนดค่า: bare slug หรือ prefix `eduhub:` จะ resolve ไปยัง EduHub
+[**EduHub**](https://deeptutor.info/eduhub/) คือ community hub ที่ DeepTutor เปิดตัวสำหรับแชร์ agent skills เชิงสอน — Socratic tutors, flashcard builders, essay feedback, exam blueprints, concept explainers และอื่น ๆ ถูกสร้างไว้ใน DeepTutor จึงไม่มีอะไรต้องกำหนดค่า: bare slug หรือ prefix `eduhub:` จะ resolve ไปยัง EduHub
 
 **ค้นหาและติดตั้ง** — ในเบราว์เซอร์ เปิด **Personalization → Skills → Import from EduHub** เพื่อเรียกดู catalog และดาวน์โหลด skill เข้า library โดยตรง จาก terminal:
 
@@ -730,15 +730,15 @@ deeptutor skill install eduhub:socratic-tutor@1.2.0   # pin a hub and a version
 deeptutor skill list                                  # local skills with their hub provenance
 ```
 
-**เผยแพร่ของคุณเอง** — แพ็ก `SKILL.md` และแชร์กลับสู่ชุมชน:
+**เผยแพร่ของคุณเอง** — เปิด pull request ที่เพิ่มโฟลเดอร์ skill ของคุณ หน้า [Contribute](https://deeptutor.info/contribute/) จะพาคุณ (หรือ coding agent ของคุณ) ทำทีละขั้น:
 
-```bash
-deeptutor skill login                                 # browser sign-in to EduHub
-deeptutor skill publish ./my-skill                    # interactive: pick a track + tags, then upload
-deeptutor skill update                                # roll back or release a new version
+```text
+eduhub/skills/<github-username>/<skill-name>/
+├── SKILL.md        # the skill (Agent Skills format; name = folder name)
+└── eduhub.json     # catalog card: owner, category, version, license
 ```
 
-EduHub ยังเป็น standalone, ClawHub-compatible registry ดังนั้น agents ที่ไม่ใช่ DeepTutor (Claude Code, Codex, …) สามารถใช้โดยตรงผ่าน `eduhub` CLI — `npx eduhub install socratic-tutor`
+ทุกไฟล์ที่ดาวน์โหลดจาก EduHub จะแตกออกเป็นโฟลเดอร์ Agent Skills มาตรฐาน ดังนั้น agents ที่ไม่ใช่ DeepTutor (Claude Code, Codex, …) ใช้ได้ทันที และ skill ที่เขียนให้ agents เหล่านั้นก็ส่งเข้ามาได้โดยไม่ต้องแก้
 
 </details>
 
@@ -749,7 +749,7 @@ EduHub ยังเป็น standalone, ClawHub-compatible registry ดัง�
 
 - **security verdict** ของ registry จะถูกตรวจสอบก่อน — packages ที่ถูก flagged จะถูกปฏิเสธเว้นแต่คุณส่ง `--allow-unverified`;
 - archives จะถูก extract อย่างรัดกุมด้วยการตรวจ path-traversal, entry-count, ขนาด, compression-ratio, suffix และ symlink; executable bits จะถูกลบ ขณะที่ไฟล์ไม่มีนามสกุลยังได้รับอนุญาต;
-- frontmatter จะถูก normalize เป็น schema ของ DeepTutor และ `always:` จะถูก **ลบออก** ดังนั้น skill ที่ดาวน์โหลดมาจะบังคับตัวเองเข้าสู่ทุก system prompt ไม่ได้;
+- frontmatter จะถูก normalize เป็นรูปแบบ [Agent Skills](https://agentskills.io/specification) และแฟล็ก always-on จะถูก **ลบออก** ดังนั้น skill ที่ดาวน์โหลดมาจะบังคับตัวเองเข้าสู่ทุก system prompt ไม่ได้;
 - provenance — hub, version, verdict และเวลาติดตั้ง — จะถูกเขียนลง `.hub-lock.json` สำหรับ audits และ updates
 
 ในการปรับใช้ multi-user การนำเข้าผ่านเบราว์เซอร์จะลงใน skill layer ของผู้เรียกที่ผ่านการยืนยันตัวตน ขณะที่การติดตั้งผ่าน CLI และ admin console จะมุ่งไปยัง owner/admin workspace; admin skills จะถูกซ่อนและเป็น read-only สำหรับผู้ใช้ทั่วไปจนกว่าจะได้รับ grant

@@ -646,7 +646,7 @@ deeptutor run visualize "Animate a sine wave" \
 | `deeptutor chat` | REPL تفاعلي مع عناصر تحكم في القدرة والأداة وقاعدة المعرفة ودفتر الملاحظات والسجل |
 | `deeptutor partner list/create/start/stop` | إدارة الشركاء المتصلين بـ IM |
 | `deeptutor kb list/info/create/connect-kiwix/add/search/eval/eval-diff/set-default/delete/list-sources/sync` | إدارة قواعد المعرفة، وتوصيل أرشيفات Kiwix، وتقييم عمليات الاسترجاع ومقارنتها، ومزامنة مصادر GitHub/الويب المسجَّلة (مع أوامر إضافة المصادر وإزالتها) |
-| `deeptutor skill search/install/list/remove/login/logout/publish/update` | إدارة المهارات والتثبيت من المراكز ونشر مهاراتك الخاصة (`eduhub:<slug>` افتراضياً، راجع النظام البيئي) |
+| `deeptutor skill search/install/list/remove` | إدارة المهارات والتثبيت من المراكز (`eduhub:<slug>` افتراضياً، راجع النظام البيئي) |
 | `deeptutor memory show/clear` | فحص مستندات الذاكرة L2/L3 أو مسح ذاكرة L1/الكل |
 | `deeptutor session list/show/open/rename/delete` | إدارة الجلسات المشتركة |
 | `deeptutor notebook list/create/show/add-md/replace-md/remove-record` | إدارة دفاتر الملاحظات من ملفات Markdown |
@@ -710,12 +710,12 @@ deeptutor chat                              # restart the CLI; use start for an 
 
 ## 🧩 النظام البيئي — EduHub ومجتمع المهارات
 
-تستخدم مهارات DeepTutor تنسيق **Agent-Skills** المفتوح — مجلد يحتوي دليل `SKILL.md` (YAML frontmatter + Markdown) وملفات مرجعية اختيارية. لا شيء فيه خاص بـ DeepTutor، لذا يصبح أي سجل يدعم التنسيق مصدراً لمكتبتك. يأتي DeepTutor مع **[EduHub](https://eduhub.deeptutor.info/)** — سجل المهارات المركّز على التعليم الخاص بنا — موصولاً كمركز افتراضي.
+تستخدم مهارات DeepTutor تنسيق **Agent-Skills** المفتوح — مجلد يحتوي دليل `SKILL.md` (YAML frontmatter + Markdown) وملفات مرجعية اختيارية. لا شيء فيه خاص بـ DeepTutor، لذا يصبح أي سجل يدعم التنسيق مصدراً لمكتبتك. يأتي DeepTutor مع **[EduHub](https://deeptutor.info/eduhub/)** — سجل المهارات المركّز على التعليم الخاص بنا — موصولاً كمركز افتراضي.
 
 <details>
 <summary><b>EduHub — النظام البيئي للمهارات في DeepTutor</b></summary>
 
-[**EduHub**](https://eduhub.deeptutor.info/) هو المركز المجتمعي الذي أطلقه DeepTutor لمشاركة مهارات الوكيل الموجهة نحو التعليم — مدرّسون سقراطيون وبناة بطاقات فلاش وتغذية راجعة للمقالات ومخططات امتحانات وشارحو مفاهيم وغيرها. إنه مدمج في DeepTutor، لذا لا شيء يجب تهيئته: يتحلل slug مجرد أو بادئة `eduhub:` إليه.
+[**EduHub**](https://deeptutor.info/eduhub/) هو المركز المجتمعي الذي أطلقه DeepTutor لمشاركة مهارات الوكيل الموجهة نحو التعليم — مدرّسون سقراطيون وبناة بطاقات فلاش وتغذية راجعة للمقالات ومخططات امتحانات وشارحو مفاهيم وغيرها. إنه مدمج في DeepTutor، لذا لا شيء يجب تهيئته: يتحلل slug مجرد أو بادئة `eduhub:` إليه.
 
 **البحث والتثبيت** — في المتصفح، افتح **التخصيص ← المهارات ← الاستيراد من EduHub** لتصفح الكتالوج وتنزيل مهارة مباشرةً إلى مكتبتك. من الطرفية:
 
@@ -726,15 +726,15 @@ deeptutor skill install eduhub:socratic-tutor@1.2.0   # pin a hub and a version
 deeptutor skill list                                  # local skills with their hub provenance
 ```
 
-**انشر مهارتك الخاصة** — حزّم `SKILL.md` وشاركها مع المجتمع:
+**انشر مهارتك الخاصة** — افتح طلب سحب (pull request) يضيف مجلد مهارتك؛ صفحة [المساهمة](https://deeptutor.info/contribute/) ترشدك (أو وكيل البرمجة لديك) خطوة بخطوة:
 
-```bash
-deeptutor skill login                                 # browser sign-in to EduHub
-deeptutor skill publish ./my-skill                    # interactive: pick a track + tags, then upload
-deeptutor skill update                                # roll back or release a new version
+```text
+eduhub/skills/<github-username>/<skill-name>/
+├── SKILL.md        # the skill (Agent Skills format; name = folder name)
+└── eduhub.json     # catalog card: owner, category, version, license
 ```
 
-EduHub هو أيضاً سجل مستقل متوافق مع ClawHub، لذا يمكن للوكلاء الذين ليسوا DeepTutor (Claude Code وCodex و...) استخدامه مباشرةً من خلال واجهة `eduhub` — `npx eduhub install socratic-tutor`.
+كل تنزيل من EduHub يُفك إلى مجلد Agent Skills قياسي، لذا يمكن للوكلاء الذين ليسوا DeepTutor (Claude Code وCodex و...) استخدامه كما هو — ويمكن إرسال مهارة مكتوبة لهم دون تعديل.
 
 </details>
 
@@ -745,7 +745,7 @@ EduHub هو أيضاً سجل مستقل متوافق مع ClawHub، لذا يم
 
 - يُفحَص **حكم الأمان** للسجل أولاً — تُرفَض الحزم الموسومة إلا إذا مررت `--allow-unverified`؛
 - تُستخرَج الأرشيفات بشكل دفاعي مع فحوص اجتياز المسار وعدد الإدخالات والحجم ونسبة الضغط واللاحقة والروابط الرمزية؛ وتُزال بتات التنفيذ، بينما تبقى الملفات بلا امتداد مسموحاً بها؛
-- تُطبَّع الـ frontmatter إلى مخطط DeepTutor و`always:` **تُزال**، لذا لا تستطيع مهارة منزّلة إجبار نفسها أبداً على الظهور في كل مطالبة نظام؛
+- تُطبَّع الـ frontmatter إلى تنسيق [Agent Skills](https://agentskills.io/specification) وتُزال علامة الحقن الدائم، لذا لا تستطيع مهارة منزّلة إجبار نفسها أبداً على الظهور في كل مطالبة نظام؛
 - يُكتب المصدر — المركز والإصدار والحكم ووقت التثبيت — إلى `.hub-lock.json` للتدقيق والتحديثات.
 
 في عمليات النشر متعددة المستخدمين، تصل عمليات الاستيراد من المتصفح إلى طبقة مهارات المستدعي المصادَق عليه، بينما تستهدف عمليات التثبيت من CLI ووحدة تحكم المشرف مساحة عمل المالك/المشرف؛ وتبقى مهارات المشرف مخفية وللقراءة فقط للمستخدمين العاديين إلى أن تُمنح لهم.

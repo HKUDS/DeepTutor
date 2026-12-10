@@ -646,7 +646,7 @@ La tabla abarca la instalación completa y los complementos opcionales; los coma
 | `deeptutor chat` | REPL interactivo con controles de capacidad, herramienta, KB, notebook e historial |
 | `deeptutor partner list/create/start/stop` | Gestionar partners conectados por IM |
 | `deeptutor kb list/info/create/connect-kiwix/add/search/eval/eval-diff/set-default/delete/list-sources/sync` | Gestionar bases de conocimiento, conectar archivos Kiwix, evaluar y comparar ejecuciones de recuperación, y sincronizar fuentes registradas de GitHub/web (con comandos para añadir o eliminar fuentes) |
-| `deeptutor skill search/install/list/remove/login/logout/publish/update` | Gestionar skills, instalar desde hubs y publicar las propias (`eduhub:<slug>` por defecto, consulta Ecosistema) |
+| `deeptutor skill search/install/list/remove` | Gestionar skills e instalar desde hubs (`eduhub:<slug>` por defecto, consulta Ecosistema) |
 | `deeptutor memory show/clear` | Inspeccionar documentos de memoria L2/L3 o borrar la memoria L1/toda la memoria |
 | `deeptutor session list/show/open/rename/delete` | Gestionar sesiones compartidas |
 | `deeptutor notebook list/create/show/add-md/replace-md/remove-record` | Gestionar cuadernos desde archivos Markdown |
@@ -715,12 +715,12 @@ Codex puede instalar [`plugins/deeptutor`](../../plugins/deeptutor) desde el [me
 
 ## 🧩 Ecosistema — EduHub y la Comunidad de Skills
 
-Las skills de DeepTutor usan el formato abierto **Agent-Skills** — una carpeta con una guía `SKILL.md` (frontmatter YAML + Markdown) y archivos de referencia opcionales. No hay nada específico de DeepTutor en ello, así que cualquier registro que hable el formato se convierte en una fuente para tu biblioteca. DeepTutor incluye **[EduHub](https://eduhub.deeptutor.info/)** — nuestro propio registro de skills centrado en la educación — conectado como hub predeterminado.
+Las skills de DeepTutor usan el formato abierto **Agent-Skills** — una carpeta con una guía `SKILL.md` (frontmatter YAML + Markdown) y archivos de referencia opcionales. No hay nada específico de DeepTutor en ello, así que cualquier registro que hable el formato se convierte en una fuente para tu biblioteca. DeepTutor incluye **[EduHub](https://deeptutor.info/eduhub/)** — nuestro propio registro de skills centrado en la educación — conectado como hub predeterminado.
 
 <details>
 <summary><b>EduHub — El ecosistema de skills de DeepTutor</b></summary>
 
-[**EduHub**](https://eduhub.deeptutor.info/) es el hub comunitario que DeepTutor lanzó para compartir skills de agentes orientadas a la enseñanza — tutores socráticos, creadores de tarjetas flash, retroalimentación de ensayos, esquemas de exámenes, explicadores de conceptos y más. Está integrado en DeepTutor, así que no hay nada que configurar: un slug simple o un prefijo `eduhub:` se resuelve a él.
+[**EduHub**](https://deeptutor.info/eduhub/) es el hub comunitario que DeepTutor lanzó para compartir skills de agentes orientadas a la enseñanza — tutores socráticos, creadores de tarjetas flash, retroalimentación de ensayos, esquemas de exámenes, explicadores de conceptos y más. Está integrado en DeepTutor, así que no hay nada que configurar: un slug simple o un prefijo `eduhub:` se resuelve a él.
 
 **Encontrar e instalar** — en el navegador, abre **Personalización → Skills → Importar desde EduHub** para explorar el catálogo y descargar una skill directamente en tu biblioteca. Desde la terminal:
 
@@ -731,15 +731,15 @@ deeptutor skill install eduhub:socratic-tutor@1.2.0   # pin a hub and a version
 deeptutor skill list                                  # local skills with their hub provenance
 ```
 
-**Publicar las tuyas** — empaqueta un `SKILL.md` y compártelo con la comunidad:
+**Publicar las tuyas** — abre un pull request que añada la carpeta de tu skill; [Contribuir](https://deeptutor.info/contribute/) te guía (a ti o a tu agente de código):
 
-```bash
-deeptutor skill login                                 # browser sign-in to EduHub
-deeptutor skill publish ./my-skill                    # interactive: pick a track + tags, then upload
-deeptutor skill update                                # roll back or release a new version
+```text
+eduhub/skills/<github-username>/<skill-name>/
+├── SKILL.md        # the skill (Agent Skills format; name = folder name)
+└── eduhub.json     # catalog card: owner, category, version, license
 ```
 
-EduHub también es un registro independiente compatible con ClawHub, así que los agentes que no son DeepTutor (Claude Code, Codex, …) pueden usarlo directamente a través de la CLI `eduhub` — `npx eduhub install socratic-tutor`.
+Cada descarga de EduHub se descomprime en una carpeta Agent Skills estándar, así que los agentes que no son DeepTutor (Claude Code, Codex, …) pueden usarla tal cual — y una skill escrita para ellos puede enviarse sin cambios.
 
 </details>
 
@@ -750,7 +750,7 @@ Sea cual sea la fuente, cada importación pasa por la **misma puerta de segurida
 
 - el **veredicto de seguridad** del registro se comprueba primero — los paquetes marcados se rechazan a menos que pases `--allow-unverified`;
 - los archivos se extraen de forma defensiva con comprobaciones de recorrido de rutas, número de entradas, tamaño, relación de compresión, sufijos y enlaces simbólicos; se eliminan los bits ejecutables, pero se siguen permitiendo los archivos sin extensión;
-- el frontmatter se normaliza al esquema de DeepTutor y `always:` se **elimina**, de modo que una skill descargada nunca puede imponerse en todos los prompts del sistema;
+- el frontmatter se normaliza al formato [Agent Skills](https://agentskills.io/specification) y la marca de inyección permanente se **elimina**, de modo que una skill descargada nunca puede imponerse en todos los prompts del sistema;
 - la procedencia — hub, versión, veredicto y hora de instalación — se escribe en `.hub-lock.json` para auditorías y actualizaciones.
 
 En despliegues multiusuario, las importaciones desde el navegador llegan a la capa de skills del usuario autenticado, mientras que las instalaciones desde la CLI y la consola de administración se dirigen al espacio de trabajo del propietario/administrador; las skills del administrador permanecen ocultas y son de solo lectura para los usuarios comunes hasta que se les conceda acceso.

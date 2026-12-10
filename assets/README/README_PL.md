@@ -660,7 +660,7 @@ Tabela obejmuje pełną instalację i opcjonalne dodatki; polecenia i możliwoś
 | `deeptutor chat` | Interaktywny REPL z kontrolkami możliwości, narzędzi, KB, notatnika i historii |
 | `deeptutor partner list/create/start/stop` | Zarządzaj Partners połączonymi przez IM |
 | `deeptutor kb list/info/create/connect-kiwix/add/search/eval/eval-diff/set-default/delete/list-sources/sync` | Zarządzaj bazami wiedzy, podłączaj archiwa Kiwix, oceniaj i porównuj przebiegi wyszukiwania oraz synchronizuj zarejestrowane źródła GitHub/Web (z poleceniami dodawania i usuwania źródeł) |
-| `deeptutor skill search/install/list/remove/login/logout/publish/update` | Zarządzaj umiejętnościami, instaluj je z hubów i publikuj własne (`eduhub:<slug>` domyślnie, zobacz Ekosystem) |
+| `deeptutor skill search/install/list/remove` | Zarządzaj umiejętnościami i instaluj je z hubów (`eduhub:<slug>` domyślnie, zobacz Ekosystem) |
 | `deeptutor memory show/clear` | Przeglądaj dokumenty pamięci L2/L3 lub wyczyść pamięć L1 bądź całą pamięć |
 | `deeptutor session list/show/open/rename/delete` | Zarządzaj współdzielonymi sesjami |
 | `deeptutor notebook list/create/show/add-md/replace-md/remove-record` | Zarządzaj notatnikami z plików Markdown |
@@ -729,12 +729,12 @@ Codex może zainstalować [`plugins/deeptutor`](../../plugins/deeptutor) z [mark
 
 ## 🧩 Ekosystem — EduHub i społeczność umiejętności
 
-Umiejętności DeepTutor używają otwartego formatu **Agent-Skills** — folderu z podręcznikiem `SKILL.md` (frontmatter YAML + Markdown) i opcjonalnymi plikami referencyjnymi. Nic w tym formacie nie jest specyficzne dla DeepTutor, więc każdy rejestr, który go obsługuje, może stać się źródłem dla twojej biblioteki. DeepTutor jest dostarczany z **[EduHub](https://eduhub.deeptutor.info/)** — naszym własnym rejestrem umiejętności skupionym na edukacji — podłączonym jako domyślny hub.
+Umiejętności DeepTutor używają otwartego formatu **Agent-Skills** — folderu z podręcznikiem `SKILL.md` (frontmatter YAML + Markdown) i opcjonalnymi plikami referencyjnymi. Nic w tym formacie nie jest specyficzne dla DeepTutor, więc każdy rejestr, który go obsługuje, może stać się źródłem dla twojej biblioteki. DeepTutor jest dostarczany z **[EduHub](https://deeptutor.info/eduhub/)** — naszym własnym rejestrem umiejętności skupionym na edukacji — podłączonym jako domyślny hub.
 
 <details>
 <summary><b>EduHub — Ekosystem umiejętności DeepTutor</b></summary>
 
-[**EduHub**](https://eduhub.deeptutor.info/) to hub społecznościowy uruchomiony przez DeepTutor do dzielenia się umiejętnościami agentów zorientowanymi na nauczanie — tutorzy sokratejscy, kreatory fiszek, informacje zwrotne do esejów, plany egzaminów, objaśnienia pojęć i wiele innych. Jest wbudowany w DeepTutor, więc nie wymaga konfiguracji: sam slug lub prefiks `eduhub:` wskazuje właśnie na niego.
+[**EduHub**](https://deeptutor.info/eduhub/) to hub społecznościowy uruchomiony przez DeepTutor do dzielenia się umiejętnościami agentów zorientowanymi na nauczanie — tutorzy sokratejscy, kreatory fiszek, informacje zwrotne do esejów, plany egzaminów, objaśnienia pojęć i wiele innych. Jest wbudowany w DeepTutor, więc nie wymaga konfiguracji: sam slug lub prefiks `eduhub:` wskazuje właśnie na niego.
 
 **Znajdź i zainstaluj** — w przeglądarce otwórz **Personalizacja → Skills → Import from EduHub**, aby przeglądać katalog i pobrać umiejętność bezpośrednio do swojej biblioteki. Z terminala:
 
@@ -745,15 +745,15 @@ deeptutor skill install eduhub:socratic-tutor@1.2.0   # pin a hub and a version
 deeptutor skill list                                  # local skills with their hub provenance
 ```
 
-**Opublikuj własną** — spakuj `SKILL.md` i podziel się nią ze społecznością:
+**Opublikuj własną** — otwórz pull request dodający folder umiejętności; strona [Contribute](https://deeptutor.info/contribute/) poprowadzi ciebie (lub twojego agenta) krok po kroku:
 
-```bash
-deeptutor skill login                                 # browser sign-in to EduHub
-deeptutor skill publish ./my-skill                    # interactive: pick a track + tags, then upload
-deeptutor skill update                                # roll back or release a new version
+```text
+eduhub/skills/<github-username>/<skill-name>/
+├── SKILL.md        # the skill (Agent Skills format; name = folder name)
+└── eduhub.json     # catalog card: owner, category, version, license
 ```
 
-EduHub jest również samodzielnym rejestrem kompatybilnym z ClawHub, więc agenci inni niż DeepTutor (Claude Code, Codex, …) mogą używać go bezpośrednio przez CLI `eduhub` — `npx eduhub install socratic-tutor`.
+Każde pobranie z EduHub rozpakowuje się do standardowego folderu Agent Skills, więc agenci inni niż DeepTutor (Claude Code, Codex, …) mogą używać go bez zmian — a umiejętność napisaną dla nich można zgłosić bez modyfikacji.
 
 </details>
 
@@ -764,7 +764,7 @@ Niezależnie od źródła każdy import przechodzi przez tę samą **bramę bezp
 
 - **werdykt bezpieczeństwa** rejestru jest sprawdzany jako pierwszy — oznaczone pakiety są odrzucane, chyba że przekażesz `--allow-unverified`;
 - archiwa są rozpakowywane defensywnie z kontrolą przechodzenia poza ścieżkę, liczby wpisów, rozmiaru, współczynnika kompresji, sufiksów i dowiązań symbolicznych; bity wykonywalne są usuwane, a pliki bez rozszerzeń pozostają dozwolone;
-- frontmatter jest normalizowany do schematu DeepTutor, a `always:` jest **usuwane**, więc pobrana umiejętność nigdy nie może wymusić swojej obecności w każdym prompcie systemowym;
+- frontmatter jest normalizowany do formatu [Agent Skills](https://agentskills.io/specification), a flaga stałego wstrzykiwania jest **usuwana**, więc pobrana umiejętność nigdy nie może wymusić swojej obecności w każdym prompcie systemowym;
 - proweniencja — hub, wersja, werdykt i czas instalacji — jest zapisywana do `.hub-lock.json` na potrzeby audytów i aktualizacji.
 
 We wdrożeniach wieloużytkownikowych importy z przeglądarki trafiają do warstwy umiejętności uwierzytelnionego użytkownika, natomiast instalacje z CLI i konsoli administratora są kierowane do obszaru roboczego właściciela/administratora; umiejętności administratora pozostają ukryte i tylko do odczytu dla zwykłych użytkowników do czasu przyznania uprawnień.
