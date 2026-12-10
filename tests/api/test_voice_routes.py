@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import io
 import json
+from types import SimpleNamespace
 from typing import Any
 import wave
 
@@ -14,8 +16,11 @@ import pytest
 from starlette.requests import ClientDisconnect, Request
 
 from deeptutor.api.routers import voice as voice_router
+from deeptutor.services import voice
+from deeptutor.services.config import provider_runtime
 from deeptutor.services.voice import VoiceProviderError
 from deeptutor.services.voice.base import VoiceProviderTimeout
+from deeptutor.services.voice.replay import AudioReplayCache
 
 
 @pytest.fixture()
@@ -51,6 +56,43 @@ def test_tts_returns_audio_bytes(client: TestClient, monkeypatch: pytest.MonkeyP
     assert captured["format"] == "mp3"
 
 
+@pytest.mark.parametrize("accept", ["application/x-ndjson, audio/*", "audio/*"])
+def test_tts_stream_speaks_an_opening_clip_and_the_remainder(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, accept: str
+) -> None:
+    monkeypatch.setattr(voice, "read_aloud_cache", AudioReplayCache())
+    captured = []
+    opening = "Here is the first sentence."
+    remainder = ("The rest of this explanation should stay together. " * 8).strip()
+
+    async def synthesize(text: str, _config: voice.TTSConfig) -> tuple[bytes, str]:
+        captured.append(text)
+        return text.encode(), "audio/mpeg"
+
+    monkeypatch.setattr(
+        provider_runtime,
+        "resolve_tts_runtime_config",
+        lambda **_: voice.TTSConfig(model="test-model", adapter="test", max_input_chars=2000),
+    )
+    monkeypatch.setattr(
+        voice,
+        "get_tts_adapter",
+        lambda _: SimpleNamespace(synthesize=synthesize, stream_pcm=lambda *_: None),
+    )
+    request = {"text": f"**{opening}** {remainder}", "stream": True}
+    response = client.post("/api/voice/tts", headers={"Accept": accept}, json=request)
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/x-ndjson; profile=clips"
+    frames = [json.loads(line) for line in response.text.splitlines()]
+    assert captured == [opening, remainder.strip()]
+    assert [base64.b64decode(frame["audio"]).decode() for frame in frames] == captured
+    assert [frame["final"] for frame in frames] == [False, True]
+
+    replay = client.post("/api/voice/tts", headers={"Accept": accept}, json=request)
+    assert replay.text == response.text
+    assert captured == [opening, remainder]
+
+
 def test_tts_wraps_pcm_bytes_as_browser_playable_wav(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -74,20 +116,22 @@ def test_tts_wraps_pcm_bytes_as_browser_playable_wav(
 
 
 @pytest.mark.parametrize("complete", [True, False])
-def test_tts_negotiates_stream_and_signals_completion(client, monkeypatch, complete):
+@pytest.mark.parametrize("opening_clips", [True, False])
+def test_tts_negotiates_stream_and_signals_completion(client, monkeypatch, complete, opening_clips):
     async def samples():
         yield b"12"
         if not complete:
             raise VoiceProviderError("private upstream response")
 
-    async def playback(text, *, voice, replay_for_user):
+    async def playback(text, *, voice, replay_for_user, **options):
         assert (text, voice) == ("hello", "speaker")
+        assert options == {"opening_clips": opening_clips}
         return samples()
 
     monkeypatch.setattr(voice_router, "synthesize_for_playback", playback)
     response = client.post(
         "/api/voice/tts",
-        json={"text": "hello", "voice": "speaker"},
+        json={"text": "hello", "voice": "speaker", **({"stream": True} if opening_clips else {})},
         headers={"Accept": "application/x-ndjson, audio/*"},
     )
     assert response.headers["content-type"].startswith("application/x-ndjson")
