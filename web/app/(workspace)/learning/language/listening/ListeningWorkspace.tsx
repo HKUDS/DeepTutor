@@ -472,12 +472,8 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
     skipGaps, canSkipGaps, toggleSkipGaps,
   } = useListeningLoop(captionRows, playback)
   const rangeEditor = playback && rangeDraft?.cues === captionRows ? rangeDraft : null
+  const showRangeBar = Boolean(playback && (rangeEditor || rangeLoop))
   const duration = playback?.duration ?? 0
-  const chosenRange = rangeEditor && rangeEditor.firstIndex !== null && rangeEditor.lastIndex !== null
-    ? { firstIndex: rangeEditor.firstIndex, lastIndex: rangeEditor.lastIndex }
-    : null
-  const canStartRange = chosenRange !== null && Boolean(captionRangeTimes(captionRows, chosenRange, duration)) &&
-    (!rangeLoop || chosenRange.firstIndex !== rangeLoop.firstIndex || chosenRange.lastIndex !== rangeLoop.lastIndex)
   const rangeLabel = t('languageLearning.listening.rangeRepeat')
   const offsetLabel = t('languageLearning.listening.captionOffset')
 
@@ -491,18 +487,30 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   }, [])
 
   const selectRangeCaption = useCallback((index: number) => {
-    setRangeDraft(current => {
-      if (current?.cues !== captionRows || !current.picking) return current
-      if (current.picking === 'start') {
-        const previousEnd = current.lastIndex
-        const lastIndex = previousEnd !== null && captionRangeTimes(captionRows, { firstIndex: index, lastIndex: previousEnd }, duration)
-          ? previousEnd : null
-        return { ...current, firstIndex: index, lastIndex, picking: 'end' }
+    if (!rangeEditor || rangeEditor.cues !== captionRows) return
+    if (rangeEditor.picking === 'start') {
+      if (rangeEditor.singleEndpoint && rangeEditor.lastIndex !== null) {
+        const nextRange = {
+          firstIndex: Math.min(index, rangeEditor.lastIndex),
+          lastIndex: Math.max(index, rangeEditor.lastIndex),
+        }
+        if (!captionRangeTimes(captionRows, nextRange, duration)) return
+        startRangeLoop(nextRange)
+        setRangeDraft(null)
+        return
       }
-      if (current.firstIndex === null || !captionRangeTimes(captionRows, { firstIndex: current.firstIndex, lastIndex: index }, duration)) return current
-      return { ...current, lastIndex: index, picking: null }
-    })
-  }, [captionRows, duration])
+      setRangeDraft({ ...rangeEditor, firstIndex: index, lastIndex: null, picking: 'end' })
+      return
+    }
+    if (rangeEditor.firstIndex === null) return
+    const nextRange = {
+      firstIndex: Math.min(rangeEditor.firstIndex, index),
+      lastIndex: Math.max(rangeEditor.firstIndex, index),
+    }
+    if (!captionRangeTimes(captionRows, nextRange, duration)) return
+    startRangeLoop(nextRange)
+    setRangeDraft(null)
+  }, [captionRows, duration, rangeEditor, startRangeLoop])
   const loopActive = loopIndex !== undefined
   const loopLabel = t('languageLearning.listening.loopCurrentCaption')
   const hasCaptions = captionRows.length > 0
@@ -640,16 +648,20 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
                           className="px-2 tabular-nums aria-expanded:bg-muted data-[active=true]:bg-primary/10 data-[active=true]:text-primary"
                           aria-label={rangeLabel}
                           aria-expanded={rangeEditor !== null}
-                          aria-controls={rangeEditor ? rangeEditorId : undefined}
+                          aria-controls={showRangeBar ? rangeEditorId : undefined}
                           data-active={rangeLoop !== null}
                           disabled={!playback}
                           onClick={() => {
-                            if (!rangeEditor) setOffsetEditorOpen(false)
-                            setRangeDraft(rangeEditor ? null : {
+                            if (rangeEditor) {
+                              setRangeDraft(null)
+                              return
+                            }
+                            setOffsetEditorOpen(false)
+                            setRangeDraft({
                               cues: captionRows,
                               firstIndex: rangeLoop?.firstIndex ?? null,
                               lastIndex: rangeLoop?.lastIndex ?? null,
-                              picking: rangeLoop ? null : 'start',
+                              picking: 'start',
                             })
                           }}
                         >
@@ -743,20 +755,31 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
                 />
               )}
             </div>
-            {rangeEditor && (
+            {showRangeBar && (
               <CaptionRangeEditor
                 id={rangeEditorId}
-                draft={rangeEditor}
-                canStart={canStartRange}
+                cues={captionRows}
+                duration={duration}
+                firstIndex={rangeEditor ? rangeEditor.firstIndex : (rangeLoop?.firstIndex ?? null)}
+                lastIndex={rangeEditor ? rangeEditor.lastIndex : (rangeLoop?.lastIndex ?? null)}
+                picking={rangeEditor?.picking ?? null}
                 active={rangeLoop !== null}
-                onChoose={endpoint => setRangeDraft({ ...rangeEditor, picking: endpoint })}
-                onStart={() => {
-                  if (!chosenRange || !canStartRange) return
-                  startRangeLoop(chosenRange)
-                  closeRangeEditor()
+                onChoose={endpoint => {
+                  setOffsetEditorOpen(false)
+                  if (rangeEditor) {
+                    setRangeDraft({ ...rangeEditor, picking: endpoint })
+                  } else if (rangeLoop) {
+                    setRangeDraft({
+                      cues: captionRows,
+                      firstIndex: rangeLoop.firstIndex,
+                      lastIndex: rangeLoop.lastIndex,
+                      picking: endpoint,
+                      singleEndpoint: true,
+                    })
+                  }
                 }}
-                onStop={() => { stopRangeLoop(); closeRangeEditor() }}
-                onClose={closeRangeEditor}
+                onStop={() => { stopRangeLoop(); setRangeDraft(null) }}
+                onCancelPicking={closeRangeEditor}
               />
             )}
             {hasCaptions && (
@@ -771,7 +794,8 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
                 loopIndex={loopIndex}
                 onSeek={playback ? seek : undefined}
                 range={rangeEditor ?? rangeLoop}
-                pickingRange={rangeEditor?.picking}
+                pickingRange={rangeEditor?.picking ?? null}
+                pickingSingleEndpoint={Boolean(rangeEditor?.singleEndpoint)}
                 onSelectRangeCaption={rangeEditor ? selectRangeCaption : undefined}
               />
             )}

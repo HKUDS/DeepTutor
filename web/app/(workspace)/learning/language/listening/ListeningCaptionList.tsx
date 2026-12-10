@@ -18,7 +18,7 @@ const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home
 
 export const ListeningCaptionList = memo(function ListeningCaptionList({
   cues, textHidden, time, playing, readProgressTime, language, duration, loopIndex, onSeek,
-  range, pickingRange, onSelectRangeCaption,
+  range, pickingRange, pickingSingleEndpoint, onSelectRangeCaption,
 }: {
   cues: readonly SchemaCaptionCue[]
   textHidden: boolean
@@ -31,6 +31,7 @@ export const ListeningCaptionList = memo(function ListeningCaptionList({
   onSeek?: (seconds: number) => void
   range?: { firstIndex: number | null; lastIndex: number | null } | null
   pickingRange?: CaptionRangeEndpoint | null
+  pickingSingleEndpoint?: boolean
   onSelectRangeCaption?: (index: number) => void
 }) {
   const { t } = useTranslation()
@@ -40,6 +41,8 @@ export const ListeningCaptionList = memo(function ListeningCaptionList({
   const scrollTargetRef = useRef<number | null>(null)
   const returnToCaptionRef = useRef(false)
   const [followPaused, setFollowPaused] = useState(false)
+  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null)
+  const activeHoverIndex = pickingRange ? hoveredIndex : null
   const firstIndex = range?.firstIndex ?? null
   const lastIndex = range?.lastIndex ?? null
   const editingRange = Boolean(onSelectRangeCaption)
@@ -179,18 +182,45 @@ export const ListeningCaptionList = memo(function ListeningCaptionList({
     list.scrollTo({ top: targetTop, behavior: reduceMotion ? 'instant' : 'smooth' })
   }, [activeIndex, editingRange, followPaused, rows])
 
+  const previewRange = useMemo(() => {
+    if (!pickingRange || activeHoverIndex === null) return null
+    if (pickingRange === 'end' && firstIndex !== null) {
+      return {
+        start: Math.min(firstIndex, activeHoverIndex),
+        end: Math.max(firstIndex, activeHoverIndex),
+      }
+    }
+    if (pickingRange === 'start' && pickingSingleEndpoint && lastIndex !== null) {
+      return {
+        start: Math.min(activeHoverIndex, lastIndex),
+        end: Math.max(activeHoverIndex, lastIndex),
+      }
+    }
+    return { start: activeHoverIndex, end: activeHoverIndex }
+  }, [pickingRange, activeHoverIndex, firstIndex, lastIndex, pickingSingleEndpoint])
+
   const captionItems = useMemo(() => rows.map(({ start_seconds: start, text, timestamp, bilingual }, index) => {
     const playable = start >= 0 && (duration === 0 || start < duration)
     const inRange = firstIndex !== null && lastIndex !== null && firstIndex <= index && index <= lastIndex
+    const inPreview = previewRange !== null && previewRange.start <= index && index <= previewRange.end
     const markers = [index === firstIndex ? PLAYBACK_RANGE_MARKERS.start : null, index === lastIndex ? PLAYBACK_RANGE_MARKERS.end : null].filter(Boolean).join('–')
     const captionTime = <>{markers && <span className="text-primary">{markers}</span>}{timestamp}</>
     const contentId = `${captionTextId}-${index}`
+    const pickDisabled = !playable || (
+      pickingRange === 'end' && firstIndex !== null &&
+      !captionRangeTimes(cues, { firstIndex: Math.min(firstIndex, index), lastIndex: Math.max(firstIndex, index) }, duration)
+    ) || (
+      pickingRange === 'start' && Boolean(pickingSingleEndpoint) && lastIndex !== null &&
+      !captionRangeTimes(cues, { firstIndex: Math.min(index, lastIndex), lastIndex: Math.max(index, lastIndex) }, duration)
+    )
+    const showHoverBadge = Boolean(pickingRange && onSelectRangeCaption && activeHoverIndex === index && !pickDisabled)
     return (
       <li
         key={index}
         aria-current={index === activeIndex || undefined}
         data-in-range={inRange && index !== activeIndex || undefined}
-        className="relative -mx-2 grid grid-cols-[minmax(3.75rem,max-content)_minmax(0,1fr)] gap-3 px-2 py-3.5 text-lg leading-7 aria-[current=true]:bg-primary/10 data-[in-range=true]:bg-primary/5"
+        data-preview-range={inPreview || undefined}
+        className="relative -mx-2 grid grid-cols-[minmax(3.75rem,max-content)_minmax(0,1fr)] gap-3 px-2 py-3.5 text-lg leading-7 transition-colors aria-[current=true]:bg-primary/10 data-[in-range=true]:bg-primary/5 data-[preview-range=true]:bg-primary/10"
       >
         {index === activeIndex && showProgress && <span ref={progressRef} className={styles.captionProgress} aria-hidden="true" />}
         {onSeek && playable && !pickingRange ? (
@@ -222,16 +252,28 @@ export const ListeningCaptionList = memo(function ListeningCaptionList({
             type="button"
             aria-label={`${PLAYBACK_RANGE_MARKERS[pickingRange]} · ${timestamp}`}
             aria-describedby={textHidden ? undefined : contentId}
-            disabled={!playable || (pickingRange === 'end' && (
-              firstIndex === null || !captionRangeTimes(cues, { firstIndex, lastIndex: index }, duration)
-            ))}
-            className="absolute inset-0 rounded-md enabled:hover:bg-primary/10 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-            onClick={() => onSelectRangeCaption(index)}
+            disabled={pickDisabled}
+            className="absolute inset-0 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+            onMouseEnter={() => setHoveredIndex(index)}
+            onFocus={() => setHoveredIndex(index)}
+            onBlur={() => setHoveredIndex(current => current === index ? null : current)}
+            onClick={() => {
+              setHoveredIndex(null)
+              onSelectRangeCaption(index)
+            }}
           />
+        )}
+        {showHoverBadge && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute right-2 top-2 rounded bg-primary px-1.5 py-0.5 text-xs font-medium leading-4 text-primary-foreground shadow-sm"
+          >
+            {t(pickingRange === 'start' ? 'languageLearning.listening.setRangeStart' : 'languageLearning.listening.setRangeEnd')}
+          </span>
         )}
       </li>
     )
-  }), [rows, cues, activeIndex, showProgress, duration, onSeek, textHidden, t, captionTextId, firstIndex, lastIndex, pickingRange, onSelectRangeCaption])
+  }), [rows, cues, activeIndex, showProgress, duration, onSeek, textHidden, t, captionTextId, firstIndex, lastIndex, previewRange, activeHoverIndex, pickingRange, pickingSingleEndpoint, onSelectRangeCaption])
 
   return (
     <ol
@@ -240,6 +282,7 @@ export const ListeningCaptionList = memo(function ListeningCaptionList({
       lang={language}
       tabIndex={0}
       style={{ '--caption-progress': progress } as CSSProperties}
+      onMouseLeave={() => setHoveredIndex(null)}
     >
       {captionItems}
     </ol>
