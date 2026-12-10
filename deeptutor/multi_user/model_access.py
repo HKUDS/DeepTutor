@@ -111,7 +111,6 @@ def redacted_model_access(user_id: str | None = None) -> dict[str, list[dict[str
                 "provider": effective.get("binding") or "",
                 "profile_name": effective.get("name") or profile_id,
                 "reasoning_effort": (model or {}).get("reasoning_effort"),
-                "enabled_reasoning_efforts": (model or {}).get("enabled_reasoning_efforts"),
                 **{
                     f"declared_{key}": value
                     for key, value in ((model or {}).get("capabilities") or {}).items()
@@ -122,6 +121,9 @@ def redacted_model_access(user_id: str | None = None) -> dict[str, list[dict[str
             }
             # Omit rather than emit null: the admin serializer does the same,
             # and null made the composer crash for non-admin accounts (#2732).
+            enabled = (model or {}).get("enabled_reasoning_efforts")
+            if isinstance(enabled, list):
+                option["enabled_reasoning_efforts"] = enabled
             levels = declared_reasoning_levels(
                 (model or {}).get("codex_supported_reasoning_levels")
             )
@@ -173,7 +175,6 @@ def allowed_llm_options() -> dict[str, Any]:
             "label": item.get("name") or model_name or item.get("model_id"),
             "model": model_name,
             "provider": provider,
-            "enabled_reasoning_efforts": item.get("enabled_reasoning_efforts"),
             **{key: item[key] for key in ("declared_reasoning", "declared_vision") if key in item},
             "reasoning_control": resolve_reasoning_control(
                 provider,
@@ -191,6 +192,9 @@ def allowed_llm_options() -> dict[str, Any]:
         }
         # Omit rather than emit null when unset (#3053, #2845):
         # the admin serializer does the same and null crashed the composer.
+        enabled = item.get("enabled_reasoning_efforts")
+        if isinstance(enabled, list):
+            option["enabled_reasoning_efforts"] = enabled
         if reasoning_effort:
             option["reasoning_effort"] = reasoning_effort
         if isinstance(levels, list):

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 from copy import deepcopy
 import hashlib
 import json
@@ -2047,3 +2048,88 @@ async def test_periodic_refresh_discards_logout_response(tmp_path: Path) -> None
     assert await task is False
     assert model_catalog.load() == before
     assert all(value is None for value in store.load_catalog_refresh_state().values())
+
+
+def _jwt_for_test(payload: dict[str, object]) -> str:
+    def encode(value: dict[str, object]) -> str:
+        raw = json.dumps(value, separators=(",", ":")).encode("utf-8")
+        return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+    return f"{encode({'alg': 'none'})}.{encode(payload)}."
+
+
+@pytest.mark.asyncio
+async def test_credentials_prefer_access_token_expiry_over_shorter_id_token_expiry(
+    tmp_path: Path,
+) -> None:
+    clock = [1_000]
+    service, _callback, oauth, _catalog, store, _models = await _oauth_service(
+        tmp_path,
+        clock=clock,
+    )
+    id_token = _jwt_for_test(
+        {
+            "exp": 4_600,  # 1 hour — OIDC ID token lifetime
+            "https://api.openai.com/auth": {"chatgpt_account_id": "account-123"},
+        }
+    )
+    access_token = _jwt_for_test(
+        {
+            "exp": 865_000,  # 10 days — actual API access token lifetime
+        }
+    )
+    creds = service._credentials_from_payload(
+        {
+            "access_token": access_token,
+            "refresh_token": "refresh-1",
+            "id_token": id_token,
+        },
+        expected_generation=0,
+    )
+
+    assert creds.account_id == "account-123"
+    assert creds.expires_at == 865_000
+
+    store.commit_credentials(creds, expected_generation=0)
+    # Two hours later: past id_token.exp, still well before access_token.exp.
+    clock[0] = 8_200
+    token = await service.get_token()
+    assert token.access_token == access_token
+    assert oauth.refresh_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_credentials_expiry_fallbacks_for_opaque_access_token(tmp_path: Path) -> None:
+    clock = [1_000]
+    service, _callback, _oauth, _catalog, _store, _models = await _oauth_service(
+        tmp_path,
+        clock=clock,
+    )
+    id_token = _jwt_for_test(
+        {
+            "exp": 4_600,
+            "https://api.openai.com/auth": {"chatgpt_account_id": "account-123"},
+        }
+    )
+
+    from_expires_in = service._credentials_from_payload(
+        {
+            "access_token": "opaque-access-token",
+            "refresh_token": "refresh-1",
+            "id_token": id_token,
+            "expires_in": 7_200,
+        },
+        expected_generation=0,
+    )
+    assert from_expires_in.account_id == "account-123"
+    assert from_expires_in.expires_at == 8_200
+
+    from_id_token = service._credentials_from_payload(
+        {
+            "access_token": "opaque-access-token",
+            "refresh_token": "refresh-1",
+            "id_token": id_token,
+        },
+        expected_generation=0,
+    )
+    assert from_id_token.expires_at == 4_600

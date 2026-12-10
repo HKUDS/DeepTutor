@@ -112,7 +112,6 @@ def personal_llm_rows() -> list[dict[str, Any]]:
                 "model": model.get("model") or "",
                 "provider": profile.get("binding") or "",
                 "reasoning_effort": model.get("reasoning_effort"),
-                "enabled_reasoning_efforts": model.get("enabled_reasoning_efforts"),
                 **{
                     f"declared_{key}": value
                     for key, value in (model.get("capabilities") or {}).items()
@@ -121,6 +120,9 @@ def personal_llm_rows() -> list[dict[str, Any]]:
                 "source": "personal",
                 "available": True,
             }
+            enabled = model.get("enabled_reasoning_efforts")
+            if isinstance(enabled, list):
+                row["enabled_reasoning_efforts"] = enabled
             levels = declared_reasoning_levels(model.get("codex_supported_reasoning_levels"))
             if levels is not None:
                 row["supported_reasoning_efforts"] = levels

@@ -5,7 +5,7 @@ import { COMMAND_CONFIRMATION_FAILED } from "@/features/chat/transport/command-d
 import { useChatPartnerChoice } from "@/features/chat/controllers/useChatPartnerChoice";
 import { ResourceReuseContext, useResourceReusePolicy } from "@/components/chat/home/ResourceReuse";
 import { retainedKnowledgeBases } from "@/lib/resource-reuse";
-import { knowledgeBaseRef } from "@/lib/knowledge-helpers";
+import { connectedAgents, knowledgeBaseRef } from "@/lib/knowledge-helpers";
 import { navigateTask, scopedUrl } from "@/lib/workspace-scope";
 import { watchingRoute } from "@/lib/learning-routes";
 
@@ -2059,19 +2059,14 @@ export default function ChatWorkspace() {
 
   // Connected subagents are stored as ``type: subagent`` KBs. Derive the
   // selected one before the send callback so the callback can depend on the
-  // current selection instead of capturing an undeclared-later value.
-  const agentNameSet = useMemo(
-    () =>
-      new Set(
-        knowledgeBases
-          .filter((kb) => kb.metadata?.type === "subagent" && kb.metadata?.agent_kind !== "partner")
-          .map((kb) => kb.name),
-      ),
-    [knowledgeBases],
-  );
+  // current selection instead of capturing an undeclared-later value. The
+  // selection holds each agent's KB ref (``account:kb:<name>`` inside a
+  // workspace); the composer shows its name.
+  const agents = useMemo(() => connectedAgents(knowledgeBases), [knowledgeBases]);
+  const agentRefSet = useMemo(() => new Set(agents.map((agent) => agent.ref)), [agents]);
   const selectedAgent = useMemo(
-    () => state.knowledgeBases.find((name) => agentNameSet.has(name)) ?? null,
-    [state.knowledgeBases, agentNameSet],
+    () => agents.find((agent) => state.knowledgeBases.includes(agent.ref))?.name ?? null,
+    [state.knowledgeBases, agents],
   );
   // How many times DeepTutor may consult the selected agent this turn. Seeded
   // from the configured default; the composer's stepper overrides it per turn.
@@ -2237,7 +2232,7 @@ export default function ChatWorkspace() {
       if (selectedPartnerGroup) config = { ...(config ?? {}), partner_discussion_group_id: selectedPartnerGroup, answer_by: "" };
       config = { ...(config ?? {}),
         _resource_reuse: resourceReuse.policy,
-        _persistent_knowledge_bases: retainedKnowledgeBases(state.knowledgeBases, agentNameSet, resourceReuse.policy),
+        _persistent_knowledge_bases: retainedKnowledgeBases(state.knowledgeBases, agentRefSet, resourceReuse.policy),
       };
 
       if (!state.sessionId && draftTaskIds.length) {
@@ -2302,7 +2297,7 @@ export default function ChatWorkspace() {
         sendMessage(...send);
         setRetryingTurn(null);
       }
-      setKBs(retainedKnowledgeBases(state.knowledgeBases, agentNameSet, resourceReuse.policy));
+      setKBs(retainedKnowledgeBases(state.knowledgeBases, agentRefSet, resourceReuse.policy));
       if (!resourceReuse.policy.persona) setPersonaSelection("");
       setResourceSelection({skills: resourceReuse.policy.skills ? state.resourceSelection.skills : [], mcp: resourceReuse.policy.mcp ? state.resourceSelection.mcp : []});
       shouldAutoScrollRef.current = true;
@@ -2321,7 +2316,7 @@ export default function ChatWorkspace() {
       if (!resourceReuse.policy.memory) setSelectedMemoryFiles([]);
     },
     [
-      draftTaskIds, state.sessionId, resourceReuse, state.knowledgeBases, state.resourceSelection, agentNameSet, setKBs, setPersonaSelection, setResourceSelection,
+      draftTaskIds, state.sessionId, resourceReuse, state.knowledgeBases, state.resourceSelection, agentRefSet, setKBs, setPersonaSelection, setResourceSelection,
       attachments,
       bookReferencesPayload,
       readingReferencesPayload,
@@ -2498,25 +2493,23 @@ export default function ChatWorkspace() {
     [knowledgeBases],
   );
   const agentOptions = useMemo(
-    () =>
-      knowledgeBases
-        .filter((kb) => kb.metadata?.type === "subagent" && kb.metadata?.agent_kind !== "partner")
-        .map((kb) => ({ name: kb.name, kind: kb.metadata?.agent_kind })),
-    [knowledgeBases],
+    () => agents.map(({ name, kind }) => ({ name, kind })),
+    [agents],
   );
   const selectedKbOnly = useMemo(
-    () => state.knowledgeBases.filter((n) => !agentNameSet.has(n)),
-    [state.knowledgeBases, agentNameSet],
+    () => state.knowledgeBases.filter((n) => !agentRefSet.has(n)),
+    [state.knowledgeBases, agentRefSet],
   );
   const handleSelectAgent = useCallback(
     (name: string | null) => {
       // Single-select: clear any selected agent, then set the new one (if any).
       const withoutAgents = state.knowledgeBases.filter(
-        (n) => !agentNameSet.has(n),
+        (n) => !agentRefSet.has(n),
       );
-      setKBs(name ? [...withoutAgents, name] : withoutAgents);
+      const ref = agents.find((agent) => agent.name === name)?.ref ?? name;
+      setKBs(ref ? [...withoutAgents, ref] : withoutAgents);
     },
-    [setKBs, state.knowledgeBases, agentNameSet],
+    [setKBs, state.knowledgeBases, agentRefSet, agents],
   );
   // Asking someone and handing the turn to someone exclude each other, and
   // so do the three ways of asking: one helper per turn.
@@ -2538,10 +2531,10 @@ export default function ChatWorkspace() {
   useEffect(() => {
     if (agentPreselectDoneRef.current) return;
     const name = pendingAgentRef.current;
-    if (!name || !agentNameSet.has(name)) return;
+    if (!name || !agents.some((agent) => agent.name === name)) return;
     agentPreselectDoneRef.current = true;
     handleSelectAgent(name);
-  }, [agentNameSet, handleSelectAgent]);
+  }, [agents, handleSelectAgent]);
   const handleSelectNotebookPicker = useCallback(() => {
     setShowNotebookPicker(true);
   }, []);

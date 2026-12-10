@@ -155,6 +155,7 @@ class IndexingRun:
         self._lock = None
         self._token = None
         self._source_paths: dict[str, Path] = {}
+        self._workers = 0
         self.previous_run: dict[str, Any] | None = None
 
     def __enter__(self):
@@ -294,6 +295,25 @@ class IndexingRun:
             self._release()
 
     def _release(self):
+        with self._mutex:
+            if self._workers:
+                return
+            self._release_lock()
+
+    def retain_worker(self):
+        """Keep the OS lease until a synchronous worker actually exits."""
+        with self._mutex:
+            if not self.active:
+                raise IndexingCancelled("The indexing run is no longer active.")
+            self._workers += 1
+
+    def release_worker(self):
+        with self._mutex:
+            self._workers -= 1
+            if not self.active:
+                self._release()
+
+    def _release_lock(self):
         if self._lock is not None and not self._lock.closed:
             if sys.platform == "win32":
                 import msvcrt

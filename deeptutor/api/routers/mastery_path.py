@@ -35,7 +35,7 @@ from deeptutor.learning.objective_relations import (
     normalize_refs,
 )
 from deeptutor.learning.service import LearningService
-from deeptutor.learning.storage import LearningStore
+from deeptutor.learning.storage import LearningConflictError, LearningStore
 from deeptutor.learning.topic_generation import MAX_MODULE_LIMIT
 from deeptutor.services.settings.interface_settings import get_response_language
 from deeptutor.services.workspace.knowledge import knowledge_base_ref_available
@@ -149,7 +149,7 @@ async def _cancel_active_learning_turn(book_id: str) -> None:
 
 
 @asynccontextmanager
-async def _exclusive_path_mutation(book_id: str):
+async def _exclusive_path_mutation(book_id: str, *, create_unbound_path: bool = True):
     """Cancel the tutor, then exclude a newly racing tutor/API write."""
     from deeptutor.learning.storage import PathLeaseConflictError
 
@@ -163,7 +163,10 @@ async def _exclusive_path_mutation(book_id: str):
             "__path_api__",
             operation_id,
             bind_session=False,
+            create_unbound_path=create_unbound_path,
         )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Mastery topic not found") from exc
     except PathLeaseConflictError as exc:
         raise HTTPException(
             status_code=409,
@@ -288,7 +291,15 @@ class ConfirmTopicRequest(GenerateTopicDraftRequest):
 
 
 class EditTopicMapRequest(BaseModel):
+    expected_revision: int | None = Field(default=None, ge=0)
     modules: list[ModuleInput] = Field(..., min_length=1, max_length=MAX_MODULE_LIMIT)
+
+
+class EditTopicSourcesRequest(BaseModel):
+    expected_revision: int | None = Field(default=None, ge=0)
+    #: The non-goal materials the learner wants this goal to teach from. The
+    #: goal row is owned by the topic metadata and is never replaced here.
+    sources: list[TopicSourceRequest] = Field(default_factory=list, max_length=16)
 
 
 class LearnerOverrideRequest(BaseModel):
@@ -611,6 +622,10 @@ async def create_topic(body: ConfirmTopicRequest):
                 _module_payloads(body.modules),
                 strict=True,
                 module_limit=MAX_MODULE_LIMIT,
+                # A confirm payload is caller-authored: the model's draft
+                # happened at the draft step, so the generation-time waypoint
+                # cap must not reject externally-authored curricula (#2636).
+                objective_cap=None,
             )
         except TopicGenerationError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -657,6 +672,50 @@ async def create_topic(body: ConfirmTopicRequest):
 @router.get("/topics/{path_id}")
 async def get_topic(path_id: str):
     _validate_book_id(path_id)
+    return await asyncio.to_thread(_topic_payload, LearningStore(), path_id)
+
+
+@router.put("/topics/{path_id}/sources")
+async def edit_topic_sources(path_id: str, body: EditTopicSourcesRequest):
+    """Replace the materials an existing goal teaches from.
+
+    Sources were write-once at creation: a goal pointed at a conversation or a
+    knowledge base forever, even after the material was deleted or the learner
+    realised only part of a library was still relevant. The goal row itself is
+    preserved from the topic metadata; everything else is replaced in one
+    transaction, so the outline and the mastery evidence are untouched.
+    """
+    _validate_book_id(path_id)
+    store = LearningStore()
+    progress = await asyncio.to_thread(store.load, path_id)
+    if progress is None:
+        raise HTTPException(status_code=404, detail="Mastery topic not found")
+    conflict = "Topic materials have changed. Reopen the editor and try again."
+    if body.expected_revision is not None and body.expected_revision != progress.version:
+        raise HTTPException(status_code=409, detail=conflict)
+    async with _exclusive_path_mutation(path_id, create_unbound_path=False):
+        topic = await asyncio.to_thread(store.get_topic, path_id, progress=progress)
+        if topic is None:  # pragma: no cover - a loaded path always synthesizes metadata
+            raise HTTPException(status_code=404, detail="Mastery topic not found")
+        goal_sources = [source for source in topic.sources if source.kind is TopicSourceKind.GOAL]
+        incoming = [
+            source
+            for source in _topic_sources(body.sources)
+            if source.kind is not TopicSourceKind.GOAL
+        ]
+        sources = [*goal_sources, *incoming]
+        for position, source in enumerate(sources):
+            source.position = position
+
+        def update(tx):
+            if tx.progress.version != progress.version:
+                raise HTTPException(status_code=409, detail=conflict)
+            tx.put_topic(topic.metadata, sources)
+
+        try:
+            await asyncio.to_thread(store.mutate, path_id, update)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Mastery topic not found") from exc
     return await asyncio.to_thread(_topic_payload, LearningStore(), path_id)
 
 
@@ -867,6 +926,7 @@ async def update_path_review_strategy(path_id: str, body: PathReviewStrategyRequ
                 retention is None or retention == tx.progress.desired_retention
             ):
                 return
+            previous_scheduler = scheduler_for_progress(tx.progress)
             if template is None:
                 tx.progress.review_strategy = None
             else:
@@ -874,7 +934,9 @@ async def update_path_review_strategy(path_id: str, body: PathReviewStrategyRequ
                 retention = template.desired_retention
             if retention is not None:
                 tx.progress.desired_retention = retention
-            scheduler_for_progress(tx.progress).rebuild_from_evidence(tx.progress)
+            scheduler_for_progress(tx.progress).rebuild_from_evidence(
+                tx.progress, previous_scheduler=previous_scheduler
+            )
             tx.touch()
             tx.emit(
                 "review.strategy_changed",
@@ -899,37 +961,49 @@ async def edit_topic_map(path_id: str, body: EditTopicMapRequest):
         materialize_modules,
     )
 
-    async with _exclusive_path_mutation(path_id):
-        store = LearningStore()
-        progress = await asyncio.to_thread(store.load, path_id)
-        if progress is None:
-            raise HTTPException(status_code=404, detail="Mastery topic not found")
-        existing_module_ids = {module.id for module in progress.modules}
-        existing_objective_ids = {
-            point.id for module in progress.modules for point in module.knowledge_points
-        }
-        try:
-            modules = materialize_modules(
-                path_id,
-                _module_payloads(body.modules),
-                strict=True,
-                existing_module_ids=existing_module_ids,
-                existing_objective_ids=existing_objective_ids,
-                existing_objective_counts={
-                    module.id: len(module.knowledge_points) for module in progress.modules
-                },
-                module_limit=MAX_MODULE_LIMIT,
-            )
-        except TopicGenerationError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    store = LearningStore()
+    progress = await asyncio.to_thread(store.load, path_id)
+    if progress is None:
+        raise HTTPException(status_code=404, detail="Mastery topic not found")
+    conflict = "This learning path has changed. Reopen the editor to apply your changes to the latest outline."
+    if body.expected_revision is not None and body.expected_revision != progress.version:
+        raise HTTPException(status_code=409, detail=conflict)
+    existing_modules = {module.id: module for module in progress.modules}
+    existing_objective_ids = {
+        point.id for module in progress.modules for point in module.knowledge_points
+    }
+    try:
+        modules = materialize_modules(
+            path_id,
+            _module_payloads(body.modules),
+            strict=True,
+            existing_module_ids=set(existing_modules),
+            existing_objective_ids=existing_objective_ids,
+            existing_objective_counts={
+                module.id: len(module.knowledge_points) for module in progress.modules
+            },
+            module_limit=MAX_MODULE_LIMIT,
+        )
+    except TopicGenerationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    for module, submitted in zip(modules, body.modules, strict=True):
+        if module.id in existing_modules and "objective" not in submitted.model_fields_set:
+            module.objective = existing_modules[module.id].objective
+
+    async with _exclusive_path_mutation(path_id, create_unbound_path=False):
         try:
             await asyncio.to_thread(
                 LearningService(store).replace_modules_for_path,
                 path_id,
                 modules,
                 event_type="topic.map_edited",
+                expected_revision=progress.version,
                 relation_refs=_relation_refs(body.modules, modules),
             )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Mastery topic not found") from exc
+        except LearningConflictError as exc:
+            raise HTTPException(status_code=409, detail=conflict) from exc
         except ObjectiveRelationError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     return await asyncio.to_thread(_topic_payload, LearningStore(), path_id)

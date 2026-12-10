@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "ket-exam-prep-app",
+  "summary": "Guides development of KET (A2 Key for Schools) exam preparation and English learning applications. Supports both English beginners (Pre-A1, A1) and KET prep learners. Use when building listening, speaking, reading, or writing features, Cambridge A2 learning apps, or beginner-friendly English practice.",
+  "category": "academics",
+  "tags": [
+    "ket",
+    "english",
+    "a2",
+    "exam-prep",
+    "language-learning"
+  ],
+  "version": "1.0.1",
+  "license": "MIT-0",
+  "created_at": 1785384123344,
+  "updated_at": 1785384123344,
+  "stats": {
+    "downloads": 118,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "clawhub-ket",
+    "version": "1.0.0",
+    "sha256": "98090d6b564f9bcfa38abdc4d48f6ce27fb8aa60b3c3682be5def20485a83f95",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "deeptutor"
+  }
+}
