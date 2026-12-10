@@ -1,4 +1,4 @@
-"""学伴 (companion) module B: agreements and scheduling.
+"""Companion package: personas and prompts (A) plus agreements and scheduling (B).
 
 Cross-module calls go only through :mod:`deeptutor.services.companion.contracts`.
 """
