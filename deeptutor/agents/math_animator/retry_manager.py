@@ -141,12 +141,22 @@ class CodeRetryManager:
                                 self.repair_callback(code, retry_attempt.error, attempt + 1),
                                 timeout=self.repair_timeout_seconds,
                             )
-                        except asyncio.TimeoutError as timeout_exc:
-                            raise ManimRenderError(
-                                f"Code repair attempt #{attempt + 1} timed out after "
-                                f"{int(self.repair_timeout_seconds)}s. This is the local overall "
-                                f"repair deadline (capabilities.math_animator.repair_timeout)."
-                            ) from timeout_exc
+                        except asyncio.TimeoutError:
+                            # This repair was started by the completed render's
+                            # visual review. Raising here would enter the
+                            # render-error handler, which would start the same
+                            # repair a second time and discard a render that
+                            # already succeeded. Return it with the review
+                            # warning instead.
+                            if self.on_status is not None:
+                                await self.on_status(
+                                    f"Repair attempt #{attempt + 1} timed out after "
+                                    f"{int(self.repair_timeout_seconds)}s; returning the "
+                                    "rendered result with the layout warning."
+                                )
+                            render_result.retry_attempts = len(retry_history)
+                            render_result.retry_history = retry_history
+                            return code, render_result
                         code = repaired.code.strip() or code
                         if self.on_status is not None:
                             await self.on_status(

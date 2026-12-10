@@ -9,6 +9,7 @@ probe timed out and the three rounds were still unused. These tests drive
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 import pytest
@@ -55,8 +56,9 @@ class _Renderer:
 
 
 class _RepairAgent:
-    def __init__(self) -> None:
+    def __init__(self, delay: float = 0.0) -> None:
         self.calls = 0
+        self.delay = delay
 
     async def repair(
         self,
@@ -69,6 +71,8 @@ class _RepairAgent:
         duration_target_seconds: float | None,
     ) -> GeneratedCode:
         self.calls += 1
+        if self.delay:
+            await asyncio.sleep(self.delay)
         return GeneratedCode(code=current_code + "\n# repaired", rationale="layout")
 
 
@@ -76,11 +80,16 @@ async def _run_render(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     reviews: list[VisualReviewResult | None],
+    *,
+    repair_delay: float = 0.0,
+    repair_timeout: float = 180.0,
 ):
     _seed_settings(monkeypatch, tmp_path)
     monkeypatch.setattr(pipeline_module, "ManimRenderService", _Renderer)
     monkeypatch.setattr(
-        pipeline_module, "get_math_animator_params", lambda: {"repair_timeout": 180}
+        pipeline_module,
+        "get_math_animator_params",
+        lambda: {"repair_timeout": repair_timeout},
     )
 
     state = {"index": 0}
@@ -101,7 +110,7 @@ async def _run_render(
         api_version=None,
         enable_visual_review=False,
     )
-    repair_agent = _RepairAgent()
+    repair_agent = _RepairAgent(repair_delay)
     pipeline.repair_agent = repair_agent
 
     code, result = await pipeline.run_render(
@@ -153,3 +162,31 @@ async def test_pipeline_repairs_when_the_pre_render_probe_timed_out(
     assert _Renderer.calls == 2
     assert result.visual_review is not None
     assert result.visual_review.passed is True
+
+
+@pytest.mark.asyncio
+async def test_review_repair_timeout_returns_the_rendered_result(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    failing = VisualReviewResult(
+        passed=False, summary="text overlaps text", suggested_fix="move the label"
+    )
+
+    # The pre-render probe is unavailable, the render succeeds, and the
+    # post-render review fails. The repair started from that review exceeds its
+    # deadline. The completed render must be returned with its warning instead
+    # of re-entering the render-error handler and running the repair twice.
+    _, result, repair_agent = await _run_render(
+        monkeypatch,
+        tmp_path,
+        [None, failing],
+        repair_delay=0.05,
+        repair_timeout=0.01,
+    )
+
+    assert repair_agent.calls == 1
+    assert _Renderer.calls == 1
+    assert result.visual_review is not None
+    assert result.visual_review.passed is False
+    assert result.visual_review.summary == "text overlaps text"
+    assert result.retry_attempts == 1
