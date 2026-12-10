@@ -1,0 +1,200 @@
+"""Session validation and JSON attachment persistence for listening data."""
+
+import asyncio
+import re
+
+from fastapi import HTTPException
+
+from deeptutor.services.listening.schemas import (
+    ListeningCaptionTrack,
+    ListeningLocalMedia,
+    ListeningMedia,
+    ListeningSession,
+    ListeningSpeechAnalysisMap,
+    ListeningTranslationMap,
+)
+from deeptutor.services.listening_speech import ListeningSpeechAnalysis
+from deeptutor.services.session import get_session_store
+from deeptutor.services.storage import get_attachment_store
+
+LISTENING_SESSION_ID_RE = re.compile(r"listening_[0-9a-f]{32}")
+CAPTION_ATTACHMENT_ID = "listening-captions"
+CAPTION_FILENAME = "track.json"
+MAX_CAPTION_TRACK_BYTES = 8 * 1024 * 1024
+SPEECH_ANALYSIS_ATTACHMENT_ID = "listening-speech-analyses"
+SPEECH_ANALYSIS_FILENAME = "analyses.json"
+MAX_SPEECH_ANALYSES_BYTES = 4 * 1024 * 1024
+TRANSLATION_ATTACHMENT_ID = "listening-translations"
+TRANSLATION_FILENAME = "translations.json"
+MAX_TRANSLATIONS_BYTES = 4 * 1024 * 1024
+
+
+def saved_listening_session(session: dict) -> ListeningSession:
+    media = (session.get("preferences") or {}).get("listening_media")
+    if media is None:
+        raise HTTPException(404, detail="Listening session not found")
+    return ListeningSession(session_id=session["id"], media=media)
+
+
+async def require_listening_session_media(session_id: str) -> ListeningMedia:
+    session = (
+        await get_session_store().get_session(session_id)
+        if LISTENING_SESSION_ID_RE.fullmatch(session_id)
+        else None
+    )
+    if session is None or not (session.get("preferences") or {}).get("listening_media"):
+        raise HTTPException(404, detail="Listening session not found")
+    return saved_listening_session(session).media
+
+
+async def require_listening_session(session_id: str) -> None:
+    await require_listening_session_media(session_id)
+
+
+async def _read_attachment_bytes(
+    session_id: str, attachment_id: str, filename: str
+) -> bytes | None:
+    path = get_attachment_store().resolve_path(
+        session_id=session_id, attachment_id=attachment_id, filename=filename
+    )
+    if path is None:
+        return None
+    try:
+        return await asyncio.to_thread(path.read_bytes)
+    except FileNotFoundError:
+        return None
+
+
+async def _write_json_attachment(
+    session_id: str,
+    attachment_id: str,
+    filename: str,
+    data: bytes,
+    *,
+    max_bytes: int,
+    too_large_detail: str,
+) -> None:
+    if len(data) > max_bytes:
+        raise HTTPException(413, detail=too_large_detail)
+    await get_attachment_store().put(
+        session_id=session_id,
+        attachment_id=attachment_id,
+        filename=filename,
+        data=data,
+        mime_type="application/json",
+    )
+
+
+async def _clear_json_attachment(session_id: str, attachment_id: str, filename: str) -> None:
+    store = get_attachment_store()
+    if (
+        store.resolve_path(session_id=session_id, attachment_id=attachment_id, filename=filename)
+        is not None
+    ):
+        await store.put(
+            session_id=session_id,
+            attachment_id=attachment_id,
+            filename=filename,
+            data=b"null",
+            mime_type="application/json",
+        )
+
+
+def same_caption_cues(
+    existing: ListeningCaptionTrack | None, incoming: ListeningCaptionTrack
+) -> bool:
+    if existing is None or len(existing.cues) != len(incoming.cues):
+        return False
+    return all(
+        left.text == right.text
+        and left.start_seconds == right.start_seconds
+        and left.end_seconds == right.end_seconds
+        for left, right in zip(existing.cues, incoming.cues, strict=True)
+    )
+
+
+async def load_caption_track_raw(session_id: str) -> ListeningCaptionTrack | None:
+    saved = await _read_attachment_bytes(session_id, CAPTION_ATTACHMENT_ID, CAPTION_FILENAME)
+    if saved is None or saved == b"null":
+        return None
+    return ListeningCaptionTrack.model_validate_json(saved)
+
+
+async def write_caption_track_bytes(session_id: str, data: bytes) -> None:
+    await get_attachment_store().put(
+        session_id=session_id,
+        attachment_id=CAPTION_ATTACHMENT_ID,
+        filename=CAPTION_FILENAME,
+        data=data,
+        mime_type="application/json",
+    )
+
+
+async def clear_caption_track_raw(session_id: str) -> None:
+    await _clear_json_attachment(session_id, CAPTION_ATTACHMENT_ID, CAPTION_FILENAME)
+
+
+async def load_speech_analyses(session_id: str) -> dict[str, ListeningSpeechAnalysis]:
+    saved = await _read_attachment_bytes(
+        session_id, SPEECH_ANALYSIS_ATTACHMENT_ID, SPEECH_ANALYSIS_FILENAME
+    )
+    if not saved or saved == b"null":
+        return {}
+    try:
+        return ListeningSpeechAnalysisMap.model_validate_json(saved).analyses
+    except ValueError:
+        return {}
+
+
+async def save_speech_analyses(
+    session_id: str, analyses: dict[str, ListeningSpeechAnalysis]
+) -> None:
+    payload = ListeningSpeechAnalysisMap(analyses=analyses).model_dump_json().encode()
+    await _write_json_attachment(
+        session_id,
+        SPEECH_ANALYSIS_ATTACHMENT_ID,
+        SPEECH_ANALYSIS_FILENAME,
+        payload,
+        max_bytes=MAX_SPEECH_ANALYSES_BYTES,
+        too_large_detail="Speech analysis cache is too large",
+    )
+
+
+async def clear_speech_analyses(session_id: str) -> None:
+    await _clear_json_attachment(
+        session_id, SPEECH_ANALYSIS_ATTACHMENT_ID, SPEECH_ANALYSIS_FILENAME
+    )
+
+
+async def load_caption_translations(session_id: str) -> dict[str, str]:
+    saved = await _read_attachment_bytes(
+        session_id, TRANSLATION_ATTACHMENT_ID, TRANSLATION_FILENAME
+    )
+    if not saved or saved == b"null":
+        return {}
+    try:
+        return ListeningTranslationMap.model_validate_json(saved).translations
+    except ValueError:
+        return {}
+
+
+async def save_caption_translations(session_id: str, translations: dict[str, str]) -> None:
+    payload = ListeningTranslationMap(translations=translations).model_dump_json().encode()
+    await _write_json_attachment(
+        session_id,
+        TRANSLATION_ATTACHMENT_ID,
+        TRANSLATION_FILENAME,
+        payload,
+        max_bytes=MAX_TRANSLATIONS_BYTES,
+        too_large_detail="Subtitle translation cache is too large",
+    )
+
+
+async def clear_caption_translations_storage(session_id: str) -> None:
+    await _clear_json_attachment(session_id, TRANSLATION_ATTACHMENT_ID, TRANSLATION_FILENAME)
+
+
+def resolve_local_media_path(session_id: str, media: ListeningLocalMedia):
+    return get_attachment_store().resolve_path(
+        session_id=session_id, attachment_id=media.attachment_id, filename="media"
+    )

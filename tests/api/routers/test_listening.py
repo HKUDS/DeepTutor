@@ -9,6 +9,23 @@ import httpx
 import pytest
 
 from deeptutor.api.routers import listening, sessions
+from deeptutor.api.routers.listening import analysis as listening_analysis
+from deeptutor.api.routers.listening import sessions as listening_sessions
+from deeptutor.services.listening import (
+    media_resolver as listening_media_resolver,
+)
+from deeptutor.services.listening import (
+    remote_captions as listening_remote_captions,
+)
+from deeptutor.services.listening import (
+    store as listening_store,
+)
+from deeptutor.services.listening import (
+    transcription_jobs as listening_transcription_jobs,
+)
+from deeptutor.services.listening import (
+    translation_jobs as listening_translation_jobs,
+)
 from deeptutor.services.session import SQLiteSessionStore
 from deeptutor.services.storage import LocalDiskAttachmentStore
 
@@ -17,7 +34,7 @@ from deeptutor.services.storage import LocalDiskAttachmentStore
 def client(tmp_path, monkeypatch) -> Iterator[TestClient]:
     session_store = SQLiteSessionStore(tmp_path / "sessions.db")
     attachment_store = LocalDiskAttachmentStore(tmp_path / "attachments")
-    for module in (listening, sessions):
+    for module in (listening_sessions, listening_store, sessions):
         monkeypatch.setattr(module, "get_session_store", lambda: session_store)
         monkeypatch.setattr(module, "get_attachment_store", lambda: attachment_store)
     app = FastAPI()
@@ -80,7 +97,7 @@ def test_resolve_bilibili_short_link_keeps_part_and_time(client: TestClient) -> 
         )
 
     async_client = httpx.AsyncClient(transport=httpx.MockTransport(redirect))
-    with patch.object(listening.httpx, "AsyncClient", return_value=async_client):
+    with patch.object(listening_media_resolver.httpx, "AsyncClient", return_value=async_client):
         response = client.post(
             "/api/listening/resolve", json={"url": "https://b23.tv/ABC123?t=18.5"}
         )
@@ -101,7 +118,7 @@ def test_resolve_bilibili_short_link_does_not_follow_unrecognized_host(client: T
         return httpx.Response(302, headers={"Location": "https://example.com/video/BV1B7411m7LV/"})
 
     async_client = httpx.AsyncClient(transport=httpx.MockTransport(redirect))
-    with patch.object(listening.httpx, "AsyncClient", return_value=async_client):
+    with patch.object(listening_media_resolver.httpx, "AsyncClient", return_value=async_client):
         response = client.post("/api/listening/resolve", json={"url": "https://b23.tv/ABC123"})
 
     assert response.status_code == 502
@@ -128,7 +145,7 @@ def test_bilibili_captions_use_selected_part_and_public_track(client: TestClient
         return httpx.Response(200, json=responses[request.url.path])
 
     async_client = httpx.AsyncClient(transport=httpx.MockTransport(response_for))
-    with patch.object(listening.httpx, "AsyncClient", return_value=async_client):
+    with patch.object(listening_remote_captions.httpx, "AsyncClient", return_value=async_client):
         response = client.post(
             "/api/listening/captions",
             json={"url": "https://www.bilibili.com/video/BV1B7411m7LV/?p=2"},
@@ -300,7 +317,7 @@ def test_speech_analyses_persist_cache_and_clear_on_caption_replacement(
             analyzed_at=f"2026-12-10T00:00:0{calls}Z",
         )
 
-    monkeypatch.setattr(listening, "analyze_listening_sentence", fake_analyze)
+    monkeypatch.setattr(listening_analysis, "analyze_listening_sentence", fake_analyze)
 
     first = client.post(
         speech_url,
@@ -350,7 +367,7 @@ def test_speech_analyses_persist_cache_and_clear_on_caption_replacement(
     async def missing_llm(*_args, **_kwargs):
         raise LLMConfigError("no llm")
 
-    monkeypatch.setattr(listening, "analyze_listening_sentence", missing_llm)
+    monkeypatch.setattr(listening_analysis, "analyze_listening_sentence", missing_llm)
     failed = client.post(speech_url, json={"sentence": "Brand new line.", "language": "zh"})
     assert failed.status_code == 503
 
@@ -399,8 +416,10 @@ def test_caption_translations_stream_persist_resume_and_clear(
         for idx, text in enumerate(sentences, start=1):
             yield idx, f"译:{text}"
 
-    monkeypatch.setattr(listening, "DEFAULT_TRANSLATION_BATCH_SIZE", 2)
-    monkeypatch.setattr(listening, "stream_translate_listening_batch", fake_stream_translate_batch)
+    monkeypatch.setattr(listening_translation_jobs, "DEFAULT_TRANSLATION_BATCH_SIZE", 2)
+    monkeypatch.setattr(
+        listening_translation_jobs, "stream_translate_listening_batch", fake_stream_translate_batch
+    )
 
     streamed = client.post(
         stream_url,
@@ -477,7 +496,7 @@ def test_caption_translations_stream_persist_resume_and_clear(
         raise LLMConfigError("no llm")
         yield  # pragma: no cover
 
-    monkeypatch.setattr(listening, "stream_translate_listening_batch", missing_llm)
+    monkeypatch.setattr(listening_translation_jobs, "stream_translate_listening_batch", missing_llm)
     errored = client.post(stream_url, json={"sentences": ["Another line."]})
     error_events = _parse_sse_events(errored.text)
     assert error_events[-1]["type"] == "error"
@@ -565,7 +584,7 @@ def test_transcribe_local_media_generates_and_persists_caption_track(
     assert created.status_code == 201
     session_id = created.json()["session_id"]
 
-    monkeypatch.setattr(listening, "probe_listening_stt_ready", lambda: None)
+    monkeypatch.setattr(listening_transcription_jobs, "probe_listening_stt_ready", lambda: None)
 
     async def fake_transcribe(path, *, stem="listening", language=None, on_progress=None, **_kw):
         assert path.is_file()
@@ -579,7 +598,7 @@ def test_transcribe_local_media_generates_and_persists_caption_track(
             RebasedCaptionCue(2.8, 5.1, "Let us begin."),
         ]
 
-    monkeypatch.setattr(listening, "transcribe_media_file", fake_transcribe)
+    monkeypatch.setattr(listening_transcription_jobs, "transcribe_media_file", fake_transcribe)
 
     resp = client.post(f"/api/listening/sessions/{session_id}/captions/transcribe/stream", json={})
     assert resp.status_code == 200
@@ -609,7 +628,7 @@ def test_transcribe_audio_link_downloads_and_cleans_temp_file(
     temp_audio = tmp_path / "downloaded.mp3"
     temp_audio.write_bytes(b"ID3remote")
 
-    monkeypatch.setattr(listening, "probe_listening_stt_ready", lambda: None)
+    monkeypatch.setattr(listening_transcription_jobs, "probe_listening_stt_ready", lambda: None)
 
     async def fake_download(url: str, **_kw):
         assert url == "https://cdn.example.com/podcast/ep1.mp3"
@@ -619,8 +638,10 @@ def test_transcribe_audio_link_downloads_and_cleans_temp_file(
         assert path == temp_audio
         return [RebasedCaptionCue(0.0, 3.0, "Podcast intro.")]
 
-    monkeypatch.setattr(listening, "download_remote_audio_to_temp", fake_download)
-    monkeypatch.setattr(listening, "transcribe_media_file", fake_transcribe)
+    monkeypatch.setattr(
+        listening_transcription_jobs, "download_remote_audio_to_temp", fake_download
+    )
+    monkeypatch.setattr(listening_transcription_jobs, "transcribe_media_file", fake_transcribe)
 
     resp = client.post(f"/api/listening/sessions/{session_id}/captions/transcribe/stream", json={})
     assert resp.status_code == 200
@@ -657,7 +678,7 @@ def test_transcribe_emits_error_when_stt_not_configured(client: TestClient, monk
     def fail_probe() -> None:
         raise ListeningTranscriptionError("stt_not_configured", "No STT model")
 
-    monkeypatch.setattr(listening, "probe_listening_stt_ready", fail_probe)
+    monkeypatch.setattr(listening_transcription_jobs, "probe_listening_stt_ready", fail_probe)
 
     resp = client.post(f"/api/listening/sessions/{session_id}/captions/transcribe/stream", json={})
     assert resp.status_code == 200
