@@ -203,6 +203,8 @@ _HTML_TAG = re.compile(r"<(?=[!?/a-zA-Z])[^<>]+>")
 _TABLE_PIPE = re.compile(r"^\s*\|.*\|\s*$", re.MULTILINE)
 _WHITESPACE = re.compile(r"[ \t]+")
 _BLANK_LINES = re.compile(r"\n{3,}")
+# Where a truncated text may end: ASCII and CJK sentence stops, newline, space.
+_CUT_MARKS = (".", "\n", " ", "。", "！", "？", "!", "?", "；")
 
 
 def _unwrap_emphasis_for_speech(text: str) -> str:
@@ -263,7 +265,7 @@ def strip_markdown_for_speech(
     if max_chars and len(out) > max_chars:
         # Cut on a sentence/space boundary near the cap so speech ends cleanly.
         window = out[:max_chars]
-        cut = max(window.rfind("."), window.rfind("\n"), window.rfind(" "))
+        cut = max(window.rfind(mark) for mark in _CUT_MARKS)
         out = window[: cut + 1].strip() if cut > max_chars // 2 else window.strip()
     return out
 
