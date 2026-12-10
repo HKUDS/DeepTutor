@@ -1,15 +1,12 @@
 ---
 name: xlsx
-description: Read, create, or edit Excel spreadsheets (.xlsx/.xlsm) — sheet data,
-  formulas, styles, charts, multi-sheet workbooks — and bulk .csv/.tsv tables; use
-  whenever a spreadsheet is the input or the deliverable (extract/analyze data, add
-  columns/formulas/formatting/charts, clean messy tables, build from scratch), but
-  not for Google Sheets API or Word/PDF/script outputs.
-tags:
-- tool
-- office
-requires:
-  sandbox: shell
+description: Read, create, or edit Excel spreadsheets (.xlsx/.xlsm) — sheet data, formulas, styles, charts,
+  multi-sheet workbooks — and bulk .csv/.tsv tables; use whenever a spreadsheet is the input or the deliverable
+  (extract/analyze data, add columns/formulas/formatting/charts, clean messy tables, build from scratch),
+  but not for Google Sheets API or Word/PDF/script outputs.
+metadata:
+  tags: tool, office
+  deeptutor-requires-sandbox: shell
 ---
 
 # Excel (.xlsx) workbooks
