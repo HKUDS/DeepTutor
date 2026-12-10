@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "football-english",
+  "summary": "Football quiz in English! Test your knowledge about football while learning English vocabulary. Используй когда пользователь просит football quiz, футбольную викторину или хочет выучить футбольные слова на английском.",
+  "category": "skills-interests",
+  "tags": [
+    "football",
+    "english",
+    "vocabulary",
+    "quiz",
+    "language-learning"
+  ],
+  "version": "1.0.1",
+  "license": "MIT-0",
+  "created_at": 1785384753437,
+  "updated_at": 1785384753437,
+  "stats": {
+    "downloads": 111,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "clawhub-football-english",
+    "version": "1.0.0",
+    "sha256": "7fb80d86203fca7d4dcebfbf3b3ace2011964ac1f6d0303ea3551f6b6eca7647",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "deeptutor"
+  }
+}
