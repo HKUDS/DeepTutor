@@ -112,3 +112,5 @@ Every PR touching `docs/` or `eduhub/` runs two checks:
 
 1. **`content-checks`** (this repository): runs `check_content.py`, `validate_eduhub.py`, and `pytest -q docs/tests` with zero secrets.
 2. **`site-build`** (private site repository): fetches this PR commit as read-only data, builds the full site, checks links, deploys a Cloudflare Workers preview URL, and posts the preview link + check status back to the PR (including fork PRs).
+
+<!-- preview-check -->
