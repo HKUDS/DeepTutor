@@ -154,8 +154,9 @@ it('shows video captions and opens the original site from the listening header m
   expect(maskToggle).toBeEnabled()
   const embedStage = screen.getByTitle('Video player').parentElement
   expect(embedStage?.nextElementSibling).toContainElement(maskToggle)
-  expect(api).toHaveBeenCalledTimes(5)
+  expect(api).toHaveBeenCalledTimes(6)
   expect(api.mock.calls[4][0]).toBe('/api/listening/sessions/video/speech-analyses')
+  expect(api.mock.calls[5][0]).toBe('/api/listening/sessions/video/translations')
   expect(screen.queryByRole('heading', { name: 'Video player' })).not.toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Open on original site' })).not.toBeInTheDocument()
   const menu = screen.getByRole('button', { name: 'More actions' })
@@ -367,16 +368,33 @@ it('follows video time and seeks only from caption timestamps without toggling p
   expect(captions.style.getPropertyValue('--caption-progress')).toBe('0')
   expect(scrollTo).not.toHaveBeenCalled()
 
-  await user.click(screen.getByRole('button', { name: 'Hide captions' }))
-  expect(original).toHaveClass('blur-[5px]')
+  await user.hover(screen.getByRole('button', { name: 'Hide captions' }))
+  await user.click(screen.getByRole('menuitemradio', { name: 'Hide original' }))
+  expect(original).toHaveClass('blur-[5px]', 'group-hover/caption:blur-none')
   expect(original).toHaveAttribute('aria-hidden', 'true')
-  expect(translation.parentElement).toBe(original)
+  expect(translation).not.toHaveClass('blur-[5px]')
+
+  await user.hover(screen.getByRole('button', { name: 'Show captions' }))
+  await user.click(screen.getByRole('menuitemradio', { name: 'Hide translation' }))
+  expect(original).not.toHaveClass('blur-[5px]')
+  expect(translation).toHaveClass('blur-[5px]', 'group-hover/caption:blur-none')
+  expect(translation).toHaveAttribute('aria-hidden', 'true')
+
+  await user.hover(screen.getByRole('button', { name: 'Show captions' }))
+  await user.click(screen.getByRole('menuitemradio', { name: 'Hide all' }))
+  expect(original.parentElement).toHaveClass('blur-[5px]', 'group-hover/caption:blur-none')
+  expect(original.parentElement).toHaveAttribute('aria-hidden', 'true')
+  expect(translation.parentElement).toBe(original.parentElement)
   expect(first).not.toHaveClass('blur-[5px]')
   expect(screen.getByRole('button', { name: 'Jump to 0:01' })).toBeEnabled()
   expect(captions.style.getPropertyValue('--caption-progress')).toBe('0')
+
+  // Clicking the eye button directly restores all captions in one click.
   await user.click(screen.getByRole('button', { name: 'Show captions' }))
+  expect(original.parentElement).not.toHaveClass('blur-[5px]')
+  expect(original.parentElement).not.toHaveAttribute('aria-hidden')
   expect(original).not.toHaveClass('blur-[5px]')
-  expect(original).not.toHaveAttribute('aria-hidden')
+  expect(translation).not.toHaveClass('blur-[5px]')
 
   const requestFrame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(42)
   const cancelFrame = vi.spyOn(window, 'cancelAnimationFrame')

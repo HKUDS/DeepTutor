@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowLeft, Clock, Ellipsis, ExternalLink, Eye, EyeOff, FolderOpen, Headphones, Languages, Loader2, Repeat1 } from 'lucide-react'
+import { ArrowLeft, Check, Clock, Ellipsis, ExternalLink, Eye, EyeOff, FolderOpen, Headphones, Languages, Loader2, Repeat1 } from 'lucide-react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FeaturePage, PageHeader, pageActionClass } from '@/components/layout/FeaturePage'
@@ -18,7 +18,7 @@ import { useMenuPopover } from '@/shared/ui/useMenuPopover'
 import { useCaptionNavigation } from './CaptionNavigation'
 import { CaptionOffsetEditor } from './CaptionOffsetEditor'
 import { CaptionRangeEditor, type CaptionRangeDraft, type CaptionRangeEndpoint } from './CaptionRangeEditor'
-import { ListeningCaptionList } from './ListeningCaptionList'
+import { ListeningCaptionList, type CaptionHiddenMode } from './ListeningCaptionList'
 import { ListeningPlayer } from './ListeningPlayer'
 import type { ListeningPlayback, ReportListeningPlayback } from './ListeningPlaybackControls'
 import { ListeningShortcutsPopover } from './ListeningShortcutsPopover'
@@ -58,6 +58,116 @@ type CaptionImport = {
   sessionId: string
   status: 'importing' | 'removing' | 'ready' | 'load-error' | 'invalid-file' | 'save-error'
   track?: ListeningCaptionTrack
+}
+
+const CAPTION_HIDDEN_OPTIONS: ReadonlyArray<{ mode: CaptionHiddenMode; labelKey: string }> = [
+  { mode: 'none', labelKey: 'languageLearning.listening.showAllCaptions' },
+  { mode: 'original', labelKey: 'languageLearning.listening.hideOriginalCaptions' },
+  { mode: 'translation', labelKey: 'languageLearning.listening.hideTranslationCaptions' },
+  { mode: 'all', labelKey: 'languageLearning.listening.hideAllCaptions' },
+]
+
+function CaptionVisibilityMenu({
+  mode,
+  label,
+  onChange,
+  onQuickToggle,
+}: {
+  mode: CaptionHiddenMode
+  label: string
+  onChange: (next: CaptionHiddenMode) => void
+  onQuickToggle: () => void
+}) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const closeTimer = useRef<number | null>(null)
+  const rootRef = useMenuPopover<HTMLDivElement>(open, setOpen)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const isHidden = mode !== 'none'
+
+  useEffect(() => () => {
+    if (closeTimer.current !== null) window.clearTimeout(closeTimer.current)
+  }, [])
+
+  function openMenu() {
+    if (closeTimer.current !== null) {
+      window.clearTimeout(closeTimer.current)
+      closeTimer.current = null
+    }
+    setOpen(true)
+  }
+
+  function scheduleClose() {
+    if (closeTimer.current !== null) window.clearTimeout(closeTimer.current)
+    closeTimer.current = window.setTimeout(() => {
+      closeTimer.current = null
+      setOpen(false)
+    }, 120)
+  }
+
+  return (
+    <div
+      ref={rootRef}
+      className="relative"
+      onMouseEnter={openMenu}
+      onMouseLeave={scheduleClose}
+      onFocus={openMenu}
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          if (closeTimer.current !== null) {
+            window.clearTimeout(closeTimer.current)
+            closeTimer.current = null
+          }
+          setOpen(false)
+        }
+      }}
+    >
+      <Button
+        ref={triggerRef}
+        variant="ghost"
+        size="sm"
+        className={`w-9 px-0 aria-expanded:bg-muted${isHidden ? ' bg-primary/10 text-primary hover:bg-primary/15' : ''}`}
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => {
+          onQuickToggle()
+          setOpen(false)
+        }}
+      >
+        {isHidden ? <EyeOff size={17} aria-hidden /> : <Eye size={17} aria-hidden />}
+      </Button>
+      {open && (
+        <div
+          role="menu"
+          aria-label={t('languageLearning.listening.captionVisibility')}
+          className="dt-popover left-0 right-auto w-36"
+        >
+          {CAPTION_HIDDEN_OPTIONS.map(option => {
+            const selected = mode === option.mode
+            return (
+              <button
+                key={option.mode}
+                type="button"
+                role="menuitemradio"
+                aria-checked={selected}
+                tabIndex={-1}
+                className="dt-menu-item justify-between"
+                onClick={() => {
+                  onChange(option.mode)
+                  setOpen(false)
+                  triggerRef.current?.focus()
+                }}
+              >
+                <span>{t(option.labelKey)}</span>
+                {selected && <Check size={14} aria-hidden className="shrink-0 text-primary" />}
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
 }
 
 function ListeningSourceMenu({ url }: { url: string }) {
@@ -235,7 +345,7 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
     captions: ListeningCaptions | null
   } | null>(null)
   const [captionImport, setCaptionImport] = useState<CaptionImport | null>(null)
-  const [captionsHidden, setCaptionsHidden] = useState(false)
+  const [captionHiddenMode, setCaptionHiddenMode] = useState<CaptionHiddenMode>('none')
   const [rangeDraft, setRangeDraft] = useState<CaptionRangeDraft | null>(null)
   const [offsetEditorOpen, setOffsetEditorOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
@@ -613,7 +723,7 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   }, [rangeEditor, rangeLoop, stopRangeLoop])
 
   const toggleCaptionsVisibility = useCallback(() => {
-    setCaptionsHidden(hidden => !hidden)
+    setCaptionHiddenMode(mode => mode === 'none' ? 'all' : 'none')
   }, [])
 
   const toggleShortcutsPopover = useCallback(() => {
@@ -951,7 +1061,11 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
         }
       : undefined
   ), [captionSessionId, speechAnalyses, expandedSpeechKeys, loadingSpeechKeys, speechErrors, toggleSpeechAnalysis, reanalyzeSpeech])
-  const captionVisibilityLabel = t(captionsHidden ? 'languageLearning.listening.showCaptions' : 'languageLearning.listening.hideCaptions')
+  const captionVisibilityLabel = t(
+    captionHiddenMode === 'none'
+      ? 'languageLearning.listening.hideCaptions'
+      : 'languageLearning.listening.showCaptions',
+  )
   const translateButtonLabel = t(
     translatingCaptions
       ? 'languageLearning.listening.cancelTranslation'
@@ -1063,17 +1177,12 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
             >
               {hasCaptions && (
                 <div className="flex items-center gap-1">
-                  <Tooltip label={captionVisibilityLabel}>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="w-9 px-0"
-                      aria-label={captionVisibilityLabel}
-                      onClick={() => setCaptionsHidden(hidden => !hidden)}
-                    >
-                      {captionsHidden ? <Eye size={17} aria-hidden /> : <EyeOff size={17} aria-hidden />}
-                    </Button>
-                  </Tooltip>
+                  <CaptionVisibilityMenu
+                    mode={captionHiddenMode}
+                    label={captionVisibilityLabel}
+                    onChange={setCaptionHiddenMode}
+                    onQuickToggle={toggleCaptionsVisibility}
+                  />
                   {showTranslateButton && (
                     <Tooltip label={translateButtonLabel}>
                       <Button
@@ -1259,7 +1368,7 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
             {hasCaptions && (
               <ListeningCaptionList
                 cues={captionRows}
-                textHidden={captionsHidden}
+                textHidden={captionHiddenMode}
                 time={playback?.time}
                 playing={playback?.playing}
                 readProgressTime={playback?.controller.progressTime ?? playback?.controller.currentTime}

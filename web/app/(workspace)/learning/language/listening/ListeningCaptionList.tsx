@@ -18,6 +18,8 @@ const CAPTION_EDGE_MARGIN = 12
 const FOLLOW_RESUME_MS = 3000
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '])
 
+export type CaptionHiddenMode = 'none' | 'original' | 'translation' | 'all'
+
 export type ListeningCaptionSpeechAnalysis = {
   analyses: Readonly<Record<string, ListeningSpeechAnalysis>>
   expanded: ReadonlySet<string>
@@ -33,7 +35,7 @@ export const ListeningCaptionList = memo(function ListeningCaptionList({
   translations,
 }: {
   cues: readonly SchemaCaptionCue[]
-  textHidden: boolean
+  textHidden: boolean | CaptionHiddenMode
   time?: number
   playing?: boolean
   readProgressTime?: () => number
@@ -57,6 +59,9 @@ export const ListeningCaptionList = memo(function ListeningCaptionList({
   const [followPaused, setFollowPaused] = useState(false)
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null)
   const activeHoverIndex = pickingRange ? hoveredIndex : null
+  const hideOriginal = textHidden === true || textHidden === 'all' || textHidden === 'original'
+  const hideTranslation = textHidden === true || textHidden === 'all' || textHidden === 'translation'
+  const hideAll = hideOriginal && hideTranslation
   const firstIndex = range?.firstIndex ?? null
   const lastIndex = range?.lastIndex ?? null
   const editingRange = Boolean(onSelectRangeCaption)
@@ -233,7 +238,7 @@ export const ListeningCaptionList = memo(function ListeningCaptionList({
       !captionRangeTimes(cues, { firstIndex: Math.min(index, lastIndex), lastIndex: Math.max(index, lastIndex) }, duration)
     )
     const showHoverBadge = Boolean(pickingRange && onSelectRangeCaption && activeHoverIndex === index && !pickDisabled)
-    const canAnalyze = Boolean(speechAnalysis && !textHidden && !pickingRange && speechKey)
+    const canAnalyze = Boolean(speechAnalysis && !hideOriginal && !pickingRange && speechKey)
     const analysis = canAnalyze ? speechAnalysis?.analyses[speechKey] : undefined
     const isExpanded = canAnalyze && Boolean(speechAnalysis?.expanded.has(speechKey))
     const isLoading = canAnalyze && Boolean(speechAnalysis?.loading.has(speechKey))
@@ -246,6 +251,9 @@ export const ListeningCaptionList = memo(function ListeningCaptionList({
       : analysis
         ? t('languageLearning.listening.showSpeechAnalysis')
         : t('languageLearning.listening.analyzeSpeech')
+    const blurClass = pickingRange
+      ? 'select-none blur-[5px]'
+      : 'select-none blur-[5px] transition-[filter] duration-150 group-hover/caption:blur-none'
     return (
       <li
         key={index}
@@ -271,14 +279,22 @@ export const ListeningCaptionList = memo(function ListeningCaptionList({
           <div className="flex items-start justify-between gap-2">
             <span
               id={contentId}
-              aria-hidden={textHidden || undefined}
-              className={`min-w-0 flex-1 whitespace-pre-line break-words${textHidden ? ' select-none blur-[5px]' : ''}`}
+              aria-hidden={hideAll || undefined}
+              className={`min-w-0 flex-1 whitespace-pre-line break-words${hideAll ? ` ${blurClass}` : ''}`}
             >
-              {analysis && !textHidden
-                ? <AnnotatedSpeechLine text={analysis.annotated_text} />
-                : (bilingual?.original ?? text)}
+              <span
+                aria-hidden={(hideOriginal && !hideAll) || undefined}
+                className={hideOriginal && !hideAll ? blurClass : undefined}
+              >
+                {analysis && !hideOriginal
+                  ? <AnnotatedSpeechLine text={analysis.annotated_text} />
+                  : (bilingual?.original ?? text)}
+              </span>
               {translationText && (
-                <i className="mt-2 block text-base italic leading-6 text-muted-foreground">
+                <i
+                  aria-hidden={(hideTranslation && !hideAll) || undefined}
+                  className={`mt-2 block text-base italic leading-6 text-muted-foreground${hideTranslation && !hideAll ? ` ${blurClass}` : ''}`}
+                >
                   {translationText}
                 </i>
               )}
@@ -320,7 +336,7 @@ export const ListeningCaptionList = memo(function ListeningCaptionList({
           <button
             type="button"
             aria-label={`${PLAYBACK_RANGE_MARKERS[pickingRange]} · ${timestamp}`}
-            aria-describedby={textHidden ? undefined : contentId}
+            aria-describedby={hideAll ? undefined : contentId}
             disabled={pickDisabled}
             className="absolute inset-0 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
             onMouseEnter={() => setHoveredIndex(index)}
@@ -342,7 +358,7 @@ export const ListeningCaptionList = memo(function ListeningCaptionList({
         )}
       </li>
     )
-  }), [rows, cues, activeIndex, showProgress, duration, onSeek, textHidden, t, captionTextId, firstIndex, lastIndex, previewRange, activeHoverIndex, pickingRange, pickingSingleEndpoint, onSelectRangeCaption, speechAnalysis, translations])
+  }), [rows, cues, activeIndex, showProgress, duration, onSeek, hideOriginal, hideTranslation, hideAll, t, captionTextId, firstIndex, lastIndex, previewRange, activeHoverIndex, pickingRange, pickingSingleEndpoint, onSelectRangeCaption, speechAnalysis, translations])
 
   return (
     <ol
