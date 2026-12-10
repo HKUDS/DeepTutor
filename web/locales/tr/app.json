@@ -6677,7 +6677,7 @@
   "Docling Serve returns Markdown only here. Use local Docling for structured table, equation and image blocks.": "Docling Serve burada yalnızca Markdown döndürür. Yapılandırılmış tablo, denklem ve görsel blokları için yerel Docling kullanın.",
   "Proposed book edits": "Önerilen kitap düzenlemeleri",
   "Book edit": "Kitap düzenlemesi",
-  "Proposed from this book conversation": "Bu kitap sohbetinden önerildi",
+  "Proposed from this book conversation": "Bu kitap konuşmasından önerildi",
   "Apply reviewed edit": "İncelenen düzenlemeyi uygula",
   "Undo book edit": "Kitap düzenlemesini geri al",
   "Book changed; request a new proposal.": "Kitap değişti; yeni bir öneri isteyin.",
@@ -6692,10 +6692,10 @@
   "Delete section": "Alt bölümü sil",
   "Learning objective": "Öğrenme hedefi",
   "Preview edit": "Düzenlemeyi önizle",
-  "Edit failed": "Düzenleme başarısız oldu",
+  "Edit failed": "Düzenleme başarısız",
   "Position": "Konum",
   "Action": "İşlem",
-  "Conversation IDs (optional)": "Sohbet kimlikleri (isteğe bağlı)",
+  "Conversation IDs (optional)": "Konuşma kimlikleri (isteğe bağlı)",
   "Leave empty to select all conversations. Separate IDs with commas; preview includes their dependencies. Export still includes the complete feature bundle.": "Tüm sohbetleri seçmek için boş bırakın. Kimlikleri virgülle ayırın; önizleme bunların bağımlılıklarını da içerir. Dışa aktarma yine tam özellik paketini içerir.",
   "Quick setup": "Hızlı kurulum",
   "Pick a provider, paste your API key, and start chatting in seconds.": "Bir sağlayıcı seçin, API anahtarınızı yapıştırın ve saniyeler içinde sohbete başlayın.",
@@ -6912,5 +6912,32 @@
   "partners.invocationDeclined": "Reddedildi",
   "Edit materials": "Materyalleri düzenle",
   "Changes apply from the next turn. Modules and progress are unchanged.": "Değişiklikler bir sonraki turdan itibaren geçerli olur. Modüller ve ilerleme değişmez.",
-  "Some attached materials are no longer available and will be removed when you save:": "Bazı ekli materyaller artık kullanılamıyor ve kaydettiğinizde kaldırılacak:"
+  "Some attached materials are no longer available and will be removed when you save:": "Bazı ekli materyaller artık kullanılamıyor ve kaydettiğinizde kaldırılacak:",
+  "Optional Docling models for formulas and pictures": {
+    " Local mode respects automatic model download settings; prefetch required models when downloads are disabled": {
+      "": "Formüller ve görseller için isteğe bağlı Docling modelleri. Yerel mod, otomatik model indirme ayarlarına uyar; indirmeler kapalıysa gerekli modelleri önceden indirin."
+    }
+  },
+  "Docling Serve returns Markdown only here": {
+    " Use local Docling for structured table, equation and image blocks": {
+      "": "Docling Serve burada yalnızca Markdown döndürür. Yapılandırılmış tablo, denklem ve görsel blokları için yerel Docling kullanın."
+    }
+  },
+  "Book changed; request a new proposal": {
+    "": "Kitap değişti; yeni bir öneri isteyin."
+  },
+  "New sections generate when opened": {
+    " Existing content stays intact": {
+      " Review changes before applying": {
+        "": "Yeni bölümler açıldıklarında oluşturulur. Mevcut içerik korunur. Uygulamadan önce değişiklikleri inceleyin."
+      }
+    }
+  },
+  "Leave empty to select all conversations": {
+    " Separate IDs with commas; preview includes their dependencies": {
+      " Export still includes the complete feature bundle": {
+        "": "Tüm konuşmaları seçmek için boş bırakın. Kimlikleri virgülle ayırın; önizleme bağımlılıklarını da içerir. Dışa aktarma yine de özelliğin tüm paketini içerir."
+      }
+    }
+  }
 }

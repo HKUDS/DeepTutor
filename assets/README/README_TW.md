@@ -865,6 +865,7 @@ DeepTutor 也站在許多傑出開放原始碼專案的肩膀上；它們同時�
 
 <p>
   <img src="https://visitor-badge.laobi.icu/badge?page_id=HKUDS.DeepTutor&style=for-the-badge&color=00d4ff" alt="瀏覽次數">
+  <a href="README_TR.md"><img alt="Türkçe" height="40" src="https://img.shields.io/badge/Türkçe-CDCFD4"></a>
 </p>
 
 </div>
