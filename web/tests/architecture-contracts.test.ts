@@ -33,8 +33,15 @@ function sourceFiles(relativeRoot: string): string[] {
 const allSources = sourceRoots.flatMap(sourceFiles);
 
 test("browser storage methods stay behind the shared boundary", () => {
+  // These server-rendered inline scripts execute while HTML is parsed, before
+  // the client storage module is available. Keep this exact-file exception
+  // narrow; LanguageScript's read-only preference access is guarded below.
+  const prepaintScripts = new Set([
+    "components/ThemeScript.tsx",
+    "components/LanguageScript.tsx",
+  ]);
   const violations = allSources
-    .filter((file) => !portablePath(file).endsWith("components/ThemeScript.tsx"))
+    .filter((file) => !prepaintScripts.has(portablePath(path.relative(root, file))))
     .filter((file) => !portablePath(file).includes("shared/storage/"))
     .filter((file) =>
       /(?:window\.)?(?:localStorage|sessionStorage)\.(?:getItem|setItem|removeItem)/.test(
@@ -43,6 +50,18 @@ test("browser storage methods stay behind the shared boundary", () => {
     )
     .map((file) => portablePath(path.relative(root, file)));
   assert.deepEqual(violations, []);
+});
+
+test("language prepaint only reads the public UI language preference", () => {
+  const source = fs.readFileSync(
+    path.join(root, "components/LanguageScript.tsx"),
+    "utf8",
+  );
+  // Exactly one direct storage reference, with a literal public key: no
+  // computed keys, additional reads, session storage, or storage mutations.
+  assert.deepEqual(source.match(/\b(?:localStorage|sessionStorage)\b/g), ["localStorage"]);
+  assert.match(source, /localStorage\.getItem\(['"]deeptutor-language['"]\)/);
+  assert.doesNotMatch(source, /\b(?:cookie|location|history|URLSearchParams|fetch|XMLHttpRequest|dt_token)\b/);
 });
 
 test("raw fetch is limited to the shared API client and media preview", () => {

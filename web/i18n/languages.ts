@@ -14,6 +14,7 @@ export const APP_LANGUAGES = [
   { code: "ko", labelKey: "language.korean" },
   { code: "it", labelKey: "language.italian" },
   { code: "hu", labelKey: "language.hungarian" },
+  { code: "ar", labelKey: "language.arabic" },
 ] as const;
 
 export type AppLanguage = (typeof APP_LANGUAGES)[number]["code"];
@@ -42,6 +43,7 @@ export function normalizeLanguage(value: unknown): AppLanguage {
   }
   const base = code.split("-", 1)[0];
   if (base === "zh" || base === "cn" || code === "chinese" || code === "简体中文" || code === "中文") return "zh";
+  if (base === "ar" || code === "arabic" || code === "العربية") return "ar";
   if (base === "fr" || code === "french") return "fr";
   if (base === "de" || code === "german" || code === "deutsch") return "de";
   if (base === "uk" || base === "ua" || code === "ukrainian") return "uk";

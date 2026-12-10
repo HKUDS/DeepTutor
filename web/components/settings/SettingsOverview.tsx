@@ -171,7 +171,7 @@ export default function SettingsOverview() {
                 {item.description}
               </p>
             </div>
-            <ArrowRight size={17} className="shrink-0 text-[var(--muted-foreground)]" />
+            <ArrowRight size={17} className="shrink-0 text-[var(--muted-foreground)] rtl:rotate-180" />
           </Link>
         ))}
       </SettingSection>}
@@ -189,7 +189,7 @@ export default function SettingsOverview() {
               <div className="text-[14px] font-medium">{item.title}</div>
               <p className="mt-1 text-[13px] text-[var(--muted-foreground)]">{item.description}</p>
             </div>
-            <ArrowRight size={17} className="shrink-0 text-[var(--muted-foreground)]" />
+            <ArrowRight size={17} className="shrink-0 text-[var(--muted-foreground)] rtl:rotate-180" />
           </Link>
         ))}
       </SettingSection>}

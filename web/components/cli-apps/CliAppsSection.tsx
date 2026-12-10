@@ -456,13 +456,13 @@ function Store({
       <div className="relative">
         <Search
           size={14}
-          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)]"
+          className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)]"
         />
         <input
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           placeholder={t("Search CLI apps…")}
-          className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] py-2 pl-9 pr-3 text-[13px] text-[var(--foreground)] outline-none transition-colors placeholder:text-[var(--muted-foreground)]/70 focus:border-[var(--ring)]"
+          className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] py-2 ps-9 pe-3 text-[13px] text-[var(--foreground)] outline-none transition-colors placeholder:text-[var(--muted-foreground)]/70 focus:border-[var(--ring)]"
           spellCheck={false}
         />
       </div>

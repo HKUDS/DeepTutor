@@ -6912,5 +6912,6 @@
   "partners.invocationDeclined": "Elutasítva",
   "Edit materials": "Anyagok szerkesztése",
   "Changes apply from the next turn. Modules and progress are unchanged.": "A módosítások a következő körben lépnek életbe. A modulok és a haladás változatlan marad.",
-  "Some attached materials are no longer available and will be removed when you save:": "Néhány csatolt anyag már nem érhető el, és mentéskor eltávolításra kerül:"
+  "Some attached materials are no longer available and will be removed when you save:": "Néhány csatolt anyag már nem érhető el, és mentéskor eltávolításra kerül:",
+  "language.arabic": "العربية"
 }

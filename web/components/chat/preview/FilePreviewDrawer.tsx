@@ -215,11 +215,11 @@ export default function FilePreviewDrawer({
       // Full-screen sheet below the drawer breakpoint, matching
       // SessionViewerPanel — a 92vw overlay on a phone is an awkward
       // near-miss rather than a usable second column.
-      className={`fixed right-0 top-0 z-[30] flex h-dvh w-full flex-col border-l border-[var(--border)] bg-[var(--card)] md:w-[min(560px,92vw)] ${
+      className={`fixed end-0 top-0 z-[30] flex h-dvh w-full flex-col border-s border-[var(--border)] bg-[var(--card)] md:w-[min(560px,92vw)] ${
         // shadow-2xl only while visible — parked off-screen at translate-x-full,
         // the blurred shadow still bleeds ~38px back onto the viewport's right
         // edge. Dropping it off-screen kills that stray sliver.
-        visible ? "translate-x-0 shadow-2xl" : "translate-x-full"
+        visible ? "translate-x-0 shadow-2xl" : "translate-x-full rtl:-translate-x-full"
       }`}
       style={{
         // Hand the transform to the GPU compositor for a buttery slide.

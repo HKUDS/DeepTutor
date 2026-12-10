@@ -54,3 +54,17 @@ test('Traditional Chinese shell preserves zh-tw variants instead of collapsing t
     assert.deepEqual(placeholders(MESSAGES['zh-tw'][key]), placeholders(value), key);
   }
 });
+
+
+test('Arabic shell preserves aliases, copy and interpolation', () => {
+  for (const raw of ['ar', 'AR', 'ar-SA', 'ar_EG', 'Arabic', 'العربية']) {
+    assert.equal(resolveLanguage(raw), 'ar', raw);
+  }
+  assert.equal(translate('ar', 'retry'), 'إعادة المحاولة');
+  assert.match(translate('ar', 'workerExited', { code: 3 }), /3/);
+  for (const [key, source] of Object.entries(MESSAGES.en)) {
+    const tokens = text => [...text.matchAll(/\{[^}]+\}/g)].map(([token]) => token).sort();
+    assert.deepEqual(tokens(MESSAGES.ar[key]), tokens(source), key);
+    assert.match(MESSAGES.ar[key], /[\u0600-\u06ff]/, key);
+  }
+});
