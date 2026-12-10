@@ -50,4 +50,3 @@ Administrators manage the installed environment and enabled state. If an update 
 - [MCP Services](/docs/customize/mcp/) — connect remote tools without installing host code
 - [Home](/docs/learning-workspace/chat/) — where permitted CLI Apps become callable tools
 - [Multi-User Deployment](/docs/self-hosting/multi-user/) — grant apps to accounts
-

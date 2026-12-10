@@ -1,22 +1,23 @@
 ---
 title: Desktop editions
-description: The four Open DeepTutor downloads and where each edition stores data and logs.
+description: Open DeepTutor downloads and where each edition stores data and logs.
 quadrant: reference
 ---
 
-Open DeepTutor is the double-click app for macOS and Windows. The first launch installs the bundled runtime, starts the services on loopback, and opens the web UI. Packaging and signing stay in the repository's `apps/desktop/README.md`.
+Open DeepTutor is the double-click app for macOS, Windows, and x64 Linux. The first launch installs the bundled runtime, starts the services on loopback, and opens the web UI. Packaging and signing stay in the repository's `apps/desktop/README.md`.
 
 ## Downloads
 
-Each release publishes four files. `<version>` is the DeepTutor version bundled in that build.
+Each release publishes six desktop packages. `<version>` is the DeepTutor version bundled in that build.
 
 | Target | App | Download |
 | --- | --- | --- |
 | `macos-arm64` | Open DeepTutor for MacOS with Apple Silicon | `Open-DeepTutor-MacOS-Apple-Silicon-v<version>.dmg` |
 | `macos-x64` | Open DeepTutor for MacOS with Intel | `Open-DeepTutor-MacOS-Intel-v<version>.dmg` |
 | `windows-x64` | Open DeepTutor for Windows | `Open-DeepTutor-Windows-v<version>-Setup.exe` and `Open-DeepTutor-Windows-v<version>-Portable.zip` |
+| `linux-x64` | Linux x64 | `Open-DeepTutor-Linux-v<version>.AppImage`, `Open-DeepTutor-Linux-v<version>.deb` |
 
-The GitHub Release also keeps unversioned aliases for the latest files. Install steps are in the [Desktop tutorial](/docs/get-started/desktop/).
+GitHub also provides unversioned downloads. Install steps are in the [Desktop tutorial](/docs/get-started/desktop/).
 
 ## Data and logs
 

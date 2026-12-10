@@ -28,6 +28,7 @@ DeepTutor 提供的是学习界面与工具，回答问题需要接上一个 **A
 | Apple 芯片 Mac（M1/M2/M3/M4） | [macOS（Apple 芯片）版 Open DeepTutor](https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-MacOS-Apple-Silicon.dmg) | 打开 DMG，将 **Open DeepTutor** 拖入“应用程序”。 |
 | Intel 芯片 Mac | [macOS（Intel）版 Open DeepTutor](https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-MacOS-Intel.dmg) | 打开 DMG，将 **Open DeepTutor** 拖入“应用程序”。 |
 | Windows（64 位） | [Windows 版 Open DeepTutor](https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-Windows-Setup.exe) | 双击完成安装向导。 |
+| Linux x64 | [AppImage](https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-Linux.AppImage) · [Debian](https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-Linux.deb) | 运行 AppImage 或安装 Debian 软件包。 |
 
 :::caution[Windows 安全提示]
 当前 Windows 安装包未签名，SmartScreen 可能会弹窗拦截。点击 **更多信息 → 仍要运行** 继续安装。Windows 便携 ZIP 在[同一个 Release](https://github.com/HKUDS/DeepTutor/releases/latest) 上。如果你使用 Docker、PyPI、源码或纯 CLI，请看[其他安装方式](/zh-cn/docs/get-started/)。
@@ -110,6 +111,7 @@ DeepTutor 提供的是学习界面与工具，回答问题需要接上一个 **A
 | --- | --- |
 | macOS | `~/Library/Application Support/Open DeepTutor/workspace/data` |
 | Windows | `%LOCALAPPDATA%\Open DeepTutor\workspace\data` |
+| Linux | `~/.config/Open DeepTutor/workspace/data` |
 
 ## 下一步
 

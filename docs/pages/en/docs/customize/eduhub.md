@@ -43,4 +43,3 @@ deeptutor skill install clawhub:<slug>
 - [Skills](/docs/customize/skills/) — how Skills work after they enter DeepTutor
 - [CLI commands](/docs/developers/reference/cli/) — full Skill command reference
 - [DeepTutor Ecosystem](/docs/customize/) — compare Skills with MCP Services and CLI Apps
-

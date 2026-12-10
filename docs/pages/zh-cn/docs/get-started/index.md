@@ -4,7 +4,7 @@ description: 对比 DeepTutor 的桌面端、Docker、PyPI、源码与纯 CLI �
 quadrant: explanation
 ---
 
-大多数 macOS 和 Windows 用户可以直接走[快速入门（桌面端）](/zh-cn/docs/get-started/desktop/)——安装包自带 Python 与 Node.js，无需使用命令行。
+大多数 macOS、Windows 和 x64 Linux 用户可以直接走[快速入门（桌面端）](/zh-cn/docs/get-started/desktop/)——安装包自带 Python 与 Node.js，无需使用命令行。
 
 如果你习惯命令行或在服务器上部署，DeepTutor 提供 **四种进阶安装路径**，全部使用相同的运行数据目录（runtime home）布局：设置文件位于运行命令所在目录下的 `data/user/settings/`（或者你显式指定的 `DEEPTUTOR_HOME` / `deeptutor start --home` 位置）。知识库、记忆、Partners runtime、多用户账号和审计日志也都在同一棵 `data/` 树里，部署时需要持久化它，以及另外指定的内容工作区目录。运行数据目录是部署的存储根目录，与应用内切换的工作区是不同概念。
 
@@ -14,7 +14,7 @@ quadrant: explanation
 
 | 方式 | 适用场景 | 页面 |
 |------|---------|------|
-| **桌面端** | macOS 与 Windows 默认推荐，无需安装 Python 或 Node.js | [**快速入门**](/zh-cn/docs/get-started/desktop/) |
+| **桌面端** | macOS、Windows 与 x64 Linux 默认推荐，无需安装 Python 或 Node.js | [**快速入门**](/zh-cn/docs/get-started/desktop/) |
 | **PyPI** | 已发布安装包；1.7.x 完整应用使用 [full] | [**PyPI 安装**](/zh-cn/docs/self-hosting/pypi/) |
 | **源码** | 当前 dev、源码开发与可选热重载 | [**源码安装**](/zh-cn/docs/self-hosting/source/) |
 | **Docker** | 生产部署、托管主机、需要持久化卷 | [**Docker**](/zh-cn/docs/get-started/docker/) |

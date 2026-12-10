@@ -28,6 +28,7 @@ DeepTutor provides the learning workspace and tools, while an external **AI mode
 | Mac with Apple silicon (M1/M2/M3/M4) | [Open DeepTutor for macOS (Apple silicon)](https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-MacOS-Apple-Silicon.dmg) | Open the DMG and drag **Open DeepTutor** into **Applications**. |
 | Mac with Intel | [Open DeepTutor for macOS (Intel)](https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-MacOS-Intel.dmg) | Open the DMG and drag **Open DeepTutor** into **Applications**. |
 | Windows (64-bit) | [Open DeepTutor for Windows](https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-Windows-Setup.exe) | Run the installer wizard. |
+| Linux x64 | [AppImage](https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-Linux.AppImage) · [Debian](https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-Linux.deb) | Run the AppImage or install the Debian package. |
 
 :::caution[Windows security prompt]
 Windows builds are currently unsigned, so SmartScreen may ask you to confirm. Choose **More info → Run anyway** to continue. A Windows portable ZIP is available on the [same release](https://github.com/HKUDS/DeepTutor/releases/latest). For Docker, PyPI, source, or CLI-only installs, see [Install choices](/docs/get-started/).
@@ -110,6 +111,7 @@ Your notes, chats, and settings stay inside the app's local workspace folder. In
 | --- | --- |
 | macOS | `~/Library/Application Support/Open DeepTutor/workspace/data` |
 | Windows | `%LOCALAPPDATA%\Open DeepTutor\workspace\data` |
+| Linux | `~/.config/Open DeepTutor/workspace/data` |
 
 ## Next steps
 

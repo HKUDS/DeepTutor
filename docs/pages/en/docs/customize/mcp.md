@@ -53,4 +53,3 @@ Disabling or removing a server makes its tools unavailable. Review its reference
 - [Skills](/docs/customize/skills/) — instruction-only workflow extensions
 - [CLI Apps](/docs/customize/cli-apps/) — sandboxed command-line tools installed on the deployment
 - [Multi-User Deployment](/docs/self-hosting/multi-user/) — edit per-account grants
-

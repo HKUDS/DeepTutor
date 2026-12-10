@@ -50,4 +50,3 @@ CLI App 让智能体调用真实命令行程序，却不授予通用主机 shell
 - [MCP 扩展](/zh-cn/docs/customize/mcp/)——不安装主机代码也能连接远程工具
 - [主页](/zh-cn/docs/learning-workspace/chat/)——获准 CLI App 作为工具被调用的位置
 - [多用户部署](/zh-cn/docs/self-hosting/multi-user/)——把应用授权给账号
-

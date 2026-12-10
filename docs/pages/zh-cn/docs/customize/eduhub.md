@@ -43,4 +43,3 @@ deeptutor skill install clawhub:<slug>
 - [Skill 扩展](/zh-cn/docs/customize/skills/)——Skill 进入 DeepTutor 后如何工作
 - [CLI 命令](/zh-cn/docs/developers/reference/cli/)——完整 Skill 命令参考
 - [DeepTutor 生态](/zh-cn/docs/customize/)——比较 Skill、MCP 服务与 CLI App
-

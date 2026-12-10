@@ -4,7 +4,7 @@ description: Compare Desktop, Docker, PyPI, From Source, and CLI-Only installati
 quadrant: explanation
 ---
 
-For most learners on macOS or Windows, start with the [Quickstart (Desktop app)](/docs/get-started/desktop/)—it bundles Python and Node.js so you do not need a terminal.
+For most learners on macOS, Windows, or x64 Linux, start with the [Quickstart (Desktop app)](/docs/get-started/desktop/)—it bundles Python and Node.js so you do not need a terminal.
 
 If you prefer a terminal or server deployment, DeepTutor ships **four additional installation paths** that share one runtime-home layout: settings live in `data/user/settings/` under the directory you launch from (or under `DEEPTUTOR_HOME` / `deeptutor start --home` if you set one explicitly). Knowledge bases, memory, Partner runtime state, multi-user accounts, and audit logs also live under the same `data/` tree, so persist that tree and any separately configured content-workspace directories. The runtime home is the deployment storage root; it is distinct from the workspaces selected inside the app.
 
@@ -14,7 +14,7 @@ For the full terminal-based app, the recommended flow is **pick a runtime-home d
 
 | Option | When to use | Page |
 |--------|-------------|------|
-| **Desktop** | Default for macOS & Windows; no Python or Node.js setup | [**Quickstart**](/docs/get-started/desktop/) |
+| **Desktop** | Default for macOS, Windows & x64 Linux; no Python or Node.js setup | [**Quickstart**](/docs/get-started/desktop/) |
 | **PyPI** | Published packages; full app uses [full] in 1.7.x | [**Install from PyPI**](/docs/self-hosting/pypi/) |
 | **From Source** | Current dev, local development, optional hot reload | [**Install from Source**](/docs/self-hosting/source/) |
 | **Docker** | Production deployments, hosted hosts, persistent volumes | [**Docker**](/docs/get-started/docker/) |

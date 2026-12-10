@@ -1,10 +1,10 @@
 ---
 title: Changelog
-description: User-visible changes in the five latest DeepTutor releases.
+description: Highlights and release notes for recent DeepTutor versions.
 quadrant: reference
 ---
 
-These entries summarize what a person using DeepTutor notices. Names and dates follow [`assets/releases/`](https://github.com/HKUDS/DeepTutor/tree/dev/assets/releases). Full notes and older versions are on [GitHub Releases](https://github.com/HKUDS/DeepTutor/releases).
+[v1.7.6](https://github.com/HKUDS/DeepTutor/releases/tag/v1.7.6) adds verified knowledge-base figures in chat and PR submissions for EduHub skills. [v1.7.5](https://github.com/HKUDS/DeepTutor/releases/tag/v1.7.5) added Linux desktop packages, guided model setup, and provider failover.
 
 ## v1.7.4 — 2026-11-20
 

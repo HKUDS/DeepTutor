@@ -53,4 +53,3 @@ MCP 服务把 DeepTutor 之外的工具带进与内置工具相同的智能体�
 - [Skill 扩展](/zh-cn/docs/customize/skills/)——只包含指令的工作流扩展
 - [CLI-App 扩展](/zh-cn/docs/customize/cli-apps/)——安装在部署上的沙箱化命令行工具
 - [多用户部署](/zh-cn/docs/self-hosting/multi-user/)——编辑账号授权
-

@@ -41,4 +41,3 @@ Tools come in three kinds, and the split is about who decides.
 `cron` lets a turn schedule work instead of doing it now: **at** a time, **every** N seconds, or on a **cron expression** with a timezone. When the job is due, its message runs as a new instruction **in this same conversation** and the reply lands here — so "quiz me on this chapter every weekday at 9" is a sentence, not a setup screen. The same tool lists this conversation's jobs and cancels one. For a Partner, a due job rides back out through the IM channel the partner is connected to.
 
 Configure an **Image Generation** (or Video Generation) model in Settings and it becomes a chat tool too — ask in plain language and the agent calls it, then previews the result inline with a downloadable file.
-

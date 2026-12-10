@@ -1,10 +1,10 @@
 ---
 title: 更新日志
-description: DeepTutor 最近五个版本里，使用者能直接看到的变化。
+description: DeepTutor 近期版本的更新摘要和发布说明。
 quadrant: reference
 ---
 
-下面只记录使用 DeepTutor 的人能注意到的变化。名称和日期以 [`assets/releases/`](https://github.com/HKUDS/DeepTutor/tree/dev/assets/releases) 为准。完整说明和更早版本在 [GitHub Releases](https://github.com/HKUDS/DeepTutor/releases)。
+[v1.7.6](https://github.com/HKUDS/DeepTutor/releases/tag/v1.7.6) 支持在聊天中查看知识库原图，通过 PR 提交 EduHub 技能。[v1.7.5](https://github.com/HKUDS/DeepTutor/releases/tag/v1.7.5) 新增 Linux 桌面版、模型设置向导和故障切换。
 
 ## v1.7.4 — 2026-11-20
 
