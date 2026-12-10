@@ -84,6 +84,32 @@ export function activeCaptionIndex(cues: readonly SchemaCaptionCue[], time: numb
   return -1
 }
 
+export function nearestCaptionIndex(cues: readonly SchemaCaptionCue[], time: number, loopIndex?: number) {
+  if (loopIndex !== undefined && cues[loopIndex]) return loopIndex
+  const active = activeCaptionIndex(cues, time)
+  if (active >= 0) return active
+  for (let index = cues.length - 1; index >= 0; index -= 1) {
+    if (cues[index].start_seconds <= time) return index
+  }
+  return -1
+}
+
+export function stepPlaybackRate(rates: readonly number[], currentRate: number, direction: -1 | 1): number | undefined {
+  if (rates.length < 2) return undefined
+  const sorted = [...rates].sort((a, b) => a - b)
+  const exactIndex = sorted.findIndex(rate => Math.abs(rate - currentRate) < 0.001)
+  if (exactIndex >= 0) {
+    return sorted[exactIndex + direction]
+  }
+  if (direction > 0) {
+    return sorted.find(rate => rate > currentRate)
+  }
+  for (let index = sorted.length - 1; index >= 0; index -= 1) {
+    if (sorted[index] < currentRate) return sorted[index]
+  }
+  return undefined
+}
+
 export function adjacentCaptionStarts(cues: readonly SchemaCaptionCue[], time: number, duration: number, loopIndex?: number) {
   const current = cues[loopIndex ?? activeCaptionIndex(cues, time)]
   const position = current?.start_seconds ?? time

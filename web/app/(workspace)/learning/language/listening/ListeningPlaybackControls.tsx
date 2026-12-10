@@ -160,7 +160,7 @@ export function ListeningPlaybackControls({ playback, onSeek, trailingAction, ca
           </p>
         </div>
         <div className={`${styles.playbackTransport} flex items-center gap-1`}>
-          <CaptionNavigation navigation={captionNavigation} playback={playback}>
+          <CaptionNavigation navigation={captionNavigation}>
             <button
               type="button"
               title={backLabel}

@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowLeft, Clock, Ellipsis, ExternalLink, Eye, EyeOff, FolderOpen, Headphones, Loader2, Repeat1 } from 'lucide-react'
+import { ArrowLeft, Clock, Ellipsis, ExternalLink, Eye, EyeOff, FolderOpen, Headphones, Languages, Loader2, Repeat1 } from 'lucide-react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FeaturePage, PageHeader, pageActionClass } from '@/components/layout/FeaturePage'
@@ -15,12 +15,15 @@ import { ApiError } from '@/shared/api/errors'
 import { Button } from '@/shared/ui/Button'
 import { Tooltip } from '@/shared/ui/Tooltip'
 import { useMenuPopover } from '@/shared/ui/useMenuPopover'
+import { useCaptionNavigation } from './CaptionNavigation'
 import { CaptionOffsetEditor } from './CaptionOffsetEditor'
-import { CaptionRangeEditor, type CaptionRangeDraft } from './CaptionRangeEditor'
+import { CaptionRangeEditor, type CaptionRangeDraft, type CaptionRangeEndpoint } from './CaptionRangeEditor'
 import { ListeningCaptionList } from './ListeningCaptionList'
 import { ListeningPlayer } from './ListeningPlayer'
 import type { ListeningPlayback, ReportListeningPlayback } from './ListeningPlaybackControls'
-import { readCaptionFile, splitCaptionTranslation } from './caption-file'
+import { ListeningShortcutsPopover } from './ListeningShortcutsPopover'
+import { useListeningShortcuts } from './useListeningShortcuts'
+import { isPredominantlyChinese, readCaptionFile, splitCaptionTranslation } from './caption-file'
 import { captionRangeTimes, formatCaptionOffset, normalizeCaptionOffset, shiftCaptionCues } from './caption-timing'
 import {
   analyzeListeningSpeech,
@@ -30,10 +33,12 @@ import {
   loadListeningCaptionTrack,
   loadListeningCaptions,
   loadListeningSpeechAnalyses,
+  loadListeningTranslations,
   normalizeSpeechSentence,
   PLAYBACK_RANGE_MARKERS,
   removeListeningCaptionTrack,
   saveListeningCaptionTrack,
+  streamListeningTranslations,
   type ListeningCaptions,
   type ListeningCaptionTrack,
   type ListeningImport,
@@ -214,6 +219,7 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   const offsetSaveTimer = useRef<number | null>(null)
   const offsetSaveRequest = useRef<AbortController | null>(null)
   const speechRequests = useRef<Map<string, AbortController>>(new Map())
+  const translationRequest = useRef<AbortController | null>(null)
   const [session, setSession] = useState<{ id: string; media: ListeningMedia; title?: string } | null>(null)
   const [loadError, setLoadError] = useState(false)
   const [failedMedia, setFailedMedia] = useState<ListeningMedia | null>(null)
@@ -229,11 +235,17 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   const [captionsHidden, setCaptionsHidden] = useState(false)
   const [rangeDraft, setRangeDraft] = useState<CaptionRangeDraft | null>(null)
   const [offsetEditorOpen, setOffsetEditorOpen] = useState(false)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [remoteCaptionOffset, setRemoteCaptionOffset] = useState<{ source: ListeningSource; offset: number } | null>(null)
   const [speechAnalyses, setSpeechAnalyses] = useState<Record<string, ListeningSpeechAnalysis>>({})
   const [expandedSpeechKeys, setExpandedSpeechKeys] = useState<Set<string>>(() => new Set())
   const [loadingSpeechKeys, setLoadingSpeechKeys] = useState<Set<string>>(() => new Set())
   const [speechErrors, setSpeechErrors] = useState<Record<string, string>>({})
+  const [captionTranslations, setCaptionTranslations] = useState<Record<string, string>>({})
+  const [showTranslations, setShowTranslations] = useState(true)
+  const [translatingCaptions, setTranslatingCaptions] = useState(false)
+  const [translationProgress, setTranslationProgress] = useState<{ completed: number; total: number } | null>(null)
+  const [translationErrorKey, setTranslationErrorKey] = useState<string | null>(null)
   const captionSessionId = session?.id
   const activeCaptionImport = captionImport?.sessionId === captionSessionId ? captionImport : null
   const media = session?.media ?? null
@@ -409,6 +421,12 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
       setExpandedSpeechKeys(new Set())
       setLoadingSpeechKeys(new Set())
       setSpeechErrors({})
+      translationRequest.current?.abort()
+      translationRequest.current = null
+      setCaptionTranslations({})
+      setTranslatingCaptions(false)
+      setTranslationProgress(null)
+      setTranslationErrorKey(null)
       setCaptionImport({ sessionId: captionSessionId, status: 'ready', track })
     } catch {
       if (!request.signal.aborted) {
@@ -529,6 +547,101 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   const loopActive = loopIndex !== undefined
   const loopLabel = t('languageLearning.listening.loopCurrentCaption')
   const hasCaptions = captionRows.length > 0
+  const captionNavigationSource = useMemo(
+    () => (hasCaptions ? { cues: captionRows, loopIndex, onSeek: (time: number) => seek(time, { exitCaptionLoop: true }) } : undefined),
+    [captionRows, hasCaptions, loopIndex, seek],
+  )
+  const captionNavigation = useCaptionNavigation(captionNavigationSource, playback)
+
+  const setRangeEndpointByShortcut = useCallback((endpoint: CaptionRangeEndpoint, index: number) => {
+    if (!playback || !captionRows[index]) return
+    setOffsetEditorOpen(false)
+    const existingFirst = rangeEditor ? rangeEditor.firstIndex : (rangeLoop?.firstIndex ?? null)
+    const existingLast = rangeEditor ? rangeEditor.lastIndex : (rangeLoop?.lastIndex ?? null)
+
+    if (endpoint === 'start') {
+      if (existingLast !== null) {
+        const nextRange = {
+          firstIndex: Math.min(index, existingLast),
+          lastIndex: Math.max(index, existingLast),
+        }
+        if (captionRangeTimes(captionRows, nextRange, duration)) {
+          startRangeLoop(nextRange)
+          setRangeDraft(null)
+          return
+        }
+      }
+      setRangeDraft({
+        cues: captionRows,
+        firstIndex: index,
+        lastIndex: null,
+        picking: 'end',
+      })
+      return
+    }
+
+    if (existingFirst !== null) {
+      const nextRange = {
+        firstIndex: Math.min(existingFirst, index),
+        lastIndex: Math.max(existingFirst, index),
+      }
+      if (captionRangeTimes(captionRows, nextRange, duration)) {
+        startRangeLoop(nextRange)
+        setRangeDraft(null)
+        return
+      }
+    }
+    setRangeDraft({
+      cues: captionRows,
+      firstIndex: null,
+      lastIndex: index,
+      picking: 'start',
+      singleEndpoint: true,
+    })
+  }, [captionRows, duration, playback, rangeEditor, rangeLoop, startRangeLoop])
+
+  const cancelRangeByShortcut = useCallback(() => {
+    if (rangeEditor) {
+      setRangeDraft(null)
+      return
+    }
+    if (rangeLoop) {
+      stopRangeLoop()
+    }
+  }, [rangeEditor, rangeLoop, stopRangeLoop])
+
+  const toggleCaptionsVisibility = useCallback(() => {
+    setCaptionsHidden(hidden => !hidden)
+  }, [])
+
+  const toggleShortcutsPopover = useCallback(() => {
+    setShortcutsOpen(open => !open)
+  }, [])
+
+  const closeShortcutsPopover = useCallback(() => {
+    setShortcutsOpen(false)
+  }, [])
+
+  useListeningShortcuts({
+    enabled: Boolean(media),
+    isBilibili: media?.provider === 'bilibili',
+    playback,
+    cues: captionRows,
+    loopIndex,
+    canLoop,
+    hasRangeDraft: rangeEditor !== null,
+    hasRangeLoop: rangeLoop !== null,
+    offsetEditorOpen,
+    shortcutsOpen,
+    captionNavigation,
+    onSeek: seek,
+    onToggleLoop: toggleLoop,
+    onToggleCaptions: toggleCaptionsVisibility,
+    onSetRangeEndpoint: setRangeEndpointByShortcut,
+    onCancelRange: cancelRangeByShortcut,
+    onToggleShortcuts: toggleShortcutsPopover,
+    onCloseShortcuts: closeShortcutsPopover,
+  })
 
   useEffect(() => {
     for (const controller of speechRequests.current.values()) controller.abort()
@@ -537,7 +650,19 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
     setExpandedSpeechKeys(new Set())
     setLoadingSpeechKeys(new Set())
     setSpeechErrors({})
+    translationRequest.current?.abort()
+    translationRequest.current = null
+    setCaptionTranslations({})
+    setShowTranslations(true)
+    setTranslatingCaptions(false)
+    setTranslationProgress(null)
+    setTranslationErrorKey(null)
   }, [captionSessionId])
+
+  useEffect(() => () => {
+    translationRequest.current?.abort()
+    translationRequest.current = null
+  }, [])
 
   useEffect(() => {
     if (!captionSessionId || !hasCaptions) return
@@ -550,8 +675,107 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
       },
       () => {},
     )
+    void loadListeningTranslations(captionSessionId, request.signal).then(
+      (translations) => {
+        if (!request.signal.aborted && Object.keys(translations).length > 0) {
+          setCaptionTranslations(current => ({ ...translations, ...current }))
+        }
+      },
+      () => {},
+    )
     return () => request.abort()
   }, [captionSessionId, hasCaptions])
+
+  const translatableSentences = useMemo(() => {
+    const result: string[] = []
+    const seen = new Set<string>()
+    for (const cue of captionRows) {
+      if (splitCaptionTranslation(cue.text)) continue
+      if (isPredominantlyChinese(cue.text)) continue
+      const key = normalizeSpeechSentence(cue.text)
+      if (key && !seen.has(key)) {
+        seen.add(key)
+        result.push(key)
+      }
+    }
+    return result
+  }, [captionRows])
+
+  const missingTranslationCount = useMemo(
+    () => translatableSentences.filter(sentence => !captionTranslations[sentence]).length,
+    [translatableSentences, captionTranslations],
+  )
+  const hasAiTranslations = useMemo(
+    () => translatableSentences.some(sentence => Boolean(captionTranslations[sentence])),
+    [translatableSentences, captionTranslations],
+  )
+  const canTranslateCaptions = Boolean(captionSessionId && translatableSentences.length > 0)
+
+  const handleTranslateButtonClick = useCallback(() => {
+    if (!captionSessionId || translatableSentences.length === 0) return
+
+    if (translatingCaptions) {
+      translationRequest.current?.abort()
+      translationRequest.current = null
+      setTranslatingCaptions(false)
+      setTranslationProgress(null)
+      return
+    }
+
+    if (missingTranslationCount === 0 && hasAiTranslations) {
+      setShowTranslations(visible => !visible)
+      return
+    }
+
+    const controller = new AbortController()
+    translationRequest.current = controller
+    setShowTranslations(true)
+    setTranslatingCaptions(true)
+    setTranslationErrorKey(null)
+    setTranslationProgress({
+      completed: translatableSentences.length - missingTranslationCount,
+      total: translatableSentences.length,
+    })
+
+    void streamListeningTranslations(
+      captionSessionId,
+      { sentences: translatableSentences, target_language: 'zh' },
+      (event) => {
+        if (controller.signal.aborted) return
+        if (event.type === 'start') {
+          setTranslationProgress({ completed: event.completed, total: event.total })
+        } else if (event.type === 'batch') {
+          if (Object.keys(event.translations).length > 0) {
+            setCaptionTranslations(current => ({ ...current, ...event.translations }))
+          }
+          setTranslationProgress({ completed: event.completed, total: event.total })
+        } else if (event.type === 'done') {
+          setTranslationProgress({ completed: event.completed, total: event.total })
+        } else if (event.type === 'error') {
+          setTranslationErrorKey(
+            event.code === 'no_model'
+              ? 'languageLearning.listening.translationNoModel'
+              : 'languageLearning.listening.translationError',
+          )
+        }
+      },
+      controller.signal,
+    ).catch((error) => {
+      if (controller.signal.aborted) return
+      const status = error instanceof ApiError ? error.status : undefined
+      setTranslationErrorKey(
+        status === 503
+          ? 'languageLearning.listening.translationNoModel'
+          : 'languageLearning.listening.translationError',
+      )
+    }).finally(() => {
+      if (translationRequest.current === controller) {
+        translationRequest.current = null
+      }
+      setTranslatingCaptions(false)
+      setTranslationProgress(null)
+    })
+  }, [captionSessionId, hasAiTranslations, missingTranslationCount, translatableSentences, translatingCaptions])
 
   const captionSourceText = useCallback((index: number) => {
     const cue = captionRows[index]
@@ -678,6 +902,11 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
       : undefined
   ), [captionSessionId, speechAnalyses, expandedSpeechKeys, loadingSpeechKeys, speechErrors, toggleSpeechAnalysis, reanalyzeSpeech])
   const captionVisibilityLabel = t(captionsHidden ? 'languageLearning.listening.showCaptions' : 'languageLearning.listening.hideCaptions')
+  const translateButtonLabel = translatingCaptions
+    ? t('languageLearning.listening.cancelTranslation')
+    : missingTranslationCount === 0 && hasAiTranslations
+      ? t(showTranslations ? 'languageLearning.listening.hideTranslations' : 'languageLearning.listening.showTranslations')
+      : t('languageLearning.listening.translateCaptions')
   const loadingCaptionTrack = activeCaptionImport === null
   const pendingCaptionLabel = activeCaptionImport?.status === 'importing'
     ? t('languageLearning.listening.importing')
@@ -692,7 +921,12 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
     <FeaturePage className={styles.page}>
       <PageHeader
         title={title || t('languageLearning.listening')}
-        meta={originalUrl && <ListeningSourceMenu url={originalUrl} />}
+        meta={media && (
+          <div className="flex items-center gap-1">
+            <ListeningShortcutsPopover pinned={shortcutsOpen} onPinnedChange={setShortcutsOpen} />
+            {originalUrl && <ListeningSourceMenu url={originalUrl} />}
+          </div>
+        )}
         action={
           <Link href={LANGUAGE_HOME} className={pageActionClass('secondary')}>
             <ArrowLeft size={14} aria-hidden />
@@ -761,7 +995,7 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
               onPlayback={reportPlayback}
               onSeek={seek}
               onNativeSeek={onNativeSeek}
-              captionNavigation={hasCaptions ? { cues: captionRows, loopIndex, onSeek: time => seek(time, { exitCaptionLoop: true }) } : undefined}
+              captionNavigation={captionNavigation}
               gapSkipping={{ enabled: skipGaps, available: canSkipGaps, onToggle: toggleSkipGaps }}
             />
           </section>
@@ -788,6 +1022,31 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
                       {captionsHidden ? <Eye size={17} aria-hidden /> : <EyeOff size={17} aria-hidden />}
                     </Button>
                   </Tooltip>
+                  {canTranslateCaptions && (
+                    <Tooltip label={translateButtonLabel}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className={`${translatingCaptions ? 'gap-1.5 px-2' : 'w-9 px-0'} tabular-nums aria-pressed:bg-primary/10 aria-pressed:text-primary`}
+                        aria-label={translateButtonLabel}
+                        aria-pressed={missingTranslationCount === 0 && hasAiTranslations ? showTranslations : undefined}
+                        onClick={handleTranslateButtonClick}
+                      >
+                        {translatingCaptions ? (
+                          <>
+                            <Loader2 size={15} aria-hidden className="animate-spin text-primary" />
+                            {translationProgress && (
+                              <span className="font-mono text-xs text-muted-foreground">
+                                {translationProgress.completed}/{translationProgress.total}
+                              </span>
+                            )}
+                          </>
+                        ) : (
+                          <Languages size={17} aria-hidden />
+                        )}
+                      </Button>
+                    </Tooltip>
+                  )}
                   {media.provider !== 'bilibili' && (
                     <>
                       <Tooltip label={loopLabel}>
@@ -900,12 +1159,12 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
                   )}
                 </div>
               )}
-              {captionErrorKey && (
+              {(captionErrorKey || translationErrorKey) && (
                 <p
                   role="alert"
                   className={`text-sm text-destructive${hasCaptions ? ' mt-2 basis-full' : ''}`}
                 >
-                  {t(captionErrorKey)}
+                  {t(captionErrorKey || translationErrorKey!)}
                 </p>
               )}
               {offsetEditorOpen && hasCaptions && media.provider !== 'bilibili' && (
@@ -961,6 +1220,8 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
                 pickingSingleEndpoint={Boolean(rangeEditor?.singleEndpoint)}
                 onSelectRangeCaption={rangeEditor ? selectRangeCaption : undefined}
                 speechAnalysis={speechAnalysisProps}
+                translations={captionTranslations}
+                showTranslations={showTranslations}
               />
             )}
           </section>

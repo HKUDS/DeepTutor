@@ -187,6 +187,18 @@
   transform-origin: top left;
 }
 
+.shortcutsPopover:global(.dt-popover) {
+  inset: calc(100% + 6px) auto auto 0;
+  width: min(24rem, calc(100vw - 2rem));
+  padding: 1rem 1.125rem;
+  transform-origin: top left;
+}
+
+.shortcutsPopover[data-align='end']:global(.dt-popover) {
+  inset: calc(100% + 6px) 0 auto auto;
+  transform-origin: top right;
+}
+
 .captionOffsetSlider {
   --offset-track: linear-gradient(
     to right,
