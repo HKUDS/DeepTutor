@@ -203,3 +203,191 @@ def test_version_prefix_and_sentence_boundaries():
         "End",
         "Next",
     ]
+
+
+def test_persisted_bm25_coalesces_concurrent_loads_and_isolates_query_limits(
+    tmp_path: Path, identifier_index: VectorStoreIndex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    cls = retriever_module._import_bm25_retriever()
+    assert retriever_module.persist_bm25_retriever(identifier_index, tmp_path, top_k=4)
+    load = cls.from_persist_dir
+    loads = []
+
+    def counted(path):
+        loads.append(path)
+        return load(path)
+
+    monkeypatch.setattr(cls, "from_persist_dir", counted)
+    ready = Barrier(4)
+
+    def run(top_k):
+        ready.wait(timeout=10)
+        bm25 = retriever_module.build_bm25_retriever(identifier_index, tmp_path, top_k=top_k)
+        ready.wait(timeout=10)
+        return [h.node.node_id for h in bm25.retrieve("2.6.8")]
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        hits = list(pool.map(run, [1, 2, 3, 100]))
+    assert len(loads) == 1
+    assert [len(result) for result in hits] == [1, 2, 3, 4]
+    assert all(result[0] == "exercise" for result in hits)
+
+    # A sidecar repair can publish at the same path before the vector index changes.
+    assert retriever_module.persist_bm25_retriever(identifier_index, tmp_path, top_k=4)
+    bm25 = retriever_module.build_bm25_retriever(identifier_index, tmp_path, top_k=1)
+    assert bm25.retrieve("2.6.8")[0].node.node_id == "exercise"
+    assert len(loads) == 2
+
+    retriever_module.clear_retriever_cache()
+    assert retriever_module.build_bm25_retriever(identifier_index, tmp_path, top_k=1)
+    assert len(loads) == 3
+
+
+def test_scoped_bm25_reuses_corpus_only_within_one_index_and_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cls = retriever_module._import_bm25_retriever()
+    if cls is None:
+        pytest.skip("llama-index-retrievers-bm25 is not installed")
+    build = cls.from_defaults
+    builds = []
+
+    def counted(**kwargs):
+        builds.append(tuple(node.node_id for node in kwargs["nodes"]))
+        return build(**kwargs)
+
+    monkeypatch.setattr(cls, "from_defaults", counted)
+
+    def make_index(owner):
+        nodes = [
+            TextNode(
+                text=f"{owner} lesson {doc} {i}",
+                id_=f"{owner}-{doc}-{i}",
+                metadata={"document_key": doc},
+            )
+            for doc in ("a", "b")
+            for i in range(3)
+        ]
+        return VectorStoreIndex(nodes, embed_model=MockEmbedding(embed_dim=8))
+
+    def ids(index, doc, top_k):
+        hits = retriever_module.retrieve_scoped_nodes(index, "lesson", [doc], top_k=top_k)
+        return [hit.node.node_id for hit in hits]
+
+    first = make_index("first")
+    assert len(ids(first, "a", 1)) == 1
+    assert set(ids(first, "a", 8)) == {f"first-a-{i}" for i in range(3)}
+    assert len(builds) == 1
+    assert set(ids(first, "b", 8)) == {f"first-b-{i}" for i in range(3)}
+    second = make_index("second")
+    assert set(ids(second, "a", 8)) == {f"second-a-{i}" for i in range(3)}
+    assert len(builds) == 3
+
+
+def test_clear_during_load_never_republishes_old_bm25(
+    tmp_path: Path, identifier_index: VectorStoreIndex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    cls = retriever_module._import_bm25_retriever()
+    assert retriever_module.persist_bm25_retriever(identifier_index, tmp_path, top_k=4)
+    load = cls.from_persist_dir
+    started, resume = Event(), Event()
+    loads = []
+
+    def counted(path):
+        loads.append(path)
+        if len(loads) == 1:
+            started.set()
+            assert resume.wait(10)
+        return load(path)
+
+    monkeypatch.setattr(cls, "from_persist_dir", counted)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(
+            retriever_module.build_bm25_retriever, identifier_index, tmp_path, top_k=1
+        )
+        assert started.wait(10)
+        retriever_module.clear_retriever_cache()
+        resume.set()
+        old = first.result(timeout=10)
+    new = retriever_module.build_bm25_retriever(identifier_index, tmp_path, top_k=1)
+    assert new.bm25 is not old.bm25
+    assert len(loads) == 2
+
+
+def test_replaced_sidecar_during_load_uses_current_docstore(
+    tmp_path: Path, identifier_index: VectorStoreIndex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cls = retriever_module._import_bm25_retriever()
+    assert retriever_module.persist_bm25_retriever(identifier_index, tmp_path, top_k=4)
+    load, build = cls.from_persist_dir, cls.from_defaults
+    rebuilt = []
+
+    def changing(path):
+        loaded = load(path)
+        (Path(path) / "token_pattern.txt").write_text("older tokenization", encoding="utf-8")
+        return loaded
+
+    def rebuild(**kwargs):
+        rebuilt.append(True)
+        return build(**kwargs)
+
+    monkeypatch.setattr(cls, "from_persist_dir", changing)
+    monkeypatch.setattr(cls, "from_defaults", rebuild)
+    for _ in range(2):
+        result = retriever_module.build_bm25_retriever(identifier_index, tmp_path, top_k=1)
+        assert result.retrieve("2.6.8")[0].node.node_id == "exercise"
+    assert rebuilt == [True]
+
+
+def test_scoped_corpus_lru_bounds_retained_document_selections(
+    identifier_index: VectorStoreIndex,
+) -> None:
+    for node in identifier_index.docstore.docs.values():
+        node.metadata["document_key"] = node.node_id
+        identifier_index.docstore.add_documents([node], allow_update=True)
+    ids = list(identifier_index.docstore.docs)
+    first = retriever_module._scoped_corpus(identifier_index, (ids[0],), "")
+    for key in ids[1:]:
+        retriever_module._scoped_corpus(identifier_index, (key,), "")
+    retriever_module._scoped_corpus(identifier_index, tuple(ids), "")
+    reloaded = retriever_module._scoped_corpus(identifier_index, (ids[0],), "")
+    assert first.node_ids == reloaded.node_ids and first.index is not reloaded.index
+
+
+def test_persisted_bm25_accepts_unhashable_index_view(
+    tmp_path: Path, identifier_index: VectorStoreIndex
+) -> None:
+    class IndexView:
+        __hash__ = None
+
+    assert retriever_module.persist_bm25_retriever(identifier_index, tmp_path, top_k=4)
+    retriever = retriever_module.build_bm25_retriever(IndexView(), tmp_path, top_k=1)
+    assert retriever.retrieve("2.6.8")[0].node.node_id == "exercise"
+
+
+def test_scoped_bm25_matches_the_stored_corpus_order_and_tokenization(
+    identifier_index: VectorStoreIndex,
+) -> None:
+    for node in identifier_index.docstore.docs.values():
+        node.metadata.update(document_key="lesson", private_tag="local")
+        node.excluded_embed_metadata_keys = ["private_tag"]
+        identifier_index.docstore.add_documents([node], allow_update=True)
+    scope = retriever_module._scoped_corpus(identifier_index, ("lesson",), "")
+    cls = retriever_module._import_bm25_retriever()
+    expected = cls.from_defaults(
+        nodes=list(scope.index.docstore.docs.values()),
+        similarity_top_k=4,
+        token_pattern=retriever_module.BM25_TOKEN_PATTERN,
+    )
+    actual = retriever_module._bm25_query(scope.lexical, 4)
+    assert actual.corpus == expected.corpus
+    for query in ("2.6.8", "local", "x", "unknown"):
+        assert [(h.node.node_id, h.score) for h in actual.retrieve(query)] == [
+            (h.node.node_id, h.score) for h in expected.retrieve(query)
+        ]

@@ -1,0 +1,43 @@
+{
+  "owner": "linroy999",
+  "owner_id": null,
+  "owner_provider": "google",
+  "owner_display_name": "Roy Lin",
+  "collaborators": [],
+  "name": "exam-mastery-tutor",
+  "summary": "Helps university students understand topics across any academic subject, prepare efficiently for exams, and reach at least 80% demonstrated mastery. Use when a student asks for tutoring, explanations, study plans, practice questions, exam preparation, or feedback on whether they are ready for an exam.",
+  "category": "academics",
+  "tags": [
+    "university",
+    "exam-prep",
+    "tutoring",
+    "study",
+    "active-recall",
+    "mastery"
+  ],
+  "version": "1.0.0",
+  "license": null,
+  "created_at": 1794174716868,
+  "updated_at": 1794174716868,
+  "stats": {
+    "downloads": 123,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "exam-mastery-tutor",
+    "version": "1.0.0",
+    "sha256": "cc4d9607aa56c5eeaa2397064402aebdc9e69fae881bb4cf67766926e4e48cb8",
+    "bundled": false,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "linroy999"
+  }
+}
