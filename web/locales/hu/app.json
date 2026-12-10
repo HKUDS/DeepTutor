@@ -6967,5 +6967,9 @@
   "Web search requires an enabled Web Search tool and an eligible account and model. Search uses your ChatGPT plan; other models keep their configured search engine. Turning this off keeps ChatGPT Plan chats text-only.": "A webes kereséshez bekapcsolt keresőeszköz, jogosult fiók és megfelelő modell szükséges. A keresés a ChatGPT-csomagodat használja; más modellek megtartják a beállított keresőmotorjukat. Kikapcsolva a ChatGPT Plan beszélgetések csak szövegesek.",
   "Could not update ChatGPT Plan search. Try again.": "Nem sikerült frissíteni a keresési beállítást. Próbáld újra.",
   "Select a ChatGPT Plan model as the default language model before testing search.": "A keresés tesztelése előtt válassz ChatGPT Plan modellt alapértelmezett nyelvi modellként.",
-  "ChatGPT Plan search is unavailable. Check your account, model and Search settings.": "A ChatGPT Plan keresése nem érhető el. Ellenőrizd a fiókot, a modellt és a keresési beállításokat."
+  "ChatGPT Plan search is unavailable. Check your account, model and Search settings.": "A ChatGPT Plan keresése nem érhető el. Ellenőrizd a fiókot, a modellt és a keresési beállításokat.",
+  "Take photo": "Fénykép készítése",
+  "Edit materials": "Anyagok szerkesztése",
+  "Changes apply from the next turn. Modules and progress are unchanged.": "A módosítások a következő körben lépnek életbe. A modulok és a haladás változatlan marad.",
+  "Some attached materials are no longer available and will be removed when you save:": "Néhány csatolt anyag már nem érhető el, és mentéskor eltávolításra kerül:"
 }

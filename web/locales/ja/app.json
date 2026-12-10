@@ -6967,5 +6967,9 @@
   "Web search requires an enabled Web Search tool and an eligible account and model. Search uses your ChatGPT plan; other models keep their configured search engine. Turning this off keeps ChatGPT Plan chats text-only.": "ウェブ検索には検索ツールの有効化と対応するアカウント・モデルが必要です。検索には ChatGPT プランが使用され、他のモデルは設定済みの検索エンジンを使います。オフにすると ChatGPT Plan のチャットはテキストのみになります。",
   "Could not update ChatGPT Plan search. Try again.": "検索設定を更新できませんでした。もう一度お試しください。",
   "Select a ChatGPT Plan model as the default language model before testing search.": "検索をテストする前に ChatGPT Plan のモデルを既定の言語モデルに設定してください。",
-  "ChatGPT Plan search is unavailable. Check your account, model and Search settings.": "ChatGPT Plan の検索を利用できません。アカウント、モデル、検索設定を確認してください。"
+  "ChatGPT Plan search is unavailable. Check your account, model and Search settings.": "ChatGPT Plan の検索を利用できません。アカウント、モデル、検索設定を確認してください。",
+  "Take photo": "写真を撮る",
+  "Edit materials": "資料を編集",
+  "Changes apply from the next turn. Modules and progress are unchanged.": "変更は次回のターンから反映されます。モジュールと進捗は変わりません。",
+  "Some attached materials are no longer available and will be removed when you save:": "添付済みの資料の一部は利用できなくなっており、保存時に削除されます："
 }

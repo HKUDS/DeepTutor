@@ -7003,5 +7003,9 @@
   "Web search requires an enabled Web Search tool and an eligible account and model. Search uses your ChatGPT plan; other models keep their configured search engine. Turning this off keeps ChatGPT Plan chats text-only.": "Для вебпошуку потрібні ввімкнений інструмент пошуку, відповідний обліковий запис і модель. Пошук використовує ваш план ChatGPT; інші моделі зберігають налаштовану пошукову систему. Якщо вимкнути, чати ChatGPT Plan залишаться текстовими.",
   "Could not update ChatGPT Plan search. Try again.": "Не вдалося оновити налаштування пошуку. Спробуйте ще раз.",
   "Select a ChatGPT Plan model as the default language model before testing search.": "Перед тестуванням пошуку виберіть модель ChatGPT Plan як типову мовну модель.",
-  "ChatGPT Plan search is unavailable. Check your account, model and Search settings.": "Пошук ChatGPT Plan недоступний. Перевірте обліковий запис, модель і налаштування пошуку."
+  "ChatGPT Plan search is unavailable. Check your account, model and Search settings.": "Пошук ChatGPT Plan недоступний. Перевірте обліковий запис, модель і налаштування пошуку.",
+  "Take photo": "Зробити фото",
+  "Edit materials": "Редагувати матеріали",
+  "Changes apply from the next turn. Modules and progress are unchanged.": "Зміни застосуються з наступного ходу. Модулі та прогрес не зміняться.",
+  "Some attached materials are no longer available and will be removed when you save:": "Деякі прикріплені матеріали більше недоступні й будуть видалені після збереження:"
 }

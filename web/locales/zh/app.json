@@ -6967,5 +6967,9 @@
   "Web search requires an enabled Web Search tool and an eligible account and model. Search uses your ChatGPT plan; other models keep their configured search engine. Turning this off keeps ChatGPT Plan chats text-only.": "联网搜索需要启用 Web Search 工具，并且账号和模型支持搜索。搜索使用你的 ChatGPT Plan；其他模型仍使用其已配置的搜索引擎。关闭后，ChatGPT Plan 对话仍为纯文本模式。",
   "Could not update ChatGPT Plan search. Try again.": "无法更新 ChatGPT Plan 搜索设置，请重试。",
   "Select a ChatGPT Plan model as the default language model before testing search.": "测试搜索前，请将 ChatGPT Plan 模型设置为默认语言模型。",
-  "ChatGPT Plan search is unavailable. Check your account, model and Search settings.": "ChatGPT Plan 搜索不可用，请检查账户、模型和搜索设置。"
+  "ChatGPT Plan search is unavailable. Check your account, model and Search settings.": "ChatGPT Plan 搜索不可用，请检查账户、模型和搜索设置。",
+  "Take photo": "拍照",
+  "Edit materials": "编辑资料",
+  "Changes apply from the next turn. Modules and progress are unchanged.": "修改从下一轮开始生效，已有模块和学习进度不受影响。",
+  "Some attached materials are no longer available and will be removed when you save:": "以下已挂资料当前不可用，保存后将被移除："
 }

@@ -10,11 +10,16 @@ let base;
 let status = 200;
 let responseDelay = 0;
 const proofKey = randomBytes(32).toString('hex');
+let readinessStatus;
+let lastProbe;
+let invalidProofPath;
 before(async () => {
   server = http.createServer((request, response) => {
-    const selectedStatus = status;
+    lastProbe = request.url;
+    const selectedStatus = request.url === '/health/ready' ? (readinessStatus ?? status) : status;
     const challenge = request.headers['x-deeptutor-ready-challenge'];
-    const headers = challenge ? { 'x-deeptutor-ready-proof': createHmac('sha256', proofKey).update(challenge).digest('hex') } : {};
+    const headers = challenge && request.url !== invalidProofPath
+      ? { 'x-deeptutor-ready-proof': createHmac('sha256', proofKey).update(challenge).digest('hex') } : {};
     setTimeout(() => { response.writeHead(selectedStatus, headers); response.end('local test'); }, responseDelay);
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -28,6 +33,21 @@ function runtime() {
   instance.state.phase = 'ready';
   return { instance, logs };
 }
+
+
+test('readiness 503 with liveness 200 does not stop an already ready core', async () => {
+  status = 200;
+  readinessStatus = 503;
+  const { instance } = runtime();
+  try {
+    assert.equal(await probe(`${base}/health/ready`), false);
+    for (let index = 0; index < 4; index++) await instance.checkHealth(base);
+    assert.equal(lastProbe, '/health/live');
+    assert.equal(instance.state.phase, 'ready');
+    assert.equal(instance.group.stopping, false);
+    assert.equal(instance.unhealthySince, undefined);
+  } finally { readinessStatus = undefined; }
+});
 
 test('a slow but healthy backend outlives the old 2.5 second deadline', async () => {
   status = 200;
@@ -127,6 +147,48 @@ test('authenticated readiness tracks temporary service availability', async () =
   await instance.checkHealth(base, options);
   assert.equal(instance.state.planAuthenticated, true);
   assert.equal(instance.unhealthySince, undefined);
+});
+
+
+test('unready authenticated services pause Plan without stopping a live core', async () => {
+  status = 200;
+  readinessStatus = 503;
+  const { instance } = runtime();
+  instance.state.planAuthenticated = true;
+  const options = { backendProofKey: proofKey, frontendProofKey: proofKey, frontendReadyURL: base };
+  const clock = Date.now;
+  let now = 100000;
+  Date.now = () => now;
+  try {
+    for (let index = 0; index < 4; index++) {
+      await instance.checkHealth(base, options);
+      now += 100000;
+    }
+    assert.equal(instance.state.phase, 'ready');
+    assert.equal(instance.group.stopping, false);
+    assert.equal(instance.unhealthySince, undefined);
+    assert.equal(instance.state.planAuthenticated, false);
+    readinessStatus = 200;
+    await instance.checkHealth(base, options);
+    assert.equal(instance.state.planAuthenticated, true);
+  } finally { Date.now = clock; readinessStatus = undefined; }
+});
+
+
+test('live services cannot authorize Plan with an invalid backend or frontend identity', async () => {
+  status = 200;
+  const options = { backendProofKey: proofKey, frontendProofKey: proofKey, frontendReadyURL: `${base}/frontend-ready` };
+  try {
+    for (const invalidPath of ['/health/ready', '/frontend-ready']) {
+      invalidProofPath = invalidPath;
+      const { instance } = runtime();
+      instance.state.planAuthenticated = true;
+      await instance.checkHealth(base, options);
+      assert.equal(instance.state.phase, 'error');
+      assert.equal(instance.group.stopping, true);
+      assert.match(instance.state.message, /identity could not be verified/);
+    }
+  } finally { invalidProofPath = undefined; }
 });
 
 

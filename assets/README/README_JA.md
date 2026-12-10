@@ -646,7 +646,7 @@ SDKターンでは、`DeepTutorApp.start_turn()`に渡す`TurnRequest`で`config
 | `deeptutor chat` | 機能、ツール、KB、ノートブック、履歴コントロール付きインタラクティブREPL |
 | `deeptutor partner list/create/start/stop` | IM接続Partnersを管理 |
 | `deeptutor kb list/info/create/connect-kiwix/add/search/eval/eval-diff/set-default/delete/list-sources/sync` | 知識ベースを管理し、Kiwixアーカイブへ接続し、検索の実行結果を採点・比較し、登録済みGitHub/Webソースを同期（ソースの追加/削除コマンドを含む） |
-| `deeptutor skill search/install/list/remove/login/logout/publish/update` | スキルを管理、ハブからインストール、自分のスキルを公開（デフォルトは`eduhub:<slug>`、エコシステム参照） |
+| `deeptutor skill search/install/list/remove` | スキルを管理し、ハブからインストール（デフォルトは`eduhub:<slug>`、エコシステム参照） |
 | `deeptutor memory show/clear` | L2/L3メモリドキュメントを検査またはL1/全メモリをクリア |
 | `deeptutor session list/show/open/rename/delete` | 共有セッションを管理 |
 | `deeptutor notebook list/create/show/add-md/replace-md/remove-record` | Markdownファイルからノートブックを管理 |
@@ -706,31 +706,31 @@ Codexは[プラグインマーケットプレイス](../../.agents/plugins/marke
 
 ## 🧩 エコシステム — EduHubとスキルコミュニティ
 
-DeepTutorスキルはオープンな**Agent-Skills**フォーマットを使用します — `SKILL.md`プレイブック（YAMLフロントマター + Markdown）と任意の参照ファイルを含むフォルダです。DeepTutor固有の仕様ではないため、このフォーマットに対応するどのレジストリもライブラリのソースになります。DeepTutorには、独自の教育特化スキルレジストリである**[EduHub](https://eduhub.deeptutor.info/)**がデフォルトハブとして組み込まれています。
+DeepTutorスキルはオープンな**Agent-Skills**フォーマットを使用します — `SKILL.md`プレイブック（YAMLフロントマター + Markdown）と任意の参照ファイルを含むフォルダです。DeepTutor固有の仕様ではないため、このフォーマットに対応するどのレジストリもライブラリのソースになります。DeepTutorには、独自の教育特化スキルレジストリである**[EduHub](https://deeptutor.info/eduhub/)**がデフォルトハブとして組み込まれています。
 
 <details>
 <summary><b>EduHub — DeepTutorのスキルエコシステム</b></summary>
 
-[**EduHub**](https://eduhub.deeptutor.info/)は、DeepTutorが教育指向のエージェントスキルを共有するために立ち上げたコミュニティハブです — ソクラテス式チューター、フラッシュカードビルダー、エッセイフィードバック、試験ブループリント、概念説明など。DeepTutorに組み込まれているため設定は不要で、ベアスラッグまたは`eduhub:`プレフィックスがEduHubに解決されます。
+[**EduHub**](https://deeptutor.info/eduhub/)は、DeepTutorが教育指向のエージェントスキルを共有するために立ち上げたコミュニティハブです — ソクラテス式チューター、フラッシュカードビルダー、エッセイフィードバック、試験ブループリント、概念説明など。DeepTutorに組み込まれているため設定は不要で、ベアスラッグまたは`eduhub:`プレフィックスがEduHubに解決されます。
 
 **検索とインストール** — ブラウザで**Personalization → Skills → Import from EduHub**を開き、カタログを参照してスキルをライブラリに直接ダウンロードできます。ターミナルからは：
 
 ```bash
 deeptutor skill search "socratic tutor"               # search EduHub (the default hub)
 deeptutor skill install socratic-tutor                # fetch → verify → register
-deeptutor skill install eduhub:socratic-tutor@1.2.0   # pin a hub and a version
+deeptutor skill install eduhub:socratic-tutor@1.0.1   # pin a hub and a version
 deeptutor skill list                                  # local skills with their hub provenance
 ```
 
-**自分のスキルを公開** — `SKILL.md`をパッケージ化してコミュニティに共有できます：
+**自分のスキルを公開** — スキルのフォルダを追加する Pull Request を作成します。[コントリビュート](https://deeptutor.info/contribute/)ページがあなた（またはコーディングエージェント）を手順ごとに案内します：
 
-```bash
-deeptutor skill login                                 # browser sign-in to EduHub
-deeptutor skill publish ./my-skill                    # interactive: pick a track + tags, then upload
-deeptutor skill update                                # roll back or release a new version
+```text
+eduhub/skills/<github-username>/<skill-name>/
+├── SKILL.md        # the skill (Agent Skills format; name = folder name)
+└── eduhub.json     # catalog card: owner, category, version, license
 ```
 
-EduHubはスタンドアロンのClawHub互換レジストリでもあるため、DeepTutor以外のエージェント（Claude Code、Codexなど）も`eduhub` CLI経由で直接使用できます — `npx eduhub install socratic-tutor`。
+EduHub のダウンロードはすべて標準の Agent Skills フォルダとして展開されるため、DeepTutor 以外のエージェント（Claude Code、Codex など）もそのまま使えます。それらのために書いたスキルもそのまま投稿できます。
 
 </details>
 
@@ -741,7 +741,7 @@ EduHubはスタンドアロンのClawHub互換レジストリでもあるため�
 
 - レジストリの**セキュリティ判定**が最初にチェックされます — フラグが立てられたパッケージは`--allow-unverified`を渡さない限り拒否されます；
 - アーカイブは、パストラバーサル、エントリー数、サイズ、圧縮率、サフィックス、シンボリックリンクを検査しながら防御的に展開されます。実行可能ビットは削除されますが、拡張子のないファイルは引き続き許可されます；
-- フロントマターはDeepTutorのスキーマに正規化され、`always:`が**削除**されるため、ダウンロードしたスキルがすべてのシステムプロンプトへの自動挿入を強制することはできません；
+- フロントマターは[Agent Skills](https://agentskills.io/specification)形式に正規化され、常時挿入フラグが**削除**されるため、ダウンロードしたスキルがすべてのシステムプロンプトへの自動挿入を強制することはできません；
 - 出所 — ハブ、バージョン、判定、インストール時間 — が監査と更新のために`.hub-lock.json`に記録されます。
 
 マルチユーザーデプロイメントでは、ブラウザからのインポートは認証済みの呼び出し元のスキル層に入り、CLIおよび管理コンソールからのインストールはオーナー/管理者ワークスペースを対象とします。管理者のスキルは、グラントされるまで一般ユーザーには非表示かつ読み取り専用です。

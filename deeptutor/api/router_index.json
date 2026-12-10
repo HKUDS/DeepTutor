@@ -1,5 +1,5 @@
 {
-  "fingerprint": "5a65eb26474509b43b0117198d9051e1470dc95c19c5a3ba567018d3445da76c",
+  "fingerprint": "44654f502bbb69bd1d8b4bfd708e8bb104583c1db378447b46c2b78623fbd453",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -1263,6 +1263,14 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/sources",
+        "name": "edit_topic_sources",
+        "kind": "http",
+        "methods": [
+          "PUT"
         ]
       },
       {

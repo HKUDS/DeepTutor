@@ -213,6 +213,40 @@ def submission_service(monkeypatch, tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_chat_prepares_sources_once_before_writing_each_user_row(
+    submission_service, monkeypatch
+):
+    service, store, _, _, _ = submission_service
+    read_sources = store.get_messages_for_sources
+    history_sizes = []
+
+    async def observe(session_id):
+        rows = await read_sources(session_id)
+        history_sizes.append(sum(row["role"] == "user" for row in rows))
+        return rows
+
+    ui_read = AsyncMock(wraps=store.get_messages)
+    monkeypatch.setattr(store, "get_messages", ui_read)
+    monkeypatch.setattr(store, "get_messages_for_sources", observe)
+    session, first = await service.start_turn({"content": "First question"})
+    first_events = [event async for event in service.subscribe_turn(first["id"])]
+    assert any(
+        event["type"] == "done" and event["metadata"]["status"] == "completed"
+        for event in first_events
+    )
+    _, second = await service.start_turn(
+        {"session_id": session["id"], "content": "Second question"}
+    )
+    second_events = [event async for event in service.subscribe_turn(second["id"])]
+    assert any(
+        event["type"] == "done" and event["metadata"]["status"] == "completed"
+        for event in second_events
+    )
+    assert history_sizes == [0, 1]
+    ui_read.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("pause_at", ["insert_receipt", "link"])
 async def test_stop_during_reply_persistence_keeps_one_linked_reply(
     submission_service, monkeypatch, pause_at

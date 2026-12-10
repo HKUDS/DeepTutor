@@ -6967,5 +6967,9 @@
   "Web search requires an enabled Web Search tool and an eligible account and model. Search uses your ChatGPT plan; other models keep their configured search engine. Turning this off keeps ChatGPT Plan chats text-only.": "Tìm kiếm web yêu cầu công cụ được bật, tài khoản và mô hình đủ điều kiện. Tìm kiếm dùng gói ChatGPT của bạn; các mô hình khác giữ công cụ tìm kiếm đã cấu hình. Khi tắt, trò chuyện ChatGPT Plan chỉ dùng văn bản.",
   "Could not update ChatGPT Plan search. Try again.": "Không thể cập nhật cài đặt tìm kiếm. Hãy thử lại.",
   "Select a ChatGPT Plan model as the default language model before testing search.": "Chọn mô hình ChatGPT Plan làm mô hình ngôn ngữ mặc định trước khi kiểm tra tìm kiếm.",
-  "ChatGPT Plan search is unavailable. Check your account, model and Search settings.": "Tìm kiếm ChatGPT Plan không khả dụng. Kiểm tra tài khoản, mô hình và cài đặt tìm kiếm."
+  "ChatGPT Plan search is unavailable. Check your account, model and Search settings.": "Tìm kiếm ChatGPT Plan không khả dụng. Kiểm tra tài khoản, mô hình và cài đặt tìm kiếm.",
+  "Take photo": "Chụp ảnh",
+  "Edit materials": "Chỉnh sửa tài liệu",
+  "Changes apply from the next turn. Modules and progress are unchanged.": "Thay đổi có hiệu lực từ lượt tiếp theo. Các mô-đun và tiến độ không thay đổi.",
+  "Some attached materials are no longer available and will be removed when you save:": "Một số tài liệu đã đính kèm không còn khả dụng và sẽ bị xóa khi bạn lưu:"
 }

@@ -6967,5 +6967,9 @@
   "Web search requires an enabled Web Search tool and an eligible account and model. Search uses your ChatGPT plan; other models keep their configured search engine. Turning this off keeps ChatGPT Plan chats text-only.": "Web araması için arama aracının etkin olması ve hesabınızın ve modelinizin uygun olması gerekir. Arama ChatGPT planınızı kullanır; diğer modeller yapılandırılmış arama motorunu korur. Kapattığınızda ChatGPT Plan sohbetleri yalnızca metinle çalışır.",
   "Could not update ChatGPT Plan search. Try again.": "Arama ayarı güncellenemedi. Tekrar deneyin.",
   "Select a ChatGPT Plan model as the default language model before testing search.": "Aramayı test etmeden önce varsayılan dil modeli olarak bir ChatGPT Plan modeli seçin.",
-  "ChatGPT Plan search is unavailable. Check your account, model and Search settings.": "ChatGPT Plan araması kullanılamıyor. Hesabınızı, modelinizi ve arama ayarlarını kontrol edin."
+  "ChatGPT Plan search is unavailable. Check your account, model and Search settings.": "ChatGPT Plan araması kullanılamıyor. Hesabınızı, modelinizi ve arama ayarlarını kontrol edin.",
+  "Take photo": "Fotoğraf çek",
+  "Edit materials": "Materyalleri düzenle",
+  "Changes apply from the next turn. Modules and progress are unchanged.": "Değişiklikler bir sonraki turdan itibaren geçerli olur. Modüller ve ilerleme değişmez.",
+  "Some attached materials are no longer available and will be removed when you save:": "Bazı ekli materyaller artık kullanılamıyor ve kaydettiğinizde kaldırılacak:"
 }

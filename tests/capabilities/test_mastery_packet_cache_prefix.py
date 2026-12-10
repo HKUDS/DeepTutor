@@ -89,10 +89,17 @@ def _client(tool_rounds: int) -> _ScriptedChatClient:
     )
 
 
-async def _turn(monkeypatch, client, *, history=None, message="Teach me the learning curve."):
+async def _turn(
+    monkeypatch,
+    client,
+    *,
+    history=None,
+    message="Teach me the learning curve.",
+    registry=None,
+):
     pipeline = MasteryLoopPipeline(language="en")
     pipeline.model = "gpt-4o"  # A window the request fits: no context-guard trimming.
-    pipeline.registry = _Registry()
+    pipeline.registry = registry if registry is not None else _Registry()
     monkeypatch.setattr(pipeline, "_compose_enabled_tools", lambda _: ["web_search"])
     monkeypatch.setattr(pipeline, "_build_openai_client", lambda: client)
     monkeypatch.setattr(pipeline, "_capability_finish_instruction", lambda *_: None)
@@ -191,3 +198,71 @@ async def test_changed_packet_is_redelivered_once_and_growth_resumes(monkeypatch
         assert wire.count("VERIFIED ACTIVE LESSON SOURCE PACKET") == 1
         packet = next(m["content"] for m in call["messages"] if "VERIFIED ACTIVE" in str(m))
         assert '"id": "second"' in packet and '"id": "first"' not in wire
+
+
+def _image_registry(base64_payload: str) -> _Registry:
+    class ImageRegistry(_Registry):
+        async def execute(self, name, **kwargs):
+            result = await super().execute(name, **kwargs)
+            result.model_message = {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": f"data:image/png;base64,{base64_payload}"},
+                    }
+                ],
+            }
+            return result
+
+    return ImageRegistry()
+
+
+@pytest.mark.asyncio
+async def test_tool_image_keeps_lesson_pages_in_place_for_prefix_cache(monkeypatch, lesson):
+    first = _client(1)
+    turn = await _turn(monkeypatch, first, registry=_image_registry("VE9PTA=="))
+    second = _client(0)
+    await _turn(monkeypatch, second, history=turn.runtime.model_turn["messages"], message="Go on.")
+
+    within_turn = prefix_report(first.calls)
+    if PRINT:
+        _print(first.calls, within_turn)
+    common, previous, _chars, _flat = within_turn[0]
+    assert common == previous, within_turn
+
+    # Both lesson pages (anchored after the packet) and the fresh tool image
+    # are delivered on round 2, while neither leaks into durable model_turn.
+    round2_wire = json.dumps(first.calls[1]["messages"])
+    assert round2_wire.count("UEFHRQ==") == 1
+    assert round2_wire.count("VE9PTA==") == 1
+    assert "base64" not in json.dumps(turn.runtime.model_turn)
+
+    # Next turn replays the lesson pages at the exact same packet + 1 index,
+    # keeping the full prefix up through the tool result cacheable.
+    across_turns = prefix_report([first.calls[0], second.calls[0]])
+    assert across_turns[0][0] == across_turns[0][1], across_turns
+    tool_index = next(
+        i for i, m in enumerate(first.calls[1]["messages"]) if m.get("role") == "tool"
+    )
+    assert _wire(second.calls[0])[: tool_index + 1] == _wire(first.calls[1])[: tool_index + 1]
+
+
+@pytest.mark.asyncio
+async def test_tool_image_matching_lesson_page_deduplicates_later_copy_without_breaking_prefix(
+    monkeypatch, lesson
+):
+    client = _client(1)
+    await _turn(monkeypatch, client, registry=_image_registry("UEFHRQ=="))
+
+    report = prefix_report(client.calls)
+    if PRINT:
+        _print(client.calls, report)
+    common, previous, _chars, _flat = report[0]
+    assert common == previous, report
+
+    # The anchored lesson page remains intact; the later duplicate tool image
+    # is collapsed into a repeated-image reference.
+    round2_wire = json.dumps(client.calls[1]["messages"])
+    assert round2_wire.count("UEFHRQ==") == 1
+    assert "[Repeated image " in round2_wire

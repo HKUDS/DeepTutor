@@ -1326,11 +1326,11 @@ class KnowledgeBaseManager:
         )
 
         entry = self.config.get("knowledge_bases", {}).get(name or kb_dir.name, {})
-        if entry.get("embedding_selection") and binding_status(entry)[0] != "ready":
+        if entry.get("embedding_selection") and binding_status(entry, kb_dir=kb_dir)[0] != "ready":
             raise ValueError(
                 "The bound embedding model is unavailable or changed. Check this knowledge base's model settings."
             )
-        active_storage = resolve_storage_dir_for_read(kb_dir, entry_signature(entry))
+        active_storage = resolve_storage_dir_for_read(kb_dir, entry_signature(entry, kb_dir=kb_dir))
         legacy_storage = kb_dir / "rag_storage"
         if active_storage is not None:
             return active_storage
@@ -1772,7 +1772,7 @@ class KnowledgeBaseManager:
         pageindex_provider = rag_provider in {PAGEINDEX_PROVIDER, PAGEINDEX_OSS_PROVIDER}
         from deeptutor.services.rag.embedding_binding import entry_signature
 
-        active_signature = None if pageindex_provider else entry_signature(kb_config)
+        active_signature = None if pageindex_provider else entry_signature(kb_config, kb_dir=kb_dir)
         if provider_uses_embedding_versions(rag_provider):
             matched_entry = (
                 find_matching_version(kb_probe_dir, active_signature)
@@ -1787,10 +1787,17 @@ class KnowledgeBaseManager:
                 # docstore.json) and is the dominant cost of kb list / the
                 # knowledge API (see issue #859).
                 matched_path = matched_entry.get("storage_path")
-                active_match = any(
-                    entry.get("storage_path") == matched_path and entry.get("ready")
-                    for entry in index_versions
-                )
+                for version in index_versions:
+                    if version.get("storage_path") != matched_path or not version.get("ready"):
+                        continue
+                    active_match = True
+                    # Display a verified legacy width without rewriting its
+                    # immutable on-disk signature or other historical metadata.
+                    if version.get("dimension") == 0:
+                        width = matched_entry.get("dimension") or kb_config.get("embedding_dim")
+                        if width and kb_config.get("embedding_status") == "ready":
+                            version["dimension"] = width
+                    break
         else:
             active_match = rag_initialized
 
@@ -1805,7 +1812,13 @@ class KnowledgeBaseManager:
             "rag_provider": rag_provider,
             "needs_reindex": effective_needs_reindex,
             "index_versions": index_versions,
-            "active_signature": active_signature.hash() if active_signature else None,
+            "active_signature": (
+                matched_entry["signature"]
+                if provider_uses_embedding_versions(rag_provider) and matched_entry
+                else active_signature.hash()
+                if active_signature
+                else None
+            ),
             "active_match": active_match,
             # Include status and progress in statistics for backward compatibility
             "status": status,
@@ -1869,54 +1882,70 @@ class KnowledgeBaseManager:
             self._delete_marginnote4_store(name, entry)
 
         if dir_exists:
-            # Reclaim the derived parse cache while the raw bytes are still
-            # readable: entries are keyed by each source file's content hash.
-            # Enumerate exactly what ``rmtree`` below will delete — dotfiles
-            # included, symlinks skipped because only the link goes away — and
-            # derive the cache root from this KB's directory, not from the
-            # request scope (library-view requests run in the account scope).
-            # Best-effort: a cache failure must never leave the KB stuck in the
-            # list (cf. the rmtree handling below and issue #370).
-            raw_dir = kb_dir / "raw"
-            source_files = (
-                path for path in raw_dir.rglob("*") if path.is_file() and not path.is_symlink()
-            )
-            try:
-                reclaim_sources(source_files, cache_root=cache_root_for(Path(self.base_dir)))
-            except Exception as exc:  # noqa: BLE001 - cache cleanup is never fatal
-                logger.warning(
-                    f"Could not reclaim the parse cache for KB '{name}': {exc}. "
-                    "Continuing; the KB is still deleted."
-                )
+            from contextlib import ExitStack
 
-            def _on_rmtree_error(func, path, exc_info):
-                exc = exc_info[1]
-                if isinstance(exc, FileNotFoundError):
-                    # Race: something else removed the entry between walk and unlink.
-                    return
-                # On Windows (and some bind-mounted filesystems) a read-only bit
-                # or a stale handle from a failed RAG init can block removal.
-                # Clear the read-only bit and retry once; if it still fails, log
-                # and continue so the config entry gets cleaned up regardless —
-                # leaving the KB stuck in the list is worse than orphan files on
-                # disk (issue #370).
+            from deeptutor.knowledge.indexing_run import _lease_is_held
+            from deeptutor.services.rag.visual_assets import VisualAssetStore
+
+            with ExitStack() as ownership:
                 try:
-                    current_mode = os.stat(path).st_mode
-                    writable_mode = current_mode | stat.S_IWRITE
-                    if stat.S_ISDIR(current_mode):
-                        # POSIX directories need execute permission to remain
-                        # traversable. Replacing the whole mode with S_IWRITE
-                        # leaves an orphan that even later cleanup cannot enter.
-                        writable_mode |= stat.S_IXUSR
-                    os.chmod(path, writable_mode)
-                    func(path)
-                except Exception as retry_exc:
+                    ownership.enter_context(VisualAssetStore(kb_dir).transaction(blocking=False))
+                except OSError as exc:
                     logger.warning(
-                        f"Could not remove '{path}' while deleting KB '{name}': "
-                        f"{retry_exc}. Continuing; orphan files may remain on disk."
+                        "Cannot delete KB '%s' while source figures are in use: %s", name, exc
+                    )
+                    return False
+                if _lease_is_held(kb_dir):
+                    logger.warning("Cannot delete KB '%s' while an indexing worker owns it", name)
+                    return False
+                # Reclaim the derived parse cache while the raw bytes are still
+                # readable: entries are keyed by each source file's content hash.
+                # Enumerate exactly what ``rmtree`` below will delete — dotfiles
+                # included, symlinks skipped because only the link goes away — and
+                # derive the cache root from this KB's directory, not from the
+                # request scope (library-view requests run in the account scope).
+                # Best-effort: a cache failure must never leave the KB stuck in the
+                # list (cf. the rmtree handling below and issue #370).
+                raw_dir = kb_dir / "raw"
+                source_files = (
+                    path for path in raw_dir.rglob("*") if path.is_file() and not path.is_symlink()
+                )
+                try:
+                    reclaim_sources(source_files, cache_root=cache_root_for(Path(self.base_dir)))
+                except Exception as exc:  # noqa: BLE001 - cache cleanup is never fatal
+                    logger.warning(
+                        f"Could not reclaim the parse cache for KB '{name}': {exc}. "
+                        "Continuing; the KB is still deleted."
                     )
 
-            shutil.rmtree(kb_dir, onerror=_on_rmtree_error)
+                def _on_rmtree_error(func, path, exc_info):
+                    exc = exc_info[1]
+                    if isinstance(exc, FileNotFoundError):
+                        # Race: something else removed the entry between walk and unlink.
+                        return
+                    # On Windows (and some bind-mounted filesystems) a read-only bit
+                    # or a stale handle from a failed RAG init can block removal.
+                    # Clear the read-only bit and retry once; if it still fails, log
+                    # and continue so the config entry gets cleaned up regardless —
+                    # leaving the KB stuck in the list is worse than orphan files on
+                    # disk (issue #370).
+                    try:
+                        current_mode = os.stat(path).st_mode
+                        writable_mode = current_mode | stat.S_IWRITE
+                        if stat.S_ISDIR(current_mode):
+                            # POSIX directories need execute permission to remain
+                            # traversable. Replacing the whole mode with S_IWRITE
+                            # leaves an orphan that even later cleanup cannot enter.
+                            writable_mode |= stat.S_IXUSR
+                        os.chmod(path, writable_mode)
+                        func(path)
+                    except Exception as retry_exc:
+                        logger.warning(
+                            f"Could not remove '{path}' while deleting KB '{name}': "
+                            f"{retry_exc}. Continuing; orphan files may remain on disk."
+                        )
+
+                shutil.rmtree(kb_dir, onerror=_on_rmtree_error)
         elif not connected:
             logger.warning(
                 f"KB directory '{kb_dir}' missing on disk; cleaning up orphaned config entry."

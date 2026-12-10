@@ -32,9 +32,11 @@ const activeCap: CapabilityDef = {
 function Harness({
   knowledgeBases = [],
   selectedKnowledgeBases = [],
+  onAddFiles = () => {},
 }: {
   knowledgeBases?: { name: string }[];
   selectedKnowledgeBases?: string[];
+  onAddFiles?: (files: File[]) => void;
 }) {
   const [spaceOpen, setSpaceOpen] = useState(false);
   const composerRef = useRef<HTMLDivElement>(null);
@@ -105,18 +107,18 @@ function Harness({
       onDragOver={() => {}}
       onDrop={() => {}}
       onPaste={() => {}}
-      onAddFiles={() => {}}
+      onAddFiles={onAddFiles}
       onSelectCapability={() => {}}
       onCancelStreaming={() => {}}
     />
   );
 }
 
-it("keeps knowledge base entry available with 'No KB' summary when knowledge bases are empty", () => {
+it("keeps knowledge base entry available with 'No KB' summary when knowledge bases are empty", async () => {
   render(<Harness knowledgeBases={[]} />);
   fireEvent.click(screen.getByRole("button", { name: "Resources" }));
 
-  const kbButton = screen.getByRole("button", { name: /Knowledge.*No KB/ });
+  const kbButton = await screen.findByRole("button", { name: /Knowledge.*No KB/ });
   expect(kbButton).toBeInTheDocument();
 
   fireEvent.click(kbButton);
@@ -124,11 +126,11 @@ it("keeps knowledge base entry available with 'No KB' summary when knowledge bas
   expect(screen.getByText("Create your first knowledge base")).toBeInTheDocument();
 });
 
-it("displays 'Default' summary and lists knowledge bases when configured", () => {
+it("displays 'Default' summary and lists knowledge bases when configured", async () => {
   render(<Harness knowledgeBases={[{ name: "Chemistry" }]} />);
   fireEvent.click(screen.getByRole("button", { name: "Resources" }));
 
-  const kbButton = screen.getByRole("button", { name: /Knowledge.*Default/ });
+  const kbButton = await screen.findByRole("button", { name: /Knowledge.*Default/ });
   expect(kbButton).toBeInTheDocument();
 
   fireEvent.click(kbButton);
@@ -151,4 +153,21 @@ it("shows the selected knowledge base beside Resources instead of above the inpu
   const dialog = document.querySelector('[role="dialog"]')
   expect(dialog).not.toBeNull()
   expect(dialog?.textContent).toContain("Chemistry")
+});
+
+
+it("opens the rear camera from a focusable button and accepts the same photo after cancellation", async () => {
+  const onAddFiles = vi.fn();
+  const {container} = render(<Harness onAddFiles={onAddFiles} />);
+  fireEvent.click(screen.getByRole("button", {name: "Resources"}));
+  const button = await screen.findByRole("button", {name: "Take photo"});
+  button.focus();
+  expect(button).toHaveFocus();
+  const input = container.querySelector<HTMLInputElement>('input[capture="environment"]')!;
+  const click = vi.spyOn(input, "click");
+  fireEvent.click(button);
+  expect(click).toHaveBeenCalledOnce();
+  const photo = new File(["image"], "photo.jpg", {type: "image/jpeg"});
+  for (const files of [[photo], [], [photo]]) fireEvent.change(input, {target: { files }});
+  expect(onAddFiles.mock.calls).toEqual([[[photo]], [[photo]]]);
 });

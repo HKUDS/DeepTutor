@@ -6985,5 +6985,9 @@
   "Web search requires an enabled Web Search tool and an eligible account and model. Search uses your ChatGPT plan; other models keep their configured search engine. Turning this off keeps ChatGPT Plan chats text-only.": "A pesquisa web exige uma ferramenta ativada e uma conta e um modelo elegíveis. Utiliza o seu plano ChatGPT; os outros modelos mantêm o motor configurado. Ao desativar, as conversas ChatGPT Plan ficam limitadas a texto.",
   "Could not update ChatGPT Plan search. Try again.": "Não foi possível atualizar a pesquisa. Tente novamente.",
   "Select a ChatGPT Plan model as the default language model before testing search.": "Selecione um modelo ChatGPT Plan como modelo de linguagem predefinido antes de testar a pesquisa.",
-  "ChatGPT Plan search is unavailable. Check your account, model and Search settings.": "A pesquisa ChatGPT Plan não está disponível. Verifique a conta, o modelo e as definições de pesquisa."
+  "ChatGPT Plan search is unavailable. Check your account, model and Search settings.": "A pesquisa ChatGPT Plan não está disponível. Verifique a conta, o modelo e as definições de pesquisa.",
+  "Take photo": "Tirar foto",
+  "Edit materials": "Editar materiais",
+  "Changes apply from the next turn. Modules and progress are unchanged.": "As alterações aplicam-se a partir do próximo turno. Módulos e progresso permanecem inalterados.",
+  "Some attached materials are no longer available and will be removed when you save:": "Alguns materiais anexados já não estão disponíveis e serão removidos ao guardar:"
 }

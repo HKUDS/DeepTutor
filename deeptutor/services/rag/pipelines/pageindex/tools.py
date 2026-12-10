@@ -10,6 +10,7 @@ from typing import Any
 
 from deeptutor.core.tool_protocol import BaseTool, ToolDefinition, ToolLookup, ToolResult
 from deeptutor.runtime.registry.scoped_registry import ScopedToolRegistry
+from deeptutor.services.rag.visual_assets import MAX_MODEL_IMAGES
 
 from .pipeline import PageIndexPipeline
 from .storage import CLOUD_PROVIDER, OSS_PROVIDER
@@ -94,12 +95,18 @@ class PageIndexSDKTool(BaseTool):
 
     async def execute(self, **kwargs: Any) -> ToolResult:
         kwargs.pop("event_sink", None)
-        text = await self._sdk_tool.on_invoke_tool(
+        vision_supported = kwargs.pop("_vision_supported", False)
+        output = await self._sdk_tool.on_invoke_tool(
             None,
             json.dumps(kwargs, ensure_ascii=False),
         )
+        texts, images = _split_sdk_output(output)
+        text = "\n".join(texts)
+        # The SDK puts the result envelope in the first text block. Extra
+        # blocks may add text alongside images without being JSON themselves.
+        result_text = texts[0] if texts else ""
         try:
-            payload = json.loads(text)
+            payload = json.loads(result_text)
         except (TypeError, ValueError):
             payload = {}
         success = not (
@@ -107,13 +114,25 @@ class PageIndexSDKTool(BaseTool):
             and (payload.get("success") is False or payload.get("errorCode"))
         )
         sources = pageindex_sources_from_text(
-            str(text),
+            result_text,
             provider=self.provider_id,
             kb_name=self._kb_name,
             doc_ids=self._doc_ids,
         )
+        model_message = None
+        if images:
+            if vision_supported:
+                model_message = {"role": "user", "content": images[:MAX_MODEL_IMAGES]}
+                text = text or "PageIndex returned page images."
+                if len(images) > MAX_MODEL_IMAGES:
+                    text += (
+                        f"\n[PageIndex returned {len(images)} page images. At most "
+                        f"{MAX_MODEL_IMAGES} can be attached. Request fewer pages to view the rest.]"
+                    )
+            else:
+                text += "\n[PageIndex returned page images that require a vision-capable model.]"
         return ToolResult(
-            content=str(text),
+            content=text,
             sources=sources,
             metadata={
                 "pageindex_provider": self.provider_id,
@@ -121,7 +140,27 @@ class PageIndexSDKTool(BaseTool):
                 "sources": sources,
             },
             success=success,
+            model_message=model_message,
         )
+
+
+def _split_sdk_output(output: Any) -> tuple[list[str], list[dict[str, Any]]]:
+    """Read SDK text blocks without stringifying multimodal results."""
+    if isinstance(output, dict):
+        output = [output]
+    elif not isinstance(output, list):
+        return [str(output)], []
+    texts: list[str] = []
+    images: list[dict[str, Any]] = []
+    for block in output:
+        if not isinstance(block, dict):
+            continue
+        kind = block.get("type")
+        if kind == "text" and isinstance(block.get("text"), str):
+            texts.append(block["text"])
+        elif kind == "image" and isinstance(block.get("image_url"), str):
+            images.append({"type": "image_url", "image_url": {"url": block["image_url"]}})
+    return texts, images
 
 
 @dataclass(frozen=True)

@@ -182,7 +182,9 @@ export class SourceRuntime extends EventEmitter {
     if (this.checking || this.state.phase !== 'ready') return;
     this.checking = true;
     try {
-      const backend = await probeStatus(`${backendURL}/health/ready`, { timeout: 10000, proofKey: backendProofKey });
+      const liveness = await probeStatus(`${backendURL}/health/live`, { timeout: 10000 });
+      const backend = backendProofKey && liveness === 'ready'
+        ? await probeStatus(`${backendURL}/health/ready`, { timeout: 10000, proofKey: backendProofKey }) : liveness;
       const frontend = backendProofKey && backend === 'ready'
         ? await probeStatus(frontendReadyURL, { proofKey: frontendProofKey }) : backend;
       if (this.state.phase !== 'ready') return;
@@ -190,16 +192,17 @@ export class SourceRuntime extends EventEmitter {
         await this.fail(new Error('The Desktop runtime identity could not be verified. Restart the core.'));
         return;
       }
-      const healthy = backend === 'ready' && frontend === 'ready';
-      if (backendProofKey && this.state.planAuthenticated !== healthy) {
-        this.update({ planAuthenticated: healthy });
+      const planReady = backend === 'ready' && frontend === 'ready';
+      if (backendProofKey && this.state.planAuthenticated !== planReady) {
+        this.update({ planAuthenticated: planReady });
       }
-      if (healthy) {
+      if (liveness === 'ready') {
         if (this.unhealthySince !== undefined) this.group.log('[desktop] Core health recovered.\n');
         this.unhealthySince = undefined;
         return;
       }
-      // Readiness can stall during local work; a missed deadline is not a process exit.
+      // Liveness uses the same event loop as indexing. Keep the recovery grace
+      // period: a missed deadline during native work is not a process exit.
       this.unhealthySince ??= Date.now();
       const elapsed = Date.now() - this.unhealthySince;
       this.group.log(`[desktop] Core health probe failed; recovery wait ${Math.floor(elapsed / 1000)}/90 seconds.\n`);
