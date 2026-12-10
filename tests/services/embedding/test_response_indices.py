@@ -42,6 +42,29 @@ def test_missing_index_in_otherwise_indexed_response_is_rejected():
         )
 
 
+@pytest.mark.parametrize("position", [0, 1, 2])
+def test_single_omitted_zero_index_is_inferred(position):
+    rows = [{"index": 2, "embedding": [3.0]}, {"index": 1, "embedding": [2.0]}]
+    rows.insert(position, {"embedding": [1.0]})
+    assert OpenAICompatibleEmbeddingAdapter._extract_embeddings_from_response({"data": rows}) == [
+        [1.0],
+        [2.0],
+        [3.0],
+    ]
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [{"embedding": [1.0]}, {"index": 0, "embedding": [2.0]}],
+        [{"embedding": [1.0]}, {"embedding": [2.0]}, {"index": 1, "embedding": [3.0]}],
+    ],
+)
+def test_omitted_index_is_not_inferred_when_ambiguous(rows):
+    with pytest.raises(ValueError, match="indices"):
+        OpenAICompatibleEmbeddingAdapter._extract_embeddings_from_response({"data": rows})
+
+
 @pytest.mark.asyncio
 async def test_client_preserves_text_vector_association_across_batches(monkeypatch):
     original = httpx.AsyncClient

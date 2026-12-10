@@ -141,6 +141,15 @@ class OpenAICompatibleEmbeddingAdapter(BaseEmbeddingAdapter):
                     # wrong documents. Index-free proxy schemas retain their
                     # historical positional behavior.
                     indices = [item.get("index") if isinstance(item, dict) else None for item in c]
+                    # Google's OpenAI-compatible endpoint can drop the zero
+                    # index from one row of an otherwise indexed batch.
+                    omitted = [
+                        position
+                        for position, item in enumerate(c)
+                        if isinstance(item, dict) and "index" not in item
+                    ]
+                    if len(omitted) == 1:
+                        indices[omitted[0]] = 0
                     if any(type(index) is not int for index in indices) or set(indices) != set(
                         range(len(c))
                     ):
@@ -149,7 +158,7 @@ class OpenAICompatibleEmbeddingAdapter(BaseEmbeddingAdapter):
                         )
                     return [
                         item.get("embedding") or []
-                        for item in sorted(c, key=lambda item: item["index"])
+                        for _, item in sorted(zip(indices, c), key=lambda pair: pair[0])
                     ]
                 return [item.get("embedding") or [] for item in c if isinstance(item, dict)]
             # list of vectors [[...], ...]
