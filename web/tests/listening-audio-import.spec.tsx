@@ -1155,19 +1155,15 @@ it('renders the focused sentence prompter, respects blind mode, and controls aud
   audio.currentTime = 6
   fireEvent.loadedMetadata(audio)
 
-  expect(within(playerRegion).getByText('Welcome to the show.')).toBeVisible()
-  expect(within(playerRegion).getByText('欢迎来到节目。')).toBeVisible()
+  expect(within(playerRegion).getByText('Podcast')).toBeVisible()
+  expect(within(playerRegion).getByText('MP3')).toBeVisible()
   expect(within(playerRegion).getByText('2 / 2')).toBeVisible()
+  expect(within(playerRegion).queryByText('Welcome to the show.')).not.toBeInTheDocument()
 
-  // Clicking the previous cue whisper seeks back to the previous sentence.
-  await user.click(within(playerRegion).getByRole('button', { name: 'Hello everyone.' }))
-  expect(audio.currentTime).toBe(1)
-  fireEvent.seeked(audio)
-  expect(within(playerRegion).getByText('1 / 2')).toBeVisible()
-
-  // Hiding all captions enables blind listening hint on the focal card.
-  await user.click(screen.getByRole('button', { name: 'Hide captions' }))
-  expect(within(playerRegion).getByText('Blind listening · Hover to reveal')).toBeVisible()
+  // Clicking the compact cover button toggles playback.
+  const play = vi.spyOn(audio, 'play').mockResolvedValue(undefined)
+  await user.click(within(playerRegion).getByRole('button', { name: 'Play or pause audio' }))
+  expect(play).toHaveBeenCalledOnce()
 
   // Volume popover adjusts volume and toggles mute.
   const volumeTrigger = screen.getByRole('button', { name: 'Volume 100%' })

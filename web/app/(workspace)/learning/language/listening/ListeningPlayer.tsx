@@ -118,7 +118,7 @@ export function ListeningPlayer({
     <>
       <div
         className={audio && !playbackError
-          ? 'relative flex min-h-64 flex-1 flex-col overflow-hidden bg-card'
+          ? 'relative shrink-0 overflow-hidden bg-card'
           : `${styles.stage} relative flex min-h-48 items-center justify-center overflow-hidden bg-slate-950 text-white`}
       >
         {audio && !playbackError ? (
@@ -135,7 +135,6 @@ export function ListeningPlayer({
               media={media}
               playback={playback}
               prompter={audioPrompter}
-              onSeek={onSeek}
             />
           </>
         ) : media.provider === 'youtube' ? (

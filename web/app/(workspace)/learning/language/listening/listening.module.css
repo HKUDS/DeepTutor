@@ -23,6 +23,31 @@
   gap: 16px;
 }
 
+.layout[data-media='audio'] {
+  flex: 1;
+  min-height: 22rem;
+  width: 100%;
+  max-width: 68rem;
+  margin-inline: auto;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 12px;
+}
+
+.layout[data-media='audio'] > section:first-child {
+  order: 2;
+}
+
+.layout[data-media='audio'] > section:last-child {
+  order: 1;
+}
+
+.layout[data-media='audio'] .captions {
+  flex: 1;
+  max-height: none;
+  contain: size;
+}
+
 .stage {
   aspect-ratio: 16 / 9;
   background-image: radial-gradient(ellipse at 50% 38%, #25364a, transparent 74%);
@@ -30,86 +55,75 @@
 
 .audioStage {
   background-color: var(--card);
-  background-image:
-    radial-gradient(ellipse 75% 60% at 50% 32%, color-mix(in srgb, var(--primary) 8%, transparent), transparent 72%),
-    radial-gradient(ellipse 65% 55% at 50% 100%, color-mix(in srgb, var(--muted-foreground) 7%, transparent), transparent 70%);
-  transition: background-image 300ms ease;
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--primary) 5%, transparent),
+    transparent 55%
+  );
 }
 
 .audioStage[data-playing='true'] {
-  background-image:
-    radial-gradient(ellipse 80% 65% at 50% 30%, color-mix(in srgb, var(--primary) 14%, transparent), transparent 72%),
-    radial-gradient(ellipse 70% 55% at 50% 100%, color-mix(in srgb, var(--primary) 6%, transparent), transparent 70%);
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--primary) 9%, transparent),
+    transparent 60%
+  );
 }
 
-.audioDiscRing {
-  position: absolute;
-  inset: -6px;
-  border-radius: 999px;
-  border: 1.5px solid color-mix(in srgb, var(--primary) 26%, transparent);
-  opacity: 0;
-  pointer-events: none;
+.audioMiniWave {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2.5px;
+  height: 15px;
 }
 
-.audioDisc[data-playing='true'] .audioDiscRing {
-  animation: audio-pulse 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
-}
-
-.audioWave {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  height: 24px;
-}
-
-.audioWaveBar {
+.audioMiniBar {
   display: block;
-  width: 3px;
+  width: 2.5px;
   height: 100%;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--primary) 42%, var(--muted-foreground) 20%);
-  transform: scaleY(0.24);
-  transition: transform 280ms ease, background-color 280ms ease;
+  background: currentColor;
+  transform-origin: bottom;
+  animation: audio-mini-wave 0.9s ease-in-out infinite alternate;
 }
 
-.audioWave[data-playing='true'] .audioWaveBar {
-  background: color-mix(in srgb, var(--primary) 72%, transparent);
-  animation: audio-wave 1.15s ease-in-out infinite alternate;
-  animation-delay: var(--bar-delay, 0s);
+.audioMiniBar:nth-child(1) {
+  animation-delay: 0s;
 }
 
-@keyframes audio-pulse {
+.audioMiniBar:nth-child(2) {
+  animation-delay: 0.25s;
+}
+
+.audioMiniBar:nth-child(3) {
+  animation-delay: 0.45s;
+}
+
+@keyframes audio-mini-wave {
   0% {
-    opacity: 0.65;
-    transform: scale(0.95);
+    transform: scaleY(0.32);
   }
 
   100% {
-    opacity: 0;
-    transform: scale(1.42);
-  }
-}
-
-@keyframes audio-wave {
-  0% {
-    transform: scaleY(0.22);
-  }
-
-  100% {
-    transform: scaleY(calc(var(--bar-height, 60%) / 100%));
+    transform: scaleY(1);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .audioDisc[data-playing='true'] .audioDiscRing {
+  .audioMiniBar {
     animation: none;
-    opacity: 0.45;
   }
 
-  .audioWave[data-playing='true'] .audioWaveBar {
-    animation: none;
-    transform: scaleY(calc(var(--bar-height, 60%) / 100%));
+  .audioMiniBar:nth-child(1) {
+    transform: scaleY(0.55);
+  }
+
+  .audioMiniBar:nth-child(2) {
+    transform: scaleY(0.95);
+  }
+
+  .audioMiniBar:nth-child(3) {
+    transform: scaleY(0.7);
   }
 }
 
@@ -370,7 +384,8 @@
   }
 
   .layout[data-media='audio'] {
-    grid-template-columns: minmax(0, 1.35fr) minmax(18rem, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
   }
 
   .stage {
