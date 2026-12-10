@@ -2,7 +2,7 @@ import type { useRouter } from 'next/navigation'
 import { notifyCoWriterChanged } from '@/lib/co-writer-events'
 import { activeWorkspaceId, scopedUrl } from '@/lib/workspace-scope'
 import { deleteCoWriterDocument } from '@/lib/co-writer-api'
-import { createNote, getNote, saveNote, type NotePage, type NoteSummary } from '@/lib/notes-api'
+import { createNote, getNote, listNotes, saveNote, type NotePage, type NoteSummary } from '@/lib/notes-api'
 
 import { noteDraftKey, prepareNoteDestination, restoreNoteDraft, type NoteTreeView } from './useNoteNavigation'
 
@@ -31,7 +31,7 @@ export async function applyPageAction(action: PageAction, {
   updateChild: (page: NotePage, bodyChanged: boolean) => void
   updatePinned: (page: NotePage) => void
   onPageRemoved?: (id: string) => void
-  refreshPages: () => void
+  refreshPages: () => Promise<void> | void
 }) {
   const active = () => isMounted() && activeWorkspaceId() === workspace
   if (!active()) return false
@@ -66,7 +66,7 @@ export async function applyPageAction(action: PageAction, {
           JSON.stringify(child.blocks) !== JSON.stringify(current.blocks)
         updateChild(child, bodyChanged)
       }
-      refreshPages()
+      await refreshPages()
       return false
     }
     if (onPageRemoved) {
@@ -90,11 +90,11 @@ async function loadDestination(
   workspace: string,
   owner: string | null
 ) {
-  const remaining = pages.filter(p => p.id !== target.id).map(p =>
-    p.parent_id === target.id ? { ...p, parent_id: target.parent_id } : p
-  )
-  const parent = target.parent_id
-    ? await loadExistingPage(target.parent_id, owner).catch(() => null)
-    : null
+  const [listed, parent] = await Promise.all([
+    listNotes().then(r => r.documents).catch(() => null),
+    target.parent_id ? loadExistingPage(target.parent_id, owner).catch(() => null) : null,
+  ])
+  // Never hand off client-guessed promoted children with stale pre-delete revisions.
+  const remaining = listed ?? pages.filter(p => p.id !== target.id && p.parent_id !== target.id)
   return { ...parent, doc: parent?.doc, pages: remaining, workspace, treeOpen }
 }

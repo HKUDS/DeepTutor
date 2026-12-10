@@ -368,3 +368,76 @@ it('passes the post-flush pages snapshot when switching pages after a title edit
     ])
   )
 })
+
+it('pins a promoted child with its server-confirmed revision while the destination page list is still pending', async () => {
+  const grandparent: NotePage = { ...page, id: 'grandparent1', title: 'Grandparent', parent_id: null, revision: 1 }
+  const parent: NotePage = { ...page, id: 'parent123456', title: 'Parent', parent_id: grandparent.id, revision: 1 }
+  const child: NotePage = { ...page, id: 'child1234567', title: 'Child', parent_id: parent.id, revision: 1 }
+  const promotedChild: NotePage = { ...child, parent_id: grandparent.id, revision: 2 }
+  const pinnedChild: NotePage = { ...promotedChild, pinned: true, revision: 3 }
+
+  let resolveDestinationList!: (value: { documents: (NotePage & { preview: string })[] }) => void
+  vi.mocked(getNote).mockImplementation(async id =>
+    id === grandparent.id ? { ...grandparent } : { ...parent }
+  )
+  vi.mocked(listNotes)
+    // Initial tree load on Parent
+    .mockResolvedValueOnce({
+      documents: [
+        { ...grandparent, preview: '' },
+        { ...parent, preview: '' },
+        { ...child, preview: '' },
+      ],
+    })
+    // Server-confirmed summaries fetched during loadDestination after deleting Parent
+    .mockResolvedValueOnce({
+      documents: [
+        { ...grandparent, preview: '' },
+        { ...promotedChild, preview: '' },
+      ],
+    })
+    // Delayed background listNotes() on destination Grandparent mount
+    .mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          resolveDestinationList = resolve
+        })
+    )
+  const remove = vi.spyOn(coWriter, 'deleteCoWriterDocument').mockResolvedValue(true)
+  vi.mocked(saveNote).mockResolvedValue(pinnedChild)
+
+  const parentView = render(<NoteWorkspace docId={parent.id} />)
+  await screen.findByTestId('editor-snapshot')
+  fireEvent.click(screen.getByRole('button', { name: 'Page tree' }))
+  await screen.findByRole('link', { name: 'Child' })
+
+  fireEvent.click(screen.getByRole('button', { name: 'More page actions' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete current page' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete page' }))
+
+  await waitFor(() => expect(remove).toHaveBeenCalledWith(parent.id))
+  await waitFor(() =>
+    expect(router.replace).toHaveBeenCalledWith(expect.stringContaining(`/co-writer/${grandparent.id}`), {
+      scroll: false,
+    })
+  )
+  parentView.unmount()
+
+  render(<NoteWorkspace docId={grandparent.id} />)
+  const promotedLink = await screen.findByRole('link', { name: 'Child' })
+  fireEvent.contextMenu(promotedLink)
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Pin to top' }))
+
+  await waitFor(() =>
+    expect(saveNote).toHaveBeenCalledWith(child.id, {
+      pinned: true,
+      expected_revision: 2,
+    })
+  )
+  resolveDestinationList({
+    documents: [
+      { ...grandparent, preview: '' },
+      { ...pinnedChild, preview: '' },
+    ],
+  })
+})

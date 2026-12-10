@@ -131,11 +131,13 @@ export default function NoteWorkspace({
       })
       .catch(e => setError(String(e)))
   }, [docId])
-  const refreshPages = useCallback(() => {
-    void listNotes()
-      .then(r => setPages(r.documents))
-      .catch(e => setError(String(e)))
-  }, [])
+  const refreshPages = useCallback(
+    () =>
+      listNotes()
+        .then(r => setPages(r.documents))
+        .catch(e => setError(String(e))),
+    []
+  )
   const persistDraft = useCallback(() => {
     if (draftKey && latest.current)
       browserStorage.writeRaw(
