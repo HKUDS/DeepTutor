@@ -11,8 +11,38 @@ export type ListeningMedia = SchemaListeningSession['media']
 export type ListeningImport = { url: string } | { file: File; kind: 'audio' | 'video' }
 
 const AUDIO_EXTENSIONS = ['mp3', 'm4a', 'aac', 'wav', 'ogg', 'oga', 'opus', 'flac']
+const VIDEO_EXTENSIONS = ['mp4', 'webm', 'mov', 'm4v', 'mkv']
 
 export const audioFileAccept = ['audio/*', ...AUDIO_EXTENSIONS.map(extension => `.${extension}`)].join(',')
+export const videoFileAccept = ['video/*', ...VIDEO_EXTENSIONS.map(extension => `.${extension}`)].join(',')
+
+export type DetectedLinkSource = 'youtube' | 'bilibili' | 'audio' | null
+
+export function detectLinkSource(value: string): DetectedLinkSource {
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  if (isAudioLink(trimmed)) return 'audio'
+  try {
+    const parsed = new URL(trimmed)
+    if (!['https:', 'http:'].includes(parsed.protocol)) return null
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '')
+    if (host === 'youtu.be' || host === 'youtube.com' || host.endsWith('.youtube.com')) return 'youtube'
+    if (host === 'bilibili.com' || host.endsWith('.bilibili.com') || host === 'b23.tv') return 'bilibili'
+    return null
+  } catch {
+    return null
+  }
+}
+
+export function detectLocalMediaKind(file: File): 'audio' | 'video' | null {
+  if (file.type.startsWith('audio/')) return 'audio'
+  if (file.type.startsWith('video/')) return 'video'
+  const extension = file.name.match(/\.([a-z0-9]+)$/i)?.[1].toLowerCase()
+  if (!extension) return null
+  if (AUDIO_EXTENSIONS.includes(extension)) return 'audio'
+  if (VIDEO_EXTENSIONS.includes(extension)) return 'video'
+  return null
+}
 
 export function isAudioLink(value: string): boolean {
   try {
@@ -201,14 +231,15 @@ export function cancelListeningTranslations(sessionId: string) {
   return requestVoid(`${listeningTranslationsUrl(sessionId)}/cancel`, { method: 'POST' })
 }
 
-async function readTranslationSse(
+async function readSseStream<T extends { type: string }>(
   response: Response,
-  onEvent: (event: ListeningTranslationStreamEvent) => void,
+  fallbackMessage: string,
+  onEvent: (event: T) => void,
 ): Promise<void> {
   if (!response.ok) {
     throw new ApiError({
       code: `http_${response.status}`,
-      message: response.statusText || 'Subtitle translation request failed',
+      message: response.statusText || fallbackMessage,
       retryable: response.status >= 500,
       scope: 'network',
       status: response.status,
@@ -227,7 +258,7 @@ async function readTranslationSse(
       .map(line => line.slice(5).trimStart())
     if (dataLines.length === 0) return
     try {
-      const parsed = JSON.parse(dataLines.join('\n')) as ListeningTranslationStreamEvent
+      const parsed = JSON.parse(dataLines.join('\n')) as T
       if (parsed && typeof parsed.type === 'string') onEvent(parsed)
     } catch {
       // Ignore malformed SSE fragments.
@@ -266,7 +297,7 @@ export async function streamListeningTranslations(
     body: JSON.stringify(payload),
     signal,
   })
-  await readTranslationSse(response, onEvent)
+  await readSseStream(response, 'Subtitle translation request failed', onEvent)
 }
 
 export async function subscribeListeningTranslations(
@@ -280,7 +311,75 @@ export async function subscribeListeningTranslations(
     cache: 'no-store',
     signal,
   })
-  await readTranslationSse(response, onEvent)
+  await readSseStream(response, 'Subtitle translation request failed', onEvent)
+}
+
+export type ListeningTranscriptionStage = 'idle' | 'downloading' | 'extracting' | 'transcribing'
+
+export type ListeningTranscriptionStatus = {
+  active: boolean
+  stage: ListeningTranscriptionStage
+  completed: number
+  total: number
+}
+
+export type ListeningTranscriptionStreamEvent =
+  | { type: 'start'; stage: ListeningTranscriptionStage; completed: number; total: number }
+  | { type: 'progress'; stage: ListeningTranscriptionStage; completed: number; total: number }
+  | { type: 'done'; track: ListeningCaptionTrack | null; completed: number; total: number }
+  | { type: 'error'; code?: string; message: string }
+
+function listeningTranscriptionUrl(sessionId: string) {
+  return `/api/listening/sessions/${encodeURIComponent(sessionId)}/captions/transcribe`
+}
+
+export async function loadListeningTranscriptionStatus(
+  sessionId: string,
+  signal: AbortSignal,
+): Promise<ListeningTranscriptionStatus> {
+  const response = await requestJson<ListeningTranscriptionStatus | null>(
+    listeningTranscriptionUrl(sessionId),
+    { signal, cache: 'no-store' },
+  )
+  return {
+    active: Boolean(response?.active),
+    stage: response?.stage ?? 'idle',
+    completed: response?.completed ?? 0,
+    total: response?.total ?? 0,
+  }
+}
+
+export function cancelListeningTranscription(sessionId: string) {
+  return requestVoid(`${listeningTranscriptionUrl(sessionId)}/cancel`, { method: 'POST' })
+}
+
+export async function streamListeningTranscription(
+  sessionId: string,
+  onEvent: (event: ListeningTranscriptionStreamEvent) => void,
+  signal: AbortSignal,
+  payload?: { language?: string },
+): Promise<void> {
+  const response = await apiFetch(`${listeningTranscriptionUrl(sessionId)}/stream`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    body: JSON.stringify(payload ?? {}),
+    signal,
+  })
+  await readSseStream(response, 'Caption generation request failed', onEvent)
+}
+
+export async function subscribeListeningTranscription(
+  sessionId: string,
+  onEvent: (event: ListeningTranscriptionStreamEvent) => void,
+  signal: AbortSignal,
+): Promise<void> {
+  const response = await apiFetch(`${listeningTranscriptionUrl(sessionId)}/stream`, {
+    method: 'GET',
+    headers: { Accept: 'text/event-stream' },
+    cache: 'no-store',
+    signal,
+  })
+  await readSseStream(response, 'Caption generation request failed', onEvent)
 }
 
 export function formatCueTime(seconds: number) {

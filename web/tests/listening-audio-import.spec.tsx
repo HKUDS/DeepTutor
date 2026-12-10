@@ -1091,3 +1091,35 @@ it('analyzes connected speech inline, caches per session, and hides controls in 
   expect(screen.queryByRole('region', { name: 'Pronunciation guide' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /pronunciation guide/i })).not.toBeInTheDocument()
 })
+
+it('shows detected link source badges and supports drag-and-drop media import', async () => {
+  const api = vi.mocked(requestJson)
+  api.mockResolvedValueOnce({
+    session_id: 'dropped-video', media: { provider: 'local', kind: 'video', name: 'lesson.mp4' },
+  })
+  const { container } = render(<ListeningPage />)
+  const linkInput = screen.getByRole('textbox', { name: 'Listening material link' })
+
+  fireEvent.change(linkInput, { target: { value: 'https://youtu.be/dQw4w9WgXcQ' } })
+  expect(screen.getByText('YouTube')).toBeVisible()
+
+  fireEvent.change(linkInput, { target: { value: 'https://www.bilibili.com/video/BV1ab411C7mD/' } })
+  expect(screen.getByText('Bilibili')).toBeVisible()
+
+  fireEvent.change(linkInput, { target: { value: 'https://example.com/podcast.mp3' } })
+  expect(screen.getByText('Audio link')).toBeVisible()
+
+  const dropzone = container.querySelector<HTMLElement>('[data-dragging]')!
+  const invalidFile = new File(['hello'], 'notes.txt', { type: 'text/plain' })
+  fireEvent.drop(dropzone, { dataTransfer: { files: [invalidFile] } })
+  expect(screen.getByRole('alert')).toHaveTextContent('Choose a supported audio or video file')
+
+  const droppedVideo = new File(['video'], 'lesson.mp4', { type: 'video/mp4' })
+  fireEvent.dragEnter(dropzone, { dataTransfer: { files: [droppedVideo] } })
+  expect(dropzone).toHaveAttribute('data-dragging', 'true')
+  fireEvent.drop(dropzone, { dataTransfer: { files: [droppedVideo] } })
+  expect(await screen.findByLabelText('lesson.mp4')).toBeInTheDocument()
+  const body = api.mock.calls[0][1]?.body as FormData
+  expect(body.get('file')).toBe(droppedVideo)
+  expect(body.get('kind')).toBe('video')
+})

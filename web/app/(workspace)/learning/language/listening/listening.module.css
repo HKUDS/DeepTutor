@@ -12,8 +12,9 @@
 
 .firstImport {
   align-self: center;
-  width: min(100%, 40rem);
+  width: min(100%, 44rem);
   margin-block: auto;
+  padding-block: clamp(0.75rem, 3vh, 2.25rem);
 }
 
 .layout {

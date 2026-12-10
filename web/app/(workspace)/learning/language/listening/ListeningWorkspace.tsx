@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowLeft, Check, Clock, Ellipsis, ExternalLink, Eye, EyeOff, FolderOpen, Headphones, Languages, Loader2, Repeat1 } from 'lucide-react'
+import { ArrowLeft, Check, Clock, Ellipsis, ExternalLink, Eye, EyeOff, Languages, Loader2, Repeat1, Sparkles } from 'lucide-react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FeaturePage, PageHeader, pageActionClass } from '@/components/layout/FeaturePage'
@@ -19,6 +19,7 @@ import { useCaptionNavigation } from './CaptionNavigation'
 import { CaptionOffsetEditor } from './CaptionOffsetEditor'
 import { CaptionRangeEditor, type CaptionRangeDraft, type CaptionRangeEndpoint } from './CaptionRangeEditor'
 import { ListeningCaptionList, type CaptionHiddenMode } from './ListeningCaptionList'
+import { ListeningImportCard } from './ListeningImportCard'
 import { ListeningPlayer } from './ListeningPlayer'
 import type { ListeningPlayback, ReportListeningPlayback } from './ListeningPlaybackControls'
 import { ListeningShortcutsPopover } from './ListeningShortcutsPopover'
@@ -27,19 +28,23 @@ import { isPredominantlyChinese, readCaptionFile, splitCaptionTranslation } from
 import { captionRangeTimes, formatCaptionOffset, normalizeCaptionOffset, shiftCaptionCues } from './caption-timing'
 import {
   analyzeListeningSpeech,
-  audioFileAccept,
+  cancelListeningTranscription,
   cancelListeningTranslations,
   createListeningSession,
+  detectLocalMediaKind,
   listeningFileUrl,
   loadListeningCaptionTrack,
   loadListeningCaptions,
   loadListeningSpeechAnalyses,
+  loadListeningTranscriptionStatus,
   loadListeningTranslations,
   normalizeSpeechSentence,
   PLAYBACK_RANGE_MARKERS,
   removeListeningCaptionTrack,
   saveListeningCaptionTrack,
+  streamListeningTranscription,
   streamListeningTranslations,
+  subscribeListeningTranscription,
   subscribeListeningTranslations,
   type ListeningCaptions,
   type ListeningCaptionTrack,
@@ -47,6 +52,8 @@ import {
   type ListeningMedia,
   type ListeningSource,
   type ListeningSpeechAnalysis,
+  type ListeningTranscriptionStage,
+  type ListeningTranscriptionStreamEvent,
   type ListeningTranslationStreamEvent,
 } from './media'
 import styles from './listening.module.css'
@@ -217,9 +224,20 @@ function ListeningSourceMenu({ url }: { url: string }) {
   )
 }
 
-function ImportedCaptionBar({ name, pendingLabel, onReplace, onRemove }: {
+function ImportedCaptionBar({
+  name,
+  pendingLabel,
+  transcribingLabel,
+  onCancelTranscribe,
+  onRegenerate,
+  onReplace,
+  onRemove,
+}: {
   name: string
   pendingLabel: string
+  transcribingLabel?: string
+  onCancelTranscribe?: () => void
+  onRegenerate?: () => void
   onReplace: () => void
   onRemove: () => void
 }) {
@@ -230,15 +248,26 @@ function ImportedCaptionBar({ name, pendingLabel, onReplace, onRemove }: {
   const label = t('languageLearning.listening.captionActions')
   const replaceLabel = t('languageLearning.listening.replaceCaptions')
   const extensionIndex = name.lastIndexOf('.')
+  const busy = Boolean(pendingLabel || transcribingLabel)
 
   return (
     <div className="ml-auto flex items-center justify-end gap-2">
-      {pendingLabel && (
+      {transcribingLabel ? (
+        <div className="flex items-center gap-1.5" role="status">
+          <Loader2 size={15} aria-hidden className="shrink-0 animate-spin text-primary" />
+          <span className="text-xs text-muted-foreground tabular-nums">{transcribingLabel}</span>
+          {onCancelTranscribe && (
+            <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={onCancelTranscribe}>
+              {t('Cancel')}
+            </Button>
+          )}
+        </div>
+      ) : pendingLabel ? (
         <>
           <Loader2 size={15} aria-hidden className="shrink-0 animate-spin text-muted-foreground" />
           <span className="sr-only" role="status">{pendingLabel}</span>
         </>
-      )}
+      ) : null}
       <div
         ref={rootRef}
         className="relative shrink-0"
@@ -271,16 +300,34 @@ function ImportedCaptionBar({ name, pendingLabel, onReplace, onRemove }: {
               <span aria-hidden className="shrink-0">{name.slice(extensionIndex)}</span>
             </p>
             <div role="separator" className="dt-menu-divider" />
+            {onRegenerate && (
+              <button
+                type="button"
+                role="menuitem"
+                tabIndex={-1}
+                aria-disabled={busy}
+                className="dt-menu-item aria-disabled:opacity-50"
+                onClick={() => {
+                  if (busy) return
+                  setOpen(false)
+                  triggerRef.current?.focus()
+                  onRegenerate()
+                }}
+              >
+                <Sparkles size={15} aria-hidden className="shrink-0" />
+                <span>{t('languageLearning.listening.regenerateCaptions')}</span>
+              </button>
+            )}
             <button
               type="button"
               role="menuitem"
               tabIndex={-1}
               aria-label={replaceLabel}
               aria-describedby="listening-replacement-formats"
-              aria-disabled={Boolean(pendingLabel)}
+              aria-disabled={busy}
               className="dt-menu-item aria-disabled:opacity-50"
               onClick={() => {
-                if (pendingLabel) return
+                if (busy) return
                 setOpen(false)
                 triggerRef.current?.focus()
                 onReplace()
@@ -297,10 +344,10 @@ function ImportedCaptionBar({ name, pendingLabel, onReplace, onRemove }: {
               type="button"
               role="menuitem"
               tabIndex={-1}
-              aria-disabled={Boolean(pendingLabel)}
+              aria-disabled={busy}
               className="dt-menu-item aria-disabled:opacity-50"
               onClick={() => {
-                if (pendingLabel) return
+                if (busy) return
                 setOpen(false)
                 triggerRef.current?.focus()
                 onRemove()
@@ -318,8 +365,6 @@ function ImportedCaptionBar({ name, pendingLabel, onReplace, onRemove }: {
 export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   const { t, i18n } = useTranslation()
   const router = useRouter()
-  const audioInput = useRef<HTMLInputElement>(null)
-  const videoInput = useRef<HTMLInputElement>(null)
   const captionInput = useRef<HTMLInputElement>(null)
   const rangeTrigger = useRef<HTMLButtonElement>(null)
   const offsetTrigger = useRef<HTMLButtonElement>(null)
@@ -333,6 +378,7 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   const offsetSaveRequest = useRef<AbortController | null>(null)
   const speechRequests = useRef<Map<string, AbortController>>(new Map())
   const translationRequest = useRef<AbortController | null>(null)
+  const transcriptionRequest = useRef<AbortController | null>(null)
   const [session, setSession] = useState<{ id: string; media: ListeningMedia; title?: string } | null>(null)
   const [loadError, setLoadError] = useState(false)
   const [failedMedia, setFailedMedia] = useState<ListeningMedia | null>(null)
@@ -358,12 +404,20 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   const [translatingCaptions, setTranslatingCaptions] = useState(false)
   const [translationProgress, setTranslationProgress] = useState<{ completed: number; total: number } | null>(null)
   const [translationErrorKey, setTranslationErrorKey] = useState<string | null>(null)
+  const [transcribingCaptions, setTranscribingCaptions] = useState(false)
+  const [transcriptionProgress, setTranscriptionProgress] = useState<{
+    stage: ListeningTranscriptionStage
+    completed: number
+    total: number
+  } | null>(null)
+  const [transcriptionErrorKey, setTranscriptionErrorKey] = useState<string | null>(null)
   const captionSessionId = session?.id
   const activeCaptionImport = captionImport?.sessionId === captionSessionId ? captionImport : null
   const media = session?.media ?? null
   const localMedia = media?.provider === 'local' ? media : null
   const remoteVideo = media?.provider === 'youtube' || media?.provider === 'bilibili' ? media : null
   const audioLink = media?.provider === 'audio-link' ? media : null
+  const canTranscribeMedia = Boolean(localMedia || audioLink)
   const audio = audioLink ?? (localMedia?.kind === 'audio' ? localMedia : null)
   const localUrl = localMedia && session ? listeningFileUrl(session.id) : undefined
   const audioUrl = audioLink?.url ?? localUrl
@@ -553,6 +607,15 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
     const file = event.currentTarget.files?.[0]
     event.currentTarget.value = ''
     if (file) void importMedia({ file, kind })
+  }
+
+  function dropFile(file: File) {
+    const kind = detectLocalMediaKind(file)
+    if (!kind) {
+      setImportError('languageLearning.listening.invalidMediaFile')
+      return
+    }
+    void importMedia({ file, kind })
   }
 
   function importLink(event: FormEvent<HTMLFormElement>) {
@@ -768,6 +831,11 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
     setTranslatingCaptions(false)
     setTranslationProgress(null)
     setTranslationErrorKey(null)
+    transcriptionRequest.current?.abort()
+    transcriptionRequest.current = null
+    setTranscribingCaptions(false)
+    setTranscriptionProgress(null)
+    setTranscriptionErrorKey(null)
   }, [captionSessionId])
 
   useEffect(() => () => {
@@ -937,6 +1005,129 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
     )
   }, [attachTranslationStream, captionSessionId, missingTranslationCount, translatableSentences, translatingCaptions])
 
+  const attachTranscriptionStream = useCallback((
+    sessionIdToAttach: string,
+    openStream: (
+      onEvent: (event: ListeningTranscriptionStreamEvent) => void,
+      signal: AbortSignal,
+    ) => Promise<void>,
+    initialProgress: { stage: ListeningTranscriptionStage; completed: number; total: number },
+  ) => {
+    transcriptionRequest.current?.abort()
+    const controller = new AbortController()
+    transcriptionRequest.current = controller
+    setTranscribingCaptions(true)
+    setTranscriptionErrorKey(null)
+    setTranscriptionProgress(initialProgress)
+    let finishedCleanly = false
+
+    void openStream(
+      (event) => {
+        if (controller.signal.aborted) return
+        if (event.type === 'start' || event.type === 'progress') {
+          setTranscriptionProgress({
+            stage: event.stage,
+            completed: event.completed,
+            total: event.total,
+          })
+        } else if (event.type === 'done') {
+          finishedCleanly = true
+          if (event.track) {
+            setCaptionImport({ sessionId: sessionIdToAttach, status: 'ready', track: event.track })
+            setSpeechAnalyses({})
+            setExpandedSpeechKeys(new Set())
+            setSpeechErrors({})
+            setCaptionTranslations({})
+            setTranslationErrorKey(null)
+          }
+        } else if (event.type === 'error') {
+          finishedCleanly = true
+          const keyByCode: Record<string, string> = {
+            stt_not_configured: 'languageLearning.listening.transcribeNoModel',
+            ffmpeg_missing: 'languageLearning.listening.transcribeNoFfmpeg',
+            no_speech: 'languageLearning.listening.transcribeNoSpeech',
+            audio_download_failed: 'languageLearning.listening.transcribeDownloadError',
+            audio_too_large: 'languageLearning.listening.transcribeDownloadError',
+          }
+          setTranscriptionErrorKey(
+            (event.code && keyByCode[event.code]) || 'languageLearning.listening.transcribeError',
+          )
+        }
+      },
+      controller.signal,
+    ).catch(() => {
+      if (controller.signal.aborted) return
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+      setTranscriptionErrorKey('languageLearning.listening.transcribeError')
+    }).finally(() => {
+      if (transcriptionRequest.current === controller) {
+        transcriptionRequest.current = null
+      }
+      if (finishedCleanly || controller.signal.aborted || (typeof document !== 'undefined' && document.visibilityState !== 'hidden')) {
+        setTranscribingCaptions(false)
+        setTranscriptionProgress(null)
+      }
+    })
+  }, [])
+
+  const syncTranscriptionState = useCallback((sessionIdToSync: string, signal: AbortSignal) => {
+    void loadListeningTranscriptionStatus(sessionIdToSync, signal).then(
+      (state) => {
+        if (signal.aborted) return
+        if (state.active) {
+          if (!transcriptionRequest.current) {
+            attachTranscriptionStream(
+              sessionIdToSync,
+              (onEvent, streamSignal) => subscribeListeningTranscription(sessionIdToSync, onEvent, streamSignal),
+              { stage: state.stage, completed: state.completed, total: state.total },
+            )
+          }
+        } else if (!transcriptionRequest.current) {
+          setTranscribingCaptions(false)
+          setTranscriptionProgress(null)
+        }
+      },
+      () => {},
+    )
+  }, [attachTranscriptionStream])
+
+  useEffect(() => {
+    if (!captionSessionId || !canTranscribeMedia) return
+    const request = new AbortController()
+    syncTranscriptionState(captionSessionId, request.signal)
+
+    const onVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        syncTranscriptionState(captionSessionId, request.signal)
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibilityOrFocus)
+    window.addEventListener('focus', onVisibilityOrFocus)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityOrFocus)
+      window.removeEventListener('focus', onVisibilityOrFocus)
+      request.abort()
+    }
+  }, [captionSessionId, canTranscribeMedia, syncTranscriptionState])
+
+  const startCaptionTranscription = useCallback(() => {
+    if (!captionSessionId || !canTranscribeMedia || transcribingCaptions) return
+    attachTranscriptionStream(
+      captionSessionId,
+      (onEvent, signal) => streamListeningTranscription(captionSessionId, onEvent, signal),
+      { stage: audioLink ? 'downloading' : 'extracting', completed: 0, total: 0 },
+    )
+  }, [attachTranscriptionStream, audioLink, canTranscribeMedia, captionSessionId, transcribingCaptions])
+
+  const cancelCaptionTranscription = useCallback(() => {
+    if (!captionSessionId) return
+    transcriptionRequest.current?.abort()
+    transcriptionRequest.current = null
+    setTranscribingCaptions(false)
+    setTranscriptionProgress(null)
+    void cancelListeningTranscription(captionSessionId).catch(() => {})
+  }, [captionSessionId])
+
   const captionSourceText = useCallback((index: number) => {
     const cue = captionRows[index]
     if (!cue) return ''
@@ -1077,6 +1268,22 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   const pendingCaptionLabel = activeCaptionImport?.status === 'importing'
     ? t('languageLearning.listening.importing')
     : activeCaptionImport?.status === 'removing' ? t('Saving…') : ''
+  const transcribingLabel = useMemo(() => {
+    if (!transcribingCaptions) return ''
+    if (transcriptionProgress?.stage === 'downloading') {
+      return t('languageLearning.listening.transcribingDownloading')
+    }
+    if (transcriptionProgress?.stage === 'extracting') {
+      return t('languageLearning.listening.transcribingExtracting')
+    }
+    if (transcriptionProgress && transcriptionProgress.total > 0) {
+      return t('languageLearning.listening.transcribingProgress', {
+        completed: transcriptionProgress.completed,
+        total: transcriptionProgress.total,
+      })
+    }
+    return t('languageLearning.listening.transcribing')
+  }, [t, transcribingCaptions, transcriptionProgress])
   const captionErrorKey = activeCaptionImport?.status === 'invalid-file'
     ? 'languageLearning.listening.invalidCaptionFile'
     : activeCaptionImport?.status === 'save-error'
@@ -1103,42 +1310,16 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
       {openingSession && <p role="status">{t('languageLearning.listening.openingSession')}</p>}
       {loadError && !session && <p role="alert" className="mb-3 text-sm text-destructive">{t('languageLearning.listening.sessionError')}</p>}
       {showImport && (
-        <section
-          aria-labelledby="listening-import-heading"
-          className={`${styles.firstImport} rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-6`}
-        >
-          <h2 id="listening-import-heading" className="mb-4 text-lg font-semibold">
-            {t('languageLearning.listening.importMedia')}
-          </h2>
-          <form className="flex flex-wrap items-stretch gap-2" onSubmit={importLink}>
-            <label htmlFor="listening-media-link" className="sr-only">{t('languageLearning.listening.mediaLink')}</label>
-            <input
-              id="listening-media-link"
-              type="url"
-              value={url}
-              maxLength={2048}
-              placeholder={t('languageLearning.listening.linkPlaceholder')}
-              onChange={event => setUrl(event.target.value)}
-              className="min-h-11 min-w-0 flex-[1_1_16rem] rounded-lg border border-border bg-background px-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
-            />
-            <button type="submit" disabled={importing || !url.trim()} className={pageActionClass()}>
-              {t(importing ? 'languageLearning.listening.importing' : 'languageLearning.listening.importLink')}
-            </button>
-          </form>
-          <input ref={audioInput} type="file" accept={audioFileAccept} hidden onChange={event => selectFile(event, 'audio')} />
-          <input ref={videoInput} type="file" accept="video/*,.mp4,.webm,.mov" hidden onChange={event => selectFile(event, 'video')} />
-          <div className="mt-4 flex flex-wrap gap-2">
-            <button type="button" disabled={importing} className={pageActionClass('secondary')} onClick={() => audioInput.current?.click()}>
-              <Headphones size={15} aria-hidden />
-              {t('languageLearning.listening.chooseAudio')}
-            </button>
-            <button type="button" disabled={importing} className={pageActionClass('secondary')} onClick={() => videoInput.current?.click()}>
-              <FolderOpen size={15} aria-hidden />
-              {t('languageLearning.listening.chooseVideo')}
-            </button>
-          </div>
-          {importError && <p role="alert" className="mt-3 text-sm text-destructive">{t(importError)}</p>}
-        </section>
+        <ListeningImportCard
+          url={url}
+          onUrlChange={setUrl}
+          importing={importing}
+          importError={importError}
+          onImportLink={importLink}
+          onSelectFile={selectFile}
+          onDropFile={dropFile}
+          className={styles.firstImport}
+        />
       )}
       {media && (
         <div className={styles.layout}>
@@ -1292,27 +1473,56 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
                 <ImportedCaptionBar
                   name={importedTrack.name}
                   pendingLabel={pendingCaptionLabel}
+                  transcribingLabel={transcribingLabel}
+                  onCancelTranscribe={transcribingCaptions ? cancelCaptionTranscription : undefined}
+                  onRegenerate={canTranscribeMedia ? startCaptionTranscription : undefined}
                   onReplace={() => captionInput.current?.click()}
                   onRemove={() => void changeCaptionFile()}
                 />
               ) : (
-                <div className={hasCaptions ? 'ml-auto flex justify-end' : 'flex flex-col items-center gap-2'}>
-                  <Button
-                    ref={button => {
-                      if (button && focusCaptionImport.current) {
-                        focusCaptionImport.current = false
-                        button.focus()
-                      }
-                    }}
-                    aria-describedby={hasCaptions ? undefined : 'listening-caption-formats'}
-                    variant={hasCaptions ? 'secondary' : 'primary'}
-                    size={hasCaptions ? 'sm' : 'lg'}
-                    className={hasCaptions ? undefined : 'px-7'}
-                    disabled={loadingCaptionTrack || Boolean(pendingCaptionLabel)}
-                    onClick={() => captionInput.current?.click()}
-                  >
-                    {pendingCaptionLabel || t('languageLearning.listening.importCaptions')}
-                  </Button>
+                <div className={hasCaptions ? 'ml-auto flex justify-end' : 'flex flex-col items-center gap-3'}>
+                  {!hasCaptions && canTranscribeMedia && transcribingCaptions ? (
+                    <div className="flex flex-col items-center gap-2" role="status">
+                      <div className="flex items-center gap-2 text-sm font-medium text-foreground tabular-nums">
+                        <Loader2 size={16} aria-hidden className="animate-spin text-primary" />
+                        <span>{transcribingLabel}</span>
+                      </div>
+                      <Button variant="secondary" size="sm" onClick={cancelCaptionTranscription}>
+                        {t('Cancel')}
+                      </Button>
+                    </div>
+                  ) : (
+                    <div className={hasCaptions ? 'flex items-center gap-2' : 'flex flex-wrap items-center justify-center gap-2'}>
+                      {!hasCaptions && canTranscribeMedia && (
+                        <Button
+                          variant="primary"
+                          size="lg"
+                          className="gap-2 px-6"
+                          disabled={loadingCaptionTrack || Boolean(pendingCaptionLabel)}
+                          onClick={startCaptionTranscription}
+                        >
+                          <Sparkles size={16} aria-hidden />
+                          {t('languageLearning.listening.generateCaptions')}
+                        </Button>
+                      )}
+                      <Button
+                        ref={button => {
+                          if (button && focusCaptionImport.current) {
+                            focusCaptionImport.current = false
+                            button.focus()
+                          }
+                        }}
+                        aria-describedby={hasCaptions ? undefined : 'listening-caption-formats'}
+                        variant={hasCaptions || canTranscribeMedia ? 'secondary' : 'primary'}
+                        size={hasCaptions ? 'sm' : 'lg'}
+                        className={hasCaptions ? undefined : 'px-7'}
+                        disabled={loadingCaptionTrack || Boolean(pendingCaptionLabel)}
+                        onClick={() => captionInput.current?.click()}
+                      >
+                        {pendingCaptionLabel || t('languageLearning.listening.importCaptions')}
+                      </Button>
+                    </div>
+                  )}
                   {!hasCaptions && (
                     <p id="listening-caption-formats" className="text-sm text-muted-foreground">
                       {t('languageLearning.listening.captionFormats')}
@@ -1320,12 +1530,12 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
                   )}
                 </div>
               )}
-              {(captionErrorKey || translationErrorKey) && (
+              {(captionErrorKey || translationErrorKey || transcriptionErrorKey) && (
                 <p
                   role="alert"
                   className={`text-sm text-destructive${hasCaptions ? ' mt-2 basis-full' : ''}`}
                 >
-                  {t(captionErrorKey || translationErrorKey!)}
+                  {t(captionErrorKey || transcriptionErrorKey || translationErrorKey!)}
                 </p>
               )}
               {offsetEditorOpen && hasCaptions && media.provider !== 'bilibili' && (
