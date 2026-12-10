@@ -8,6 +8,10 @@ is therefore written to the model and must never leak into the reply.
 
 from __future__ import annotations
 
+from zoneinfo import ZoneInfo
+
+from deeptutor.services.companion.contracts import TRIGGER_TYPES, Trigger
+
 _BRIEF_TAG = "companion_brief"
 
 _DELIVERY_RULES = """\
@@ -19,7 +23,7 @@ Write the message you send the user right now, in your own voice.
 
 
 class UnsupportedTriggerError(ValueError):
-    """Raised for a trigger type this module has no brief for."""
+    """Raised for a trigger type outside the shared trigger vocabulary."""
 
 
 def _wrap(body: str) -> str:
@@ -58,14 +62,29 @@ def proactive_brief(
     *scheduled_local* is the promised time already formatted in the user's
     timezone, e.g. ``"20:00"``.
     """
-    content = content.strip()
+    # The content is the user's own text; it must not be able to close the brief.
+    content = content.replace(f"</{_BRIEF_TAG}>", "").strip()
     if not content:
         raise ValueError("A proactive brief needs the agreement content")
     if trigger_type == "reminder":
         return _wrap(_reminder_brief(content, scheduled_local, is_late))
-    if trigger_type == "custom":
+    if trigger_type in TRIGGER_TYPES:
+        # daily_question and weekly_summary have no dedicated brief yet. Raising
+        # would make the scheduler retry an event that can never succeed.
         return _wrap(_custom_brief(content))
     raise UnsupportedTriggerError(f"No brief for trigger type {trigger_type!r}")
+
+
+def brief_for_trigger(trigger: Trigger, timezone_name: str) -> str:
+    """The brief for a :class:`Trigger` handed over by the scheduler, with the
+    promised time shown in *timezone_name*."""
+    scheduled_local = trigger.scheduled_at.astimezone(ZoneInfo(timezone_name)).strftime("%H:%M")
+    return proactive_brief(
+        trigger.trigger_type,
+        trigger.prompt,
+        scheduled_local=scheduled_local,
+        is_late=trigger.is_late,
+    )
 
 
 def greeting_brief() -> str:
@@ -76,10 +95,10 @@ def greeting_brief() -> str:
         "what you can do together:\n"
         "- chat about anything they're studying, and explain or quiz when they want;\n"
         '- keep promises — tell you a time (e.g. "remind me at 8 tonight to review '
-        "chapter 3\") and you'll come find them, here or on WeChat / Feishu;\n"
+        "chapter 3\") and you'll come find them;\n"
         "- a daily question picked from what they got wrong or need to review.\n"
         "End with one easy question that invites a reply."
     )
 
 
-__all__ = ["UnsupportedTriggerError", "greeting_brief", "proactive_brief"]
+__all__ = ["UnsupportedTriggerError", "brief_for_trigger", "greeting_brief", "proactive_brief"]
