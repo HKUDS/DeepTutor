@@ -1,4 +1,4 @@
-import { Check, ChevronUp, Pause, Play, RotateCcw, RotateCw } from 'lucide-react'
+import { Check, ChevronUp, Pause, Play, RotateCcw, RotateCw, Volume1, Volume2, VolumeX } from 'lucide-react'
 import { useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { PlayerController } from '@/lib/video-player-controller'
@@ -22,6 +22,13 @@ export type ListeningPlayback = {
   ended: boolean
   rate: number
   rates: readonly number[]
+}
+
+export type ListeningVolumeControl = {
+  volume: number
+  muted: boolean
+  onVolumeChange: (volume: number) => void
+  onToggleMute: () => void
 }
 
 const SKIP_SECONDS = 5
@@ -92,11 +99,81 @@ function PlaybackRateMenu({ rate, rates, onSelect }: {
   )
 }
 
-export function ListeningPlaybackControls({ playback, onSeek, trailingAction, captionNavigation }: {
+function VolumeMenu({ control }: { control: ListeningVolumeControl }) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const id = useId()
+  const rootRef = useMenuPopover<HTMLDivElement>(open, setOpen)
+  const effectiveVolume = control.muted ? 0 : control.volume
+  const percentage = Math.round(effectiveVolume * 100)
+  const VolumeIcon = effectiveVolume <= 0 ? VolumeX : effectiveVolume < 0.5 ? Volume1 : Volume2
+  const volumeLabel = t('languageLearning.listening.volume')
+
+  return (
+    <div
+      ref={rootRef}
+      className="relative"
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
+      }}
+    >
+      <Button
+        variant="ghost"
+        size="sm"
+        className="w-9 px-0"
+        aria-label={`${volumeLabel} ${percentage}%`}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        onClick={() => setOpen(value => !value)}
+      >
+        <VolumeIcon size={17} aria-hidden />
+      </Button>
+      {open && (
+        <div
+          id={id}
+          role="dialog"
+          aria-label={volumeLabel}
+          className={`dt-popover ${styles.volumePopover} flex items-center gap-2.5`}
+        >
+          <Button
+            variant="ghost"
+            size="sm"
+            className="size-8 shrink-0 px-0"
+            aria-label={control.muted || control.volume === 0
+              ? t('languageLearning.listening.unmute')
+              : t('languageLearning.listening.mute')}
+            onClick={control.onToggleMute}
+          >
+            <VolumeIcon size={16} aria-hidden />
+          </Button>
+          <input
+            type="range"
+            aria-label={volumeLabel}
+            aria-valuetext={`${percentage}%`}
+            min={0}
+            max={1}
+            step={0.05}
+            value={effectiveVolume}
+            onChange={event => control.onVolumeChange(event.currentTarget.valueAsNumber)}
+            style={{ '--playback-progress': `${percentage}%` } as CSSProperties}
+            className={`${styles.playbackProgress} block h-5 w-24 cursor-pointer appearance-none rounded-md bg-transparent focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring`}
+          />
+          <span className="w-8 shrink-0 text-right font-mono text-xs text-muted-foreground tabular-nums">
+            {percentage}%
+          </span>
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function ListeningPlaybackControls({ playback, onSeek, trailingAction, captionNavigation, volumeControl }: {
   playback: ListeningPlayback | null
   onSeek: (time: number) => void
   trailingAction?: ReactNode
   captionNavigation?: CaptionNavigationConfig
+  volumeControl?: ListeningVolumeControl
 }) {
   const { t } = useTranslation()
   const [scrubTime, setScrubTime] = useState<number | null>(null)
@@ -199,6 +276,7 @@ export function ListeningPlaybackControls({ playback, onSeek, trailingAction, ca
           </CaptionNavigation>
         </div>
         <div className={`${styles.playbackOptions} flex items-center justify-end gap-1 justify-self-end`}>
+          {volumeControl && <VolumeMenu control={volumeControl} />}
           <PlaybackRateMenu rate={rate} rates={rates} onSelect={value => playback?.controller.setPlaybackRate(value)} />
           {trailingAction}
         </div>

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vitest'
 import ListeningPage from '@/app/(workspace)/learning/language/listening/page'
@@ -932,7 +932,8 @@ it('shifts imported caption timing in 0.5s steps, syncs playback, and persists t
   audio.currentTime = 5.5
   fireEvent.loadedMetadata(audio)
 
-  const secondRow = screen.getByText('Second line.').closest('li')!
+  const captionsRegion = screen.getByRole('region', { name: 'Captions' })
+  const secondRow = within(captionsRegion).getByText('Second line.').closest('li')!
   expect(secondRow).toHaveAttribute('aria-current', 'true')
 
   const trigger = screen.getByRole('button', { name: 'Subtitle timing offset' })
@@ -1057,7 +1058,8 @@ it('analyzes connected speech inline, caches per session, and hides controls in 
 
   const user = userEvent.setup()
   render(<ListeningWorkspace sessionId="speech-session" />)
-  await screen.findByText("I'm gonna get a cup of coffee.")
+  const captionsRegion = await screen.findByRole('region', { name: 'Captions' })
+  await within(captionsRegion).findByText("I'm gonna get a cup of coffee.")
 
   const trigger = screen.getByRole('button', { name: 'AI pronunciation guide · 0:02' })
   await user.click(trigger)
@@ -1122,4 +1124,58 @@ it('shows detected link source badges and supports drag-and-drop media import', 
   const body = api.mock.calls[0][1]?.body as FormData
   expect(body.get('file')).toBe(droppedVideo)
   expect(body.get('kind')).toBe('video')
+})
+
+it('renders the focused sentence prompter, respects blind mode, and controls audio volume', async () => {
+  const preferences: SessionSummary['preferences'] = {
+    listening_media: { provider: 'local', kind: 'audio', name: 'Podcast.mp3', media_type: 'audio/mpeg', attachment_id: 'file' },
+  }
+  vi.mocked(getSessionOrganization).mockResolvedValue({ preferences } as SessionSummary)
+  vi.mocked(requestJson).mockImplementation(async path => {
+    if (path === '/api/listening/sessions/audio-prompter/captions') {
+      return {
+        name: 'podcast.srt',
+        offset_seconds: 0,
+        cues: [
+          { start_seconds: 1, end_seconds: 4, text: 'Hello everyone.\n大家好。' },
+          { start_seconds: 5, end_seconds: 9, text: 'Welcome to the show.\n欢迎来到节目。' },
+        ],
+      }
+    }
+    return null
+  })
+
+  const user = userEvent.setup()
+  render(<ListeningWorkspace sessionId="audio-prompter" />)
+  const audio = await screen.findByLabelText<HTMLAudioElement>('Podcast.mp3')
+  expect(audio).not.toHaveAttribute('controls')
+
+  const playerRegion = screen.getByRole('region', { name: 'Audio player' })
+  Object.defineProperties(audio, { duration: { value: 30 }, paused: { value: true, writable: true } })
+  audio.currentTime = 6
+  fireEvent.loadedMetadata(audio)
+
+  expect(within(playerRegion).getByText('Welcome to the show.')).toBeVisible()
+  expect(within(playerRegion).getByText('欢迎来到节目。')).toBeVisible()
+  expect(within(playerRegion).getByText('2 / 2')).toBeVisible()
+
+  // Clicking the previous cue whisper seeks back to the previous sentence.
+  await user.click(within(playerRegion).getByRole('button', { name: 'Hello everyone.' }))
+  expect(audio.currentTime).toBe(1)
+  fireEvent.seeked(audio)
+  expect(within(playerRegion).getByText('1 / 2')).toBeVisible()
+
+  // Hiding all captions enables blind listening hint on the focal card.
+  await user.click(screen.getByRole('button', { name: 'Hide captions' }))
+  expect(within(playerRegion).getByText('Blind listening · Hover to reveal')).toBeVisible()
+
+  // Volume popover adjusts volume and toggles mute.
+  const volumeTrigger = screen.getByRole('button', { name: 'Volume 100%' })
+  await user.click(volumeTrigger)
+  const volumeSlider = screen.getByRole<HTMLInputElement>('slider', { name: 'Volume' })
+  fireEvent.change(volumeSlider, { target: { value: '0.4' } })
+  expect(audio.volume).toBeCloseTo(0.4)
+  await user.click(screen.getByRole('button', { name: 'Mute' }))
+  expect(audio.muted).toBe(true)
+  expect(volumeTrigger).toHaveAccessibleName('Volume 0%')
 })

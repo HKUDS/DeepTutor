@@ -1322,7 +1322,7 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
         />
       )}
       {media && (
-        <div className={styles.layout}>
+        <div className={styles.layout} data-media={audio ? 'audio' : 'video'}>
           <section
             className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm"
             aria-label={t(audio ? 'languageLearning.listening.audioPlayer' : 'languageLearning.listening.player')}
@@ -1344,6 +1344,13 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
               onNativeSeek={onNativeSeek}
               captionNavigation={captionNavigation}
               gapSkipping={{ enabled: skipGaps, available: canSkipGaps, onToggle: toggleSkipGaps }}
+              audioPrompter={audio ? {
+                cues: captionRows,
+                textHidden: captionHiddenMode,
+                translations: captionTranslations,
+                loopIndex,
+                rangeActive: rangeLoop !== null,
+              } : undefined}
             />
           </section>
 

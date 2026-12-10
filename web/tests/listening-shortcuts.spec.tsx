@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ListeningWorkspace } from '@/app/(workspace)/learning/language/listening/ListeningWorkspace'
@@ -92,7 +92,8 @@ async function renderListeningSession(options: { withCaptions?: boolean; kind?: 
   const media = await screen.findByLabelText<HTMLMediaElement>(kind === 'audio' ? 'Practice.mp3' : 'Lesson.mp4')
   const controls = setupMockMediaElement(media)
   if (withCaptions) {
-    await screen.findByText('First sentence.')
+    const captionsRegion = screen.getByRole('region', { name: 'Captions' })
+    await within(captionsRegion).findByText('First sentence.')
   }
   return { media, ...controls }
 }

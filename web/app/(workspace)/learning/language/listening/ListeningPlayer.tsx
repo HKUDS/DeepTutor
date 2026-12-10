@@ -1,12 +1,19 @@
 import { FastForward } from 'lucide-react'
-import { useCallback, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { html5PlayerController, WATCHING_PLAYBACK_RATES } from '@/lib/video-player-controller'
 import { Button } from '@/shared/ui/Button'
 import { Tooltip } from '@/shared/ui/Tooltip'
+import { AudioListeningStage, type AudioPrompterConfig } from './AudioListeningStage'
 import { BilibiliListeningPlayer } from './BilibiliListeningPlayer'
 import type { CaptionNavigationConfig } from './CaptionNavigation'
-import { ListeningPlaybackControls, type ListeningPlayback, type ListeningPlayerController, type ReportListeningPlayback } from './ListeningPlaybackControls'
+import {
+  ListeningPlaybackControls,
+  type ListeningPlayback,
+  type ListeningPlayerController,
+  type ListeningVolumeControl,
+  type ReportListeningPlayback,
+} from './ListeningPlaybackControls'
 import { YouTubeListeningPlayer } from './YouTubeListeningPlayer'
 import { VideoSubtitleMask, VideoSubtitleMaskToggle } from './VideoSubtitleMask'
 import type { ListeningMedia } from './media'
@@ -15,7 +22,19 @@ import styles from './listening.module.css'
 const HTML_PLAYBACK_RATES = [0.5, ...WATCHING_PLAYBACK_RATES]
 const MEDIA_EVENTS = ['loadedmetadata', 'durationchange', 'timeupdate', 'play', 'pause', 'ended', 'ratechange', 'seeking', 'seeked'] as const
 
-export function ListeningPlayer({ media, url, playback, playbackError, onError, onPlayback, onSeek, onNativeSeek, captionNavigation, gapSkipping }: {
+export function ListeningPlayer({
+  media,
+  url,
+  playback,
+  playbackError,
+  onError,
+  onPlayback,
+  onSeek,
+  onNativeSeek,
+  captionNavigation,
+  gapSkipping,
+  audioPrompter,
+}: {
   media: ListeningMedia
   url?: string
   playback: ListeningPlayback | null
@@ -26,9 +45,12 @@ export function ListeningPlayer({ media, url, playback, playbackError, onError, 
   onNativeSeek: (controller: ListeningPlayerController, time: number) => void
   captionNavigation?: CaptionNavigationConfig
   gapSkipping: { enabled: boolean; available: boolean; onToggle: () => void }
+  audioPrompter?: AudioPrompterConfig
 }) {
   const { t } = useTranslation()
   const [maskEnabled, setMaskEnabled] = useState(false)
+  const [volumeState, setVolumeState] = useState({ volume: 1, muted: false })
+  const mediaElementRef = useRef<HTMLMediaElement | null>(null)
   const audio = media.provider === 'audio-link' || (media.provider === 'local' && media.kind === 'audio')
   const maskToggle = !audio && !playbackError && (
     <VideoSubtitleMaskToggle enabled={maskEnabled} onToggle={() => setMaskEnabled(enabled => !enabled)} />
@@ -36,6 +58,7 @@ export function ListeningPlayer({ media, url, playback, playbackError, onError, 
   const skipGapsLabel = t('languageLearning.listening.skipCaptionGaps')
 
   const attachMedia = useCallback((element: HTMLMediaElement | null) => {
+    mediaElementRef.current = element
     if (!element) return
     const controller = {
       ...html5PlayerController(element),
@@ -43,23 +66,78 @@ export function ListeningPlayer({ media, url, playback, playbackError, onError, 
     }
     const notifySeek = () => onNativeSeek(controller, element.currentTime)
     const refresh = () => onPlayback(controller, !element.paused && !element.ended, HTML_PLAYBACK_RATES, element.ended)
+    const syncVolume = () => setVolumeState({ volume: element.volume, muted: element.muted })
     element.addEventListener('seeking', notifySeek)
+    element.addEventListener('volumechange', syncVolume)
     for (const event of MEDIA_EVENTS) element.addEventListener(event, refresh)
     refresh()
+    syncVolume()
     return () => {
       element.removeEventListener('seeking', notifySeek)
+      element.removeEventListener('volumechange', syncVolume)
       for (const event of MEDIA_EVENTS) element.removeEventListener(event, refresh)
+      if (mediaElementRef.current === element) mediaElementRef.current = null
     }
   }, [onNativeSeek, onPlayback])
 
+  const volumeControl = useMemo<ListeningVolumeControl | undefined>(() => {
+    if (!audio) return undefined
+    return {
+      volume: volumeState.volume,
+      muted: volumeState.muted,
+      onVolumeChange: next => {
+        const clamped = Math.max(0, Math.min(1, next))
+        const element = mediaElementRef.current
+        if (element) {
+          element.volume = clamped
+          if (clamped > 0 && element.muted) element.muted = false
+        }
+        setVolumeState({ volume: clamped, muted: clamped === 0 })
+      },
+      onToggleMute: () => {
+        const element = mediaElementRef.current
+        if (element) {
+          if (element.muted || element.volume === 0) {
+            element.muted = false
+            if (element.volume === 0) element.volume = 1
+          } else {
+            element.muted = true
+          }
+          setVolumeState({ volume: element.volume, muted: element.muted })
+        } else {
+          setVolumeState(prev => ({
+            volume: prev.volume === 0 ? 1 : prev.volume,
+            muted: !(prev.muted || prev.volume === 0),
+          }))
+        }
+      },
+    }
+  }, [audio, volumeState.muted, volumeState.volume])
+
   return (
     <>
-      <div className={`${audio ? 'flex-1' : styles.stage} relative flex min-h-48 items-center justify-center overflow-hidden bg-slate-950 text-white`}>
+      <div
+        className={audio && !playbackError
+          ? 'relative flex min-h-64 flex-1 flex-col overflow-hidden bg-card'
+          : `${styles.stage} relative flex min-h-48 items-center justify-center overflow-hidden bg-slate-950 text-white`}
+      >
         {audio && !playbackError ? (
-          <div className="flex w-full max-w-lg flex-col items-center gap-3 px-4 py-6 sm:px-8">
-            <p className="max-w-full break-words text-center text-sm font-medium">{media.name}</p>
-            <audio ref={attachMedia} src={url} aria-label={media.name} className="w-full" controls preload="metadata" onError={onError} />
-          </div>
+          <>
+            <audio
+              ref={attachMedia}
+              src={url}
+              aria-label={media.name}
+              className="sr-only"
+              preload="metadata"
+              onError={onError}
+            />
+            <AudioListeningStage
+              media={media}
+              playback={playback}
+              prompter={audioPrompter}
+              onSeek={onSeek}
+            />
+          </>
         ) : media.provider === 'youtube' ? (
           <YouTubeListeningPlayer source={media} onError={onError} onPlayback={onPlayback} />
         ) : media.provider === 'bilibili' ? (
@@ -91,6 +169,7 @@ export function ListeningPlayer({ media, url, playback, playbackError, onError, 
           playback={playback}
           onSeek={onSeek}
           captionNavigation={captionNavigation}
+          volumeControl={volumeControl}
           trailingAction={(
             <>
               {maskToggle}
