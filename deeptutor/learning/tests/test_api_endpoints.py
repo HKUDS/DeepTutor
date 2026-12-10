@@ -228,6 +228,99 @@ class TestListProgress:
 
 
 class TestTopicProductApi:
+    def test_stale_editor_cannot_remove_a_new_waypoint_and_its_mastery(self, client):
+        topic = client.post(
+            "/api/mastery-paths/topics",
+            json={"name": "Algebra", "goal": "Solve equations", "modules": [_module_payload()]},
+        ).json()
+        url = f"/api/mastery-paths/topics/{topic['path_id']}"
+        module = topic["map"]["modules"][0]
+        original = {"modules": [module], "expected_revision": topic["path_revision"]}
+        updated = dict(module, knowledge_points=[*module["knowledge_points"], {"name": "Roots"}])
+        saved = client.put(f"{url}/map", json={**original, "modules": [updated]})
+        assert saved.status_code == 200
+        point_id = saved.json()["map"]["modules"][0]["knowledge_points"][1]["id"]
+        marked = client.post(f"{url}/objectives/{point_id}/override", json={"mastered": True})
+        assert marked.status_code == 200
+
+        module["name"] = "Edited in another tab"
+        stale = client.put(f"{url}/map", json=original)
+        assert stale.status_code == 409
+        current = client.get(url).json()
+        assert current["path_revision"] == marked.json()["path_revision"]
+        assert current["map"] == marked.json()["map"]
+
+    def test_edit_rechecks_revision_after_acquiring_the_path_lease(self, client, app, monkeypatch):
+        topic = client.post(
+            "/api/mastery-paths/topics",
+            json={"name": "First", "goal": "Learn", "modules": [_module_payload()]},
+        ).json()
+        url = f"/api/mastery-paths/topics/{topic['path_id']}"
+        store = LearningStore(root=app.state.learning_root)
+        acquire = LearningStore.acquire_path_lease
+
+        def acquire_after_rename(self, path_id, *args, **kwargs):
+            LearningService(store).rename_path(path_id, "New title")
+            return acquire(self, path_id, *args, **kwargs)
+
+        monkeypatch.setattr(LearningStore, "acquire_path_lease", acquire_after_rename)
+        response = client.put(
+            f"{url}/map",
+            json={"expected_revision": topic["path_revision"], "modules": [_module_payload("new")]},
+        )
+        assert response.status_code == 409
+        current = client.get(url).json()
+        assert current["name"] == "New title"
+        assert current["map"]["modules"] == topic["map"]["modules"]
+
+    @pytest.mark.parametrize(
+        "delete_after_lease", [False, True], ids=["before-lease", "after-lease"]
+    )
+    def test_edit_does_not_recreate_a_deleted_topic(
+        self, client, app, monkeypatch, delete_after_lease
+    ):
+        topic = client.post(
+            "/api/mastery-paths/topics",
+            json={"name": "First", "goal": "Learn", "modules": [_module_payload()]},
+        ).json()
+        path_id = topic["path_id"]
+        store = LearningStore(root=app.state.learning_root)
+        acquire = LearningStore.acquire_path_lease
+
+        def race_delete(self, path_id, *args, **kwargs):
+            if not delete_after_lease:
+                store.delete(path_id)
+            lease = acquire(self, path_id, *args, **kwargs)
+            if delete_after_lease:
+                store.delete(path_id)
+            return lease
+
+        monkeypatch.setattr(LearningStore, "acquire_path_lease", race_delete)
+        response = client.put(
+            f"/api/mastery-paths/topics/{path_id}/map",
+            json={"modules": topic["map"]["modules"]},
+        )
+        assert not store.exists(path_id)
+        assert response.status_code == 404
+
+    def test_edit_preserves_omitted_module_objective_and_allows_explicit_clear(self, client):
+        initial = dict(_module_payload(), objective="Explain how to find real roots")
+        topic = client.post(
+            "/api/mastery-paths/topics",
+            json={"name": "Algebra", "goal": "Solve equations", "modules": [initial]},
+        ).json()
+        url = f"/api/mastery-paths/topics/{topic['path_id']}/map"
+        module = topic["map"]["modules"][0]
+        objective = module.pop("objective")
+        module["name"] = "Quadratic equations"
+        edited = client.put(url, json={"modules": [module]})
+        assert edited.status_code == 200
+        assert edited.json()["map"]["modules"][0]["objective"] == objective
+
+        cleared = client.put(url, json={"modules": [{**module, "objective": ""}]})
+        assert cleared.status_code == 200
+        assert cleared.json()["map"]["modules"][0]["objective"] == ""
+
     def test_topic_relations_round_trip_through_create_and_reorder_edit(self, client):
         created = client.post(
             "/api/mastery-paths/topics",
@@ -650,6 +743,162 @@ class TestTopicProductApi:
 
         listed = client.get("/api/mastery-paths/topics").json()["topics"]
         assert [item["path_id"] for item in listed] == [topic["path_id"]]
+
+    def test_edit_topic_sources_replaces_materials_and_keeps_the_outline(self, client):
+        created = client.post(
+            "/api/mastery-paths/topics",
+            json={
+                "name": "Two remaining subjects",
+                "goal": "Study the two subjects that are still open",
+                "sources": [
+                    {
+                        "kind": "notebook",
+                        "source_id": "old-notes",
+                        "label": "Old notes",
+                    }
+                ],
+                "modules": [_module_payload("m1", "kp1")],
+            },
+        ).json()
+        path_id = created["path_id"]
+        before_total = created["map"]["counts"]["total"]
+
+        response = client.put(
+            f"/api/mastery-paths/topics/{path_id}/sources",
+            json={
+                "sources": [
+                    {
+                        "kind": "knowledge_base",
+                        "source_id": "model-kb",
+                        "label": "Model and data",
+                    },
+                    {
+                        "kind": "file",
+                        "source_id": "risk.pdf",
+                        "label": "risk.pdf",
+                        "metadata": {"kb_name": "risk-kb", "path": "risk.pdf"},
+                    },
+                ]
+            },
+        )
+
+        assert response.status_code == 200
+        payload = response.json()
+        assert [source["kind"] for source in payload["sources"]] == [
+            "knowledge_base",
+            "file",
+        ]
+        assert [source["source_id"] for source in payload["sources"]] == [
+            "model-kb",
+            "risk.pdf",
+        ]
+        assert payload["sources"][1]["metadata"]["kb_name"] == "risk-kb"
+        assert payload["map"]["counts"]["total"] == before_total
+
+        persisted = client.get(f"/api/mastery-paths/topics/{path_id}").json()
+        assert [source["label"] for source in persisted["sources"]] == [
+            "Model and data",
+            "risk.pdf",
+        ]
+
+    def test_edit_topic_sources_preserves_the_goal_row(self, client):
+        created = client.post(
+            "/api/mastery-paths/topics",
+            json={
+                "name": "Goal stays",
+                "goal": "The stated goal",
+                "sources": [
+                    {
+                        "kind": "goal",
+                        "label": "Learning goal",
+                        "excerpt": "The stated goal",
+                    },
+                    {"kind": "notebook", "source_id": "n1", "label": "Notes"},
+                ],
+                "modules": [],
+            },
+        ).json()
+        path_id = created["path_id"]
+
+        response = client.put(
+            f"/api/mastery-paths/topics/{path_id}/sources",
+            json={
+                "sources": [
+                    # A client that echoes the goal back must not be able to
+                    # rewrite it: the goal belongs to the topic metadata.
+                    {"kind": "goal", "label": "Hijacked goal"},
+                    {"kind": "book", "source_id": "b1", "label": "Book"},
+                ]
+            },
+        )
+
+        assert response.status_code == 200
+        sources = response.json()["sources"]
+        assert [source["kind"] for source in sources] == ["goal", "book"]
+        assert sources[0]["label"] == "Learning goal"
+        assert sources[0]["excerpt"] == "The stated goal"
+
+    def test_stale_materials_cannot_overwrite_a_newer_edit(self, client):
+        created = client.post(
+            "/api/mastery-paths/topics", json={"name": "First", "goal": "Learn", "modules": []}
+        ).json()
+        url = f"/api/mastery-paths/topics/{created['path_id']}/sources"
+        revision = created["path_revision"]
+        first = client.put(
+            url,
+            json={
+                "sources": [{"kind": "book", "source_id": "b1", "label": "Book"}],
+                "expected_revision": revision,
+            },
+        )
+        assert first.status_code == 200
+        stale = client.put(url, json={"sources": [], "expected_revision": revision})
+        assert stale.status_code == 409
+        current = client.get(f"/api/mastery-paths/topics/{created['path_id']}").json()
+        assert current["sources"] == first.json()["sources"]
+
+    def test_deletion_while_saving_materials_cannot_recreate_the_path(
+        self, client, app, monkeypatch
+    ):
+        created = client.post(
+            "/api/mastery-paths/topics", json={"name": "First", "goal": "Learn", "modules": []}
+        ).json()
+        path_id = created["path_id"]
+        store = LearningStore(root=app.state.learning_root)
+        mutate = LearningStore.mutate
+
+        def delete_before_write(self, book_id, update, **kwargs):
+            store.delete(book_id)
+            return mutate(self, book_id, update, **kwargs)
+
+        monkeypatch.setattr(LearningStore, "mutate", delete_before_write)
+        response = client.put(
+            f"/api/mastery-paths/topics/{path_id}/sources",
+            json={"sources": [], "expected_revision": created["path_revision"]},
+        )
+        assert response.status_code == 404
+        assert not store.exists(path_id)
+
+    def test_edit_topic_sources_allows_clearing_and_404s_for_unknown_topics(self, client):
+        created = client.post(
+            "/api/mastery-paths/topics",
+            json={
+                "name": "Clearable",
+                "goal": "Clear the materials",
+                "sources": [{"kind": "notebook", "source_id": "n1", "label": "Notes"}],
+                "modules": [],
+            },
+        ).json()
+
+        response = client.put(
+            f"/api/mastery-paths/topics/{created['path_id']}/sources",
+            json={"sources": []},
+        )
+        assert response.status_code == 200
+        assert response.json()["sources"] == []
+
+        missing = client.put("/api/mastery-paths/topics/missing/sources", json={"sources": []})
+        assert missing.status_code == 404
 
     def test_topic_atlas_excludes_archived_topics(self, client, app):
         active = client.post(
@@ -1116,6 +1365,38 @@ class TestManualObjectiveActions:
             )
             LearningService(store).register_question("manual", question, session_id="session")
         return store
+
+    def test_pending_map_does_not_link_a_replaced_group_to_the_new_session(
+        self, client, app, monkeypatch
+    ):
+        store = self._path(client, app, pending=True, group=True)
+        service = LearningService(store)
+        old = store.load("manual").pending_question
+        get_active = LearningStore.get_active_interaction
+        replacement = old.model_copy(update={"question_id": "new-group"})
+
+        def read_after_replacement(current, path_id):
+            monkeypatch.setattr(LearningStore, "get_active_interaction", get_active)
+            service.register_question(
+                path_id,
+                replacement,
+                pending_action="replace",
+                replace_question_id=old.question_id,
+                session_id="new-session",
+            )
+            return get_active(current, path_id)
+
+        monkeypatch.setattr(LearningStore, "get_active_interaction", read_after_replacement)
+        response = client.get("/api/mastery-paths/progress/manual/map")
+
+        assert response.status_code == 200, response.text
+        step = response.json()["next"]
+        assert step["pending_question"]["question_id"] == old.question_id
+        assert step["session_id"] == ""
+        assert "active_group" not in step
+        refreshed = client.get("/api/mastery-paths/progress/manual/map").json()["next"]
+        assert refreshed["pending_question"]["question_id"] == "new-group"
+        assert refreshed["session_id"] == "new-session"
 
     @pytest.mark.parametrize("group", [False, True])
     def test_confirm_mastery_releases_matching_question_and_preserves_evidence(

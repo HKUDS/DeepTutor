@@ -240,6 +240,7 @@ export async function fetchProgressEvents(
 // Mirrors deeptutor/learning/policy.py objective_report.
 
 export interface ObjectiveAttempt {
+  result?: LearningEvidence["result"];
   independent?: boolean;
   question_id: string;
   prompt: string;
@@ -830,15 +831,38 @@ export function createMasteryTopic(
 export function updateMasteryTopicMap(
   pathId: string,
   modules: ModuleInit[],
+  expectedRevision: number,
 ): Promise<MasteryTopic> {
   return masteryJson(
     `/api/mastery-paths/topics/${encodeURIComponent(pathId)}/map`,
     {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ modules }),
+      body: JSON.stringify({ modules, expected_revision: expectedRevision }),
     },
     "update route",
+  );
+}
+
+/**
+ * Replace the materials an existing goal teaches from.
+ *
+ * The goal row is server-owned and is not sent; everything else is the
+ * learner's list. The outline and mastery evidence are untouched.
+ */
+export function updateMasteryTopicSources(
+  pathId: string,
+  sources: TopicSourceInput[],
+  expectedRevision?: number,
+): Promise<MasteryTopic> {
+  return masteryJson(
+    `/api/mastery-paths/topics/${encodeURIComponent(pathId)}/sources`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sources, expected_revision: expectedRevision }),
+    },
+    "update materials",
   );
 }
 

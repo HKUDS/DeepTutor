@@ -97,6 +97,8 @@ function OptionRow({
 
 interface MasteryQuestionCardProps {
   savedStates?: ActiveQuestionGroup["states"];
+  canRetrySavedAnswers?: boolean;
+  masteryTurnRunning?: boolean;
   question: MasteryQuestion;
   /** The gate's ruling, once it has been made. */
   grade: MasteryGradeResult | null;
@@ -121,6 +123,7 @@ interface MasteryQuestionCardProps {
 /** The same native controls, with submission owned by their group instead. */
 interface GroupInput {
   locked: boolean;
+  showPendingGrade?: boolean;
   onChange: (questionId: string, answer: string, sourceAvailable: boolean) => void;
 }
 
@@ -356,7 +359,7 @@ const SingleMasteryQuestionCard = memo(function SingleMasteryQuestionCard({
         <div className="mt-2.5 text-[11px] text-[var(--muted-foreground)]">
           {t("Skipped — no attempt was recorded for this question.")}
         </div>
-      ) : !grade ? (
+      ) : !grade && (!groupInput || groupInput.showPendingGrade) ? (
         <div className="mt-2.5 text-[11px] text-[var(--muted-foreground)]">
           {t("Answer submitted — your tutor is checking it.")}
         </div>
@@ -367,16 +370,18 @@ const SingleMasteryQuestionCard = memo(function SingleMasteryQuestionCard({
 
 function GroupedMasteryQuestionCard({
   question, grade, answered, skipped, onSubmit, onSkip, onChallenge, rejectionKey, savedStates,
+  canRetrySavedAnswers, masteryTurnRunning,
 }: MasteryQuestionCardProps) {
   const { t } = useTranslation();
   const [answers, setAnswers] = useState<Record<string, { text: string; available: boolean }>>({});
   const [skipping, setSkipping] = useState(false);
   const [skipFailed, setSkipFailed] = useState(false);
+  const [retryStatus, setRetryStatus] = useState<"idle" | "sending" | "failed">("idle");
   const questions = question.questions ?? [];
   const acknowledgementKey = grade ? grade.receiptKey ?? JSON.stringify(grade.results ?? []) : undefined;
   const { sending, failed, submit } = useCardSubmission(onSubmit, rejectionKey, acknowledgementKey);
   const settled = ((answered || Boolean(grade)) && grade?.complete !== false && grade?.final !== false) || skipped === true;
-  const locked = settled || sending || skipping;
+  const locked = settled || sending || skipping || retryStatus === "sending";
   const remaining = questions.filter((part) => {
     const state = savedStates?.[part.questionId];
     const finalGrade = grade?.results?.some((result) => result.questionId === part.questionId && result.final !== false);
@@ -384,6 +389,16 @@ function GroupedMasteryQuestionCard({
   });
   const drafted = remaining.filter((part) => Boolean(answers[part.questionId]?.text));
   const ready = questions.length >= 2 && drafted.length > 0 && drafted.every((part) => answers[part.questionId]?.available);
+  const showRetry = canRetrySavedAnswers && questions.some((part) =>
+    savedStates?.[part.questionId] === "submitted" &&
+    !grade?.results?.some((result) => result.questionId === part.questionId),
+  );
+  const retryLocked = settled || skipping || masteryTurnRunning || retryStatus === "sending";
+  const actionFailed = failed || skipFailed || retryStatus === "failed";
+  const status = actionFailed
+    ? t(failed && rejectionKey && retryStatus !== "failed" ? MASTERY_ANSWER_REJECTED_MESSAGE : REPLY_NOT_DELIVERED)
+    : sending && !showRetry ? t("Sending your answers…")
+    : remaining.length > 0 ? t("Write your answer to continue.") : null;
 
   const updateAnswer = useCallback((questionId: string, text: string, available: boolean) => {
     setAnswers((current) => current[questionId]?.text === text && current[questionId]?.available === available
@@ -394,6 +409,18 @@ function GroupedMasteryQuestionCard({
     if (locked || !ready) return;
     const parts = drafted.map((part) => ({ questionId: part.questionId, text: answers[part.questionId].text }));
     void submit({ text: parts.map((part) => `${questions.findIndex((question) => question.questionId === part.questionId) + 1}. ${part.text}`).join("\n"), answers: parts });
+  };
+
+  const retryGrading = async () => {
+    if (retryLocked) return;
+    setRetryStatus("sending");
+    try {
+      // A group submission without an answer map grades the already committed replies.
+      const accepted = await onSubmit({ text: t("Retry grading") });
+      setRetryStatus(accepted === false ? "failed" : "idle");
+    } catch {
+      setRetryStatus("failed");
+    }
   };
 
   const handleSkip = async () => {
@@ -419,23 +446,27 @@ function GroupedMasteryQuestionCard({
       return <SingleMasteryQuestionCard key={part.questionId} question={part} grade={partGrade}
         answered={settled || state === "submitted" || state === "graded" || (Boolean(partGrade) && partGrade?.final !== false)}
         skipped={skipped || state === "skipped"} submittedAnswer={partGrade?.learnerAnswer ?? ""}
-        onSubmit={onSubmit} onChallenge={onChallenge} groupInput={{ locked, onChange: updateAnswer }} />;
+        onSubmit={onSubmit} onChallenge={onChallenge} groupInput={{
+          locked,
+          showPendingGrade: !showRetry || Boolean(masteryTurnRunning),
+          onChange: updateAnswer,
+        }} />;
     })}
     {!settled ? <div className="mt-3 flex items-center justify-between gap-3">
-      <span className={failed || skipFailed ? "text-xs text-[var(--destructive)]" : "text-xs text-[var(--muted-foreground)]"}>
-        {sending ? t("Sending your answers…") : failed || skipFailed
-          ? t(failed && rejectionKey ? MASTERY_ANSWER_REJECTED_MESSAGE : REPLY_NOT_DELIVERED)
-          : t("Write your answer to continue.")}
-      </span>
+      <span className={actionFailed ? "text-xs text-[var(--destructive)]" : "text-xs text-[var(--muted-foreground)]"}>{status}</span>
       <div className="flex shrink-0 items-center gap-1">
         {onSkip && <button type="button" onClick={() => void handleSkip()} disabled={locked}
           className="rounded-md px-2 py-1.5 text-xs text-[var(--muted-foreground)] disabled:opacity-40">
           {skipping ? t("Skipping…") : t("Skip this one")}
         </button>}
-        <button type="button" onClick={handleSubmit} disabled={locked || !ready}
+        {showRetry && <button type="button" onClick={() => void retryGrading()} disabled={retryLocked}
+          className="rounded-md bg-[var(--primary)] px-3 py-1.5 text-xs font-medium text-[var(--primary-foreground)] disabled:opacity-40">
+          {t("Retry grading")}
+        </button>}
+        {(!showRetry || remaining.length > 0) && <button type="button" onClick={handleSubmit} disabled={locked || !ready}
           className="rounded-md bg-[var(--primary)] px-3 py-1.5 text-xs font-medium text-[var(--primary-foreground)] disabled:opacity-40">
           {t("Submit")}
-        </button>
+        </button>}
       </div>
     </div> : skipped ? <p className="text-xs text-[var(--muted-foreground)]">{t("Skipped — no attempt was recorded for this question.")}</p>
       : !grade ? <p className="text-xs text-[var(--muted-foreground)]">{t("Answer submitted — your tutor is checking it.")}</p> : null}

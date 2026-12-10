@@ -171,9 +171,25 @@ class MasteryLoopCapability:
                 # final delivery round; an old packet must not reopen the loop.
                 state.pop("quiz_recovery_receipt", None)
                 updated["_end_turn_on_card"] = _card_end_marker(context)
+                # A verdict the learner has not heard about yet must not be
+                # followed straight by the next card (#3330). Refuse once; the
+                # retry is never refused, so a silent model still gets its card.
+                # Claimed when the quiz runs, not here: the dispatcher re-binds
+                # a round's calls after a rebinding tool (``mastery_mode``), and
+                # a flag spent at the first bind would vanish on the second.
+
+                def claim_grade_feedback():
+                    return bool(state.pop("grade_uncommented", False))
+
+                updated["_comment_on_grade_first"] = claim_grade_feedback
             elif tool_name == "mastery_grade":
                 state["quiz_awaiting_grade"] = False
                 state["quiz_graded"] = True
+
+                def grade_recorded():
+                    state["grade_uncommented"] = True
+
+                updated["_grade_recorded"] = grade_recorded
             updated["_mastery_path_id"] = path_id
             updated["_attached_kb_names"] = list(context.knowledge_bases)
             updated["_inspected_image_hashes"] = list(
@@ -341,6 +357,19 @@ class MasteryLoopCapability:
             return updated
         return kwargs
 
+    def tool_round_output_policy(
+        self, context: UnifiedContext, final_text: str, tool_names: tuple[str, ...]
+    ) -> str:
+        """Note when a tool round tells the learner something; never reclassify it.
+
+        Runs before the round's calls are dispatched, so prose written in the
+        same round as ``mastery_grade`` precedes the verdict and does not count
+        as feedback on it. Prose in any later round does.
+        """
+        if self.is_active(context) and final_text.strip():
+            context.extension("mastery").pop("grade_uncommented", None)
+        return ""
+
     def settlement_recovery(self, context: UnifiedContext) -> tuple[str, tuple[str, ...]] | None:
         """Spend one final card-only round when a failed quiz's source was repaired."""
         if not self.is_active(context):
@@ -362,18 +391,51 @@ class MasteryLoopCapability:
         if receipt["path_id"] != path_id or any(
             receipt[key] != binding.get(key) for key in ("path_id", "kp_id", "policy_id")
         ):
+            logger.warning(
+                "Settlement recovery receipt rejected: the lesson binding changed "
+                "(receipt path/kp/policy %s/%s/%s, live %s/%s/%s).",
+                receipt["path_id"],
+                receipt["kp_id"],
+                receipt["policy_id"],
+                binding.get("path_id"),
+                binding.get("kp_id"),
+                binding.get("policy_id"),
+            )
             return None
         progress = LearningStore().load(path_id)
         if progress is None or next_objective(progress).knowledge_point_id != receipt["policy_id"]:
+            logger.warning(
+                "Settlement recovery receipt rejected: the path is gone or the "
+                "current objective advanced past %s.",
+                receipt["policy_id"],
+            )
             return None
         evidence_id = str(receipt.get("lesson_evidence_id") or "")
         if evidence_id:
+            # Only a replaced prepared packet is a real conflict. The receipt is
+            # bound to the evidence itself, so benign settlement-phase writes
+            # (mastery_note_explained, mastery_profile) that merely bump the
+            # version cannot abort an already-successful repair (#2860).
             current_evidence_id = str(
                 (progress.lesson_evidence.get(receipt["kp_id"]) or {}).get("id") or ""
             )
             if current_evidence_id != evidence_id:
+                logger.warning(
+                    "Settlement recovery receipt rejected: the prepared lesson "
+                    "evidence for %s was replaced (receipt %s, live %s).",
+                    receipt["kp_id"],
+                    evidence_id,
+                    current_evidence_id,
+                )
                 return None
         elif progress.version != receipt["revision"]:
+            logger.warning(
+                "Settlement recovery receipt rejected: the prepared lesson carried "
+                "no stored evidence id and the path version moved (receipt %s, "
+                "live %s).",
+                receipt["revision"],
+                progress.version,
+            )
             return None
         state["quiz_recovery_used"] = True
         return (

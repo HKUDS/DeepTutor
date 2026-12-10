@@ -331,6 +331,34 @@ describe("grouped mastery assessment", () => {
       text: "3. Answer C", answers: [{ questionId: "part-c", text: "Answer C" }] });
   });
 
+  it("retries the only saved answer from its card after grading stops", async () => {
+    const user = userEvent.setup();
+    const onAnswer = vi.fn(() => true);
+    const conversation = (isStreaming: boolean) => (
+      <ChatMessageList
+        messages={[{ id: 1, role: "assistant", content: "", parentMessageId: null,
+          capability: "mastery_path", events: [event({ mastery_question: group })] }]}
+        activeGroup={{ question_id: group.question_id,
+          states: { "part-a": "skipped", "part-b": "submitted" } }}
+        isStreaming={isStreaming}
+        onCopyAssistantMessage={async () => undefined}
+        onRegenerateMessage={() => undefined}
+        onAnswerMasteryQuestion={onAnswer}
+      />
+    );
+    const { rerender } = render(conversation(true));
+    expect(await screen.findByRole("button", { name: "Retry grading" })).toBeDisabled();
+    rerender(conversation(false));
+
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Retry grading" }));
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith({
+      questionId: group.question_id,
+      text: "Retry grading",
+      answers: undefined,
+    });
+  });
+
   it("forwards both answer IDs through the actual message list callback", async () => {
     const user = userEvent.setup();
     const onAnswer = vi.fn(() => true);

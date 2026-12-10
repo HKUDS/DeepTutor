@@ -665,6 +665,10 @@ _FETCH_BACKEND_DESCRIPTIONS = {
         "Server-side extraction to Markdown via the DeepSeek Fetch API; "
         "reuses the DeepSeek chat API key and is billed per successful page."
     ),
+    "webrouter": (
+        "Extraction to Markdown through WebRouter's keyless backends, with "
+        "fallback between them; no API key."
+    ),
 }
 
 

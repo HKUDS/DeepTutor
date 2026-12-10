@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from deeptutor.core.reasoning_efforts import normalize_reasoning_effort
+
 #: Reasoning level to ask for on a second attempt, after a first one spent its
 #: whole ``max_tokens`` budget thinking and returned no answer. ``"low"``
 #: rather than ``"minimal"``: local/Qwen models served via vLLM reject
@@ -77,6 +79,13 @@ _CUSTOM_MODEL_THINKING_STYLES: tuple[tuple[tuple[str, ...], str], ...] = (
 # thinking on — not to work around a payload we control.
 _THINKING_DISABLED_BY_DEFAULT_MODELS: tuple[str, ...] = ()
 _THINKING_DISABLED_BY_DEFAULT: tuple[tuple[str, str], ...] = ()
+
+
+def retry_effort_for(configured: str | None) -> str | None:
+    """Lower thinking for a structured retry, preserving an explicit off setting."""
+    if normalize_reasoning_effort(configured) in THINKING_OFF_EFFORTS:
+        return None
+    return RETRY_REASONING_EFFORT
 
 
 def minimax_reasoning_kwargs(

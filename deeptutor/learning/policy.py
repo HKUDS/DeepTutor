@@ -204,7 +204,7 @@ def objective_status(progress: LearningProgress, kp: KnowledgePoint) -> str:
     """``"mastered"`` | ``"learning"`` | ``"new"`` for one knowledge point."""
     if is_mastered(progress, kp):
         return "mastered"
-    seen = any(a.knowledge_point_id == kp.id for a in progress.quiz_attempts) or (
+    seen = any(a.knowledge_point_id == kp.id and not a.voided for a in progress.quiz_attempts) or (
         kp.id in progress.qualitative_mastery
     )
     return "learning" if seen else "new"
@@ -577,13 +577,14 @@ def objective_report(
         {
             "question_id": attempt.question_id,
             "is_correct": attempt.is_correct,
+            "result": attempt.result,
             "independent": attempt.independent,
             "answer": str(attempt.user_answer or ""),
             "error_type": attempt.error_type.value if attempt.error_type else "",
             "at": attempt.timestamp,
         }
         for attempt in progress.quiz_attempts
-        if attempt.knowledge_point_id == kp_id
+        if attempt.knowledge_point_id == kp_id and not attempt.voided
     ]
     state = progress.repetition_states.get(kp_id)
     due_at = next(

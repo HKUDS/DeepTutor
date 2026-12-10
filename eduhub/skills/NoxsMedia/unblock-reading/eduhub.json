@@ -1,0 +1,18 @@
+{
+  "owner": "NoxsMedia",
+  "owner_id": 155662416,
+  "collaborators": [],
+  "name": "unblock-reading",
+  "summary": "Help the user understand a sentence or paragraph that interrupts otherwise manageable reading. Identify the local obstacle, explain only what is needed, and let the user check their understanding with the source visible before continuing. Use for passage-level reading difficulties, not routine summaries, chapter overviews, or post-reading explanation practice.",
+  "category": "academics",
+  "tags": [
+    "study",
+    "reading",
+    "comprehension",
+    "tutoring",
+    "learning"
+  ],
+  "version": "1.0.0",
+  "license": "MIT",
+  "repo_url": "https://github.com/NoxsMedia"
+}

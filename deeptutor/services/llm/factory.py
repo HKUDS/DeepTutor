@@ -22,11 +22,13 @@ from deeptutor.services.provider_registry import (
 from .capabilities import supports_response_format, supports_vision
 from .config import LLMConfig, get_llm_config
 from .error_mapping import map_error
+from .exceptions import LLMProviderTransportError
 from .failover import (
     call_with_failover,
     chain_configured,
     chain_from_config,
     current_owner,
+    is_switchable,
 )
 from .multimodal import prepare_multimodal_messages
 from .provider_core.base import LLMProvider
@@ -71,6 +73,35 @@ class LocalProviderPreset(TypedDict, total=False):
 ProviderPreset = ApiProviderPreset | LocalProviderPreset
 ProviderPresetMap = Mapping[str, ProviderPreset]
 ProviderPresetBundle = Mapping[str, ProviderPresetMap]
+
+
+def _raise_for_error_response(
+    response: Any, provider: Any, provider_name: str | None, *, partial: bool = False
+) -> None:
+    """Raise the failure an error-shaped provider response describes.
+
+    Providers do not raise once their own retries are spent: they return
+    ``finish_reason == "error"`` with the failure text in ``content``.
+    ``call_with_failover`` only moves to the next candidate when the attempt
+    raises, so a returned error counted as a success and the declared fallback
+    never ran. The error text rarely keeps the HTTP status, so a failure the
+    provider's retry policy treats as transient is raised as a transport error,
+    which the failover classifier switches on (the agent loop's
+    ``_raise_for_error_response`` applies the same rule).
+    """
+    if str(getattr(response, "finish_reason", "") or "") != "error":
+        return
+    message = str(getattr(response, "content", "") or "").strip() or "LLM request failed"
+    error = map_error(RuntimeError(message), provider=provider_name)
+    if not is_switchable(error):
+        is_transient = getattr(provider, "_is_transient_error", None)
+        if not callable(is_transient):
+            is_transient = LLMProvider._is_transient_error
+        if is_transient(message):
+            error = map_error(LLMProviderTransportError(message), provider=provider_name)
+    if partial:
+        error.partial_response = True
+    raise error
 
 
 def _build_retry_delays(
@@ -397,7 +428,7 @@ async def _complete_with_resolved_config(
         else allow_image_fallback
     )
 
-    async def _attempt(active_config: LLMConfig) -> Any:
+    async def _attempt(active_config: LLMConfig, *, raise_errors: bool = False) -> Any:
         # Explicit-config callers own their isolated provider's lifecycle.
         lease = (
             contextlib.nullcontext(provider)
@@ -405,7 +436,7 @@ async def _complete_with_resolved_config(
             else acquire_runtime_provider(active_config)
         )
         with lease as active_provider:
-            return await active_provider.chat_with_retry(
+            response = await active_provider.chat_with_retry(
                 messages=request_messages,
                 model=active_config.model,
                 reasoning_effort=active_config.reasoning_effort,
@@ -413,6 +444,9 @@ async def _complete_with_resolved_config(
                 allow_image_fallback=image_fallback_enabled,
                 **extra_kwargs,
             )
+            if raise_errors:
+                _raise_for_error_response(response, active_provider, active_config.provider_name)
+            return response
 
     try:
         if provider is None and chain_configured():
@@ -420,7 +454,7 @@ async def _complete_with_resolved_config(
             # list starting from the config the caller resolved (which may be a
             # task model, not the catalog's active LLM) (#2693 P2).
             response = await call_with_failover(
-                lambda candidate: _attempt(candidate.config),
+                lambda candidate: _attempt(candidate.config, raise_errors=True),
                 owner_id=current_owner(),
                 candidates=chain_from_config(config),
             )
@@ -647,10 +681,10 @@ async def stream(
     async def _runner() -> None:
         nonlocal saw_output, in_think_block
 
-        async def _attempt(active_config: LLMConfig) -> Any:
+        async def _attempt(active_config: LLMConfig, *, raise_errors: bool = False) -> Any:
             # The worker owns the lease, including cancellation by the reader.
             with acquire_runtime_provider(active_config) as provider:
-                return await provider.chat_stream_with_retry(
+                response = await provider.chat_stream_with_retry(
                     messages=request_messages,
                     model=active_config.model,
                     reasoning_effort=active_config.reasoning_effort,
@@ -660,6 +694,13 @@ async def stream(
                     allow_image_fallback=image_fallback_enabled,
                     **extra_kwargs,
                 )
+                # Once output reached the reader, the failure is reported below
+                # and never switched: another candidate would splice two answers.
+                if raise_errors:
+                    _raise_for_error_response(
+                        response, provider, active_config.provider_name, partial=saw_output
+                    )
+                return response
 
         try:
             if chain_configured():
@@ -667,7 +708,7 @@ async def stream(
                 # raises `partial_response=True` after output, which is not
                 # switchable, so this cannot splice two answers (#2693 P2).
                 response = await call_with_failover(
-                    lambda candidate: _attempt(candidate.config),
+                    lambda candidate: _attempt(candidate.config, raise_errors=True),
                     owner_id=current_owner(),
                     candidates=chain_from_config(config),
                 )

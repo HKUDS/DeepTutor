@@ -202,6 +202,7 @@
   "Attachment processing": "Attachment processing",
   "Attach": "Attach",
   "Attach files": "Attach files",
+  "Take photo": "Take photo",
   "Uploaded to DeepTutor": "Uploaded to DeepTutor",
   "Sending to DeepTutor": "Sending to DeepTutor",
   "Sending to document parser": "Sending to document parser",
@@ -6913,5 +6914,9 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Confirming mastery counts toward progress and keeps the original assessment unchanged.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Skipping does not count as mastery. You can return to this knowledge point later.",
   "Optional note": "Optional note",
-  "partners.invocationDeclined": "Declined"
+  "partners.invocationDeclined": "Declined",
+  "Edit materials": "Edit materials",
+  "Changes apply from the next turn. Modules and progress are unchanged.": "Changes apply from the next turn. Modules and progress are unchanged.",
+  "Some attached materials are no longer available and will be removed when you save:": "Some attached materials are no longer available and will be removed when you save:",
+  "Retry grading": "Retry grading"
 }

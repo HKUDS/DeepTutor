@@ -1,0 +1,72 @@
+name: Content Checks
+
+# Validates public documentation, User Manual guides, and EduHub skills
+# strictly as static data — no Node.js, no site build, no Cloudflare secrets.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - dev
+    paths:
+      - "docs/**"
+      - "eduhub/**"
+      - "scripts/validate_eduhub.py"
+      - "deeptutor/services/skill/spec.py"
+      - "scripts/export_docs_surface.py"
+      - "deeptutor/modules/manifests/**"
+      - "deeptutor/api/router_index.json"
+      - "deeptutor/partners/channels/**"
+      - "deeptutor/partners/config/schema.py"
+      - "assets/figs/web-dev/**"
+      - ".github/workflows/docs.yml"
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - "docs/**"
+      - "eduhub/**"
+      - "scripts/validate_eduhub.py"
+      - "deeptutor/services/skill/spec.py"
+      - "scripts/export_docs_surface.py"
+      - "deeptutor/modules/manifests/**"
+      - "deeptutor/api/router_index.json"
+      - "deeptutor/partners/channels/**"
+      - "deeptutor/partners/config/schema.py"
+      - "assets/figs/web-dev/**"
+      - ".github/workflows/docs.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: content-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  content-checks:
+    name: content-checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install lightweight validation dependencies
+        run: |
+          python -m pip install --disable-pip-version-check "PyYAML==6.0.2" pytest pytest-asyncio
+
+      - name: Validate content contract, security, links, media, and parity
+        run: python3 -X utf8 docs/scripts/check_content.py
+
+      - name: Validate EduHub skills and catalog cards
+        run: python3 -X utf8 scripts/validate_eduhub.py
+
+      - name: Run doc contract and content validator tests
+        run: pytest -q docs/tests

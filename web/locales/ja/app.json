@@ -65,6 +65,7 @@
   "Attachment processing": "添付ファイルを処理中",
   "Attach": "添付",
   "Attach files": "ファイルを添付",
+  "Take photo": "写真を撮る",
   "Uploaded to DeepTutor": "DeepTutor にアップロードしました",
   "Sending to DeepTutor": "DeepTutor に送信中",
   "Sending to document parser": "ドキュメントパーサーに送信中",
@@ -6913,5 +6914,9 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "習得を確認すると学習の進捗に反映されます。元の評価結果は変更されません。",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "スキップしても習得済みにはなりません。この知識ポイントには後で戻れます。",
   "Optional note": "メモ（任意）",
-  "partners.invocationDeclined": "却下"
+  "partners.invocationDeclined": "却下",
+  "Edit materials": "資料を編集",
+  "Changes apply from the next turn. Modules and progress are unchanged.": "変更は次回のターンから反映されます。モジュールと進捗は変わりません。",
+  "Some attached materials are no longer available and will be removed when you save:": "添付済みの資料の一部は利用できなくなっており、保存時に削除されます：",
+  "Retry grading": "採点を再試行"
 }

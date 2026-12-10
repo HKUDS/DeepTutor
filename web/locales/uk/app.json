@@ -75,6 +75,7 @@
   "Attachment": "Вкладення",
   "Attach": "Прикріпити",
   "Attach files": "Прикріпити файли",
+  "Take photo": "Зробити фото",
   "Smart Solver": "Smart Solver",
   "Vision Solver": "Vision Solver",
   "Elements": "Елементи",
@@ -6949,5 +6950,9 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Підтвердження опанування зараховується до прогресу та зберігає початкову оцінку.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Пропуск не зараховується як опанування. До цього пункту знань можна повернутися пізніше.",
   "Optional note": "Примітка (необов’язково)",
-  "partners.invocationDeclined": "Відхилено"
+  "partners.invocationDeclined": "Відхилено",
+  "Edit materials": "Редагувати матеріали",
+  "Changes apply from the next turn. Modules and progress are unchanged.": "Зміни застосуються з наступного ходу. Модулі та прогрес не зміняться.",
+  "Some attached materials are no longer available and will be removed when you save:": "Деякі прикріплені матеріали більше недоступні й будуть видалені після збереження:",
+  "Retry grading": "Повторити оцінювання"
 }

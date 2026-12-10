@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
+from collections import defaultdict, deque
+from heapq import heappop, heappush
 import logging
 import time
 from typing import TYPE_CHECKING, Any, Literal
@@ -183,80 +186,116 @@ _QUIZ_EVIDENCE_TYPES = ("quiz", "review")
 _QUIZ_EVIDENCE_WINDOW = 2.0
 
 
-def _quiz_evidence_matches_attempt(event: LearningEvidence, attempt: QuizAttempt) -> bool:
-    if (
-        event.knowledge_point_id != attempt.knowledge_point_id
-        or event.assessment_type not in _QUIZ_EVIDENCE_TYPES
-    ):
-        return False
-    if event.question_id:
-        return event.question_id == attempt.question_id
-    # Legacy evidence predates question linkage. Keep its narrow timestamp
-    # match so old paths remain repairable without risking newer linked rows.
-    return abs(event.timestamp - attempt.timestamp) <= _QUIZ_EVIDENCE_WINDOW
+def _match_evidence_windows(windows: list[tuple[int, int]], row_count: int) -> dict[int, int]:
+    """Match as many attempts as possible to distinct rows in their [start, end) windows."""
+    starts = sorted((start, end, i) for i, (start, end) in enumerate(windows) if start < end)
+    available: list[tuple[int, int]] = []
+    pairs = {}
+    cursor = 0
+    for row in range(row_count):
+        while cursor < len(starts) and starts[cursor][0] <= row:
+            _, end, attempt = starts[cursor]
+            heappush(available, (end, attempt))
+            cursor += 1
+        while available and available[0][0] <= row:
+            heappop(available)
+        if available:
+            # An attempt with a later deadline can always take the earlier
+            # one's place in a later row. Serving the earliest first is optimal.
+            _, attempt = heappop(available)
+            pairs[attempt] = row
+    return pairs
 
 
-def _drop_quiz_evidence_for_attempts(
-    progress: LearningProgress, attempts: list[QuizAttempt]
-) -> None:
-    if not attempts:
-        return
-    unmatched = list(attempts)
-    kept: list[LearningEvidence] = []
-    for event in progress.learning_evidence:
-        match_index = next(
-            (
-                index
-                for index, attempt in enumerate(unmatched)
-                if _quiz_evidence_matches_attempt(event, attempt)
-            ),
-            None,
+def _legacy_quiz_evidence_for_repair(
+    attempts: list[QuizAttempt], rows: list[tuple[int, LearningEvidence]], question_id: str
+) -> dict[int, QuizAttempt]:
+    """Return a legacy row only when the target owns it in every maximum time-window match."""
+    ordered = sorted(rows, key=lambda item: item[1].timestamp)
+    times = [event.timestamp for _, event in ordered]
+    windows = [
+        (
+            bisect_left(times, attempt.timestamp - _QUIZ_EVIDENCE_WINDOW),
+            bisect_right(times, attempt.timestamp + _QUIZ_EVIDENCE_WINDOW),
         )
-        if match_index is not None:
-            unmatched.pop(match_index)
+        for attempt in attempts
+    ]
+    pairs = _match_evidence_windows(windows, len(rows))
+    ambiguous = MasteryInteractionError(
+        f"Cannot repair question {question_id!r}: legacy evidence has no question ID "
+        "and cannot be matched to a single attempt. No changes were saved."
+    )
+    result = {}
+    for i, attempt in enumerate(attempts):
+        if attempt.question_id != question_id:
             continue
-        kept.append(event)
-    leftover_by_kp: dict[str, int] = {}
-    for attempt in unmatched:
-        leftover_by_kp[attempt.knowledge_point_id] = (
-            leftover_by_kp.get(attempt.knowledge_point_id, 0) + 1
-        )
-    if leftover_by_kp:
-        rebuilt: list[LearningEvidence] = []
-        for event in reversed(kept):
-            leftover = leftover_by_kp.get(event.knowledge_point_id, 0)
-            if leftover and not event.question_id and event.assessment_type in _QUIZ_EVIDENCE_TYPES:
-                leftover_by_kp[event.knowledge_point_id] = leftover - 1
-                continue
-            rebuilt.append(event)
-        kept = list(reversed(rebuilt))
-    progress.learning_evidence = kept
+        start, end = windows[i]
+        if i in pairs:
+            row = pairs[i]
+            # Forbid this one pairing. Every alternative either puts the
+            # attempt before this row, after it, or leaves it unmatched.
+            for alternative in ((start, row), (row + 1, end)):
+                windows[i] = alternative
+                if len(_match_evidence_windows(windows, len(rows))) == len(pairs):
+                    raise ambiguous
+            windows[i] = (start, end)
+        else:
+            # Any nearby row could be reassigned to this unmatched attempt.
+            if start < end:
+                raise ambiguous
+            if len(pairs) == len(rows):
+                continue  # All rows belong to other attempts.
+            # Old clocks can drift. Recover the last pair only when neither
+            # side can match any other row/attempt within the time window.
+            if len(attempts) != len(rows) or len(pairs) != len(rows) - 1:
+                raise ambiguous
+            row = (set(range(len(rows))) - set(pairs.values())).pop()
+            if any(lo <= row < hi for lo, hi in windows):
+                raise ambiguous
+        result[ordered[row][0]] = attempt
+    return result
 
 
-def _update_quiz_evidence_for_attempts(
-    progress: LearningProgress, attempts: list[QuizAttempt]
-) -> None:
-    if not attempts:
-        return
-    unmatched = list(attempts)
-    for event in progress.learning_evidence:
-        match_index = next(
-            (
-                index
-                for index, attempt in enumerate(unmatched)
-                if _quiz_evidence_matches_attempt(event, attempt)
-            ),
-            None,
-        )
-        if match_index is None:
+def _quiz_evidence_for_repair(
+    progress: LearningProgress, attempts: list[QuizAttempt], question_id: str
+) -> dict[int, QuizAttempt]:
+    """Pair native evidence with attempts before changing either side of the repair."""
+    objectives = {attempt.knowledge_point_id for attempt in attempts if not attempt.voided}
+    if not objectives:
+        return {}
+    pending: dict[tuple[str, str], deque[QuizAttempt]] = defaultdict(deque)
+    for attempt in progress.quiz_attempts:
+        if attempt.knowledge_point_id in objectives and not attempt.voided:
+            pending[attempt.knowledge_point_id, attempt.question_id].append(attempt)
+
+    matched = {}
+    legacy: dict[str, list[tuple[int, LearningEvidence]]] = defaultdict(list)
+    for index, event in enumerate(progress.learning_evidence):
+        if (
+            event.knowledge_point_id not in objectives
+            or event.assessment_type not in _QUIZ_EVIDENCE_TYPES
+            or event.source != "mastery_path"
+        ):
             continue
-        attempt = unmatched.pop(match_index)
-        event.result = attempt.result or ("correct" if attempt.is_correct else "incorrect")
-        if attempt.completes_question_id:
-            event.hints_used = int(attempt.assistance_used or attempt.is_correct)
-        event.quality = {"correct": 1.0, "partial": 0.5, "incorrect": 0.0}[event.result]
-        if event.hints_used and attempt.is_correct:
-            event.quality = min(event.quality, 0.6)
+        if not event.question_id:
+            legacy[event.knowledge_point_id].append((index, event))
+            continue
+        queue = pending.get((event.knowledge_point_id, event.question_id))
+        if queue:
+            attempt = queue.popleft()
+            if attempt.question_id == question_id:
+                matched[index] = attempt
+
+    for kp_id, rows in legacy.items():
+        if pending.get((kp_id, question_id)):
+            remaining = [
+                attempt
+                for (objective, _), queue in pending.items()
+                if objective == kp_id
+                for attempt in queue
+            ]
+            matched.update(_legacy_quiz_evidence_for_repair(remaining, rows, question_id))
+    return matched
 
 
 def assign_objective_identities(
@@ -1118,8 +1157,13 @@ class LearningService:
         interaction_id: str = "",
         session_id: str = "",
         turn_id: str = "",
+        supplements_previous_answer: bool | None = False,
     ) -> MasteryInteraction | None:
-        """Durably record a reply before the LLM gets another reasoning round."""
+        """Durably record a reply before the LLM gets another reasoning round.
+
+        Pass supplements_previous_answer=None to defer a non-final written revision
+        until the tutor has classified the new text.
+        """
 
         def record(tx):
             interaction = (
@@ -1181,6 +1225,24 @@ class LearningService:
                 interaction.status == InteractionStatus.ANSWERED
                 and interaction.result.get("final") is False
             ):
+                if (
+                    supplements_previous_answer is None
+                    and interaction.question.question_type != "choice"
+                ):
+                    return interaction
+                revised_answer = str(answer or "")
+                if supplements_previous_answer and interaction.question.question_type != "choice":
+                    from deeptutor.learning.pending import supplemented_answer
+
+                    previous = interaction.user_answer or ""
+                    revised_answer = supplemented_answer(previous, revised_answer)
+                    if revised_answer == previous:
+                        return interaction
+                    if len(revised_answer) > 10000:
+                        raise MasteryInteractionError(
+                            "The combined answer exceeds 10000 characters. "
+                            "Ask the learner for a shorter complete answer."
+                        )
                 tx.emit(
                     "assessment.revised",
                     {
@@ -1191,7 +1253,7 @@ class LearningService:
                     session_id=session_id,
                     turn_id=turn_id,
                 )
-                interaction.user_answer = str(answer or "")
+                interaction.user_answer = revised_answer
                 interaction.session_id = session_id or interaction.session_id
                 interaction.turn_id = turn_id or interaction.turn_id
                 tx.put_interaction(interaction)
@@ -1799,6 +1861,7 @@ class LearningService:
         source_aliases: dict[str, str] | None = None,
         topic_sources: list[TopicSource] | None = None,
         fresh_identity: bool = False,
+        expected_revision: int | None = None,
     ) -> LearningProgress:
         """Install a module set, optionally naming a path that has no name yet.
 
@@ -1813,9 +1876,12 @@ class LearningService:
         edits that already carry durable IDs. Position never establishes identity.
         """
 
-        progress, _ = self._store.mutate(
-            book_id,
-            lambda tx: self._replace_module_set(
+        with self._store.transaction(book_id, create=expected_revision is None) as tx:
+            if expected_revision is not None and tx.base_revision != expected_revision:
+                from deeptutor.learning.storage import LearningConflictError
+
+                raise LearningConflictError(book_id, expected_revision, tx.base_revision)
+            self._replace_module_set(
                 tx,
                 modules,
                 append=append,
@@ -1828,10 +1894,8 @@ class LearningService:
                 source_aliases=source_aliases,
                 topic_sources=topic_sources,
                 fresh_identity=fresh_identity,
-            ),
-            create=True,
-        )
-        return progress
+            )
+        return tx.progress
 
     def _replace_module_set(
         self,
@@ -2649,6 +2713,7 @@ class LearningService:
 
             repaired_correct: bool | None = previous_is_correct
             new_expected = previous_expected
+            evidence_matches = _quiz_evidence_for_repair(tx.progress, attempts, resolved_id)
             if action_name == "void":
                 for attempt in attempts:
                     attempt.voided = True
@@ -2670,7 +2735,11 @@ class LearningService:
                         "reason": note,
                     }
                     tx.put_interaction(interaction)
-                _drop_quiz_evidence_for_attempts(tx.progress, attempts)
+                tx.progress.learning_evidence = [
+                    event
+                    for index, event in enumerate(tx.progress.learning_evidence)
+                    if index not in evidence_matches
+                ]
                 repaired_correct = None
             else:
                 new_expected = str(expected_answer or "").strip()
@@ -2751,14 +2820,14 @@ class LearningService:
                                     status="active",
                                 )
                             )
+                repair_receipt = (_assessment or {}).get("receipt") or {
+                    "result": "correct" if repaired_correct else "incorrect",
+                    "final": True,
+                    "needs_clarification": False,
+                    "feedback": note,
+                    "confidence": None,
+                }
                 if interaction is not None:
-                    repair_receipt = (_assessment or {}).get("receipt") or {
-                        "result": "correct" if repaired_correct else "incorrect",
-                        "final": True,
-                        "needs_clarification": False,
-                        "feedback": note,
-                        "confidence": None,
-                    }
                     if _assessment and _assessment.get("receipt"):
                         repaired_correct = repair_receipt["is_correct"]
                     interaction.result = {
@@ -2773,10 +2842,20 @@ class LearningService:
                             question, correct=bool(repaired_correct)
                         )
                     tx.put_interaction(interaction)
-                _update_quiz_evidence_for_attempts(
-                    tx.progress,
-                    [attempt for attempt in attempts if not attempt.voided],
-                )
+                for index, attempt in evidence_matches.items():
+                    event = tx.progress.learning_evidence[index]
+                    event.reference_answer = str(repair_receipt.get("reference_answer") or "")
+                    event.missing = str(repair_receipt.get("missing") or "")
+                    event.feedback = repair_receipt["feedback"]
+                    event.confidence = repair_receipt["confidence"]
+                    event.result = attempt.result or (
+                        "correct" if attempt.is_correct else "incorrect"
+                    )
+                    if attempt.completes_question_id:
+                        event.hints_used = int(attempt.assistance_used or attempt.is_correct)
+                    event.quality = {"correct": 1.0, "partial": 0.5, "incorrect": 0.0}[event.result]
+                    if event.hints_used and attempt.is_correct:
+                        event.quality = min(event.quality, 0.6)
 
             self._recompute_objective_state(tx.progress, kp_id, scheduler)
             if interaction is not None and interaction.result.get("group_question_id"):

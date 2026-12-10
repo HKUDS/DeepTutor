@@ -202,6 +202,7 @@
   "Attachment processing": "附件处理中",
   "Attach": "附件",
   "Attach files": "上传附件",
+  "Take photo": "拍照",
   "Uploaded to DeepTutor": "已上传到 DeepTutor",
   "Sending to DeepTutor": "正在发送到 DeepTutor",
   "Sending to document parser": "正在提交到文档解析器",
@@ -6913,5 +6914,9 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "确认掌握会计入学习进度，并保留原始判分结果。",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "跳过不会计为已掌握，你可以稍后回来学习这个知识点。",
   "Optional note": "备注（可选）",
-  "partners.invocationDeclined": "已拒绝"
+  "partners.invocationDeclined": "已拒绝",
+  "Edit materials": "编辑资料",
+  "Changes apply from the next turn. Modules and progress are unchanged.": "修改从下一轮开始生效，已有模块和学习进度不受影响。",
+  "Some attached materials are no longer available and will be removed when you save:": "以下已挂资料当前不可用，保存后将被移除：",
+  "Retry grading": "重试判分"
 }

@@ -66,6 +66,7 @@
   "Attachment processing": "Ek işleniyor",
   "Attach": "Ekle",
   "Attach files": "Dosya ekle",
+  "Take photo": "Fotoğraf çek",
   "Uploaded to DeepTutor": "DeepTutor'a yüklendi",
   "Sending to DeepTutor": "DeepTutor'a gönderiliyor",
   "Sending to document parser": "Belge ayrıştırıcıya gönderiliyor",
@@ -6913,5 +6914,9 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Uzmanlığı onaylamak ilerlemeye sayılır ve özgün değerlendirmeyi değiştirmez.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Atlamak, öğrenilmiş sayılmaz. Bu bilgi noktasına daha sonra dönebilirsin.",
   "Optional note": "İsteğe bağlı not",
-  "partners.invocationDeclined": "Reddedildi"
+  "partners.invocationDeclined": "Reddedildi",
+  "Edit materials": "Materyalleri düzenle",
+  "Changes apply from the next turn. Modules and progress are unchanged.": "Değişiklikler bir sonraki turdan itibaren geçerli olur. Modüller ve ilerleme değişmez.",
+  "Some attached materials are no longer available and will be removed when you save:": "Bazı ekli materyaller artık kullanılamıyor ve kaydettiğinizde kaldırılacak:",
+  "Retry grading": "Değerlendirmeyi yeniden dene"
 }
