@@ -28,7 +28,6 @@ from .._turn_runtime_shared import (
     _assemble_persisted_answer,
     _build_question_bank_context,
     _clip_text,
-    _count_branch_user_turns,
     _extract_followup_question_context,
     _extract_memory_references,
     _extract_side_chat_context,
@@ -513,6 +512,17 @@ class TurnExecutor:
                 for r in attachment_records
             ]
 
+            is_chat_capability = (capability_name or "") in {"", "chat"}
+            prior_user_messages = None
+            if is_chat_capability:
+                from deeptutor.services.session.source_inventory import load_source_user_messages
+
+                # Snapshot before persisting this turn's user row. The source
+                # manifest, its turn ordinals and prior images share one branch.
+                prior_user_messages = await load_source_user_messages(
+                    self.store, session_id, branch_parent_id
+                )
+
             # Images attached in earlier turns of this conversation stay
             # readable (#1438): re-attach them (URL-only; the multimodal layer
             # resolves the bytes from the attachment store at request time) so
@@ -529,6 +539,7 @@ class TurnExecutor:
                     self.store,
                     session_id=session_id,
                     leaf_message_id=branch_parent_id,
+                    prior_user_messages=prior_user_messages,
                     exclude_urls={
                         str(r.get("url") or "") for r in attachment_records if r.get("url")
                     },
@@ -654,12 +665,10 @@ class TurnExecutor:
             # user message). All other capabilities keep the legacy concat
             # path because their internal pipelines consume the named blocks
             # (``[Notebook Context]`` etc.) directly.
-            is_chat_capability = (capability_name or "") in {"", "chat"}
-
             source_manifest_text = ""
             source_index: dict[str, str] = {}
 
-            if is_chat_capability:
+            if prior_user_messages is not None:
                 from deeptutor.services.session.source_inventory import (
                     build_inventory,
                     render_manifest,
@@ -670,18 +679,12 @@ class TurnExecutor:
                     if notebook_references
                     else []
                 )
-                # Current turn ordinal = (#user messages on this branch's
-                # ancestor chain) + 1. ``_count_branch_user_turns`` walks
-                # the same lineage the inventory builder uses, so we agree
-                # on what "turn N" means for the historical labels.
-                current_turn_ordinal = (
-                    await _count_branch_user_turns(self.store, session_id, branch_parent_id) + 1
-                )
                 inventory = await build_inventory(
                     self.store,
                     session_id=session_id,
                     leaf_message_id=branch_parent_id,
-                    current_turn_ordinal=current_turn_ordinal,
+                    current_turn_ordinal=len(prior_user_messages) + 1,
+                    prior_user_messages=prior_user_messages,
                     fresh_attachment_records=attachment_records,
                     fresh_notebook_records=resolved_notebook_records,
                     fresh_book_context_text=book_context,
@@ -692,6 +695,9 @@ class TurnExecutor:
                     fresh_reading_references=reading_references,
                     language=str(payload.get("language", "en") or "en"),
                 )
+                # The model may run for minutes. Release the source rows as soon
+                # as their inputs have been materialized.
+                del prior_user_messages
                 source_manifest_text, source_index = render_manifest(inventory)
                 effective_user_message = with_answers(
                     with_quotes(raw_user_content, quotes), answers

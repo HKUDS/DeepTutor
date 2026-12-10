@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "teaching-physical-skills",
+  "summary": "Methods for teaching physical/embodied skills to others. Use when someone needs to teach a child or adult a hands-on physical skill like riding a bike, swimming, cooking, driving, using tools, or any skill that requires physical demonstration.",
+  "category": "educators",
+  "tags": [
+    "physical-skills",
+    "coaching",
+    "motor-learning",
+    "children",
+    "practice"
+  ],
+  "version": "1.0.1",
+  "license": "MIT-0",
+  "created_at": 1785384137933,
+  "updated_at": 1785384137933,
+  "stats": {
+    "downloads": 124,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "clawhub-teaching-physical-skills",
+    "version": "1.0.0",
+    "sha256": "4bbfe6e8196391a76cf32cd8b68ad2d4f5dbb26010815cb3e52adf4a9fd8054a",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "deeptutor"
+  }
+}
