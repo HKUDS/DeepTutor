@@ -855,6 +855,7 @@ Licenciado bajo [Apache License 2.0](../../LICENSE).
 
 <p>
   <img src="https://visitor-badge.laobi.icu/badge?page_id=HKUDS.DeepTutor&style=for-the-badge&color=00d4ff" alt="Visitas">
+  <a href="README_TR.md"><img alt="Türkçe" height="40" src="https://img.shields.io/badge/Türkçe-CDCFD4"></a>
 </p>
 
 </div>
