@@ -30,6 +30,8 @@ This does not make every community instruction trustworthy. Read the Skill befor
 
 Every EduHub skill is a standard [Agent Skills](https://agentskills.io/specification) folder, the format Claude, Codex and other compatible agents also load. Add the folder — `SKILL.md` plus any support files — with an `eduhub.json` catalog card at `eduhub/skills/<your-github-username>/<skill-name>/`, and open a pull request to `dev`. A skill written for another agent can be submitted unchanged as long as its frontmatter follows the specification, and every download unpacks into a `<skill-name>/` folder other agents can use as-is. Bump the version when you update a published skill. The [submission guide](https://github.com/HKUDS/DeepTutor/tree/dev/eduhub#how-to-submit-a-skill) covers the file format, author identity, and collaborators. See [Contribute](/contribute/) for other ways to help.
 
+The card files the skill under one of four EduHub tracks — `academics` (Academics), `skills-interests` (Skills & Interests), `educators` (For Educators) or `companions` (Companions) — with finer topics in its `tags`. The track lives only in `eduhub.json`, so `SKILL.md` stays a plain Agent Skills file.
+
 ## EduHub and other catalogs
 
 EduHub is the community experience integrated into the Web UI. DeepTutor can also install from other supported Skill catalogs, such as ClawHub, through an explicit catalog prefix:

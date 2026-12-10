@@ -30,6 +30,8 @@ quadrant: how-to
 
 EduHub 的每个技能都是一个标准的 [Agent Skills](https://agentskills.io/specification) 文件夹，Claude、Codex 等兼容的 Agent 也读取这种格式。把文件夹（`SKILL.md` 加可选的配套文件）连同目录卡片 `eduhub.json` 放到 `eduhub/skills/<GitHub 用户名>/<技能名>/`，然后向 `dev` 分支提交 Pull Request。为其他 Agent 写的技能，只要 frontmatter 符合规范即可原样提交；每个下载包解压后都是 `<技能名>/` 文件夹，其他 Agent 可以直接使用。更新已发布的技能时，请提高版本号。文件格式、作者身份和授权协作者的填写方式见[技能提交说明](https://github.com/HKUDS/DeepTutor/tree/dev/eduhub#how-to-submit-a-skill)。其他贡献方式见[参与共建](/zh-cn/contribute/)。
 
+目录卡片用 `category` 把技能归入 EduHub 的四个一级分类之一：`academics`（学业辅导）、`skills-interests`（兴趣与技能）、`educators`（教育者工具）或 `companions`（成长陪伴），更细的主题写进 `tags`。分类只写在 `eduhub.json` 里，`SKILL.md` 保持标准 Agent Skills 格式。
+
 ## EduHub 与其他目录
 
 EduHub 是 Web UI 内集成的社区体验。DeepTutor 也能通过显式目录前缀从其他受支持的 Skill 目录安装，例如 ClawHub：

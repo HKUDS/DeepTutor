@@ -4,7 +4,7 @@
   "collaborators": [],
   "name": "paper-reading-notes",
   "summary": "Extract key information from academic papers (abstract, methodology, results, conclusions, limitations) and generate structured reading notes in Markdown. Use this skill when a user asks to read, analyze, summarize, or take notes on a research paper, when preparing for a literature review, or when organizing readings for systematic comparison. Optionally integrates with Zotero for note attachment. 当用户需要精读论文、提取论文关键信息、生成结构化阅读笔记、 或为文献综述做准备时触发此 skill。",
-  "category": "research",
+  "category": "academics",
   "tags": [
     "paper",
     "reading-notes",
