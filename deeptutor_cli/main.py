@@ -160,6 +160,27 @@ def stop(
         raise typer.Exit(code=1)
 
 
+if sys.platform == "win32":
+
+    def _wait_for_desktop_exit(control_fd: int) -> None:
+        import _thread
+        import _winapi
+        import msvcrt
+        import os
+        import time
+
+        pipe = msvcrt.get_osfhandle(control_fd)
+        try:
+            while True:
+                # A pending read on idle stdin can hang Windows native module loads.
+                if _winapi.PeekNamedPipe(pipe)[0]:
+                    os.read(control_fd, 1)
+                else:
+                    time.sleep(0.25)
+        except BrokenPipeError:
+            _thread.interrupt_main()
+
+
 @app.command()
 def serve(
     host: str = typer.Option("0.0.0.0", help="Bind address."),
@@ -168,6 +189,7 @@ def serve(
 ) -> None:
     """Start the DeepTutor API server."""
     import asyncio
+    import os
     import sys
 
     from deeptutor.modules.catalog import require_module
@@ -204,6 +226,16 @@ def serve(
     if reload and backend_workers > 1:
         console.print("[bold red]Error:[/] --reload cannot be used when backend_workers > 1.")
         raise typer.Exit(code=2)
+
+    if (
+        sys.platform == "win32"
+        and os.environ.pop("DEEPTUTOR_DESKTOP_STOP_ON_STDIN_CLOSE", "") == "1"
+    ):
+        import threading
+
+        threading.Thread(
+            target=_wait_for_desktop_exit, args=(sys.stdin.fileno(),), daemon=True
+        ).start()
 
     # ws_max_size tracks the configured chat-attachment total so base64
     # uploads fit in one WS frame (uvicorn defaults to 16MB).

@@ -460,7 +460,7 @@
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--foreground) 9%, transparent),
     0 1px 2px rgb(0 0 0 / 0.03);
-  font-family: var(--font-sans);
+  font-family: var(--font-sans), var(--font-hangul);
   transition: box-shadow 160ms;
 }
 .dt-note-favorite:hover {
@@ -589,7 +589,7 @@
 .dt-favorite-content h1,
 .dt-favorite-content h2,
 .dt-favorite-content h3 {
-  font-family: var(--font-sans);
+  font-family: var(--font-sans), var(--font-hangul);
 }
 .dt-favorite-content video,
 .dt-favorite-content audio {

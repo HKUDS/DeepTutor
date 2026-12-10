@@ -143,10 +143,22 @@ def test_the_local_backend_passes_a_hostile_argument_through_untouched(argument:
     assert result.stdout == argument
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason=(
+        "the compatibility string is shlex-joined for the Linux runner image; "
+        "PowerShell cannot parse POSIX quoting and argv is what Windows runs"
+    ),
+)
 @pytest.mark.parametrize("argument", HOSTILE_ARGS)
 def test_the_shell_fallback_is_quoted_well_enough_to_be_equivalent(argument: str) -> None:
     """The compatibility path has to be *correct*, not merely present: on an old
-    runner image this string is what actually executes."""
+    runner image this string is what actually executes.
+
+    That runner image is Linux-only.  Windows has no pre-``argv`` runner: the
+    local backend execs the vector itself, and a POSIX-quoted string handed to
+    PowerShell is a parse error rather than a different execution.
+    """
     request = ExecRequest.of_argv(
         ["/usr/bin/env", "python3", "-c", "import sys; print(sys.argv[1], end='')", argument]
     )

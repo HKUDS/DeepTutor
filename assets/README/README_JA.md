@@ -29,7 +29,7 @@
   <a href="README_PL.md"><img alt="Polski" height="40" src="https://img.shields.io/badge/Polski-CDCFD4"></a>
 </p>
 
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](../../LICENSE) [![GitHub release](https://img.shields.io/github/v/release/HKUDS/DeepTutor?style=flat-square&color=brightgreen)](https://github.com/HKUDS/DeepTutor/releases) [![arXiv](https://img.shields.io/badge/arXiv-2604.26962-b31b1b?style=flat-square&logo=arxiv&logoColor=white)](https://arxiv.org/abs/2604.26962) [![Discord](https://img.shields.io/badge/Discord-Community-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/eRsjPgMU4t) [![Feishu](https://img.shields.io/badge/Feishu-Group-00D4AA?style=flat-square&logo=feishu&logoColor=white)](../../Communication.md) [![WeChat](https://img.shields.io/badge/WeChat-Group-07C160?style=flat-square&logo=wechat&logoColor=white)](https://github.com/HKUDS/DeepTutor/issues/78)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](../../LICENSE) [![GitHub release](https://img.shields.io/github/v/release/HKUDS/DeepTutor?style=flat-square&color=brightgreen)](https://github.com/HKUDS/DeepTutor/releases) [![arXiv](https://img.shields.io/badge/arXiv-2604.26962-b31b1b?style=flat-square&logo=arxiv&logoColor=white)](https://arxiv.org/abs/2604.26962) [![Discord](https://img.shields.io/badge/Discord-Community-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/eRsjPgMU4t) [![Feishu](https://img.shields.io/badge/Feishu-Group-00D4AA?style=flat-square&logo=feishu&logoColor=white)](../../assets/figs/community/feishu-group.png) [![WeChat](https://img.shields.io/badge/WeChat-Group-07C160?style=flat-square&logo=wechat&logoColor=white)](https://ucn26x8r4a7l.feishu.cn/wiki/DmEJwWEowimznCkcdeycLGhunCg?from=from_copylink)
 
 [機能](#-主な機能) · [はじめに](#-はじめに) · [探索](#-deeptutorを探索する) · [CLI](#%EF%B8%8F-deeptutor-cli--エージェントネイティブインターフェース) · [エコシステム](#-エコシステム--eduhubとスキルコミュニティ) · [コミュニティ](#-コミュニティ)
 
@@ -42,6 +42,49 @@
 <div align="center">
 <img src="../../assets/figs/web-dev/overview.png" alt="DeepTutorのHomeとワークスペースナビゲーション" width="900">
 </div>
+
+### スポンサーとパートナー
+
+#### スポンサー
+
+<table>
+  <tr>
+    <td width="240" align="center" valign="middle">
+      <a href="https://modelgo.ai/?utm_source=deeptutor&amp;utm_medium=sponsorship&amp;utm_content=readme&amp;campaign_id=deeptutor&amp;ad_group_id=readme">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="../../assets/figs/partners/modelgo-dark.svg">
+          <source media="(prefers-color-scheme: light)" srcset="../../assets/figs/partners/modelgo.svg">
+          <img src="../../assets/figs/partners/modelgo.svg" alt="ModelGo" height="38">
+        </picture>
+      </a>
+    </td>
+    <td valign="middle">ModelGoは、Claude、GPT、Gemini、DeepSeekを含む主要モデルへの統合アクセスを提供するAI APIプラットフォームです（v4.1 Flashが40%オフ）。<a href="https://modelgo.ai/?utm_source=deeptutor&amp;utm_medium=sponsorship&amp;utm_content=readme&amp;campaign_id=deeptutor&amp;ad_group_id=readme">登録</a>してチャージすると、最大$25のボーナスを受け取れます。</td>
+  </tr>
+</table>
+
+#### パートナー
+
+<p align="center">
+  <a href="https://modelscope.cn/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../../assets/figs/partners/modelscope-dark.png">
+      <source media="(prefers-color-scheme: light)" srcset="../../assets/figs/partners/modelscope.png">
+      <img src="../../assets/figs/partners/modelscope.png" alt="ModelScope" height="26">
+    </picture>
+  </a>
+  &nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://www.siliconflow.cn/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../../assets/figs/partners/siliconflow-dark.svg">
+      <source media="(prefers-color-scheme: light)" srcset="../../assets/figs/partners/siliconflow.svg">
+      <img src="../../assets/figs/partners/siliconflow.svg" alt="SiliconFlow" height="26">
+    </picture>
+  </a>
+</p>
+
+<p align="center">
+  <a href="#スポンサーとパートナーに関するポリシー">なぜこれが表示されるのですか？</a>
+</p>
 
 ### 📰 ニュース
 
@@ -68,6 +111,18 @@ DeepTutorは、個別指導、研究、創作、練習を1つの拡張可能な�
 
 DeepTutorの使い方に合うインストール方法を選択してください。ターミナルからのインストールでは、共通のランタイムホームを使用します。プライベート設定は起動元ディレクトリ配下の`data/user/settings/`に保存され、明示的に設定した場合は`DEEPTUTOR_HOME` / `deeptutor start --home`配下に保存されます。アプリを起動したら、**Settings → Providers**と**Language models**でプロバイダーとモデルを設定してください。
 
+### エージェントにセットアップを任せる
+
+CodexやClaude Codeなど、DeepTutorのインストール先にターミナルアクセスできるエージェントに、次のプロンプトをコピーして貼り付けてください：
+
+```text
+Help me configure my existing DeepTutor installation: https://github.com/HKUDS/DeepTutor.
+First read SKILL.md and docs-for-dev/AGENT_SETUP.md in the matching checkout (or in that repository if no local source is available).
+Identify the installation, version, running instance, account, and runtime home. Reuse my environment and preserve existing files, settings, and pending drafts.
+Help me connect a provider and select a chat model; configure embedding, search, and other services only as needed. Ask for missing model choices or credential sources; do not ask me to paste API keys into chat or print them.
+Follow the guide and the installed CLI's --help to configure and verify this same instance. Finish with what changed, actual check results, and any remaining steps.
+```
+
 <details>
 <summary><b>デスクトップ — macOSとWindows（プレビュー）</b></summary>
 
@@ -80,6 +135,7 @@ DeepTutorの使い方に合うインストール方法を選択してくださ�
 | **Apple Silicon搭載Mac** | `macos-arm64` | DMGを開き、**Open DeepTutor**を**Applications**にドラッグします。 |
 | **Intel搭載Mac** | `macos-x64` | DMGを開き、**Open DeepTutor**を**Applications**にドラッグします。 |
 | **Windows x64** | `windows-x64` | Setup `.exe`を実行するか、ポータブルZIPを展開して`Open DeepTutor.exe`を起動します。 |
+| **Linux x64** | `linux-x64` | `.AppImage`を実行するか、`.deb`パッケージをインストールします。 |
 
 Windowsプレビュービルドは署名されていないため、SmartScreenの警告が表示される場合があります。署名、ローカルデータ、ソースビルドについては[デスクトップガイド](../../apps/desktop/README.md)を参照してください。
 
@@ -278,6 +334,8 @@ Learningは現在のワークスペースの学習エリアです。**Learning �
 
 Bookは選択したソースをインタラクティブな**生きている本**に変換します。静的なPDFではなく、タイプ指定されたブロックから構築された読書環境です。知識ベース、Favorites、問題バンク、チャット履歴から本を開始できます。作成フローではコンテンツが生成される前に章のアウトラインを提案するため、盲目的な一発生成を受け入れるのではなく、構造を確認できます。
 
+トピックのみを入力した場合、Bookは設定されたモデルの一般的な知識を使用します。Webからの最新情報を含めるには、まずChatでWeb Searchを使ってそのトピックを調査するよう依頼し、本を作成する際にその会話をソースとして選択してください。Bookはトピックを入力してもWeb SearchやWeb Fetchを自動実行しません。
+
 <p align="center">
 <img src="../../assets/figs/web-dev/book-quiz.png" alt="Bookクイズブロック" width="31%">
 &nbsp;
@@ -440,6 +498,7 @@ Settingsはオペレーションコントロールプレーンで、最初に表
 
 **MiniMaxの音声合成** — Settings → Voiceでテキスト読み上げにMiniMaxを選択し、`speech-2.8-hd`を選びます。MiniMaxのAPIキーを設定し、システム音声を明示的に選択するか、カスタム音声のIDを入力してください。APIベースのデフォルトは`https://api.minimax.io/v1`で、中国リージョンでは`https://api.minimaxi.com/v1`を使用します。読み上げと音声プレビューはネイティブの音声エンドポイントを使用し、MP3、WAV、FLAC、PCMの出力形式、サンプルレート、速度、言語を調整できます。音声IDとアカウントでの利用可否については、[MiniMax音声API](https://platform.minimax.io/docs/api-reference/speech-t2a-http)を参照してください。
 
+
 **選択したテキストの読み上げ：** Chat、Mastery Path、Readingで単語や文章を選択し、近くのツールバーで**Read aloud**をクリックしてください。**Stop**で合成や再生を中止できます。選択した部分だけを読み上げ、**Settings → Voice**で設定したアクティブなTTSプロバイダーと音声を使い、チャットターンは送信しません。選択するだけでは再生は始まりません。動作する音声サービスが必要で、この機能がサービスをインストールしたり選択したりすることはありません。
 
 Settings → Learning & conversationの**Video Learning**では、Reading用のYouTube字幕とInvidiousへのアクセスを設定します。Invidiousを使用するには、管理者が管理するバックエンドAPIオリジン（例：`http://127.0.0.1:3000`）とブラウザからアクセスできる公開オリジンを設定し、接続をテストして、Invidiousを選択して保存します。Readingの教材追加ダイアログにある**Browse Invidious**から動画を検索し、接続済みの登録チャンネルやプレイリストにアクセスできます。YouTubeの再生には公式のプライバシー強化プレーヤーを使用します。字幕がない場合もその状態が表示され、チューターが参照できる根拠は制限されますが、ネイティブ再生は妨げられません。ソースチェックアウトでデフォルトのYouTube字幕ローダーを使用するには、`python scripts/install_extras.py video-learning`を実行してください。既存のWatchingリンクは、会話履歴、互換性のある文字起こし、ノート、進捗を保持してReadingに移行されます。新しいタイムスタンプ付きノートはReadingの注釈として保存されます。Bilibiliは独自の再生と字幕取得の経路を使用します。
@@ -587,7 +646,7 @@ SDKターンでは、`DeepTutorApp.start_turn()`に渡す`TurnRequest`で`config
 | `deeptutor chat` | 機能、ツール、KB、ノートブック、履歴コントロール付きインタラクティブREPL |
 | `deeptutor partner list/create/start/stop` | IM接続Partnersを管理 |
 | `deeptutor kb list/info/create/connect-kiwix/add/search/eval/eval-diff/set-default/delete/list-sources/sync` | 知識ベースを管理し、Kiwixアーカイブへ接続し、検索の実行結果を採点・比較し、登録済みGitHub/Webソースを同期（ソースの追加/削除コマンドを含む） |
-| `deeptutor skill search/install/list/remove/login/logout/publish/update` | スキルを管理、ハブからインストール、自分のスキルを公開（デフォルトは`eduhub:<slug>`、エコシステム参照） |
+| `deeptutor skill search/install/list/remove` | スキルを管理し、ハブからインストール（デフォルトは`eduhub:<slug>`、エコシステム参照） |
 | `deeptutor memory show/clear` | L2/L3メモリドキュメントを検査またはL1/全メモリをクリア |
 | `deeptutor session list/show/open/rename/delete` | 共有セッションを管理 |
 | `deeptutor notebook list/create/show/add-md/replace-md/remove-record` | Markdownファイルからノートブックを管理 |
@@ -640,33 +699,38 @@ deeptutor chat                              # restart the CLI; use start for an 
 
 </details>
 
+### エージェントプラグイン
+
+Codexは[プラグインマーケットプレイス](../../.agents/plugins/marketplace.json)から[`plugins/deeptutor`](../../plugins/deeptutor)をインストールできます。このプラグインには`deeptutor-cli`としての[CLIスキル](../../SKILL.md)が含まれており、さらに
+`deeptutor-setup`（[AGENT_SETUP.md](../../docs-for-dev/AGENT_SETUP.md)に基づく）と`deeptutor-knowledge-bases`が追加されます。
+
 ## 🧩 エコシステム — EduHubとスキルコミュニティ
 
-DeepTutorスキルはオープンな**Agent-Skills**フォーマットを使用します — `SKILL.md`プレイブック（YAMLフロントマター + Markdown）と任意の参照ファイルを含むフォルダです。DeepTutor固有の仕様ではないため、このフォーマットに対応するどのレジストリもライブラリのソースになります。DeepTutorには、独自の教育特化スキルレジストリである**[EduHub](https://eduhub.deeptutor.info/)**がデフォルトハブとして組み込まれています。
+DeepTutorスキルはオープンな**Agent-Skills**フォーマットを使用します — `SKILL.md`プレイブック（YAMLフロントマター + Markdown）と任意の参照ファイルを含むフォルダです。DeepTutor固有の仕様ではないため、このフォーマットに対応するどのレジストリもライブラリのソースになります。DeepTutorには、独自の教育特化スキルレジストリである**[EduHub](https://deeptutor.info/eduhub/)**がデフォルトハブとして組み込まれています。
 
 <details>
 <summary><b>EduHub — DeepTutorのスキルエコシステム</b></summary>
 
-[**EduHub**](https://eduhub.deeptutor.info/)は、DeepTutorが教育指向のエージェントスキルを共有するために立ち上げたコミュニティハブです — ソクラテス式チューター、フラッシュカードビルダー、エッセイフィードバック、試験ブループリント、概念説明など。DeepTutorに組み込まれているため設定は不要で、ベアスラッグまたは`eduhub:`プレフィックスがEduHubに解決されます。
+[**EduHub**](https://deeptutor.info/eduhub/)は、DeepTutorが教育指向のエージェントスキルを共有するために立ち上げたコミュニティハブです — ソクラテス式チューター、フラッシュカードビルダー、エッセイフィードバック、試験ブループリント、概念説明など。DeepTutorに組み込まれているため設定は不要で、ベアスラッグまたは`eduhub:`プレフィックスがEduHubに解決されます。
 
 **検索とインストール** — ブラウザで**Personalization → Skills → Import from EduHub**を開き、カタログを参照してスキルをライブラリに直接ダウンロードできます。ターミナルからは：
 
 ```bash
 deeptutor skill search "socratic tutor"               # search EduHub (the default hub)
 deeptutor skill install socratic-tutor                # fetch → verify → register
-deeptutor skill install eduhub:socratic-tutor@1.2.0   # pin a hub and a version
+deeptutor skill install eduhub:socratic-tutor@1.0.1   # pin a hub and a version
 deeptutor skill list                                  # local skills with their hub provenance
 ```
 
-**自分のスキルを公開** — `SKILL.md`をパッケージ化してコミュニティに共有できます：
+**自分のスキルを公開** — スキルのフォルダを追加する Pull Request を作成します。[コントリビュート](https://deeptutor.info/contribute/)ページがあなた（またはコーディングエージェント）を手順ごとに案内します：
 
-```bash
-deeptutor skill login                                 # browser sign-in to EduHub
-deeptutor skill publish ./my-skill                    # interactive: pick a track + tags, then upload
-deeptutor skill update                                # roll back or release a new version
+```text
+eduhub/skills/<github-username>/<skill-name>/
+├── SKILL.md        # the skill (Agent Skills format; name = folder name)
+└── eduhub.json     # catalog card: owner, category, version, license
 ```
 
-EduHubはスタンドアロンのClawHub互換レジストリでもあるため、DeepTutor以外のエージェント（Claude Code、Codexなど）も`eduhub` CLI経由で直接使用できます — `npx eduhub install socratic-tutor`。
+EduHub のダウンロードはすべて標準の Agent Skills フォルダとして展開されるため、DeepTutor 以外のエージェント（Claude Code、Codex など）もそのまま使えます。それらのために書いたスキルもそのまま投稿できます。
 
 </details>
 
@@ -677,7 +741,7 @@ EduHubはスタンドアロンのClawHub互換レジストリでもあるため�
 
 - レジストリの**セキュリティ判定**が最初にチェックされます — フラグが立てられたパッケージは`--allow-unverified`を渡さない限り拒否されます；
 - アーカイブは、パストラバーサル、エントリー数、サイズ、圧縮率、サフィックス、シンボリックリンクを検査しながら防御的に展開されます。実行可能ビットは削除されますが、拡張子のないファイルは引き続き許可されます；
-- フロントマターはDeepTutorのスキーマに正規化され、`always:`が**削除**されるため、ダウンロードしたスキルがすべてのシステムプロンプトへの自動挿入を強制することはできません；
+- フロントマターは[Agent Skills](https://agentskills.io/specification)形式に正規化され、常時挿入フラグが**削除**されるため、ダウンロードしたスキルがすべてのシステムプロンプトへの自動挿入を強制することはできません；
 - 出所 — ハブ、バージョン、判定、インストール時間 — が監査と更新のために`.hub-lock.json`に記録されます。
 
 マルチユーザーデプロイメントでは、ブラウザからのインポートは認証済みの呼び出し元のスキル層に入り、CLIおよび管理コンソールからのインストールはオーナー/管理者ワークスペースを対象とします。管理者のスキルは、グラントされるまで一般ユーザーには非表示かつ読み取り専用です。
@@ -701,21 +765,9 @@ deeptutor skill install clawhub:udiedrichsen/stock-analysis
 
 </details>
 
-## 🤝 オープンソースパートナー
+## スポンサーとパートナーに関するポリシー
 
-<p align="center">
-  <a href="https://github.com/VectifyAI/PageIndex" target="_blank">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="../../assets/figs/partners/pageindex-mark-dark.svg">
-      <source media="(prefers-color-scheme: light)" srcset="../../assets/figs/partners/pageindex-mark.svg">
-      <img src="../../assets/figs/partners/pageindex-mark.svg" alt="PageIndex" height="38">
-    </picture>
-  </a>
-</p>
-
-<p align="center">
-  クーポンコード <b><code>DEEPTUTOR20</code></b> を使用すると、初回の <a href="https://developer.pageindex.ai/">PageIndexサブスクリプション</a>が$20割引になります！
-</p>
+私たちはDeepTutorが独立して自由に、そして効率的に反復・改善を続けられることを願っており、スポンサーの皆様がそれを可能にしてくださっています。あらゆる形態のスポンサーシップを歓迎し、スポンサーの皆様にはできる限りの露出やサポートを提供いたします。また、オープンソースパートナーも歓迎しています。オープンソースコミュニティとの協働や議論を通じて、有意義な改善の方向性を見出し続け、価値あるエコシステムを共に築いていきたいと考えています。スポンサーまたはパートナーから提供されたコンテンツには、常にその旨が明記されます。
 
 ## 🌐 コミュニティ
 
@@ -726,6 +778,17 @@ deeptutor skill install clawhub:udiedrichsen/stock-analysis
     <td align="center"><a href="https://github.com/pancacake"><img src="https://avatars.githubusercontent.com/u/150592536?v=4&s=80" width="80" height="80" alt="Bingxi Zhao"><br><strong>Bingxi Zhao</strong></a></td>
     <td align="center"><a href="https://github.com/TyrionH-is-coding"><img src="https://avatars.githubusercontent.com/u/275607548?v=4&s=80" width="80" height="80" alt="Xingyu Hou"><br><strong>Xingyu Hou</strong></a></td>
     <td align="center"><a href="https://github.com/zzhtx258"><img src="https://avatars.githubusercontent.com/u/175302980?v=4&s=80" width="80" height="80" alt="Jiahao Zhang"><br><strong>Jiahao Zhang</strong></a></td>
+    <td align="center"><a href="https://github.com/ZQR1101"><img src="https://avatars.githubusercontent.com/u/278034003?v=4&s=80" width="80" height="80" alt="ZQR1101"><br><strong>ZQR1101</strong></a></td>
+    <td align="center"><a href="https://github.com/zszz3"><img src="https://avatars.githubusercontent.com/u/91608029?v=4&s=80" width="80" height="80" alt="zszz3"><br><strong>zszz3</strong></a></td>
+    <td align="center"><a href="https://github.com/AleFlyX"><img src="https://avatars.githubusercontent.com/u/167876494?v=4&s=80" width="80" height="80" alt="AleFlyX"><br><strong>AleFlyX</strong></a></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="https://github.com/Qiuner"><img src="https://avatars.githubusercontent.com/u/149919158?v=4&s=80" width="80" height="80" alt="Qiuner"><br><strong>Qiuner</strong></a></td>
+    <td align="center"><a href="https://github.com/OrdoAbChao7"><img src="https://avatars.githubusercontent.com/u/58732249?v=4&s=80" width="80" height="80" alt="OrdoAbChao7"><br><strong>OrdoAbChao7</strong></a></td>
+    <td align="center"><a href="https://github.com/JinhangHE126"><img src="https://avatars.githubusercontent.com/u/92627816?v=4&s=80" width="80" height="80" alt="JinhangHE126"><br><strong>JinhangHE126</strong></a></td>
+    <td align="center"><a href="https://github.com/panghufattiger996-maker"><img src="https://avatars.githubusercontent.com/u/273328597?v=4&s=80" width="80" height="80" alt="panghufattiger996-maker"><br><strong>panghufattiger996-maker</strong></a></td>
+    <td align="center"><a href="https://github.com/LIziak112"><img src="https://avatars.githubusercontent.com/u/129184753?v=4&s=80" width="80" height="80" alt="LIziak112"><br><strong>LIziak112</strong></a></td>
+    <td align="center"><a href="https://github.com/Frant1cc"><img src="https://avatars.githubusercontent.com/u/159453313?v=4&s=80" width="80" height="80" alt="Frant1cc"><br><strong>Frant1cc</strong></a></td>
   </tr>
 </table>
 

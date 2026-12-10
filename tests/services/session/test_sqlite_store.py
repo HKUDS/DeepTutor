@@ -1366,3 +1366,44 @@ def test_windows_schema_lock_raises_other_lock_errors(tmp_path, monkeypatch) -> 
 
     assert exc_info.value.errno == errno.EACCES
     assert calls == [1]
+
+
+@pytest.mark.asyncio
+async def test_source_projection_skips_ui_trace_and_preserves_branch_and_snapshot(
+    tmp_path, monkeypatch
+):
+    from deeptutor.services.session.source_inventory import load_source_user_messages
+
+    store = SQLiteSessionStore(tmp_path / "sources.db")
+    sid = (await store.create_session())["id"]
+    snapshot = {"historyReferences": ["history"], "data": "café"}
+    attachments = [{"mime_type": "text/plain", "extracted_text": "source"}]
+    root = await store.add_message(
+        sid,
+        "user",
+        "first",
+        attachments=attachments,
+        metadata={"request_snapshot": snapshot, "other": "not needed"},
+    )
+    answer = await store.add_message(sid, "assistant", "answer", parent_message_id=root)
+    turn = await store.begin_turn(sid)
+    await store.link_turn_message(turn["id"], answer)
+    sibling = await store.add_message(sid, "user", "sibling", parent_message_id=answer)
+    leaf = await store.add_message(sid, "user", "edit", parent_message_id=answer)
+    with store._connect() as conn:
+        conn.execute("UPDATE messages SET metadata_json='' WHERE id=?", (leaf,))
+
+    def reject_trace(*args):
+        pytest.fail("source preparation must not load UI trace previews")
+
+    monkeypatch.setattr(store, "_canonical_trace_preview_sync", reject_trace)
+    branch = await load_source_user_messages(store, sid, leaf)
+    assert [row["id"] for row in branch] == [root, leaf]
+    assert branch[0]["attachments"] == attachments
+    assert branch[0]["metadata"] == {"request_snapshot": snapshot}
+    assert not branch[1]["metadata"].get("request_snapshot")
+    assert [row["id"] for row in await load_source_user_messages(store, sid, None)] == [
+        root,
+        sibling,
+        leaf,
+    ]

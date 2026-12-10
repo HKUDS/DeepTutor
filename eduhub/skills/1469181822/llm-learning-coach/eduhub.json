@@ -1,0 +1,19 @@
+{
+  "owner": "1469181822",
+  "owner_id": 44858923,
+  "collaborators": [],
+  "name": "llm-learning-coach",
+  "summary": "辅助用户学习大模型（LLM/AI）相关知识的个性化学习助手。当用户提供已有学习资料（md/word/ppt/pdf）时，将资料拆解、梳理知识点并以最适合的形式（大纲/概念图/问答卡片/类比等）辅助快速学习吸收；当用户想探索某个没有现成资料的 AI/LLM 主题时，根据学习目标检索可靠知识来源，与用户一起边探索边学习。当用户请求「学习/入门大模型或 LLM 知识」「拆解梳理某份资料」「带我开始探索某个 AI 主题」时触发本 skill。",
+  "category": "companions",
+  "tags": [
+    "llm",
+    "大模型",
+    "learning",
+    "study",
+    "tutor",
+    "ai"
+  ],
+  "version": "1.0.0",
+  "license": "MIT",
+  "repo_url": "https://github.com/1469181822"
+}

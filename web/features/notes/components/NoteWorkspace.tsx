@@ -19,19 +19,13 @@ import {
   type NoteSummary,
   type NoteSuggestion,
 } from '@/lib/notes-api'
-import { exportCoWriterDocx } from '@/lib/co-writer-api'
 import { notifyCoWriterChanged } from '@/lib/co-writer-events'
 import { browserStorage } from '@/shared/storage'
 import { useAuthStatus } from '@/hooks/useAuthStatus'
 import { researchOutline } from '../model/research'
 import type { NoteAsk, NoteEditorHandle } from './NoteEditor'
-import NotePageTree from './NotePageTree'
 import './note-workspace.css'
-import NotePageHead from './NotePageHead'
 import NoteTopBar, { type NoteSaveStatus } from './NoteTopBar'
-import NoteOutline from './NoteOutline'
-import { blockLineCenter } from './NoteThreadMarkers'
-import { foldIntoOrb } from '../model/fold-motion'
 import { useNoteThreads } from './useNoteThreads'
 import { pageDescendants } from '../model/page-tree'
 import { inlineText } from '../model/threads'
@@ -40,6 +34,9 @@ const Editor = dynamic(() => import('./NoteEditor'), {
   ssr: false,
   loading: () => <div className="dt-note-editor-loading" aria-hidden />,
 })
+const NotePageTree = dynamic(() => import('./NotePageTree'), { ssr: false })
+const NoteOutline = dynamic(() => import('./NoteOutline'), { ssr: false })
+const NotePageHead = dynamic(() => import('./NotePageHead'), { ssr: false })
 const SourcePicker = dynamic(() => import('./NoteSourcePicker'), { ssr: false })
 const FavoritesPicker = dynamic(() => import('./NoteFavoritesPicker'), { ssr: false })
 
@@ -357,26 +354,33 @@ export default function NoteWorkspace({
       threads.close()
       return
     }
-    // The clone is taken before the panel unmounts; it unmounts once the
-    // collapse is under way.
-    foldIntoOrb(
-      panel,
-      host,
-      () => {
-        const orb = open.sessionId
-          ? host.querySelector<HTMLElement>(`[data-thread-orb="${CSS.escape(open.sessionId)}"]`)
-          : null
-        if (orb) return { rect: orb.getBoundingClientRect(), orb }
-        const editorEl = host.querySelector<HTMLElement>('.dt-note-editor')
-        const center = editorEl ? blockLineCenter(editorEl, open.blockId) : null
-        if (!editorEl || center === null) return null
-        const box = editorEl.getBoundingClientRect()
-        return {
-          rect: new DOMRect(box.right - 31, box.top + center - 4, 8, 8),
-          orb: host.querySelector<HTMLElement>('.dt-note-orbs'),
-        }
+    // The thread can change while the animation code loads.
+    const isCurrent = () => slot.current === panel
+    void Promise.all([import('../model/fold-motion'), import('./NoteThreadMarkers')]).then(
+      ([{ foldIntoOrb }, { blockLineCenter }]) => {
+        if (!isCurrent() || panel.style.visibility === 'hidden') return
+        // Clone the panel before closing it, then locate the orb after reflow.
+        foldIntoOrb(
+          panel,
+          host,
+          () => {
+            const orb = open.sessionId
+              ? host.querySelector<HTMLElement>(`[data-thread-orb="${CSS.escape(open.sessionId)}"]`)
+              : null
+            if (orb) return { rect: orb.getBoundingClientRect(), orb }
+            const editorEl = host.querySelector<HTMLElement>('.dt-note-editor')
+            const center = editorEl ? blockLineCenter(editorEl, open.blockId) : null
+            if (!editorEl || center === null) return null
+            const box = editorEl.getBoundingClientRect()
+            return {
+              rect: new DOMRect(box.right - 31, box.top + center - 4, 8, 8),
+              orb: host.querySelector<HTMLElement>('.dt-note-orbs'),
+            }
+          },
+          () => { if (isCurrent()) threads.close() }
+        )
       },
-      threads.close
+      () => { if (isCurrent()) threads.close() }
     )
   }, [threads])
   useEffect(() => {
@@ -487,12 +491,15 @@ export default function NoteWorkspace({
     try {
       await flush()
       const doc = latest.current!
-      const blob =
-        format === 'docx'
-          ? await exportCoWriterDocx({ title: doc.title, content: doc.content })
-          : format === 'anki'
-            ? await exportNoteFlashcards(doc.id)
-            : new Blob([doc.content], { type: 'text/markdown' })
+      let blob: Blob
+      if (format === 'docx') {
+        const { exportCoWriterDocx } = await import('@/lib/co-writer-api')
+        blob = await exportCoWriterDocx({ title: doc.title, content: doc.content })
+      } else if (format === 'anki') {
+        blob = await exportNoteFlashcards(doc.id)
+      } else {
+        blob = new Blob([doc.content], { type: 'text/markdown' })
+      }
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
@@ -707,9 +714,8 @@ export default function NoteWorkspace({
           )}
         </main>
         {threads.open && owner && Companion && (
-          <div ref={slot} className="dt-note-companion-slot">
+          <div key={threads.open.key} ref={slot} className="dt-note-companion-slot">
             <Companion
-              key={threads.open.key}
               pageId={docId}
               pageTitle={page?.title || ''}
               thread={threads.open}
