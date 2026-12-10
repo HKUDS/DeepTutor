@@ -1,5 +1,5 @@
 {
-  "fingerprint": "f69b9a55442f89407ab1061eb5ad61b44605b306c2baaae7bde022504eebcc1c",
+  "fingerprint": "81fefbc83055436456eefbbdf010a11984404517705b2e493e7e5ad6caa93081",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -1586,7 +1586,7 @@
         "methods": []
       }
     ],
-    "deeptutor.api.routers.listening:router": [
+    "deeptutor.api.routers.listening.sessions:router": [
       {
         "path": "/resolve",
         "name": "resolve_listening_link",
@@ -1618,6 +1618,16 @@
         "methods": [
           "GET"
         ]
+      }
+    ],
+    "deeptutor.api.routers.listening.captions:router": [
+      {
+        "path": "/captions",
+        "name": "get_listening_captions",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
       },
       {
         "path": "/sessions/{session_id}/captions",
@@ -1644,8 +1654,90 @@
         ]
       },
       {
-        "path": "/captions",
-        "name": "get_listening_captions",
+        "path": "/sessions/{session_id}/captions/transcribe",
+        "name": "get_listening_transcription_status",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/captions/transcribe/cancel",
+        "name": "cancel_listening_transcription",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/captions/transcribe/stream",
+        "name": "subscribe_listening_transcription",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/captions/transcribe/stream",
+        "name": "stream_listening_transcription",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      }
+    ],
+    "deeptutor.api.routers.listening.analysis:router": [
+      {
+        "path": "/sessions/{session_id}/speech-analyses",
+        "name": "get_listening_speech_analyses",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/speech-analyses",
+        "name": "analyze_listening_speech",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/translations",
+        "name": "get_listening_translations",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/translations",
+        "name": "clear_listening_translations",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/translations/cancel",
+        "name": "cancel_listening_translations",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/translations/stream",
+        "name": "subscribe_listening_translations",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/translations/stream",
+        "name": "stream_listening_translations",
         "kind": "http",
         "methods": [
           "POST"

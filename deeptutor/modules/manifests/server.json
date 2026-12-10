@@ -111,7 +111,7 @@
       "order": 634
     },
     {
-      "reference": "deeptutor.api.routers.listening:router",
+      "reference": "deeptutor.api.routers.listening.sessions:router",
       "options": {
         "prefix": "/api/listening",
         "tags": [
@@ -120,6 +120,28 @@
       },
       "auth": "learning",
       "order": 624
+    },
+    {
+      "reference": "deeptutor.api.routers.listening.captions:router",
+      "options": {
+        "prefix": "/api/listening",
+        "tags": [
+          "listening"
+        ]
+      },
+      "auth": "learning",
+      "order": 625
+    },
+    {
+      "reference": "deeptutor.api.routers.listening.analysis:router",
+      "options": {
+        "prefix": "/api/listening",
+        "tags": [
+          "listening"
+        ]
+      },
+      "auth": "learning",
+      "order": 626
     },
     {
       "reference": "deeptutor.api.routers.learning_journal:router",
