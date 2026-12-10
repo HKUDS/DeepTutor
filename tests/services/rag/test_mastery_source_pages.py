@@ -1994,14 +1994,24 @@ async def test_mixed_lesson_registers_and_grades_a_text_question(material, monke
 
 
 @pytest.mark.asyncio
-async def test_pdf_focus_skips_an_explicit_oversized_note(material, monkeypatch):
+@pytest.mark.parametrize("condition", ["oversized", "missing", "non_utf8"])
+async def test_pdf_focus_skips_an_unusable_selected_note(material, monkeypatch, condition):
     note = _add_selected_note(material)
-    note.write_text("A" * (1024 * 1024 + 1), encoding="utf-8")
+    if condition == "missing":
+        note.unlink()
+    elif condition == "non_utf8":
+        note.write_bytes("Café".encode("cp1252"))
+    else:
+        note.write_text("A" * (1024 * 1024 + 1), encoding="utf-8")
     _install_preparation(material, monkeypatch)
     evidence = await lessons.prepare_lesson(
         material.store, "path", "kp", material.config, focus="Lipid bilayer"
     )
-    assert evidence["oversized_text_documents"] == ["notes.md"]
+    key = "oversized_text_documents" if condition == "oversized" else "unreadable_text_documents"
+    assert evidence[key] == ["notes.md"]
+    notice = lessons.skipped_text_notice(evidence)
+    reason = "the lesson read limit" if condition == "oversized" else "could not be read"
+    assert reason in notice and "notes.md" in notice
     assert {source["ref"]["document_key"] for source in evidence["sources"]} == {"lesson.pdf"}
 
 
@@ -2029,7 +2039,13 @@ async def test_text_focus_in_mixed_lesson_does_not_render_pdf(material, monkeypa
 
 
 @pytest.mark.asyncio
-async def test_mixed_questions_pin_only_their_cited_originals(material, monkeypatch):
+@pytest.mark.parametrize(
+    ("condition", "error"),
+    [("edited", "text passage has changed"), ("missing", "unavailable"), ("non_utf8", "UTF-8")],
+)
+async def test_mixed_questions_pin_only_their_cited_originals(
+    material, monkeypatch, condition, error
+):
     from deeptutor.learning import semantic_assessment as semantic
 
     note = _add_selected_note(material)
@@ -2074,8 +2090,13 @@ async def test_mixed_questions_pin_only_their_cited_originals(material, monkeypa
         ]
     ]
     await semantic.bind_questions(material.store, progress, questions, material.config)
-    note.write_text("The cited notes were edited.", encoding="utf-8")
-    with pytest.raises(lessons.LessonUnavailable, match="text passage has changed"):
+    if condition == "missing":
+        note.unlink()
+    elif condition == "non_utf8":
+        note.write_bytes("Café".encode("cp1252"))
+    else:
+        note.write_text("The cited notes were edited.", encoding="utf-8")
+    with pytest.raises(lessons.LessonUnavailable, match=error):
         semantic.validate_question(material.store, progress, questions[0])
     semantic.validate_question(material.store, progress, questions[1])
 

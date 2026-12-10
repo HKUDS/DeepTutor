@@ -1232,12 +1232,12 @@ async def prepare_lesson(
         return observations, feedback, failed_start
 
     repair_record = None
-    oversized: list[str] = []
+    skipped: dict[str, list[str]] = {}
     with learning_source_access(list(scope.keys() | text_scope.keys())):
         if text_scope:
             try:
                 passages = await asyncio.to_thread(
-                    collect_text_passages, text_scope, oversized=oversized
+                    collect_text_passages, text_scope, skipped=skipped
                 )
             except SourcePageError as exc:
                 raise LessonUnavailable(str(exc)) from exc
@@ -1245,11 +1245,7 @@ async def prepare_lesson(
         if not candidates:
             raise LessonUnavailable(
                 "No useful source matches were retrieved for this request. This does not prove the selected material lacks the topic."
-                + (
-                    " Text files skipped due to the lesson read limit: " + ", ".join(oversized)
-                    if oversized
-                    else ""
-                )
+                + skipped_text_notice(skipped)
             )
         ranking = await select(candidates)
         sources: list[dict[str, Any]] = []
@@ -1404,8 +1400,7 @@ async def prepare_lesson(
             "repair": repair_record,
         }
 
-        if oversized:
-            evidence["oversized_text_documents"] = oversized
+        evidence.update(skipped)
 
         def commit(tx: Any) -> None:
             current_topic = store.get_topic(path_id, progress=tx.progress)
@@ -1434,6 +1429,19 @@ async def prepare_lesson(
 
         await asyncio.to_thread(store.mutate, path_id, commit)
         return evidence
+
+
+def skipped_text_notice(evidence: dict[str, Any]) -> str:
+    notice = ""
+    oversized = evidence.get("oversized_text_documents", [])
+    if oversized:
+        notice += " Text files skipped due to the lesson read limit: " + ", ".join(oversized) + "."
+    unreadable = evidence.get("unreadable_text_documents", [])
+    if unreadable:
+        notice += (
+            " Text files skipped because they could not be read: " + ", ".join(unreadable) + "."
+        )
+    return notice
 
 
 def lesson_context(evidence: dict[str, Any]) -> str:

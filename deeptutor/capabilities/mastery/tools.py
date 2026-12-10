@@ -4106,6 +4106,7 @@ class MasteryPrepareLessonTool(BaseTool):
             LessonUnavailable,
             lesson_context,
             prepare_lesson,
+            skipped_text_notice,
         )
         from deeptutor.services.llm.config import get_llm_config
 
@@ -4132,12 +4133,9 @@ class MasteryPrepareLessonTool(BaseTool):
         bind = kwargs.get("_bind_lesson_objective")
         if callable(bind):
             bind(str(kwargs.get("knowledge_point_id") or ""))
-        skipped = (evidence or {}).get("oversized_text_documents", [])
-        public_content = "Lesson source evidence prepared privately."
-        if skipped:
-            public_content += " Text files skipped due to the lesson read limit: " + ", ".join(
-                skipped
-            )
+        public_content = "Lesson source evidence prepared privately." + skipped_text_notice(
+            evidence or {}
+        )
         return ToolResult(
             content=lesson_context(evidence)
             if evidence
