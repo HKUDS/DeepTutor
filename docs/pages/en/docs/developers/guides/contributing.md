@@ -89,12 +89,12 @@ Tooling under the hood: **Ruff** (lint + format), **Prettier** (frontend / confi
 
 ## Contributing to the docs and the manual
 
-The docs, the [User Manual](/manual/), and [EduHub](/eduhub/) all live in this repository. Open a pull request against `dev`. The [Contribute page](/contribute/) has a ready-made prompt that points your coding agent at the [`content-contributor` skill](https://github.com/HKUDS/DeepTutor/blob/dev/.github/skills/content-contributor/SKILL.md).
+The docs, the [Cookbook](/manual/), and [EduHub](/eduhub/) all live in this repository. Open a pull request against `dev`. The [Contribute page](/contribute/) has a ready-made prompt that points your coding agent at the [`content-contributor` skill](https://github.com/HKUDS/DeepTutor/blob/dev/.github/skills/content-contributor/SKILL.md).
 
 | What | Where |
 |------|-------|
 | Docs page | `docs/pages/en/docs/` (English) and `docs/pages/zh-cn/docs/` (Chinese) |
-| User Manual guide | `docs/pages/en/manual/<audience>/` and `docs/pages/zh-cn/manual/<audience>/` |
+| Cookbook guide | `docs/pages/en/manual/<audience>/` and `docs/pages/zh-cn/manual/<audience>/` |
 | EduHub skill | `eduhub/skills/<github-username>/<skill-name>/` (`SKILL.md` + `eduhub.json`) |
 
 Every docs or manual page needs both an English and a Chinese version. Run `python3 -X utf8 docs/scripts/check_content.py` before you open the PR. CI runs `content-checks` and `site-build` and posts a live preview link on the PR.

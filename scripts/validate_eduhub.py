@@ -40,20 +40,10 @@ SKILLS_DIR = EDUHUB_DIR / "skills"
 PACKAGES_DIR = EDUHUB_DIR / "packages"
 MAINTAINERS_FILE = EDUHUB_DIR / "MAINTAINERS.json"
 
-ALLOWED_CATEGORIES = {
-    "academics",
-    "educators",
-    "skills-interests",
-    "companions",
-    "study",
-    "research",
-    "writing",
-    "math",
-    "coding",
-    "languages",
-    "workflow",
-    "other",
-}
+# The four first-level EduHub tracks, in display order. Finer topics such as
+# research, math, coding, writing or study belong in the card's ``tags``.
+TRACKS = ("academics", "skills-interests", "educators", "companions")
+ALLOWED_CATEGORIES = set(TRACKS)
 CARD_FILE = "eduhub.json"
 RETIRED_CARD_FIELDS = {
     "slug": "the skill folder name is the slug",
@@ -217,7 +207,8 @@ def validate_skill_dir(
 
     if category not in ALLOWED_CATEGORIES:
         errors.append(
-            f"{rel}: 'category' ({category!r}) must be one of {sorted(ALLOWED_CATEGORIES)}"
+            f"{rel}: 'category' ({category!r}) is the skill's EduHub track and must be "
+            f"one of: {', '.join(TRACKS)} (put finer topics in 'tags')"
         )
 
     if not isinstance(tags, list) or not all(isinstance(t, str) and t.strip() for t in tags):

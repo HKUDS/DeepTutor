@@ -3,7 +3,7 @@ name: content-contributor
 description: >-
   Guide a community member's coding agent through contributing content to the
   open DeepTutor site (deeptutor.info) with a GitHub pull request:
-  documentation pages, User Manual guides organized by audience, and EduHub
+  documentation pages, Cookbook guides organized by audience, and EduHub
   community skills. The agent first discusses what to contribute and where it
   fits, then writes correctly placed, bilingual (English + Simplified Chinese)
   files, runs the checks CI runs, and makes sure the pull request meets the
@@ -32,7 +32,7 @@ Three content areas are open to everyone through pull requests:
 | Area | What it is | Source in the repo | Live at |
 | --- | --- | --- | --- |
 | **Docs** | Reference and how-to pages for the app | `docs/pages/en/docs/` + `docs/pages/zh-cn/docs/` | `deeptutor.info/docs/` |
-| **User Manual** | Practical guides grouped by audience | `docs/pages/en/manual/<audience>/` + `docs/pages/zh-cn/manual/<audience>/` | `deeptutor.info/manual/` |
+| **Cookbook** | Practical guides grouped by audience | `docs/pages/en/manual/<audience>/` + `docs/pages/zh-cn/manual/<audience>/` | `deeptutor.info/manual/` |
 | **EduHub** | Reusable `SKILL.md` playbooks people import into DeepTutor | `eduhub/skills/<github-username>/<skill-name>/` | `deeptutor.info/eduhub/` |
 
 **How content goes live:** PR to `dev` → public `content-checks` + private `site-build` preview link → a maintainer merges into `dev` → the next published DeepTutor release deploys the site. Contributors never deploy anything.
@@ -131,7 +131,7 @@ rather than adding binary files yourself.
 
 ---
 
-## 3. User Manual guides
+## 3. Cookbook guides
 
 The manual is grouped by audience. Each guide is one plain Markdown file; the
 layout, sidebar, manual home page and previous/next links are generated
@@ -233,8 +233,8 @@ dotfiles), ≤ 1 MB each, ≤ 500 files / 20 MB in total.
 | `collaborators` | optional list of GitHub usernames allowed to update it |
 | `name`, `name_zh` | display titles (English, Chinese) |
 | `summary`, `summary_zh` | one-sentence descriptions |
-| `category` | one of `academics`, `educators`, `skills-interests`, `companions`, `study`, `research`, `writing`, `math`, `coding`, `languages`, `workflow`, `other` |
-| `tags` | list of non-empty strings |
+| `category` | the first-level EduHub track, one of `academics` (subjects, problem solving, paper reading, study methods, exam prep), `skills-interests` (coding, languages, arts, career skills, hobbies), `educators` (lesson prep, question writing, grading, course design) or `companions` (study partners, personas, habits, emotional support); stays out of `SKILL.md` |
+| `tags` | list of non-empty strings; finer topics such as `research`, `math`, `coding`, `writing` or `study` go here |
 | `version` | semantic version, e.g. `1.0.0`; bump it on every update |
 | `license` | e.g. `MIT`, `Apache-2.0`, `CC-BY-4.0` |
 | `repo_url` | optional, must start with `https://` |
