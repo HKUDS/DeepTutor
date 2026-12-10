@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "Tutor",
+  "summary": "Personalized tutoring for any age and subject with adaptive teaching, progress tracking, and parent oversight.",
+  "category": "academics",
+  "tags": [
+    "tutor",
+    "teaching",
+    "personalized-learning"
+  ],
+  "version": "1.0.3",
+  "license": "MIT-0",
+  "created_at": 1785341203670,
+  "updated_at": 1785381482766,
+  "stats": {
+    "downloads": 287,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 3
+  },
+  "registry_release": {
+    "slug": "clawhub-tutor",
+    "version": "1.0.2",
+    "sha256": "274bb78c1319c7c79ef776acfbc971f0b8ab1271ac1dedf6a93c41ff5cdfdbee",
+    "bundled": true,
+    "versions": [
+      "1.0.2",
+      "1.0.1",
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.2"
+    },
+    "owner": "deeptutor"
+  }
+}

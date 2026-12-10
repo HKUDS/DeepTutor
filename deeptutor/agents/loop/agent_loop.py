@@ -798,9 +798,12 @@ class AgentLoop:
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """``(request_messages, wire_messages)`` for one model call."""
         request_messages = with_transient_model_messages(messages, self._transient_model_messages)
-        # Current tool pixels take precedence over cached lesson pages. Neither
-        # belongs in the durable dialogue; the hook runs again on forced finish.
-        if lesson_messages and not has_image_parts(self._transient_model_messages):
+        # Keep lesson pages even when a tool returns images: Mastery anchors
+        # them right after the lesson packet so prompt-cache prefixes stay
+        # intact, lesson and tool images carry separate budgets, and
+        # deduplicate_user_images folds any overlap. Neither belongs in the
+        # durable dialogue; the hook runs again on forced finish.
+        if lesson_messages:
             request_messages = [*request_messages, *lesson_messages]
         project = getattr(self.pipeline, "project_model_request", None)
         if project is not None:

@@ -2919,6 +2919,35 @@ class SQLiteSessionStore:
     async def get_messages(self, session_id: str) -> list[dict[str, Any]]:
         return await self._run(self._get_messages_sync, session_id)
 
+    async def get_messages_for_sources(self, session_id: str) -> list[dict[str, Any]]:
+        """Only user rows contribute source data; other roles link the branch."""
+
+        def read() -> list[dict[str, Any]]:
+            with self._connect() as conn:
+                rows = conn.execute(
+                    """
+                    SELECT id, parent_message_id, role,
+                           CASE WHEN role = 'user' THEN attachments_json END AS attachments,
+                           CASE WHEN role = 'user' AND json_valid(metadata_json)
+                                THEN json_quote(json_extract(metadata_json, '$.request_snapshot'))
+                           END AS snapshot
+                    FROM messages WHERE session_id = ? ORDER BY id
+                    """,
+                    (session_id,),
+                )
+                return [
+                    {
+                        "id": row["id"],
+                        "parent_message_id": row["parent_message_id"],
+                        "role": row["role"],
+                        "attachments": _json_loads(row["attachments"], []),
+                        "metadata": {"request_snapshot": _json_loads(row["snapshot"], None)},
+                    }
+                    for row in rows
+                ]
+
+        return await self._run(read)
+
     def _get_message_role_sync(self, session_id: str, message_id: int | str) -> str | None:
         with self._connect() as conn:
             row = conn.execute(
@@ -4411,8 +4440,11 @@ class SQLiteSessionStore:
         Uses the same recycle predicate as the Question Bank. No new schema or
         migration: old entry IDs remain the IDs used by practice and review.
         Every row also names its session, so navigation can collapse the
-        questions recorded in one practice session into a single group;
-        entries without a session keep their own row.
+        questions recorded in one practice session into a single group.
+        Entries without a session name their origin instead (an imported
+        file, a book, a reading material, a partner), so one imported file
+        is one group rather than a row per question; an origin that holds a
+        single entry keeps its own row.
         """
 
         def read() -> list[dict[str, Any]]:
@@ -4423,6 +4455,7 @@ class SQLiteSessionStore:
                         # Only a fixed table alias is substituted into the local predicate.
                         "SELECT n.id, substr(n.question, 1, 160) AS question, "
                         "n.session_id, COALESCE(s.title, '') AS session_title, "
+                        "n.origin_type, n.origin_ref, n.material_id, n.material_title, "
                         "n.created_at, n.updated_at "  # nosec B608
                         "FROM notebook_entries n "
                         "LEFT JOIN sessions s ON s.id = n.session_id WHERE "

@@ -53,6 +53,8 @@ installation before deciding to reinstall it.
   Connected Agents integration.
 - [Knowledge and settings UI audit](perf/knowledge-settings-ui.md): measured
   baseline/after, accessibility checks and payload limits for those surfaces.
+- [Reading and mastery UI audit](perf/reading-mastery-ui.md): measured
+  baseline/after, layout stability, bundle budget and accessibility checks.
 
 ### Storage, deployment and feature contracts
 
