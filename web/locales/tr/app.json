@@ -3425,6 +3425,8 @@
   "Start a new session": "Yeni oturum başlat",
   "Your tutor adapts to your answers. Begin with a quick check, an intuitive explanation, or a challenge.": "Eğitmeniniz cevaplarınıza uyum sağlar. Hızlı bir kontrol, sezgisel bir açıklama ya da bir meydan okumayla başlayın.",
   "Spaced review": "Aralıklı tekrar",
+  "Attempts ({{correct}}/{{effective}} effective, {{voided}} voided)": "Denemeler ({{correct}}/{{effective}} geçerli, {{voided}} geçersiz)",
+  "voided": "Geçersiz",
   "Not scheduled": "Planlanmadı",
   "Your explanation": "Açıklamanız",
   "(prompt unavailable)": "(prompt kullanılamıyor)",

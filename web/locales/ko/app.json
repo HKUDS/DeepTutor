@@ -787,5 +787,7 @@
   "Configure in Settings": "설정에서 구성",
   "Edit materials": "자료 편집",
   "Changes apply from the next turn. Modules and progress are unchanged.": "변경 사항은 다음 턴부터 적용됩니다. 모듈과 진행 상황은 변경되지 않습니다.",
-  "Some attached materials are no longer available and will be removed when you save:": "첨부된 일부 자료를 더 이상 사용할 수 없으며 저장 시 제거됩니다:"
+  "Some attached materials are no longer available and will be removed when you save:": "첨부된 일부 자료를 더 이상 사용할 수 없으며 저장 시 제거됩니다:",
+  "Attempts ({{correct}}/{{effective}} effective, {{voided}} voided)": "시도 ({{correct}}/{{effective}} 유효, {{voided}} 무효)",
+  "voided": "무효"
 }

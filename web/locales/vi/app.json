@@ -3423,6 +3423,8 @@
   "Start a new session": "Bắt đầu buổi học mới",
   "Your tutor adapts to your answers. Begin with a quick check, an intuitive explanation, or a challenge.": "Gia sư điều chỉnh theo câu trả lời của bạn. Hãy bắt đầu bằng một lần kiểm tra nhanh, một lời giải thích trực quan hoặc một thử thách.",
   "Spaced review": "Ôn tập ngắt quãng",
+  "Attempts ({{correct}}/{{effective}} effective, {{voided}} voided)": "Lần trả lời ({{correct}}/{{effective}} hiệu quả, {{voided}} đã vô hiệu)",
+  "voided": "Đã vô hiệu",
   "Not scheduled": "Chưa lên lịch",
   "Your explanation": "Giải thích của bạn",
   "(prompt unavailable)": "(không có prompt)",

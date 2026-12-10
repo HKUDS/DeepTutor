@@ -3540,6 +3540,8 @@
   "Start a new session": "開啟新會話",
   "Your tutor adapts to your answers. Begin with a quick check, an intuitive explanation, or a challenge.": "導師會根據你的回答調整。你可以從一道摸底題、直觀講解或一個挑戰開始。",
   "Spaced review": "間隔複習",
+  "Attempts ({{correct}}/{{effective}} effective, {{voided}} voided)": "作答記錄（{{correct}}/{{effective}} 條有效，{{voided}} 條已作廢）",
+  "voided": "已作廢",
   "Not scheduled": "未排期",
   "Your explanation": "你的解釋",
   "(prompt unavailable)": "（題面已不可用）",

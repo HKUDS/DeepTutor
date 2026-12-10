@@ -3553,6 +3553,8 @@
   "Start a new session": "Új munkamenet indítása",
   "Your tutor adapts to your answers. Begin with a quick check, an intuitive explanation, or a challenge.": "A tanára az ön válaszaihoz alkalmazkodik. Kezdje egy gyors ellenőrzéssel, egy szemléletes magyarázattal vagy egy kihívással.",
   "Spaced review": "Időközönkénti ismétlés",
+  "Attempts ({{correct}}/{{effective}} effective, {{voided}} voided)": "Kísérletek ({{correct}}/{{effective}} érvényes, {{voided}} érvénytelen)",
+  "voided": "Érvénytelen",
   "Not scheduled": "Nincs ütemezve",
   "Your explanation": "Az Ön magyarázata",
   "(prompt unavailable)": "(a kérés nem elérhető)",

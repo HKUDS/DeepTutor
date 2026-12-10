@@ -3574,6 +3574,8 @@
   "Start a new session": "Start a new session",
   "Your tutor adapts to your answers. Begin with a quick check, an intuitive explanation, or a challenge.": "Your tutor adapts to your answers. Begin with a quick check, an intuitive explanation, or a challenge.",
   "Spaced review": "Spaced review",
+  "Attempts ({{correct}}/{{effective}} effective, {{voided}} voided)": "Attempts ({{correct}}/{{effective}} effective, {{voided}} voided)",
+  "voided": "Voided",
   "Not scheduled": "Not scheduled",
   "Your explanation": "Your explanation",
   "(prompt unavailable)": "(prompt unavailable)",

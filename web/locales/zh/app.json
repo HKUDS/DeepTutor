@@ -3574,6 +3574,8 @@
   "Start a new session": "开启新会话",
   "Your tutor adapts to your answers. Begin with a quick check, an intuitive explanation, or a challenge.": "导师会根据你的回答调整。你可以从一道摸底题、直观讲解或一个挑战开始。",
   "Spaced review": "间隔复习",
+  "Attempts ({{correct}}/{{effective}} effective, {{voided}} voided)": "作答记录（{{correct}}/{{effective}} 条有效，{{voided}} 条已作废）",
+  "voided": "已作废",
   "Not scheduled": "未排期",
   "Your explanation": "你的解释",
   "(prompt unavailable)": "（题面已不可用）",

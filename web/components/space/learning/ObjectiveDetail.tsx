@@ -10,7 +10,7 @@ import { formatAbsolute, formatRelative, type Translate } from './format'
 /**
  * The evidence behind one objective.
  *
- * The map answers "am I through the gate"; this answers "why" �?which
+ * The map answers "am I through the gate"; this answers "why" — which
  * questions were asked, what the learner said, what the engine did with it,
  * and when it comes back for review. The gate itself is shown as a bar with
  * the threshold marked, because a hard gate is only legible if you can see how
@@ -204,7 +204,7 @@ function GateBar({ report }: { report: ObjectiveReport }) {
   // A qualitative gate is a boolean, so all-or-nothing is the only honest
   // fill. `mastery` carries quiz accuracy for these objectives too, and
   // drawing that as gate progress is how a waypoint comes to show a full bar
-  // beside a hollow dot �?the learner reads "100%, still not cleared".
+  // beside a hollow dot — the learner reads "100%, still not cleared".
   const pct = qualitative ? (report.mastered ? 100 : 0) : Math.round(report.mastery * 100)
   const thresholdPct = Math.round(report.threshold * 100)
   // Voided attempts carry no live evidence, so they must not inflate the
@@ -250,7 +250,7 @@ function GateBar({ report }: { report: ObjectiveReport }) {
       {qualitative && !report.mastered && report.attempts.length > 0 && (
         <p className="mt-1.5 text-[11px] leading-4 text-[var(--muted-foreground)]">
           {t(
-            'Practice questions do not open this gate �?it opens when you explain the idea in your own words and your tutor records that. Your answers here still count as practice.'
+            "Practice questions do not open this gate — it opens when you explain the idea in your own words and your tutor records that. Your answers here still count as practice.",
           )}
         </p>
       )}
