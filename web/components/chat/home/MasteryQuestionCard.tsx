@@ -123,7 +123,6 @@ interface MasteryQuestionCardProps {
 /** The same native controls, with submission owned by their group instead. */
 interface GroupInput {
   locked: boolean;
-  showPendingGrade?: boolean;
   onChange: (questionId: string, answer: string, sourceAvailable: boolean) => void;
 }
 
@@ -359,7 +358,7 @@ const SingleMasteryQuestionCard = memo(function SingleMasteryQuestionCard({
         <div className="mt-2.5 text-[11px] text-[var(--muted-foreground)]">
           {t("Skipped — no attempt was recorded for this question.")}
         </div>
-      ) : !grade && (!groupInput || groupInput.showPendingGrade) ? (
+      ) : !grade ? (
         <div className="mt-2.5 text-[11px] text-[var(--muted-foreground)]">
           {t("Answer submitted — your tutor is checking it.")}
         </div>
@@ -448,7 +447,6 @@ function GroupedMasteryQuestionCard({
         skipped={skipped || state === "skipped"} submittedAnswer={partGrade?.learnerAnswer ?? ""}
         onSubmit={onSubmit} onChallenge={onChallenge} groupInput={{
           locked,
-          showPendingGrade: !showRetry || Boolean(masteryTurnRunning),
           onChange: updateAnswer,
         }} />;
     })}
