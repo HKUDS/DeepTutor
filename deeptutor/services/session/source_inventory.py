@@ -126,6 +126,7 @@ async def build_inventory(
     fresh_question_entry_ids: Sequence[Any],
     fresh_partner_group_references: Sequence[Any] = (),
     fresh_reading_references: Sequence[dict[str, Any]] = (),
+    prior_user_messages: Sequence[dict[str, Any]] | None = None,
     language: str = "en",
 ) -> SourceInventory:
     """Compose the session-cumulative inventory for one chat turn.
@@ -168,13 +169,12 @@ async def build_inventory(
         question_entry_ids=fresh_question_entry_ids,
         current_turn_ordinal=current_turn_ordinal,
     )
-    await _add_historical(
-        inv,
-        store=store,
-        session_id=session_id,
-        leaf_message_id=leaf_message_id,
-        language=language,
-    )
+    if prior_user_messages is None:
+        prior_user_messages = await load_source_user_messages(store, session_id, leaf_message_id)
+    for ordinal, message in enumerate(prior_user_messages, start=1):
+        await _collect_from_user_message(
+            inv, store=store, msg=message, turn_ordinal=ordinal, language=language
+        )
     return inv
 
 
@@ -442,28 +442,6 @@ def _add_fresh_partner_groups(
 # ----- Historical source collection ---------------------------------------
 
 
-async def _add_historical(
-    inv: SourceInventory,
-    *,
-    store: SessionStoreProtocol,
-    session_id: str,
-    leaf_message_id: int | str | None,
-    language: str = "en",
-) -> None:
-    """Walk the active branch's ancestor user messages and pull in
-    references they carried. Sources already in ``inv`` (i.e. fresh
-    duplicates) are skipped — fresh entries always win."""
-    lineage = await _load_lineage(store, session_id, leaf_message_id)
-    user_turn_ordinal = 0
-    for msg in lineage:
-        if msg.get("role") != "user":
-            continue
-        user_turn_ordinal += 1
-        await _collect_from_user_message(
-            inv, store=store, msg=msg, turn_ordinal=user_turn_ordinal, language=language
-        )
-
-
 async def _collect_from_user_message(
     inv: SourceInventory,
     *,
@@ -659,22 +637,23 @@ async def _collect_from_user_message(
 # ----- Lineage walker (branch-safe, store-protocol-compatible) ------------
 
 
-async def _load_lineage(
+async def load_source_user_messages(
     store: SessionStoreProtocol,
     session_id: str,
     leaf_message_id: int | str | None,
 ) -> list[dict[str, Any]]:
-    """Return the active branch's ancestor user/assistant messages in
-    chronological order. When ``leaf_message_id`` is ``None`` (legacy
-    linear append), returns every message in the session. When it's set
-    (branched edit), walks the ``parent_message_id`` chain up from that
-    leaf so sibling branches are excluded. Uses ``get_messages`` (which
-    every store implements) plus a Python-side parent walk, avoiding a
-    sqlite-only ``get_message_path``.
+    """Read the active branch's prior user messages for source and image lookup.
+
+    Built-in stores omit UI traces and model history. Third-party stores can
+    supply ordinary message rows. Keep all roles while following parent links,
+    including PocketBase's opaque string IDs.
     """
-    all_msgs = await store.get_messages(session_id)
+    load = getattr(store, "get_messages_for_sources", None)
+    if not callable(load):
+        load = store.get_messages
+    all_msgs = await load(session_id)
     if leaf_message_id is None:
-        return all_msgs
+        return [msg for msg in all_msgs if msg.get("role") == "user"]
     by_id: dict[str, dict[str, Any]] = {}
     for m in all_msgs:
         mid = m.get("id")
@@ -687,7 +666,8 @@ async def _load_lineage(
         m = by_id.get(current)
         if m is None:
             break
-        chain.append(m)
+        if m.get("role") == "user":
+            chain.append(m)
         parent = m.get("parent_message_id")
         current = str(parent) if parent is not None else None
         safety -= 1
@@ -714,6 +694,7 @@ async def collect_prior_image_attachments(
     session_id: str,
     leaf_message_id: int | str | None,
     exclude_urls: set[str] | None = None,
+    prior_user_messages: Sequence[dict[str, Any]] | None = None,
     limit: int | None = None,
 ) -> list[dict[str, Any]]:
     """Return this conversation's earlier image attachments, most recent first.
@@ -738,10 +719,9 @@ async def collect_prior_image_attachments(
     excluded_urls = exclude_urls or set()
     collected: list[dict[str, Any]] = []
     seen_urls: set[str] = set()
-    lineage = await _load_lineage(store, session_id, leaf_message_id)
-    for msg in reversed(lineage):
-        if msg.get("role") != "user":
-            continue
+    if prior_user_messages is None:
+        prior_user_messages = await load_source_user_messages(store, session_id, leaf_message_id)
+    for msg in reversed(prior_user_messages):
         for att in msg.get("attachments") or []:
             mime = str(att.get("mime_type", "")).lower()
             url = str(att.get("url", "") or "").strip()
@@ -1101,6 +1081,7 @@ __all__ = [
     "SourceEntry",
     "SourceInventory",
     "build_inventory",
+    "load_source_user_messages",
     "render_manifest",
     "serialize_referenced_transcript",
 ]
