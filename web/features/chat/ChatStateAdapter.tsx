@@ -3084,15 +3084,29 @@ export function ChatStateAdapterProvider({
           continue;
         }
 
-        // A local timeout cannot invent a terminal state. Mark the session as
-        // observed so the runtime/session reconciliation path can query the
-        // authoritative turn once the server supplies its id.
-        dispatch({ type: "STREAM_TOUCH", key });
+        // Reconcile: the idle window elapsed and no turn id ever reached this
+        // tab, so there is nothing to re-subscribe to and nothing local will
+        // retract the marker. Ask the session row. A local timeout still
+        // cannot invent a terminal state — the server's answer is what settles
+        // it — but without asking at all the session stayed `running` for good:
+        // the composer offered Stop and a learning block kept its generating
+        // skeleton long after every turn on the server had finished.
+        // Revalidating reuses the loader's own vetting, so a turn that really
+        // is alive is resumed rather than ended.
+        if (decision.kind === "reconcile") {
+          dispatch({ type: "STREAM_TOUCH", key });
+          // A draft key has no server row to reconcile against.
+          if (!key.startsWith("draft_")) {
+            void loadSession(key, { revalidate: true }).catch(reason =>
+              console.warn("Failed to reconcile an idle turn", reason),
+            );
+          }
+        }
       }
     }, CHECK_INTERVAL_MS);
 
     return () => clearInterval(timer);
-  }, [sendThroughRunner]);
+  }, [loadSession, sendThroughRunner]);
 
   const sendMessage = useCallback(
     async (
