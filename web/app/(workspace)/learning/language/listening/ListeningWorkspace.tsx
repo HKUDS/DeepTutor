@@ -28,6 +28,7 @@ import { captionRangeTimes, formatCaptionOffset, normalizeCaptionOffset, shiftCa
 import {
   analyzeListeningSpeech,
   audioFileAccept,
+  cancelListeningTranslations,
   createListeningSession,
   listeningFileUrl,
   loadListeningCaptionTrack,
@@ -39,12 +40,14 @@ import {
   removeListeningCaptionTrack,
   saveListeningCaptionTrack,
   streamListeningTranslations,
+  subscribeListeningTranslations,
   type ListeningCaptions,
   type ListeningCaptionTrack,
   type ListeningImport,
   type ListeningMedia,
   type ListeningSource,
   type ListeningSpeechAnalysis,
+  type ListeningTranslationStreamEvent,
 } from './media'
 import styles from './listening.module.css'
 import { useListeningLoop } from './useListeningLoop'
@@ -242,7 +245,6 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   const [loadingSpeechKeys, setLoadingSpeechKeys] = useState<Set<string>>(() => new Set())
   const [speechErrors, setSpeechErrors] = useState<Record<string, string>>({})
   const [captionTranslations, setCaptionTranslations] = useState<Record<string, string>>({})
-  const [showTranslations, setShowTranslations] = useState(true)
   const [translatingCaptions, setTranslatingCaptions] = useState(false)
   const [translationProgress, setTranslationProgress] = useState<{ completed: number; total: number } | null>(null)
   const [translationErrorKey, setTranslationErrorKey] = useState<string | null>(null)
@@ -653,7 +655,6 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
     translationRequest.current?.abort()
     translationRequest.current = null
     setCaptionTranslations({})
-    setShowTranslations(true)
     setTranslatingCaptions(false)
     setTranslationProgress(null)
     setTranslationErrorKey(null)
@@ -663,6 +664,91 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
     translationRequest.current?.abort()
     translationRequest.current = null
   }, [])
+
+  const attachTranslationStream = useCallback((
+    runStream: (
+      onEvent: (event: ListeningTranslationStreamEvent) => void,
+      signal: AbortSignal,
+    ) => Promise<void>,
+    initialProgress?: { completed: number; total: number } | null,
+  ) => {
+    translationRequest.current?.abort()
+    const controller = new AbortController()
+    translationRequest.current = controller
+    setTranslatingCaptions(true)
+    setTranslationErrorKey(null)
+    if (initialProgress) {
+      setTranslationProgress(initialProgress)
+    }
+
+    let finishedCleanly = false
+    void runStream(
+      (event) => {
+        if (controller.signal.aborted) return
+        if (event.type === 'start') {
+          setTranslationProgress({ completed: event.completed, total: event.total })
+        } else if (event.type === 'batch') {
+          if (Object.keys(event.translations).length > 0) {
+            setCaptionTranslations(current => ({ ...current, ...event.translations }))
+          }
+          setTranslationProgress({ completed: event.completed, total: event.total })
+        } else if (event.type === 'done') {
+          finishedCleanly = true
+          setTranslationProgress({ completed: event.completed, total: event.total })
+        } else if (event.type === 'error') {
+          finishedCleanly = true
+          setTranslationErrorKey(
+            event.code === 'no_model'
+              ? 'languageLearning.listening.translationNoModel'
+              : 'languageLearning.listening.translationError',
+          )
+        }
+      },
+      controller.signal,
+    ).catch((error) => {
+      if (controller.signal.aborted) return
+      // When the browser suspends a background tab and drops the stream,
+      // avoid flashing an error; the backend job keeps running and we resync on focus.
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+      const status = error instanceof ApiError ? error.status : undefined
+      setTranslationErrorKey(
+        status === 503
+          ? 'languageLearning.listening.translationNoModel'
+          : 'languageLearning.listening.translationError',
+      )
+    }).finally(() => {
+      if (translationRequest.current === controller) {
+        translationRequest.current = null
+      }
+      if (finishedCleanly || controller.signal.aborted || (typeof document !== 'undefined' && document.visibilityState !== 'hidden')) {
+        setTranslatingCaptions(false)
+        setTranslationProgress(null)
+      }
+    })
+  }, [])
+
+  const syncTranslationState = useCallback((sessionIdToSync: string, signal: AbortSignal) => {
+    void loadListeningTranslations(sessionIdToSync, signal).then(
+      (state) => {
+        if (signal.aborted) return
+        if (Object.keys(state.translations).length > 0) {
+          setCaptionTranslations(current => ({ ...current, ...state.translations }))
+        }
+        if (state.active) {
+          if (!translationRequest.current) {
+            attachTranslationStream(
+              (onEvent, streamSignal) => subscribeListeningTranslations(sessionIdToSync, onEvent, streamSignal),
+              state.total ? { completed: state.completed ?? 0, total: state.total } : null,
+            )
+          }
+        } else if (!translationRequest.current) {
+          setTranslatingCaptions(false)
+          setTranslationProgress(null)
+        }
+      },
+      () => {},
+    )
+  }, [attachTranslationStream])
 
   useEffect(() => {
     if (!captionSessionId || !hasCaptions) return
@@ -675,16 +761,21 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
       },
       () => {},
     )
-    void loadListeningTranslations(captionSessionId, request.signal).then(
-      (translations) => {
-        if (!request.signal.aborted && Object.keys(translations).length > 0) {
-          setCaptionTranslations(current => ({ ...translations, ...current }))
-        }
-      },
-      () => {},
-    )
-    return () => request.abort()
-  }, [captionSessionId, hasCaptions])
+    syncTranslationState(captionSessionId, request.signal)
+
+    const onVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        syncTranslationState(captionSessionId, request.signal)
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibilityOrFocus)
+    window.addEventListener('focus', onVisibilityOrFocus)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityOrFocus)
+      window.removeEventListener('focus', onVisibilityOrFocus)
+      request.abort()
+    }
+  }, [captionSessionId, hasCaptions, syncTranslationState])
 
   const translatableSentences = useMemo(() => {
     const result: string[] = []
@@ -705,11 +796,8 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
     () => translatableSentences.filter(sentence => !captionTranslations[sentence]).length,
     [translatableSentences, captionTranslations],
   )
-  const hasAiTranslations = useMemo(
-    () => translatableSentences.some(sentence => Boolean(captionTranslations[sentence])),
-    [translatableSentences, captionTranslations],
-  )
-  const canTranslateCaptions = Boolean(captionSessionId && translatableSentences.length > 0)
+  const translateDisabled = !translatingCaptions && missingTranslationCount === 0
+  const showTranslateButton = Boolean(captionSessionId && hasCaptions)
 
   const handleTranslateButtonClick = useCallback(() => {
     if (!captionSessionId || translatableSentences.length === 0) return
@@ -719,63 +807,25 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
       translationRequest.current = null
       setTranslatingCaptions(false)
       setTranslationProgress(null)
+      void cancelListeningTranslations(captionSessionId).catch(() => {})
       return
     }
 
-    if (missingTranslationCount === 0 && hasAiTranslations) {
-      setShowTranslations(visible => !visible)
-      return
-    }
+    if (missingTranslationCount === 0) return
 
-    const controller = new AbortController()
-    translationRequest.current = controller
-    setShowTranslations(true)
-    setTranslatingCaptions(true)
-    setTranslationErrorKey(null)
-    setTranslationProgress({
-      completed: translatableSentences.length - missingTranslationCount,
-      total: translatableSentences.length,
-    })
-
-    void streamListeningTranslations(
-      captionSessionId,
-      { sentences: translatableSentences, target_language: 'zh' },
-      (event) => {
-        if (controller.signal.aborted) return
-        if (event.type === 'start') {
-          setTranslationProgress({ completed: event.completed, total: event.total })
-        } else if (event.type === 'batch') {
-          if (Object.keys(event.translations).length > 0) {
-            setCaptionTranslations(current => ({ ...current, ...event.translations }))
-          }
-          setTranslationProgress({ completed: event.completed, total: event.total })
-        } else if (event.type === 'done') {
-          setTranslationProgress({ completed: event.completed, total: event.total })
-        } else if (event.type === 'error') {
-          setTranslationErrorKey(
-            event.code === 'no_model'
-              ? 'languageLearning.listening.translationNoModel'
-              : 'languageLearning.listening.translationError',
-          )
-        }
+    attachTranslationStream(
+      (onEvent, signal) => streamListeningTranslations(
+        captionSessionId,
+        { sentences: translatableSentences, target_language: 'zh' },
+        onEvent,
+        signal,
+      ),
+      {
+        completed: translatableSentences.length - missingTranslationCount,
+        total: translatableSentences.length,
       },
-      controller.signal,
-    ).catch((error) => {
-      if (controller.signal.aborted) return
-      const status = error instanceof ApiError ? error.status : undefined
-      setTranslationErrorKey(
-        status === 503
-          ? 'languageLearning.listening.translationNoModel'
-          : 'languageLearning.listening.translationError',
-      )
-    }).finally(() => {
-      if (translationRequest.current === controller) {
-        translationRequest.current = null
-      }
-      setTranslatingCaptions(false)
-      setTranslationProgress(null)
-    })
-  }, [captionSessionId, hasAiTranslations, missingTranslationCount, translatableSentences, translatingCaptions])
+    )
+  }, [attachTranslationStream, captionSessionId, missingTranslationCount, translatableSentences, translatingCaptions])
 
   const captionSourceText = useCallback((index: number) => {
     const cue = captionRows[index]
@@ -902,11 +952,13 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
       : undefined
   ), [captionSessionId, speechAnalyses, expandedSpeechKeys, loadingSpeechKeys, speechErrors, toggleSpeechAnalysis, reanalyzeSpeech])
   const captionVisibilityLabel = t(captionsHidden ? 'languageLearning.listening.showCaptions' : 'languageLearning.listening.hideCaptions')
-  const translateButtonLabel = translatingCaptions
-    ? t('languageLearning.listening.cancelTranslation')
-    : missingTranslationCount === 0 && hasAiTranslations
-      ? t(showTranslations ? 'languageLearning.listening.hideTranslations' : 'languageLearning.listening.showTranslations')
-      : t('languageLearning.listening.translateCaptions')
+  const translateButtonLabel = t(
+    translatingCaptions
+      ? 'languageLearning.listening.cancelTranslation'
+      : translateDisabled
+        ? 'languageLearning.listening.captionsTranslated'
+        : 'languageLearning.listening.translateCaptions',
+  )
   const loadingCaptionTrack = activeCaptionImport === null
   const pendingCaptionLabel = activeCaptionImport?.status === 'importing'
     ? t('languageLearning.listening.importing')
@@ -1022,14 +1074,14 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
                       {captionsHidden ? <Eye size={17} aria-hidden /> : <EyeOff size={17} aria-hidden />}
                     </Button>
                   </Tooltip>
-                  {canTranslateCaptions && (
+                  {showTranslateButton && (
                     <Tooltip label={translateButtonLabel}>
                       <Button
                         variant="ghost"
                         size="sm"
-                        className={`${translatingCaptions ? 'gap-1.5 px-2' : 'w-9 px-0'} tabular-nums aria-pressed:bg-primary/10 aria-pressed:text-primary`}
+                        className={`${translatingCaptions ? 'gap-1.5 px-2' : 'w-9 px-0'} tabular-nums`}
                         aria-label={translateButtonLabel}
-                        aria-pressed={missingTranslationCount === 0 && hasAiTranslations ? showTranslations : undefined}
+                        disabled={translateDisabled}
                         onClick={handleTranslateButtonClick}
                       >
                         {translatingCaptions ? (
@@ -1221,7 +1273,6 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
                 onSelectRangeCaption={rangeEditor ? selectRangeCaption : undefined}
                 speechAnalysis={speechAnalysisProps}
                 translations={captionTranslations}
-                showTranslations={showTranslations}
               />
             )}
           </section>

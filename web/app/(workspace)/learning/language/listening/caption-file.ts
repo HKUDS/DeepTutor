@@ -50,6 +50,14 @@ export function splitCaptionTranslation(text: string) {
   }
 }
 
+/** Return true when more than half of the letters in the text are Chinese Han characters. */
+export function isPredominantlyChinese(text: string) {
+  const letters = text.match(/\p{L}/gu) ?? []
+  if (letters.length === 0) return false
+  const hanCount = text.match(/\p{Script=Han}/gu)?.length ?? 0
+  return hanCount * 2 > letters.length
+}
+
 function timestampSeconds(value: string, pattern: RegExp) {
   const match = pattern.exec(value)
   if (!match) return NaN

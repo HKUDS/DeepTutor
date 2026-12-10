@@ -1,6 +1,7 @@
 """Import listening sessions and fetch subtitle cues independently of playback."""
 
 import asyncio
+from dataclasses import dataclass, field
 import hashlib
 import json
 import math
@@ -10,8 +11,8 @@ from typing import Annotated, Literal, Self
 from urllib.parse import SplitResult, parse_qs, unquote, urlencode, urljoin, urlsplit
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi.responses import FileResponse, StreamingResponse
 import httpx
 from pydantic import BaseModel, Field, model_validator
 
@@ -20,6 +21,11 @@ from deeptutor.services.listening_speech import (
     ListeningSpeechAnalysis,
     analyze_listening_sentence,
     normalize_speech_sentence,
+)
+from deeptutor.services.listening_translation import (
+    DEFAULT_TRANSLATION_BATCH_SIZE,
+    normalize_translation_sentence,
+    stream_translate_listening_batch,
 )
 from deeptutor.services.llm.exceptions import LLMConfigError, LLMError
 from deeptutor.services.session import get_session_store
@@ -43,6 +49,9 @@ _MAX_CAPTION_TRACK_BYTES = 8 * 1024 * 1024
 _SPEECH_ANALYSIS_ATTACHMENT_ID = "listening-speech-analyses"
 _SPEECH_ANALYSIS_FILENAME = "analyses.json"
 _MAX_SPEECH_ANALYSES_BYTES = 4 * 1024 * 1024
+_TRANSLATION_ATTACHMENT_ID = "listening-translations"
+_TRANSLATION_FILENAME = "translations.json"
+_MAX_TRANSLATIONS_BYTES = 4 * 1024 * 1024
 _AUDIO_LINK_TYPES = {
     ".mp3": "audio/mpeg",
     ".m4a": "audio/mp4",
@@ -149,6 +158,19 @@ class ListeningSpeechAnalysisResult(BaseModel):
     key: str
     analysis: ListeningSpeechAnalysis
     cached: bool = False
+
+
+class ListeningTranslationMap(BaseModel):
+    translations: dict[str, str] = Field(default_factory=dict)
+    active: bool = False
+    completed: int = 0
+    total: int = 0
+
+
+class TranslateListeningCaptionsRequest(BaseModel):
+    sentences: list[str] = Field(min_length=1, max_length=2000)
+    target_language: str = Field(default="zh", max_length=32)
+    force: bool = False
 
 
 def _split_url(value: str) -> SplitResult:
@@ -463,6 +485,215 @@ async def _clear_speech_analyses(session_id: str) -> None:
         )
 
 
+async def _load_caption_translations(session_id: str) -> dict[str, str]:
+    path = get_attachment_store().resolve_path(
+        session_id=session_id,
+        attachment_id=_TRANSLATION_ATTACHMENT_ID,
+        filename=_TRANSLATION_FILENAME,
+    )
+    if path is None:
+        return {}
+    try:
+        saved = await asyncio.to_thread(path.read_bytes)
+    except FileNotFoundError:
+        return {}
+    if not saved or saved == b"null":
+        return {}
+    try:
+        return ListeningTranslationMap.model_validate_json(saved).translations
+    except ValueError:
+        return {}
+
+
+async def _save_caption_translations(session_id: str, translations: dict[str, str]) -> None:
+    payload = ListeningTranslationMap(translations=translations).model_dump_json().encode()
+    if len(payload) > _MAX_TRANSLATIONS_BYTES:
+        raise HTTPException(413, detail="Subtitle translation cache is too large")
+    await get_attachment_store().put(
+        session_id=session_id,
+        attachment_id=_TRANSLATION_ATTACHMENT_ID,
+        filename=_TRANSLATION_FILENAME,
+        data=payload,
+        mime_type="application/json",
+    )
+
+
+async def _clear_caption_translations(session_id: str) -> None:
+    await _cancel_translation_job(session_id)
+    store = get_attachment_store()
+    if (
+        store.resolve_path(
+            session_id=session_id,
+            attachment_id=_TRANSLATION_ATTACHMENT_ID,
+            filename=_TRANSLATION_FILENAME,
+        )
+        is not None
+    ):
+        await store.put(
+            session_id=session_id,
+            attachment_id=_TRANSLATION_ATTACHMENT_ID,
+            filename=_TRANSLATION_FILENAME,
+            data=b"null",
+            mime_type="application/json",
+        )
+
+
+@dataclass
+class _TranslationJob:
+    session_id: str
+    total: int
+    completed: int
+    status: Literal["running", "done", "error", "cancelled"] = "running"
+    error_code: str | None = None
+    error_message: str | None = None
+    task: asyncio.Task[None] | None = None
+    subscribers: set[asyncio.Queue[dict | None]] = field(default_factory=set)
+
+    def broadcast(self, event: dict | None) -> None:
+        for queue in list(self.subscribers):
+            queue.put_nowait(event)
+
+
+_ACTIVE_TRANSLATION_JOBS: dict[str, _TranslationJob] = {}
+
+
+async def _cancel_translation_job(session_id: str) -> None:
+    job = _ACTIVE_TRANSLATION_JOBS.pop(session_id, None)
+    if job is None:
+        return
+    job.status = "cancelled"
+    if job.task is not None and not job.task.done():
+        job.task.cancel()
+        try:
+            await job.task
+        except asyncio.CancelledError:
+            pass
+    job.broadcast(None)
+
+
+async def _run_translation_job(
+    job: _TranslationJob,
+    ordered_unique: list[str],
+    pending: list[str],
+    saved: dict[str, str],
+    target_language: str,
+) -> None:
+    index_by_key = {key: idx for idx, key in enumerate(ordered_unique)}
+    batch_size = max(1, DEFAULT_TRANSLATION_BATCH_SIZE)
+    unsaved_count = 0
+
+    try:
+        for offset in range(0, len(pending), batch_size):
+            batch = pending[offset : offset + batch_size]
+            first_pos = index_by_key[batch[0]]
+            previous_context = ordered_unique[max(0, first_pos - 2) : first_pos]
+
+            async for pos, translated in stream_translate_listening_batch(
+                batch,
+                previous_context=previous_context,
+                target_language=target_language,
+            ):
+                if not (1 <= pos <= len(batch)) or not translated:
+                    continue
+                key = batch[pos - 1]
+                saved[key] = translated
+                unsaved_count += 1
+                job.completed = min(job.completed + 1, job.total)
+
+                if unsaved_count >= 5:
+                    await _save_caption_translations(job.session_id, saved)
+                    unsaved_count = 0
+
+                job.broadcast(
+                    {
+                        "type": "batch",
+                        "translations": {key: translated},
+                        "completed": job.completed,
+                        "total": job.total,
+                    }
+                )
+
+            if unsaved_count > 0:
+                await _save_caption_translations(job.session_id, saved)
+                unsaved_count = 0
+
+        job.status = "done"
+        job.broadcast({"type": "done", "total": job.total, "completed": job.completed})
+    except asyncio.CancelledError:
+        if unsaved_count > 0:
+            await _save_caption_translations(job.session_id, saved)
+        job.status = "cancelled"
+        raise
+    except LLMConfigError:
+        if unsaved_count > 0:
+            await _save_caption_translations(job.session_id, saved)
+        job.status = "error"
+        job.error_code = "no_model"
+        job.error_message = "No LLM model is configured for subtitle translation"
+        job.broadcast({"type": "error", "code": job.error_code, "message": job.error_message})
+    except (LLMError, RuntimeError, ValueError):
+        if unsaved_count > 0:
+            await _save_caption_translations(job.session_id, saved)
+        job.status = "error"
+        job.error_code = "translation_failed"
+        job.error_message = "Subtitle translation is unavailable right now"
+        job.broadcast({"type": "error", "code": job.error_code, "message": job.error_message})
+    finally:
+        if _ACTIVE_TRANSLATION_JOBS.get(job.session_id) is job:
+            _ACTIVE_TRANSLATION_JOBS.pop(job.session_id, None)
+        job.broadcast(None)
+
+
+def _subscribe_translation_job(
+    job: _TranslationJob,
+    request: Request,
+    *,
+    initial_translations: dict[str, str] | None = None,
+) -> StreamingResponse:
+    queue: asyncio.Queue[dict | None] = asyncio.Queue()
+    job.subscribers.add(queue)
+    initial_completed = job.completed
+    initial_total = job.total
+
+    async def _stream():
+        try:
+            yield _sse_event(
+                {"type": "start", "total": initial_total, "completed": initial_completed}
+            )
+            if initial_translations:
+                yield _sse_event(
+                    {
+                        "type": "batch",
+                        "translations": initial_translations,
+                        "completed": initial_completed,
+                        "total": initial_total,
+                    }
+                )
+            while True:
+                if await request.is_disconnected():
+                    return
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=1.0)
+                except TimeoutError:
+                    continue
+                if event is None:
+                    return
+                yield _sse_event(event)
+        finally:
+            job.subscribers.discard(queue)
+
+    return StreamingResponse(
+        _stream(),
+        media_type="text/event-stream",
+        headers={
+            # Prevent Next.js proxy from gzip-buffering SSE chunks until the stream closes.
+            "Cache-Control": "no-cache, no-transform",
+            "Content-Encoding": "identity",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
 def _same_caption_cues(
     existing: ListeningCaptionTrack | None, incoming: ListeningCaptionTrack
 ) -> bool:
@@ -501,6 +732,7 @@ async def save_listening_caption_track(session_id: str, track: ListeningCaptionT
     )
     if existing is not None and not _same_caption_cues(existing, track):
         await _clear_speech_analyses(session_id)
+        await _clear_caption_translations(session_id)
 
 
 @router.delete("/sessions/{session_id}/captions", status_code=204)
@@ -522,6 +754,7 @@ async def remove_listening_caption_track(session_id: str) -> None:
             mime_type="application/json",
         )
     await _clear_speech_analyses(session_id)
+    await _clear_caption_translations(session_id)
 
 
 @router.get("/sessions/{session_id}/speech-analyses")
@@ -562,6 +795,134 @@ async def analyze_listening_speech(
     analyses[key] = analysis
     await _save_speech_analyses(session_id, analyses)
     return ListeningSpeechAnalysisResult(key=key, analysis=analysis, cached=False)
+
+
+def _sse_event(payload: dict) -> str:
+    return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+@router.get("/sessions/{session_id}/translations")
+async def get_listening_translations(
+    session_id: str, response: Response
+) -> ListeningTranslationMap:
+    await _require_listening_session(session_id)
+    response.headers["Cache-Control"] = "private, no-store"
+    translations = await _load_caption_translations(session_id)
+    job = _ACTIVE_TRANSLATION_JOBS.get(session_id)
+    active = job is not None and job.status == "running"
+    return ListeningTranslationMap(
+        translations=translations,
+        active=active,
+        completed=job.completed if active and job is not None else len(translations),
+        total=job.total if active and job is not None else len(translations),
+    )
+
+
+@router.delete("/sessions/{session_id}/translations", status_code=204)
+async def clear_listening_translations(session_id: str) -> None:
+    await _require_listening_session(session_id)
+    await _clear_caption_translations(session_id)
+
+
+@router.post("/sessions/{session_id}/translations/cancel", status_code=204)
+async def cancel_listening_translations(session_id: str) -> None:
+    await _require_listening_session(session_id)
+    await _cancel_translation_job(session_id)
+
+
+@router.get("/sessions/{session_id}/translations/stream")
+async def subscribe_listening_translations(
+    session_id: str,
+    request: Request,
+) -> StreamingResponse:
+    await _require_listening_session(session_id)
+    saved = await _load_caption_translations(session_id)
+    job = _ACTIVE_TRANSLATION_JOBS.get(session_id)
+    if job is not None and job.status == "running":
+        return _subscribe_translation_job(job, request, initial_translations=saved or None)
+
+    async def _finished():
+        total = len(saved)
+        yield _sse_event({"type": "start", "total": total, "completed": total})
+        if saved:
+            yield _sse_event(
+                {"type": "batch", "translations": saved, "completed": total, "total": total}
+            )
+        yield _sse_event({"type": "done", "total": total, "completed": total})
+
+    return StreamingResponse(
+        _finished(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Content-Encoding": "identity",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@router.post("/sessions/{session_id}/translations/stream")
+async def stream_listening_translations(
+    session_id: str,
+    payload: TranslateListeningCaptionsRequest,
+    request: Request,
+) -> StreamingResponse:
+    await _require_listening_session(session_id)
+
+    ordered_unique: list[str] = []
+    seen: set[str] = set()
+    for raw in payload.sentences:
+        key = normalize_translation_sentence(raw)
+        if key and key not in seen:
+            seen.add(key)
+            ordered_unique.append(key)
+
+    if not ordered_unique:
+        raise HTTPException(400, detail="Provide at least one non-empty subtitle sentence")
+
+    existing_job = _ACTIVE_TRANSLATION_JOBS.get(session_id)
+    if existing_job is not None and existing_job.status == "running":
+        if payload.force:
+            await _cancel_translation_job(session_id)
+        else:
+            saved = await _load_caption_translations(session_id)
+            return _subscribe_translation_job(
+                existing_job, request, initial_translations=saved or None
+            )
+
+    saved = await _load_caption_translations(session_id)
+    if payload.force:
+        pending = list(ordered_unique)
+        completed = 0
+    else:
+        pending = [key for key in ordered_unique if not saved.get(key)]
+        completed = len(ordered_unique) - len(pending)
+
+    total = len(ordered_unique)
+    if not pending:
+
+        async def _already_done():
+            yield _sse_event({"type": "start", "total": total, "completed": total})
+            yield _sse_event({"type": "done", "total": total, "completed": total})
+
+        return StreamingResponse(
+            _already_done(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache, no-transform",
+                "Content-Encoding": "identity",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
+    job = _TranslationJob(session_id=session_id, total=total, completed=completed)
+    _ACTIVE_TRANSLATION_JOBS[session_id] = job
+    # Register subscriber before scheduling the task so no early events are missed.
+    response = _subscribe_translation_job(job, request)
+    job.task = asyncio.create_task(
+        _run_translation_job(job, ordered_unique, pending, saved, payload.target_language)
+    )
+    return response
 
 
 def _youtube_captions(video_id: str) -> ListeningCaptions:

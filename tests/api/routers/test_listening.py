@@ -353,3 +353,160 @@ def test_speech_analyses_persist_cache_and_clear_on_caption_replacement(
     monkeypatch.setattr(listening, "analyze_listening_sentence", missing_llm)
     failed = client.post(speech_url, json={"sentence": "Brand new line.", "language": "zh"})
     assert failed.status_code == 503
+
+
+def _parse_sse_events(body: str) -> list[dict]:
+    import json
+
+    events: list[dict] = []
+    for block in body.strip().split("\n\n"):
+        data_lines = [line[5:].lstrip() for line in block.splitlines() if line.startswith("data:")]
+        if data_lines:
+            events.append(json.loads("\n".join(data_lines)))
+    return events
+
+
+def test_caption_translations_stream_persist_resume_and_clear(
+    client: TestClient, monkeypatch
+) -> None:
+    from deeptutor.services.llm.exceptions import LLMConfigError
+
+    created = client.post(
+        "/api/listening/sessions",
+        data={"request_id": str(uuid4()), "url": "https://example.com/practice.mp3"},
+    )
+    assert created.status_code == 201
+    session_id = created.json()["session_id"]
+    captions_url = f"/api/listening/sessions/{session_id}/captions"
+    translations_url = f"/api/listening/sessions/{session_id}/translations"
+    stream_url = f"{translations_url}/stream"
+
+    track = {
+        "name": "lesson.vtt",
+        "cues": [
+            {"start_seconds": 0.0, "end_seconds": 2.0, "text": "Hello world."},
+            {"start_seconds": 2.0, "end_seconds": 4.0, "text": "How are you?"},
+            {"start_seconds": 4.0, "end_seconds": 6.0, "text": "Nice to meet you."},
+        ],
+    }
+    assert client.put(captions_url, json=track).status_code == 204
+    assert client.get(translations_url).json()["translations"] == {}
+
+    batches_seen: list[list[str]] = []
+
+    async def fake_stream_translate_batch(sentences: list[str], **_kwargs):
+        batches_seen.append(list(sentences))
+        for idx, text in enumerate(sentences, start=1):
+            yield idx, f"译:{text}"
+
+    monkeypatch.setattr(listening, "DEFAULT_TRANSLATION_BATCH_SIZE", 2)
+    monkeypatch.setattr(listening, "stream_translate_listening_batch", fake_stream_translate_batch)
+
+    streamed = client.post(
+        stream_url,
+        json={
+            "sentences": ["Hello  world.", "How are you?", "Hello world.", "Nice to meet you."],
+            "target_language": "zh",
+        },
+    )
+    assert streamed.status_code == 200
+    assert streamed.headers["content-type"].startswith("text/event-stream")
+    assert streamed.headers["content-encoding"] == "identity"
+    assert "no-transform" in streamed.headers["cache-control"]
+    events = _parse_sse_events(streamed.text)
+    assert events == [
+        {"type": "start", "total": 3, "completed": 0},
+        {
+            "type": "batch",
+            "translations": {"Hello world.": "译:Hello world."},
+            "completed": 1,
+            "total": 3,
+        },
+        {
+            "type": "batch",
+            "translations": {"How are you?": "译:How are you?"},
+            "completed": 2,
+            "total": 3,
+        },
+        {
+            "type": "batch",
+            "translations": {"Nice to meet you.": "译:Nice to meet you."},
+            "completed": 3,
+            "total": 3,
+        },
+        {"type": "done", "total": 3, "completed": 3},
+    ]
+    assert batches_seen == [["Hello world.", "How are you?"], ["Nice to meet you."]]
+
+    # Persisted GET returns all translations.
+    persisted = client.get(translations_url)
+    assert persisted.status_code == 200
+    assert persisted.headers["Cache-Control"] == "private, no-store"
+    assert persisted.json()["translations"] == {
+        "Hello world.": "译:Hello world.",
+        "How are you?": "译:How are you?",
+        "Nice to meet you.": "译:Nice to meet you.",
+    }
+    assert persisted.json()["active"] is False
+
+    # Re-streaming skips already translated lines without calling the LLM.
+    resumed = client.post(
+        stream_url,
+        json={"sentences": ["Hello world.", "How are you?", "Nice to meet you."]},
+    )
+    assert _parse_sse_events(resumed.text) == [
+        {"type": "start", "total": 3, "completed": 3},
+        {"type": "done", "total": 3, "completed": 3},
+    ]
+    assert len(batches_seen) == 2
+
+    # Adjusting offset_seconds preserves persisted translations.
+    assert client.put(captions_url, json={**track, "offset_seconds": 0.5}).status_code == 204
+    assert len(client.get(translations_url).json()["translations"]) == 3
+
+    # Replacing captions clears stale translations.
+    new_track = {
+        "name": "other.vtt",
+        "cues": [{"start_seconds": 0.0, "end_seconds": 2.0, "text": "Another line."}],
+    }
+    assert client.put(captions_url, json=new_track).status_code == 204
+    assert client.get(translations_url).json()["translations"] == {}
+
+    # Missing LLM model emits an error SSE event.
+    async def missing_llm(*_args, **_kwargs):
+        raise LLMConfigError("no llm")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(listening, "stream_translate_listening_batch", missing_llm)
+    errored = client.post(stream_url, json={"sentences": ["Another line."]})
+    error_events = _parse_sse_events(errored.text)
+    assert error_events[-1]["type"] == "error"
+    assert error_events[-1]["code"] == "no_model"
+
+
+def test_stream_translate_listening_batch_parses_chunks_and_skips_thinking(monkeypatch) -> None:
+    import asyncio
+
+    from deeptutor.services import listening_translation
+
+    async def fake_stream(*_args, **_kwargs):
+        chunks = [
+            "<think>internal ",
+            "reasoning</think>\n1|你好",
+            "，世界。\n2|今天",
+            "天气不错。",
+        ]
+        for chunk in chunks:
+            yield chunk
+
+    monkeypatch.setattr(listening_translation, "stream", fake_stream)
+
+    async def _collect():
+        return [
+            item
+            async for item in listening_translation.stream_translate_listening_batch(
+                ["Hello, world.", "Nice weather today."]
+            )
+        ]
+
+    assert asyncio.run(_collect()) == [(1, "你好，世界。"), (2, "今天天气不错。")]

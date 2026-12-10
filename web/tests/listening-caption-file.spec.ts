@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readCaptionFile, splitCaptionTranslation } from '@/app/(workspace)/learning/language/listening/caption-file'
+import { isPredominantlyChinese, readCaptionFile, splitCaptionTranslation } from '@/app/(workspace)/learning/language/listening/caption-file'
 import { formatCaptionOffset, normalizeCaptionOffset, shiftCaptionCues } from '@/app/(workspace)/learning/language/listening/caption-timing'
 
 describe('listening caption file import', () => {
@@ -64,6 +64,13 @@ describe('listening caption translation display', () => {
     'Hello.\n你好。\nHow are you?',
   ])('preserves captions that do not have a clear script boundary', text => {
     expect(splitCaptionTranslation(text)).toBeNull()
+  })
+
+  it('detects predominantly Chinese captions to skip unnecessary translation', () => {
+    expect(isPredominantlyChinese('大家好，欢迎来到今天的播客。')).toBe(true)
+    expect(isPredominantlyChinese('今天聊聊 AI 工具')).toBe(true)
+    expect(isPredominantlyChinese('Hello everyone, welcome back!')).toBe(false)
+    expect(isPredominantlyChinese('12345 !!!')).toBe(false)
   })
 })
 

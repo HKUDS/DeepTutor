@@ -30,6 +30,7 @@ export type ListeningCaptionSpeechAnalysis = {
 export const ListeningCaptionList = memo(function ListeningCaptionList({
   cues, textHidden, time, playing, readProgressTime, language, duration, loopIndex, onSeek,
   range, pickingRange, pickingSingleEndpoint, onSelectRangeCaption, speechAnalysis,
+  translations,
 }: {
   cues: readonly SchemaCaptionCue[]
   textHidden: boolean
@@ -45,6 +46,7 @@ export const ListeningCaptionList = memo(function ListeningCaptionList({
   pickingSingleEndpoint?: boolean
   onSelectRangeCaption?: (index: number) => void
   speechAnalysis?: ListeningCaptionSpeechAnalysis
+  translations?: Readonly<Record<string, string>>
 }) {
   const { t } = useTranslation()
   const captionTextId = useId()
@@ -237,6 +239,7 @@ export const ListeningCaptionList = memo(function ListeningCaptionList({
     const isLoading = canAnalyze && Boolean(speechAnalysis?.loading.has(speechKey))
     const analysisError = canAnalyze ? speechAnalysis?.errors[speechKey] : undefined
     const isActive = index === activeIndex
+    const translationText = bilingual?.translation ?? translations?.[speechKey]
     const alwaysShowTrigger = isActive || isExpanded || isLoading || Boolean(analysis)
     const analyzeLabel = isExpanded
       ? t('languageLearning.listening.hideSpeechAnalysis')
@@ -274,9 +277,9 @@ export const ListeningCaptionList = memo(function ListeningCaptionList({
               {analysis && !textHidden
                 ? <AnnotatedSpeechLine text={analysis.annotated_text} />
                 : (bilingual?.original ?? text)}
-              {bilingual && (
+              {translationText && (
                 <i className="mt-2 block text-base italic leading-6 text-muted-foreground">
-                  {bilingual.translation}
+                  {translationText}
                 </i>
               )}
             </span>
@@ -339,7 +342,7 @@ export const ListeningCaptionList = memo(function ListeningCaptionList({
         )}
       </li>
     )
-  }), [rows, cues, activeIndex, showProgress, duration, onSeek, textHidden, t, captionTextId, firstIndex, lastIndex, previewRange, activeHoverIndex, pickingRange, pickingSingleEndpoint, onSelectRangeCaption, speechAnalysis])
+  }), [rows, cues, activeIndex, showProgress, duration, onSeek, textHidden, t, captionTextId, firstIndex, lastIndex, previewRange, activeHoverIndex, pickingRange, pickingSingleEndpoint, onSelectRangeCaption, speechAnalysis, translations])
 
   return (
     <ol

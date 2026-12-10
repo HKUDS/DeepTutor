@@ -1,6 +1,7 @@
 import type { SchemaListeningCaptions, SchemaListeningCaptionTrack, SchemaListeningSession, SchemaListeningSource } from '@/contracts/generated/api'
 import { scopedUrl } from '@/lib/workspace-scope'
-import { requestJson, requestVoid } from '@/shared/api/client'
+import { apiFetch, requestJson, requestVoid } from '@/shared/api/client'
+import { ApiError } from '@/shared/api/errors'
 
 export type ListeningSource = SchemaListeningSource
 export type ListeningCaptions = SchemaListeningCaptions
@@ -151,6 +152,135 @@ export function analyzeListeningSpeech(
     body: JSON.stringify(payload),
     signal,
   })
+}
+
+export type ListeningTranslationMap = {
+  translations: Record<string, string>
+  active?: boolean
+  completed?: number
+  total?: number
+}
+
+export type ListeningTranslationStreamEvent =
+  | { type: 'start'; total: number; completed: number }
+  | { type: 'batch'; translations: Record<string, string>; completed: number; total: number }
+  | { type: 'done'; total: number; completed: number }
+  | { type: 'error'; code?: string; message: string }
+
+export type TranslateListeningCaptionsPayload = {
+  sentences: string[]
+  target_language?: string
+  force?: boolean
+}
+
+function listeningTranslationsUrl(sessionId: string) {
+  return `/api/listening/sessions/${encodeURIComponent(sessionId)}/translations`
+}
+
+export async function loadListeningTranslations(
+  sessionId: string,
+  signal: AbortSignal,
+): Promise<ListeningTranslationMap> {
+  const response = await requestJson<ListeningTranslationMap | null>(
+    listeningTranslationsUrl(sessionId),
+    { signal, cache: 'no-store' },
+  )
+  return {
+    translations: response?.translations ?? {},
+    active: Boolean(response?.active),
+    completed: response?.completed ?? 0,
+    total: response?.total ?? 0,
+  }
+}
+
+export function clearListeningTranslations(sessionId: string, signal?: AbortSignal) {
+  return requestVoid(listeningTranslationsUrl(sessionId), { method: 'DELETE', signal })
+}
+
+export function cancelListeningTranslations(sessionId: string) {
+  return requestVoid(`${listeningTranslationsUrl(sessionId)}/cancel`, { method: 'POST' })
+}
+
+async function readTranslationSse(
+  response: Response,
+  onEvent: (event: ListeningTranslationStreamEvent) => void,
+): Promise<void> {
+  if (!response.ok) {
+    throw new ApiError({
+      code: `http_${response.status}`,
+      message: response.statusText || 'Subtitle translation request failed',
+      retryable: response.status >= 500,
+      scope: 'network',
+      status: response.status,
+    })
+  }
+  const reader = response.body?.getReader()
+  if (!reader) return
+
+  const decoder = new TextDecoder()
+  let buffer = ''
+
+  const flushBlock = (block: string) => {
+    const dataLines = block
+      .split('\n')
+      .filter(line => line.startsWith('data:'))
+      .map(line => line.slice(5).trimStart())
+    if (dataLines.length === 0) return
+    try {
+      const parsed = JSON.parse(dataLines.join('\n')) as ListeningTranslationStreamEvent
+      if (parsed && typeof parsed.type === 'string') onEvent(parsed)
+    } catch {
+      // Ignore malformed SSE fragments.
+    }
+  }
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true }).replace(/\r\n?/g, '\n')
+      let boundary = buffer.indexOf('\n\n')
+      while (boundary !== -1) {
+        const block = buffer.slice(0, boundary)
+        buffer = buffer.slice(boundary + 2)
+        if (block.trim()) flushBlock(block)
+        boundary = buffer.indexOf('\n\n')
+      }
+    }
+    buffer += decoder.decode().replace(/\r\n?/g, '\n')
+    if (buffer.trim()) flushBlock(buffer)
+  } finally {
+    reader.releaseLock()
+  }
+}
+
+export async function streamListeningTranslations(
+  sessionId: string,
+  payload: TranslateListeningCaptionsPayload,
+  onEvent: (event: ListeningTranslationStreamEvent) => void,
+  signal: AbortSignal,
+): Promise<void> {
+  const response = await apiFetch(`${listeningTranslationsUrl(sessionId)}/stream`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    body: JSON.stringify(payload),
+    signal,
+  })
+  await readTranslationSse(response, onEvent)
+}
+
+export async function subscribeListeningTranslations(
+  sessionId: string,
+  onEvent: (event: ListeningTranslationStreamEvent) => void,
+  signal: AbortSignal,
+): Promise<void> {
+  const response = await apiFetch(`${listeningTranslationsUrl(sessionId)}/stream`, {
+    method: 'GET',
+    headers: { Accept: 'text/event-stream' },
+    cache: 'no-store',
+    signal,
+  })
+  await readTranslationSse(response, onEvent)
 }
 
 export function formatCueTime(seconds: number) {
