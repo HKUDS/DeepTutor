@@ -103,22 +103,14 @@
       "skill": [
         "install",
         "list",
-        "login",
-        "logout",
-        "publish",
         "remove",
-        "search",
-        "update"
+        "search"
       ],
       "skills": [
         "install",
         "list",
-        "login",
-        "logout",
-        "publish",
         "remove",
-        "search",
-        "update"
+        "search"
       ],
       "workspace": [
         "reset",

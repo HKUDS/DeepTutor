@@ -109,6 +109,11 @@ out/
 .open-next/
 .wrangler/
 .vite/
+.astro/
+docs/node_modules/
+docs/dist/
+docs/.astro/
+docs/.wrangler/
 
 # Yarn / Plug'n'Play
 .pnp
