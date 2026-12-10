@@ -15,7 +15,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import type {
   ReviewIntervalType,
@@ -148,6 +148,13 @@ export function ReviewTrail({
   const [createdTemplateId, setCreatedTemplateId] = useState<string | null>(
     null,
   );
+  /**
+   * Identity of the editing session currently open (#3262). A save that is
+   * still in flight when the editor is closed must not land in the next
+   * session: its failure message would surface there and a template it
+   * created would be adopted as the retry target of the new input.
+   */
+  const editorSessionRef = useRef(0);
   const selectedStrategy = strategies.find(
     (strategy) => strategy.template_id === selectedStrategyId,
   );
@@ -176,10 +183,17 @@ export function ReviewTrail({
     setFormError(null);
     // A retry after a failed bind updates the template the earlier attempt
     // already created, keeping the learner's input (#3227).
+    const session = editorSessionRef.current;
     const outcome = await onStrategySave(
       input,
       createdTemplateId ?? (editingCustom ? selectedStrategyId : undefined),
     );
+    if (session !== editorSessionRef.current) {
+      // The editor was closed and reopened while this save was in flight.
+      // The result belongs to the past session: surfacing its failure or
+      // adopting the template it created would corrupt the new input (#3262).
+      return;
+    }
     if (!outcome.ok) {
       if (outcome.template_id) setCreatedTemplateId(outcome.template_id);
       setFormError(
@@ -231,6 +245,7 @@ export function ReviewTrail({
                 const next = !editorOpen;
                 setEditorOpen(next);
                 if (next) {
+                  editorSessionRef.current += 1;
                   setForm(formFromStrategy(selectedStrategy));
                   setFormError(null);
                 }

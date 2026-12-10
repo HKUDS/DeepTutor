@@ -178,6 +178,51 @@ describe('ReviewTrail strategy retry (#3227)', () => {
     ).toBeNull()
   })
 
+  it('ignores a stale save that resolves after the editor reopens (#3262)', async () => {
+    let resolveFirst: (outcome: { ok: boolean; template_id?: string; message?: string }) => void;
+    const onStrategySave = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve as typeof resolveFirst;
+          }),
+      )
+      .mockResolvedValueOnce({ ok: true });
+    renderTrail({ onStrategySave });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit strategy' }));
+    fireEvent.change(screen.getByLabelText('Name'), {
+      target: { value: 'Old plan' },
+    });
+    await submit('Save as custom');
+
+    // While the first save is still unresolved, close and reopen the editor
+    // and retype the plan under a new name.
+    fireEvent.click(screen.getByRole('button', { name: 'Close strategy editor' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit strategy' }));
+    fireEvent.change(screen.getByLabelText('Name'), {
+      target: { value: 'New plan' },
+    });
+
+    // The first save now fails with the template it already created.
+    await act(async () => {
+      resolveFirst!({ ok: false, template_id: 'tpl-old', message: 'bind failed' });
+    });
+
+    // The stale failure must not surface in the reopened editor.
+    expect(screen.queryByText('bind failed')).toBeNull();
+    expect(screen.getByLabelText('Name')).toHaveProperty('value', 'New plan');
+
+    // Saving the new input creates a fresh template instead of adopting the
+    // template the discarded attempt created.
+    await submit('Save as custom');
+    expect(onStrategySave).toHaveBeenLastCalledWith(
+      expect.objectContaining({ name: 'New plan' }),
+      undefined,
+    );
+  });
+
   it('bounds the created template only until the editor is toggled', async () => {
     const onStrategySave = vi
       .fn()
