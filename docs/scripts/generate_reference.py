@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 MANIFESTS = ROOT / "deeptutor" / "modules" / "manifests"
 ROUTER_INDEX = ROOT / "deeptutor" / "api" / "router_index.json"
-DOCS = ROOT / "docs" / "src" / "content" / "docs"
+DOCS = ROOT / "docs" / "pages"
 MARKER = "<!-- generated-route-index -->"
 
 EXTRA_MOUNTS = {
@@ -142,14 +142,14 @@ Names, stages, and CLI aliases come from each capability `manifest` in `deeptuto
 
 
 def write_capabilities() -> None:
-    for locale, folder in (("en", DOCS), ("zh", DOCS / "zh-cn")):
+    for locale, folder in (("en", DOCS / "en" / "docs"), ("zh", DOCS / "zh-cn" / "docs")):
         target = folder / "developers" / "reference" / "capabilities.md"
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(capabilities(locale))
 
 
 def append_routes() -> None:
-    for locale, folder in (("en", DOCS), ("zh", DOCS / "zh-cn")):
+    for locale, folder in (("en", DOCS / "en" / "docs"), ("zh", DOCS / "zh-cn" / "docs")):
         target = folder / "developers" / "reference" / "http-api.md"
         text = target.read_text()
         if MARKER in text:

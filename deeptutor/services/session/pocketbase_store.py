@@ -1345,6 +1345,46 @@ class PocketBaseSessionStore:
             return []
 
     @_captured_store_context
+    async def get_messages_for_sources(self, session_id: str) -> list[dict[str, Any]]:
+        if await self.get_session(session_id) is None:
+            return []
+        sid = _validate_id(session_id, "session_id")
+
+        def read() -> list[dict[str, Any]]:
+            records = (
+                _pb()
+                .collection("messages")
+                .get_full_list(
+                    query_params={
+                        "filter": f'session_id="{sid}"',
+                        "sort": "msg_created_at",
+                        "fields": "id,role,metadata_json,attachments_json",
+                    }
+                )
+            )
+            rows = []
+            for record in records:
+                metadata = _json_loads(getattr(record, "metadata_json", None), {})
+                if not isinstance(metadata, dict):
+                    metadata = {}
+                rows.append(
+                    {
+                        "id": record.id,
+                        "role": record.role,
+                        "parent_message_id": metadata.get(_PARENT_MESSAGE_METADATA_KEY),
+                        "attachments": _json_loads(getattr(record, "attachments_json", None), []),
+                        "metadata": {"request_snapshot": metadata.get("request_snapshot")},
+                    }
+                )
+            return rows
+
+        try:
+            return await asyncio.to_thread(read)
+        except Exception as exc:
+            logger.warning("get_messages_for_sources failed: %s", exc)
+            return []
+
+    @_captured_store_context
     async def get_messages_for_context(
         self, session_id: str, leaf_message_id: int | str | None = None
     ) -> list[dict[str, Any]]:

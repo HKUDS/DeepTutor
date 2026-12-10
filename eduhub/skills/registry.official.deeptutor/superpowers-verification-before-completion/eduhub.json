@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "verification-before-completion",
+  "summary": "Use when about to claim work is complete, fixed, or passing, before committing or creating PRs - requires running verification commands and confirming output before making any success claims; evidence before assertions always",
+  "category": "skills-interests",
+  "tags": [
+    "verification",
+    "evidence",
+    "testing",
+    "quality",
+    "completion"
+  ],
+  "version": "1.0.1",
+  "license": "MIT",
+  "created_at": 1787838719475,
+  "updated_at": 1787838719475,
+  "stats": {
+    "downloads": 151,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "superpowers-verification-before-completion",
+    "version": "1.0.0",
+    "sha256": "f5e45aa36cf5d4c171b989a69f60b39e41a65ce9dbc756252ee886dd74afa385",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "deeptutor"
+  }
+}
