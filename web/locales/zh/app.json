@@ -6912,5 +6912,8 @@
   "partners.invocationDeclined": "已拒绝",
   "Edit materials": "编辑资料",
   "Changes apply from the next turn. Modules and progress are unchanged.": "修改从下一轮开始生效，已有模块和学习进度不受影响。",
-  "Some attached materials are no longer available and will be removed when you save:": "以下已挂资料当前不可用，保存后将被移除："
+  "Some attached materials are no longer available and will be removed when you save:": "以下已挂资料当前不可用，保存后将被移除：",
+  "Code repair timeout per attempt (seconds)": "单次代码修复超时（秒）",
+  "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "每次代码修复单独计时，模型持续输出时也会计时。默认 180 秒，范围 1–3600 秒；对后续渲染流程生效。",
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "请输入 1–3600 秒之间的整数作为代码修复时限。"
 }

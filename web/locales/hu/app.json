@@ -6912,5 +6912,8 @@
   "partners.invocationDeclined": "Elutasítva",
   "Edit materials": "Anyagok szerkesztése",
   "Changes apply from the next turn. Modules and progress are unchanged.": "A módosítások a következő körben lépnek életbe. A modulok és a haladás változatlan marad.",
-  "Some attached materials are no longer available and will be removed when you save:": "Néhány csatolt anyag már nem érhető el, és mentéskor eltávolításra kerül:"
+  "Some attached materials are no longer available and will be removed when you save:": "Néhány csatolt anyag már nem érhető el, és mentéskor eltávolításra kerül:",
+  "Code repair timeout per attempt (seconds)": "Kódjavítás időkorlátja próbálkozásonként (másodperc)",
+  "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "Minden kódjavítás külön időzítést kap, a modell válasza közben is. Alapérték: 180 másodperc; tartomány: 1–3600. A következő renderelésekre érvényes.",
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "A kódjavításhoz adjon meg 1 és 3600 másodperc közötti egész számot."
 }

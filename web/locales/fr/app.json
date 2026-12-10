@@ -6930,5 +6930,8 @@
   "partners.invocationDeclined": "Refusé",
   "Edit materials": "Modifier les documents",
   "Changes apply from the next turn. Modules and progress are unchanged.": "Les modifications s'appliquent dès le prochain tour. Les modules et la progression restent inchangés.",
-  "Some attached materials are no longer available and will be removed when you save:": "Certains documents associés ne sont plus disponibles et seront supprimés lors de l'enregistrement :"
+  "Some attached materials are no longer available and will be removed when you save:": "Certains documents associés ne sont plus disponibles et seront supprimés lors de l'enregistrement :",
+  "Code repair timeout per attempt (seconds)": "Délai par correction de code (secondes)",
+  "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "Chaque correction est chronométrée séparément, même pendant la réponse du modèle. Par défaut : 180 secondes ; plage : 1–3600. S’applique aux rendus suivants.",
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "Saisissez un nombre entier entre 1 et 3600 secondes pour la correction du code."
 }

@@ -6912,5 +6912,8 @@
   "partners.invocationDeclined": "Đã từ chối",
   "Edit materials": "Chỉnh sửa tài liệu",
   "Changes apply from the next turn. Modules and progress are unchanged.": "Thay đổi có hiệu lực từ lượt tiếp theo. Các mô-đun và tiến độ không thay đổi.",
-  "Some attached materials are no longer available and will be removed when you save:": "Một số tài liệu đã đính kèm không còn khả dụng và sẽ bị xóa khi bạn lưu:"
+  "Some attached materials are no longer available and will be removed when you save:": "Một số tài liệu đã đính kèm không còn khả dụng và sẽ bị xóa khi bạn lưu:",
+  "Code repair timeout per attempt (seconds)": "Thời gian chờ mỗi lần sửa mã (giây)",
+  "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "Mỗi lần sửa mã được tính giờ riêng, kể cả khi mô hình đang phản hồi. Mặc định: 180 giây; phạm vi: 1–3600. Áp dụng cho các lần kết xuất tiếp theo.",
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "Nhập số nguyên từ 1 đến 3600 giây cho thời gian sửa mã."
 }
