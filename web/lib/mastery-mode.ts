@@ -81,23 +81,6 @@ export function masteryOpeningScope(
 }
 
 /**
- * The pending-prompt slot a hand-off writes for *this* goal's study screen.
- *
- * #3224: the opening used to share one surface-wide slot at
- * {@link MASTERY_OPENING_SCOPE}, so a message that could not be delivered — a
- * review button that opened an existing conversation where the guard refuses
- * to send — sat in sessionStorage until the next, unrelated goal's empty
- * conversation consumed it and the algebra review reached the biology tutor.
- * Keying the slot by goal makes every hand-off readable only by the
- * conversation it was written for, the same binding
- * `mastery.outline.${pathId}` already gives the LLM hand-off.
- */
-export function masteryOpeningScope(pathId: string): string {
-  const goal = pathId.trim();
-  return goal ? `mastery_opening.${goal}` : MASTERY_OPENING_SCOPE;
-}
-
-/**
  * The message a hand-off sends on the learner's behalf when it opens a
  * conversation in this mode, or "" for a mode that opens with nothing.
  *

@@ -62,17 +62,26 @@ test("every mode has a route and a label", () => {
 
 test("a pending opening is bound to the goal it was written for", () => {
   // #3224: a surface-wide slot let algebra's refused review reach the biology
-  // tutor. Each goal gets its own slot; an unparsed goal falls back to the
-  // legacy surface slot.
-  assert.equal(
-    masteryOpeningScope("topic_a"),
-    "mastery_opening.topic_a",
+  // tutor. Each goal gets its own slot.
+  assert.notEqual(
+    masteryOpeningScope("topic_a", "study"),
+    masteryOpeningScope("topic_b", "study"),
+  );
+});
+
+test("a pending opening is bound to the session mode it targets", () => {
+  // ZQR1101 on #3257: goal alone still let a review hand-off stranded by the
+  // existing-conversation guard be spent by the same goal's next, empty
+  // study conversation. The slot now keys by goal *and* mode, so a stranded
+  // review opening is readable only by another review of the same goal.
+  assert.notEqual(
+    masteryOpeningScope("topic_a", "review"),
+    masteryOpeningScope("topic_a", "study"),
   );
   assert.notEqual(
-    masteryOpeningScope("topic_a"),
-    masteryOpeningScope("topic_b"),
+    masteryOpeningScope("topic_a", "review"),
+    masteryOpeningScope("topic_a", "outline"),
   );
-  assert.equal(masteryOpeningScope("  "), "mastery_opening");
 });
 
 test("the mode reaches the wire", async () => {
