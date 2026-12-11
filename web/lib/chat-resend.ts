@@ -49,15 +49,20 @@ export function canRegenerateVisibleTail<T extends ChatBranchMessage>(
 ): boolean {
   const visible = buildVisiblePath(messages, selectedBranches).messages;
   const tail = messages[messages.length - 1];
+  // Legacy sessions can predate parent pointers: every row is a root, and
+  // buildVisiblePath only walks one of them. Treat that flat shape as linear.
+  const flat = messages.every(message => message.parentMessageId == null);
+  const visibleTail = flat ? tail : visible[visible.length - 1];
   if (
     !tail ||
-    visible[visible.length - 1] !== tail ||
+    visibleTail !== tail ||
     tail.role !== "assistant" ||
     tail.failedSubmission
   ) {
     return false;
   }
-  const user = [...visible].reverse().find(message => message.role === "user");
+  const transcript = flat ? messages : visible;
+  const user = [...transcript].reverse().find(message => message.role === "user");
   return Boolean(user && !user.failedSubmission);
 }
 

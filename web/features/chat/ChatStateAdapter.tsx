@@ -3684,14 +3684,20 @@ export function ChatStateAdapterProvider({
       session.messages,
       session.selectedBranches,
     ).messages;
-    const lastUser = [...visible]
+    // Legacy rows can have no parent pointers at all; buildVisiblePath then
+    // walks only one root. The flat list is the honest transcript there.
+    const linear = session.messages.every(
+      (message) => message.parentMessageId == null,
+    );
+    const transcript = linear ? session.messages : visible;
+    const lastUser = [...transcript]
       .reverse()
       .find((m) => m.role === "user");
     if (!lastUser) return;
     // Snapshot the trailing assistant (if any) so we can put it back when the
     // server rejects the request. We intentionally keep events/attachments so
     // the restored bubble round-trips identically.
-    const lastMessage = visible[visible.length - 1];
+    const lastMessage = transcript[transcript.length - 1];
     if (lastMessage && lastMessage.role === "assistant") {
       pendingRegenerateRef.current.set(key, { ...lastMessage });
     } else {
