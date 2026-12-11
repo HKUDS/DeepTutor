@@ -316,6 +316,7 @@ export default memo(function ChatComposer({
   prefillInputRef,
   focusInputRef,
   queueWhileStreaming = false,
+  inputDisabled = false,
   inputFooter,
   inputPlaceholder,
   inputPlaceholderCompletion,
@@ -481,6 +482,8 @@ export default memo(function ChatComposer({
   focusInputRef?: React.MutableRefObject<(() => void) | null>;
   /** Let a message be sent while a turn runs; the surface queues it. */
   queueWhileStreaming?: boolean;
+  /** Block admission while the target session is loading or failed to load. */
+  inputDisabled?: boolean;
   /** Shown just above the input, under any attachments (the queue). */
   inputFooter?: ReactNode;
   /** Override the composer placeholder (e.g. quiz follow-up). */
@@ -1033,7 +1036,8 @@ export default memo(function ChatComposer({
   // mid-turn is sent (queued) and Stop moves to a button of its own.
   const queuing = Boolean(queueWhileStreaming) && isStreaming && !awaitingUserReply;
   const streamingBlocksSend = isStreaming && !awaitingUserReply && !(queuing && hasIntent);
-  const canSend = hasIntent && !streamingBlocksSend && !isConfigBlocked;
+  const canSend =
+    hasIntent && !streamingBlocksSend && !isConfigBlocked && !inputDisabled;
 
   // `blocked` only exists once there is intent: without it the button stays
   // `idle` so an empty composer doesn't present a live send affordance. That
@@ -1041,7 +1045,7 @@ export default memo(function ChatComposer({
   // the `blocked` state can stay clickable and surface the config card.
   const sendState: SendState = streamingBlocksSend
     ? "streaming"
-    : !hasIntent
+    : !hasIntent || inputDisabled
       ? "idle"
       : isConfigBlocked
         ? "blocked"
@@ -1498,6 +1502,7 @@ export default memo(function ChatComposer({
           <ComposerInput
             ref={inputHandleRef}
             textareaRef={textareaRef}
+            disabled={inputDisabled}
             isVisualizeMode={isVisualizeMode}
             isStreaming={streamingBlocksSend}
             canSendEmpty={hasReferences}

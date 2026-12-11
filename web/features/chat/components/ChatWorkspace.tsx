@@ -3023,6 +3023,7 @@ export default function ChatWorkspace() {
               ) : null}
               <ChatComposer
                 customizable
+                inputDisabled={sessionLoading || sessionLoadFailed}
                 composerRef={composerRef}
                 capMenuRef={capMenuRef}
                 capBtnRef={capBtnRef}

@@ -64,6 +64,13 @@ it("sends an answer with Enter while the streaming turn awaits the user", () => 
   expect(input).toHaveValue("");
 });
 
+it("does not admit a message while the session is loading", () => {
+  const { input, onSend } = composer({ inputDisabled: true });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(onSend).not.toHaveBeenCalled();
+  expect(input).toHaveValue("Explain limits");
+});
+
 it("preserves text while an ordinary turn is streaming", () => {
   const { input, onSend } = composer({ isStreaming: true });
   fireEvent.keyDown(input, { key: "Enter" });
