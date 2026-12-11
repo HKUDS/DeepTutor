@@ -75,6 +75,14 @@ class FakeScheduler implements RuntimeScheduler {
   }
 }
 
+function streamFor(
+  turnId: string,
+  seq: number,
+  type = "content",
+): Record<string, unknown> {
+  return { ...stream(seq, type), turn_id: turnId };
+}
+
 function stream(seq: number, type = "content"): Record<string, unknown> {
   return {
     type,
@@ -627,4 +635,29 @@ test("stopping cancels a scheduled factory-failure recovery", () => {
   client.stop();
   assert.equal(client.state, "stopped");
   assert.equal(scheduler.tasks.length, 0);
+});
+
+test("a late session_meta from the previous turn does not rewind the cursor", () => {
+  const { client, events, scheduler, sockets } = harness();
+  client.setResumeCursor("turn-A", 0);
+  client.connect();
+  sockets[0].open();
+  sockets[0].sent.length = 0;
+
+  sockets[0].message(streamFor("turn-B", 1, "session"));
+  sockets[0].message(streamFor("turn-B", 2, "content"));
+  sockets[0].message(streamFor("turn-A", 3, "session_meta"));
+  for (let attempt = 0; attempt < 3; attempt += 1) scheduler.runNext();
+
+  assert.equal(
+    events.some((event) => event.type === "session_meta"),
+    true,
+  );
+  assert.equal(
+    sockets[0].sent.filter(
+      (item) => item.type === "resume_from" && item.turn_id === "turn-A",
+    ).length,
+    0,
+  );
+  client.stop();
 });
