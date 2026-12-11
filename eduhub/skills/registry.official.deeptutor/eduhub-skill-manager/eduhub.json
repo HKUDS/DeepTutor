@@ -1,0 +1,41 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "eduhub-skill-manager",
+  "summary": "Guide an agent through using the eduhub CLI to discover, inspect, install, package, publish, and verify Codex skills on an EduHub registry. Use when the user asks to install a skill from EduHub, upload or publish a local skill to EduHub, test EduHub skill installation, manage registry login, or explain the correct EduHub CLI workflow for skills.",
+  "category": "educators",
+  "tags": [
+    "agent",
+    "codex",
+    "skills",
+    "eduhub"
+  ],
+  "version": "1.0.0",
+  "license": null,
+  "created_at": 1782228506491,
+  "updated_at": 1782228506491,
+  "stats": {
+    "downloads": 337,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "eduhub-skill-manager",
+    "version": "1.0.0",
+    "sha256": "d61b682511b21403af20416078793ee01ce0440d8e1637338fea0706cdd046b2",
+    "bundled": false,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "deeptutor"
+  }
+}

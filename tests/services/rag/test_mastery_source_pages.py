@@ -375,7 +375,7 @@ def test_rotated_page_and_safe_path_and_changed_source(material):
 @pytest.mark.parametrize("faiss", [False, True])
 def test_hybrid_search_is_pre_scoped_without_reembedding(faiss, monkeypatch):
     from deeptutor.services.rag.pipelines.llamaindex.retrievers import (
-        _scoped_index,
+        _scoped_corpus,
         retrieve_scoped_nodes,
     )
     from deeptutor.services.rag.pipelines.llamaindex.vector_store import (
@@ -416,7 +416,7 @@ def test_hybrid_search_is_pre_scoped_without_reembedding(faiss, monkeypatch):
         return original_docs.__get__(store, store_type)
 
     monkeypatch.setattr(store_type, "docs", property(counted_docs))
-    scoped = _scoped_index(index, ("wanted.pdf",))
+    scoped = _scoped_corpus(index, ("wanted.pdf",), "").index
     assert len(reads) == 1
     assert set(scoped.docstore.docs) == {"wanted"}
     hits = retrieve_scoped_nodes(index, "membrane bilayer", ["wanted.pdf"], top_k=8)
