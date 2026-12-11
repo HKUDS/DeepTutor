@@ -570,6 +570,48 @@ def is_image_input_unsupported(exc: Exception) -> bool:
     )
 
 
+_HTTPCORE_TRANSIENT_ERROR_NAMES = frozenset(
+    {
+        "ConnectError",
+        "ConnectTimeout",
+        "ConnectionNotAvailable",
+        "NetworkError",
+        "PoolTimeout",
+        "ReadError",
+        "ReadTimeout",
+        "RemoteProtocolError",
+        "TimeoutException",
+        "WriteError",
+        "WriteTimeout",
+    }
+)
+_HTTPCORE_PERMANENT_ERROR_NAMES = frozenset(
+    {
+        "LocalProtocolError",
+        "UnsupportedProtocol",
+    }
+)
+
+
+def _is_permanent_transport_item(exc: Exception) -> bool:
+    if isinstance(exc, (httpx.UnsupportedProtocol, httpx.LocalProtocolError)):
+        return True
+    return any(
+        base.__module__.startswith("httpcore") and base.__name__ in _HTTPCORE_PERMANENT_ERROR_NAMES
+        for base in type(exc).__mro__
+    )
+
+
+def has_non_retryable_error(exc: Exception) -> bool:
+    """Return whether any exception in *exc*'s cause/context chain opts out of retries."""
+    return any(getattr(current, "retryable", None) is False for current in _exception_chain(exc))
+
+
+def is_permanent_transport_error(exc: Exception) -> bool:
+    """Return whether *exc*'s chain contains a deterministic local/protocol transport error."""
+    return any(_is_permanent_transport_item(current) for current in _exception_chain(exc))
+
+
 def is_transient_transport_error(exc: Exception) -> bool:
     """Return whether retrying can recover a provider transport failure.
 
@@ -577,13 +619,19 @@ def is_transient_transport_error(exc: Exception) -> bool:
     intentionally excluded. OpenAI-compatible clients wrap httpx/httpcore
     failures, so the complete exception chain is inspected.
     """
-    if getattr(exc, "retryable", None) is False:
+    chain = list(_exception_chain(exc))
+    if any(
+        getattr(current, "retryable", None) is False or _is_permanent_transport_item(current)
+        for current in chain
+    ):
         return False
-    for current in _exception_chain(exc):
+    for current in chain:
         if isinstance(
             current,
             (
-                httpx.TransportError,
+                httpx.TimeoutException,
+                httpx.NetworkError,
+                httpx.RemoteProtocolError,
                 LLMProviderTransportError,
                 LLMTimeoutError,
                 TimeoutError,
@@ -599,15 +647,11 @@ def is_transient_transport_error(exc: Exception) -> bool:
             "APITimeoutError",
         }:
             return True
-        if module.startswith("httpcore") and name in {
-            "ConnectError",
-            "ConnectTimeout",
-            "ReadError",
-            "ReadTimeout",
-            "RemoteProtocolError",
-            "WriteError",
-            "WriteTimeout",
-        }:
+        if any(
+            base.__module__.startswith("httpcore")
+            and base.__name__ in _HTTPCORE_TRANSIENT_ERROR_NAMES
+            for base in error_type.__mro__
+        ):
             return True
     return False
 
@@ -615,7 +659,9 @@ def is_transient_transport_error(exc: Exception) -> bool:
 __all__ = [
     "classify_reasoning_param_error",
     "error_text",
+    "has_non_retryable_error",
     "is_image_input_unsupported",
+    "is_permanent_transport_error",
     "is_reasoning_effort_tools_incompatible",
     "is_reasoning_param_error",
     "is_reasoning_param_unsupported",

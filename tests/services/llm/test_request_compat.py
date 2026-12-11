@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import httpcore
 import httpx
+import pytest
 
+from deeptutor.services.llm.exceptions import LLMOperationPaused, LLMProviderTransportError
 from deeptutor.services.llm.request_compat import (
     error_text,
     is_image_input_unsupported,
@@ -72,6 +75,63 @@ def test_transient_transport_classifier_walks_wrapped_causes() -> None:
 def test_transient_transport_classifier_excludes_provider_rejections() -> None:
     assert not is_transient_transport_error(RuntimeError("401 invalid API key"))
     assert not is_transient_transport_error(RuntimeError("429 rate limit exceeded"))
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        httpx.ConnectTimeout("connect timed out"),
+        httpx.PoolTimeout("pool timed out"),
+        httpx.ConnectError("connection reset"),
+        httpx.RemoteProtocolError("peer closed connection"),
+        httpcore.ConnectError("socket failed"),
+        httpcore.PoolTimeout("pool exhausted"),
+        httpcore.ConnectionNotAvailable("no connection available"),
+        httpcore.TimeoutException("generic httpcore timeout"),
+        httpcore.RemoteProtocolError("incomplete chunked read"),
+    ],
+)
+def test_transient_transport_classifier_accepts_retryable_httpx_and_httpcore_errors(
+    error: Exception,
+) -> None:
+    assert is_transient_transport_error(error)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        httpx.UnsupportedProtocol("Request URL is missing an 'http://' or 'https://' protocol."),
+        httpx.LocalProtocolError("Illegal header value"),
+        httpx.ProxyError("407 Proxy Authentication Required"),
+        httpcore.UnsupportedProtocol("unsupported scheme"),
+        httpcore.LocalProtocolError("invalid local HTTP state"),
+        httpcore.ProxyError("proxy rejected tunnel"),
+    ],
+)
+def test_transient_transport_classifier_excludes_deterministic_transport_errors(
+    error: Exception,
+) -> None:
+    assert not is_transient_transport_error(error)
+
+
+def test_transient_transport_classifier_rejects_non_retryable_cause_anywhere_in_chain() -> None:
+    paused = LLMOperationPaused("stream timed out")
+
+    direct_wrap = LLMProviderTransportError("Codex transport request failed.")
+    direct_wrap.__cause__ = paused
+    assert not is_transient_transport_error(direct_wrap)
+
+    deep_wrap = RuntimeError("outer failure")
+    deep_wrap.__cause__ = direct_wrap
+    assert not is_transient_transport_error(deep_wrap)
+
+    httpx_wrap = httpx.ConnectError("reset")
+    httpx_wrap.__cause__ = paused
+    assert not is_transient_transport_error(httpx_wrap)
+
+    permanent_wrap = LLMProviderTransportError("connection failed")
+    permanent_wrap.__cause__ = httpx.LocalProtocolError("invalid connection header")
+    assert not is_transient_transport_error(permanent_wrap)
 
 
 def test_logged_error_text_is_bounded() -> None:
