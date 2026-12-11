@@ -479,17 +479,12 @@ class PocketBaseSessionStore:
         stamped ``turn_id``), so deleting by session alone leaves orphan rows.
         Resolve the session's turn ids and purge those streams as well.
         """
-        turns = pb.collection("turns").get_full_list(
-            query_params={"filter": f'session_id="{sid}"'}
-        )
+        turns = pb.collection("turns").get_full_list(query_params={"filter": f'session_id="{sid}"'})
         turn_ids = [
-            str(getattr(record, "turn_id", getattr(record, "id", "")) or "")
-            for record in turns
+            str(getattr(record, "turn_id", getattr(record, "id", "")) or "") for record in turns
         ]
         events = pb.collection("turn_events")
-        for event in events.get_full_list(
-            query_params={"filter": f'session_id="{sid}"'}
-        ):
+        for event in events.get_full_list(query_params={"filter": f'session_id="{sid}"'}):
             events.delete(str(getattr(event, "id", "")))
         for turn_id in turn_ids:
             if not turn_id:
@@ -501,9 +496,7 @@ class PocketBaseSessionStore:
         for turn in turns:
             pb.collection("turns").delete(str(getattr(turn, "id", "")))
         messages = pb.collection("messages")
-        for message in messages.get_full_list(
-            query_params={"filter": f'session_id="{sid}"'}
-        ):
+        for message in messages.get_full_list(query_params={"filter": f'session_id="{sid}"'}):
             messages.delete(str(getattr(message, "id", "")))
 
     @_captured_store_context
@@ -849,12 +842,8 @@ class PocketBaseSessionStore:
                 record = _find_session_record(_pb(), sid, uid)
                 if record is None:
                     return False
-                preferences = _json_loads(
-                    getattr(record, "preferences_json", None), {}
-                )
-                preferences = (
-                    dict(preferences) if isinstance(preferences, dict) else {}
-                )
+                preferences = _json_loads(getattr(record, "preferences_json", None), {})
+                preferences = dict(preferences) if isinstance(preferences, dict) else {}
                 # The existing server field is numeric. Keep native record IDs
                 # in its JSON preferences field, hidden at the repository boundary.
                 if isinstance(up_to_msg_id, str):
@@ -1538,9 +1527,7 @@ class PocketBaseSessionStore:
             # backend conflict into the same contract as SQLite.
             message = str(exc).lower()
             if "unique" in message or "constraint" in message:
-                raise ActiveTurnConflict(
-                    f"Session already has an active turn: {sid}"
-                ) from exc
+                raise ActiveTurnConflict(f"Session already has an active turn: {sid}") from exc
             raise
         return {
             "id": resolved_turn_id,

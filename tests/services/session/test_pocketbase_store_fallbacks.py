@@ -839,9 +839,7 @@ async def test_update_summary_keeps_other_preferences(fake_pb) -> None:
     with as_user("alice"):
         await store.create_session(session_id="s_summary", title="summary")
         await store.update_session_preferences("s_summary", {"pinned": True})
-        assistant_id = str(
-            await store.add_message("s_summary", "assistant", "answer")
-        )
+        assistant_id = str(await store.add_message("s_summary", "assistant", "answer"))
 
         assert await store.update_summary("s_summary", "compressed", assistant_id)
 
