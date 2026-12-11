@@ -454,12 +454,8 @@ class _UploadBatch:
 def _existing_rel_path(root: Path, rel: str) -> str:
     """Spell each segment of ``rel`` the way it is stored under ``root``.
 
-    ``rel`` arrives NFC-normalised (see ``_sanitize_rel_subdir``). A folder
-    stored with another Unicode spelling (macOS writes NFD) is listed under
-    that spelling, so an NFC lookup would miss it and ``mkdir`` would create a
-    second folder beside it. An existing sibling whose NFC form matches a
-    segment is used instead; a segment with no match stays NFC. Containment
-    under ``raw/`` is still checked by ``_safe_join_raw``.
+    Exact spellings take precedence; otherwise a unique NFC-equivalent
+    sibling is reused. Containment is checked by ``_safe_join_raw``.
     """
     if not rel:
         return ""
@@ -472,10 +468,15 @@ def _existing_rel_path(root: Path, rel: str) -> str:
                 entries = sorted(current.iterdir(), key=lambda entry: entry.name)
             except OSError:
                 entries = []
-            for entry in entries:
-                if unicodedata.normalize("NFC", entry.name) == segment:
-                    name = entry.name
-                    break
+            matches = [
+                entry.name
+                for entry in entries
+                if unicodedata.normalize("NFC", entry.name) == unicodedata.normalize("NFC", segment)
+            ]
+            if len(matches) > 1:
+                raise HTTPException(status_code=409, detail="Ambiguous folder path")
+            if matches:
+                name = matches[0]
         segments.append(name)
         current = current / name
     return "/".join(segments)
@@ -706,7 +707,7 @@ def _sanitize_rel_subdir(rel_path: str | None) -> str:
     crafted directory upload can never escape ``raw/``.
     """
     try:
-        return DocumentValidator.sanitize_relative_dir(rel_path)
+        return DocumentValidator.sanitize_relative_dir(rel_path, normalize=False)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Invalid folder path") from exc
 
@@ -3591,10 +3592,20 @@ def _move_indexed_kb_file(kb_dir: Path, payload: MoveFilePayload):
     source_rel = _sanitize_rel_subdir(payload.source)
     if not source_rel:
         raise HTTPException(status_code=400, detail="Source path is required")
-    source_rel = _existing_rel_path(raw_dir, source_rel)
+    requested_dest = _sanitize_rel_subdir(payload.dest_folder)
+    journal = kb_dir / ".pending-raw-move.json"
+    pending = json.loads(journal.read_text(encoding="utf-8")) if journal.exists() else None
+    if (
+        pending is not None
+        and pending.get("source") == source_rel
+        and Path(pending["destination"]).parent.as_posix() == (requested_dest or ".")
+    ):
+        dest_folder = requested_dest
+    else:
+        source_rel = _existing_rel_path(raw_dir, source_rel)
+        dest_folder = _existing_rel_path(raw_dir, requested_dest)
     src = _safe_join_raw(raw_dir, source_rel)
 
-    dest_folder = _existing_rel_path(raw_dir, _sanitize_rel_subdir(payload.dest_folder))
     dest_dir = _safe_join_raw(raw_dir, dest_folder) if dest_folder else raw_dir.resolve()
     dest = dest_dir / src.name
 
@@ -3605,9 +3616,7 @@ def _move_indexed_kb_file(kb_dir: Path, payload: MoveFilePayload):
     if src.is_dir() and dest_dir.resolve().is_relative_to(src.resolve()):
         raise HTTPException(status_code=400, detail="Cannot move a folder into itself")
     new_rel = dest.relative_to(raw_dir.resolve()).as_posix()
-    journal = kb_dir / ".pending-raw-move.json"
     operation = {"source": source_rel, "destination": new_rel}
-    pending = json.loads(journal.read_text(encoding="utf-8")) if journal.exists() else None
     if pending is not None and pending != operation:
         raise HTTPException(status_code=409, detail="Retry the unfinished file move first")
     if src.exists():

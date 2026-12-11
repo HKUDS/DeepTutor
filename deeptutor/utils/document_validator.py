@@ -155,7 +155,7 @@ class DocumentValidator:
         return fit_filename_bytes(safe_name, suffix=ext)
 
     @staticmethod
-    def sanitize_relative_dir(rel_path: str | None) -> str:
+    def sanitize_relative_dir(rel_path: str | None, *, normalize: bool = True) -> str:
         """Return a safe POSIX relative folder path (folders only, no traversal).
 
         Used for every user-supplied folder layout — a browser folder pick and
@@ -163,8 +163,8 @@ class DocumentValidator:
         same way. ``\\`` separators are accepted, empty and ``.`` segments
         are dropped (so an absolute path is re-rooted), unsafe characters are
         removed and each segment is capped at 128 characters. Segments are
-        NFC-normalised like file names, so a macOS (NFD) ``Übung/`` and a
-        Windows/Linux (NFC) ``Übung/`` are one folder.
+        NFC-normalised by default like file names. Existing-path lookups may
+        preserve the caller's spelling by passing ``normalize=False``.
 
         Raises:
             ValueError: If any segment is ``..``.
@@ -172,7 +172,7 @@ class DocumentValidator:
         if not rel_path:
             return ""
         parts: list[str] = []
-        normalized = unicodedata.normalize("NFC", str(rel_path))
+        normalized = unicodedata.normalize("NFC", str(rel_path)) if normalize else str(rel_path)
         for raw_seg in normalized.replace("\\", "/").split("/"):
             seg = raw_seg.strip()
             if seg in ("", "."):

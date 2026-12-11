@@ -598,6 +598,47 @@ def test_move_resolves_nfd_source_and_folder_named_in_nfc(tmp_path: Path) -> Non
     assert sorted(p.name for p in raw.iterdir()) == sorted(["Ziel", nfd_folder])
 
 
+def test_move_prefers_exact_unicode_source_and_destination(tmp_path: Path) -> None:
+    kb_dir = tmp_path / "kb"
+    raw = kb_dir / "raw"
+    nfd = "U\u0308bung"
+    nfc = "\u00dcbung"
+    for folder, contents in ((nfd, b"nfd"), (nfc, b"nfc")):
+        (raw / folder).mkdir(parents=True)
+        (raw / folder / "old.md").write_bytes(contents)
+        (raw / folder / "dest").mkdir()
+
+    knowledge_router._move_indexed_kb_file(
+        kb_dir, knowledge_router.MoveFilePayload(source=f"{nfd}/old.md", dest_folder=f"{nfd}/dest")
+    )
+
+    assert (raw / nfd / "dest" / "old.md").read_bytes() == b"nfd"
+    assert (raw / nfc / "old.md").read_bytes() == b"nfc"
+
+
+def test_resume_move_uses_recorded_exact_unicode_paths(tmp_path: Path, monkeypatch) -> None:
+    kb_dir = tmp_path / "kb"
+    raw = kb_dir / "raw"
+    nfd, nfc = "U\u0308bung", "\u00dcbung"
+    for folder in (nfd, nfc):
+        (raw / folder).mkdir(parents=True)
+    (raw / nfd / "old.md").write_bytes(b"nfd")
+    (raw / nfc / "old.md").write_bytes(b"nfc")
+    original = knowledge_router.relocate_raw_document_metadata
+    monkeypatch.setattr(
+        knowledge_router,
+        "relocate_raw_document_metadata",
+        lambda *_: (_ for _ in ()).throw(RuntimeError("interrupted")),
+    )
+    payload = knowledge_router.MoveFilePayload(source=nfd, dest_folder="dest")
+    with pytest.raises(RuntimeError, match="interrupted"):
+        knowledge_router._move_indexed_kb_file(kb_dir, payload)
+    monkeypatch.setattr(knowledge_router, "relocate_raw_document_metadata", original)
+    knowledge_router._move_indexed_kb_file(kb_dir, payload)
+    assert (raw / "dest" / nfd / "old.md").read_bytes() == b"nfd"
+    assert (raw / nfc / "old.md").read_bytes() == b"nfc"
+
+
 def test_upload_lock_blocks_a_second_batch_until_the_first_commits(tmp_path: Path) -> None:
     import threading
 
@@ -654,6 +695,39 @@ def test_basename_keyed_engine_gets_unique_basenames_and_lightrag_stages_both(
 
     basenames = [Path(p).name for p in paths]
     assert len(set(basenames)) == 2
+    pipeline = LightRagPipeline(kb_base_dir=str(tmp_path / "kb"))
+    staged, failures = pipeline._stage_documents(
+        tmp_path / "version", paths, vision_available=False
+    )
+    assert failures == {}
+    assert len(staged) == 2
+
+
+def test_long_collision_names_reach_real_lightrag_staging(tmp_path: Path, monkeypatch) -> None:
+    from deeptutor.services.parsing.types import ParsedDocument
+    from deeptutor.services.rag.pipelines.lightrag import config
+    from deeptutor.services.rag.pipelines.lightrag.pipeline import LightRagPipeline
+
+    class ParseService:
+        def parse(self, path):
+            return ParsedDocument(
+                markdown=Path(path).read_text(),
+                engine="text_only",
+                source_hash="h",
+                parser_signature="s",
+            )
+
+    monkeypatch.setattr("deeptutor.services.parsing.get_parse_service", ParseService)
+    monkeypatch.setattr(config, "vision_model_available", lambda: False)
+    basename = "a" * 211 + ".md"
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    _, paths = _save_uploaded_files(
+        [_zip_upload("docs.zip", [(f"one/{basename}", b"one"), (f"two/{basename}", b"two")])],
+        raw,
+        allowed_extensions=ALLOWED,
+        basename_unique=True,
+    )
     pipeline = LightRagPipeline(kb_base_dir=str(tmp_path / "kb"))
     staged, failures = pipeline._stage_documents(
         tmp_path / "version", paths, vision_available=False

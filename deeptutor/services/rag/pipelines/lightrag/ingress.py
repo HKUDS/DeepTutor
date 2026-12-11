@@ -197,7 +197,7 @@ def freeze_document(working_dir: Path, source: Path, parsed: ParsedDocument) -> 
     if staged_source.exists() or archived_source.exists() or final_bundle.exists():
         raise IngressError(f"Canonical basename already exists in this version: {canonical_name}")
 
-    temp_bundle = bundles / f".{canonical_name}.{uuid.uuid4().hex}.tmp"
+    temp_bundle = bundles / f".{uuid.uuid4().hex}.tmp"
     temp_bundle.mkdir()
     try:
         asset_files = _asset_files(parsed.asset_dir)
