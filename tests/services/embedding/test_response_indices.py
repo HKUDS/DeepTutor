@@ -58,6 +58,13 @@ def test_single_omitted_zero_index_is_inferred(position):
     [
         [{"embedding": [1.0]}, {"index": 0, "embedding": [2.0]}],
         [{"embedding": [1.0]}, {"embedding": [2.0]}, {"index": 1, "embedding": [3.0]}],
+        # The omitted row is the gap (1), not index 0. Filling 0 duplicates
+        # the explicit 0; guessing 1 would hide that this is not the proto3 case.
+        [
+            {"index": 0, "embedding": [1.0]},
+            {"embedding": [2.0]},
+            {"index": 2, "embedding": [3.0]},
+        ],
     ],
 )
 def test_omitted_index_is_not_inferred_when_ambiguous(rows):

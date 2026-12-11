@@ -141,8 +141,11 @@ class OpenAICompatibleEmbeddingAdapter(BaseEmbeddingAdapter):
                     # wrong documents. Index-free proxy schemas retain their
                     # historical positional behavior.
                     indices = [item.get("index") if isinstance(item, dict) else None for item in c]
-                    # Google's OpenAI-compatible endpoint can drop the zero
-                    # index from one row of an otherwise indexed batch.
+                    # Google's endpoint is protobuf-backed. proto3 JSON omits a
+                    # field at its default, so `index: 0` is absent on exactly
+                    # one row of an otherwise indexed batch. Fill only that
+                    # missing 0. Do not guess another gap: the check below
+                    # still requires the indices to cover every input once.
                     omitted = [
                         position
                         for position, item in enumerate(c)
