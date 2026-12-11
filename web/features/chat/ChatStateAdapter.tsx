@@ -1794,6 +1794,7 @@ interface ChatContextValue {
   /** Take a queued message back, from the running turn too if not yet read. */
   withdrawQueuedMessage: (id: string) => void;
   cancelStreamingTurn: () => void;
+  cancelSessionTurn: (sessionId: string) => void;
   /**
    * Deliver the user's reply for a turn that is paused on an
    * ``ask_user`` tool call. Sends the reply via the unified WS so the
@@ -3576,10 +3577,14 @@ export function ChatStateAdapterProvider({
     [makeDraftKey, sendThroughRunner, ensureRunner],
   );
 
-  const cancelStreamingTurn = useCallback(async () => {
+  const cancelTurn = useCallback(async (targetSessionId?: string) => {
     const generation = runtimeGeneration.current;
     const currentState = stateRef.current;
-    const key = currentState.selectedKey;
+    const key = targetSessionId
+      ? Object.entries(currentState.sessions).find(
+          ([, entry]) => entry.sessionId === targetSessionId,
+        )?.[0]
+      : currentState.selectedKey;
     if (!key) return;
     const session = currentState.sessions[key];
     if (!session) return;
@@ -3617,6 +3622,14 @@ export function ChatStateAdapterProvider({
       });
     }
   }, []);
+
+  const cancelStreamingTurn = useCallback(() => {
+    void cancelTurn();
+  }, [cancelTurn]);
+
+  const cancelSessionTurn = useCallback((sessionId: string) => {
+    void cancelTurn(sessionId);
+  }, [cancelTurn]);
 
   const submitUserReply = useCallback(
     async (
@@ -4394,6 +4407,7 @@ export function ChatStateAdapterProvider({
       queueMessage,
       withdrawQueuedMessage,
       cancelStreamingTurn,
+      cancelSessionTurn,
       submitUserReply,
       regenerateLastMessage,
       resendLastMessage,
@@ -4432,6 +4446,7 @@ export function ChatStateAdapterProvider({
       queueMessage,
       withdrawQueuedMessage,
       cancelStreamingTurn,
+      cancelSessionTurn,
       submitUserReply,
       regenerateLastMessage,
       resendLastMessage,
