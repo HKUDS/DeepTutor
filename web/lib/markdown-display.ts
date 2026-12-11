@@ -1,7 +1,7 @@
 "use client";
 
 const INVISIBLE_CONTROL_REGEX =
-  /[\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g;
+  /[\u200B\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g;
 const EMPTY_DETAILS_REGEX =
   /<details(?:\s[^>]*)?>\s*(<summary(?:\s[^>]*)?>\s*(?:&nbsp;|\s|<br\s*\/?>)*\s*<\/summary>\s*)?<\/details>/gi;
 const EMPTY_SUMMARY_REGEX =
@@ -967,11 +967,30 @@ export function normalizeAtxHeadings(content: string): string {
 export function normalizeMarkdownForDisplay(content: string): string {
   if (!content) return "";
 
-  const normalized = stripInvisibleCharacters(
-    normalizeAtxHeadings(
-      decodeEscapedUnicodeRuns(String(content).replace(/\r\n/g, "\n")),
-    ),
-  )
+  const prepared = normalizeAtxHeadings(
+    decodeEscapedUnicodeRuns(String(content).replace(/\r\n/g, "\n")),
+  );
+
+  // The prose cleanups below must not reach code or math: a blank line in an
+  // example, an empty <details> shown as code, or a Markdown table inside a
+  // fence are content, not markup. Mask first, clean, then restore.
+  const fenced = maskProtectedSpans(
+    prepared,
+    FENCED_CODE_BLOCK_REGEX,
+    "DISPLAY_FENCED",
+  );
+  const math = maskProtectedSpans(
+    fenced.masked,
+    MATH_SPAN_REGEX,
+    "DISPLAY_MATH",
+  );
+  const inline = maskProtectedSpans(
+    math.masked,
+    INLINE_CODE_SPAN_REGEX,
+    "DISPLAY_INLINE",
+  );
+
+  const normalized = stripInvisibleCharacters(inline.masked)
     .replace(EMPTY_DETAILS_REGEX, "")
     .replace(EMPTY_SUMMARY_REGEX, "")
     .replace(EMPTY_PROGRESS_REGEX, "")
@@ -985,7 +1004,9 @@ export function normalizeMarkdownForDisplay(content: string): string {
     removeEmptyHtmlTables(normalized),
   ).replace(/\n{3,}/g, "\n\n");
   const safe = escapeUnknownHtmlTagsForDisplay(cleaned);
-  return linkifyCitationsOutsideCode(safe);
+  return linkifyCitationsOutsideCode(
+    fenced.restore(math.restore(inline.restore(safe))),
+  );
 }
 
 /**

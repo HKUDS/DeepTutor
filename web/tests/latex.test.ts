@@ -313,3 +313,11 @@ test("seq fence: converts messages and notes", () => {
   assert.ok(result.includes("Student->>DeepTutor: Ask for help"));
   assert.ok(result.includes("Collect memory<br/>and context"));
 });
+
+test("convertLatexDelimiters preserves blank lines inside fenced code", () => {
+  const input = "```\na\n\n\nb\n```";
+  assert.equal(convertLatexDelimiters(input), input);
+
+  const tilde = "~~~\na\n\n\nb\n~~~";
+  assert.equal(convertLatexDelimiters(tilde), tilde);
+});

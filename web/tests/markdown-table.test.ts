@@ -46,3 +46,20 @@ test("separateMarkdownTables ends a table before the sentence under it", () => {
     "没有表格 | 只有一句话",
   );
 });
+
+test("separateMarkdownTables leaves a table inside a fenced block alone", () => {
+  const input = [
+    "```md",
+    "| a |",
+    "|---|",
+    "| 1 |",
+    "```",
+    "after",
+  ].join("\n");
+  assert.equal(separateMarkdownTables(input), input);
+
+  const tilde = ["~~~md", "| a |", "|---|", "| 1 |", "~~~", "after"].join(
+    "\n",
+  );
+  assert.equal(separateMarkdownTables(tilde), tilde);
+});
