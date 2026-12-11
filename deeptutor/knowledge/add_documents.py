@@ -1076,7 +1076,9 @@ async def add_documents(
                 manager=manager,
             )
 
-        new_files = adder.add_documents(source_files, allow_duplicates=allow_duplicates)
+        new_files = await asyncio.to_thread(
+            adder.add_documents, source_files, allow_duplicates=allow_duplicates
+        )
         if not new_files:
             manager.update_kb_status(
                 name=kb_name,

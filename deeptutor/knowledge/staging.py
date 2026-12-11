@@ -65,8 +65,10 @@ def raw_staging_lock(raw_dir: Path) -> Iterator[None]:
             finally:
                 held[key] -= 1
             return
-        raw_dir.parent.mkdir(parents=True, exist_ok=True)
-        with (raw_dir.parent / ".raw-staging.lock").open("a+b") as handle:
+        lock_dir = raw_dir.parent.parent / ".locks"
+        lock_dir.mkdir(parents=True, exist_ok=True)
+        lock_name = hashlib.sha256(os.fsencode(key)).hexdigest() + ".lock"
+        with (lock_dir / lock_name).open("a+b") as handle:
             if sys.platform == "win32":
                 import msvcrt
 

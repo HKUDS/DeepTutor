@@ -1847,7 +1847,10 @@ class KnowledgeBaseManager:
                 print("Deletion cancelled.")
                 return False
 
-        return self._delete_knowledge_base(name)
+        from deeptutor.knowledge.staging import raw_staging_lock
+
+        with raw_staging_lock(self.base_dir / name / "raw"):
+            return self._delete_knowledge_base(name)
 
     @_catalog_writer
     def _delete_knowledge_base(self, name: str) -> bool:

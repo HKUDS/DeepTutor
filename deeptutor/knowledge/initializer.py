@@ -131,6 +131,10 @@ class KnowledgeBaseInitializer:
 
     def create_directory_structure(self) -> None:
         """Create KB directory structure."""
+        with raw_staging_lock(self.raw_dir):
+            self._create_directory_structure_locked()
+
+    def _create_directory_structure_locked(self) -> None:
         logger.info(f"Creating directory structure for knowledge base: {self.kb_name}")
         ensure_data_volume_writable(self.base_dir)
 
@@ -366,8 +370,8 @@ async def initialize_knowledge_base(
         rag_provider=rag_provider,
     )
     try:
-        initializer.create_directory_structure()
-        copied_files = initializer.copy_documents(source_files)
+        await asyncio.to_thread(initializer.create_directory_structure)
+        copied_files = await asyncio.to_thread(initializer.copy_documents, source_files)
         await initializer.process_documents()
         manager.update_kb_status(
             name=kb_name,

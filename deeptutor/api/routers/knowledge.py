@@ -3844,13 +3844,13 @@ async def delete_knowledge_base_by_name(payload: DeleteKnowledgeBaseRequest):
     declared ahead of the DELETE routes for linked folders, GitHub sources and
     web sources, and a greedy converter would silently swallow all three.
     """
-    return _delete_kb(payload.name)
+    return await asyncio.to_thread(_delete_kb, payload.name)
 
 
 @router.delete("/knowledge-bases/{kb_name}")
 async def delete_knowledge_base(kb_name: str):
     """Delete a knowledge base."""
-    return _delete_kb(kb_name)
+    return await asyncio.to_thread(_delete_kb, kb_name)
 
 
 @router.get("/knowledge-bases/tasks/{task_id}/stream")
@@ -4195,7 +4195,7 @@ async def _create_knowledge_base_owned(
             owner=get_current_user(),
         )
 
-        initializer.create_directory_structure()
+        await asyncio.to_thread(initializer.create_directory_structure)
         if indexing_snapshot is not None:
             from deeptutor.services.rag.pipelines.lightrag.indexing_policy import bind_target
 
