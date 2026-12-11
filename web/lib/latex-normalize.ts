@@ -261,7 +261,7 @@ function plausibleMathBody(body: string, tight: boolean): boolean {
   // `wordsAreMath` to judge and no `\word` for the structure test to settle,
   // so the bound was the only thing rejecting a formula KaTeX renders fine.
   // Keep it for bodies that actually contain words, in any script.
-  if (value.length > 60 && (CJK_RE.test(value) || /[A-Za-z]/.test(value))) {
+  if (value.length > 60 && (CJK_RE.test(value) || /\p{L}/u.test(value))) {
     return false;
   }
 

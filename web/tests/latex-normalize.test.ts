@@ -308,11 +308,19 @@ test("a long list of numbers separated by control spaces is maths", () => {
   assert.equal(hasMarkdownMath(input), true);
   assert.equal(normalizeMathMarkup(input), input);
 
-  // A long body with prose in it is still prose, not a formula.
+  // A long body with prose in it is still prose, not a formula (in any script).
   const prose =
     "$This sentence is long enough to be prose and clearly not a formula$";
   assert.equal(hasInlineMathCandidate(prose), false);
   assert.equal(normalizeMathMarkup(prose), "\\$This sentence is long enough to be prose and clearly not a formula$");
+
+  const cyrillicProse =
+    "$50 и ещё очень длинный русский текст без латинских букв до следующего $100";
+  assert.equal(hasInlineMathCandidate(cyrillicProse), false);
+  assert.equal(
+    normalizeMathMarkup(cyrillicProse),
+    "\\$50 и ещё очень длинный русский текст без латинских букв до следующего $100",
+  );
 });
 
 test("an unfinished formula is left alone while streaming", () => {
