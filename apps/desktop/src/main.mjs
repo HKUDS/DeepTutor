@@ -4,12 +4,12 @@ import { randomBytes } from 'node:crypto';
 import { watch } from 'node:fs';
 import { mkdir, readFile, writeFile, rename, cp, appendFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { installBundle, bundleConfig, startupRuntime } from './bundles.mjs';
 import { externalURL } from './config.mjs';
 import { mountFileMenu } from './file-menu.mjs';
 import { resolveLanguage, translate } from './i18n.mjs';
-import { WINDOWS, LINUX, agentMarker, edition, targetId } from './platform.mjs';
+import { WINDOWS, LINUX, agentMarker, edition, frameFileURL, targetId } from './platform.mjs';
 import { createContentZoom } from './content-zoom.mjs';
 import { minWindowSize, restoreWindowBounds } from './window-bounds.mjs';
 import { killTree, withinTime } from './processes.mjs';
@@ -19,7 +19,7 @@ if (WINDOWS) app.setAppUserModelId('org.deeptutor.open-desktop');
 const EDITION = edition();
 const desktopFileKey = WINDOWS ? randomBytes(32).toString('hex') : '';
 const sourceDirectory = path.dirname(fileURLToPath(import.meta.url));
-const shellURL = pathToFileURL(path.join(sourceDirectory, 'index.html')).href;
+const shellURL = frameFileURL(path.join(sourceDirectory, 'index.html'));
 // Runtimes are large and machine-specific, so Windows keeps them out of the roaming profile.
 const userRoot = process.env.OPEN_DEEPTUTOR_TEST_HOME
   || path.join(WINDOWS ? process.env.LOCALAPPDATA ?? app.getPath('appData') : app.getPath('appData'), 'Open DeepTutor');
