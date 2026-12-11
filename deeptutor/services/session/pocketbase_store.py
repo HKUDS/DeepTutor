@@ -472,6 +472,40 @@ class PocketBaseSessionStore:
 
         return await asyncio.to_thread(_import)
 
+    def _purge_session_children_sync(self, pb: Any, sid: str) -> None:
+        """Delete a session's messages, turns and turn events.
+
+        Turn events do not always carry ``session_id`` (older writers only
+        stamped ``turn_id``), so deleting by session alone leaves orphan rows.
+        Resolve the session's turn ids and purge those streams as well.
+        """
+        turns = pb.collection("turns").get_full_list(
+            query_params={"filter": f'session_id="{sid}"'}
+        )
+        turn_ids = [
+            str(getattr(record, "turn_id", getattr(record, "id", "")) or "")
+            for record in turns
+        ]
+        events = pb.collection("turn_events")
+        for event in events.get_full_list(
+            query_params={"filter": f'session_id="{sid}"'}
+        ):
+            events.delete(str(getattr(event, "id", "")))
+        for turn_id in turn_ids:
+            if not turn_id:
+                continue
+            for event in events.get_full_list(
+                query_params={"filter": f'turn_id="{_validate_id(turn_id, "turn_id")}"'}
+            ):
+                events.delete(str(getattr(event, "id", "")))
+        for turn in turns:
+            pb.collection("turns").delete(str(getattr(turn, "id", "")))
+        messages = pb.collection("messages")
+        for message in messages.get_full_list(
+            query_params={"filter": f'session_id="{sid}"'}
+        ):
+            messages.delete(str(getattr(message, "id", "")))
+
     @_captured_store_context
     async def delete_session(self, session_id: str, *, raise_on_error: bool = False) -> bool:
         """Permanently remove a conversation and its stored messages."""
@@ -482,13 +516,7 @@ class PocketBaseSessionStore:
             record = _find_session_record(_pb(), sid, uid)
             if record is None:
                 return False
-            # These collections use logical session IDs, not cascading relations.
-            for name in ("turn_events", "turns", "messages"):
-                collection = _pb().collection(name)
-                for child in collection.get_full_list(
-                    query_params={"filter": f'session_id="{sid}"'}
-                ):
-                    collection.delete(child.id)
+            self._purge_session_children_sync(_pb(), sid)
             _pb().collection("sessions").delete(record.id)
             return True
 
@@ -552,6 +580,9 @@ class PocketBaseSessionStore:
             record = _find_session_record(_pb(), sid, uid, recycled=True)
             if record is None:
                 return False
+            # PocketBase has no cascading relations: purge the session-owned
+            # rows before the session itself, matching delete_session().
+            self._purge_session_children_sync(_pb(), sid)
             _pb().collection("sessions").delete(record.id)
             return True
 
@@ -811,28 +842,36 @@ class PocketBaseSessionStore:
         uid = _current_user_id()
 
         def _update():
-            record = _find_session_record(_pb(), sid, uid)
-            if record is None:
-                return False
-            preferences = _json_loads(getattr(record, "preferences_json", None), {})
-            preferences = dict(preferences) if isinstance(preferences, dict) else {}
-            # The existing server field is numeric. Keep native record IDs in
-            # its JSON preferences field, hidden at the repository boundary.
-            if isinstance(up_to_msg_id, str):
-                preferences[_SUMMARY_CURSOR_PREFERENCE_KEY] = up_to_msg_id
-            else:
-                preferences.pop(_SUMMARY_CURSOR_PREFERENCE_KEY, None)
-            _pb().collection("sessions").update(
-                record.id,
-                {
-                    "compressed_summary": summary,
-                    "summary_up_to_msg_id": 0
-                    if isinstance(up_to_msg_id, str)
-                    else max(0, up_to_msg_id),
-                    "preferences_json": preferences,
-                },
-            )
-            return True
+            # Re-read and write under the same preference lock used by drafts
+            # and branch selection; otherwise a concurrent preference update
+            # is silently overwritten by our stale snapshot.
+            with self._prefs_lock(sid, uid):
+                record = _find_session_record(_pb(), sid, uid)
+                if record is None:
+                    return False
+                preferences = _json_loads(
+                    getattr(record, "preferences_json", None), {}
+                )
+                preferences = (
+                    dict(preferences) if isinstance(preferences, dict) else {}
+                )
+                # The existing server field is numeric. Keep native record IDs
+                # in its JSON preferences field, hidden at the repository boundary.
+                if isinstance(up_to_msg_id, str):
+                    preferences[_SUMMARY_CURSOR_PREFERENCE_KEY] = up_to_msg_id
+                else:
+                    preferences.pop(_SUMMARY_CURSOR_PREFERENCE_KEY, None)
+                _pb().collection("sessions").update(
+                    record.id,
+                    {
+                        "compressed_summary": summary,
+                        "summary_up_to_msg_id": 0
+                        if isinstance(up_to_msg_id, str)
+                        else max(0, up_to_msg_id),
+                        "preferences_json": preferences,
+                    },
+                )
+                return True
 
         try:
             return await asyncio.to_thread(_update)

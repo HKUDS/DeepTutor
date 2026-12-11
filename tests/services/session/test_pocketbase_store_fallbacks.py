@@ -814,3 +814,40 @@ async def test_restored_tutor_thread_does_not_keep_a_deleted_source_message(fake
         assert preferences["tutor_source_message_id"] == ""
         assert preferences["tutor_source_backfill_attempted"] is True
         assert preferences["retained"] == "value"
+
+
+async def test_hard_delete_session_purges_children(fake_pb) -> None:
+    store = PocketBaseSessionStore()
+    with as_user("alice"):
+        await store.create_session(session_id="s_purge", title="purge")
+        await store.begin_turn("s_purge", turn_id="t_purge")
+        await store.add_message("s_purge", "user", "question")
+        await store.append_events("t_purge", [{"type": "content", "content": "x"}])
+        assert await store.soft_delete_session("s_purge")
+
+        assert await store.hard_delete_session("s_purge") is True
+
+        assert await store.get_session("s_purge") is None
+    assert fake_pb.collection("messages").get_full_list() == []
+    assert fake_pb.collection("turns").get_full_list() == []
+    assert fake_pb.collection("turn_events").get_full_list() == []
+
+
+async def test_update_summary_keeps_other_preferences(fake_pb) -> None:
+    store = PocketBaseSessionStore()
+    with as_user("alice"):
+        await store.create_session(session_id="s_summary", title="summary")
+        await store.update_session_preferences("s_summary", {"pinned": True})
+        assistant_id = str(
+            await store.add_message("s_summary", "assistant", "answer")
+        )
+
+        assert await store.update_summary("s_summary", "compressed", assistant_id)
+
+        session = await store.get_session("s_summary")
+        assert session is not None
+        assert session["preferences"]["pinned"] is True
+        # PocketBase keeps opaque cursors in preferences and reports them
+        # through summary_up_to_msg_id, while the numeric column stays zero.
+        assert session["summary_up_to_msg_id"] == assistant_id
+        assert session["compressed_summary"] == "compressed"
