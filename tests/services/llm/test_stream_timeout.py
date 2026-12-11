@@ -102,3 +102,54 @@ async def test_providers_bound_reads_with_resolved_timeout(monkeypatch, module, 
     assert seen == [345]
     assert response.finish_reason == "error"
     assert "345 seconds" in response.content
+
+
+@pytest.mark.asyncio
+async def test_guarded_responses_honors_idle_timeout_above_progress_deadline(monkeypatch):
+    from deeptutor.services.llm.provider_core import response_recovery
+
+    observed_timeouts: list[float] = []
+
+    async def fake_bounded(awaitable, seconds):
+        observed_timeouts.append(seconds)
+        return await awaitable
+
+    class _OneEventStream:
+        def __init__(self) -> None:
+            self._done = False
+
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            if self._done:
+                raise StopAsyncIteration
+            self._done = True
+            return SimpleNamespace(
+                type="response.completed",
+                sequence_number=0,
+                response=SimpleNamespace(id="resp_1", status="completed"),
+            )
+
+    class _Progress:
+        def __init__(self) -> None:
+            self._last_output = response_recovery.time.monotonic()
+
+        def note_output(self) -> None:
+            self._last_output = response_recovery.time.monotonic()
+
+        def note_event(self, _kind) -> None:
+            pass
+
+        def report_if_silent(self, _seconds: float) -> None:
+            pass
+
+    monkeypatch.setattr(response_recovery, "bounded", fake_bounded)
+    events = [
+        event
+        async for event in response_recovery.guarded_responses(
+            _OneEventStream(), progress=_Progress(), idle_s=600
+        )
+    ]
+    assert len(events) == 1
+    assert observed_timeouts[0] == pytest.approx(600.0, abs=1.0)

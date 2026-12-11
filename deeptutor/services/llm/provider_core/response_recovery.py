@@ -74,8 +74,9 @@ async def guarded_responses(stream, *, progress, retrieve=None, owner=lambda: No
             await asyncio.sleep(min(1.0, max(0, until - time.monotonic())))
         raise LLMOperationPaused("the original response is still pending")
 
+    progress_deadline_s = max(PROGRESS_DEADLINE_S, float(idle_s))
     while not terminal:
-        remaining = PROGRESS_DEADLINE_S - (time.monotonic() - progress._last_output)
+        remaining = progress_deadline_s - (time.monotonic() - progress._last_output)
         try:
             if remaining <= 0:
                 raise TimeoutError
