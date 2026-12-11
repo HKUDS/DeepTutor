@@ -225,7 +225,10 @@ class CronService:
         self._wake.set()
 
     def _changed(self) -> None:
-        self._loaded_revision = self.repository.revision()
+        # A concurrent writer can advance the revision between our last
+        # reload and this read. Mark the snapshot dirty instead of recording
+        # a revision we have not actually loaded.
+        self._loaded_revision = -1
         self._wake.set()
         if self.change_notifier is not None:
             self.change_notifier()
@@ -393,11 +396,16 @@ class CronService:
     async def _tick(self) -> None:
         self._load()
         now = _now_ms()
-        due_ids = [
-            job.id
+        # Earlier due first. Python's sort is stable, so jobs with the same
+        # due time keep the repository's creation order (rowid) instead of
+        # depending on random UUIDs.
+        due = [
+            job
             for job in self._jobs.values()
             if job.enabled and job.state.next_run_at_ms and job.state.next_run_at_ms <= now
         ]
+        due.sort(key=lambda job: job.state.next_run_at_ms or 0)
+        due_ids = [job.id for job in due]
         for job_id in due_ids:
             # Each run awaits a whole model turn, and any worker may cancel or
             # edit a job meanwhile. Re-read the store before every run so a job

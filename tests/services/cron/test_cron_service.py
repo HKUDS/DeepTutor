@@ -332,6 +332,41 @@ def _force_due(service: CronService) -> None:
 
 
 @pytest.mark.asyncio
+async def test_due_jobs_with_the_same_deadline_run_in_creation_order(tmp_path):
+    store = tmp_path / "jobs.sqlite3"
+    fired: list[str] = []
+
+    async def on_job(job):
+        fired.append(job.name)
+        return "ok", None
+
+    service = CronService(store_path=store, on_job=on_job)
+    job_ids = [
+        service.add_job(
+            name=name,
+            message=name,
+            schedule=CronSchedule(kind="every", every_seconds=3600),
+            owner=_chat_owner(),
+        ).id
+        for name in ("first", "second", "third")
+    ]
+
+    def due(raw):
+        raw["state"]["next_run_at_ms"] = _now_ms() - 10
+        return raw
+
+    for job_id in job_ids:
+        service.repository.change(job_id, due)
+    service.reload()
+
+    await service._tick()
+
+    # All three share one deadline; the repository's rowid tie-break must
+    # keep the order they were created in, not the random UUID order.
+    assert fired == ["first", "second", "third"]
+
+
+@pytest.mark.asyncio
 async def test_job_cancelled_while_an_earlier_due_job_runs_does_not_fire(tmp_path):
     store = tmp_path / "jobs.sqlite3"
     api_worker = CronService(store_path=store)
