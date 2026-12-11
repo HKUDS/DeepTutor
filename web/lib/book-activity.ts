@@ -233,23 +233,37 @@ function preparationRows(
   }
 
   // ── The spine ──────────────────────────────────────────────────────
-  const spineDone = Boolean(spine?.chapters?.length) || stage("synthesis").state === "completed";
+  const synthesisState = stage("synthesis").state;
+  const spineDone = Boolean(spine?.chapters?.length) || synthesisState === "completed";
   const concepts = countConcepts(spine) || progress.synthesis.conceptNodes;
-  rows.push({
-    id: "synthesis",
-    title: t("Synthesise the spine"),
-    detail: spineDone
-      ? concepts
-        ? t("{{chapters}} chapters · {{concepts}} concepts", {
-            chapters: plannedChapters,
-            concepts,
-          })
-        : t("{{count}} chapters", { count: plannedChapters })
-      : progress.synthesis.rounds
-        ? t("Round {{count}}", { count: progress.synthesis.rounds })
-        : t("Drafting the chapter order…"),
-    state: spineDone ? "done" : stage("synthesis").state === "running" ? "running" : "done",
-  });
+  // Don't list the spine as finished work before it has started: the row's
+  // "Drafting…" detail made the activity layer file it under completed work.
+  // A failure, on the other hand, is shown as itself.
+  if (spineDone || synthesisState !== "pending") {
+    rows.push({
+      id: "synthesis",
+      title: t("Synthesise the spine"),
+      detail: spineDone
+        ? concepts
+          ? t("{{chapters}} chapters · {{concepts}} concepts", {
+              chapters: plannedChapters,
+              concepts,
+            })
+          : t("{{count}} chapters", { count: plannedChapters })
+        : synthesisState === "error"
+          ? t("Failed")
+          : progress.synthesis.rounds
+            ? t("Round {{count}}", { count: progress.synthesis.rounds })
+            : t("Drafting the chapter order…"),
+      state: spineDone
+        ? "done"
+        : synthesisState === "error"
+          ? "error"
+          : synthesisState === "running"
+            ? "running"
+            : "done",
+    });
+  }
 
   // ── Self-review, only when it actually ran ─────────────────────────
   if (progress.critique.rounds > 0) {

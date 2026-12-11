@@ -243,6 +243,38 @@ test("a failed sweep is reported as failed, not silently skipped", () => {
   assert.equal(sweep?.detail, "Retrieval failed — written from the plan alone");
 });
 
+test("an unstarted synthesis is not listed as finished work", () => {
+  const activity = buildBookActivity({
+    book: book({ status: "draft" }),
+    pages: [],
+    generation: generation({ status: "draft" }),
+    progress: emptyBookProgress(),
+    t,
+  });
+
+  assert.equal(
+    activity.preparation.some((row) => row.id === "synthesis"),
+    false,
+  );
+});
+
+test("a failed synthesis is reported as failed, not as done", () => {
+  const progress = emptyBookProgress();
+  progress.stages.synthesis = { id: "synthesis", state: "error" };
+
+  const activity = buildBookActivity({
+    book: book({ status: "draft" }),
+    pages: [],
+    generation: generation({ status: "draft" }),
+    progress,
+    t,
+  });
+
+  const synthesis = activity.preparation.find((row) => row.id === "synthesis");
+  assert.equal(synthesis?.state, "error");
+  assert.equal(synthesis?.detail, "Failed");
+});
+
 test("a book built from notes is not reported as unsourced", () => {
   // ``source_quality.requested_kbs`` only covers knowledge bases. A book created
   // from notes has none, but it is not reading from general knowledge either
