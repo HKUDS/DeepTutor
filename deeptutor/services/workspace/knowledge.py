@@ -80,7 +80,10 @@ def move_aliases() -> dict[str, str]:
 
 
 def canonical_kb_id(value: str) -> str:
-    aliases = move_aliases()
+    return _canonical_kb_id(value, move_aliases())
+
+
+def _canonical_kb_id(value: str, aliases: dict[str, str]) -> str:
     seen = set()
     while value in aliases:
         if value in seen:
