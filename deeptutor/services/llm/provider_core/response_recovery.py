@@ -14,7 +14,8 @@ from types import SimpleNamespace
 from deeptutor.services.llm.exceptions import LLMOperationPaused
 from deeptutor.services.llm.request_compat import is_transient_transport_error
 
-PROGRESS_DEADLINE_S = 300.0
+_DEFAULT_PROGRESS_DEADLINE_S = 300.0
+PROGRESS_DEADLINE_S = _DEFAULT_PROGRESS_DEADLINE_S
 RECOVERY_ALLOWANCE_S = 30.0
 LOOKUP_TIMEOUT_S = 8.0
 CLOSE_TIMEOUT_S = 2.0
@@ -74,7 +75,11 @@ async def guarded_responses(stream, *, progress, retrieve=None, owner=lambda: No
             await asyncio.sleep(min(1.0, max(0, until - time.monotonic())))
         raise LLMOperationPaused("the original response is still pending")
 
-    progress_deadline_s = max(PROGRESS_DEADLINE_S, float(idle_s))
+    progress_deadline_s = (
+        max(PROGRESS_DEADLINE_S, float(idle_s))
+        if float(idle_s) > _DEFAULT_PROGRESS_DEADLINE_S
+        else PROGRESS_DEADLINE_S
+    )
     while not terminal:
         remaining = progress_deadline_s - (time.monotonic() - progress._last_output)
         try:
