@@ -128,9 +128,51 @@ export function injectKaTeX(html: string): string {
   );
 }
 
+const DANGEROUS_URL_SCHEME = /^(?:javascript|vbscript):/i;
+
+function decodeHtmlEntities(value: string): string {
+  return value
+    .replace(/&#x([0-9a-f]+);?/gi, (_match, hex: string) => {
+      try {
+        return String.fromCodePoint(parseInt(hex, 16));
+      } catch {
+        return "";
+      }
+    })
+    .replace(/&#(\d+);?/g, (_match, decimal: string) => {
+      try {
+        return String.fromCodePoint(Number(decimal));
+      } catch {
+        return "";
+      }
+    })
+    .replace(/&(colon|tab|newline|sol);/gi, (_match, name: string) => {
+      switch (name.toLowerCase()) {
+        case "colon":
+          return ":";
+        case "tab":
+          return "\t";
+        case "newline":
+          return "\n";
+        case "sol":
+          return "/";
+        default:
+          return "";
+      }
+    });
+}
+
+function isDangerousUrl(value: string): boolean {
+  // Browsers ignore ASCII whitespace/control characters inside a scheme, and
+  // entities are decoded before the URL is parsed. Normalise both before the
+  // comparison so `java&#x73;cript:` and `java&Tab;script:` do not slip past.
+  const decoded = decodeHtmlEntities(value).replace(/[\u0000-\u0020\u007f]+/g, "");
+  return DANGEROUS_URL_SCHEME.test(decoded);
+}
+
 /**
  * Light defense-in-depth on top of `sandbox="allow-scripts"` (without
- * `allow-same-origin`): strip `javascript:` URLs and (best-effort) any
+ * `allow-same-origin`): strip active URL schemes and (best-effort) any
  * `<a target="_top">` / `target="_parent"` so a misbehaving model cannot
  * navigate the parent frame. We deliberately keep `<script>` tags and
  * inline `on*=` handlers because the model is *expected* to ship
@@ -138,12 +180,17 @@ export function injectKaTeX(html: string): string {
  * with no access to the host page.
  */
 export function sanitizeIframeHtml(html: string): string {
-  return html
-    .replace(
-      /\s(href|src|formaction)\s*=\s*(['"])\s*javascript:[\s\S]*?\2/gi,
-      "",
-    )
-    .replace(/\starget\s*=\s*(['"])_(top|parent)\1/gi, ' target="_self"');
+  const withoutDangerousUrls = html.replace(
+    /(\s(?:href|src|formaction|action|xlink:href)\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi,
+    (match, _prefix: string, doubleQuoted?: string, singleQuoted?: string, unquoted?: string) => {
+      const value = doubleQuoted ?? singleQuoted ?? unquoted ?? "";
+      return isDangerousUrl(value) ? "" : match;
+    },
+  );
+  return withoutDangerousUrls.replace(
+    /(\starget\s*=\s*)(?:"(_top|_parent)"|'(_top|_parent)'|(_top|_parent)(?=[\s/>]))/gi,
+    ' target="_self"',
+  );
 }
 
 /**
