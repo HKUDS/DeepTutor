@@ -3667,7 +3667,7 @@ export interface paths {
      * @description Read the LlamaIndex engine's retrieval + chunking knobs.
      *
      *     ``retrieval_profile`` is what is *configured*; ``effective_retrieval_profile``
-     *     is what would actually run — a hybrid configuration degrades to vector-only
+     *     reflects installed dependencies — a hybrid configuration degrades to vector-only
      *     when the BM25 package is missing (e.g. Python 3.14 installs, #1792).
      */
     readonly get: operations["get_llamaindex_pipeline_config_api_knowledge_bases_rag_pipelines_llamaindex_config_get"];
@@ -4463,6 +4463,32 @@ export interface paths {
      *     the conversation somewhere its tools will then refuse to work.
      */
     readonly put: operations["set_session_mode_api_mastery_paths_topics__path_id__sessions__session_id__mode_put"];
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/mastery-paths/topics/{path_id}/sources": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    /**
+     * Edit Topic Sources
+     * @description Replace the materials an existing goal teaches from.
+     *
+     *     Sources were write-once at creation: a goal pointed at a conversation or a
+     *     knowledge base forever, even after the material was deleted or the learner
+     *     realised only part of a library was still relevant. The goal row itself is
+     *     preserved from the topic metadata; everything else is replaced in one
+     *     transaction, so the outline and the mastery evidence are untouched.
+     */
+    readonly put: operations["edit_topic_sources_api_mastery_paths_topics__path_id__sources_put"];
     readonly post?: never;
     readonly delete?: never;
     readonly options?: never;
@@ -14457,8 +14483,17 @@ export interface components {
     };
     /** EditTopicMapRequest */
     readonly EditTopicMapRequest: {
+      /** Expected Revision */
+      readonly expected_revision?: number | null;
       /** Modules */
       readonly modules: readonly components["schemas"]["ModuleInput"][];
+    };
+    /** EditTopicSourcesRequest */
+    readonly EditTopicSourcesRequest: {
+      /** Expected Revision */
+      readonly expected_revision?: number | null;
+      /** Sources */
+      readonly sources?: readonly components["schemas"]["TopicSourceRequest"][];
     };
     /** EnabledPayload */
     readonly EnabledPayload: {
@@ -19683,6 +19718,8 @@ export type SchemaEditRequest = components["schemas"]["EditRequest"];
 export type SchemaEditResponse = components["schemas"]["EditResponse"];
 export type SchemaEditTopicMapRequest =
   components["schemas"]["EditTopicMapRequest"];
+export type SchemaEditTopicSourcesRequest =
+  components["schemas"]["EditTopicSourcesRequest"];
 export type SchemaEnabledPayload = components["schemas"]["EnabledPayload"];
 export type SchemaEnabledToolsUpdate =
   components["schemas"]["EnabledToolsUpdate"];
@@ -29623,6 +29660,45 @@ export interface operations {
     readonly requestBody: {
       readonly content: {
         readonly "application/json": components["schemas"]["SetSessionModeRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly edit_topic_sources_api_mastery_paths_topics__path_id__sources_put: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly path_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["EditTopicSourcesRequest"];
       };
     };
     readonly responses: {

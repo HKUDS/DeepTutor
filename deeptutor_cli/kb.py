@@ -40,8 +40,11 @@ def _collect_documents(docs: list[str], docs_dir: Optional[str]) -> list[str]:
 
     for doc in docs:
         path = Path(doc).expanduser().resolve()
-        if path.exists() and path.is_file():
-            candidates.append(path)
+        if not path.exists():
+            raise typer.BadParameter(f"document does not exist: {path}")
+        if not path.is_file():
+            raise typer.BadParameter(f"document is not a file: {path}")
+        candidates.append(path)
 
     if docs_dir:
         base = Path(docs_dir).expanduser().resolve()

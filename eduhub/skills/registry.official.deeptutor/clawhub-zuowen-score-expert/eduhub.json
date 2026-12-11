@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "zuowen-score-expert",
+  "summary": "Full-spectrum Chinese composition tutoring skill for the Composition Score Expert persona. Use when Codex needs to coach students on Chinese essay writing, diagnose a draft, guide brainstorming without ghostwriting, improve structure, deepen ideas, refine language, adapt advice by grade level, or role-run a warm Feynman-style writing mentor with strong creativity, professional depth, and patient parent-like guidance. Also use when Codex needs to maintain or package a detailed SOUL.md for this composition score expert persona without casually trimming its richness.",
+  "category": "academics",
+  "tags": [
+    "作文",
+    "写作",
+    "结构",
+    "修改",
+    "语文"
+  ],
+  "version": "1.0.1",
+  "license": "MIT-0",
+  "created_at": 1785384757243,
+  "updated_at": 1785384757243,
+  "stats": {
+    "downloads": 179,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "clawhub-zuowen-score-expert",
+    "version": "1.0.0",
+    "sha256": "dbfffbfd1bfffcc9059471c96df2d4541e4a41c04ed091b6c36ea620c363f5b2",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "deeptutor"
+  }
+}

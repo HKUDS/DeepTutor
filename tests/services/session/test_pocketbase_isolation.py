@@ -206,7 +206,7 @@ async def test_pocketbase_summary_preserves_native_message_cursor(fake_pb) -> No
         assert (await store.get_session(session["id"]))["summary_up_to_msg_id"] == 0
 
 
-async def test_source_inventory_accepts_native_parent_ids(fake_pb) -> None:
+async def test_source_inventory_accepts_native_parent_ids(fake_pb, monkeypatch) -> None:
     """The lineage walker must retain attachments when native IDs are strings."""
     from deeptutor.services.session.source_inventory import collect_prior_image_attachments
 
@@ -222,10 +222,24 @@ async def test_source_inventory_accepts_native_parent_ids(fake_pb) -> None:
         leaf_id = await store.add_message(
             session["id"], "assistant", "answer", parent_message_id=user_id
         )
+        await store.add_message(
+            session["id"],
+            "user",
+            "sibling",
+            parent_message_id=user_id,
+            attachments=[{"mime_type": "image/png", "url": "/sibling.png"}],
+        )
+
+        def reject_ui_read(*args):
+            pytest.fail("source lookup must use its own projection")
+
+        monkeypatch.setattr(store, "get_messages", reject_ui_read)
         images = await collect_prior_image_attachments(
             store, session_id=session["id"], leaf_message_id=leaf_id, limit=1
         )
     assert [row["url"] for row in images] == ["/image.png"]
+    with as_user("bob"):
+        assert await store.get_messages_for_sources(session["id"]) == []
 
 
 async def test_list_sessions_only_returns_own(fake_pb) -> None:
