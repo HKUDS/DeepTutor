@@ -77,7 +77,11 @@ import {
   selectChildBranch,
   tipMessageId,
 } from "@/lib/message-branches";
-import { nextOptimisticId, resolvePersistedMessage } from "@/lib/optimistic-id";
+import {
+  isPersistedMessageId,
+  nextOptimisticId,
+  resolvePersistedMessage,
+} from "@/lib/optimistic-id";
 import { recoveryPrincipal, RECOVERY_PRINCIPAL_CHANGED } from "@/lib/recovery-principal";
 import {
   SUBMIT_CONNECT_RETRY_INTERVAL_MS,
@@ -157,7 +161,7 @@ export interface SendMessageOptions {
   /** Edit-branching: when set, the new user message is inserted as a
    *  sibling under this parent rather than appended to the session tail.
    *  ``null`` means "explicitly attach to the session root". */
-  parentMessageId?: number | null;
+  parentMessageId?: number | string | null;
   /** Which mastery question this message is answering. Set when the message
    *  came from a question card, so the backend can commit the answer to the
    *  engine before the tutor's first token instead of pairing a bare "C"
@@ -482,7 +486,7 @@ type Action =
       capability?: string | null;
       attachments?: MessageAttachment[];
       requestSnapshot?: MessageRequestSnapshot;
-      parentMessageId?: number | null;
+      parentMessageId?: number | string | null;
       failedSubmissionId?: string;
     }
   | { type: "SET_SUBMISSION_PERSISTENCE"; key: string; submissionId: string; saved: boolean }
@@ -535,7 +539,7 @@ type Action =
       messageId: number;
       turnId: string | null;
     }
-  | { type: "DELETE_TURN"; key: string; messageId: number }
+  | { type: "DELETE_TURN"; key: string; messageId: number | string }
   | { type: "DISCARD_FAILED_SUBMISSION"; key: string; messageId: number; submissionId: string }
   | {
       type: "NEW_SESSION";
@@ -965,7 +969,9 @@ function reduce(state: ProviderState, action: Action): ProviderState {
                 role: "user",
                 content: action.content,
                 capability: action.capability || "",
-                parentMessageId: parentId,
+                // PocketBase keeps opaque string ids at runtime; MessageItem
+                // still describes the SQLite numeric shape.
+                parentMessageId: parentId as number | null,
                 ...(action.attachments?.length
                   ? { attachments: action.attachments }
                   : {}),
@@ -1827,14 +1833,14 @@ interface ChatContextValue {
    *  now; an unconfirmed submission is replayed with its own parameters so
    *  its idempotency key still matches. */
   resendLastMessage: () => void;
-  deleteTurn: (messageId: number) => Promise<DeleteMessageResult>;
+  deleteTurn: (messageId: number | string) => Promise<DeleteMessageResult>;
   /** Forget only this browser's unsent recovery copy; never mutate a server turn. */
   discardFailedSubmission: (messageId: number) => boolean;
   /** Re-send a user message under a new branch (sibling of the original).
    *  Uses the composer's current capability / refs — only the text is
    *  taken from ``newContent``. Re-runs the turn from the original's
    *  parent context. */
-  editMessage: (messageId: number, newContent: string) => Promise<boolean>;
+  editMessage: (messageId: number | string, newContent: string) => Promise<boolean>;
   retryFailedSubmission: (messageId: number) => Promise<boolean>;
   /** Switch which sibling is currently visible at a branch point. */
   switchBranch: (parentMessageId: number | null, childId: number) => void;
@@ -3339,10 +3345,10 @@ export function ChatStateAdapterProvider({
         options?.parentMessageId !== undefined
           ? options.parentMessageId
           : tipId;
-      const wireParentId: number | null | undefined =
+      const wireParentId: number | string | null | undefined =
         options?.parentMessageId !== undefined
           ? options.parentMessageId
-          : tipId !== null && tipId > 0
+          : tipId !== null && isPersistedMessageId(tipId)
             ? tipId
             : undefined;
       const trackNewSubmission =
@@ -3498,7 +3504,9 @@ export function ChatStateAdapterProvider({
         // message). When the visible tip is still an optimistic
         // negative id, omit the key and let the backend auto-append to
         // the latest persisted row.
-        parentMessageId: wireParentId,
+        // Runtime string ids are legal for PocketBase; the snapshot type still
+        // mirrors the SQLite numeric contract.
+        parentMessageId: wireParentId as number | null | undefined,
         });
       const originalRequest = replaySnapshot?.submissionRequest;
       if (!replacesSubmissionId && submissionId &&
@@ -4065,7 +4073,7 @@ export function ChatStateAdapterProvider({
   }, []);
 
   const editMessage = useCallback(
-    async (messageId: number, newContent: string): Promise<boolean> => {
+    async (messageId: number | string, newContent: string): Promise<boolean> => {
       const generation = runtimeGeneration.current;
       const trimmed = newContent.trim();
       if (!trimmed) return false;
@@ -4108,8 +4116,10 @@ export function ChatStateAdapterProvider({
           retrySubmissionId: sameEdit ? pending.submissionId : undefined,
           replacesSubmissionId: sameEdit ? (pending.requestSnapshot as MessageRequestSnapshot).replacesSubmissionId : pending?.submissionId ?? local.failedSubmissionId,
           replacementRootSubmissionId: rootId,
-          replacedMessageId: messageId,
-          parentMessageId: local.parentMessageId != null && local.parentMessageId > 0 ? local.parentMessageId : null,
+          replacedMessageId: messageId as number,
+          parentMessageId: isPersistedMessageId(local.parentMessageId)
+            ? local.parentMessageId
+            : null,
         });
       }
       let original: MessageItem | undefined;
@@ -4223,7 +4233,7 @@ export function ChatStateAdapterProvider({
   );
 
   const deleteTurn = useCallback(
-    async (messageId: number): Promise<DeleteMessageResult> => {
+    async (messageId: number | string): Promise<DeleteMessageResult> => {
       const generation = runtimeGeneration.current;
       const currentState = stateRef.current;
       const key = currentState.selectedKey;
@@ -4254,8 +4264,7 @@ export function ChatStateAdapterProvider({
       }
       if (
         !target ||
-        typeof target.id !== "number" ||
-        target.id < 0 ||
+        !isPersistedMessageId(target.id) ||
         generation !== runtimeGeneration.current
       ) {
         return empty();

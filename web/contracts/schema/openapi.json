@@ -13584,6 +13584,9 @@
                 "type": "integer"
               },
               {
+                "type": "string"
+              },
+              {
                 "type": "null"
               }
             ],
@@ -55177,7 +55180,7 @@
             "required": true,
             "schema": {
               "title": "Message Id",
-              "type": "integer"
+              "type": "string"
             }
           },
           {

@@ -88,6 +88,7 @@ import type { SelectedBookReference } from "@/lib/book-references";
 import type { SessionSummary } from "@/lib/session-api";
 import MessageThreadMarker from "./MessageThreadMarker";
 import { buildVisiblePath, type SiblingInfo } from "@/lib/message-branches";
+import { hasMessageId, isPersistedMessageId } from "@/lib/optimistic-id";
 import { turnAnchorKey } from "@/lib/chat-outline";
 import { readingPassageHref } from "@/lib/reading-citations";
 import { shouldSubmitOnEnter } from "@/lib/composer-keyboard";
@@ -1413,7 +1414,7 @@ export const UserMessage = memo(function UserMessage({
   index: number;
   onPreviewAttachment?: (attachment: MessageAttachment) => void;
   onCopy?: CopyHandler;
-  onEdit?: (messageId: number, newContent: string) => void | boolean | Promise<void | boolean>;
+  onEdit?: (messageId: number | string, newContent: string) => void | boolean | Promise<void | boolean>;
   onDiscardFailedSubmission?: (messageId: number) => boolean | Promise<boolean>;
   onRetryFailedSubmission?: (messageId: number) => boolean | Promise<boolean>;
   editDisabled?: boolean;
@@ -1461,13 +1462,13 @@ export const UserMessage = memo(function UserMessage({
   }, [needsReplacement]);
   if (msg.content.startsWith("[Quiz Performance]")) return null;
   const canEdit =
-    Boolean(onEdit) && typeof msg.id === "number" && !editDisabled && (!msg.failedSubmission || replacementAvailable);
+    Boolean(onEdit) && hasMessageId(msg.id) && !editDisabled && (!msg.failedSubmission || replacementAvailable);
   const discardDraft = async () => {
-    if (!onDiscardFailedSubmission || typeof msg.id !== "number" || editDisabled || discarding) return;
+    if (!onDiscardFailedSubmission || !hasMessageId(msg.id) || editDisabled || discarding) return;
     setDiscarding(true);
     setDiscardFailed(false);
     try {
-      if (!await onDiscardFailedSubmission(msg.id)) setDiscardFailed(true);
+      if (!await onDiscardFailedSubmission(msg.id as number)) setDiscardFailed(true);
     } catch {
       setDiscardFailed(true);
     } finally {
@@ -1909,12 +1910,12 @@ export const ChatMessageList = memo(function ChatMessageList({
   ) => void;
   onPreviewAttachment?: (attachment: MessageAttachment) => void;
   onOpenConsultation?: (events: StreamEvent[]) => void;
-  onDeleteTurn?: (messageId: number) => void;
+  onDeleteTurn?: (messageId: number | string) => void;
   onDiscardFailedSubmission?: (messageId: number) => boolean | Promise<boolean>;
   onRetryFailedSubmission?: (messageId: number) => boolean | Promise<boolean>;
   /** Edit-branching: selected sibling at each branch point. */
   selectedBranches?: Record<string, number>;
-  onEditMessage?: (messageId: number, newContent: string) => void | boolean | Promise<void | boolean>;
+  onEditMessage?: (messageId: number | string, newContent: string) => void | boolean | Promise<void | boolean>;
   onSwitchBranch?: (parentMessageId: number | null, childId: number) => void;
   /**
    * Deliver an ``ask_user`` reply back to the backend so the agentic
@@ -2280,8 +2281,7 @@ export const ChatMessageList = memo(function ChatMessageList({
         const retryTarget =
           onRetryTurn &&
           (showRegenerate || showResend) &&
-          pairedUserMessage?.id != null &&
-          pairedUserMessage.id > 0 &&
+          isPersistedMessageId(pairedUserMessage?.id) &&
           !pairedUserMessage.failedSubmission
             ? pairedUserMessage
             : null;

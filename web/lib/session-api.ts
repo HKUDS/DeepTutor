@@ -524,12 +524,12 @@ export interface DeleteMessageResult {
   /** Little Tutor threads the server detached from the deleted messages. */
   detachedThreadIds: string[];
   /** Every message row the delete removed (a turn's user + assistant rows). */
-  deletedMessageIds: number[];
+  deletedMessageIds: Array<number | string>;
 }
 
 export async function deleteMessage(
   sessionId: string,
-  messageId: number,
+  messageId: number | string,
 ): Promise<DeleteMessageResult> {
   const response = await apiFetch(
     apiUrl(`/api/sessions/${sessionId}/messages/${messageId}`),
@@ -540,7 +540,7 @@ export async function deleteMessage(
   const payload = await expectJson<{
     deleted: boolean;
     detached_thread_ids?: string[];
-    deleted_message_ids?: number[];
+    deleted_message_ids?: Array<number | string>;
   }>(response);
   // Older servers omit both lists. Keep the caller's own id as the only known
   // deleted row; never invent thread ids for a response that has none.
@@ -553,8 +553,9 @@ export async function deleteMessage(
       : [],
     deletedMessageIds: Array.isArray(payload.deleted_message_ids)
       ? payload.deleted_message_ids.filter(
-          (deletedId): deletedId is number =>
-            typeof deletedId === "number" && Number.isFinite(deletedId),
+          (deletedId): deletedId is number | string =>
+            (typeof deletedId === "number" && Number.isFinite(deletedId)) ||
+            (typeof deletedId === "string" && deletedId.length > 0),
         )
       : [messageId],
   };

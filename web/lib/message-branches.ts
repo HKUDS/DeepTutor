@@ -22,7 +22,7 @@ export interface BranchMessage {
 
 const ROOT_KEY = 'null'
 
-function parentKey(id: number | null | undefined): string {
+function parentKey(id: number | string | null | undefined): string {
   return id == null ? ROOT_KEY : String(id)
 }
 
@@ -250,13 +250,13 @@ export function normalizeBranchSelections(value: unknown): Record<string, number
  */
 export function selectChildBranch(
   selectedBranches: Record<string, number>,
-  parentId: number | null,
-  childId: number
+  parentId: number | string | null,
+  childId: number | string
 ): Record<string, number> {
   return {
     ...selectedBranches,
     [parentKey(parentId)]: childId,
-  }
+  } as Record<string, number>
 }
 
 /**
