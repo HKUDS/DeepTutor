@@ -83,7 +83,11 @@ import {
   SUBMIT_CONNECT_RETRY_LIMIT,
 } from "@/lib/send-retry";
 import { reconcileTurnIds } from "@/lib/turn-reconcile";
-import { decideFailedTurnReplay, isFailedTurnVisible } from "@/lib/chat-resend";
+import {
+  canRegenerateVisibleTail,
+  decideFailedTurnReplay,
+  isFailedTurnVisible,
+} from "@/lib/chat-resend";
 import { shouldAppendEventContent } from "@/lib/stream";
 import { hasPendingAskUserInMessages, pendingAskUserKeyInMessages } from "@/lib/ask-user-state";
 import {
@@ -3675,14 +3679,19 @@ export function ChatStateAdapterProvider({
     const session = currentState.sessions[key];
     if (!session || !session.sessionId) return;
     if (session.isStreaming) return;
-    const lastUser = [...session.messages]
+    if (!canRegenerateVisibleTail(session.messages, session.selectedBranches)) return;
+    const visible = buildVisiblePath(
+      session.messages,
+      session.selectedBranches,
+    ).messages;
+    const lastUser = [...visible]
       .reverse()
       .find((m) => m.role === "user");
     if (!lastUser) return;
     // Snapshot the trailing assistant (if any) so we can put it back when the
     // server rejects the request. We intentionally keep events/attachments so
     // the restored bubble round-trips identically.
-    const lastMessage = session.messages[session.messages.length - 1];
+    const lastMessage = visible[visible.length - 1];
     if (lastMessage && lastMessage.role === "assistant") {
       pendingRegenerateRef.current.set(key, { ...lastMessage });
     } else {

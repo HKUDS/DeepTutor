@@ -36,6 +36,31 @@ export function isFailedTurnVisible<T extends ChatBranchMessage>(
   return false;
 }
 
+/** Regenerate must target the turn the learner can actually see at the tail.
+ *
+ *  A plain ``messages.at(-1)`` includes a hidden branch and a user row whose
+ *  submission never reached the server. The backend regenerates the latest
+ *  persisted turn, so acting on either would rewrite a different turn (or
+ *  make an unsent row look accepted).
+ */
+export function canRegenerateVisibleTail<T extends ChatBranchMessage>(
+  messages: T[],
+  selectedBranches: Record<string, number>,
+): boolean {
+  const visible = buildVisiblePath(messages, selectedBranches).messages;
+  const tail = messages[messages.length - 1];
+  if (
+    !tail ||
+    visible[visible.length - 1] !== tail ||
+    tail.role !== "assistant" ||
+    tail.failedSubmission
+  ) {
+    return false;
+  }
+  const user = [...visible].reverse().find(message => message.role === "user");
+  return Boolean(user && !user.failedSubmission);
+}
+
 interface LocalMessage {
   id?: MessageId;
   parentMessageId?: MessageId | null;
