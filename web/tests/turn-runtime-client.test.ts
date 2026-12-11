@@ -526,6 +526,40 @@ test("a refused Stop releases the terminal frame it was fencing", async () => {
   client.stop();
 });
 
+test("a refused start is not replayed on the next reconnect", async () => {
+  const { client, scheduler, sockets } = harness();
+  client.connect();
+  sockets[0].open();
+  client.send({
+    type: "start_turn",
+    content: "busy",
+    protocol_version: "2.0",
+  } as never);
+  assert.equal(
+    sockets[0].sent.filter((item) => item.type === "start_turn").length,
+    1,
+  );
+
+  sockets[0].message({
+    type: "protocol_error",
+    protocol_version: "2.0",
+    error_code: "start_turn_rejected",
+    message: "session busy",
+    retryable: false,
+    session_id: "session-1",
+    turn_id: "",
+  });
+  sockets[0].close();
+  scheduler.runNext();
+  sockets[1].open();
+
+  assert.equal(
+    sockets[1].sent.filter((item) => item.type === "start_turn").length,
+    0,
+  );
+  client.stop();
+});
+
 test("Stop of an undispatched start removes it without creating a backend turn", async () => {
   const { client, sockets } = harness();
   client.connect();

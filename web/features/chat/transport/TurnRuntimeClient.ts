@@ -444,6 +444,10 @@ export class TurnRuntimeClient {
       if (!this.turnId &&
           (event.error_code === "start_turn_rejected" || event.error_code === NO_LLM_ACCESS))
         this.finishCancellation(true);
+      // An admission rejection is terminal for that command. Leaving it in
+      // the durable queue replays it on the next reconnect, potentially
+      // starting a turn the learner already saw fail.
+      this.settleRejectedAdmission(event.error_code);
       this.options.onDiagnostic?.(
         `turn protocol error; code=${event.error_code}; retryable=${String(event.retryable)}`,
       );
@@ -458,6 +462,25 @@ export class TurnRuntimeClient {
     }
     if (event.type === "pong") return;
     this.acceptStreamEvent(event as StreamEvent);
+  }
+
+  private settleRejectedAdmission(errorCode: string): void {
+    const rejectedTypes =
+      errorCode === "regenerate_rejected"
+        ? ["regenerate"]
+        : errorCode === "start_turn_rejected"
+          ? ["start_turn"]
+          : errorCode === NO_LLM_ACCESS
+            ? ["start_turn", "regenerate"]
+            : [];
+    if (rejectedTypes.length === 0) return;
+    const index = this.pending.findIndex((item) =>
+      rejectedTypes.includes(String(item.command.type)),
+    );
+    if (index === -1) return;
+    const [rejected] = this.pending.splice(index, 1);
+    this.clearCommandTimeout(rejected);
+    rejected.fail?.(new CommandDeliveryError());
   }
 
   private acceptStreamEvent(event: StreamEvent): void {
