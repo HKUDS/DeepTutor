@@ -794,7 +794,7 @@ async def purge_session(session_id: str):
 
 @router.put("/{session_id}/branch-selection")
 async def update_branch_selection(session_id: str, payload: BranchSelectionRequest):
-    store = get_sqlite_session_store()
+    store = get_session_store()
     session = await store.get_session(session_id)
     if session is None:
         raise HTTPException(status_code=404, detail="Session not found")
