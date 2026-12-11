@@ -25,7 +25,7 @@ test("npm build routes through the generated-file wrapper", () => {
   assert.equal(scripts.build, "node ./scripts/build.mjs");
 });
 
-test("the build publishes PDF.js decoder assets for standalone deployments", () => {
+test("viewer assets include PDF.js decoders and the KaTeX browser distribution", () => {
   const scripts = JSON.parse(read("package.json")).scripts as Record<
     string,
     string
@@ -43,6 +43,18 @@ test("the build publishes PDF.js decoder assets for standalone deployments", () 
     { cwd: webRoot, encoding: "utf8" },
   );
   assert.equal(result.status, 0, result.stderr);
+  for (const asset of [
+    "katex.min.css",
+    "katex.min.js",
+    "contrib/auto-render.min.js",
+    "fonts/KaTeX_Main-Regular.woff2",
+  ]) {
+    assert.deepEqual(
+      readFileSync(path.join(webRoot, "public", "katex", asset)),
+      readFileSync(path.join(webRoot, "node_modules", "katex", "dist", asset)),
+    );
+  }
+
   for (const name of [
     "openjpeg.wasm",
     "openjpeg_nowasm_fallback.js",

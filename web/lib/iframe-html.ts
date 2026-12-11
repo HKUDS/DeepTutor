@@ -12,12 +12,13 @@
  * page; the visualize capability now reuses them for `render_mode=html`.
  */
 
+// A widget can also open in a blob: document with no relative URL base.
+const KATEX_ROOT =
+  (typeof window === "undefined" ? "" : window.location.origin) + "/katex";
 const KATEX_RESOURCES = [
-  '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css" crossorigin="anonymous">',
-  '<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js" crossorigin="anonymous"><' +
-    "/script>",
-  '<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js" crossorigin="anonymous"><' +
-    "/script>",
+  `<link rel="stylesheet" href="${KATEX_ROOT}/katex.min.css" crossorigin="anonymous">`,
+  `<script defer src="${KATEX_ROOT}/katex.min.js" crossorigin="anonymous"></script>`,
+  `<script defer src="${KATEX_ROOT}/contrib/auto-render.min.js" crossorigin="anonymous"></script>`,
 ].join("\n  ");
 
 // Math a widget writes after load (step-by-step reveals, slider readouts) is
@@ -277,7 +278,7 @@ const BRIDGE_SCRIPT =
   // before </body>, so the body already exists while readyState is still
   // "loading" — and deferred scripts (the KaTeX tags injectKaTeX adds) must
   // all run before DOMContentLoaded fires. Waiting for that event means a
-  // blocked or slow CDN leaves the observers unattached and every
+  // slow resource leaves the observers unattached and every
   // visualization frozen at the iframe's initial height.
   if (document.body) {
     startHeightObservers();
