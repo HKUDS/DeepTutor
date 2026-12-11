@@ -56,6 +56,8 @@ export default function NoteTopBar({
   onMetadata,
   onInsertFavorite,
   onExport,
+  onImport,
+  onDelete,
 }: {
   page: NotePage | null
   pages: NoteSummary[]
@@ -74,6 +76,8 @@ export default function NoteTopBar({
   onMetadata: (patch: Partial<NotePage>) => void
   onInsertFavorite: () => void
   onExport: (format: 'md' | 'docx' | 'anki') => void
+  onImport?: () => void
+  onDelete?: (page: NotePage) => void
 }) {
   const { t } = useTranslation()
   const feature = useShelfFeature('/co-writer')
@@ -174,7 +178,7 @@ export default function NoteTopBar({
             aria-label={t('More page actions')}
             aria-haspopup="menu"
             aria-expanded={open}
-            disabled={!page}
+            disabled={!page || busy}
             onClick={() => setOpen(!open)}
           >
             <MoreHorizontal size={16} strokeWidth={1.7} />
@@ -190,6 +194,8 @@ export default function NoteTopBar({
             onMetadata={onMetadata}
             onInsertFavorite={onInsertFavorite}
             onExport={onExport}
+            onImport={onImport}
+            onDelete={onDelete}
           />
         )}
       </div>

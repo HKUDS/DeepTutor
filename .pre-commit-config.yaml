@@ -21,7 +21,7 @@ repos:
 
       - id: docs-locale-parity
         name: Check English and Chinese docs
-        entry: python3 docs/scripts/check_docs.py staged-parity
+        entry: python3 docs/scripts/check_content.py staged-parity
         language: system
         pass_filenames: false
         # Deleted pages are absent from pre-commit's list of changed files.
@@ -32,7 +32,7 @@ repos:
         entry: markdownlint-cli2
         language: node
         additional_dependencies: [markdownlint-cli2@0.23.3]
-        files: ^docs/(src/content/docs/.*\.mdx?|README\.md|DEPLOYMENT\.md)$
+        files: ^docs/(pages/.*\.md|README\.md)$
 
   # ============================================
   # General file checks
@@ -42,10 +42,11 @@ repos:
     hooks:
       - id: trailing-whitespace
         args: [--markdown-linebreak-ext=md]
-        exclude: ^(assets/roster/.*\.svg|tests/fixtures/lightrag_bridge/.*|.*\.min\.(js|css)|.*\.lock|.*\.log|.*\.pdf|.*\.zip|.*\.tar\.gz)
+        # Published skill folders must retain the bytes associated with their version.
+        exclude: ^(eduhub/skills/|assets/roster/.*\.svg|tests/fixtures/lightrag_bridge/.*|.*\.min\.(js|css)|.*\.lock|.*\.log|.*\.pdf|.*\.zip|.*\.tar\.gz)
 
       - id: end-of-file-fixer
-        exclude: ^(assets/roster/.*\.svg|tests/fixtures/lightrag_bridge/.*|.*\.min\.(js|css)|.*\.lock|.*\.log|.*\.pdf|.*\.zip|.*\.tar\.gz)
+        exclude: ^(eduhub/skills/|assets/roster/.*\.svg|tests/fixtures/lightrag_bridge/.*|.*\.min\.(js|css)|.*\.lock|.*\.log|.*\.pdf|.*\.zip|.*\.tar\.gz)
 
       - id: check-yaml
         args: [--unsafe]
@@ -130,7 +131,8 @@ repos:
       - id: mypy
         args: [--ignore-missing-imports, --no-error-summary, --no-strict-optional]
         # Separate distribution build roots each have their own setup module.
-        exclude: ^(tests/|scripts/|packaging/[^/]+/setup\.py$|deeptutor/agents/|deeptutor/services/rag/|deeptutor/api/routers/)
+        # Community skill scripts are standalone packages, outside the DeepTutor Python project.
+        exclude: ^(tests/|scripts/|eduhub/skills/|packaging/[^/]+/setup\.py$|deeptutor/agents/|deeptutor/services/rag/|deeptutor/api/routers/)
         additional_dependencies:
           - types-PyYAML
           - types-requests
