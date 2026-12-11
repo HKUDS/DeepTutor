@@ -56,6 +56,10 @@ export interface PageActivity {
   pageId: string;
   /** Block types the architect planned, in order. Empty until `page_planned`. */
   planned: string[];
+  /** Blocks on the page for this compile run. `page_planned` sets it when the
+   * architect first plans; `page_compile_started` supplies it on a resume or
+   * forced recompile, where planning is skipped. */
+  total: number;
   /** Blocks finished, successfully or not — the numerator of "3/5 blocks". */
   done: number;
   /** The block type being written right now, `""` between blocks. */
@@ -158,6 +162,12 @@ function asNumber(value: unknown): number {
   return 0;
 }
 
+/** A non-negative integer from the wire, or `null` when the server is older. */
+function asCount(value: unknown): number | null {
+  const count = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(count) && count >= 0 ? Math.floor(count) : null;
+}
+
 function asString(value: unknown): string {
   return value == null ? "" : String(value);
 }
@@ -189,6 +199,7 @@ function patchPage(
   const base: PageActivity = state.pages[pageId] ?? {
     pageId,
     planned: [],
+    total: 0,
     done: 0,
     current: "",
     live: false,
@@ -295,22 +306,40 @@ export function reduceBookEvent(
         },
       };
       break;
-    case "page_compile_started":
-      next = patchPage(startStage(next, "compilation"), pageId, { live: true });
+    case "page_compile_started": {
+      // A compile is a new run for this page. The server reports the page's
+      // block count and how many are already READY: zero after a forced
+      // recompile, non-zero when resuming a partially written page. Seeding
+      // both counters is what stops the previous run's numerator leaking
+      // into this one ("3/2 blocks").
+      const blockCount = asCount(meta.block_count);
+      const readyCount = asCount(meta.ready_block_count);
+      next = patchPage(startStage(next, "compilation"), pageId, {
+        live: true,
+        planning: false,
+        current: "",
+        ...(blockCount !== null ? { total: blockCount } : {}),
+        ...(readyCount !== null ? { done: readyCount } : {}),
+      });
       break;
+    }
     case "page_planning":
       next = patchPage(startStage(next, "compilation"), pageId, {
         live: true,
         planning: true,
       });
       break;
-    case "page_planned":
+    case "page_planned": {
+      const blockTypes = asStrings(meta.block_types);
       next = patchPage(startStage(next, "compilation"), pageId, {
-        planned: asStrings(meta.block_types),
+        planned: blockTypes,
+        total: blockTypes.length,
+        done: 0,
         planning: false,
         live: true,
       });
       break;
+    }
     case "block_started":
       next = patchPage(next, pageId, {
         current: asString(meta.block_type),
