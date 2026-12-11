@@ -256,7 +256,14 @@ function plausibleMathBody(body: string, tight: boolean): boolean {
     return commandsAreKnown(value) && bracesBalanced(value);
   }
 
-  if (value.length > 60) return false;
+  // Length is evidence of prose, not of notation. A list of numbers joined by
+  // commas and control spaces (`$120,\ 145,\ …\ 340$`) has no word for
+  // `wordsAreMath` to judge and no `\word` for the structure test to settle,
+  // so the bound was the only thing rejecting a formula KaTeX renders fine.
+  // Keep it for bodies that actually contain words, in any script.
+  if (value.length > 60 && (CJK_RE.test(value) || /\p{L}/u.test(value))) {
+    return false;
+  }
 
   if (CJK_RE.test(value)) {
     // "速度 = 路程/时间" is a formula a Chinese tutor writes; "5 和 " is the gap
