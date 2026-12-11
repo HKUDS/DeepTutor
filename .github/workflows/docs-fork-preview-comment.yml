@@ -26,6 +26,7 @@ jobs:
   comment-fork-preview:
     name: Comment inferred fork preview link
     if: >-
+      vars.DOCS_WORKER_PREVIEWS != 'true' &&
       github.event.pull_request.head.repo != null &&
       github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest

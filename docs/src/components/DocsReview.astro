@@ -1,0 +1,146 @@
+---
+import Banner from "@astrojs/starlight/components/Banner.astro";
+import { reviewLabels } from "../review/labels";
+
+const language = Astro.locals.starlightRoute.locale === "zh-cn" ? "zh" : "en";
+const labels = reviewLabels[language];
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+---
+
+<Banner />
+
+<docs-review data-base={base} data-language={language} aria-label={labels.toolbar} role="region" data-pagefind-ignore hidden>
+  <div class="review-controls">
+    <strong>{labels.toolbar} <code data-review-version></code></strong>
+    <label>
+      {labels.compare}
+      <select data-review-scope>
+        <option value="baseline">{labels.baseline}</option>
+        <option value="previous" disabled>{labels.previous}</option>
+      </select>
+    </label>
+    <label>
+      {labels.pages}
+      <select data-review-pages disabled>
+        <option value="">{labels.pickPage}</option>
+      </select>
+    </label>
+    <button type="button" data-review-open disabled>{labels.openPage}</button>
+    <button type="button" data-review-toggle aria-pressed="false">{labels.show}</button>
+    <span class="review-navigation" data-review-navigation hidden>
+      <button type="button" data-review-back>{labels.back}</button>
+      <button type="button" data-review-next>{labels.next}</button>
+    </span>
+  </div>
+  <p data-review-status aria-live="polite"></p>
+</docs-review>
+<details id="docs-review-details" data-pagefind-ignore hidden>
+  <summary data-review-summary>{labels.details}</summary>
+  <ul data-review-changes></ul>
+</details>
+
+<script>
+  import "../review/toolbar";
+</script>
+
+<style>
+  docs-review {
+    display: block;
+    border-block-end: 1px solid var(--sl-color-hairline);
+    padding: 0.65rem var(--sl-content-pad-x);
+    background: var(--sl-color-bg-nav);
+    font-size: var(--sl-text-sm);
+  }
+
+  @media (min-width: 50rem) and (min-height: 34rem) {
+    :global(body:not(:has(.dt-landing))) docs-review:not([hidden]) {
+      position: sticky;
+      z-index: 2;
+      inset-block-start: var(--sl-nav-height);
+    }
+  }
+
+  docs-review[hidden],
+  docs-review [hidden] {
+    display: none;
+  }
+
+  .review-controls,
+  .review-navigation,
+  .review-controls label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+  }
+
+  .review-controls select,
+  .review-controls button {
+    font: inherit;
+    color: var(--sl-color-text);
+    background: var(--sl-color-bg);
+    border: 1px solid var(--sl-color-gray-4);
+    border-radius: 0.35rem;
+    max-inline-size: min(24ch, 100%);
+    padding: 0.22rem 0.5rem;
+  }
+
+  .review-controls button:disabled,
+  .review-controls select:disabled {
+    opacity: 0.65;
+  }
+
+  .review-controls button[aria-pressed="true"] {
+    color: var(--sl-color-text-invert);
+    background: var(--sl-color-text-accent);
+  }
+
+  docs-review p {
+    margin: 0.4rem 0 0;
+    color: var(--sl-color-gray-2);
+  }
+
+  docs-review p:empty {
+    display: none;
+  }
+
+  #docs-review-details {
+    padding: 0.65rem var(--sl-content-pad-x);
+  }
+
+  #docs-review-details ul {
+    padding-inline-start: 1.3rem;
+    margin-block: 0.45rem 0;
+  }
+
+  :global(.docs-review-change) {
+    overflow-wrap: anywhere;
+  }
+
+  :global([data-review-highlight]) {
+    --docs-review-change: var(--sl-color-blue);
+    background-color: color-mix(in srgb, var(--docs-review-change) 14%, transparent);
+    box-shadow: -0.2rem 0 var(--docs-review-change);
+    scroll-margin-block: calc(var(--sl-nav-height) + 1rem);
+  }
+
+  :global([data-review-highlight="added"]) {
+    --docs-review-change: var(--sl-color-green);
+  }
+
+  :global([data-review-active]) {
+    outline: 2px solid var(--sl-color-text-accent);
+    outline-offset: 0.15rem;
+  }
+
+  :global(ins.docs-review-text) {
+    color: inherit;
+    background-color: color-mix(in srgb, var(--sl-color-green) 26%, transparent);
+    text-decoration: underline;
+  }
+
+  :global(del.docs-review-text) {
+    color: inherit;
+    background-color: color-mix(in srgb, var(--sl-color-red) 24%, transparent);
+  }
+</style>
