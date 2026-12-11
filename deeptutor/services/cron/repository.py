@@ -201,8 +201,7 @@ class SQLiteCronRepository:
             # time. Ordering by the random UUID made same-tick runs
             # non-deterministic and flipped the "first then second" tests.
             rows = connection.execute(
-                "SELECT payload FROM cron_jobs "
-                "ORDER BY COALESCE(next_run_at_ms, 0), rowid"
+                "SELECT payload FROM cron_jobs ORDER BY COALESCE(next_run_at_ms, 0), rowid"
             ).fetchall()
         return [json.loads(str(row[0])) for row in rows]
 
