@@ -917,7 +917,9 @@ export default function QuizViewer({
             // answer red just because it doesn't match the reference
             // string verbatim.
             const autoGradable = isAutoGradable(question);
-            const assessed = done && answer && autoGradable
+            const hasAutoGradableAnswer =
+              !!answer && getUserAnswer(question, answer).length > 0;
+            const assessed = done && answer && autoGradable && hasAutoGradableAnswer
               ? assessmentCorrectness(getAssessment(question, answer, judgments[questionIndex]?.verdict))
               : null;
             const correctness = assessed === null ? null : assessed ? "correct" : "incorrect";
