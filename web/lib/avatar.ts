@@ -88,7 +88,10 @@ export function parseAvatarMarker(
 ): AvatarDescriptor {
   const value = (marker ?? "").trim();
   if (value.startsWith("img:")) {
-    return { kind: "image", version: value.slice(4) };
+    const version = value.slice(4).trim();
+    // A bare "img:" has no cache-busting version and no image behind it;
+    // keep the deterministic fallback instead of a broken <img src>.
+    return version ? { kind: "image", version } : { kind: "fallback" };
   }
   const match = ICON_MARKER_RE.exec(value);
   if (
