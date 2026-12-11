@@ -6919,5 +6919,21 @@
   "Take photo": "Take photo",
   "Edit materials": "Edit materials",
   "Changes apply from the next turn. Modules and progress are unchanged.": "Changes apply from the next turn. Modules and progress are unchanged.",
-  "Some attached materials are no longer available and will be removed when you save:": "Some attached materials are no longer available and will be removed when you save:"
+  "Some attached materials are no longer available and will be removed when you save:": "Some attached materials are no longer available and will be removed when you save:",
+  "Outbound requests": "Outbound requests",
+  "How the server reaches MCP servers, web pages and channel media. These guards apply immediately, without a restart.": "How the server reaches MCP servers, web pages and channel media. These guards apply immediately, without a restart.",
+  "Allow private network targets": "Allow private network targets",
+  "Self-hosted LAN only: reach MCP servers, intranet pages and channel media on RFC1918, CGNAT or ULA addresses. Loopback, link-local and cloud-metadata addresses stay blocked.": "Self-hosted LAN only: reach MCP servers, intranet pages and channel media on RFC1918, CGNAT or ULA addresses. Loopback, link-local and cloud-metadata addresses stay blocked.",
+  "Fake-IP proxy ranges": "Fake-IP proxy ranges",
+  "Only needed behind a local Clash, Mihomo, Loon or sing-box proxy in Fake-IP mode: one CIDR per line, for example 198.18.0.0/15 or fd27:712::/32. A hostname resolving into one of these ranges is treated as public; IP literal URLs, loopback and metadata answers stay blocked.": "Only needed behind a local Clash, Mihomo, Loon or sing-box proxy in Fake-IP mode: one CIDR per line, for example 198.18.0.0/15 or fd27:712::/32. A hostname resolving into one of these ranges is treated as public; IP literal URLs, loopback and metadata answers stay blocked.",
+  "Ignored while private network targets are allowed above.": "Ignored while private network targets are allowed above.",
+  "SSRF protection is disabled": "SSRF protection is disabled",
+  "Every signed-in account can now make the server reach intranet pages, LAN MCP servers and internal channel media, because outbound checks no longer refuse RFC1918, CGNAT or ULA addresses. This is only appropriate for a single-user install. Keep private network targets blocked on a multi-user or internet-exposed deployment. Loopback, link-local and cloud-metadata addresses stay blocked.": "Every signed-in account can now make the server reach intranet pages, LAN MCP servers and internal channel media, because outbound checks no longer refuse RFC1918, CGNAT or ULA addresses. This is only appropriate for a single-user install. Keep private network targets blocked on a multi-user or internet-exposed deployment. Loopback, link-local and cloud-metadata addresses stay blocked.",
+  "Anyone who can reach this server can now make it fetch intranet pages, LAN MCP servers and internal channel media, because outbound checks no longer refuse RFC1918, CGNAT or ULA addresses. This is only appropriate for a single-user desktop install. Keep private network targets blocked on any networked deployment. Loopback, link-local and cloud-metadata addresses stay blocked.": "Anyone who can reach this server can now make it fetch intranet pages, LAN MCP servers and internal channel media, because outbound checks no longer refuse RFC1918, CGNAT or ULA addresses. This is only appropriate for a single-user desktop install. Keep private network targets blocked on any networked deployment. Loopback, link-local and cloud-metadata addresses stay blocked.",
+  "A deployment environment variable overrides these values; editing here does not change the running server.": "A deployment environment variable overrides these values; editing here does not change the running server.",
+  "Delete current page": "Delete current page",
+  "Import document": "Import document",
+  "The Markdown file is empty.": "The Markdown file is empty.",
+  "Choose a Word, Markdown or PDF document.": "Choose a Word, Markdown or PDF document.",
+  "No text was found in this PDF. For a scan, run OCR first.": "No text was found in this PDF. For a scan, run OCR first."
 }

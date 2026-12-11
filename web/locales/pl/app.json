@@ -6955,5 +6955,21 @@
   "partners.invocationDeclined": "Odrzucono",
   "Edit materials": "Edytuj materiały",
   "Changes apply from the next turn. Modules and progress are unchanged.": "Zmiany zaczną obowiązywać od następnej tury. Moduły i postęp pozostają bez zmian.",
-  "Some attached materials are no longer available and will be removed when you save:": "Niektóre dołączone materiały nie są już dostępne i zostaną usunięte po zapisaniu:"
+  "Some attached materials are no longer available and will be removed when you save:": "Niektóre dołączone materiały nie są już dostępne i zostaną usunięte po zapisaniu:",
+  "Outbound requests": "Żądania wychodzące",
+  "How the server reaches MCP servers, web pages and channel media. These guards apply immediately, without a restart.": "Sposób, w jaki serwer dociera do serwerów MCP, stron internetowych i multimediów kanałów. Te zabezpieczenia działają natychmiast, bez ponownego uruchamiania.",
+  "Allow private network targets": "Zezwalaj na cele w sieci prywatnej",
+  "Self-hosted LAN only: reach MCP servers, intranet pages and channel media on RFC1918, CGNAT or ULA addresses. Loopback, link-local and cloud-metadata addresses stay blocked.": "Tylko dla samodzielnie hostowanej sieci LAN: dostęp do serwerów MCP, stron intranetowych i multimediów kanałów pod adresami RFC1918, CGNAT lub ULA. Adresy loopback, link-local i metadanych chmury pozostają zablokowane.",
+  "Fake-IP proxy ranges": "Zakresy proxy Fake-IP",
+  "Only needed behind a local Clash, Mihomo, Loon or sing-box proxy in Fake-IP mode: one CIDR per line, for example 198.18.0.0/15 or fd27:712::/32. A hostname resolving into one of these ranges is treated as public; IP literal URLs, loopback and metadata answers stay blocked.": "Potrzebne tylko za lokalnym proxy Clash, Mihomo, Loon lub sing-box w trybie Fake-IP: jeden CIDR w wierszu, na przykład 198.18.0.0/15 lub fd27:712::/32. Nazwa hosta rozwiązująca się na jeden z tych zakresów jest traktowana jako publiczna; adresy URL z dosłownym IP, odpowiedzi loopback i metadanych pozostają zablokowane.",
+  "Ignored while private network targets are allowed above.": "Ignorowane, dopóki powyżej dozwolone są cele w sieci prywatnej.",
+  "SSRF protection is disabled": "Ochrona SSRF jest wyłączona",
+  "Every signed-in account can now make the server reach intranet pages, LAN MCP servers and internal channel media, because outbound checks no longer refuse RFC1918, CGNAT or ULA addresses. This is only appropriate for a single-user install. Keep private network targets blocked on a multi-user or internet-exposed deployment. Loopback, link-local and cloud-metadata addresses stay blocked.": "Każde zalogowane konto może teraz zmusić serwer do sięgnięcia po strony intranetowe, serwery MCP w sieci LAN i multimedia kanałów wewnętrznych, ponieważ kontrole wychodzące nie odrzucają już adresów RFC1918, CGNAT i ULA. Jest to właściwe tylko dla instalacji jednoosobowej. W przypadku wdrożeń wieloużytkownikowych lub wystawionych do internetu pozostaw blokadę prywatnych celów sieciowych. Adresy loopback, link-local i metadanych chmury nadal są blokowane.",
+  "Anyone who can reach this server can now make it fetch intranet pages, LAN MCP servers and internal channel media, because outbound checks no longer refuse RFC1918, CGNAT or ULA addresses. This is only appropriate for a single-user desktop install. Keep private network targets blocked on any networked deployment. Loopback, link-local and cloud-metadata addresses stay blocked.": "Każdy, kto może dotrzeć do tego serwera, może teraz zmusić go do pobierania stron intranetowych, serwerów MCP w sieci LAN i multimediów kanałów wewnętrznych, ponieważ kontrole wychodzące nie odrzucają już adresów RFC1918, CGNAT i ULA. Jest to właściwe tylko dla jednoosobowej instalacji desktopowej. W każdym wdrożeniu sieciowym pozostaw blokadę prywatnych celów sieciowych. Adresy loopback, link-local i metadanych chmury nadal są blokowane.",
+  "A deployment environment variable overrides these values; editing here does not change the running server.": "Zmienna środowiskowa wdrożenia nadpisuje te wartości; edycja tutaj nie zmienia działającego serwera.",
+  "Delete current page": "Usuń bieżącą stronę",
+  "Import document": "Importuj dokument",
+  "The Markdown file is empty.": "Plik Markdown jest pusty.",
+  "Choose a Word, Markdown or PDF document.": "Wybierz dokument Word, Markdown lub PDF.",
+  "No text was found in this PDF. For a scan, run OCR first.": "W tym pliku PDF nie znaleziono tekstu. W przypadku skanu najpierw wykonaj rozpoznawanie tekstu (OCR)."
 }

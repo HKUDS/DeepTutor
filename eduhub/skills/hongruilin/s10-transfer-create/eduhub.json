@@ -1,0 +1,19 @@
+{
+  "owner": "hongruilin",
+  "owner_id": 28920994,
+  "collaborators": [],
+  "name": "s10-transfer-create",
+  "summary": "何时调用：当你需要把已掌握的知识迁移到新领域、想做出真正创新、或要做高确定性决策时使用；含用户想类比/照搬/校仿他人或竞品做法（以为照着做就行）时，激活本 skill 以纠正\"真迁移≠简单类比，先抽象到原理再演绎\"；用户想创新但自感原理不足时，激活以判停并引导先去 s09 积累第一原理。\n何时不调用：当你连相关领域的底层原理都还没掌握时（此时应先去 s09 积累第一原理，否则只是类比式套用，不是真迁移）。\n关键 trigger（中英双写）：\n- \"这个方法能用到别的地方吗\" / Can this be applied to other domains?\n- \"怎么才能真正创新/创造\" / How to genuinely create something new?\n- \"怎么做才是对的\" / What is the right decision here?",
+  "category": "academics",
+  "tags": [
+    "迁移",
+    "创造",
+    "第一原理",
+    "决策",
+    "抽象演绎",
+    "排列组合"
+  ],
+  "version": "1.0.0",
+  "license": "MIT",
+  "repo_url": "https://github.com/hongruilin"
+}

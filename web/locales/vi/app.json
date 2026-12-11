@@ -6919,5 +6919,21 @@
   "partners.invocationDeclined": "Đã từ chối",
   "Edit materials": "Chỉnh sửa tài liệu",
   "Changes apply from the next turn. Modules and progress are unchanged.": "Thay đổi có hiệu lực từ lượt tiếp theo. Các mô-đun và tiến độ không thay đổi.",
-  "Some attached materials are no longer available and will be removed when you save:": "Một số tài liệu đã đính kèm không còn khả dụng và sẽ bị xóa khi bạn lưu:"
+  "Some attached materials are no longer available and will be removed when you save:": "Một số tài liệu đã đính kèm không còn khả dụng và sẽ bị xóa khi bạn lưu:",
+  "Outbound requests": "Yêu cầu gửi ra ngoài",
+  "How the server reaches MCP servers, web pages and channel media. These guards apply immediately, without a restart.": "Cách máy chủ truy cập máy chủ MCP, trang web và phương tiện của kênh. Các lớp bảo vệ này có hiệu lực ngay, không cần khởi động lại.",
+  "Allow private network targets": "Cho phép đích trong mạng riêng",
+  "Self-hosted LAN only: reach MCP servers, intranet pages and channel media on RFC1918, CGNAT or ULA addresses. Loopback, link-local and cloud-metadata addresses stay blocked.": "Chỉ dành cho LAN tự vận hành: truy cập máy chủ MCP, trang nội bộ và phương tiện của kênh trên địa chỉ RFC1918, CGNAT hoặc ULA. Địa chỉ loopback, link-local và metadata đám mây vẫn bị chặn.",
+  "Fake-IP proxy ranges": "Dải proxy Fake-IP",
+  "Only needed behind a local Clash, Mihomo, Loon or sing-box proxy in Fake-IP mode: one CIDR per line, for example 198.18.0.0/15 or fd27:712::/32. A hostname resolving into one of these ranges is treated as public; IP literal URLs, loopback and metadata answers stay blocked.": "Chỉ cần khi dùng proxy Clash, Mihomo, Loon hoặc sing-box cục bộ ở chế độ Fake-IP: mỗi dòng một CIDR, ví dụ 198.18.0.0/15 hoặc fd27:712::/32. Tên máy chủ phân giải vào một trong các dải này được coi là công khai; URL dạng IP literal, phản hồi loopback và metadata vẫn bị chặn.",
+  "Ignored while private network targets are allowed above.": "Bị bỏ qua khi phía trên đang cho phép đích trong mạng riêng.",
+  "SSRF protection is disabled": "Tính năng bảo vệ SSRF đã tắt",
+  "Every signed-in account can now make the server reach intranet pages, LAN MCP servers and internal channel media, because outbound checks no longer refuse RFC1918, CGNAT or ULA addresses. This is only appropriate for a single-user install. Keep private network targets blocked on a multi-user or internet-exposed deployment. Loopback, link-local and cloud-metadata addresses stay blocked.": "Mọi tài khoản đã đăng nhập giờ có thể khiến máy chủ truy cập trang nội bộ, máy chủ MCP trong mạng LAN và tệp đa phương tiện của kênh nội bộ, vì các kiểm tra ra ngoài không còn từ chối địa chỉ RFC1918, CGNAT và ULA. Điều này chỉ phù hợp với bản cài đặt một người dùng. Trên bản triển khai nhiều người dùng hoặc mở ra internet, hãy giữ chặn mục tiêu mạng riêng. Địa chỉ loopback, link-local và siêu dữ liệu đám mây vẫn bị chặn.",
+  "Anyone who can reach this server can now make it fetch intranet pages, LAN MCP servers and internal channel media, because outbound checks no longer refuse RFC1918, CGNAT or ULA addresses. This is only appropriate for a single-user desktop install. Keep private network targets blocked on any networked deployment. Loopback, link-local and cloud-metadata addresses stay blocked.": "Bất kỳ ai truy cập được máy chủ này giờ đều có thể khiến nó lấy trang nội bộ, máy chủ MCP trong mạng LAN và tệp đa phương tiện của kênh nội bộ, vì các kiểm tra ra ngoài không còn từ chối địa chỉ RFC1918, CGNAT và ULA. Điều này chỉ phù hợp với bản cài đặt máy tính một người dùng. Trên mọi bản triển khai có mạng, hãy giữ chặn mục tiêu mạng riêng. Địa chỉ loopback, link-local và siêu dữ liệu đám mây vẫn bị chặn.",
+  "A deployment environment variable overrides these values; editing here does not change the running server.": "Một biến môi trường triển khai sẽ ghi đè các giá trị này; chỉnh sửa ở đây không thay đổi máy chủ đang chạy.",
+  "Delete current page": "Xóa trang hiện tại",
+  "Import document": "Nhập tài liệu",
+  "The Markdown file is empty.": "Tệp Markdown trống.",
+  "Choose a Word, Markdown or PDF document.": "Chọn tài liệu Word, Markdown hoặc PDF.",
+  "No text was found in this PDF. For a scan, run OCR first.": "Không tìm thấy văn bản trong tệp PDF này. Với bản quét, hãy nhận dạng ký tự (OCR) trước."
 }
