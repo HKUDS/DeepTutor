@@ -628,3 +628,13 @@ test("stopping cancels a scheduled factory-failure recovery", () => {
   assert.equal(client.state, "stopped");
   assert.equal(scheduler.tasks.length, 0);
 });
+
+test("an active turn stops reconnecting after repeated handshake failures", () => {
+  const { client, scheduler } = harness({ factoryFailures: Infinity });
+  client.setResumeCursor("turn-1", 0);
+  client.connect();
+
+  for (let attempt = 0; attempt < 20; attempt += 1) scheduler.runNext();
+
+  assert.equal(client.state, "idle");
+});

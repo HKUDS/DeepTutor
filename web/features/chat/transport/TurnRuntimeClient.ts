@@ -391,7 +391,9 @@ export class TurnRuntimeClient {
   private handleOpen(socket: TurnSocket): void {
     if (socket !== this.socket || this.stopped) return;
     this.generation += 1;
-    this.reconnectAttempt = 0;
+    // Do not reset the retry streak on open alone: a server that accepts then
+    // closes immediately (or a rejected handshake) would loop at 250 ms.
+    // A received frame proves the connection is healthy and resets it.
     this.setState("connected");
     if (this.turnId) {
       this.sendNow(
@@ -403,6 +405,7 @@ export class TurnRuntimeClient {
 
   private handleMessage(socket: TurnSocket, raw: unknown): void {
     if (socket !== this.socket || this.stopped) return;
+    this.reconnectAttempt = 0;
     const parsed = parseTurnEvent(raw);
     if (!parsed.ok) {
       if (parsed.reason !== "heartbeat")
