@@ -48,6 +48,52 @@ def test_lock_survives_kb_delete_and_recreate(tmp_path):
     assert first.exitcode == 0 and second.exitcode == 0 and acquired.is_set()
 
 
+def test_deleting_a_dot_locks_kb_keeps_other_locks_held(tmp_path):
+    from deeptutor.knowledge.manager import KnowledgeBaseManager
+
+    ctx = multiprocessing.get_context("spawn")
+    raw = tmp_path / "kb" / "raw"
+    raw.mkdir(parents=True)
+    (tmp_path / ".locks" / "raw").mkdir(parents=True)
+    manager = KnowledgeBaseManager(base_dir=str(tmp_path))
+    manager.register_knowledge_base(".locks")
+    ready, release, acquired = ctx.Event(), ctx.Event(), ctx.Event()
+    first = ctx.Process(target=_hold_lock, args=(raw, ready, release))
+    second = ctx.Process(target=_acquire_lock, args=(raw, acquired))
+    first.start()
+    try:
+        assert ready.wait(4)
+        assert manager.delete_knowledge_base(".locks", confirm=True) is True
+        second.start()
+        assert not acquired.wait(1)
+    finally:
+        release.set()
+        first.join(8)
+        if second.pid:
+            second.join(8)
+        for process in (first, second):
+            if process.is_alive():
+                process.terminate()
+                process.join()
+    assert acquired.is_set()
+
+
+def test_lock_directory_name_is_not_a_valid_kb_name(tmp_path):
+    from deeptutor.knowledge.manager import KnowledgeBaseManager
+    from deeptutor.knowledge.naming import validate_knowledge_base_name
+    from deeptutor.knowledge.staging import STAGING_LOCK_DIRNAME
+
+    with pytest.raises(ValueError):
+        validate_knowledge_base_name(STAGING_LOCK_DIRNAME)
+    with raw_staging_lock(tmp_path / "kb" / "raw"):
+        pass
+    assert (tmp_path / STAGING_LOCK_DIRNAME).is_dir()
+    manager = KnowledgeBaseManager(base_dir=str(tmp_path))
+    with pytest.raises(ValueError):
+        manager.delete_knowledge_base(STAGING_LOCK_DIRNAME, confirm=True)
+    assert (tmp_path / STAGING_LOCK_DIRNAME).is_dir()
+
+
 def test_manager_delete_waits_for_other_process(tmp_path):
     import threading
 

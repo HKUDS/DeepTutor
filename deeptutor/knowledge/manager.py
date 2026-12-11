@@ -1847,7 +1847,10 @@ class KnowledgeBaseManager:
                 print("Deletion cancelled.")
                 return False
 
-        from deeptutor.knowledge.staging import raw_staging_lock
+        from deeptutor.knowledge.staging import STAGING_LOCK_DIRNAME, raw_staging_lock
+
+        if name == STAGING_LOCK_DIRNAME:
+            raise ValueError(f"Knowledge base not found: {name}")
 
         with raw_staging_lock(self.base_dir / name / "raw"):
             return self._delete_knowledge_base(name)

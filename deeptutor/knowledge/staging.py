@@ -32,6 +32,12 @@ from deeptutor.utils.filenames import NAME_MAX_BYTES, fit_filename_bytes
 BASENAME_KEYED_PROVIDERS = frozenset({"lightrag", "pageindex", "pageindex-oss"})
 
 
+# Per-KB staging locks live next to the KB folders, never inside one, so
+# deleting and recreating a KB cannot swap the lock file underneath a holder.
+# The name contains '#', which ``validate_knowledge_base_name`` rejects, so no
+# knowledge base can own (and delete) this directory.
+STAGING_LOCK_DIRNAME = ".staging-locks#"
+
 _staging_locks: dict[str, threading.RLock] = {}
 _staging_locks_guard = threading.Lock()
 _staging_local = threading.local()
@@ -65,7 +71,7 @@ def raw_staging_lock(raw_dir: Path) -> Iterator[None]:
             finally:
                 held[key] -= 1
             return
-        lock_dir = raw_dir.parent.parent / ".locks"
+        lock_dir = raw_dir.parent.parent / STAGING_LOCK_DIRNAME
         lock_dir.mkdir(parents=True, exist_ok=True)
         lock_name = hashlib.sha256(os.fsencode(key)).hexdigest() + ".lock"
         with (lock_dir / lock_name).open("a+b") as handle:
