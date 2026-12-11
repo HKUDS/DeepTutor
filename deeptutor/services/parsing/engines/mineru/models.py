@@ -48,9 +48,15 @@ def resolve_models_downloader(local_cli_path: str = "") -> dict[str, Any]:
     """
     configured = (local_cli_path or "").strip()
     if configured:
-        sibling = Path(configured).expanduser().parent / DOWNLOADER_NAME
-        found = sibling.is_file() and os.access(sibling, os.X_OK)
-        return {"found": found, "path": str(sibling)}
+        directory = Path(configured).expanduser().parent
+        # Probe the console-script name first, then its .exe launcher variant.
+        # Both must belong to the configured environment, never another PATH entry.
+        names = (DOWNLOADER_NAME, f"{DOWNLOADER_NAME}.exe")
+        for name in names:
+            sibling = directory / name
+            if sibling.is_file() and os.access(sibling, os.X_OK):
+                return {"found": True, "path": str(sibling)}
+        return {"found": False, "path": str(directory / names[0])}
     path = shutil.which(DOWNLOADER_NAME)
     if path:
         return {"found": True, "path": path}
