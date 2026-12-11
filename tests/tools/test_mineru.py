@@ -306,6 +306,56 @@ def test_document_parser_passes_docx_to_current_mineru_cli(
     assert (out / "lesson" / "lesson.md").exists()
 
 
+def test_parse_local_forwards_configured_options_to_mineru_3_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from deeptutor.services.parsing.engines.mineru import local as local_parser
+
+    source = tmp_path / "exam.pdf"
+    source.write_bytes(b"%PDF-1.4")
+    cli = tmp_path / "mineru.exe"
+    cli.touch()
+    cli.chmod(0o755)
+    captured: dict[str, list[str]] = {}
+
+    def fake_version(cmd, **_kwargs):
+        assert cmd == [str(cli), "--version"]
+        return SimpleNamespace(returncode=0, stdout="mineru, version 3.4.5\n", stderr="")
+
+    @contextmanager
+    def fake_cli_process(cmd, log_path, env):
+        captured["cmd"] = list(cmd)
+        target = Path(cmd[cmd.index("-o") + 1]) / "exam"
+        target.mkdir(parents=True)
+        (target / "exam.md").write_text("# parsed", encoding="utf-8")
+        log_path.write_text("", encoding="utf-8")
+        yield SimpleNamespace(poll=lambda: 0)
+
+    # Keep both parsing layers real; replace only the external CLI interactions.
+    monkeypatch.setattr(local_parser.subprocess, "run", fake_version)
+    monkeypatch.setattr(local_parser, "cli_process", fake_cli_process)
+
+    workdir = mineru_backend.parse_document_to_workdir(
+        source,
+        tmp_path / "out",
+        config=MinerUConfig(
+            mode="local",
+            local_cli_path=str(cli),
+            model_version="pipeline",
+            is_ocr=True,
+            enable_formula=False,
+            enable_table=True,
+            language="ch",
+        ),
+    )
+
+    assert captured["cmd"][:3] == [str(cli), "-p", str(source.resolve())]
+    assert captured["cmd"][5:] == [
+        "-b", "pipeline", "-m", "ocr", "-f", "false", "-t", "true", "-l", "ch"
+    ]
+    assert (workdir / "exam.md").read_text(encoding="utf-8") == "# parsed"
+
+
 def test_document_parser_rejects_legacy_magic_pdf_for_office(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

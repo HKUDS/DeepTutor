@@ -10,6 +10,7 @@ import logging
 import math
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -128,12 +129,39 @@ def check_mineru_installed():
     return None
 
 
+def _is_mineru_3_cli(command: str) -> bool:
+    """Check the selected executable, which may live outside our Python env."""
+    if Path(command).name.lower() not in {"mineru", "mineru.exe"}:
+        return False
+    try:
+        result = subprocess.run(
+            [command, "--version"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+            shell=False,
+        )
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return False
+    if result.returncode != 0:
+        return False
+    # Accept Click's version line and plain version output; ignore unrelated logs.
+    pattern = r"(?:mineru(?:,\s*|\s+)version\s*:?\s*)?v?(\d+)\.\d+(?:\.\d+)?[a-z0-9.+-]*"
+    for line in (result.stdout or result.stderr or "").splitlines():
+        version = re.fullmatch(pattern, line.strip(), re.IGNORECASE)
+        if version:
+            return int(version.group(1)) == 3
+    return False
+
+
 def parse_document_with_mineru_result(
     source_path: str,
     output_base_dir: str | None = None,
     on_output: Callable[[str], None] | None = None,
     cli_command: str | None = None,
     extra_env: dict[str, str] | None = None,
+    parse_options: list[str] | None = None,
 ) -> LocalParseResult:
     """Parse with MinerU and report *why* a failure happened.
 
@@ -153,6 +181,8 @@ def parse_document_with_mineru_result(
         extra_env: Env vars merged over os.environ for the subprocess (e.g.
             MINERU_MODEL_SOURCE / HF_ENDPOINT so a lazy first-parse model
             download honors the configured source and mirror).
+        parse_options: Parsing flags for the supported MinerU 3.x CLI. Applied
+            only when the selected mineru executable reports a 3.x version.
 
     Returns:
         LocalParseResult: Whether parsing succeeded, and why it failed.
@@ -224,6 +254,8 @@ def parse_document_with_mineru_result(
     result = LocalParseResult.failure(LocalParseReason.EXCEPTION, "parse interrupted")
     try:
         cmd = [mineru_cmd, "-p", str(source_file), "-o", str(temp_output)]
+        if parse_options and _is_mineru_3_cli(mineru_cmd):
+            cmd.extend(parse_options or [])
 
         print(f"🔧 Executing command: {' '.join(cmd)}")
 
@@ -426,6 +458,7 @@ def parse_document_with_mineru(
     on_output: Callable[[str], None] | None = None,
     cli_command: str | None = None,
     extra_env: dict[str, str] | None = None,
+    parse_options: list[str] | None = None,
 ) -> bool:
     """Parse a supported document or image using MinerU.
 
@@ -442,6 +475,7 @@ def parse_document_with_mineru(
         on_output=on_output,
         cli_command=cli_command,
         extra_env=extra_env,
+        parse_options=parse_options,
     ).ok
 
 
@@ -451,6 +485,7 @@ def parse_pdf_with_mineru(
     on_output: Callable[[str], None] | None = None,
     cli_command: str | None = None,
     extra_env: dict[str, str] | None = None,
+    parse_options: list[str] | None = None,
 ):
     """Backward-compatible PDF-only wrapper around the generic CLI adapter."""
     pdf_file = Path(pdf_path)
@@ -463,6 +498,7 @@ def parse_pdf_with_mineru(
         on_output=on_output,
         cli_command=cli_command,
         extra_env=extra_env,
+        parse_options=parse_options,
     )
 
 

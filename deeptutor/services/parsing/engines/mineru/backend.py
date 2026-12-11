@@ -234,6 +234,20 @@ def _parse_local(
     # Only the local CLI renders pages in this process tree; cloud mode never
     # does, so the Windows render-thread guard belongs on this branch alone.
     subprocess_env = {**download_env, **render_env_overrides()}
+    # Select the configured backend explicitly instead of inheriting MinerU's
+    # default (which may require a different model or device).
+    parse_options = [
+        "-b",
+        "pipeline" if config.model_version == "pipeline" else "vlm-auto-engine",
+        "-m",
+        "ocr" if config.is_ocr else "auto",
+        "-f",
+        str(config.enable_formula).lower(),
+        "-t",
+        str(config.enable_table).lower(),
+    ]
+    if config.api_language is not None:
+        parse_options.extend(["-l", config.api_language])
 
     logger.info("Parsing %s via local MinerU CLI (%s)", source_path.name, cli_command or "PATH")
     result = parse_document_with_mineru_result(
@@ -242,6 +256,7 @@ def _parse_local(
         on_output=on_output,
         cli_command=cli_command,
         extra_env=subprocess_env,
+        parse_options=parse_options,
     )
     if not result.ok:
         reason = result.reason or LocalParseReason.EXCEPTION
