@@ -13043,7 +13043,7 @@ export interface components {
     readonly BranchSelectionRequest: {
       /** Selected Branches */
       readonly selected_branches?: {
-        readonly [key: string]: number;
+        readonly [key: string]: number | string;
       };
     };
     /** BuiltinToolPayload */

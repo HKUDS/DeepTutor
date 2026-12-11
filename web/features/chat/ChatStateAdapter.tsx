@@ -72,6 +72,7 @@ import {
 import { normalizeMessageContent } from "@/lib/message-content";
 import {
   buildVisiblePath,
+  normalizeBranchSelections,
   persistedBranchSelections,
   selectChildBranch,
   tipMessageId,
@@ -1938,16 +1939,6 @@ export function sanitizeOutgoingLLMSelection(
   return dropUnvalidatedReasoningEffort(selection, option);
 }
 
-function normalizeSelectedBranches(value: unknown): Record<string, number> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-  const result: Record<string, number> = {};
-  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-    const n = typeof v === "number" ? v : Number(v);
-    if (Number.isInteger(n) && n > 0) result[k] = n;
-  }
-  return result;
-}
-
 function asMemoryReferences(value: unknown): MemoryReferencePayload {
   return asStringArray(value).filter(
     (item): item is "summary" | "profile" =>
@@ -2871,7 +2862,7 @@ export function ChatStateAdapterProvider({
               failedRecord,
               tipMessageId(buildVisiblePath(
                 restoredMessages,
-                normalizeSelectedBranches(session.preferences?.selected_branches),
+                normalizeBranchSelections(session.preferences?.selected_branches),
               ).messages),
             ),
           ];
@@ -2888,7 +2879,7 @@ export function ChatStateAdapterProvider({
             ...local,
             parentMessageId: tipMessageId(buildVisiblePath(
               restoredMessages,
-              normalizeSelectedBranches(session.preferences?.selected_branches),
+              normalizeBranchSelections(session.preferences?.selected_branches),
             ).messages),
           }];
           restoredStatus = "failed";
@@ -2951,7 +2942,7 @@ export function ChatStateAdapterProvider({
         // default. The dedicated selector is the durable conversation choice.
         language: replyLanguageOverride ?? readStoredResponseLanguage(),
         replyLanguageOverride,
-        selectedBranches: normalizeSelectedBranches(
+        selectedBranches: normalizeBranchSelections(
           session.preferences?.selected_branches,
         ),
       });

@@ -91,7 +91,8 @@ class BranchSelectionRequest(BaseModel):
     without a dedicated column.
     """
 
-    selected_branches: dict[str, int] = Field(default_factory=dict)
+    # SQLite message ids are integers; PocketBase record ids are strings.
+    selected_branches: dict[str, int | str] = Field(default_factory=dict)
 
 
 class SessionOrganizationRequest(BaseModel):

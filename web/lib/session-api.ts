@@ -562,7 +562,7 @@ export async function deleteMessage(
 
 export async function updateBranchSelection(
   sessionId: string,
-  selectedBranches: Record<string, number>,
+  selectedBranches: Record<string, number | string>,
 ): Promise<void> {
   const response = await apiFetch(
     apiUrl(`/api/sessions/${sessionId}/branch-selection`),
