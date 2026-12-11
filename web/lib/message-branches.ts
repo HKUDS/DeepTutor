@@ -209,6 +209,40 @@ export function buildVisiblePath<T extends BranchMessage>(
   return { messages: visible, siblingsByMessageId }
 }
 
+/** Remove rows and splice their children onto the deleted rows' parent.
+ *
+ *  Mirrors the server's turn deletion (#912): a deleted row's children inherit
+ *  its parent, in descending id order so a whole turn (user + assistant)
+ *  disappears without orphaning the rest of the transcript. Local state
+ *  applies the same splice immediately, otherwise the visible-path walk stops
+ *  at the gap until the next session reload.
+ */
+export function spliceRemovedRows<T extends BranchMessage>(
+  messages: T[],
+  removedIds: Iterable<number>,
+): T[] {
+  const removed = new Set<number>()
+  for (const id of removedIds) removed.add(id)
+  if (removed.size === 0) return messages
+
+  const parentById = new Map<number, number | null>()
+  for (const msg of messages) {
+    if (msg.id !== undefined && removed.has(msg.id)) {
+      parentById.set(msg.id, msg.parentMessageId ?? null)
+    }
+  }
+  if (parentById.size === 0) return messages
+
+  let next = messages.filter(msg => msg.id === undefined || !removed.has(msg.id))
+  for (const id of [...parentById.keys()].sort((a, b) => b - a)) {
+    const parent = parentById.get(id) ?? null
+    next = next.map(msg =>
+      msg.parentMessageId === id ? { ...msg, parentMessageId: parent } : msg
+    )
+  }
+  return next
+}
+
 /** Branch picks safe to persist — optimistic (negative) ids are client-only. */
 export function persistedBranchSelections(
   selections: Record<string, number>

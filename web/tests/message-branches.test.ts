@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildVisiblePath } from '../lib/message-branches'
+import { buildVisiblePath, spliceRemovedRows } from '../lib/message-branches'
 
 type TreeMessage = {
   id: number
@@ -60,6 +60,30 @@ test('an explicit branch selection still overrides the deepest path', () => {
   assert.deepEqual(visible.siblingsByMessageId.get(9000)?.siblingIds, [250, 9000])
 })
 
+
+test('deleting a middle turn keeps every later turn on the visible path', () => {
+  const messages: TreeMessage[] = []
+  let parent: number | null = null
+  for (let turn = 0; turn < 6; turn++) {
+    const userId = turn * 2 + 1
+    const assistantId = userId + 1
+    messages.push({ id: userId, role: 'user', content: `q${turn}`, parentMessageId: parent })
+    messages.push({ id: assistantId, role: 'assistant', content: `a${turn}`, parentMessageId: userId })
+    parent = assistantId
+  }
+
+  // The UI deletes the third turn's user row (id 5); its assistant row (6)
+  // goes with it. The next turn (7) must ride up to the previous assistant,
+  // exactly like the server's parent-pointer splice.
+  const next = spliceRemovedRows(messages, [5, 6])
+  const visible = buildVisiblePath(next, {})
+
+  assert.equal(visible.messages.length, messages.length - 2)
+  assert.deepEqual(
+    visible.messages.map(message => message.content),
+    ['q0', 'a0', 'q1', 'a1', 'q3', 'a3', 'q4', 'a4', 'q5', 'a5'],
+  )
+})
 
 test("long continuations remain visible without overflowing the call stack", () => {
   const chain = Array.from({ length: 5000 }, (_, i) => ({ id: i + 1, parentMessageId: i === 0 ? null : i }))
