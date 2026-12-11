@@ -529,14 +529,14 @@ type Action =
   | {
       type: "SET_MESSAGE_TRACE";
       key: string;
-      messageId: number;
+      messageId: number | string;
       events: StreamEvent[];
       trace: MessageTraceMetadata;
     }
   | {
       type: "SETTLE_MESSAGE_TRACE";
       key: string;
-      messageId: number;
+      messageId: number | string;
       turnId: string | null;
     }
   | { type: "DELETE_TURN"; key: string; messageId: number | string }
@@ -1544,7 +1544,8 @@ function reduce(state: ProviderState, action: Action): ProviderState {
       const session = state.sessions[action.key];
       if (!session) return state;
       const messages = session.messages.map((message) =>
-        message.id === action.messageId && message.role === "assistant"
+        String(message.id) === String(action.messageId) &&
+        message.role === "assistant"
           ? { ...message, events: action.events, trace: action.trace }
           : message,
       );
@@ -1864,9 +1865,9 @@ interface ChatContextValue {
    *  it isn't in memory, i.e. the caller must load it. */
   showCachedSession: (sessionId: string) => boolean;
   /** Lazily fetch one persisted turn trace and retain its compact preview. */
-  loadMessageTrace: (sessionId: string, messageId: number) => Promise<void>;
+  loadMessageTrace: (sessionId: string, messageId: number | string) => Promise<void>;
   /** Restore the compact preview when a full trace is collapsed. */
-  releaseMessageTrace: (sessionId: string, messageId: number) => void;
+  releaseMessageTrace: (sessionId: string, messageId: number | string) => void;
   selectedSessionId: string | null;
   sessionStatuses: Record<string, SessionStatusSnapshot>;
   sidebarRefreshToken: number;
@@ -2194,7 +2195,7 @@ export function ChatStateAdapterProvider({
       dispatch({
         type: "SET_MESSAGE_TRACE",
         key: sessionId,
-        messageId: Number(messageId),
+        messageId,
         events: snapshot.events,
         trace: snapshot.metadata ?? {},
       });
@@ -2685,7 +2686,7 @@ export function ChatStateAdapterProvider({
     return true;
   }, []);
 
-  const releaseMessageTrace = useCallback((sessionId: string, messageId: number) => {
+  const releaseMessageTrace = useCallback((sessionId: string, messageId: number | string) => {
     const key = `${sessionId}:${messageId}`;
     traceRequestsRef.current.get(key)?.abort();
     traceRequestsRef.current.delete(key);
@@ -2701,13 +2702,14 @@ export function ChatStateAdapterProvider({
   }, []);
 
   const loadMessageTrace = useCallback(
-    async (sessionId: string, messageId: number) => {
+    async (sessionId: string, messageId: number | string) => {
       const key = `${sessionId}:${messageId}`;
       if (traceCacheRef.current.has(key) || traceRequestsRef.current.has(key)) return;
       const session = stateRef.current.sessions[sessionId];
       if (!session || session.isStreaming || session.status === "running") return;
       const message = session.messages.find(
-        (item) => item.id === messageId && item.role === "assistant",
+        (item) =>
+          String(item.id) === String(messageId) && item.role === "assistant",
       );
       if (!message?.trace?.turn_id) return;
       // Already holding the whole thing — the turn that just finished keeps
@@ -2766,7 +2768,7 @@ export function ChatStateAdapterProvider({
           dispatch({
             type: "SET_MESSAGE_TRACE",
             key: evictedSession,
-            messageId: Number(evictedMessage),
+            messageId: evictedMessage,
             events: snapshot.events,
             trace: snapshot.metadata ?? {},
           });
@@ -2820,7 +2822,7 @@ export function ChatStateAdapterProvider({
         dispatch({
           type: "SET_MESSAGE_TRACE",
           key: sessionId,
-          messageId: Number(messageId),
+          messageId,
           events: snapshot.events,
           trace: snapshot.metadata ?? {},
         });

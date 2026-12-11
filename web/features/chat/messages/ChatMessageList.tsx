@@ -1957,8 +1957,8 @@ export const ChatMessageList = memo(function ChatMessageList({
   /** Label each user bubble with its capability. Off on surfaces that run a
    *  single capability and already name it in its own chrome. */
   showModeBadge?: boolean;
-  onLoadMessageTrace?: (messageId: number) => Promise<void>;
-  onReleaseMessageTrace?: (messageId: number) => void;
+  onLoadMessageTrace?: (messageId: number | string) => Promise<void>;
+  onReleaseMessageTrace?: (messageId: number | string) => void;
   /** A surface's own actions on a finished reply, after the shared ones —
    *  the note companion's "add to the page" lives here. */
   assistantActions?: (message: ChatMessageItem) => ReactNode;

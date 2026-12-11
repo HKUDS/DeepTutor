@@ -79,7 +79,7 @@ export interface MessageTraceMetadata {
 
 export interface MessageTracePage {
   session_id: string;
-  message_id: number;
+  message_id: number | string;
   turn_id?: string | null;
   events: StreamEvent[];
   total: number;
@@ -423,7 +423,7 @@ export async function updateSessionReplyLanguage(
 
 export async function getMessageTrace(
   sessionId: string,
-  messageId: number,
+  messageId: number | string,
   afterSeq = 0,
   signal?: AbortSignal,
 ): Promise<MessageTracePage> {
