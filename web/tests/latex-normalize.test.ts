@@ -185,6 +185,10 @@ test("a statistics name only reads as maths when it is called", () => {
   const code = "设 $x$ 为变量，代码写成 `var x = 1`。";
   assert.equal(normalizeMathMarkup(code), code);
   assert.equal(normalizeMathMarkup("方差 $Var (N)$ 与 $Cov(X, Y)$。"), "方差 $Var (N)$ 与 $Cov(X, Y)$。");
+  // Actuarial notation calls the same names with brackets; those spans are
+  // formulas too, not prose whose dollars need escaping.
+  assert.equal(normalizeMathMarkup("方差 $Var[X]=9$。"), "方差 $Var[X]=9$。");
+  assert.equal(normalizeMathMarkup("$Cov[X, Y]$ 与 $Var[X+Y]$。"), "$Cov[X, Y]$ 与 $Var[X+Y]$。");
 });
 
 // ---------------------------------------------------------------------------
@@ -292,6 +296,7 @@ test("real formulas survive the same pass", () => {
     "求 $N$ 的方差 $Var(N)$。",
     "> 方差 $Var(N)$ 已知。",
     "统计量 $Cov(X,Y)$ 与 $Corr(X,Y)$。",
+    "每次理赔额 $X$ 相互独立，$E[X]=4$，$Var[X]=9$。",
     "$$\n\\overline{A+B}=\\bar{A}\\bar{B}\n$$",
   ]) {
     assert.equal(normalizeMathMarkup(input), input);
