@@ -1,0 +1,18 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Deep Study Starter",
+  "name_zh": "深度学习入门工作流",
+  "summary": "Structured active-recall and Socratic study workflow for textbooks, lecture notes, and research papers.",
+  "summary_zh": "面向教材、课堂笔记与论文的结构化主动回忆与苏格拉底式学习工作流。",
+  "category": "academics",
+  "tags": [
+    "study",
+    "active-recall",
+    "socratic"
+  ],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "repo_url": "https://github.com/HKUDS/DeepTutor"
+}

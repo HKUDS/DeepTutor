@@ -1,0 +1,19 @@
+{
+  "owner": "hongruilin",
+  "owner_id": 28920994,
+  "collaborators": [],
+  "name": "s09-first-principles",
+  "summary": "用于逼近事物本质、获取并运用\"第一原理\"（绝对为真的起点知识），核心思维是极致求根+求真。\n何时调用：①用户想看透某事物本质/根源 ②用户做重大决策（创业/战略/择业）想基于根本而非经验\n③用户习惯类比同行却难以创新 ④用户想把自己知识体系收敛到本质。\n何时不调用：只是一次性具体技巧、或问题用普通模型已够（用 s07）；纯记忆事实（用 s03）。\n关键 trigger（中英双写）：\"这件事的本质是什么？/ What's the essence of this?\"、\"大家都这么做但我想要根本解法 / I want a first-principles solution\"、\"如何从根本上降本？/ How to cut cost from first principles?\"。",
+  "category": "companions",
+  "tags": [
+    "第一原理",
+    "求根求真",
+    "巨人法",
+    "收敛法",
+    "追问法",
+    "类比思维"
+  ],
+  "version": "1.0.0",
+  "license": "MIT",
+  "repo_url": "https://github.com/hongruilin"
+}

@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "goal",
+  "summary": "Goal setting reference — SMART goals, OKRs, habit formation, accountability systems. Use when setting personal or professional goals, designing habit systems, or implementing OKR frameworks.",
+  "category": "companions",
+  "tags": [
+    "goal-setting",
+    "smart-goals",
+    "okr",
+    "habits",
+    "accountability"
+  ],
+  "version": "1.0.1",
+  "license": "MIT-0",
+  "created_at": 1787838722044,
+  "updated_at": 1787838722044,
+  "stats": {
+    "downloads": 222,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "clawhub-goal",
+    "version": "1.0.0",
+    "sha256": "242fedeb0df9d0ce17d64db913dc7a1744e898e9d4b8012f26611983525a714d",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "deeptutor"
+  }
+}
