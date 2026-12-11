@@ -2547,6 +2547,22 @@ export function ChatStateAdapterProvider({
           errorMessage: submissionRejected ? event.content : undefined,
           submissionNoLlmAccess,
         });
+        if (
+          reason === "start_turn_rejected" ||
+          reason === NO_LLM_ACCESS ||
+          reason === "regenerate_rejected"
+        ) {
+          // The admission never created a turn. Once the reducer has settled
+          // the failed row, release the socket too, unless a newer turn has
+          // started on the same session in the meantime.
+          window.setTimeout(() => {
+            if (runnersRef.current.get(effectiveKey) !== origin) return;
+            const current = stateRef.current.sessions[effectiveKey];
+            if (current?.isStreaming || current?.activeTurnId) return;
+            runnersRef.current.delete(effectiveKey);
+            origin.client.disconnect();
+          }, 50);
+        }
       }
     },
     [moveRunner],
