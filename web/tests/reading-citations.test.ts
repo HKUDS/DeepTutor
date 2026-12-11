@@ -36,6 +36,15 @@ test("bounds an absurd range instead of expanding it", () => {
   assert.ok(found[0].locators.length <= 41);
 });
 
+test("ignores range bounds that no longer advance as safe integers", () => {
+  // Past 2^53, `n += 1` stops moving; the old loop never terminated.
+  assert.deepEqual(
+    findLocatorCitations("[p.10000000000000000-10000000000000001]"),
+    [],
+  );
+  assert.deepEqual(findLocatorCitations("[p.9007199254740992]"), []);
+});
+
 test("ignores brackets that are not locator citations", () => {
   for (const input of [
     "[12]",
