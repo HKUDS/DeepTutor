@@ -298,6 +298,31 @@ test("real formulas survive the same pass", () => {
   }
 });
 
+test("a long list of numbers separated by control spaces is maths", () => {
+  // A mastery question listed loss values as `$120,\ 145,\ …$`. `\ ` is a
+  // control space, not a `\word` command, and the body has no words either, so
+  // the length bound was the only thing left to reject it — and it escaped the
+  // opening dollar, printing the whole list as raw source.
+  const input = String.raw`$120,\ 145,\ 160,\ 178,\ 195,\ 210,\ 228,\ 240,\ 265,\ 290,\ 310,\ 340$`;
+  assert.equal(hasInlineMathCandidate(input), true);
+  assert.equal(hasMarkdownMath(input), true);
+  assert.equal(normalizeMathMarkup(input), input);
+
+  // A long body with prose in it is still prose, not a formula (in any script).
+  const prose =
+    "$This sentence is long enough to be prose and clearly not a formula$";
+  assert.equal(hasInlineMathCandidate(prose), false);
+  assert.equal(normalizeMathMarkup(prose), "\\$This sentence is long enough to be prose and clearly not a formula$");
+
+  const cyrillicProse =
+    "$50 и ещё очень длинный русский текст без латинских букв до следующего $100";
+  assert.equal(hasInlineMathCandidate(cyrillicProse), false);
+  assert.equal(
+    normalizeMathMarkup(cyrillicProse),
+    "\\$50 и ещё очень длинный русский текст без латинских букв до следующего $100",
+  );
+});
+
 test("an unfinished formula is left alone while streaming", () => {
   assert.equal(normalizeMathMarkup("设 $x^2"), "设 $x^2");
 });
