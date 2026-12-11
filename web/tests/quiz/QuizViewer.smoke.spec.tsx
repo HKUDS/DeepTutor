@@ -552,6 +552,51 @@ describe("QuizViewer smoke", () => {
     },
   );
 
+  it.each(["Capital of France", "B) Madrid"])(
+    "lets the judge grade an unresolved choice key %s",
+    async (key) => {
+      const user = userEvent.setup();
+      renderViewer([{ ...choiceQuestion, correct_answer: key }], {
+        sessionId: "session-1", turnId: "turn-1",
+      });
+      await user.click(screen.getByRole("button", { name: key === "B) Madrid" ? /Madrid/ : /Paris/ }));
+      await user.click(screen.getByRole("button", { name: /Check Answer/ }));
+      expect(screen.getByRole("button", { name: key === "B) Madrid" ? /Madrid/ : /Paris/ }).className).not.toContain("border-red-400");
+      expect(screen.getByRole("button", { name: /Paris/ }).className).not.toContain("border-green-500");
+      await user.click(screen.getByRole("button", { name: /AI Judge/ }));
+      const verdict = { result: "correct" as const, is_correct: true, final: true, confidence: 0.9, steps: [] };
+      act(() => {
+        mocks.judgeHandlers!.onVerdict!(verdict);
+        mocks.judgeHandlers!.onDone("Right.");
+      });
+      await waitFor(() => expect(mocks.updateNotebookEntry).toHaveBeenCalledWith(11, {
+        ai_judgment: "Right.", ai_verdict: verdict, is_correct: true, result: "correct",
+      }));
+    },
+  );
+
+  it("highlights the option resolved from answer text rather than its first letter", async () => {
+    const user = userEvent.setup();
+    renderViewer([{ ...choiceQuestion, correct_answer: "Berlin" }]);
+    await user.click(screen.getByRole("button", { name: /Paris/ }));
+    await user.click(screen.getByRole("button", { name: /Check Answer/ }));
+    expect(screen.getByRole("button", { name: /Berlin/ }).className).toContain("border-green-500");
+    expect(screen.getByRole("button", { name: /Paris/ }).className).toContain("border-red-400");
+  });
+
+  it("keeps an explicit parenthesized label authoritative against the judge", async () => {
+    const user = userEvent.setup();
+    renderViewer([{ ...choiceQuestion, correct_answer: "(B) Paris" }], { sessionId: "session-1", turnId: "turn-1" });
+    await user.click(screen.getByRole("button", { name: /Madrid/ }));
+    await user.click(screen.getByRole("button", { name: /Check Answer/ }));
+    await user.click(screen.getByRole("button", { name: /AI Judge/ }));
+    const verdict = { result: "correct" as const, is_correct: true, final: true, confidence: 0.9, steps: [] };
+    act(() => { mocks.judgeHandlers!.onVerdict!(verdict); mocks.judgeHandlers!.onDone("Right."); });
+    await waitFor(() => expect(mocks.updateNotebookEntry).toHaveBeenCalledWith(11, {
+      ai_judgment: "Right.", ai_verdict: verdict, is_correct: false, result: "incorrect",
+    }));
+  });
+
   it("lets the judge grade a true/false item whose key names no truth value", async () => {
     const user = userEvent.setup();
     renderViewer(

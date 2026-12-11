@@ -187,12 +187,7 @@ function getUserAnswer(question: QuizQuestion, answer: AnswerState): string {
 }
 
 function resolveObjectiveChoiceKey(question: QuizQuestion): string {
-  const correct = question.correct_answer.trim();
-  const options = question.options!;
-  const resolved = resolveChoiceAnswerKey(correct, options);
-  if (Object.hasOwn(options, resolved)) return resolved;
-  const first = correct.charAt(0).toUpperCase();
-  return Object.hasOwn(options, first) ? first : "";
+  return resolveChoiceAnswerKey(question.correct_answer, question.options);
 }
 
 function isAnswerCorrect(question: QuizQuestion, answer: AnswerState): boolean {
@@ -1083,10 +1078,7 @@ export default function QuizViewer({
           <div className="space-y-1.5">
             {Object.entries(q.options!).map(([key, text]) => {
               const isSelected = ans.selected === key;
-              const correctKey = q.correct_answer
-                .trim()
-                .charAt(0)
-                .toUpperCase();
+              const correctKey = resolveObjectiveChoiceKey(q);
               const isCorrectOption = key.toUpperCase() === correctKey;
               const showFeedback = ans.submitted;
 
@@ -1099,7 +1091,7 @@ export default function QuizViewer({
               } else if (showFeedback && isCorrectOption) {
                 optionClass =
                   "border-green-500 bg-green-50 text-green-800 dark:bg-green-950/20 dark:text-green-300 dark:border-green-700";
-              } else if (showFeedback && isSelected && !isCorrectOption) {
+              } else if (showFeedback && correctKey && isSelected && !isCorrectOption) {
                 optionClass =
                   "border-red-400 bg-red-50 text-red-700 dark:bg-red-950/20 dark:text-red-300 dark:border-red-700";
               }
@@ -1117,7 +1109,7 @@ export default function QuizViewer({
                         ? "border-[var(--primary)] bg-[var(--primary)] text-white"
                         : showFeedback && isCorrectOption
                           ? "border-green-500 bg-green-500 text-white"
-                          : showFeedback && isSelected && !isCorrectOption
+                          : showFeedback && correctKey && isSelected && !isCorrectOption
                             ? "border-red-400 bg-red-400 text-white"
                             : "border-[var(--border)] text-[var(--muted-foreground)]"
                     }`}

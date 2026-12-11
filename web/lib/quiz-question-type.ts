@@ -77,7 +77,7 @@ export function resolveChoiceAnswerKey(
   if (!correct || !options) return "";
 
   const directKey = correct.toUpperCase();
-  if (directKey in options) {
+  if (Object.hasOwn(options, directKey)) {
     return directKey;
   }
 
@@ -93,7 +93,16 @@ export function resolveChoiceAnswerKey(
     }
   }
 
-  return directKey;
+  // A label plus text is only authoritative when both agree.
+  const match = correct.match(/^(?:\(([a-z])\)|([a-z])\s*[).:\-])(?:\s*(.*))?$/i);
+  if (match) {
+    const key = (match[1] || match[2]).toUpperCase();
+    const text = (match[3] || "").trim().toLowerCase();
+    if (Object.hasOwn(options, key) && (!text || text === options[key].trim().toLowerCase())) {
+      return key;
+    }
+  }
+  return "";
 }
 
 /**

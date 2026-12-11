@@ -344,6 +344,28 @@ def test_normalize_choice_resolves_answer_text_to_key() -> None:
     assert set(normalized["options"].keys()) == {"A", "B", "C", "D"}
 
 
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        ("B)", "B"),
+        ("(B) Paris", "B"),
+        ("B. Paris", "B"),
+        ("B: Paris", "B"),
+        ("B - Paris", "B"),
+        ("B) Madrid", "B) Madrid"),
+        ("Capital of France", "Capital of France"),
+    ],
+)
+def test_normalize_choice_explicit_labels(answer: str, expected: str) -> None:
+    template = QuizTemplate(question_id="q_1", topic="t", question_type="choice", difficulty="easy")
+    payload = {
+        "options": {"A": "Berlin", "B": "Paris", "C": "Madrid", "D": "Rome"},
+        "correct_answer": answer,
+    }
+    result = QuestionPipeline._normalize_quiz_payload(template, payload)
+    assert result["correct_answer"] == expected
+
+
 def test_collect_issues_choice_missing_keys() -> None:
     template = QuizTemplate(question_id="q_1", topic="t", question_type="choice", difficulty="easy")
     payload = {
