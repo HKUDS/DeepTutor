@@ -4,10 +4,11 @@ export function filenameFromDisposition(
   fallback = "export",
 ): string {
   if (!header) return fallback;
-  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(header);
-  if (encoded?.[1]) {
+  const encoded =
+    /filename\*\s*=\s*([^']*)'([^']*)'([^;]+)/i.exec(header);
+  if (encoded?.[3] && (!encoded[1] || encoded[1].toLowerCase() === "utf-8")) {
     try {
-      return decodeURIComponent(encoded[1].trim());
+      return decodeURIComponent(encoded[3].trim());
     } catch {
       // Malformed percent-encoding — fall through to the plain form.
     }

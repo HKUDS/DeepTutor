@@ -36,6 +36,28 @@ test("RFC 5987 spelling wins over the plain fallback", () => {
   );
 });
 
+test("RFC 5987 language tags are accepted", () => {
+  assert.equal(
+    filenameFromDisposition(
+      "attachment; filename*=UTF-8'en'%E4%B8%AD%E6%96%87.txt",
+    ),
+    "中文.txt",
+  );
+  assert.equal(
+    filenameFromDisposition(
+      'attachment; filename="fallback.txt"; filename*=utf-8\'fr\'rapport%20final.pdf',
+    ),
+    "rapport final.pdf",
+  );
+  // A non-UTF-8 charset still falls back to the quoted plain name.
+  assert.equal(
+    filenameFromDisposition(
+      'attachment; filename="ok.txt"; filename*=ISO-8859-1\'\'caf%E9.txt',
+    ),
+    "ok.txt",
+  );
+});
+
 test("a malformed RFC 5987 name falls back to the quoted filename", () => {
   assert.equal(
     filenameFromDisposition('attachment; filename="ok.txt"; filename*=UTF-8\'\'bad%ZZ'),
