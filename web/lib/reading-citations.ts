@@ -99,6 +99,27 @@ export function codeRanges(text: string): Array<[number, number]> {
   return ranges.sort((a, b) => a[0] - b[0]);
 }
 
+/**
+ * Ranges that are not prose: code, math, and bare URLs. A bracket token in
+ * any of them is literal text, not a citation or a media timestamp.
+ */
+export function literalRanges(text: string): Array<[number, number]> {
+  const ranges = codeRanges(text);
+
+  const math = /\$\$[\s\S]*?\$\$|(?<![\\$])\$(?!\$)[^$\n]*?\$(?!\$)/g;
+  let match: RegExpExecArray | null;
+  while ((match = math.exec(text)) !== null) {
+    ranges.push([match.index, match.index + match[0].length]);
+  }
+
+  const url = /\bhttps?:\/\/[^\s<>"']+/g;
+  while ((match = url.exec(text)) !== null) {
+    ranges.push([match.index, match.index + match[0].length]);
+  }
+
+  return ranges.sort((a, b) => a[0] - b[0]);
+}
+
 function parseLocatorList(body: string) {
   const found = new Set<number>();
   const parts: LocatorCitation["parts"] = [];
@@ -251,10 +272,17 @@ export function linkifyLocatorCitations(
     ? new Set(options.allowedLocators)
     : null;
 
-  const skip = codeRanges(text);
+  const skip = literalRanges(text);
   let out = "";
   let cursor = 0;
   for (const citation of citations) {
+    // findLocatorCitations deliberately stays range-agnostic; skip math, URLs
+    // and code here so `$[p.12]$` is rendered literally.
+    if (skip.some(([from, to]) => citation.start >= from && citation.start < to)) {
+      out += text.slice(cursor, citation.end);
+      cursor = citation.end;
+      continue;
+    }
     if (allowed && citation.locators.some((locator) => !allowed.has(locator))) {
       out += text.slice(cursor, citation.end);
       cursor = citation.end;

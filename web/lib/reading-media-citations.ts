@@ -1,11 +1,11 @@
-import { codeRanges } from "@/lib/reading-citations";
+import { literalRanges } from "@/lib/reading-citations";
 
 export const MEDIA_TIME_HREF_PREFIX = "#dt-media-time-";
 const TIMESTAMP = /\[(?:(\d{1,2}):)?([0-5]?\d):([0-5]\d)\]/g;
 
 /** Turn bare [MM:SS] / [H:MM:SS] evidence markers into seek links. */
 export function linkifyMediaTimestamps(text: string): string {
-  const skip = codeRanges(text);
+  const skip = literalRanges(text);
   return text.replace(
     TIMESTAMP,
     (

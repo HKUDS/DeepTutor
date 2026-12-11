@@ -443,6 +443,12 @@ test("a marker with no nearby phrase still renders as a marker", () => {
   );
 });
 
+test("leaves locator citations inside math and URLs literal", () => {
+  for (const input of ["$[p.12]$", "https://x/[p.12]"]) {
+    assert.equal(linkifyLocatorCitations(input), input);
+  }
+});
+
 test("absorption is still idempotent", () => {
   const once = linkifyLocatorCitations(
     "It is on page 3 of the document [p.3].",
