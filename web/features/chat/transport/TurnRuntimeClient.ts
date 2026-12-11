@@ -308,11 +308,28 @@ export class TurnRuntimeClient {
     this.cancellation = flight;
     flight.timer = this.options.scheduler.setTimeout(() => {
       if (this.cancellation !== flight) return;
-      this.cancellation = null;
-      reject(new CommandDeliveryError());
+      this.failCancellation(new CommandDeliveryError());
     }, this.options.commandAckTimeoutMs);
     this.dispatchCancellation();
     return promise;
+  }
+
+  /** A Stop we could not confirm must not fence terminal frames forever.
+   *  Either the server refused it or the ACK never came; in both cases the
+   *  turn keeps running and its next DONE still has to reach the UI. */
+  private failCancellation(error: Error): void {
+    const flight = this.cancellation;
+    if (!flight) return;
+    this.options.scheduler.clearTimeout(flight.timer);
+    this.cancellation = null;
+    this.releaseStoppedFrames();
+    flight.reject(error);
+  }
+
+  private releaseStoppedFrames(): void {
+    this.stoppingTurn = false;
+    for (const event of this.stoppedFrames.splice(0))
+      this.options.onEvent(event);
   }
 
   private dispatchCancellation(): void {
@@ -326,9 +343,7 @@ export class TurnRuntimeClient {
       },
       (error) => {
         if (this.cancellation !== flight) return;
-        this.options.scheduler.clearTimeout(flight.timer);
-        this.cancellation = null;
-        flight.reject(error);
+        this.failCancellation(error);
       },
     );
   }
@@ -338,11 +353,9 @@ export class TurnRuntimeClient {
     if (!flight) return;
     this.options.scheduler.clearTimeout(flight.timer);
     this.cancellation = null;
-    if (accepted) {
-      this.stoppingTurn = false;
-      for (const event of this.stoppedFrames.splice(0))
-        this.options.onEvent(event);
-    }
+    // Accepted or refused, the fence is over. A refused Stop leaves the turn
+    // running; its already-received terminal frames must still be delivered.
+    this.releaseStoppedFrames();
     flight.resolve(accepted);
   }
 
