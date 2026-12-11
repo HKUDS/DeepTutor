@@ -78,3 +78,17 @@ it("sends confirmed configuration and keeps Shift Enter available", () => {
   fireEvent.keyDown(input, { key: "Enter" });
   expect(onSend).toHaveBeenCalledExactlyOnceWith("Explain limits");
 });
+
+it("queues a message with Enter while a turn streams on a surface that queues", () => {
+  const { input, onSend } = composer({ isStreaming: true, queueWhileStreaming: true });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(onSend).toHaveBeenCalledExactlyOnceWith("Explain limits");
+  expect(input).toHaveValue("");
+});
+
+it("queues a message with the Queue message button while a turn streams", () => {
+  const { input, onSend } = composer({ isStreaming: true, queueWhileStreaming: true });
+  fireEvent.click(screen.getByRole("button", { name: "Queue message" }));
+  expect(onSend).toHaveBeenCalledExactlyOnceWith("Explain limits");
+  expect(input).toHaveValue("");
+});
