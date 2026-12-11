@@ -166,6 +166,11 @@ def remove_raw_document(kb_dir: Path, file_path: Path) -> RawDocumentRemoval:
 
     ``file_path`` must already be sandbox-resolved under the KB's raw/ dir.
     """
+    with raw_staging_lock(kb_dir / "raw"):
+        return _remove_raw_document_locked(kb_dir, file_path)
+
+
+def _remove_raw_document_locked(kb_dir: Path, file_path: Path) -> RawDocumentRemoval:
     asset_store = VisualAssetStore(kb_dir)
     with ExitStack() as stack:
         locked = False

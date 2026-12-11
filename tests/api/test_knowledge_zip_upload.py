@@ -838,6 +838,176 @@ def test_folder_sync_waits_for_raw_staging_lock(tmp_path: Path) -> None:
     assert result[0].read_bytes() == b"data"
 
 
+def test_forked_process_does_not_inherit_reentrant_lock_ownership(tmp_path: Path) -> None:
+    import multiprocessing
+
+    if "fork" not in multiprocessing.get_all_start_methods():
+        pytest.skip("fork is unavailable")
+    ctx = multiprocessing.get_context("fork")
+    acquired = ctx.Event()
+    raw = tmp_path / "kb" / "raw"
+
+    def acquire():
+        with knowledge_router._kb_upload_lock(raw):
+            acquired.set()
+
+    with knowledge_router._kb_upload_lock(raw):
+        child = ctx.Process(target=acquire)
+        child.start()
+        assert not acquired.wait(0.5)
+    child.join(10)
+    if child.is_alive():
+        child.terminate()
+        child.join()
+        pytest.fail("child failed to acquire released lock")
+    assert child.exitcode == 0 and acquired.is_set()
+
+
+def test_nested_raw_staging_lock_does_not_deadlock(tmp_path: Path) -> None:
+    import multiprocessing
+
+    if "fork" not in multiprocessing.get_all_start_methods():
+        pytest.skip("fork is unavailable")
+    ctx = multiprocessing.get_context("fork")
+
+    def nested():
+        with knowledge_router._kb_upload_lock(tmp_path / "raw"):
+            with knowledge_router._kb_upload_lock(tmp_path / "raw"):
+                pass
+
+    process = ctx.Process(target=nested)
+    process.start()
+    process.join(3)
+    if process.is_alive():
+        process.terminate()
+        process.join()
+        pytest.fail("nested lock deadlocked")
+    assert process.exitcode == 0
+
+
+def test_move_waits_for_upload_rollback(tmp_path: Path, monkeypatch) -> None:
+    import threading
+
+    raw = tmp_path / "kb" / "raw"
+    (raw / "src").mkdir(parents=True)
+    (raw / "dst").mkdir()
+    (raw / "src" / "doc.md").write_bytes(b"committed")
+    staged, release, done = threading.Event(), threading.Event(), threading.Event()
+    original = knowledge_router._save_zip_archive
+
+    def pause(*args, **kwargs):
+        result = original(*args, **kwargs)
+        staged.set()
+        assert release.wait(10)
+        return result
+
+    monkeypatch.setattr(knowledge_router, "_save_zip_archive", pause)
+
+    def upload():
+        with pytest.raises(HTTPException):
+            _save_uploaded_files(
+                [
+                    _zip_upload("valid.zip", [("dst/doc.md", b"pending")]),
+                    _direct("bad.zip", b"bad"),
+                ],
+                raw,
+                allowed_extensions=ALLOWED,
+            )
+
+    result = []
+
+    def move():
+        try:
+            result.append(
+                knowledge_router._move_kb_file_with_ownership(
+                    raw.parent,
+                    knowledge_router.MoveFilePayload(source="src/doc.md", dest_folder="dst"),
+                )
+            )
+        except Exception as exc:
+            result.append(exc)
+        finally:
+            done.set()
+
+    a = threading.Thread(target=upload)
+    b = threading.Thread(target=move)
+    a.start()
+    try:
+        assert staged.wait(10)
+        b.start()
+        assert not done.wait(0.5)
+    finally:
+        release.set()
+        a.join(10)
+        if b.ident:
+            b.join(10)
+    assert done.is_set() and isinstance(result[0], dict), result
+    assert (raw / "dst" / "doc.md").read_bytes() == b"committed"
+
+
+def test_delete_waits_for_upload_rollback(tmp_path: Path, monkeypatch) -> None:
+    import asyncio
+    import threading
+
+    raw = tmp_path / "kb" / "raw"
+    raw.mkdir(parents=True)
+    staged, release, done = threading.Event(), threading.Event(), threading.Event()
+    original = knowledge_router._save_zip_archive
+
+    def pause(*args, **kwargs):
+        result = original(*args, **kwargs)
+        staged.set()
+        assert release.wait(10)
+        return result
+
+    monkeypatch.setattr(knowledge_router, "_save_zip_archive", pause)
+
+    class Manager:
+        base_dir = tmp_path
+
+        def get_knowledge_base_path(self, _):
+            return raw.parent
+
+    monkeypatch.setattr(knowledge_router, "_writable_kb", lambda name: (Manager(), name, None))
+    monkeypatch.setattr(knowledge_router, "_load_kb_entry_or_404", lambda *_: {})
+    monkeypatch.setattr(knowledge_router, "_assert_kb_writable_or_409", lambda *_: None)
+
+    def upload():
+        with pytest.raises(HTTPException):
+            _save_uploaded_files(
+                [
+                    _zip_upload("valid.zip", [("dst/doc.md", b"pending")]),
+                    _direct("bad.zip", b"bad"),
+                ],
+                raw,
+                allowed_extensions=ALLOWED,
+            )
+
+    result = []
+
+    def delete():
+        try:
+            result.append(asyncio.run(knowledge_router.delete_kb_file("kb", "dst/doc.md")))
+        except Exception as exc:
+            result.append(exc)
+        finally:
+            done.set()
+
+    a, b = threading.Thread(target=upload), threading.Thread(target=delete)
+    a.start()
+    try:
+        assert staged.wait(10)
+        b.start()
+        assert not done.wait(0.5)
+    finally:
+        release.set()
+        a.join(10)
+        if b.ident:
+            b.join(10)
+    assert done.is_set() and isinstance(result[0], HTTPException)
+    assert result[0].status_code == 404
+
+
 def test_upload_lock_blocks_a_second_batch_until_the_first_commits(tmp_path: Path) -> None:
     import threading
 

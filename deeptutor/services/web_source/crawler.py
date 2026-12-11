@@ -560,6 +560,18 @@ class CrawlDiff:
         return self.pages_added + self.pages_updated
 
 
+def _write_raw_page(raw_dir: Path, fname: str, content: str) -> Path | None:
+    from deeptutor.knowledge.staging import raw_staging_lock
+
+    with raw_staging_lock(raw_dir):
+        dest = _contained_path(raw_dir, fname)
+        if dest is None:
+            return None
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(content, encoding="utf-8")
+        return dest
+
+
 async def crawl_and_diff(
     source: dict,
     raw_dir: Path,
@@ -644,11 +656,9 @@ async def crawl_and_diff(
     for fname in added + updated:
         content = page_contents.get(fname, "")
         full_content = strip_leading_snapshot_provenance(content)
-        dest = _contained_path(raw_dir, fname)
+        dest = await asyncio.to_thread(_write_raw_page, raw_dir, fname, full_content)
         if dest is None:
             return CrawlDiff(ok=False, error=f"Unsafe page filename: {fname}", url=url)
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(full_content, encoding="utf-8")
         changed_paths.append(str(dest))
 
     # 5. Build navigation manifest. Deletions are deliberately left to the

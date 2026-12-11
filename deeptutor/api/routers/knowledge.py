@@ -3532,13 +3532,18 @@ async def create_kb_folder(kb_name: str, payload: CreateFolderPayload):
     manager, kb_name, _ = _writable_kb(kb_name)
     _assert_kb_writable_or_409(kb_name, _load_kb_entry_or_404(manager, kb_name))
     raw_dir = manager.get_knowledge_base_path(kb_name) / "raw"
-    subdir = _sanitize_rel_subdir(payload.path)
-    if not subdir:
-        raise HTTPException(status_code=400, detail="Folder name is required")
-    subdir = _existing_rel_path(raw_dir, subdir)
-    target = _safe_join_raw(raw_dir, subdir)
-    target.mkdir(parents=True, exist_ok=True)
-    return {"status": "ok", "path": subdir}
+    return await asyncio.to_thread(_create_kb_folder_locked, raw_dir, payload.path)
+
+
+def _create_kb_folder_locked(raw_dir: Path, path: str):
+    with _kb_upload_lock(raw_dir):
+        subdir = _sanitize_rel_subdir(path)
+        if not subdir:
+            raise HTTPException(status_code=400, detail="Folder name is required")
+        subdir = _existing_rel_path(raw_dir, subdir)
+        target = _safe_join_raw(raw_dir, subdir)
+        target.mkdir(parents=True, exist_ok=True)
+        return {"status": "ok", "path": subdir}
 
 
 @router.post("/knowledge-bases/{kb_name}/files/move")
@@ -3560,7 +3565,11 @@ def _move_kb_file_with_ownership(kb_dir: Path, payload: MoveFilePayload):
     from deeptutor.services.rag.pipelines.lightrag.write_lock import write_ownership
 
     try:
-        with write_ownership(kb_dir), VisualAssetStore(kb_dir).transaction():
+        with (
+            write_ownership(kb_dir),
+            _kb_upload_lock(kb_dir / "raw"),
+            VisualAssetStore(kb_dir).transaction(),
+        ):
             return _move_indexed_kb_file(kb_dir, payload)
     except IndexingPolicyError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -3768,25 +3777,32 @@ async def delete_kb_file(kb_name: str, filename: str):
     _assert_kb_writable_or_409(resolved_name, kb_entry)
 
     kb_dir = manager.get_knowledge_base_path(resolved_name)
-    raw_dir = kb_dir / "raw"
-    target = _resolve_raw_file_or_404(raw_dir, filename)
-
     provider = _validate_registered_provider(kb_entry.get("rag_provider") or DEFAULT_PROVIDER)
-    if provider in {PAGEINDEX_PROVIDER, PAGEINDEX_OSS_PROVIDER}:
-        from deeptutor.services.rag.factory import get_pipeline
+    return await asyncio.to_thread(
+        _delete_kb_file_locked,
+        Path(kb_dir),
+        filename,
+        provider,
+        resolved_name,
+        str(manager.base_dir),
+    )
 
-        await get_pipeline(provider, kb_base_dir=str(manager.base_dir)).remove_document(
-            resolved_name,
-            target.name,
-        )
-    # Source figures are dropped by remove_raw_document, the layer every
-    # deletion path (this route and both source syncs) shares.
-    removal = await asyncio.to_thread(remove_raw_document, Path(kb_dir), target)
-    return {
-        "status": "ok",
-        "path": removal.rel_path,
-        "was_indexed": removal.was_indexed,
-    }
+
+def _delete_kb_file_locked(kb_dir: Path, filename: str, provider: str, kb_name: str, base_dir: str):
+    with _kb_upload_lock(kb_dir / "raw"):
+        target = _resolve_raw_file_or_404(kb_dir / "raw", filename)
+        if provider in {PAGEINDEX_PROVIDER, PAGEINDEX_OSS_PROVIDER}:
+            from deeptutor.services.rag.factory import get_pipeline
+
+            asyncio.run(
+                get_pipeline(provider, kb_base_dir=base_dir).remove_document(kb_name, target.name)
+            )
+        removal = remove_raw_document(kb_dir, target)
+        return {
+            "status": "ok",
+            "path": removal.rel_path,
+            "was_indexed": removal.was_indexed,
+        }
 
 
 def _delete_kb(kb_name: str) -> dict[str, str]:

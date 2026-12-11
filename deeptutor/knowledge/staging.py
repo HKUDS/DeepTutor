@@ -14,6 +14,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 import hashlib
 import itertools
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -33,6 +34,18 @@ BASENAME_KEYED_PROVIDERS = frozenset({"lightrag", "pageindex", "pageindex-oss"})
 
 _staging_locks: dict[str, threading.RLock] = {}
 _staging_locks_guard = threading.Lock()
+_staging_local = threading.local()
+
+
+def _reset_staging_after_fork() -> None:
+    global _staging_locks_guard, _staging_local
+    _staging_locks.clear()
+    _staging_locks_guard = threading.Lock()
+    _staging_local = threading.local()
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_reset_staging_after_fork)
 
 
 @contextmanager
@@ -42,6 +55,16 @@ def raw_staging_lock(raw_dir: Path) -> Iterator[None]:
     with _staging_locks_guard:
         lock = _staging_locks.setdefault(key, threading.RLock())
     with lock:
+        held = getattr(_staging_local, "held", None)
+        if held is None:
+            held = _staging_local.held = {}
+        if key in held:
+            held[key] += 1
+            try:
+                yield
+            finally:
+                held[key] -= 1
+            return
         raw_dir.parent.mkdir(parents=True, exist_ok=True)
         with (raw_dir.parent / ".raw-staging.lock").open("a+b") as handle:
             if sys.platform == "win32":
@@ -60,18 +83,22 @@ def raw_staging_lock(raw_dir: Path) -> Iterator[None]:
                         if exc.errno not in (11, 13, 36):
                             raise
                         time.sleep(0.05)
+                held[key] = 1
                 try:
                     yield
                 finally:
+                    del held[key]
                     handle.seek(0)
                     msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
             else:
                 import fcntl
 
                 fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+                held[key] = 1
                 try:
                     yield
                 finally:
+                    del held[key]
                     fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
