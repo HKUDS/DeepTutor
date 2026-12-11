@@ -39,6 +39,7 @@ from deeptutor.services.session.pocketbase_store import (
     _json_loads,
     _to_float,
 )
+from deeptutor.services.session.protocol import ActiveTurnConflict
 
 pytestmark = pytest.mark.asyncio
 
@@ -851,3 +852,18 @@ async def test_update_summary_keeps_other_preferences(fake_pb) -> None:
         # through summary_up_to_msg_id, while the numeric column stays zero.
         assert session["summary_up_to_msg_id"] == assistant_id
         assert session["compressed_summary"] == "compressed"
+
+
+async def test_begin_turn_translates_unique_race(fake_pb, monkeypatch) -> None:
+    store = PocketBaseSessionStore()
+    with as_user("alice"):
+        await store.create_session(session_id="s_race", title="race")
+        collection = fake_pb.collection("turns")
+
+        def failed_create(_data):
+            raise RuntimeError("UNIQUE constraint failed: turns.session_id")
+
+        monkeypatch.setattr(collection, "create", failed_create)
+
+        with pytest.raises(ActiveTurnConflict):
+            await store.begin_turn("s_race", turn_id="t_race")

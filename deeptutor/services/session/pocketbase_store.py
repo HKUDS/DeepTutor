@@ -1530,7 +1530,18 @@ class PocketBaseSessionStore:
                 )
             )
 
-        await asyncio.to_thread(_create)
+        try:
+            await asyncio.to_thread(_create)
+        except Exception as exc:
+            # The partial unique index is the durable race guard: another
+            # worker can insert after our active-turn read. Translate that
+            # backend conflict into the same contract as SQLite.
+            message = str(exc).lower()
+            if "unique" in message or "constraint" in message:
+                raise ActiveTurnConflict(
+                    f"Session already has an active turn: {sid}"
+                ) from exc
+            raise
         return {
             "id": resolved_turn_id,
             "turn_id": resolved_turn_id,
