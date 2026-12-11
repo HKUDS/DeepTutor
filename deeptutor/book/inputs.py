@@ -225,7 +225,12 @@ def _format_quiz_entry(item: dict[str, Any]) -> str:
     q = _clip_text(str(item.get("question") or ""), 240)
     ans = _clip_text(str(item.get("correct_answer") or ""), 80)
     user_ans = _clip_text(str(item.get("user_answer") or ""), 80)
-    mark = "✓" if item.get("is_correct") else "✗"
+    result = str(item.get("result") or "").strip().lower()
+    if result in {"ungraded", "voided"}:
+        # Not a wrong answer: the attempt was never graded.
+        mark = "?"
+    else:
+        mark = "✓" if item.get("is_correct") else "✗"
     return f"- [{mark}] Q: {q}\n  A: {ans}\n  User: {user_ans or '(no attempt)'}"
 
 
