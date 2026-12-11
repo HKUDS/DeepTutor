@@ -157,6 +157,8 @@ export interface SendMessageOptions {
    *  sibling under this parent rather than appended to the session tail.
    *  ``null`` means "explicitly attach to the session root". */
   parentMessageId?: number | null;
+  /** Pin the conversation captured when the composer admitted the message. */
+  targetKey?: string;
   /** Which mastery question this message is answering. Set when the message
    *  came from a question card, so the backend can commit the answer to the
    *  engine before the tutor's first token instead of pairing a bare "C"
@@ -1790,6 +1792,7 @@ interface ChatContextValue {
     content: string,
     send: QueuedMessage["send"],
     steerable: boolean,
+    targetKey?: string,
   ) => void;
   /** Take a queued message back, from the running turn too if not yet read. */
   withdrawQueuedMessage: (id: string) => void;
@@ -3115,7 +3118,16 @@ export function ChatStateAdapterProvider({
         mime_type: a.mime_type,
       }));
       const currentState = stateRef.current;
-      let key = currentState.selectedKey;
+      let key = options?.targetKey ?? currentState.selectedKey;
+      if (options?.targetKey && (!key || !currentState.sessions[key])) {
+        // The draft may have been bound to its server id while the send was
+        // waiting on the reply-language PATCH.
+        const bound = Object.values(currentState.sessions).find(
+          (entry) => entry.boundFromKey === options.targetKey,
+        );
+        if (!bound) return false;
+        key = bound.key;
+      }
       if (!key) {
         key = makeDraftKey();
         dispatch({ type: "NEW_SESSION", key });
@@ -4288,8 +4300,20 @@ export function ChatStateAdapterProvider({
 
   // ── Messages sent while a turn runs ───────────────────────────
   const queueMessage = useCallback(
-    (content: string, send: QueuedMessage["send"], steerable: boolean) => {
-      const key = stateRef.current.selectedKey;
+    (
+      content: string,
+      send: QueuedMessage["send"],
+      steerable: boolean,
+      targetKey?: string,
+    ) => {
+      let key = targetKey ?? stateRef.current.selectedKey;
+      if (targetKey && (!key || !stateRef.current.sessions[key])) {
+        const bound = Object.values(stateRef.current.sessions).find(
+          (entry) => entry.boundFromKey === targetKey,
+        );
+        if (!bound) return;
+        key = bound.key;
+      }
       if (!key) return;
       dispatch({
         type: "QUEUE_MESSAGE",
