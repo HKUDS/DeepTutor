@@ -6923,5 +6923,10 @@
   "partners.invocationDeclined": "Đã từ chối",
   "Edit materials": "Chỉnh sửa tài liệu",
   "Changes apply from the next turn. Modules and progress are unchanged.": "Thay đổi có hiệu lực từ lượt tiếp theo. Các mô-đun và tiến độ không thay đổi.",
-  "Some attached materials are no longer available and will be removed when you save:": "Một số tài liệu đã đính kèm không còn khả dụng và sẽ bị xóa khi bạn lưu:"
+  "Some attached materials are no longer available and will be removed when you save:": "Một số tài liệu đã đính kèm không còn khả dụng và sẽ bị xóa khi bạn lưu:",
+  "Delete current page": "Xóa trang hiện tại",
+  "Import document": "Nhập tài liệu",
+  "The Markdown file is empty.": "Tệp Markdown trống.",
+  "Choose a Word, Markdown or PDF document.": "Chọn tài liệu Word, Markdown hoặc PDF.",
+  "No text was found in this PDF. For a scan, run OCR first.": "Không tìm thấy văn bản trong tệp PDF này. Với bản quét, hãy nhận dạng ký tự (OCR) trước."
 }

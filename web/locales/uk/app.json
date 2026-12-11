@@ -6959,5 +6959,10 @@
   "partners.invocationDeclined": "Відхилено",
   "Edit materials": "Редагувати матеріали",
   "Changes apply from the next turn. Modules and progress are unchanged.": "Зміни застосуються з наступного ходу. Модулі та прогрес не зміняться.",
-  "Some attached materials are no longer available and will be removed when you save:": "Деякі прикріплені матеріали більше недоступні й будуть видалені після збереження:"
+  "Some attached materials are no longer available and will be removed when you save:": "Деякі прикріплені матеріали більше недоступні й будуть видалені після збереження:",
+  "Delete current page": "Видалити поточну сторінку",
+  "Import document": "Імпортувати документ",
+  "The Markdown file is empty.": "Файл Markdown порожній.",
+  "Choose a Word, Markdown or PDF document.": "Виберіть документ Word, Markdown або PDF.",
+  "No text was found in this PDF. For a scan, run OCR first.": "У цьому PDF не знайдено тексту. Для сканованого документа спочатку виконайте розпізнавання тексту (OCR)."
 }

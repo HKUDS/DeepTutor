@@ -6941,5 +6941,10 @@
   "partners.invocationDeclined": "Rifiutato",
   "Edit materials": "Modifica materiali",
   "Changes apply from the next turn. Modules and progress are unchanged.": "Le modifiche si applicano dal turno successivo. Moduli e progressi restano invariati.",
-  "Some attached materials are no longer available and will be removed when you save:": "Alcuni materiali allegati non sono più disponibili e verranno rimossi al salvataggio:"
+  "Some attached materials are no longer available and will be removed when you save:": "Alcuni materiali allegati non sono più disponibili e verranno rimossi al salvataggio:",
+  "Delete current page": "Elimina la pagina corrente",
+  "Import document": "Importa documento",
+  "The Markdown file is empty.": "Il file Markdown è vuoto.",
+  "Choose a Word, Markdown or PDF document.": "Scegli un documento Word, Markdown o PDF.",
+  "No text was found in this PDF. For a scan, run OCR first.": "Nessun testo trovato in questo PDF. Per una scansione, esegui prima il riconoscimento ottico dei caratteri (OCR)."
 }
