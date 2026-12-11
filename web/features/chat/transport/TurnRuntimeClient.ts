@@ -393,7 +393,9 @@ export class TurnRuntimeClient {
     this.generation += 1;
     this.reconnectAttempt = 0;
     this.setState("connected");
-    if (this.turnId) {
+    // A terminal turn has nothing to resume. Reconnecting it would make the
+    // server synthesize a second DONE for an already-closed stream.
+    if (this.turnId && !this.terminalObserved) {
       this.sendNow(
         buildResumeTurn({ turnId: this.turnId, afterSeq: this.lastSeq }),
       );
@@ -513,6 +515,12 @@ export class TurnRuntimeClient {
     this.socket = null;
     this.clearReplayProbe();
     if (this.stopped) return;
+    if (this.terminalObserved) {
+      // Post-DONE grace socket: keep it for session_meta while it lives, but
+      // do not reopen a terminal stream after a network flap.
+      this.setState("idle");
+      return;
+    }
     this.setState(this.turnId ? "recovering" : "connecting");
     this.scheduleReconnect();
   }

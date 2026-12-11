@@ -310,6 +310,22 @@ test("mutations survive unrelated events and reconnects until their matching ack
   );
 });
 
+test("a terminal turn does not reconnect or resume after DONE", () => {
+  const { client, scheduler, sockets } = harness();
+  client.setResumeCursor("turn-1", 0);
+  client.connect();
+  sockets[0].open();
+  sockets[0].message(stream(1, "content"));
+  sockets[0].message(stream(2, "done"));
+
+  sockets[0].close();
+  scheduler.runNext();
+
+  assert.equal(sockets.length, 1);
+  assert.equal(client.state, "idle");
+  client.stop();
+});
+
 test("stopping cancels retries and idle hidden sessions do not reconnect", () => {
   const { client, scheduler, sockets } = harness();
   client.connect();
