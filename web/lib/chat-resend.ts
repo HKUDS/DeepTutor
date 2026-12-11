@@ -53,14 +53,14 @@ export function canRegenerateVisibleTail<T extends ChatBranchMessage>(
   // buildVisiblePath only walks one of them. Treat that flat shape as linear.
   const flat = messages.every(message => message.parentMessageId == null);
   const visibleTail = flat ? tail : visible[visible.length - 1];
-  if (
-    !tail ||
-    visibleTail !== tail ||
-    tail.role !== "assistant" ||
-    tail.failedSubmission
-  ) {
-    return false;
+  if (!tail || visibleTail !== tail) return false;
+  // An orphaned failed turn kept its persisted user row and never got an
+  // assistant reply: Resend regenerates that saved turn. It is not an unsent
+  // submission, so it must stay allowed.
+  if (tail.role === "user") {
+    return Boolean(tail.orphanedFailedTurn?.retryable);
   }
+  if (tail.role !== "assistant" || tail.failedSubmission) return false;
   const transcript = flat ? messages : visible;
   const user = [...transcript].reverse().find(message => message.role === "user");
   return Boolean(user && !user.failedSubmission);

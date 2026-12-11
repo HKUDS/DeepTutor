@@ -39,6 +39,19 @@ test("regenerate refuses when the flat tail is on a hidden branch", () => {
   assert.equal(canRegenerateVisibleTail(messages, { "2": 3 }), false);
 });
 
+test("regenerate allows an orphaned failed turn with a saved user row", () => {
+  const messages: Msg[] = [
+    { id: 1, role: "user", parentMessageId: null },
+    {
+      id: 2,
+      role: "user",
+      parentMessageId: 1,
+      orphanedFailedTurn: { retryable: true },
+    },
+  ] as Msg[];
+  assert.equal(canRegenerateVisibleTail(messages, { "1": 2 }), true);
+});
+
 test("regenerate refuses when the visible tail has no reply yet", () => {
   const messages: Msg[] = [
     { id: 1, role: "user", parentMessageId: null },
