@@ -12,6 +12,7 @@ const base =
     ? "/"
     : `/${rawBase.replace(/^\/+|\/+$/g, "")}`;
 const noindex = process.env.DOCS_NOINDEX === "1";
+const review = process.env.DOCS_REVIEW === "1";
 
 /**
  * When building under a non-root base path (for example GitHub Pages PR
@@ -249,6 +250,7 @@ export default defineConfig({
       components: {
         SiteTitle: "./src/components/SiteTitle.astro",
         SocialIcons: "./src/components/SocialIcons.astro",
+        ...(review ? { Banner: "./src/components/DocsReview.astro" } : {}),
       },
       // Product-domain groups. Legacy paths redirect to these slugs.
       sidebar: [

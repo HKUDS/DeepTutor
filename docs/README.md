@@ -228,6 +228,18 @@ checked static site for two days. A trusted upstream workflow downloads the
 artifact from that run and updates a named Cloudflare Worker Preview and one
 PR comment. Contributors can keep Pages disabled on their forks.
 
+Open a changed page or section directly from the comment. The latest preview
+URL follows successful deployments. The revision URL opens the build mentioned
+in the comment for as long as Cloudflare retains that deployment. If the
+current head is still building or fails, the comment labels the previous
+verified revision as such.
+
+In the preview toolbar, choose **Show changes** to highlight modified content
+and jump between changes. The default comparison uses the base of the merge
+checkout. When a previous verified preview is available, switch to **Since the
+previous preview** for a follow-up review. Review mode also lists deleted text and
+changed link destinations.
+
 [`DEPLOYMENT.md`](DEPLOYMENT.md#pr-preview-worker-setup) lists the environment,
 variables, secret, and repository variable an administrator has to fill in,
 and how to turn the integration off again. Nothing is configured today; the
@@ -237,7 +249,7 @@ To enable the integration:
 
 1. Put `.github/workflows/docs-worker-preview.yml` and its script on the
    **default branch** (required for workflow-run and scheduled events). Put the
-   Docs artifact step and close-event handler on the target docs branch too.
+   Docs build and artifact steps on the target docs branch too.
 2. Reserve a dedicated assets-only Worker for this repository's previews with a
    public workers.dev preview URL, no production bindings, and the `pr-N`
    namespace reserved for this workflow. In the upstream `docs-preview`
@@ -250,11 +262,14 @@ To enable the integration:
 3. Set the **repository variable** `DOCS_WORKER_PREVIEWS` to `true` after
    the above setup. Until then the Pages workflow handles previews as before.
 
-Test from a fork with Pages disabled: edit a sentence in a Chinese guide, open
-the PR, and follow the comment link. Push another edit and check the displayed
-PR head and rendered text. The site is built from GitHub's PR merge checkout.
-Close one test PR without merging and merge another. In both cases verify the
-named Preview and all its deployments disappear from the dedicated Worker.
+Test from a fork with Pages disabled. Edit a sentence in a Chinese guide, open
+the PR, and follow the section link. Check the highlighted text and the displayed
+SHA. Push another edit and check that the same comment is updated, the latest
+URL shows the new text, and the first revision URL still shows the original
+preview. Check the comparison against the first preview. Push a failing change
+to verify that the comment retains the last successful revision. Close one
+test PR without merging and merge another. Verify that each named Preview
+and its revision URLs are removed.
 
 Close handling is independent of changed paths. A daily sweep also checks the
 Worker's reserved preview names against GitHub. Re-run **Docs Worker preview**

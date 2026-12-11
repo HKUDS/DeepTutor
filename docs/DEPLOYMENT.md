@@ -114,7 +114,7 @@ curl -s -H "Authorization: Bearer $DOCS_PREVIEW_API_TOKEN" \
 A successful response has `"success": true`. An authentication or permission error here means the token or account ID is wrong; fix that before enabling anything. Listing the previews for a specific Worker is not a useful check before the first build, because the Worker does not exist yet.
 
 4. Set `DOCS_WORKER_PREVIEWS=true` and open or push to a docs pull request from a fork with Pages disabled.
-5. Check that the bot comment carries the preview links and the head SHA, that a second push updates the same comment, and that closing or merging removes `pr-<number>` from the Worker.
+5. Follow the [fork preview acceptance checks](README.md#upstream-worker-previews-for-docs-prs), including updating the preview twice, comparing against the previous revision, and verifying removal of the preview and its revision URLs.
 
 ### Turn it off
 

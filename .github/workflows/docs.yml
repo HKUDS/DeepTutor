@@ -67,6 +67,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && vars.DOCS_WORKER_PREVIEWS == 'true' && 2 || 1 }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v6
@@ -93,6 +95,9 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Test documentation review diffs
+        run: node --test tests/test_preview_review_diff.mjs
         env:
           ASTRO_TELEMETRY_DISABLED: "1"
 
@@ -101,10 +106,31 @@ jobs:
         env:
           ASTRO_TELEMETRY_DISABLED: "1"
           DOCS_NOINDEX: ${{ github.event_name == 'pull_request' && '1' || '0' }}
+          DOCS_REVIEW: ${{ github.event_name == 'pull_request' && vars.DOCS_WORKER_PREVIEWS == 'true' && '1' || '0' }}
 
       - name: Check built links
         working-directory: .
         run: python3 docs/scripts/check_docs.py links
+
+      - name: Prepare documentation review
+        if: github.event_name == 'pull_request' && vars.DOCS_WORKER_PREVIEWS == 'true'
+        working-directory: .
+        env:
+          ASTRO_TELEMETRY_DISABLED: "1"
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          baseline="$(mktemp -d)"
+          trap 'git worktree remove --force "$baseline" || true' EXIT
+          git worktree add --detach "$baseline" HEAD^1
+          if [ -f "$baseline/docs/package-lock.json" ] &&
+             (cd "$baseline/docs" && npm ci && DOCS_NOINDEX=1 npm run build); then
+            python3 docs/scripts/build_preview_review.py docs/dist "$baseline/docs/dist"
+          else
+            echo "::warning::The docs baseline could not be built. The preview will show the current site."
+            python3 docs/scripts/build_preview_review.py docs/dist
+          fi
 
       - name: Save checked site for the upstream preview
         if: github.event_name == 'pull_request' && vars.DOCS_WORKER_PREVIEWS == 'true'

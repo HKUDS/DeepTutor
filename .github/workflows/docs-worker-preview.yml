@@ -3,9 +3,9 @@ name: Docs Worker preview
 on:
   workflow_run:
     workflows: [Docs]
-    types: [completed]
+    types: [in_progress, completed]
   pull_request_target:
-    types: [closed]
+    types: [opened, synchronize, reopened, closed]
   schedule:
     - cron: "27 3 * * *"
   workflow_dispatch:
@@ -23,12 +23,11 @@ jobs:
       vars.DOCS_WORKER_PREVIEWS == 'true' &&
       (github.event_name != 'workflow_run' ||
        (github.event.workflow_run.event == 'pull_request' &&
-        github.event.workflow_run.path == '.github/workflows/docs.yml' &&
-        github.event.workflow_run.conclusion == 'success'))
+        github.event.workflow_run.path == '.github/workflows/docs.yml'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: docs-preview
-    # Queue the daily sweep and close events alongside uploads so none can race.
+    # Serialize status updates and cleanup with publication.
     concurrency:
       group: docs-worker-preview
       queue: max
@@ -42,6 +41,9 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
       - uses: actions/setup-node@v6
+        if: >-
+          github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+          github.event.action == 'closed' || github.event.workflow_run.conclusion == 'success'
         with:
           node-version: "22"
       - name: Reconcile Cloudflare preview with current PR state
