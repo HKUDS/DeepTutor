@@ -55,7 +55,7 @@ export function invalidateAuthStatusCache(): void {
   updateRecoveryPrincipal(null);
 }
 
-function broadcastAuthBoundary(): void {
+export function broadcastAuthBoundary(): void {
   // Notify other tabs to re-check the server, never convey/trust a principal
   // through shared browser storage. No private recovery records are deleted.
   if (typeof window === "undefined") return;
