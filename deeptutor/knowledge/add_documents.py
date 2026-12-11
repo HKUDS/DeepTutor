@@ -20,6 +20,7 @@ from deeptutor.knowledge.staging import (
     BASENAME_KEYED_PROVIDERS,
     basenames_in_kb,
     content_hash,
+    raw_staging_lock,
     stage_source,
 )
 from deeptutor.services.config import resolve_llm_runtime_config
@@ -593,6 +594,15 @@ class DocumentAdder:
         collapses into raw/'s top level and same-named files in different
         subfolders collide.
         """
+        with raw_staging_lock(self.raw_dir):
+            return self._add_documents_locked(source_files, allow_duplicates, source_root)
+
+    def _add_documents_locked(
+        self,
+        source_files: List[str],
+        allow_duplicates: bool,
+        source_root: str | Path | None,
+    ) -> List[Path]:
         logger.info(f"Validating documents for '{self.kb_name}'...")
 
         ingested_hashes = self.get_ingested_hashes()

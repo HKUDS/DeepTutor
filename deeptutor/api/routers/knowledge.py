@@ -6,7 +6,6 @@ Handles knowledge base CRUD operations, file uploads, and initialization.
 """
 
 import asyncio
-from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -16,7 +15,6 @@ import mimetypes
 import os
 from pathlib import Path
 import shutil
-import threading
 import traceback
 from typing import TYPE_CHECKING, Annotated, Any
 import unicodedata
@@ -61,6 +59,9 @@ from deeptutor.knowledge.staging import (
     BASENAME_KEYED_PROVIDERS,
     basenames_in_kb,
     stage_source,
+)
+from deeptutor.knowledge.staging import (
+    raw_staging_lock as _kb_upload_lock,
 )
 from deeptutor.logging import PROCESS_LOG_PRIVATE_ATTR
 from deeptutor.multi_user.context import (
@@ -412,27 +413,6 @@ def _remove_written(files: list[Path], dirs: list[Path]) -> None:
             folder.rmdir()
         except OSError:
             pass
-
-
-_upload_locks: dict[str, Any] = {}
-_upload_locks_guard = threading.Lock()
-
-
-@contextmanager
-def _kb_upload_lock(raw_dir: Path) -> Iterator[None]:
-    """Serialise uploads into one knowledge base, rollbacks included.
-
-    Without this, request B could find a file request A had just written,
-    report it as already present and hand it to indexing, and then A's
-    rollback would delete it. Holding the lock for the whole batch means a
-    file that B reuses was committed by an earlier request. The lock lives in
-    this process, which is the process serving the KB tree.
-    """
-    key = str(raw_dir.resolve())
-    with _upload_locks_guard:
-        lock = _upload_locks.setdefault(key, threading.RLock())
-    with lock:
-        yield
 
 
 @dataclass
@@ -3441,6 +3421,8 @@ def _resolve_raw_file_or_404(raw_dir: Path, filename: str) -> Path:
     except ValueError:
         raise HTTPException(status_code=403, detail="Access denied")
 
+    if not target.exists():
+        target = _safe_join_raw(raw_dir, _existing_rel_path(raw_dir, filename))
     if not target.exists() or not target.is_file():
         raise HTTPException(status_code=404, detail="File not found")
 
@@ -3595,8 +3577,15 @@ def _move_indexed_kb_file(kb_dir: Path, payload: MoveFilePayload):
     requested_dest = _sanitize_rel_subdir(payload.dest_folder)
     journal = kb_dir / ".pending-raw-move.json"
     pending = json.loads(journal.read_text(encoding="utf-8")) if journal.exists() else None
-    if (
+    request = {"source": source_rel, "dest_folder": requested_dest}
+    if pending is not None and pending.get("request") == request:
+        source_rel = pending["source"]
+        dest_folder = Path(pending["destination"]).parent.as_posix()
+        if dest_folder == ".":
+            dest_folder = ""
+    elif (
         pending is not None
+        and "request" not in pending
         and pending.get("source") == source_rel
         and Path(pending["destination"]).parent.as_posix() == (requested_dest or ".")
     ):
@@ -3617,16 +3606,20 @@ def _move_indexed_kb_file(kb_dir: Path, payload: MoveFilePayload):
         raise HTTPException(status_code=400, detail="Cannot move a folder into itself")
     new_rel = dest.relative_to(raw_dir.resolve()).as_posix()
     operation = {"source": source_rel, "destination": new_rel}
-    if pending is not None and pending != operation:
+    if pending is not None and (
+        pending.get("source") != source_rel
+        or pending.get("destination") != new_rel
+        or ("request" in pending and pending["request"] != request)
+    ):
         raise HTTPException(status_code=409, detail="Retry the unfinished file move first")
     if src.exists():
         if dest.exists():
             raise HTTPException(status_code=409, detail="Destination already exists")
         dest_dir.mkdir(parents=True, exist_ok=True)
         if pending is None:
-            atomic_write_json(journal, operation)
+            atomic_write_json(journal, {**operation, "request": request})
         shutil.move(str(src), str(dest))
-    elif pending != operation or not dest.exists():
+    elif pending is None or not dest.exists():
         raise HTTPException(status_code=404, detail="Source not found")
 
     # Each index rewrite maps old to new and can be resumed after a partial write.

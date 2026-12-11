@@ -22,6 +22,16 @@ INGRESS_DIRNAME = "deeptutor_ingress"
 PENDING_DIRNAME = "pending"
 BUNDLES_DIRNAME = "bundles"
 MANIFEST_FILENAME = "manifest.json"
+BUNDLE_SUFFIX = ".bundle"
+
+
+def _bundle_name(canonical_name: str) -> str:
+    # Keep existing bundle paths where possible, and use a bounded key for
+    # names that cannot fit beside the suffix on a 255-byte filesystem.
+    if len(canonical_name.encode("utf-8")) <= 255 - len(BUNDLE_SUFFIX.encode("utf-8")):
+        return canonical_name + BUNDLE_SUFFIX
+    digest = hashlib.sha256(canonical_name.encode("utf-8")).hexdigest()
+    return f".long/{digest}{BUNDLE_SUFFIX}"
 
 
 class IngressError(RuntimeError):
@@ -193,7 +203,8 @@ def freeze_document(working_dir: Path, source: Path, parsed: ParsedDocument) -> 
     bundles.mkdir(parents=True, exist_ok=True)
     staged_source = pending / canonical_name
     archived_source = pending / "__parsed__" / canonical_name
-    final_bundle = bundles / f"{canonical_name}.bundle"
+    final_bundle = bundles / _bundle_name(canonical_name)
+    final_bundle.parent.mkdir(parents=True, exist_ok=True)
     if staged_source.exists() or archived_source.exists() or final_bundle.exists():
         raise IngressError(f"Canonical basename already exists in this version: {canonical_name}")
 
@@ -305,7 +316,7 @@ def load_verified_bundle(working_dir: Path, canonical_name: str) -> tuple[dict[s
     """Load and digest-verify one published bundle by canonical basename."""
     if Path(canonical_name).name != canonical_name or Path(canonical_name).is_absolute():
         raise IngressError(f"Invalid canonical basename: {canonical_name!r}")
-    bundle = bundles_root(working_dir) / f"{canonical_name}.bundle"
+    bundle = bundles_root(working_dir) / _bundle_name(canonical_name)
     manifest_path = bundle / MANIFEST_FILENAME
     manifest = json.loads(
         _contained_regular_file(bundle, manifest_path, label="manifest").read_text(encoding="utf-8")

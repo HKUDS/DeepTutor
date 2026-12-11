@@ -598,6 +598,43 @@ def test_move_resolves_nfd_source_and_folder_named_in_nfc(tmp_path: Path) -> Non
     assert sorted(p.name for p in raw.iterdir()) == sorted(["Ziel", nfd_folder])
 
 
+def test_upload_prefers_exact_unicode_destination(tmp_path: Path) -> None:
+    raw = tmp_path / "raw"
+    nfd, nfc = "U\u0308bung", "\u00dcbung"
+    for folder in (nfd, nfc):
+        (raw / folder).mkdir(parents=True)
+    _save_uploaded_files(
+        [_direct("doc.md", b"data")], raw, allowed_extensions=ALLOWED, dest_subdir=nfd
+    )
+    assert (raw / nfd / "doc.md").read_bytes() == b"data"
+    assert not (raw / nfc / "doc.md").exists()
+
+
+def test_create_folder_prefers_exact_unicode_parent(tmp_path: Path, monkeypatch) -> None:
+    import asyncio
+
+    raw = tmp_path / "kb" / "raw"
+    nfd, nfc = "U\u0308bung", "\u00dcbung"
+    for folder in (nfd, nfc):
+        (raw / folder).mkdir(parents=True)
+
+    class Manager:
+        def get_knowledge_base_path(self, _name):
+            return raw.parent
+
+    monkeypatch.setattr(knowledge_router, "_writable_kb", lambda name: (Manager(), name, None))
+    monkeypatch.setattr(knowledge_router, "_load_kb_entry_or_404", lambda *_: {})
+    monkeypatch.setattr(knowledge_router, "_assert_kb_writable_or_409", lambda *_: None)
+    result = asyncio.run(
+        knowledge_router.create_kb_folder(
+            "kb", knowledge_router.CreateFolderPayload(path=f"{nfd}/new")
+        )
+    )
+    assert result["path"] == f"{nfd}/new"
+    assert (raw / nfd / "new").is_dir()
+    assert not (raw / nfc / "new").exists()
+
+
 def test_move_prefers_exact_unicode_source_and_destination(tmp_path: Path) -> None:
     kb_dir = tmp_path / "kb"
     raw = kb_dir / "raw"
@@ -637,6 +674,168 @@ def test_resume_move_uses_recorded_exact_unicode_paths(tmp_path: Path, monkeypat
     knowledge_router._move_indexed_kb_file(kb_dir, payload)
     assert (raw / "dest" / nfd / "old.md").read_bytes() == b"nfd"
     assert (raw / nfc / "old.md").read_bytes() == b"nfc"
+
+
+def _race_upload_worker(raw, first, staged, release, started, done, results):
+    try:
+        if first:
+            original = knowledge_router._save_zip_archive
+
+            def pause_after_first(*args, **kwargs):
+                result = original(*args, **kwargs)
+                staged.set()
+                if not release.wait(15):
+                    raise RuntimeError("timed out waiting for release")
+                return result
+
+            knowledge_router._save_zip_archive = pause_after_first
+            files = [
+                _zip_upload("valid.zip", [("one/doc.md", b"data")]),
+                _direct("bad.zip", b"invalid"),
+            ]
+        else:
+            files = [_zip_upload("valid.zip", [("one/doc.md", b"data")])]
+        started.set()
+        _, paths = _save_uploaded_files(files, Path(raw), allowed_extensions=ALLOWED)
+        results.put((first, "ok", paths))
+    except Exception as exc:
+        results.put((first, type(exc).__name__, []))
+    finally:
+        done.set()
+
+
+def test_resume_move_with_normalized_fallback_uses_journal_paths(
+    tmp_path: Path, monkeypatch
+) -> None:
+    kb_dir = tmp_path / "kb"
+    raw = kb_dir / "raw"
+    nfd, nfc = "U\u0308bung", "\u00dcbung"
+    (raw / nfd).mkdir(parents=True)
+    (raw / nfd / "doc.md").write_bytes(b"data")
+    original = knowledge_router.relocate_raw_document_metadata
+
+    def fail(*_args):
+        raise RuntimeError("interrupted")
+
+    monkeypatch.setattr(knowledge_router, "relocate_raw_document_metadata", fail)
+    payload = knowledge_router.MoveFilePayload(source=nfc, dest_folder="dest")
+    with pytest.raises(RuntimeError, match="interrupted"):
+        knowledge_router._move_indexed_kb_file(kb_dir, payload)
+    (raw / nfc).mkdir()
+    (raw / nfc / "doc.md").write_bytes(b"other")
+    monkeypatch.setattr(knowledge_router, "relocate_raw_document_metadata", original)
+    knowledge_router._move_indexed_kb_file(kb_dir, payload)
+    assert (raw / "dest" / nfd / "doc.md").read_bytes() == b"data"
+    assert (raw / nfc / "doc.md").read_bytes() == b"other"
+
+
+def test_delete_lookup_prefers_exact_then_unique_unicode_fallback(tmp_path: Path) -> None:
+    raw = tmp_path / "raw"
+    nfd, nfc = "U\u0308bung", "\u00dcbung"
+    (raw / nfd).mkdir(parents=True)
+    (raw / nfd / "doc.md").write_bytes(b"nfd")
+    assert knowledge_router._resolve_raw_file_or_404(raw, f"{nfc}/doc.md").read_bytes() == b"nfd"
+    (raw / nfc).mkdir()
+    (raw / nfc / "doc.md").write_bytes(b"nfc")
+    assert knowledge_router._resolve_raw_file_or_404(raw, f"{nfd}/doc.md").read_bytes() == b"nfd"
+    assert knowledge_router._resolve_raw_file_or_404(raw, f"{nfc}/doc.md").read_bytes() == b"nfc"
+
+
+def test_rollback_does_not_remove_other_process_upload(tmp_path: Path) -> None:
+    import multiprocessing
+
+    if "fork" not in multiprocessing.get_all_start_methods():
+        pytest.skip("requires fork to coordinate the test upload hooks")
+    ctx = multiprocessing.get_context("fork")
+    staged, release, started_a, started_b, done_a, done_b = [ctx.Event() for _ in range(6)]
+    results = ctx.Queue()
+    raw = tmp_path / "kb" / "raw"
+    raw.mkdir(parents=True)
+    a = ctx.Process(
+        target=_race_upload_worker, args=(raw, True, staged, release, started_a, done_a, results)
+    )
+    b = ctx.Process(
+        target=_race_upload_worker, args=(raw, False, staged, release, started_b, done_b, results)
+    )
+    try:
+        a.start()
+        assert staged.wait(15)
+        assert (raw / "one" / "doc.md").is_file()
+        b.start()
+        assert started_b.wait(15)
+        assert not done_b.wait(1), "second process adopted an uncommitted file"
+    finally:
+        release.set()
+        a.join(20)
+        if b.pid:
+            b.join(20)
+        for process in (a, b):
+            if process.is_alive():
+                process.terminate()
+                process.join()
+    assert done_a.is_set() and done_b.is_set()
+    outcome = {entry[0]: entry for entry in (results.get(timeout=5), results.get(timeout=5))}
+    assert outcome[True][1] == "HTTPException"
+    assert outcome[False][1] == "ok"
+    assert len(outcome[False][2]) == 1
+    assert Path(outcome[False][2][0]).read_bytes() == b"data"
+
+
+def test_initial_copy_waits_for_raw_staging_lock(tmp_path: Path) -> None:
+    import threading
+
+    from deeptutor.knowledge.initializer import KnowledgeBaseInitializer
+
+    raw = tmp_path / "kb" / "raw"
+    raw.mkdir(parents=True)
+    source = tmp_path / "source.md"
+    source.write_bytes(b"data")
+    initializer = KnowledgeBaseInitializer.__new__(KnowledgeBaseInitializer)
+    initializer.raw_dir = raw
+    done = threading.Event()
+    result = []
+
+    def copy():
+        result.extend(initializer.copy_documents([str(source)]))
+        done.set()
+
+    with knowledge_router._kb_upload_lock(raw):
+        worker = threading.Thread(target=copy)
+        worker.start()
+        assert not done.wait(0.5)
+    worker.join(timeout=10)
+    assert done.is_set()
+    assert Path(result[0]).read_bytes() == b"data"
+
+
+def test_folder_sync_waits_for_raw_staging_lock(tmp_path: Path) -> None:
+    import threading
+
+    from deeptutor.knowledge.add_documents import DocumentAdder
+
+    raw = tmp_path / "kb" / "raw"
+    raw.mkdir(parents=True)
+    source = tmp_path / "source.md"
+    source.write_bytes(b"data")
+    adder = DocumentAdder.__new__(DocumentAdder)
+    adder.raw_dir = raw
+    adder.metadata_file = tmp_path / "kb" / "metadata.json"
+    adder.kb_name = "kb"
+    adder.rag_provider = "lightrag"
+    done = threading.Event()
+    result = []
+
+    def sync():
+        result.extend(adder.add_documents([str(source)]))
+        done.set()
+
+    with knowledge_router._kb_upload_lock(raw):
+        worker = threading.Thread(target=sync)
+        worker.start()
+        assert not done.wait(0.5)
+    worker.join(timeout=10)
+    assert done.is_set()
+    assert result[0].read_bytes() == b"data"
 
 
 def test_upload_lock_blocks_a_second_batch_until_the_first_commits(tmp_path: Path) -> None:
@@ -734,6 +933,45 @@ def test_long_collision_names_reach_real_lightrag_staging(tmp_path: Path, monkey
     )
     assert failures == {}
     assert len(staged) == 2
+
+
+def test_maximum_stored_names_stage_and_enumerate_in_lightrag(tmp_path: Path, monkeypatch) -> None:
+    from deeptutor.services.parsing.types import ParsedDocument
+    from deeptutor.services.rag.pipelines.lightrag import config, ingress, storage
+    from deeptutor.services.rag.pipelines.lightrag.pipeline import LightRagPipeline
+
+    class ParseService:
+        def parse(self, path):
+            return ParsedDocument(
+                markdown=Path(path).read_text(),
+                engine="text_only",
+                source_hash="h",
+                parser_signature="s",
+            )
+
+    monkeypatch.setattr("deeptutor.services.parsing.get_parse_service", ParseService)
+    monkeypatch.setattr(config, "vision_model_available", lambda: False)
+    basename = "a" * 252 + ".md"
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    _, paths = _save_uploaded_files(
+        [_zip_upload("docs.zip", [(f"one/{basename}", b"one"), (f"two/{basename}", b"two")])],
+        raw,
+        allowed_extensions=ALLOWED,
+        basename_unique=True,
+    )
+    assert len(paths) == 2
+    assert all(len(Path(path).name.encode()) == 255 for path in paths)
+    version = tmp_path / "version"
+    pipeline = LightRagPipeline(kb_base_dir=str(tmp_path / "kb"))
+    staged, failures = pipeline._stage_documents(version, paths, vision_available=False)
+    assert failures == {}
+    assert len(staged) == 2
+    for item in staged:
+        assert len(item.bundle_dir.name.encode()) <= 255
+        manifest, _ = ingress.load_verified_bundle(version, item.canonical_name)
+        assert manifest["canonical_filename"] == item.canonical_name
+    assert storage._parser_inputs(version) == [{"engine": "text_only", "parser_signature": "s"}]
 
 
 def test_without_basename_keying_folders_keep_their_notes(tmp_path: Path) -> None:

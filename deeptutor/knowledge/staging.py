@@ -11,10 +11,15 @@ indexed only the last one, silently losing the rest (#2041).
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import hashlib
 import itertools
 from pathlib import Path
 import shutil
+import sys
+import threading
+import time
+from typing import Iterator
 
 from deeptutor.utils.filenames import NAME_MAX_BYTES, fit_filename_bytes
 
@@ -24,6 +29,50 @@ from deeptutor.utils.filenames import NAME_MAX_BYTES, fit_filename_bytes
 # document twice and drops the other. Values mirror the provider ids in
 # ``deeptutor.services.rag.factory``; tests keep the two in sync.
 BASENAME_KEYED_PROVIDERS = frozenset({"lightrag", "pageindex", "pageindex-oss"})
+
+
+_staging_locks: dict[str, threading.RLock] = {}
+_staging_locks_guard = threading.Lock()
+
+
+@contextmanager
+def raw_staging_lock(raw_dir: Path) -> Iterator[None]:
+    """Serialize staging and rollback across threads and server processes."""
+    key = str(raw_dir.resolve())
+    with _staging_locks_guard:
+        lock = _staging_locks.setdefault(key, threading.RLock())
+    with lock:
+        raw_dir.parent.mkdir(parents=True, exist_ok=True)
+        with (raw_dir.parent / ".raw-staging.lock").open("a+b") as handle:
+            if sys.platform == "win32":
+                import msvcrt
+
+                handle.seek(0, 2)
+                if handle.tell() == 0:
+                    handle.write(b"\0")
+                    handle.flush()
+                while True:
+                    try:
+                        handle.seek(0)
+                        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                        break
+                    except OSError as exc:
+                        if exc.errno not in (11, 13, 36):
+                            raise
+                        time.sleep(0.05)
+                try:
+                    yield
+                finally:
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+                try:
+                    yield
+                finally:
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
 def basenames_in_kb(raw_dir: Path) -> set[str]:
