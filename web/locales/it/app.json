@@ -3553,6 +3553,8 @@
   "Start a new session": "Inizia una nuova sessione",
   "Your tutor adapts to your answers. Begin with a quick check, an intuitive explanation, or a challenge.": "Il tuo tutor si adatta alle tue risposte. Inizia con un controllo rapido, una spiegazione intuitiva o una sfida.",
   "Spaced review": "Recensione distanziata",
+  "Attempts ({{correct}}/{{effective}} effective, {{voided}} voided)": "Tentativi ({{correct}}/{{effective}} validi, {{voided}} annullati)",
+  "voided": "Annullato",
   "Not scheduled": "Non programmato",
   "Your explanation": "La tua spiegazione",
   "(prompt unavailable)": "(richiesta non disponibile)",

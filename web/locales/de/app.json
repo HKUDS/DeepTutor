@@ -3439,6 +3439,8 @@
   "Start a new session": "Neue Einheit starten",
   "Your tutor adapts to your answers. Begin with a quick check, an intuitive explanation, or a challenge.": "Dein Tutor passt sich deinen Antworten an. Beginne mit einem kurzen Check, einer intuitiven Erklärung oder einer Herausforderung.",
   "Spaced review": "Verteilte Wiederholung",
+  "Attempts ({{correct}}/{{effective}} effective, {{voided}} voided)": "Versuche ({{correct}}/{{effective}} wirksam, {{voided}} ungültig)",
+  "voided": "Ungültig",
   "Not scheduled": "Nicht geplant",
   "Your explanation": "Deine Erklärung",
   "(prompt unavailable)": "(Prompt nicht verfügbar)",

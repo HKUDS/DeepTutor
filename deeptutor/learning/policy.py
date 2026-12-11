@@ -535,19 +535,30 @@ def objective_report(
     if kp is None:
         return None
 
+    # Voided attempts stay visible for the audit trail but are excluded from
+    # every effective count: after a repair there may be no live evidence at
+    # all, and counting the voided record as a correct answer was how a
+    # fully-voided question still showed "1/1 correct" (#3226). ``result``
+    # (correct/partial/incorrect) travels to the UI so a partial answer no
+    # longer collapses into a plain incorrect red cross.
+    raw_attempts = [
+        attempt for attempt in progress.quiz_attempts if attempt.knowledge_point_id == kp_id
+    ]
     attempts = [
         {
             "question_id": attempt.question_id,
+            "result": attempt.result or ("correct" if attempt.is_correct else "incorrect"),
             "is_correct": attempt.is_correct,
-            "result": attempt.result,
             "independent": attempt.independent,
             "answer": str(attempt.user_answer or ""),
             "error_type": attempt.error_type.value if attempt.error_type else "",
             "at": attempt.timestamp,
+            "voided": attempt.voided,
+            "void_reason": attempt.void_reason,
         }
-        for attempt in progress.quiz_attempts
-        if attempt.knowledge_point_id == kp_id and not attempt.voided
+        for attempt in raw_attempts
     ]
+    effective = [a for a in raw_attempts if not a.voided]
     state = progress.repetition_states.get(kp_id)
     due_at = next(
         (task.due_at for task in progress.review_queue if task.knowledge_point_id == kp_id),
@@ -573,7 +584,8 @@ def objective_report(
         "mastery": round(display_mastery(progress, kp), 3),
         "threshold": round(gate_threshold(kp.type), 3),
         "attempts": attempts,
-        "correct_count": sum(1 for attempt in attempts if attempt["is_correct"]),
+        "correct_count": sum(1 for attempt in effective if attempt.result == "correct"),
+        "attempt_count": len(effective),
         # The learner's own words, kept as the evidence behind a qualitative pass.
         "explanation": progress.feynman_explanations.get(kp_id, ""),
         "explained": progress.explained_objectives.get(kp_id),

@@ -3120,6 +3120,8 @@
   "Start a new session": "Démarrer une nouvelle session",
   "Your tutor adapts to your answers. Begin with a quick check, an intuitive explanation, or a challenge.": "Votre tuteur s'adapte à vos réponses. Commencez par un contrôle rapide, une explication intuitive ou un défi.",
   "Spaced review": "Révision espacée",
+  "Attempts ({{correct}}/{{effective}} effective, {{voided}} voided)": "Tentatives ({{correct}}/{{effective}} efficaces, {{voided}} annulées)",
+  "voided": "Annulée",
   "Not scheduled": "Non planifié",
   "Your explanation": "Votre explication",
   "(prompt unavailable)": "(invite indisponible)",

@@ -3339,6 +3339,8 @@
   "Start a new session": "Почати нову сесію",
   "Your tutor adapts to your answers. Begin with a quick check, an intuitive explanation, or a challenge.": "Ваш тьютор підлаштовується під ваші відповіді. Почніть із швидкої перевірки, інтуїтивного пояснення або виклику.",
   "Spaced review": "Інтервальне повторення",
+  "Attempts ({{correct}}/{{effective}} effective, {{voided}} voided)": "Спроби ({{correct}}/{{effective}} дієвих, {{voided}} анульово)",
+  "voided": "Анульово",
   "Not scheduled": "Не заплановано",
   "Your explanation": "Ваше пояснення",
   "(prompt unavailable)": "(промпт недоступний)",

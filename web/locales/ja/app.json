@@ -3424,6 +3424,8 @@
   "Start a new session": "新しいセッションを開始",
   "Your tutor adapts to your answers. Begin with a quick check, an intuitive explanation, or a challenge.": "チューターはあなたの回答に合わせて調整します。簡単なチェック、直感的な説明、またはチャレンジから始めましょう。",
   "Spaced review": "間隔反復復習",
+  "Attempts ({{correct}}/{{effective}} effective, {{voided}} voided)": "解答 ({{correct}}/{{effective}} 件有効、{{voided}} 件無効)",
+  "voided": "無効",
   "Not scheduled": "スケジュールなし",
   "Your explanation": "あなたの説明",
   "(prompt unavailable)": "（プロンプトを利用できません）",
