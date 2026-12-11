@@ -102,6 +102,12 @@ export function buildRule(rule: RecurrenceRule, allDay: boolean): string {
   if (rule.interval > 1) parts.push(`INTERVAL=${rule.interval}`)
   if (rule.freq === 'WEEKLY' && rule.byDay.length)
     parts.push(`BYDAY=${rule.byDay.map(day => WEEKDAY_CODES[day]).join(',')}`)
+  if (
+    (rule.freq === 'MONTHLY' || rule.freq === 'YEARLY') &&
+    rule.byDay.length &&
+    !rule.monthlyWeekday
+  )
+    parts.push(`BYDAY=${rule.byDay.map(day => WEEKDAY_CODES[day]).join(',')}`)
   if (rule.freq === 'MONTHLY' && rule.monthlyWeekday)
     parts.push(`BYDAY=${rule.monthlyWeekday.ordinal}${WEEKDAY_CODES[rule.monthlyWeekday.weekday]}`)
   if (rule.end.kind === 'count') parts.push(`COUNT=${rule.end.count}`)
