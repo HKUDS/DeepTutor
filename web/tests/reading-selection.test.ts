@@ -99,14 +99,10 @@ test("cleanQuote bounds an enormous selection", () => {
 });
 
 test("cleanQuote never leaves half a surrogate pair at the limit", () => {
-  assert.equal(cleanQuote("a😀", 2), "a");
-  const clipped = cleanQuote("a" + "😀".repeat(2000), 2001);
-  assert.equal(/[\uD800-\uDBFF]$/.test(clipped), false);
-});
-
-test("cleanQuote does not split a surrogate pair at the limit", () => {
   assert.equal(cleanQuote("a" + "😀", 2), "a");
   assert.equal(cleanQuote("a" + "😀", 3), "a😀");
+  const clipped = cleanQuote("a" + "😀".repeat(2000), 2001);
+  assert.equal(/[\uD800-\uDBFF]$/.test(clipped), false);
 });
 
 test("cleanQuote tolerates empty input", () => {

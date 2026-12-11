@@ -24,15 +24,6 @@ test("selection and quote clipping keep surrogate pairs whole", () => {
   assert.equal(/[\uD800-\uDBFF]$/.test(quote.text), false);
 });
 
-test("selection and quote clipping keep surrogate pairs whole", () => {
-  const selected = normalizeSelectedText("a" + "😀".repeat(7000));
-  assert.equal(/[\uD800-\uDBFF]$/.test(selected), false);
-
-  const quote = quoteAttachment("a" + "😀".repeat(7000));
-  assert.ok(quote);
-  assert.equal(/[\uD800-\uDBFF]$/.test(quote.text), false);
-});
-
 test("wrapLatexSource matches Markdown math delimiters", () => {
   assert.equal(wrapLatexSource("a^2", false), "$a^2$");
   assert.equal(
