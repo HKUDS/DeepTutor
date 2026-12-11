@@ -85,3 +85,23 @@ def test_un_annotated_k3_variant_keeps_a_large_window() -> None:
     """Future K3 ids without a table entry must not drop to the 16k guess."""
     assert looks_like_large_context_model("k3.2-flash") is True
     assert resolve_effective_context_window(model="k3.2-flash") == LARGE_CONTEXT_MODEL_DEFAULT
+
+
+@pytest.mark.parametrize(
+    ("model", "expected"),
+    [
+        ("sensenova-6.8-flash-lite", 131_072),
+        ("agnes-3.0-flash", 131_072),
+        ("agnes-3.0-pro", 131_072),
+        ("provider/agnes-3.0-pro", 131_072),
+    ],
+)
+def test_sensenova_and_agnes_known_windows(model: str, expected: int) -> None:
+    assert known_context_window(model) == expected
+    assert resolve_effective_context_window(model=model) == expected
+
+
+@pytest.mark.parametrize("model", ["sensenova-7.0-pro", "agnes-3.5-flash"])
+def test_un_annotated_sensenova_and_agnes_keep_a_large_window(model: str) -> None:
+    assert looks_like_large_context_model(model) is True
+    assert resolve_effective_context_window(model=model) == LARGE_CONTEXT_MODEL_DEFAULT

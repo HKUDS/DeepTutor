@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "Learning",
+  "summary": "Teaches any topic in adaptive sessions: probes prior knowledge, calibrates depth and format, and checks retention before advancing. Use when the user says teach me, explain this, ELI5, break it down, or help me understand or study something, when an explanation is not landing (re-asks, blank answers, \"makes sense\" with no follow-through), when material learned earlier keeps getting forgotten, when practice answers are confidently wrong, or when pacing study before an exam or deadline. Not for building a multi-week study plan or curriculum tracker, and not for authoring flashcard decks.",
+  "category": "academics",
+  "tags": [
+    "learning",
+    "adaptive-learning",
+    "pedagogy"
+  ],
+  "version": "1.0.6",
+  "license": "MIT-0",
+  "created_at": 1785341196924,
+  "updated_at": 1785381464468,
+  "stats": {
+    "downloads": 377,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 3
+  },
+  "registry_release": {
+    "slug": "clawhub-learning",
+    "version": "1.0.5",
+    "sha256": "e7d4e3e54b4380d7dcb9b5a7610de0741c79a1faae8977997fa1ad67fc0679e6",
+    "bundled": true,
+    "versions": [
+      "1.0.5",
+      "1.0.4",
+      "1.0.3"
+    ],
+    "dist_tags": {
+      "latest": "1.0.5"
+    },
+    "owner": "deeptutor"
+  }
+}

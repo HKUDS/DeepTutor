@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "language-tutor-en",
+  "summary": "Use when coaching English speaking or writing skills: correcting grammar, improving sentence fluency, expanding vocabulary, practicing conversations, preparing for IELTS/TOEFL writing, polishing emails or essays, and building daily English habits. Best for Chinese learners targeting professional English.\n",
+  "category": "academics",
+  "tags": [
+    "english",
+    "speaking",
+    "writing",
+    "grammar",
+    "vocabulary"
+  ],
+  "version": "1.0.1",
+  "license": "MIT-0",
+  "created_at": 1785384784873,
+  "updated_at": 1785384784873,
+  "stats": {
+    "downloads": 353,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "clawhub-language-tutor-en",
+    "version": "1.0.0",
+    "sha256": "8d56eedb16aaff8d5f7179c4052a8dd1386a8f2b1df534090007400b00b5d81c",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "deeptutor"
+  }
+}
