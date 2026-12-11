@@ -235,6 +235,7 @@ export default function NoteLearningContent({
                 explanation: String(question.explanation || ''),
                 user_answer: args.userAnswer,
                 is_correct: args.isCorrect,
+                ...(args.isCorrect === undefined ? { result: 'ungraded' as const } : {}),
                 material_title: document.title,
               }).catch(e => setError(String(e)))
             }}

@@ -366,6 +366,19 @@ def test_normalize_choice_explicit_labels(answer: str, expected: str) -> None:
     assert result["correct_answer"] == expected
 
 
+def test_normalize_choice_ambiguous_label_text_is_not_resolved() -> None:
+    template = QuizTemplate(question_id="q_1", topic="t", question_type="choice", difficulty="easy")
+    payload = {
+        "options": {"A": "B) Madrid", "B": "Paris", "C": "Madrid", "D": "Rome"},
+        "correct_answer": "B) Madrid",
+    }
+    result = QuestionPipeline._normalize_quiz_payload(template, payload)
+    assert result["correct_answer"] == "B) Madrid"
+    assert "choice_correct_answer_must_be_option_key" in QuestionPipeline._collect_quiz_issues(
+        template, result
+    )
+
+
 def test_collect_issues_choice_missing_keys() -> None:
     template = QuizTemplate(question_id="q_1", topic="t", question_type="choice", difficulty="easy")
     payload = {

@@ -231,12 +231,21 @@ function getAssessment(
   answer: AnswerState,
   verdict: QuizVerdict | null | undefined,
 ) {
+  const objective = hasObjectiveKey(question);
+  if (isMultipleChoice(question) && !objective && !verdict?.final) {
+    return { is_correct: false, result: "ungraded" as const };
+  }
   return resolveQuizAssessment({
     exactCorrect: isAnswerCorrect(question, answer),
-    objective: hasObjectiveKey(question),
+    objective,
     hasImages: answer.images.length > 0,
     verdict,
   });
+}
+
+function assessmentCorrectness(assessment: ReturnType<typeof getAssessment>): boolean | null {
+  if (assessment.result === "ungraded" || assessment.result === "partial") return null;
+  return assessment.is_correct;
 }
 
 export default function QuizViewer({
@@ -471,8 +480,8 @@ export default function QuizViewer({
     // An image-only fill-in-the-blank answer needs the multimodal AI judge;
     // exact string matching would otherwise label it incorrectly as wrong.
     if (!q || !ans.submitted || !canShowCorrectness) return null;
-    return isAnswerCorrect(q, ans);
-  }, [ans, canShowCorrectness, q]);
+    return assessmentCorrectness(getAssessment(q, ans, judgments[idx]?.verdict));
+  }, [ans, canShowCorrectness, idx, judgments, q]);
 
   // A final AI verdict on an answer exact matching could not accept replaces
   // the exact-match badge (the verdict summary shows the judged result).
@@ -831,7 +840,9 @@ export default function QuizViewer({
       questionKey: key,
       question: q,
       userAnswer: getUserAnswer(q, answer),
-      isCorrect: isAutoGradable(q) ? isAnswerCorrect(q, answer) : null,
+      isCorrect: answer.submitted && (isAutoGradable(q) || judgment.verdict?.final)
+        ? assessmentCorrectness(getAssessment(q, answer, judgment.verdict))
+        : null,
       answerImages: answer.images.map((image) => ({
         id: image.id,
         base64: image.base64,
@@ -906,14 +917,10 @@ export default function QuizViewer({
             // answer red just because it doesn't match the reference
             // string verbatim.
             const autoGradable = isAutoGradable(question);
-            const hasAutoGradableAnswer =
-              !!answer && getUserAnswer(question, answer).length > 0;
-            const correctness: "correct" | "incorrect" | null =
-              done && answer && autoGradable && hasAutoGradableAnswer
-                ? isAnswerCorrect(question, answer)
-                  ? "correct"
-                  : "incorrect"
-                : null;
+            const assessed = done && answer && autoGradable
+              ? assessmentCorrectness(getAssessment(question, answer, judgments[questionIndex]?.verdict))
+              : null;
+            const correctness = assessed === null ? null : assessed ? "correct" : "incorrect";
             const baseChip =
               "flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-semibold transition-all";
             const chipClass = isCurrent

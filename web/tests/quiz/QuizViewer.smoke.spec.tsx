@@ -597,6 +597,45 @@ describe("QuizViewer smoke", () => {
     }));
   });
 
+  it("keeps an unresolved choice neutral before a judge verdict", async () => {
+    const user = userEvent.setup();
+    renderViewer([{ ...choiceQuestion, correct_answer: "Capital of France" }, conceptQuestion], { sessionId: "session-1", turnId: "turn-1" });
+    await user.click(screen.getByRole("button", { name: /Paris/ }));
+    await user.click(screen.getByRole("button", { name: /Check Answer/ }));
+    expect(screen.queryByText("Incorrect")).toBeNull();
+    await waitFor(() => expect(mocks.upsertNotebookEntry).toHaveBeenCalledWith(expect.objectContaining({ result: "ungraded" })));
+    await user.click(screen.getByRole("button", { name: /Follow-up/ }));
+    expect(mocks.openFollowupTab).toHaveBeenLastCalledWith(expect.objectContaining({ isCorrect: null }));
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByRole("button", { name: "1" }).className).not.toContain("bg-red-100");
+  });
+
+  it("uses the judge verdict for the unresolved choice chip and follow-up", async () => {
+    const user = userEvent.setup();
+    renderViewer([{ ...choiceQuestion, correct_answer: "Capital of France" }, conceptQuestion]);
+    await user.click(screen.getByRole("button", { name: /Paris/ }));
+    await user.click(screen.getByRole("button", { name: /Check Answer/ }));
+    await user.click(screen.getByRole("button", { name: /AI Judge/ }));
+    act(() => {
+      mocks.judgeHandlers!.onVerdict!({ result: "correct", is_correct: true, final: true, confidence: 0.9, steps: [] });
+      mocks.judgeHandlers!.onDone("Right.");
+    });
+    expect(screen.getByTestId("quiz-verdict")).toHaveTextContent("Correct");
+    await user.click(screen.getByRole("button", { name: /Follow-up/ }));
+    expect(mocks.openFollowupTab).toHaveBeenLastCalledWith(expect.objectContaining({ isCorrect: true }));
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByRole("button", { name: "1" }).className).toContain("bg-green-100");
+  });
+
+  it("resolves lowercase option keys in the viewer", async () => {
+    const user = userEvent.setup();
+    renderViewer([{ ...choiceQuestion, options: { a: "Berlin", b: "Paris" }, correct_answer: "B) Paris" }]);
+    await user.click(screen.getByRole("button", { name: /Paris/ }));
+    await user.click(screen.getByRole("button", { name: /Check Answer/ }));
+    expect(screen.getByText("Correct")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Paris/ }).className).toContain("border-green-500");
+  });
+
   it("lets the judge grade a true/false item whose key names no truth value", async () => {
     const user = userEvent.setup();
     renderViewer(
