@@ -243,6 +243,65 @@ test("a failed sweep is reported as failed, not silently skipped", () => {
   assert.equal(sweep?.detail, "Retrieval failed — written from the plan alone");
 });
 
+test("a forced recompile resets the block counter before the new pass", () => {
+  const first = feed([
+    { type: "progress", metadata: { kind: "page_planned", page_id: "pg_b", block_types: ["text", "quiz"] } },
+    { type: "progress", metadata: { kind: "block_ready", page_id: "pg_b", block_type: "text" } },
+    { type: "progress", metadata: { kind: "block_ready", page_id: "pg_b", block_type: "quiz" } },
+  ]);
+  assert.equal(first.pages.pg_b.done, 2);
+
+  const forced = reduceBookEvent(first, {
+    type: "progress",
+    metadata: { kind: "page_compile_started", page_id: "pg_b" },
+  } as BookWsEvent);
+
+  // The backend reuses the planned block list on a forced recompile, so the
+  // new pass starts at zero without losing the denominator.
+  assert.equal(forced.pages.pg_b.done, 0);
+  assert.deepEqual(forced.pages.pg_b.planned, ["text", "quiz"]);
+
+  const next = reduceBookEvent(forced, {
+    type: "progress",
+    metadata: { kind: "block_ready", page_id: "pg_b", block_type: "text" },
+  } as BookWsEvent);
+  assert.equal(next.pages.pg_b.done, 1);
+});
+
+test("an unstarted synthesis is queued, not a finished row", () => {
+  const activity = buildBookActivity({
+    book: book(),
+    pages: [page()],
+    generation: generation(),
+    progress: emptyBookProgress(),
+    t,
+  });
+
+  const synthesis = activity.preparation.find((row) => row.id === "synthesis");
+  assert.equal(synthesis?.state, "done");
+  assert.equal(synthesis?.detail, "");
+  assert.equal(synthesis?.queued, true);
+});
+
+test("a failed synthesis is an error, not a finished row", () => {
+  const progress = feed([
+    { type: "stage_start", stage: "synthesis" },
+    { type: "error" },
+  ]);
+  const activity = buildBookActivity({
+    book: book(),
+    pages: [page()],
+    generation: generation(),
+    progress,
+    t,
+  });
+
+  const synthesis = activity.preparation.find((row) => row.id === "synthesis");
+  assert.equal(synthesis?.state, "error");
+  assert.equal(synthesis?.detail, "Generation failed");
+  assert.equal(synthesis?.queued, false);
+});
+
 test("a book built from notes is not reported as unsourced", () => {
   // ``source_quality.requested_kbs`` only covers knowledge bases. A book created
   // from notes has none, but it is not reading from general knowledge either

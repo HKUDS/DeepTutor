@@ -124,7 +124,7 @@ export default function BookGenerationActivity({
   // is running, and a chapter still in the queue has nothing to report yet.
   const history = useMemo(() => {
     const preparation = activity.preparation.filter(
-      (row) => row.state !== "running" && Boolean(row.detail),
+      (row) => row.state !== "running" && !row.queued && Boolean(row.detail),
     );
     const chapters = activity.chapters.filter(
       (row) => row.state !== "running" && !row.queued,

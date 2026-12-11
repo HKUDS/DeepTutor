@@ -296,7 +296,13 @@ export function reduceBookEvent(
       };
       break;
     case "page_compile_started":
-      next = patchPage(startStage(next, "compilation"), pageId, { live: true });
+      // A forced recompile starts a new block pass without re-emitting
+      // `page_planned`, so the previous pass's count must not carry over.
+      next = patchPage(startStage(next, "compilation"), pageId, {
+        live: true,
+        done: 0,
+        current: "",
+      });
       break;
     case "page_planning":
       next = patchPage(startStage(next, "compilation"), pageId, {

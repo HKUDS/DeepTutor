@@ -233,7 +233,9 @@ function preparationRows(
   }
 
   // ── The spine ──────────────────────────────────────────────────────
-  const spineDone = Boolean(spine?.chapters?.length) || stage("synthesis").state === "completed";
+  const synthesisState = stage("synthesis").state;
+  const synthesisFailed = synthesisState === "error";
+  const spineDone = Boolean(spine?.chapters?.length) || synthesisState === "completed";
   const concepts = countConcepts(spine) || progress.synthesis.conceptNodes;
   rows.push({
     id: "synthesis",
@@ -245,10 +247,21 @@ function preparationRows(
             concepts,
           })
         : t("{{count}} chapters", { count: plannedChapters })
-      : progress.synthesis.rounds
-        ? t("Round {{count}}", { count: progress.synthesis.rounds })
-        : t("Drafting the chapter order…"),
-    state: spineDone ? "done" : stage("synthesis").state === "running" ? "running" : "done",
+      : synthesisFailed
+        ? t("Generation failed")
+        : progress.synthesis.rounds
+          ? t("Round {{count}}", { count: progress.synthesis.rounds })
+          : "",
+    state: spineDone
+      ? "done"
+      : synthesisFailed
+        ? "error"
+        : synthesisState === "running"
+          ? "running"
+          : "done",
+    // Pending synthesis has nothing to report yet; the history layer must not
+    // turn "not started" into a finished row with a drafting detail.
+    queued: !spineDone && !synthesisFailed && synthesisState !== "running",
   });
 
   // ── Self-review, only when it actually ran ─────────────────────────
