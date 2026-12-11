@@ -351,7 +351,16 @@ def test_parse_local_forwards_configured_options_to_mineru_3_cli(
 
     assert captured["cmd"][:3] == [str(cli), "-p", str(source.resolve())]
     assert captured["cmd"][5:] == [
-        "-b", "pipeline", "-m", "ocr", "-f", "false", "-t", "true", "-l", "ch"
+        "-b",
+        "pipeline",
+        "-m",
+        "ocr",
+        "-f",
+        "false",
+        "-t",
+        "true",
+        "-l",
+        "ch",
     ]
     assert (workdir / "exam.md").read_text(encoding="utf-8") == "# parsed"
 
