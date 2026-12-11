@@ -12,6 +12,19 @@ export function filenameFromDisposition(
       // Malformed percent-encoding — fall through to the plain form.
     }
   }
-  const plain = /filename="?([^";]+)"?/i.exec(header);
-  return plain?.[1]?.trim() || fallback;
+
+  // A quoted filename is a complete value: `;` inside it separates nothing.
+  // Match the quoted form before the unquoted one so `filename="a;b.txt"`
+  // is not cut at the semicolon.
+  const quoted = /filename\s*=\s*"((?:\\.|[^"\\])*)"/i.exec(header);
+  if (quoted?.[1] !== undefined) {
+    const value = quoted[1].replace(/\\([\s\S])/g, "$1").trim();
+    return value || fallback;
+  }
+
+  // `filename\s*=` deliberately does not match `filename*=`: that parameter
+  // has its own RFC 5987 path above.
+  const plain = /filename\s*=\s*([^;]+)/i.exec(header);
+  const value = plain?.[1]?.trim();
+  return value && !value.startsWith('"') ? value : fallback;
 }
