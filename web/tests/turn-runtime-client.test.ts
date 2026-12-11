@@ -628,3 +628,29 @@ test("stopping cancels a scheduled factory-failure recovery", () => {
   assert.equal(client.state, "stopped");
   assert.equal(scheduler.tasks.length, 0);
 });
+
+test("a null resume cursor does not replay the next start_turn", () => {
+  const { client, scheduler, sockets } = harness();
+  client.setResumeCursor("turn-A", 120);
+  client.setResumeCursor(null, 120);
+  client.connect();
+  sockets[0].open();
+  client.send({
+    type: "start_turn",
+    content: "next",
+    protocol_version: "2.0",
+  } as never);
+  sockets[0].message({
+    ...stream(1, "session"),
+    turn_id: "turn-B",
+  });
+  sockets[0].close();
+  scheduler.runNext();
+  sockets[1].open();
+
+  assert.equal(
+    sockets[1].sent.filter((item) => item.type === "start_turn").length,
+    0,
+  );
+  client.stop();
+});
