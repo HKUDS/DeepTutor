@@ -34,7 +34,12 @@ export function selectedBooksToPayload(
 }
 
 export function countSelectedBookPages(refs: SelectedBookReference[]): number {
-  return refs.reduce((total, ref) => total + ref.pages.length, 0);
+  // The payload de-duplicates page ids per book; the badge must count the
+  // rows the backend will actually receive, not the selection history.
+  return selectedBooksToPayload(refs).reduce(
+    (total, ref) => total + ref.page_ids.length,
+    0,
+  );
 }
 
 export function normalizeBookReferences(
