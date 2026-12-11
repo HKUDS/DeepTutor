@@ -30,9 +30,7 @@ async def test_branch_selection_route_uses_active_store(
 
     monkeypatch.setattr(sessions_router, "get_session_store", lambda: _Store())
 
-    payload = BranchSelectionRequest.model_validate(
-        {"selected_branches": {"root": "pb_record_1"}}
-    )
+    payload = BranchSelectionRequest.model_validate({"selected_branches": {"root": "pb_record_1"}})
     result = await sessions_router.update_branch_selection("session-1", payload)
 
     assert saved == [{"selected_branches": {"root": "pb_record_1"}}]

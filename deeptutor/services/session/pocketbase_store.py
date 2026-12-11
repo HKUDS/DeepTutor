@@ -1127,10 +1127,7 @@ class PocketBaseSessionStore:
             by_id = {str(getattr(row, "id", "")): row for row in messages}
             target_id = str(getattr(target, "id", ""))
             role = str(getattr(target, "role", "") or "")
-            parent_ids = {
-                row_id: self._message_parent_id(row)
-                for row_id, row in by_id.items()
-            }
+            parent_ids = {row_id: self._message_parent_id(row) for row_id, row in by_id.items()}
 
             paired = None
             if role == "user":
@@ -1167,19 +1164,14 @@ class PocketBaseSessionStore:
             if turn is None and user_row is not None:
                 metadata = _json_loads(getattr(user_row, "metadata_json", None), {})
                 stamped = (
-                    str(metadata.get("turn_id") or "").strip()
-                    if isinstance(metadata, dict)
-                    else ""
+                    str(metadata.get("turn_id") or "").strip() if isinstance(metadata, dict) else ""
                 )
                 if stamped:
                     turn = next(
                         (
                             row
                             for row in turns
-                            if str(
-                                getattr(row, "turn_id", getattr(row, "id", "")) or ""
-                            )
-                            == stamped
+                            if str(getattr(row, "turn_id", getattr(row, "id", "")) or "") == stamped
                         ),
                         None,
                     )
@@ -1193,20 +1185,14 @@ class PocketBaseSessionStore:
                 if older:
                     turn = max(
                         older,
-                        key=lambda row: _to_float(
-                            getattr(row, "turn_created_at", None)
-                        ),
+                        key=lambda row: _to_float(getattr(row, "turn_created_at", None)),
                     )
 
             turn_id = None
             was_active = False
             if turn is not None:
-                turn_id = str(
-                    getattr(turn, "turn_id", getattr(turn, "id", "")) or ""
-                ) or None
-                was_active = (
-                    str(getattr(turn, "status", "") or "") in ACTIVE_TURN_STATUSES
-                )
+                turn_id = str(getattr(turn, "turn_id", getattr(turn, "id", "")) or "") or None
+                was_active = str(getattr(turn, "status", "") or "") in ACTIVE_TURN_STATUSES
             if was_active:
                 return {
                     "deleted": False,
@@ -1234,9 +1220,7 @@ class PocketBaseSessionStore:
             for row in (target, paired):
                 if row is None:
                     continue
-                for attachment in _json_loads(
-                    getattr(row, "attachments_json", None), []
-                ):
+                for attachment in _json_loads(getattr(row, "attachments_json", None), []):
                     if not isinstance(attachment, dict):
                         continue
                     aid = attachment.get("id") or attachment.get("attachment_id")
@@ -1257,17 +1241,12 @@ class PocketBaseSessionStore:
                     query_params={"filter": f'turn_id="{turn_id}"'}
                 )
                 for event in turn_events:
-                    pb.collection("turn_events").delete(
-                        str(getattr(event, "id", ""))
-                    )
+                    pb.collection("turn_events").delete(str(getattr(event, "id", "")))
                 pb.collection("turns").delete(str(getattr(turn, "id", "")))
 
             # Descending creation order: assistant children ride up to the
             # user row first, then the user's children ride up to its parent.
-            positions = {
-                str(getattr(row, "id", "")): index
-                for index, row in enumerate(messages)
-            }
+            positions = {str(getattr(row, "id", "")): index for index, row in enumerate(messages)}
             for removed_id in sorted(
                 removed_ids,
                 key=lambda value: positions.get(value, -1),
@@ -1280,17 +1259,13 @@ class PocketBaseSessionStore:
                         continue
                     if parent_ids.get(row_id) != removed_id:
                         continue
-                    metadata = _json_loads(
-                        getattr(row, "metadata_json", None), {}
-                    )
+                    metadata = _json_loads(getattr(row, "metadata_json", None), {})
                     metadata = dict(metadata) if isinstance(metadata, dict) else {}
                     if parent_id:
                         metadata[_PARENT_MESSAGE_METADATA_KEY] = parent_id
                     else:
                         metadata.pop(_PARENT_MESSAGE_METADATA_KEY, None)
-                    pb.collection("messages").update(
-                        row_id, {"metadata_json": metadata}
-                    )
+                    pb.collection("messages").update(row_id, {"metadata_json": metadata})
                     parent_ids[row_id] = parent_id
 
             for removed_id in removed_ids:
@@ -1300,22 +1275,15 @@ class PocketBaseSessionStore:
             # write must not be overwritten by our stale session snapshot.
             with self._prefs_lock(sid, uid):
                 current = _find_session_record(pb, sid, uid) or session_record
-                preferences = _json_loads(
-                    getattr(current, "preferences_json", None), {}
-                )
-                preferences = (
-                    dict(preferences) if isinstance(preferences, dict) else {}
-                )
+                preferences = _json_loads(getattr(current, "preferences_json", None), {})
+                preferences = dict(preferences) if isinstance(preferences, dict) else {}
                 cursor = preferences.get(_SUMMARY_CURSOR_PREFERENCE_KEY)
                 cursor_text = str(cursor) if cursor not in (None, "") else ""
                 cursor_index = positions.get(cursor_text)
-                reset_summary = bool(
-                    int(getattr(current, "summary_up_to_msg_id", 0) or 0)
-                )
+                reset_summary = bool(int(getattr(current, "summary_up_to_msg_id", 0) or 0))
                 if cursor_text:
                     if cursor_index is None or any(
-                        positions.get(removed_id, -1) <= cursor_index
-                        for removed_id in removed_ids
+                        positions.get(removed_id, -1) <= cursor_index for removed_id in removed_ids
                     ):
                         reset_summary = True
                 update: dict[str, Any] = {"session_updated_at": time.time()}
@@ -1323,9 +1291,7 @@ class PocketBaseSessionStore:
                     preferences.pop(_SUMMARY_CURSOR_PREFERENCE_KEY, None)
                     update["preferences_json"] = preferences
                     update["summary_up_to_msg_id"] = 0
-                pb.collection("sessions").update(
-                    str(getattr(current, "id", "")), update
-                )
+                pb.collection("sessions").update(str(getattr(current, "id", "")), update)
 
             return {
                 "deleted": True,

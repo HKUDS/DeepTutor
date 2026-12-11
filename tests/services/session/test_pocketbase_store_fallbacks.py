@@ -824,9 +824,7 @@ async def test_restored_tutor_thread_does_not_keep_a_deleted_source_message(fake
 async def _seed_pb_turn(store: PocketBaseSessionStore, sid: str, turn_id: str):
     await store.create_session(session_id=sid, title=sid)
     await store.begin_turn(sid, turn_id=turn_id)
-    user_id = str(
-        await store.add_message(sid, "user", "question", metadata={"turn_id": turn_id})
-    )
+    user_id = str(await store.add_message(sid, "user", "question", metadata={"turn_id": turn_id}))
     assistant_id = str(
         await store.add_message(sid, "assistant", "answer", parent_message_id=user_id)
     )
@@ -885,9 +883,7 @@ async def test_pb_delete_middle_turn_keeps_chain_connected(fake_pb) -> None:
             )
         )
         second_assistant = str(
-            await store.add_message(
-                "s_chain", "assistant", "a2", parent_message_id=second_user
-            )
+            await store.add_message("s_chain", "assistant", "a2", parent_message_id=second_user)
         )
         assert await store.link_turn_message("t2", second_assistant)
         assert await store.transition_turn("t2", "completed")
