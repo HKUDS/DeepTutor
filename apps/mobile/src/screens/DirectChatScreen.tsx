@@ -29,7 +29,7 @@ type DirectChatScreenProps = {
   onSend: (text: string) => boolean;
   onStop: () => void;
   onNewChat: () => void;
-  onOpenHistory?: () => void;
+  onOpenHistory: () => void;
   onOpenSettings: () => void;
 };
 
@@ -181,19 +181,15 @@ export function DirectChatScreen({
           { backgroundColor: theme.background, borderColor: theme.border },
         ]}
       >
-        {onOpenHistory ? (
-          <IconButton
-            icon="history"
-            label="历史会话"
-            disabled={running}
-            onPress={() => {
-              Keyboard.dismiss();
-              onOpenHistory();
-            }}
-          />
-        ) : (
-          <View style={styles.iconButton} />
-        )}
+        <IconButton
+          icon="history"
+          label="历史会话"
+          disabled={running}
+          onPress={() => {
+            Keyboard.dismiss();
+            onOpenHistory();
+          }}
+        />
         <Pressable
           disabled={running}
           accessibilityRole="button"

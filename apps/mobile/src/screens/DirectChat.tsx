@@ -11,6 +11,7 @@ import {
   type ModelConfig,
 } from '../services/directModel';
 import { DirectChatScreen } from './DirectChatScreen';
+import { LocalHistoryDrawer } from './LocalHistoryDrawer';
 
 const CONFIG = 'deeptutor.direct-model.v1';
 const HISTORY = 'deeptutor:direct-history:v1';
@@ -22,7 +23,7 @@ type Thread = {
   createdAt?: number;
   updatedAt?: number;
 };
-type Panel = 'chat' | 'settings';
+type Panel = 'chat' | 'history' | 'settings';
 
 export function DirectChat({ openServer }: { openServer?: () => void }) {
   const [panel, setPanel] = useState<Panel>('chat');
@@ -35,6 +36,7 @@ export function DirectChat({ openServer }: { openServer?: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const request = useRef<AbortController | null>(null);
   const saving = useRef(false);
+  const editingHistory = useRef(false);
   const [endpoint, setEndpoint] = useState('');
   const [model, setModel] = useState('');
   const [key, setKey] = useState('');
@@ -78,6 +80,20 @@ export function DirectChat({ openServer }: { openServer?: () => void }) {
   const current = threads.find(thread => thread.id === selected);
   const messages = current?.messages ?? [];
 
+  async function editHistory(update: (threads: Thread[]) => Thread[]) {
+    if (request.current || editingHistory.current)
+      throw new Error('会话正在保存。');
+    editingHistory.current = true;
+    try {
+      const next = update(threads);
+      await AsyncStorage.setItem(HISTORY, JSON.stringify(next));
+      setThreads(next);
+      if (!next.some(thread => thread.id === selected)) setSelected(null);
+    } finally {
+      editingHistory.current = false;
+    }
+  }
+
   async function saveConfig() {
     if (saving.current) return;
     saving.current = true;
@@ -103,7 +119,8 @@ export function DirectChat({ openServer }: { openServer?: () => void }) {
   }
 
   function send(text: string) {
-    if (!config || request.current || !text.trim()) return false;
+    if (!config || request.current || editingHistory.current || !text.trim())
+      return false;
     const controller = new AbortController();
     request.current = controller;
     const threadId = current?.id ?? newCommandId();
@@ -247,7 +264,34 @@ export function DirectChat({ openServer }: { openServer?: () => void }) {
         onStop={() => request.current?.abort()}
         onNewChat={() => openChat(null)}
         onOpenSettings={() => setPanel('settings')}
+        onOpenHistory={() => setPanel('history')}
       />
+      {panel === 'history' ? (
+        <LocalHistoryDrawer
+          navigate={setPanel}
+          sessions={threads.map(thread => ({
+            ...thread,
+            title: titleOf(thread),
+          }))}
+          currentSessionId={selected}
+          onClose={() => setPanel('chat')}
+          onOpen={openChat}
+          onNewChat={() => openChat(null)}
+          onRename={(id, title) =>
+            editHistory(items =>
+              items.map(item => (item.id === id ? { ...item, title } : item)),
+            )
+          }
+          onSetPinned={(id, pinned) =>
+            editHistory(items =>
+              items.map(item => (item.id === id ? { ...item, pinned } : item)),
+            )
+          }
+          onDelete={id =>
+            editHistory(items => items.filter(item => item.id !== id))
+          }
+        />
+      ) : null}
     </>
   );
 }
