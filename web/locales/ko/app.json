@@ -792,5 +792,8 @@
   "Import document": "문서 가져오기",
   "The Markdown file is empty.": "Markdown 파일이 비어 있습니다.",
   "Choose a Word, Markdown or PDF document.": "Word, Markdown 또는 PDF 문서를 선택하세요.",
-  "No text was found in this PDF. For a scan, run OCR first.": "이 PDF에서 텍스트를 찾을 수 없습니다. 스캔한 문서라면 먼저 OCR을 실행하세요."
+  "No text was found in this PDF. For a scan, run OCR first.": "이 PDF에서 텍스트를 찾을 수 없습니다. 스캔한 문서라면 먼저 OCR을 실행하세요.",
+  "Code repair timeout per attempt (seconds)": "코드 수정 1회당 제한 시간(초)",
+  "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "모델이 응답하는 동안에도 코드 수정마다 따로 시간을 측정합니다. 기본값은 180초이며 범위는 1–3600초입니다. 이후 렌더링에 적용됩니다.",
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "코드 수정 제한 시간으로 1–3600초 사이의 정수를 입력하세요."
 }

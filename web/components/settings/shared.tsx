@@ -156,10 +156,12 @@ export function useSettingRowLabelId() {
 export function SettingRow({
   title,
   description,
+  descriptionId,
   control,
 }: {
   title: string;
   description?: string;
+  descriptionId?: string;
   control: React.ReactNode;
 }) {
   const titleId = useId();
@@ -170,7 +172,7 @@ export function SettingRow({
           {title}
         </div>
         {description && (
-          <p className="mt-1 text-[13px] leading-relaxed text-[var(--muted-foreground)]">
+          <p id={descriptionId} className="mt-1 text-[13px] leading-relaxed text-[var(--muted-foreground)]">
             {description}
           </p>
         )}
