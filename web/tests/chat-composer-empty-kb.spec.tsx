@@ -5,6 +5,7 @@ import { Database, MessageSquare } from "lucide-react";
 
 import ChatComposer from "@/components/chat/home/ChatComposer";
 import type { CapabilityDef } from "@/features/capabilities/presentation";
+import { UI_LAYOUT_STORAGE_KEY } from "@/lib/ui-layout";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -33,10 +34,14 @@ function Harness({
   knowledgeBases = [],
   selectedKnowledgeBases = [],
   onAddFiles = () => {},
+  hasMessages = false,
+  docked = false,
 }: {
   knowledgeBases?: { name: string }[];
   selectedKnowledgeBases?: string[];
   onAddFiles?: (files: File[]) => void;
+  hasMessages?: boolean;
+  docked?: boolean;
 }) {
   const [spaceOpen, setSpaceOpen] = useState(false);
   const composerRef = useRef<HTMLDivElement>(null);
@@ -55,9 +60,10 @@ function Harness({
       spaceBtnRef={spaceBtnRef}
       dragCounter={dragCounter}
       dragging={false}
+      docked={docked}
       capMenuOpen={false}
       spaceMenuOpen={spaceOpen}
-      hasMessages={false}
+      hasMessages={hasMessages}
       attachments={[]}
       attachmentError={null}
       activeCap={activeCap}
@@ -170,4 +176,14 @@ it("opens the rear camera from a focusable button and accepts the same photo aft
   const photo = new File(["image"], "photo.jpg", {type: "image/jpeg"});
   for (const files of [[photo], [], [photo]]) fireEvent.change(input, {target: { files }});
   expect(onAddFiles.mock.calls).toEqual([[[photo]], [[photo]]]);
+});
+
+it("keeps the tray above an empty docked pane in the modern layout", () => {
+  localStorage.setItem(UI_LAYOUT_STORAGE_KEY, "modern");
+  render(<Harness docked hasMessages={false} />);
+
+  expect(document.querySelector(".dt-composer-tray")).toHaveAttribute(
+    "data-position",
+    "above",
+  );
 });
