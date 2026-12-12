@@ -99,3 +99,11 @@ it("queues a message with the Queue message button while a turn streams", () => 
   expect(onSend).toHaveBeenCalledExactlyOnceWith("Explain limits");
   expect(input).toHaveValue("");
 });
+
+it("preserves the draft when a second send is refused during preflight", () => {
+  const reject = vi.fn(() => false);
+  const { input } = composer({ onSend: reject });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(reject).toHaveBeenCalledOnce();
+  expect(input).toHaveValue("Explain limits");
+});

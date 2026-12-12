@@ -682,6 +682,16 @@ function ensureSelectedSession(state: ProviderState): SessionEntry {
   return createSessionEntry("draft");
 }
 
+/** An asynchronous send must never fall through to a different selected
+ *  conversation. A draft can acquire its server ID during preflight. */
+function sendTargetKey(state: ProviderState, targetKey?: string): string | null {
+  if (!targetKey) return state.selectedKey;
+  if (state.sessions[targetKey]) return targetKey;
+  return Object.values(state.sessions).find(
+    (session) => session.boundFromKey === targetKey,
+  )?.key ?? null;
+}
+
 function updateSessionQueue(
   state: ProviderState,
   key: string,
@@ -1827,6 +1837,7 @@ interface ChatContextValue {
           text?: string;
           answers?: Array<{ questionId: string; text: string }>;
         },
+    targetKey?: string,
   ) => Promise<boolean>;
   regenerateLastMessage: () => void;
   /** Re-send the last user message after a failed turn, preserving the
@@ -3199,16 +3210,8 @@ export function ChatStateAdapterProvider({
         mime_type: a.mime_type,
       }));
       const currentState = stateRef.current;
-      let key = options?.targetKey ?? currentState.selectedKey;
-      if (options?.targetKey && (!key || !currentState.sessions[key])) {
-        // The draft may have been bound to its server id while the send was
-        // waiting on the reply-language PATCH.
-        const bound = Object.values(currentState.sessions).find(
-          (entry) => entry.boundFromKey === options.targetKey,
-        );
-        if (!bound) return false;
-        key = bound.key;
-      }
+      let key = sendTargetKey(currentState, options?.targetKey);
+      if (options?.targetKey && !key) return false;
       if (!key) {
         key = makeDraftKey();
         dispatch({ type: "NEW_SESSION", key });
@@ -3719,9 +3722,10 @@ export function ChatStateAdapterProvider({
             text?: string;
             answers?: Array<{ questionId: string; text: string }>;
           },
+      targetKey?: string,
     ): Promise<boolean> => {
       const currentState = stateRef.current;
-      const key = currentState.selectedKey;
+      const key = sendTargetKey(currentState, targetKey);
       if (!key) return false;
       const session = currentState.sessions[key];
       const turnId = session?.activeTurnId;
@@ -4225,6 +4229,7 @@ export function ChatStateAdapterProvider({
           delete snapshot.replacesSubmissionId;
         }
         return sendMessage(trimmed, undefined, undefined, undefined, undefined, {
+          targetKey: key,
           requestSnapshotOverride: snapshot,
           retrySubmissionId: sameEdit ? pending.submissionId : undefined,
           replacesSubmissionId: sameEdit ? (pending.requestSnapshot as MessageRequestSnapshot).replacesSubmissionId : pending?.submissionId ?? local.failedSubmissionId,
@@ -4256,6 +4261,7 @@ export function ChatStateAdapterProvider({
         undefined,
         undefined,
         { parentMessageId: parentId,
+          targetKey: key,
           requestSnapshotOverride: (local?.requestSnapshot ?? original.requestSnapshot)
             ? withCurrentGenerationSettings(
                 {
@@ -4296,6 +4302,7 @@ export function ChatStateAdapterProvider({
     // Fence that ID before starting anew, including attachment-only drafts.
     if (!message.requestSnapshot.submissionRequest && !message.requestSnapshot.replacementRequest) {
       return sendMessage(message.content, undefined, undefined, undefined, undefined, {
+        targetKey: key,
         requestSnapshotOverride: message.requestSnapshot,
         replacesSubmissionId: message.failedSubmissionId,
         replacementRootSubmissionId: rootId,
@@ -4307,6 +4314,7 @@ export function ChatStateAdapterProvider({
     // ID; retrying an older draft must never resend the newest row instead.
     dispatch({ type: "DISCARD_FAILED_SUBMISSION", key, messageId, submissionId: message.failedSubmissionId });
     return sendMessage(message.content, undefined, undefined, undefined, undefined, {
+      targetKey: key,
       requestSnapshotOverride: message.requestSnapshot, retrySubmissionId: message.failedSubmissionId,
       parentMessageId: message.parentMessageId != null && message.parentMessageId > 0 ? message.parentMessageId : null,
     });
@@ -4411,14 +4419,7 @@ export function ChatStateAdapterProvider({
       steerable: boolean,
       targetKey?: string,
     ) => {
-      let key = targetKey ?? stateRef.current.selectedKey;
-      if (targetKey && (!key || !stateRef.current.sessions[key])) {
-        const bound = Object.values(stateRef.current.sessions).find(
-          (entry) => entry.boundFromKey === targetKey,
-        );
-        if (!bound) return;
-        key = bound.key;
-      }
+      const key = sendTargetKey(stateRef.current, targetKey);
       if (!key) return;
       dispatch({
         type: "QUEUE_MESSAGE",

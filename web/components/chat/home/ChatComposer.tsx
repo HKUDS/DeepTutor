@@ -454,7 +454,8 @@ export default memo(function ChatComposer({
   /** Hide the My Agents reference entry (e.g. the quiz follow-up surface). */
   agentsAvailable?: boolean;
   onToggleMemoryFile: (file: SpaceMemoryFile) => void;
-  onSend: (content: string) => void;
+  /** Return false to reject a synchronous duplicate without losing its draft. */
+  onSend: (content: string) => void | boolean | Promise<unknown>;
   onRemoveAttachment: (index: number) => void;
   onPreviewAttachment?: (index: number) => void;
   onRemoveHistory: (sessionId: string) => void;
@@ -963,13 +964,14 @@ export default memo(function ChatComposer({
     (content: string) => {
       // Keyboard and button submissions share the same admission checks.
       // A refused submission must leave the draft in the input.
+      if (inputDisabled) return false;
       // A surface that queues accepts a message mid-turn.
       if (isStreaming && !awaitingUserReply && !queueWhileStreaming) return false;
       if (capabilityNeedsConfig && !capabilityConfigConfirmed) {
         onRequestConfigConfirm();
         return false;
       }
-      onSend(content);
+      if (onSend(content) === false) return false;
       if (restoredDraftRef.current && !restoreFailedRef.current) {
         const location = draftLocationRef.current ?? currentWorkspaceDraftLocation();
         void enqueueDraftWrite(() => saveWorkspaceDraft(
@@ -996,7 +998,7 @@ export default memo(function ChatComposer({
     },
     [awaitingUserReply, capabilityConfigConfirmed, capabilityNeedsConfig,
       cancelDraftSave, enqueueDraftWrite, focusTextarea, isStreaming, onRequestConfigConfirm, onSend,
-      queueWhileStreaming],
+      inputDisabled, queueWhileStreaming],
   );
 
   const { board: taskBoard } = useTaskBoard();
