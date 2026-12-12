@@ -197,9 +197,8 @@ class SQLiteCronRepository:
 
     def list_payloads(self) -> list[dict[str, Any]]:
         with self._connect() as connection:
-            # ``rowid`` preserves creation order when two jobs share a due
-            # time. Ordering by the random UUID made same-tick runs
-            # non-deterministic and flipped the "first then second" tests.
+            # ON CONFLICT DO UPDATE keeps the original rowid, so editing
+            # a job does not move it behind others with the same deadline.
             rows = connection.execute(
                 "SELECT payload FROM cron_jobs ORDER BY COALESCE(next_run_at_ms, 0), rowid"
             ).fetchall()
