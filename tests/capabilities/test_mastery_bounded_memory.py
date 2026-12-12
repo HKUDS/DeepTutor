@@ -647,6 +647,91 @@ async def test_an_oversized_oldest_exchange_no_longer_blocks_the_backlog(monkeyp
     assert watermark == 8
 
 
+@pytest.mark.asyncio
+async def test_a_recall_citation_never_displaces_prior_notes_in_a_small_window(monkeypatch):
+    """#3394 review: the citation pushed a prior memory over half of a 4k plan."""
+    calls = []
+
+    async def stream(_self, **kwargs):
+        calls.append(kwargs)
+        yield "{}"
+
+    monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
+    from deeptutor.capabilities.mastery.memory import _recall_only_memory
+
+    def notes(count):
+        return json.dumps(
+            {
+                "version": 1,
+                "covered_archive_ids": [],
+                "learner_state": [
+                    {"note": f"Learner note {i}: A versus B remains uncertain.", "archive_ids": []}
+                    for i in range(count)
+                ],
+                "preferences": [],
+                "open_items": [],
+                "teaching_history": [],
+                "source_anchors": [],
+            },
+            separators=(",", ":"),
+        )
+
+    config = SimpleNamespace(model="small-window", context_window=4096, max_tokens=1024)
+    builder = MasteryContextBuilder(store_for([]))
+    half = builder._history_budget(config) // 2
+    # The largest prior memory that still fits half the plan on its own; with
+    # the recall citation added it would not.
+    count = 1
+    while builder._model_tokens([], notes(count + 1)) <= half:
+        count += 1
+    prior = notes(count)
+    assert builder._model_tokens([], _recall_only_memory(prior, "hs-tutor-2")) > half
+
+    store = store_for(oversized_at(records(n=3, padding=10), 0, padding=2000), summary=prior)
+    result = await MasteryContextBuilder(store).build(session_id="s", llm_config=config)
+    assert calls == []
+    store.update_summary.assert_awaited_once()
+    _, summary, watermark = store.update_summary.await_args.args
+    assert watermark == 2
+    # The prior learner notes are still sent; the exchange stays in exact recall.
+    assert summary == prior
+    assert result.conversation_summary == prior
+    assert "huge-0 " * 2000 in result.history_sources["hs-tutor-2"]
+    assert result.token_count <= result.budget
+
+
+def test_a_recall_citation_never_pushes_memory_past_the_stored_cap():
+    """#3394 review: a citation took a prior memory past the 6,144-token cap."""
+    from deeptutor.capabilities.mastery.memory import _recall_only_memory
+
+    def notes(count):
+        return json.dumps(
+            {
+                "version": 1,
+                "covered_archive_ids": [],
+                "learner_state": [{"note": f"note {i}", "archive_ids": []} for i in range(count)],
+                "preferences": [],
+                "open_items": [],
+                "teaching_history": [],
+                "source_anchors": [],
+            },
+            separators=(",", ":"),
+        )
+
+    count = 1
+    while count_tokens(notes(count + 1)) <= 6144:
+        count += 1
+    prior = notes(count)
+    assert count_tokens(_recall_only_memory(prior, "hs-tutor-2")) > 6144
+    builder = MasteryContextBuilder(store_for([]))
+    builder._summary_prior = prior
+    assert builder._bounded_recall_memory("hs-tutor-2", 4096) == prior
+    # Room to spare: the citation is kept.
+    builder._summary_prior = notes(10)
+    cited = json.loads(builder._bounded_recall_memory("hs-tutor-2", 4096))
+    assert cited["covered_archive_ids"] == ["hs-tutor-2"]
+
+
 def test_recall_only_memory_keeps_prior_notes_and_shares_one_entry():
     from deeptutor.capabilities.mastery.memory import _recall_only_memory
 
