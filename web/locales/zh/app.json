@@ -6928,5 +6928,8 @@
   "Import document": "导入文档",
   "The Markdown file is empty.": "Markdown 文件为空。",
   "Choose a Word, Markdown or PDF document.": "请选择 Word、Markdown 或 PDF 文档。",
-  "No text was found in this PDF. For a scan, run OCR first.": "未能从这份 PDF 中提取文字。如果是扫描件，请先进行 OCR 文字识别。"
+  "No text was found in this PDF. For a scan, run OCR first.": "未能从这份 PDF 中提取文字。如果是扫描件，请先进行 OCR 文字识别。",
+  "Code repair timeout per attempt (seconds)": "单次代码修复超时（秒）",
+  "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "每次代码修复单独计时，模型持续输出时也会计时。默认 180 秒，范围 1–3600 秒；对后续渲染流程生效。",
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "请输入 1–3600 秒之间的整数作为代码修复时限。"
 }

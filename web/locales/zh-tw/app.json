@@ -6928,5 +6928,8 @@
   "Import document": "匯入文件",
   "The Markdown file is empty.": "這個 Markdown 檔案是空的。",
   "Choose a Word, Markdown or PDF document.": "請選擇 Word、Markdown 或 PDF 文件。",
-  "No text was found in this PDF. For a scan, run OCR first.": "在這個 PDF 中找不到文字。若是掃描檔，請先進行 OCR。"
+  "No text was found in this PDF. For a scan, run OCR first.": "在這個 PDF 中找不到文字。若是掃描檔，請先進行 OCR。",
+  "Code repair timeout per attempt (seconds)": "單次程式碼修復逾時（秒）",
+  "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "每次程式碼修復分別計時，模型持續輸出時也會計時。預設 180 秒，範圍 1–3600 秒；適用於後續算繪流程。",
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "請輸入 1–3600 秒之間的整數作為程式碼修復時限。"
 }

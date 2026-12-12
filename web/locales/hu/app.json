@@ -6928,5 +6928,8 @@
   "Import document": "Dokumentum importálása",
   "The Markdown file is empty.": "A Markdown-fájl üres.",
   "Choose a Word, Markdown or PDF document.": "Válassz Word-, Markdown- vagy PDF-dokumentumot.",
-  "No text was found in this PDF. For a scan, run OCR first.": "A PDF nem tartalmaz kinyerhető szöveget. Szkennelt dokumentum esetén előbb futtass szövegfelismerést (OCR)."
+  "No text was found in this PDF. For a scan, run OCR first.": "A PDF nem tartalmaz kinyerhető szöveget. Szkennelt dokumentum esetén előbb futtass szövegfelismerést (OCR).",
+  "Code repair timeout per attempt (seconds)": "Kódjavítás időkorlátja próbálkozásonként (másodperc)",
+  "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "Minden kódjavítás külön időzítést kap, a modell válasza közben is. Alapérték: 180 másodperc; tartomány: 1–3600. A következő renderelésekre érvényes.",
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "A kódjavításhoz adjon meg 1 és 3600 másodperc közötti egész számot."
 }
