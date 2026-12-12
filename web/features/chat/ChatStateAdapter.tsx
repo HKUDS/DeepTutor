@@ -1810,7 +1810,7 @@ interface ChatContextValue {
     questionNotebookReferences?: QuestionNotebookReferencePayload,
     persona?: string,
     memoryReferences?: MemoryReferencePayload,
-  ) => void;
+  ) => Promise<boolean>;
   /** Hold a message sent while a turn runs; ``send`` is the turn it becomes
    *  if the running turn never reads it (see ``QueuedMessage``). */
   queueMessage: (
@@ -1818,7 +1818,7 @@ interface ChatContextValue {
     send: QueuedMessage["send"],
     steerable: boolean,
     targetKey?: string,
-  ) => void;
+  ) => boolean;
   /** Take a queued message back, from the running turn too if not yet read. */
   withdrawQueuedMessage: (id: string) => void;
   cancelStreamingTurn: () => void;
@@ -2131,7 +2131,8 @@ export function ChatStateAdapterProvider({
   const runtimeGeneration = useRef(0);
   const runnersRef = useRef(new Map<string, RunnerRecord>());
   const draftCounterRef = useRef(0);
-  const retryTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  // A composer awaits admission. Cancelling a retry must also settle that promise.
+  const retryTimersRef = useRef(new Map<ReturnType<typeof setTimeout>, () => void>());
   // Tracks in-flight regenerate requests so we can restore the popped
   // assistant message if the server rejects the request (e.g. ``regenerate_busy``
   // or ``nothing_to_regenerate``). Keyed by session entry key.
@@ -2172,7 +2173,7 @@ export function ChatStateAdapterProvider({
         runtimeGeneration.current += 1;
         runnersRef.current.forEach(({ client }) => client.disconnect());
         runnersRef.current.clear();
-        retryTimersRef.current.forEach(clearTimeout);
+        retryTimersRef.current.forEach((cancel) => cancel());
         retryTimersRef.current.clear();
         traceRequestsRef.current.forEach((controller) => controller.abort());
         traceRequestsRef.current.clear();
@@ -2223,7 +2224,7 @@ export function ChatStateAdapterProvider({
       runtimeGeneration.current += 1;
       runnersRef.current.forEach(({ client }) => client.disconnect());
       runnersRef.current.clear();
-      retryTimersRef.current.forEach((id) => clearTimeout(id));
+      retryTimersRef.current.forEach((cancel) => cancel());
       retryTimersRef.current.clear();
       traceRequestsRef.current.forEach((controller) => controller.abort());
       traceRequestsRef.current.clear();
@@ -2720,7 +2721,10 @@ export function ChatStateAdapterProvider({
               dispatchToRunner(key, msg, { ...options, attempt: attempt + 1 }),
             );
           }, SUBMIT_CONNECT_RETRY_INTERVAL_MS);
-          retryTimersRef.current.add(timerId);
+          retryTimersRef.current.set(timerId, () => {
+            clearTimeout(timerId);
+            resolve(false);
+          });
         });
       }
       runner.client.send(msg);
@@ -4458,12 +4462,13 @@ export function ChatStateAdapterProvider({
       targetKey?: string,
     ) => {
       const key = sendTargetKey(stateRef.current, targetKey);
-      if (!key) return;
+      if (!key) return false;
       dispatch({
         type: "QUEUE_MESSAGE",
         key,
         message: { id: newCommandId(), content, send, steerable, offeredTo: null },
       });
+      return true;
     },
     [],
   );

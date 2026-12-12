@@ -2129,42 +2129,31 @@ export default function ChatWorkspace() {
   const prepareSend = useCallback(
     async (content: string) => {
       const targetKey = state.sessionKey;
-      const restoreDraft = (draft: string) => {
-        if (displayedKeyRef.current === targetKey) prefillInputRef.current?.(draft);
-      };
       // An existing session saves its selector before the next turn starts.
       // The composer may be used immediately after changing the dropdown.
       if (!(await waitForReplyLanguageSave(
         replyLanguageSaveRef.current?.key === state.sessionKey
           ? replyLanguageSaveRef.current.pending
           : null,
-        content,
-        restoreDraft,
-      ))) return;
+      ))) return false;
       if (!state.sessionId && !state.knowledgeBasesInitialized) {
-        restoreDraft(content);
         if (knowledgeBasesFailed) void refreshKnowledgeBases();
         notify(t(knowledgeBasesFailed ? "guidedLearning.loadKbFailed" : "Loading..."), { tone: "error" });
-        return;
+        return false;
       }
       // A turn paused on a question: what the user typed is their answer, not
       // a new message. Routing it here means the card is one way to answer,
       // not the only one — and a card that never rendered no longer strands
       // the learner with a turn they can only cancel.
       if (awaitingUserReply) {
-        if (!content.trim()) return;
+        if (!content.trim()) return false;
         try {
-          if (await submitUserReply({ text: content }, targetKey)) return;
+          if (await submitUserReply({ text: content }, targetKey)) return true;
         } catch {
           notify(t(COMMAND_CONFIRMATION_FAILED), { tone: "error" });
-          restoreDraft(content);
-          return;
+          return false;
         }
-        // Refused: the turn that asked is gone. Do NOT stop here. The
-        // composer has already cleared the box, so returning discarded what
-        // they typed — while the error told them to "send a new message",
-        // which is exactly what this branch was preventing them from doing.
-        // Fall through and send it as one.
+        // The question is gone. Route this reply as a new message in the same session.
         notify(t(REPLY_SENT_AS_NEW_MESSAGE));
       }
       if (
@@ -2177,7 +2166,7 @@ export default function ChatWorkspace() {
           !selectedQuestionEntries.length &&
           !selectedMemoryFiles.length)
       )
-        return;
+        return false;
 
       const quizPrompt = content.trim().toLowerCase();
       const isPlaceholderQuizPrompt = new Set([
@@ -2206,7 +2195,7 @@ export default function ChatWorkspace() {
           ),
         ]);
         ensureActivityPanelOpen();
-        return;
+        return false;
       }
 
       let extraAttachments = attachments.map(toOutgoingAttachment);
@@ -2231,7 +2220,7 @@ export default function ChatWorkspace() {
       }
       if (isVisualizeMode) config = buildVisualizeWSConfig(visualizeConfig);
       if (isResearchMode) {
-        if (!researchValidation.valid) return;
+        if (!researchValidation.valid) return false;
         config = buildResearchWSConfig(researchConfig);
       }
       // When a connected agent is selected, carry the per-turn consult budget
@@ -2304,13 +2293,13 @@ export default function ChatWorkspace() {
           !isResearchMode &&
           !selectedPartner &&
           !selectedPartnerGroup;
-        queueMessage(messageContent, send, plainWords, targetKey);
+        if (queueMessage(messageContent, send, plainWords, targetKey) === false) return false;
       } else {
-        sendMessage(...send);
+        if (await sendMessage(...send) === false) return false;
         if (displayedKeyRef.current === targetKey) setRetryingTurn(null);
       }
       // A different conversation may own the composer after an async save.
-      if (displayedKeyRef.current !== targetKey) return;
+      if (displayedKeyRef.current !== targetKey) return true;
       setKBs(retainedKnowledgeBases(state.knowledgeBases, agentRefSet, resourceReuse.policy));
       if (!resourceReuse.policy.persona) setPersonaSelection("");
       setResourceSelection({skills: resourceReuse.policy.skills ? state.resourceSelection.skills : [], mcp: resourceReuse.policy.mcp ? state.resourceSelection.mcp : []});
@@ -2328,6 +2317,7 @@ export default function ChatWorkspace() {
       if (!resourceReuse.policy.my_agents) setSelectedAgentSessions([]);
       if (!resourceReuse.policy.question_bank) setSelectedQuestionEntries([]);
       if (!resourceReuse.policy.memory) setSelectedMemoryFiles([]);
+      return true;
     },
     [
       awaitingUserReply,

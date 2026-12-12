@@ -454,7 +454,7 @@ export default memo(function ChatComposer({
   /** Hide the My Agents reference entry (e.g. the quiz follow-up surface). */
   agentsAvailable?: boolean;
   onToggleMemoryFile: (file: SpaceMemoryFile) => void;
-  /** Return false to reject a synchronous duplicate without losing its draft. */
+  /** Return false to refuse a submission without losing its draft. */
   onSend: (content: string) => void | boolean | Promise<unknown>;
   onRemoveAttachment: (index: number) => void;
   onPreviewAttachment?: (index: number) => void;
@@ -961,7 +961,7 @@ export default memo(function ChatComposer({
   }, [scheduleDraftSave]);
 
   const doSend = useCallback(
-    (content: string) => {
+    async (content: string) => {
       // Keyboard and button submissions share the same admission checks.
       // A refused submission must leave the draft in the input.
       if (inputDisabled) return false;
@@ -971,7 +971,15 @@ export default memo(function ChatComposer({
         onRequestConfigConfirm();
         return false;
       }
-      if (onSend(content) === false) return false;
+      const submittedText = draftTextRef.current;
+      const submittedLocation = draftLocationRef.current;
+      if ((await onSend(content)) === false) return false;
+      // A slow admission must never clear the next draft or a new workspace.
+      if (
+        draftTextRef.current !== submittedText ||
+        draftLocationRef.current?.workspaceId !== submittedLocation?.workspaceId ||
+        draftLocationRef.current?.pathname !== submittedLocation?.pathname
+      ) return true;
       if (restoredDraftRef.current && !restoreFailedRef.current) {
         const location = draftLocationRef.current ?? currentWorkspaceDraftLocation();
         void enqueueDraftWrite(() => saveWorkspaceDraft(
@@ -1287,7 +1295,7 @@ export default memo(function ChatComposer({
     }
     if (!canSend) return;
     const content = inputHandleRef.current?.getValue() || "";
-    doSend(content);
+    void doSend(content);
   }, [canSend, doSend, isConfigBlocked, onRequestConfigConfirm]);
 
   // One button, so one handler: mid-turn the same control cancels — except
