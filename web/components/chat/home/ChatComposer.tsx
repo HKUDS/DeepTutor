@@ -54,7 +54,7 @@ import { sameLLMSelection, type LLMOption } from "@/lib/llm-options";
 import { effectiveReasoningEffort } from "@/lib/reasoning-effort";
 import ChatSpaceMenu from "@/components/chat/space/LazyChatSpaceMenu";
 import type { SpaceMemoryFile } from "@/lib/space-items";
-import type { SelectedBookReference } from "@/lib/book-references";
+import { countSelectedBookPages, type SelectedBookReference } from "@/lib/book-references";
 import type { SelectedReadingReference } from "@/lib/reading-references";
 import { usePartnerRoster } from "@/hooks/usePartnerRoster";
 import { usePartnerGroups } from "@/hooks/usePartnerGroups";
@@ -1052,10 +1052,7 @@ export default memo(function ChatComposer({
     knowledge: selectedKnowledgeBases.length,
     chatHistory: selectedHistorySessions.length,
     myAgents: selectedAgentSessions.length,
-    books: selectedBookReferences.reduce(
-      (total, ref) => total + ref.pages.length,
-      0,
-    ),
+    books: countSelectedBookPages(selectedBookReferences),
     reading: selectedReadingReferences.reduce(
       (total, reference) => total + reference.units.length,
       0,
@@ -1074,7 +1071,7 @@ export default memo(function ChatComposer({
       key: `book-${book.bookId}`,
       icon: BookOpen,
       kind: t("Book"),
-      label: `${book.bookTitle} (${book.pages.length})`,
+      label: `${book.bookTitle} (${countSelectedBookPages([book])})`,
       onRemove: () => onRemoveBookReference(book.bookId),
     })),
     ...selectedReadingReferences.map((material): ContextTreeItem => ({
