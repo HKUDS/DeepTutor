@@ -460,6 +460,19 @@ def test_markdown_sections_reopen_an_oversized_fence_in_every_piece() -> None:
     assert "\n".join(pieces) == code
 
 
+def test_markdown_splits_minified_code_within_the_unit_budget() -> None:
+    code = "x" * (2 * SECTION_HARD_CHARS + 1)
+    markdown = f"Intro\n\n```js\n{code}\n```\n\nAfter."
+    units, _ = split_markdown_by_headings(markdown)
+    assert all(len(unit) <= SECTION_HARD_CHARS for unit in units)
+    assert all(_fence_lines(unit) in (0, 2) for unit in units)
+    assert (
+        "".join(unit.split("```js\n")[1].split("\n```")[0] for unit in units if "```js" in unit)
+        == code
+    )
+    assert units[-1].endswith("After.")
+
+
 def test_fence_lines_do_not_join_plain_text_or_an_unclosed_fence() -> None:
     paragraphs = "\n\n".join(["Plain prose after a stray fence line. " * 20] * 6)
     text = f"```\n{paragraphs}"

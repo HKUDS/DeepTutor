@@ -445,8 +445,11 @@ def split_into_sections(text: str, *, markdown: bool = False) -> tuple[str, ...]
         if not block:
             continue
         for piece in hard_split(block, SECTION_HARD_CHARS):
+            # Leave room for paragraph separators and any repeated fence markers.
+            if markdown and buffer and size + 2 + len(piece) > SECTION_HARD_CHARS:
+                flush()
+            size += len(piece) + (2 if markdown and buffer else 0)
             buffer.append(piece)
-            size += len(piece)
             if size >= SECTION_TARGET_CHARS:
                 flush()
     flush()
@@ -577,29 +580,41 @@ def _hard_split_fenced(block: str, limit: int) -> list[str]:
     Each piece cut inside a fence is closed, and the next one reopens it with
     the original opening line, so every piece renders as code on its own.
     """
+    if len(block) <= limit:
+        return [block]
     lines = block.split("\n")
-    if len(block) <= limit or not any(_MD_FENCE.match(line) for line in lines):
-        return _hard_split(block, limit)
     pieces: list[str] = []
-    current: list[str] = []
-    size = 0
-    fence_marker = opener = ""
-    for line in lines:
-        next_marker = _fence_after(line, fence_marker)
-        closing = bool(fence_marker) and not next_marker
-        if current and not closing and size + len(line) + len(fence_marker) + 2 > limit:
-            pieces.append("\n".join(current + ([fence_marker] if fence_marker else [])))
-            current = [opener] if fence_marker else []
-            size = len(opener) + 1 if fence_marker else 0
-        if next_marker and not fence_marker:
-            opener = line
-        current.append(line)
-        size += len(line) + 1
-        fence_marker = next_marker
-    if current:
-        pieces.append("\n".join(current))
-    # A single line longer than the limit still needs the plain cut.
-    return [part for piece in pieces for part in _hard_split(piece.strip(), limit)]
+    start = 0
+    marker = ""
+    for index, line in enumerate(lines):
+        next_marker = _fence_after(line, marker)
+        if not marker and next_marker:
+            if start < index:
+                pieces.extend(_hard_split("\n".join(lines[start:index]), limit))
+            start = index
+        elif marker and not next_marker:
+            opener = lines[start]
+            # Reserve both newlines and the closing marker before cutting code.
+            # Minified code can exceed the entire budget on a single line.
+            capacity = limit - len(opener) - len(marker) - 2
+            if capacity <= 0:
+                # Even the delimiters alone cannot fit in a unit.
+                pieces.extend(_hard_split("\n".join(lines[start : index + 1]), limit))
+            else:
+                code = "\n".join(lines[start + 1 : index])
+                pos = 0
+                while len(code) - pos > capacity:
+                    end = code.rfind("\n", pos + 1, pos + capacity + 1)
+                    if end < 0:
+                        end = pos + capacity
+                    pieces.append(f"{opener}\n{code[pos:end]}\n{marker}")
+                    pos = end + int(code[end] == "\n")
+                pieces.append(f"{opener}\n{code[pos:]}\n{marker}")
+            start = index + 1
+        marker = next_marker
+    if start < len(lines):
+        pieces.extend(_hard_split("\n".join(lines[start:]), limit))
+    return pieces
 
 
 def _shared_extract(source: Path) -> str:
