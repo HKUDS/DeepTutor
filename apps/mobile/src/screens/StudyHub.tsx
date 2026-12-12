@@ -1,3 +1,6 @@
+import { Practice } from './Practice';
+import { bananas, loadPapers, type Paper } from '../services/localPractice';
+import type { ModelConfig } from '../services/directModel';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Picker from 'expo-document-picker';
 import { File, Paths, Directory } from 'expo-file-system';
@@ -32,21 +35,26 @@ type Store = {
 const storageKey = 'deeptutor.local-study.v1';
 
 export function StudyHub({
-  page = '知识库管理',
+  config,
+  page,
   close,
   start,
 }: {
-  page?: StudyPage;
+  config: ModelConfig;
+  page: StudyPage;
   close: () => void;
-  start?: (text: string) => void;
+  start: (text: string) => void;
 }) {
   const theme = useTheme();
+  const [papers, change] = useState<Paper[]>([]);
+  const [loaded, mark] = useState(false);
   const library = page === '知识库管理';
   const [store, setStore] = useState<Store>({ paths: [], folders: [] });
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
   const [name, setName] = useState('');
   const [creating, setCreating] = useState(false);
+  const [practice, setPractice] = useState(false);
   const lock = useRef(false);
   const items = store.paths;
   const ink = { color: theme.text };
@@ -56,6 +64,16 @@ export function StudyHub({
   ];
 
   useEffect(() => {
+    if (page !== '知识库管理')
+      loadPapers()
+        .then(result => {
+          change(result);
+          mark(true);
+        })
+        .catch(() => setError('读取练习记录失败，请重新打开。'));
+  }, [page]);
+
+  useEffect(() => {
     AsyncStorage.getItem(storageKey)
       .then(raw => {
         if (raw) setStore(JSON.parse(raw));
@@ -63,6 +81,25 @@ export function StudyHub({
       })
       .catch(() => setError('读取本机资料失败，请重新打开。'));
   }, []);
+
+  function rating(id: string) {
+    const stars = bananas(papers, id);
+    return (
+      <View
+        accessible
+        accessibilityLabel={stars === null ? '未测评' : stars + ' 个香蕉'}
+        style={styles.rating}
+      >
+        {[1, 2, 3, 4, 5].map(i => (
+          <StudyIcon
+            key={i}
+            name="banana"
+            color={i <= (stars ?? 0) ? '#cb9217' : theme.muted}
+          />
+        ))}
+      </View>
+    );
+  }
 
   async function save(next: Store) {
     await AsyncStorage.setItem(storageKey, JSON.stringify(next));
@@ -108,11 +145,21 @@ export function StudyHub({
   function open(item: Item) {
     run(async () => {
       await save({ ...store, recent: item.id });
-      start?.(
-        '请带我学习「' + item.name + '」，从基础概念开始，结合例子讲解。',
-      );
+      start('请带我学习「' + item.name + '」，从基础概念开始，结合例子讲解。');
     });
   }
+
+  if (practice)
+    return (
+      <Practice
+        topics={items}
+        config={config}
+        papers={papers}
+        close={() => setPractice(false)}
+        rating={rating}
+        update={p => change(old => [p, ...old.filter(x => x.id !== p.id)])}
+      />
+    );
 
   if (library)
     return (
@@ -199,6 +246,23 @@ export function StudyHub({
             </>
           ) : (
             <>
+              <Pressable
+                accessibilityRole="button"
+                style={[
+                  styles.hero,
+                  styles.row,
+                  theme.dark ? styles.heroDark : styles.heroLight,
+                ]}
+                disabled={!ready || !loaded}
+                onPress={() => setPractice(true)}
+              >
+                <View style={styles.fill}>
+                  <Text style={[styles.heading, ink]}>练习</Text>
+                  <Text style={{ color: theme.muted }}>检验你的学习成果</Text>
+                </View>
+                <StudyIcon name="practice" size={56} color={theme.primary} />
+                <StudyIcon name="next" />
+              </Pressable>
               <Text style={[styles.heading, ink]}>学习</Text>
               {items.map(item => (
                 <Pressable
@@ -209,6 +273,7 @@ export function StudyHub({
                 >
                   <View style={styles.fill}>
                     <Text style={[styles.title, ink]}>{item.name}</Text>
+                    {rating(item.id)}
                   </View>
                   {item.id === store.recent ? (
                     <Text style={{ color: theme.primary }}>上次选择</Text>
@@ -236,6 +301,8 @@ export function StudyHub({
 }
 
 const styles = StyleSheet.create({
+  heroDark: { backgroundColor: '#392a22' },
+  heroLight: { backgroundColor: '#faead8' },
   fill: { flex: 1, gap: 8 },
   center: { textAlign: 'center' },
   header: {
@@ -254,7 +321,9 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   heading: { fontSize: 21, fontWeight: '700' },
   title: { fontSize: 17, fontWeight: '600' },
+  hero: { borderRadius: 20, padding: 20, minHeight: 134 },
   card: { borderRadius: 16, borderWidth: 1, padding: 18, gap: 20 },
+  rating: { flexDirection: 'row', gap: 6 },
   input: {
     paddingHorizontal: 18,
     minHeight: 46,

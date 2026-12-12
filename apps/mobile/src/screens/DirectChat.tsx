@@ -300,6 +300,7 @@ export function DirectChat({ openServer }: { openServer?: () => void }) {
       ) : null}
       {panel !== 'chat' && panel !== 'history' ? (
         <StudyHub
+          config={config}
           page={panel}
           close={() => setPanel('chat')}
           start={text => {
