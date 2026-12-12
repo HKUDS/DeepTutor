@@ -3,7 +3,7 @@
 import { useTaskBoard } from "@/lib/task-board-store";
 import { sessionTaskColor } from "@/lib/task-board-api";
 import { activeWorkspaceId } from "@/lib/workspace-scope";
-import { ActivityOrb } from "@/components/activity";
+import { ActivityOrb } from "@/components/activity/ActivityOrb";
 
 /**
  * Slower than the 1.6 the comparison harness ran at, faster than the trace
