@@ -4349,6 +4349,7 @@ class MasteryPrepareLessonTool(BaseTool):
             LessonUnavailable,
             lesson_context,
             prepare_lesson,
+            skipped_text_notice,
         )
         from deeptutor.services.llm.config import get_llm_config
 
@@ -4375,9 +4376,12 @@ class MasteryPrepareLessonTool(BaseTool):
         bind = kwargs.get("_bind_lesson_objective")
         if callable(bind):
             bind(str(kwargs.get("knowledge_point_id") or ""))
+        public_content = "Lesson source evidence prepared privately." + skipped_text_notice(
+            evidence or {}
+        )
         return ToolResult(
             content=lesson_context(evidence)
             if evidence
             else "This objective has no selected PDF materials.",
-            public_result={"content": "Lesson source evidence prepared privately."},
+            public_result={"content": public_content},
         )

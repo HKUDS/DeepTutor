@@ -1,18 +1,7 @@
 """Regression tests for #2859.
 
-A Mastery Path objective that selects both PDF and Markdown materials builds a
-PDF-only evidence scope. That restriction is deliberate — questions are verified
-against rendered original pages — but the failures used to blame the question,
-leaving the reader unable to tell a bad question from a source that was never in
-the evidence chain.
-
-These tests pin the two halves of the fix:
-
-* the scope builder reports what it skipped (purely diagnostic);
-* the messages that fire name those materials.
-
-The security property is unchanged and is asserted here too: a skipped source
-still cannot authorize anything.
+The PDF scope keeps its original page boundaries. Mixed preparation can ask
+for a separate text scope, while excluded materials stay visible in diagnostics.
 """
 
 from __future__ import annotations
@@ -36,6 +25,7 @@ from deeptutor.learning.models import (
     TopicSource,
     TopicSourceKind,
 )
+from deeptutor.learning.text_evidence import collect_text_passages, match_text_passages
 
 
 def _progress() -> LearningProgress:
@@ -95,13 +85,27 @@ def kbs(tmp_path, monkeypatch):
     (pdf_raw / "paper.pdf").write_bytes(b"%PDF-1.4 placeholder")
     md_raw = tmp_path / "md-kb" / "raw"
     md_raw.mkdir(parents=True)
-    (md_raw / "guide.md").write_text("# Beginner guide\n", encoding="utf-8")
+    (md_raw / "guide.md").write_text("# Beginner guide\n细胞膜具有选择透过性。\n", encoding="utf-8")
 
     def fake_resolve(kb):
         base = tmp_path / kb
         return SimpleNamespace(base_dir=base.parent, name=kb) if base.is_dir() else None
 
     monkeypatch.setattr("deeptutor.multi_user.knowledge_access.resolve_for_rag", fake_resolve)
+
+    monkeypatch.setattr(
+        "deeptutor.multi_user.knowledge_access.resolve_kb_document_root",
+        lambda kb: tmp_path / kb / "raw",
+    )
+
+    def fake_document(kb, key):
+        raw = tmp_path / kb / "raw"
+        path = (raw / key).resolve()
+        return path if path.is_relative_to(raw.resolve()) and path.is_file() else None
+
+    monkeypatch.setattr(
+        "deeptutor.multi_user.knowledge_access.resolve_kb_document_path", fake_document
+    )
     monkeypatch.setattr(
         "deeptutor.services.workspace.knowledge.learning_source_access",
         lambda *args, **kwargs: contextlib.nullcontext(),
@@ -144,6 +148,44 @@ def test_skip_reporting_does_not_widen_the_scope(kbs) -> None:
 def test_scope_without_the_output_list_still_works(kbs) -> None:
     """The parameter is optional: existing callers keep their signature."""
     assert selected_scope(_topic(), _progress(), "kp") == {"pdf-kb": None}
+
+
+def test_mixed_scope_routes_markdown_separately(kbs) -> None:
+    skipped: list[str] = []
+    text_scope = {}
+
+    scope = selected_scope(_topic(), _progress(), "kp", skipped=skipped, text_scope=text_scope)
+
+    assert scope == {"pdf-kb": None}
+    assert text_scope == {"md-kb": None}
+    assert skipped == []
+    candidates = match_text_passages(collect_text_passages(text_scope), "细胞膜透过性")
+    assert len(candidates) == 1
+    assert candidates[0]["ref"]["document_key"] == "guide.md"
+    assert "细胞膜具有选择透过性" in candidates[0]["text"]
+
+
+def test_whole_external_vault_matches_an_explicitly_selected_note(kbs, monkeypatch):
+    from deeptutor.knowledge.manifest import document_root
+
+    vault = kbs / "external-vault"
+    (kbs / "md-kb" / "raw").rename(vault)
+    kb_dir = kbs / "md-kb"
+    entry = {"type": "obsidian", "vault_path": str(vault)}
+    monkeypatch.setattr(
+        "deeptutor.multi_user.knowledge_access.resolve_kb_document_root",
+        lambda kb: document_root(kbs / kb, entry if kb == "md-kb" else {}),
+    )
+    monkeypatch.setattr(
+        "deeptutor.multi_user.knowledge_access.resolve_kb_document_path",
+        lambda kb, key: document_root(kb_dir, entry) / key if kb == "md-kb" else None,
+    )
+    whole_vault = {}
+    selected_scope(_topic(), _progress(), "kp", text_scope=whole_vault)
+    assert whole_vault == {"md-kb": None}
+    whole = collect_text_passages(whole_vault)
+    assert whole
+    assert whole == collect_text_passages({"md-kb": ["guide.md"]})
 
 
 def test_validate_evidence_names_the_skipped_material(kbs) -> None:
@@ -195,8 +237,8 @@ def test_validate_evidence_fills_the_callers_skipped_list(kbs) -> None:
     skipped: list[str] = []
     evidence = {"status": "ready", "schema_version": lessons.SCHEMA, "sources": []}
 
-    # Any failure past the scope check is fine here; the point is that the
-    # caller's list was populated on the way.
+    # An unsupported format still populates the caller's diagnostic list.
+    (kbs / "md-kb" / "raw" / "guide.md").rename(kbs / "md-kb" / "raw" / "guide.docx")
     with pytest.raises(lessons.LessonUnavailable):
         validate_evidence(store, progress, "kp", evidence, skipped=skipped)
 

@@ -406,6 +406,21 @@ def resolve_kb_manifest(
     )
 
 
+def resolve_kb_document_root(kb_ref: str | None) -> Path | None:
+    """Return the access-checked local document root for a knowledge base."""
+    if not kb_ref:
+        return None
+    try:
+        resource = resolve_kb(str(kb_ref), require_write=False)
+    except AccessError:
+        return None
+    manager = _manager_for(str(resource.base_dir.resolve()))
+    entry = manager.get_kb_entry(resource.name)
+    if entry is None:
+        return None
+    return document_root(resource.base_dir / resource.name, entry)
+
+
 def resolve_kb_document_path(kb_ref: str | None, rel_path: str) -> Path | None:
     """Access-checked path to one document inside ``kb_ref``.
 
@@ -422,15 +437,7 @@ def resolve_kb_document_path(kb_ref: str | None, rel_path: str) -> Path | None:
     """
     if not kb_ref or not str(rel_path or "").strip():
         return None
-    try:
-        resource = resolve_kb(str(kb_ref), require_write=False)
-    except AccessError:
-        return None
-    manager = _manager_for(str(resource.base_dir.resolve()))
-    entry = manager.get_kb_entry(resource.name)
-    if entry is None:
-        return None
-    root = document_root(resource.base_dir / resource.name, entry)
+    root = resolve_kb_document_root(kb_ref)
     if root is None or not root.is_dir():
         return None
     try:

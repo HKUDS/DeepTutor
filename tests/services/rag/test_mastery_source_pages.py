@@ -157,6 +157,10 @@ def material(tmp_path, monkeypatch):
             else None
         )
 
+    monkeypatch.setattr(
+        "deeptutor.multi_user.knowledge_access.resolve_kb_document_root",
+        lambda kb: raw if kb == "selected" else None,
+    )
     monkeypatch.setattr("deeptutor.multi_user.knowledge_access.resolve_kb_document_path", resolve)
     monkeypatch.setattr(
         "deeptutor.multi_user.knowledge_access.resolve_for_rag",
@@ -1269,7 +1273,7 @@ def test_page_budget_skips_duplicate_chunks_and_preserves_repair_context():
     fresh = [candidate(i) for i in range(20, 28)]
     selected = lessons._balanced_candidates([[original[0]] * 8 + original, fresh])
     assert len(selected) == 12
-    assert len({lessons._page_identity(c) for c in selected}) == 12
+    assert len({lessons._source_location(c) for c in selected}) == 12
     assert {0, 1, 2, 3, 4, 5, 20, 21, 22, 23, 24, 25} == {c["ref"]["page_index"] for c in selected}
     assert [c["id"] for c in selected] == [f"c{i}" for i in range(12)]
 
@@ -1885,3 +1889,253 @@ def test_ready_index_of_a_provider_signed_version_is_not_rejected(material, monk
     _, snapshots = lessons.scope_snapshot(topic, progress, "kp")
 
     assert "selected" in snapshots
+
+
+def _add_selected_note(material):
+    path = material.raw / "notes.md"
+    path.write_text("# Membranes\n\nAquaporins conduct water across membranes.\n", encoding="utf-8")
+    (material.raw / "unselected.txt").write_text("Aquaporins are unrelated here.", encoding="utf-8")
+    progress = material.store.load("path")
+    progress.modules[0].knowledge_points[0].topic_source_ids.append("note")
+    material.store.save(progress)
+    topic = material.store.get_topic("path")
+    material.store.put_topic(
+        topic.metadata,
+        [
+            *topic.sources,
+            TopicSource(
+                id="note",
+                kind=TopicSourceKind.FILE,
+                label="Membrane notes",
+                source_id="notes.md",
+                metadata={"kb_name": "selected", "path": "notes.md"},
+            ),
+        ],
+    )
+    return path
+
+
+def _install_mixed_preparation(material, monkeypatch, *, text_only=False):
+    _install_preparation(material, monkeypatch)
+    inspections = []
+
+    async def ask(config, instruction, payload, images=None):
+        if instruction.startswith('Return JSON {"queries"'):
+            return {"queries": ["membranes aquaporins", "membrane lipids bilayer"]}
+        if "candidates" in payload:
+            candidates = payload["candidates"]
+            assert {row["ref"]["document_key"] for row in candidates} == {"lesson.pdf", "notes.md"}
+            return {
+                "sufficient": True,
+                "selected": [
+                    {"id": row["id"], "reason": row["ref"]["document_key"]}
+                    for row in candidates
+                    if not text_only or row["ref"].get("kind") == "text"
+                ],
+            }
+        inspections.append(images or [])
+        return {"usable": True, "observations": "The supplied sources support the lesson."}
+
+    monkeypatch.setattr(lessons, "_ask", ask)
+    return inspections
+
+
+@pytest.mark.asyncio
+async def test_mixed_lesson_registers_and_grades_a_text_question(material, monkeypatch):
+    from deeptutor.learning import semantic_assessment as semantic
+
+    _add_selected_note(material)
+    inspections = _install_mixed_preparation(material, monkeypatch)
+    evidence = await lessons.prepare_lesson(material.store, "path", "kp", material.config)
+    assert len(evidence["sources"]) == 2
+    assert sum(part["type"] == "image_url" for parts in inspections for part in parts) == 1
+    text = next(source for source in evidence["sources"] if source["ref"].get("kind") == "text")
+    assert "Aquaporins conduct water" in text["text"]
+    assert "page_index" not in text["ref"]
+    note_link = next(row for row in lessons.public_sources(evidence) if row["source"] == "notes.md")
+    assert note_link["url"].endswith("/files/notes.md") and "preview_url" not in note_link
+
+    async def complete(config, *, messages, **kwargs):
+        payload = json.loads(messages[1]["content"])
+        assert sum(part["type"] == "image_url" for part in messages[2]["content"]) == 1
+        index = next(row["index"] for row in payload["sources"] if row["ref"].get("kind") == "text")
+        return {
+            "supported": True,
+            "citations": [{"index": index, "quote": "Aquaporins conduct water across membranes."}],
+            "provenance": "adapted",
+        }
+
+    monkeypatch.setattr(lessons, "_complete_json", complete)
+    progress = material.store.load("path")
+    question = PendingQuestion(
+        question_id="text-question",
+        knowledge_point_id="kp",
+        module_id="m",
+        question_type="short",
+        prompt="Which proteins conduct water across the membrane?",
+        expected_answer="Aquaporins",
+    )
+    await semantic.bind_question(material.store, progress, question, material.config)
+    assert question.source_evidence["sources"] == [text]
+    assert question.source_evidence["assessment_contract"]["citations"][0]["index"] == 0
+    service = LearningService(material.store)
+    service.register_question("path", question)
+    graded, _, _ = await service.grade_interaction_semantic(
+        "path", question_id=question.question_id, answer="Aquaporins", config=material.config
+    )
+    assert graded.quiz_attempts[-1].is_correct
+    # Previously stored questions only have their pinned citations.
+    assert graded.current_stage != "review"
+    duplicate = PendingQuestion(
+        question_id="text-question-again",
+        knowledge_point_id="kp",
+        module_id="m",
+        question_type="short",
+        prompt=question.prompt,
+        expected_answer=question.expected_answer,
+    )
+    prior = semantic._prior_correct_questions(material.store, "path")
+    prior[0].source_evidence.pop("binding_source_digest", None)
+    monkeypatch.setattr(semantic, "_prior_correct_questions", lambda *_: prior)
+    with pytest.raises(semantic.AssessmentUnavailable, match="restates"):
+        await semantic.bind_question(material.store, graded, duplicate, material.config)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("condition", ["oversized", "missing", "non_utf8"])
+async def test_pdf_focus_skips_an_unusable_selected_note(material, monkeypatch, condition):
+    note = _add_selected_note(material)
+    if condition == "missing":
+        note.unlink()
+    elif condition == "non_utf8":
+        note.write_bytes("Café".encode("cp1252"))
+    else:
+        note.write_text("A" * (1024 * 1024 + 1), encoding="utf-8")
+    _install_preparation(material, monkeypatch)
+    evidence = await lessons.prepare_lesson(
+        material.store, "path", "kp", material.config, focus="Lipid bilayer"
+    )
+    key = "oversized_text_documents" if condition == "oversized" else "unreadable_text_documents"
+    assert evidence[key] == ["notes.md"]
+    notice = lessons.skipped_text_notice(evidence)
+    reason = "the lesson read limit" if condition == "oversized" else "could not be read"
+    assert reason in notice and "notes.md" in notice
+    assert {source["ref"]["document_key"] for source in evidence["sources"]} == {"lesson.pdf"}
+
+
+@pytest.mark.asyncio
+async def test_text_focus_in_mixed_lesson_does_not_render_pdf(material, monkeypatch):
+    from deeptutor.capabilities.mastery.pipeline import MasteryLoopPipeline
+    from deeptutor.core.context import UnifiedContext
+
+    _add_selected_note(material)
+    inspections = _install_mixed_preparation(material, monkeypatch, text_only=True)
+    monkeypatch.setattr("deeptutor.services.llm.capabilities.supports_vision", lambda *args: False)
+    evidence = await lessons.prepare_lesson(
+        material.store, "path", "kp", material.config, focus="Aquaporins"
+    )
+    assert all(ref["ref"]["kind"] == "text" for ref in evidence["sources"])
+    assert inspections == [[]]
+
+    monkeypatch.setattr("deeptutor.learning.storage.LearningStore", lambda: material.store)
+    pipeline = MasteryLoopPipeline(language="en")
+    pipeline.llm_config = material.config
+    context = UnifiedContext(user_message="Teach aquaporins", metadata={"mastery_path_id": "path"})
+    message, images = await pipeline._current_lesson_packet(context)
+    assert "Aquaporins conduct water" in message["content"]
+    assert images == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("condition", "error"),
+    [("edited", "text passage has changed"), ("missing", "unavailable"), ("non_utf8", "UTF-8")],
+)
+async def test_mixed_questions_pin_only_their_cited_originals(
+    material, monkeypatch, condition, error
+):
+    from deeptutor.learning import semantic_assessment as semantic
+
+    note = _add_selected_note(material)
+    _install_mixed_preparation(material, monkeypatch)
+    await lessons.prepare_lesson(material.store, "path", "kp", material.config)
+    progress = material.store.load("path")
+
+    async def request(config, instruction, payload, sources=None):
+        return {
+            "contracts": [
+                {
+                    "question_id": row["question"]["question_id"],
+                    "supported": True,
+                    "citations": [
+                        {
+                            "index": source["index"],
+                            "quote": quote,
+                        }
+                        for source in row["sources"]
+                        for quote in ["Aquaporins conduct water", "lipids form a bilayer"]
+                        if quote in source["text"]
+                        and (row["question"]["question_id"] == "notes")
+                        == (source["ref"].get("kind") == "text")
+                    ],
+                }
+                for row in payload["questions"]
+            ]
+        }
+
+    monkeypatch.setattr(semantic, "_request", request)
+    questions = [
+        PendingQuestion(
+            question_id=id_,
+            knowledge_point_id="kp",
+            module_id="m",
+            prompt=prompt,
+            expected_answer=answer,
+        )
+        for id_, prompt, answer in [
+            ("notes", "What conducts water?", "Aquaporins"),
+            ("pdf", "What forms a bilayer?", "Lipids"),
+        ]
+    ]
+    await semantic.bind_questions(material.store, progress, questions, material.config)
+    if condition == "missing":
+        note.unlink()
+    elif condition == "non_utf8":
+        note.write_bytes("Café".encode("cp1252"))
+    else:
+        note.write_text("The cited notes were edited.", encoding="utf-8")
+    with pytest.raises(lessons.LessonUnavailable, match=error):
+        semantic.validate_question(material.store, progress, questions[0])
+    semantic.validate_question(material.store, progress, questions[1])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("invalid_citation", ["unverified text", "text presented as a figure"])
+async def test_mixed_lesson_refuses_unsupported_question(material, monkeypatch, invalid_citation):
+    from deeptutor.learning import semantic_assessment as semantic
+
+    _add_selected_note(material)
+    _install_mixed_preparation(material, monkeypatch)
+    await lessons.prepare_lesson(material.store, "path", "kp", material.config)
+
+    async def request(config, instruction, payload, sources=None):
+        index = next(row["index"] for row in payload["sources"] if row["ref"].get("kind") == "text")
+        citation = (
+            {"visual_observation": "The figure shows a channel."}
+            if invalid_citation == "text presented as a figure"
+            else {"quote": "This answer does not appear in the notes."}
+        )
+        return {"supported": True, "citations": [{"index": index, **citation}]}
+
+    monkeypatch.setattr(semantic, "_request", request)
+    progress = material.store.load("path")
+    question = PendingQuestion(
+        question_id="unsupported",
+        knowledge_point_id="kp",
+        module_id="m",
+        prompt="Where is the figure's channel?",
+        expected_answer="The left side.",
+    )
+    with pytest.raises(semantic.AssessmentUnavailable):
+        await semantic.bind_question(material.store, progress, question, material.config)
+    assert material.store.load("path").pending_question is None
