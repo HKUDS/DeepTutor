@@ -439,6 +439,7 @@ interface RunnerRecord {
   key: string;
   client: UnifiedTurnClient;
   frameCount: number;
+  postDone?: boolean;
   replyCommand?: { fingerprint: string; commandId: string };
 }
 
@@ -2307,6 +2308,7 @@ export function ChatStateAdapterProvider({
     if (existing && existing !== runner) {
       // A newer runner already owns this key. The old one may still emit a
       // late session/DONE; stop it instead of overwriting the live runner.
+      runnersRef.current.delete(oldKey);
       runner.client.disconnect();
       return;
     }
@@ -2319,7 +2321,8 @@ export function ChatStateAdapterProvider({
     (origin: RunnerRecord, event: StreamEvent) => {
       // Events from a replaced runner must not be attributed to the newer
       // runner that inherited the same session key.
-      if (runnersRef.current.get(origin.key) !== origin) return;
+      const current = runnersRef.current.get(origin.key);
+      if (current !== origin && !(origin.postDone && !current && event.type === "session_meta")) return;
       const effectiveKey = origin.key;
       // Reading tools ask the reader to act (scroll to a locator, show a mark
       // they just made) by tagging their result metadata. Re-broadcast it as a
@@ -2450,7 +2453,9 @@ export function ChatStateAdapterProvider({
         // synchronously on ``done`` would race that publish.
         if (runnersRef.current.get(effectiveKey) === origin) {
           runnersRef.current.delete(effectiveKey);
+          origin.postDone = true;
           window.setTimeout(() => {
+            origin.postDone = false;
             origin.client.disconnect();
           }, POST_DONE_DISCONNECT_DELAY_MS);
         }
@@ -2579,16 +2584,10 @@ export function ChatStateAdapterProvider({
           reason === NO_LLM_ACCESS ||
           reason === "regenerate_rejected"
         ) {
-          // The admission never created a turn. Once the reducer has settled
-          // the failed row, release the socket too, unless a newer turn has
-          // started on the same session in the meantime.
-          window.setTimeout(() => {
-            if (runnersRef.current.get(effectiveKey) !== origin) return;
-            const current = stateRef.current.sessions[effectiveKey];
-            if (current?.isStreaming || current?.activeTurnId) return;
-            runnersRef.current.delete(effectiveKey);
-            origin.client.disconnect();
-          }, 50);
+          // Admission failed before a stream existed. Retire the connection
+          // synchronously so a quick retry cannot inherit its callbacks.
+          runnersRef.current.delete(effectiveKey);
+          origin.client.disconnect();
         }
       }
     },
@@ -2596,11 +2595,11 @@ export function ChatStateAdapterProvider({
   );
 
   const ensureRunner = useCallback(
-    (key: string) => {
+    (key: string, resume = true) => {
       const existing = runnersRef.current.get(key);
       if (existing) {
         const session = stateRef.current.sessions[key];
-        if (session) {
+        if (resume && session) {
           existing.client.setResumeState(session.activeTurnId, session.lastSeq);
         }
         if (!existing.client.connected) existing.client.connect();
@@ -2629,6 +2628,12 @@ export function ChatStateAdapterProvider({
               ) {
                 return;
               }
+              if (session.activeTurnId) {
+                // Exhausted reconnects say nothing about the durable turn.
+                // Leave its cursor for the idle watchdog to resume.
+                notify(i18n.t("Reconnecting…"), { tone: "info" });
+                return;
+              }
               dispatch({
                 type: "STREAM_END",
                 key: record.key,
@@ -2653,7 +2658,7 @@ export function ChatStateAdapterProvider({
       };
       runnersRef.current.set(key, record);
       const session = stateRef.current.sessions[key];
-      if (session?.activeTurnId) {
+      if (resume && session?.activeTurnId) {
         record.client.setResumeState(session.activeTurnId, session.lastSeq);
       }
       record.client.connect();
@@ -2878,6 +2883,17 @@ export function ChatStateAdapterProvider({
         if (!options?.revalidate) dispatch({ type: "SELECT_SESSION", key });
         return local.messages;
       }
+      // A snapshot can finish a turn whose socket never received an ID.
+      // Retire its outbox and callbacks before a new send reuses this key.
+      // The same applies when another tab answers a parked question.
+      if (reconcileFrom || String(local?.status) === "waiting_input") {
+        const previous = runnersRef.current.get(key);
+        runnersRef.current.delete(key);
+        previous?.client.disconnect();
+        if (local?.activeTurnId) {
+          resumedParkedTurnsRef.current.delete(`${key}:${local.activeTurnId}`);
+        }
+      }
       // Other conversations' opened traces go back to their previews, as on
       // any switch; this one's are moot, its messages are read afresh below.
       // Clearing outright left those traces whole in memory for good.
@@ -2921,6 +2937,11 @@ export function ChatStateAdapterProvider({
         loadedStatus,
         activeTurn?.turn_id || activeTurn?.id,
       );
+      if (reconcileFrom && !loadedTurnId && loadedStatus !== "running") {
+        pendingSubmissionIdsRef.current.delete(key);
+        pendingRegenerateRef.current.delete(key);
+        pendingResendRef.current.delete(key);
+      }
       // Restore every pending submission. A matching client_submission_id on
       // a persisted user row is the only evidence that this particular send
       // was accepted; equal text from another tab is not enough.
@@ -3033,7 +3054,9 @@ export function ChatStateAdapterProvider({
         // that is exactly the case that still needs a subscribe. A turn we
         // just judged stale is not one of them: subscribing would open a
         // socket for a turn that will never speak again.
-        sendThroughRunner(key, {
+        // The reducer may still point to an older parked turn. Subscribe to
+        // the ID in this snapshot without resuming that stale cursor.
+        ensureRunner(key, false).client.send({
           type: "subscribe_turn",
           turn_id: activeTurnId,
           after_seq: 0,
@@ -3052,7 +3075,7 @@ export function ChatStateAdapterProvider({
         const resumeKey = `${key}:${activeTurnId}`;
         if (!resumedParkedTurnsRef.current.has(resumeKey)) {
           resumedParkedTurnsRef.current.add(resumeKey);
-          ensureRunner(key).client.send({
+          ensureRunner(key, false).client.send({
             type: "subscribe_turn",
             turn_id: activeTurnId,
             after_seq: 0,
@@ -3061,7 +3084,7 @@ export function ChatStateAdapterProvider({
       }
       return messages;
     },
-    [ensureRunner, hydrateMessages, sendThroughRunner],
+    [ensureRunner, hydrateMessages],
   );
 
   useLayoutEffect(() => {
@@ -3153,7 +3176,10 @@ export function ChatStateAdapterProvider({
           // Avoid retrying on every watchdog tick while the re-subscription is
           // opening. The next event will replace this timestamp naturally.
           dispatch({ type: "STREAM_TOUCH", key });
-          sendThroughRunner(key, decision.message);
+          // A new socket resumes on open from its saved cursor. Do not
+          // start the unsent-message retry limit for this existing turn.
+          const runner = ensureRunner(key);
+          if (runner.client.connected) runner.client.send(decision.message);
           continue;
         }
 
@@ -3174,7 +3200,7 @@ export function ChatStateAdapterProvider({
     }, CHECK_INTERVAL_MS);
 
     return () => clearInterval(timer);
-  }, [loadSession, sendThroughRunner]);
+  }, [ensureRunner, loadSession]);
 
   const sendMessage = useCallback(
     async (

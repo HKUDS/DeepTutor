@@ -136,3 +136,22 @@ it("keeps the ask_user card through a parked-session revalidation", async () => 
     ),
   ).toBe(true);
 });
+
+it("refreshes a parked question answered from another tab", async () => {
+  render(<ChatStateAdapterProvider><Harness /></ChatStateAdapterProvider>);
+  await waitFor(() => expect(chat).not.toBeNull());
+  await act(async () => { await chat!.loadSession("parked"); });
+  mocks.getSession.mockResolvedValue({
+    ...parkedSession,
+    status: "completed",
+    active_turns: [],
+    messages: [
+      ...parkedSession.messages,
+      { id: 2, session_id: "parked", role: "assistant", parent_message_id: 1,
+        content: "Answered elsewhere", events: [] },
+    ],
+  });
+  await act(async () => { await chat!.loadSession("parked", { revalidate: true }); });
+  expect(chat!.state.messages.at(-1)?.content).toBe("Answered elsewhere");
+  expect(await chat!.submitUserReply({ text: "stale" })).toBe(false);
+});

@@ -248,6 +248,7 @@ function Harness() {
       </div>
       <div data-testid="submissionError">{state.submissionErrorMessage}</div>
       <div data-testid="streaming">{String(state.isStreaming)}</div>
+      <div data-testid="sessionTitle">{state.sessionTitle}</div>
       <div data-testid="submissionNoLlmAccess">{String(state.submissionNoLlmAccess)}</div>
       <div data-testid="lastTurnFailed">{String(state.lastTurnFailed)}</div>
       <div data-testid="capability">{state.activeCapability}</div>
@@ -365,6 +366,30 @@ describe("idle turn reconciliation", () => {
     }
   });
 
+  it("retires a missing-ID runner before starting the next turn", async () => {
+    await startWithoutTurnId();
+    const oldEmit = fixture.emit;
+    const snapshot = completedServerSession();
+    fixture.session = {
+      ...snapshot,
+      messages: [
+        ...snapshot.messages,
+        { ...snapshot.messages[0], id: 3, content: "Hello offline", parent_message_id: 2,
+          metadata: { client_submission_id: fixture.sent[0].client_submission_id } },
+        { ...snapshot.messages[1], id: 4, content: "Persisted reply", parent_message_id: 3 },
+      ],
+    };
+    await advance(idleWindow + watchdogTick);
+    expect(screen.getByTestId("streaming")).toHaveTextContent("false");
+    await act(async () => { fireEvent.click(screen.getByText("Send another")); });
+    expect(fixture.emit).not.toBe(oldEmit);
+    await act(async () => {
+      oldEmit?.({ type: "done", turn_id: "old",
+        metadata: { status: "completed", user_message_id: 3, assistant_message_id: 4 } });
+    });
+    expect(screen.getByTestId("streaming")).toHaveTextContent("true");
+  });
+
   it("does not stack requests on the same snapshot or overwrite a late stream frame", async () => {
     await startWithoutTurnId();
     fixture.session = {
@@ -387,6 +412,17 @@ describe("idle turn reconciliation", () => {
     expect(screen.getByTestId("streaming")).toHaveTextContent("true");
     expect(readMessages().at(-1)?.content).toBe("Live reply");
     expect(fixture.sent.some((message) => message.type === "subscribe_turn")).toBe(false);
+  });
+
+  it("keeps a known cursor recoverable after the reconnect budget is exhausted", async () => {
+    await startWithoutTurnId();
+    await act(async () => {
+      fixture.emit?.({ type: "session", session_id: "s1", turn_id: "live" });
+    });
+    await act(async () => { fixture.close?.(); });
+    expect(screen.getByTestId("streaming")).toHaveTextContent("true");
+    await advance(idleWindow + watchdogTick);
+    expect(fixture.sent.at(-1)).toMatchObject({ type: "resume_from", turn_id: "live" });
   });
 
   it("does not fetch a draft that has no server session", async () => {
@@ -1993,4 +2029,18 @@ it("keeps the original settings when an unsent message is edited", async () => {
     llm_selection: { model_id: "model-a", profile_id: "profile-a" },
     language: "en",
   });
+});
+
+it("accepts post-DONE metadata from the title generator", async () => {
+  fixture.connected = true;
+  fixture.session = completedServerSession();
+  render(<ChatStateAdapterProvider><Harness /></ChatStateAdapterProvider>);
+  await act(async () => { fireEvent.click(screen.getByText("Load")); });
+  await act(async () => { fireEvent.click(screen.getByText("Send")); });
+  await act(async () => {
+    fixture.emit?.({ type: "done", turn_id: "t1",
+      metadata: { status: "completed", user_message_id: 3, assistant_message_id: 4 } });
+    fixture.emit?.({ type: "session_meta", turn_id: "t1", metadata: { title: "Revised title" } });
+  });
+  expect(screen.getByTestId("sessionTitle")).toHaveTextContent("Revised title");
 });
