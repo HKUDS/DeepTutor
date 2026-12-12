@@ -393,6 +393,24 @@ class MasteryContextBuilder(ContextBuilder):
             + STATE_REFERENCE_NOTICE
         )
 
+    def _bounded_recall_memory(self, exchange_id: str, summary_budget: int) -> str:
+        """Cite an oversized exchange only if the prior notes still fit with it.
+
+        The citation must never displace learner notes: build() drops a memory
+        over half the plan, and stored memory has the same hard cap as a
+        summarized one. When the citation does not fit, keep the prior memory
+        unchanged; the exchange stays reachable through read_source.
+        """
+        previous = getattr(self, "_summary_prior", "")
+        cited = _recall_only_memory(previous, exchange_id)
+        if not previous:
+            return cited
+        plan = getattr(self, "_fold_budget", None)
+        fits = count_tokens(cited) <= min(int(summary_budget * 1.5), 6144) and (
+            plan is None or self._model_tokens([], cited) <= plan // 2
+        )
+        return cited if fits else previous
+
     async def _summarize(self, *, replay_request=None, source_text, summary_budget, **kwargs):
         if getattr(self, "_fold_skipped", False):
             # Sending the exchange whole would exceed the plan, and splitting it
@@ -403,7 +421,7 @@ class MasteryContextBuilder(ContextBuilder):
         if oversized:
             # No model call: the exchange is too large to send, and its details
             # stay available through read_source.
-            return _recall_only_memory(getattr(self, "_summary_prior", ""), oversized), []
+            return self._bounded_recall_memory(oversized, summary_budget), []
         rows = (replay_request or {}).get("rows", getattr(self, "_summary_rows", []))
         groups = [g for g in history_groups(rows) if g and "id" in g[-1]]
         expected = {archive_id(g) for g in groups}
