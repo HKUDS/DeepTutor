@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, RefreshCcw, X, ScrollText } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { FAILURE_CAUSES } from "@/lib/book-failure";
 import { bookApi } from "@/lib/book-api";
 import type { GenerationSummary } from "@/lib/book-types";
 import Tooltip from "@/shared/ui/Tooltip";
@@ -10,6 +11,7 @@ import Tooltip from "@/shared/ui/Tooltip";
 export interface BookHealthBannerProps {
   bookId: string | null;
   refreshKey?: number;
+  animationActive?: boolean;
   expectedRevision?: number;
   onRevisionChange?: (revision: number) => void;
   onRecompile?: (pageId: string) => void;
@@ -26,17 +28,6 @@ interface KbDrift {
   stale_page_ids?: string[];
 }
 
-/** Classifier slug → what to tell the reader. See `_generation_error_category`. */
-const FAILURE_CAUSES: Record<string, string> = {
-  quota: "Your model credit or quota ran out.",
-  authentication: "The model credentials were rejected.",
-  rate_limit: "The model provider was rate-limiting the requests.",
-  missing_dependency:
-    "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.",
-  provider: "The model provider was unreachable or timed out.",
-  content: "The model returned something the block could not read.",
-};
-
 interface LogHealth {
   total_entries: number;
   error_entries: number;
@@ -47,6 +38,7 @@ interface LogHealth {
 export default function BookHealthBanner({
   bookId,
   refreshKey,
+  animationActive = false,
   expectedRevision,
   onRevisionChange,
   onRecompile,
@@ -69,7 +61,7 @@ export default function BookHealthBanner({
       setGeneration(null);
       return;
     }
-    // `refreshKey` is the book's `updated_at`, undefined until the book has
+    // The book or its last saved animation sets this key once the book has
     // loaded. Waiting for it avoids a duplicate check on every open — and this
     // one is expensive: it stats every raw file in the book's knowledge bases.
     if (refreshKey === undefined) return;
@@ -88,7 +80,7 @@ export default function BookHealthBanner({
     return () => {
       cancelled = true;
     };
-  }, [bookId, refreshKey]);
+  }, [bookId, refreshKey, expectedRevision]);
 
   if (!bookId || dismissed) return null;
 
@@ -217,6 +209,9 @@ export default function BookHealthBanner({
           {hasGenerationIssues && (
             <div className="text-xs">
               <strong>
+                {animationActive && generation?.failure_categories?.animation_repair_timeout
+                  ? t("Previous result") + " · "
+                  : null}
                 {failedPages > 0
                   ? t("{{count}} chapters failed to generate.", {
                       count: failedPages,

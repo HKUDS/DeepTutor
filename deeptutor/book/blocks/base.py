@@ -28,12 +28,82 @@ from ..models import (
     Page,
     SourceAnchor,
 )
+from ..streaming import BookStream
 
 logger = logging.getLogger(__name__)
 
 
 class GenerationFailure(Exception):
     """Raised by a generator to mark the block as ERROR."""
+
+    def __init__(
+        self, message: str, *, kind: str = "", diagnostics: dict[str, Any] | None = None
+    ) -> None:
+        super().__init__(message)
+        self.kind = kind
+        self.diagnostics = diagnostics
+
+
+ANIMATION_REPAIR_TIMEOUT = "animation_repair_timeout"
+
+
+def block_failure_kind(block: Block) -> str:
+    """Recognize both historical local deadline messages on persisted animation blocks."""
+    failure = block.metadata.get("failure")
+    kind = str(failure.get("kind") or "") if isinstance(failure, dict) else ""
+    if (
+        block.type == BlockType.ANIMATION
+        and kind in ("", "timeout")
+        and re.fullmatch(
+            r"animation generation failed: Code repair attempt #\d+ timed out after \d+s\."
+            r"(?: This is the local overall repair deadline \(capabilities\.math_animator\.repair_timeout\)\.)?",
+            block.error,
+        )
+    ):
+        return ANIMATION_REPAIR_TIMEOUT
+    return kind
+
+
+def generation_error_category(message: str) -> str:
+    text = (message or "").lower()
+    if any(token in text for token in ("quota", "insufficient", "credit", "billing")):
+        return "quota"
+    if any(token in text for token in ("unauthorized", "forbidden", "api key", "credential")):
+        return "authentication"
+    if any(token in text for token in ("rate limit", "too many requests", "429")):
+        return "rate_limit"
+    # A block type whose generator needs an optional extra that is not
+    # installed. Distinct from a provider fault: nothing will fix itself on a
+    # retry, and the answer is either to install the extra or to leave that
+    # block type out of the book — so it must not land in "unknown", which is
+    # what the whole animation family was doing.
+    if any(
+        token in text
+        for token in (
+            "requires the optional",
+            "pip install",
+            "modulenotfounderror",
+            "no module named",
+            "not installed",
+        )
+    ):
+        return "missing_dependency"
+    if any(
+        token in text
+        for token in (
+            "timeout",
+            "timed out",
+            "connection",
+            "provider",
+            "connect call failed",
+            "stream stalled",
+            "transport request failed",
+        )
+    ):
+        return "provider"
+    if any(token in text for token in ("parse", "invalid json", "validation")):
+        return "content"
+    return "unknown"
 
 
 def _classify_failure(message: str) -> str:
@@ -69,8 +139,9 @@ def _classify_failure(message: str) -> str:
 
 def _failure_metadata(exc: Exception, source: str) -> dict[str, Any]:
     message = str(exc)
-    kind = _classify_failure(message)
-    return {
+    kind = exc.kind if isinstance(exc, GenerationFailure) else ""
+    kind = kind or _classify_failure(message)
+    failure = {
         "kind": kind,
         "message": message,
         "retryable": kind
@@ -78,12 +149,16 @@ def _failure_metadata(exc: Exception, source: str) -> dict[str, Any]:
             "json_parse",
             "empty_response",
             "timeout",
+            ANIMATION_REPAIR_TIMEOUT,
             "rate_limit",
             "provider_error",
             "generator_error",
         },
         "source": source,
     }
+    if isinstance(exc, GenerationFailure) and exc.diagnostics:
+        failure["diagnostics"] = exc.diagnostics
+    return failure
 
 
 @dataclass
@@ -101,6 +176,7 @@ class BlockContext:
     # BookEngine v2 — fed in by ``BookCompiler`` so generators can reuse the
     # exploration sweep instead of re-issuing RAG calls.
     exploration: ExplorationReport | None = None
+    stream: BookStream | None = None
 
     @property
     def primary_kb(self) -> str | None:

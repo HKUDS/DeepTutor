@@ -6,7 +6,7 @@ import pytest
 
 from deeptutor.agents.math_animator.models import GeneratedCode, RenderResult, VisualReviewResult
 from deeptutor.agents.math_animator.renderer import ManimRenderError
-from deeptutor.agents.math_animator.retry_manager import CodeRetryManager
+from deeptutor.agents.math_animator.retry_manager import CodeRepairTimeout, CodeRetryManager
 
 
 class _FakeRenderer:
@@ -354,3 +354,38 @@ async def test_geometry_probe_timeout_preserves_rendered_video(monkeypatch):
     )
     assert result.visual_review is None
     assert result.retry_attempts == 0
+
+
+@pytest.mark.asyncio
+async def test_inner_timeout_is_not_a_local_repair_deadline() -> None:
+    async def repair(*args):
+        raise TimeoutError("provider read timed out")
+
+    manager = CodeRetryManager(renderer=_FakeRenderer(), repair_callback=repair)
+    with pytest.raises(TimeoutError, match="provider read timed out"):
+        await manager.render_with_retries(initial_code="pass", output_mode="video", quality="low")
+
+
+@pytest.mark.asyncio
+async def test_visual_repair_deadline_is_terminal() -> None:
+    renderer = _FakeRenderer()
+    renderer.calls = 1
+    calls = []
+
+    async def review(*args):
+        return VisualReviewResult(passed=False, summary="overlap")
+
+    async def repair(code, error, attempt):
+        calls.append(attempt)
+        await asyncio.sleep(1)
+
+    manager = CodeRetryManager(
+        renderer=renderer,
+        review_callback=review,
+        repair_callback=repair,
+        repair_timeout_seconds=0.01,
+    )
+    with pytest.raises(CodeRepairTimeout) as raised:
+        await manager.render_with_retries(initial_code="pass", output_mode="video", quality="low")
+    assert calls == [1]
+    assert raised.value.trigger == "Visual review failed."

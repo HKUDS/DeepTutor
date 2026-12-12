@@ -11,6 +11,7 @@ from deeptutor.services.llm.config import LLMConfig
 from deeptutor.services.llm.exceptions import LLMAPIError
 from deeptutor.services.llm.factory import complete, complete_with_config, stream
 from deeptutor.services.llm.provider_core.base import LLMResponse
+from deeptutor.services.llm.types import StreamOutcome
 
 
 class _FakeProvider:
@@ -118,10 +119,12 @@ async def test_stream_merges_config_and_caller_extra_headers(monkeypatch) -> Non
     )
 
     chunks = []
-    async for chunk in stream("hello", extra_headers={"X-Caller": "clr"}):
+    outcome = StreamOutcome()
+    async for chunk in stream("hello", extra_headers={"X-Caller": "clr"}, outcome=outcome):
         chunks.append(chunk)
 
     assert chunks == ["A"]
+    assert outcome.output_chars == 1 and outcome.reasoning_chars == 0
     merged = captured_config["config"].extra_headers
     assert merged == {"X-Config": "cfg", "X-Caller": "clr"}
 
@@ -198,13 +201,17 @@ async def test_complete_with_config_rejects_identity_overrides() -> None:
 
 
 @pytest.mark.asyncio
-async def test_stream_does_not_replay_reasoning_as_final_content(monkeypatch) -> None:
+@pytest.mark.parametrize("stalled", [False, True])
+async def test_stream_does_not_replay_reasoning_as_final_content(monkeypatch, stalled) -> None:
     cfg = _make_cfg()
     provider = _FakeProvider(
         stream_chunk="",
         reasoning_chunk="scratchpad",
         stream_response=LLMResponse(
-            content="scratchpad",
+            content="Error calling LLM: stream stalled for more than 90 seconds"
+            if stalled
+            else "scratchpad",
+            finish_reason="error" if stalled else "stop",
             reasoning_content="scratchpad",
         ),
     )
@@ -216,10 +223,15 @@ async def test_stream_does_not_replay_reasoning_as_final_content(monkeypatch) ->
     )
 
     chunks = []
-    async for chunk in stream("hello"):
+    outcome = StreamOutcome()
+    async for chunk in stream("hello", outcome=outcome):
         chunks.append(chunk)
 
     assert chunks == ["<think>", "scratchpad", "</think>"]
+    assert outcome.model == cfg.model
+    assert outcome.reasoning_chars == len("scratchpad")
+    assert outcome.output_chars == 0
+    assert outcome.stream_stalled is stalled
 
 
 @pytest.mark.asyncio

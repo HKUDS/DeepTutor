@@ -23,6 +23,8 @@ import QuizBlock, { type QuizAttemptArgs } from "./QuizBlock";
 import UserNoteBlock from "./UserNoteBlock";
 import FigureBlock from "./FigureBlock";
 import InteractiveBlock from "./InteractiveBlock";
+import { repairFailure, type AnimationProgress } from "@/lib/book-animation";
+import AnimationDiagnostics from "./AnimationDiagnostics";
 import AnimationBlock from "./AnimationBlock";
 import CodeBlock from "./CodeBlock";
 import TimelineBlock from "./TimelineBlock";
@@ -63,6 +65,7 @@ const CHANGEABLE_TYPES: BlockType[] = [
 
 export interface BlockRendererProps {
   block: Block;
+  animationProgress?: AnimationProgress;
   onRegenerate?: (block: Block) => void;
   onDelete?: (block: Block) => void;
   onMove?: (block: Block, direction: "up" | "down") => void;
@@ -84,6 +87,7 @@ export interface BlockRendererProps {
 
 export default function BlockRenderer({
   block,
+  animationProgress,
   onRegenerate,
   onDelete,
   onMove,
@@ -114,6 +118,17 @@ export default function BlockRenderer({
     return () => clearTimeout(timer);
   }, [confirmDelete]);
 
+  const failure = repairFailure(block);
+  if (block.type === "animation" && (animationProgress || failure)) {
+    return (
+      <AnimationDiagnostics
+        key={animationProgress?.run_id ?? block.updated_at}
+        progress={animationProgress}
+        failure={failure}
+        onRetry={onRegenerate ? () => onRegenerate(block) : undefined}
+      />
+    );
+  }
   if (block.status === "pending" || block.status === "generating") {
     return (
       <div className="flex items-center gap-2 rounded-2xl bg-[rgb(var(--dt-ink,55_53_47)/0.028)] px-4 py-3 text-sm text-[var(--muted-foreground)]">
