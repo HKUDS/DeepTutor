@@ -485,6 +485,18 @@ export class TurnRuntimeClient {
 
   private acceptStreamEvent(event: StreamEvent): void {
     const eventTurnId = event.turn_id?.trim() || null;
+    // A closed turn can still publish its title/mastery metadata after the
+    // next turn started on a client reused across turns (BookChat, Whisper).
+    // Deliver it, but do not move the cursor or replay the old stream.
+    if (
+      event.type === "session_meta" &&
+      this.turnId &&
+      eventTurnId &&
+      eventTurnId !== this.turnId
+    ) {
+      this.options.onEvent(event);
+      return;
+    }
     if (eventTurnId && eventTurnId !== this.turnId) {
       this.clearReplayProbe();
       this.turnId = eventTurnId;
