@@ -133,7 +133,10 @@ def test_contributors_frontmatter() -> None:
         ({"contributors": []}, "non-empty list"),
         ({"contributors": [{"name": "Ada"}]}, "GitHub username"),
         ({"contributors": [{"name": "Ada", "github": "@ada"}]}, "GitHub username"),
-        ({"contributors": [{"name": "Ada", "github": "https://github.com/ada"}]}, "GitHub username"),
+        (
+            {"contributors": [{"name": "Ada", "github": "https://github.com/ada"}]},
+            "GitHub username",
+        ),
         ({"contributors": [{"name": "", "github": "ada"}]}, "name must be"),
         ({"contributors": [{"name": "Ada", "github": "ada", "url": "x"}]}, "unknown field"),
         (
