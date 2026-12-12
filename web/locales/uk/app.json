@@ -6967,5 +6967,10 @@
   "No text was found in this PDF. For a scan, run OCR first.": "У цьому PDF не знайдено тексту. Для сканованого документа спочатку виконайте розпізнавання тексту (OCR).",
   "Code repair timeout per attempt (seconds)": "Час очікування однієї спроби виправлення коду (секунди)",
   "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "Кожне виправлення вимірюється окремо, зокрема під час відповіді моделі. Типово: 180 секунд; діапазон: 1–3600. Застосовується до наступних спроб рендерингу.",
-  "Enter a whole number between 1 and 3600 seconds for code repair.": "Введіть ціле число від 1 до 3600 секунд для виправлення коду."
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "Введіть ціле число від 1 до 3600 секунд для виправлення коду.",
+  "Nocturne": "Ноктюрн",
+  "Nocturne stays on one dark surface and follows the sun: cool at dawn, neutral at noon, warm at night. It changes with your local time — there is no light or dark switch inside it.": "Ноктюрн залишається єдиною темною поверхнею та слідує за сонцем: прохолодний на світанку, нейтральний опівдні, теплий уночі. Він змінюється за вашим місцевим часом — всередині немає перемикача світла й темряви.",
+  "Show password": "Показати пароль",
+  "Hide password": "Приховати пароль",
+  "Caps Lock is on.": "Увімкнено Caps Lock."
 }

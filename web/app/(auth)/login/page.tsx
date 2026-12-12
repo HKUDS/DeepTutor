@@ -1,14 +1,54 @@
 "use client";
 
-import { Suspense, useCallback, useState, useEffect } from "react";
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useTranslation } from "react-i18next";
+import { ArrowRight, Eye, EyeOff, Loader2 } from "lucide-react";
+
 import { login, fetchAuthStatus, checkIsFirstUser } from "@/lib/auth";
+import { normalizeVersionTag } from "@/lib/version";
 import {
   inheritLoginHash,
   normalizeInternalReturnPath,
 } from "@/shared/auth/return-url";
+
+// An example value, not UI copy: the address is shown verbatim in every locale.
+const USERNAME_PLACEHOLDER = "you@example.com";
+
+function AuthClock() {
+  const [time, setTime] = useState<string | null>(null);
+
+  useEffect(() => {
+    const update = () => {
+      const now = new Date();
+      setTime(
+        `${String(now.getHours()).padStart(2, "0")}:${String(
+          now.getMinutes(),
+        ).padStart(2, "0")}`,
+      );
+    };
+    update();
+    const timer = window.setInterval(update, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  return (
+    <div className="auth-clock" aria-hidden="true">
+      <span className="auth-clock-line" />
+      <span className="auth-clock-dot" />
+      <span>{time ?? ""}</span>
+      <span className="auth-clock-line" />
+    </div>
+  );
+}
 
 function LoginPageContent() {
   const { t } = useTranslation();
@@ -25,9 +65,12 @@ function LoginPageContent() {
   );
 
   const registered = searchParams.get("registered") === "1";
+  const version = normalizeVersionTag(process.env.NEXT_PUBLIC_APP_VERSION);
 
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [capsLock, setCapsLock] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -45,7 +88,11 @@ function LoginPageContent() {
     });
   }, [router, resolvedNext]);
 
-  async function handleSubmit(e: React.FormEvent) {
+  const syncCapsLock = (event: KeyboardEvent<HTMLInputElement>) => {
+    setCapsLock(event.getModifierState("CapsLock"));
+  };
+
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError("");
     setLoading(true);
@@ -65,111 +112,119 @@ function LoginPageContent() {
   }
 
   return (
-    <div className="w-full max-w-sm">
-      {/* Logo / Title */}
-      <div className="text-center mb-8">
-        <h1 className="font-serif text-2xl font-semibold text-[var(--foreground)] tracking-tight">
-          DeepTutor
-        </h1>
-        <p className="mt-1 text-sm text-[var(--muted-foreground)]">
-          {t("Sign in to your account")}
-        </p>
-      </div>
+    <>
+      <AuthClock />
 
-      {/* Registered success notice */}
-      {registered && (
-        <div className="mb-4 rounded-lg border border-green-500/30 bg-green-500/10 px-4 py-3 text-sm text-green-600 dark:text-green-400">
-          {t("Account created! Sign in to continue.")}
-        </div>
-      )}
+      <div className="auth-panel">
+        <header className="auth-brand">
+          <h1 className="auth-wordmark">
+            {"Deep"}
+            <em>{"Tutor"}</em>
+            <span className="text-[var(--primary)]">.</span>
+          </h1>
+          <div className="auth-rule" aria-hidden="true" />
+        </header>
 
-      {/* Card */}
-      <div className="bg-[var(--card)] border border-[var(--border)] rounded-2xl shadow-sm px-8 py-8">
-        <form onSubmit={handleSubmit} className="space-y-5">
-          {/* Email or username */}
-          <div>
-            <label
-              htmlFor="username"
-              className="block text-sm font-medium text-[var(--foreground)] mb-1.5"
-            >
+        <section className="auth-intro">
+          <h2 className="auth-title">{t("Sign in")}</h2>
+          <p className="auth-sub">{t("Sign in to your account")}</p>
+        </section>
+
+        <form onSubmit={handleSubmit}>
+          {registered && (
+            <p className="auth-notice" role="status">
+              {t("Account created! Sign in to continue.")}
+            </p>
+          )}
+
+          {error && (
+            <p className="auth-error" role="alert">
+              {error}
+            </p>
+          )}
+
+          <div className="auth-field-block">
+            <label htmlFor="username" className="auth-label">
               {t("Email or username")}
             </label>
             <input
               id="username"
               type="text"
               autoComplete="username"
+              autoCapitalize="none"
+              spellCheck={false}
               required
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-lg border border-[var(--border)]
-                         bg-[var(--background)] text-[var(--foreground)]
-                         placeholder:text-[var(--muted-foreground)]
-                         focus:outline-none focus:ring-2 focus:ring-[var(--primary)] focus:border-transparent
-                         transition-shadow text-sm"
-              placeholder="you@example.com"
+              className="auth-field"
+              placeholder={USERNAME_PLACEHOLDER}
             />
           </div>
 
-          {/* Password */}
-          <div>
-            <label
-              htmlFor="password"
-              className="block text-sm font-medium text-[var(--foreground)] mb-1.5"
-            >
+          <div className="auth-field-block">
+            <label htmlFor="password" className="auth-label">
               {t("Password")}
             </label>
-            <input
-              id="password"
-              type="password"
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-lg border border-[var(--border)]
-                         bg-[var(--background)] text-[var(--foreground)]
-                         placeholder:text-[var(--muted-foreground)]
-                         focus:outline-none focus:ring-2 focus:ring-[var(--primary)] focus:border-transparent
-                         transition-shadow text-sm"
-              placeholder="••••••••"
-            />
+            <div className="auth-field-wrap">
+              <input
+                id="password"
+                type={showPassword ? "text" : "password"}
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                onKeyDown={syncCapsLock}
+                onKeyUp={syncCapsLock}
+                onBlur={() => setCapsLock(false)}
+                className="auth-field has-reveal"
+                placeholder="••••••••"
+              />
+              <button
+                type="button"
+                className="auth-reveal"
+                aria-label={
+                  showPassword ? t("Hide password") : t("Show password")
+                }
+                aria-pressed={showPassword}
+                onClick={() => setShowPassword((visible) => !visible)}
+              >
+                {showPassword ? (
+                  <EyeOff aria-hidden="true" />
+                ) : (
+                  <Eye aria-hidden="true" />
+                )}
+              </button>
+            </div>
+            {capsLock && (
+              <p className="auth-hint" role="status">
+                {t("Caps Lock is on.")}
+              </p>
+            )}
           </div>
 
-          {/* Error message */}
-          {error && (
-            <p className="text-sm text-red-500 bg-red-500/10 rounded-lg px-3 py-2">
-              {error}
-            </p>
-          )}
-
-          {/* Submit */}
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full py-2.5 px-4 rounded-lg font-medium text-sm
-                       bg-[var(--primary)] text-[var(--primary-foreground)]
-                       hover:opacity-90 active:opacity-80
-                       disabled:opacity-50 disabled:cursor-not-allowed
-                       transition-opacity"
-          >
-            {loading ? t("Signing in…") : t("Sign in")}
+          <button type="submit" disabled={loading} className="auth-submit">
+            <span>{loading ? t("Signing in…") : t("Sign in")}</span>
+            {loading ? (
+              <Loader2 className="animate-spin" aria-hidden="true" />
+            ) : (
+              <ArrowRight aria-hidden="true" />
+            )}
           </button>
         </form>
+
+        <p className="auth-alt">
+          {t("Don't have an account?")}{" "}
+          <Link href="/register">
+            {t("Create one")}
+            <ArrowRight aria-hidden="true" />
+          </Link>
+        </p>
+
+        <p className="auth-version">
+          {version ?? t("DeepTutor · Agent-Native Learning")}
+        </p>
       </div>
-
-      <p className="mt-6 text-center text-sm text-[var(--muted-foreground)]">
-        {t("Don't have an account?")}{" "}
-        <Link
-          href="/register"
-          className="text-[var(--primary)] hover:underline font-medium"
-        >
-          {t("Create one")}
-        </Link>
-      </p>
-
-      <p className="mt-3 text-center text-xs text-[var(--muted-foreground)]">
-        {t("DeepTutor · Agent-Native Learning")}
-      </p>
-    </div>
+    </>
   );
 }
 
@@ -178,7 +233,7 @@ export default function LoginPage() {
   return (
     <Suspense
       fallback={
-        <div className="w-full max-w-sm text-center text-sm text-[var(--muted-foreground)]">
+        <div className="text-center text-sm text-[var(--muted-foreground)]">
           {t("Loading sign in...")}
         </div>
       }

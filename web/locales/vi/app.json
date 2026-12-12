@@ -6931,5 +6931,10 @@
   "No text was found in this PDF. For a scan, run OCR first.": "Không tìm thấy văn bản trong tệp PDF này. Với bản quét, hãy nhận dạng ký tự (OCR) trước.",
   "Code repair timeout per attempt (seconds)": "Thời gian chờ mỗi lần sửa mã (giây)",
   "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "Mỗi lần sửa mã được tính giờ riêng, kể cả khi mô hình đang phản hồi. Mặc định: 180 giây; phạm vi: 1–3600. Áp dụng cho các lần kết xuất tiếp theo.",
-  "Enter a whole number between 1 and 3600 seconds for code repair.": "Nhập số nguyên từ 1 đến 3600 giây cho thời gian sửa mã."
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "Nhập số nguyên từ 1 đến 3600 giây cho thời gian sửa mã.",
+  "Nocturne": "Nocturne",
+  "Nocturne stays on one dark surface and follows the sun: cool at dawn, neutral at noon, warm at night. It changes with your local time — there is no light or dark switch inside it.": "Nocturne giữ một bề mặt tối duy nhất và đi theo mặt trời: lạnh vào lúc bình minh, trung tính vào buổi trưa, ấm vào ban đêm. Nó thay đổi theo giờ địa phương — không có công tắc sáng/tối bên trong.",
+  "Show password": "Hiện mật khẩu",
+  "Hide password": "Ẩn mật khẩu",
+  "Caps Lock is on.": "Caps Lock đang bật."
 }

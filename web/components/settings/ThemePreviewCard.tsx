@@ -20,6 +20,8 @@ type Palette = {
   // True for translucent themes — adds a soft gradient/backdrop to convey
   // the "frosted glass" treatment visually.
   glass?: boolean;
+  // Solar themes add a dawn/dusk wash so the tile reads as time-aware.
+  solar?: boolean;
   // System: light page on the left, dark page on the right.
   split?: boolean;
 };
@@ -72,6 +74,16 @@ const PALETTES: Record<Theme, Palette> = {
     border: "rgba(255,255,255,0.12)",
     glass: true,
   },
+  // Nocturne — Dark's warm surface plus the solar grade.
+  nocturne: {
+    bg: "#1a1918",
+    fg: "#e8e4de",
+    card: "#242220",
+    primary: "#d4734b",
+    muted: "#2a2725",
+    border: "#3a3634",
+    solar: true,
+  },
 };
 
 // Renders a miniature DeepTutor UI mockup in the given theme's palette —
@@ -79,7 +91,7 @@ const PALETTES: Record<Theme, Palette> = {
 // text lines and an accent button. Pure SVG so it stays crisp at any
 // device pixel ratio without leaking real interactive controls.
 function PreviewShapes({ palette }: { palette: Palette }) {
-  const { bg, fg, card, primary, muted, border, glass } = palette;
+  const { bg, fg, card, primary, muted, border, glass, solar } = palette;
   return (
     <>
       {/* Outer frame */}
@@ -208,6 +220,26 @@ function PreviewShapes({ palette }: { palette: Palette }) {
       />
       {/* Accent button */}
       <rect x="62" y="64" width="22" height="9" rx="2.5" fill={primary} />
+      {solar && (
+        <>
+          <defs>
+            <radialGradient id="theme-nocturne-sun" cx="82%" cy="8%" r="85%">
+              <stop offset="0%" stopColor="rgba(240,196,145,0.34)" />
+              <stop offset="46%" stopColor="rgba(212,115,75,0.14)" />
+              <stop offset="100%" stopColor="rgba(96,132,166,0.10)" />
+            </radialGradient>
+          </defs>
+          <rect
+            x="0"
+            y="0"
+            width="160"
+            height="96"
+            rx="6"
+            fill="url(#theme-nocturne-sun)"
+          />
+          <circle cx="132" cy="18" r="4" fill="#f0c491" opacity="0.9" />
+        </>
+      )}
     </>
   );
 }

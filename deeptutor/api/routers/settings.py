@@ -200,7 +200,7 @@ class DisplaySettings(BaseModel):
 
 
 class UISettings(DisplaySettings):
-    theme: Literal["system", "light", "dark", "glass", "snow"] = "system"
+    theme: Literal["system", "light", "dark", "glass", "snow", "nocturne"] = "system"
     language: UiLanguage = "en"
     response_language: ResponseLanguage = "en"
     sidebar_description: Optional[str] = None
@@ -223,7 +223,7 @@ class UISettingsUpdate(DisplaySettings):
     # Same Literal domains as UISettings — a None default keeps them optional
     # for exclude_unset partial merges, but an explicit value is still validated
     # so PUT /ui cannot persist a theme/language the app can't render.
-    theme: Literal["system", "light", "dark", "glass", "snow"] | None = None
+    theme: Literal["system", "light", "dark", "glass", "snow", "nocturne"] | None = None
     language: UiLanguage | None = None
     response_language: ResponseLanguage | None = None
     sidebar_description: str | None = None
@@ -249,7 +249,7 @@ class ChatResponseTimeoutUpdate(BaseModel):
 
 
 class ThemeUpdate(BaseModel):
-    theme: Literal["system", "light", "dark", "glass", "snow"]
+    theme: Literal["system", "light", "dark", "glass", "snow", "nocturne"]
 
 
 class LanguageUpdate(BaseModel):
@@ -2498,6 +2498,7 @@ async def get_themes():
             {"id": "light", "name": "Cream"},
             {"id": "dark", "name": "Dark"},
             {"id": "glass", "name": "Glass"},
+            {"id": "nocturne", "name": "Nocturne"},
         ]
     }
 

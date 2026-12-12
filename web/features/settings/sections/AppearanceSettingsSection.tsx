@@ -91,8 +91,9 @@ export default function AppearanceSettingsPage() {
           {/* Order is intentional: System (follow the OS; the default for
               a new browser) → Default (pure-white neutral; theme id "snow"
               kept for stored preferences) → warm-light Cream → warm-dark
-              Dark → cool-dark Glass. */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+              Dark → cool-dark Glass → Nocturne (Dark's surface plus the
+              solar grade, not a light/dark variant). */}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
             {(
               [
                 { id: "system", label: t("System") },
@@ -100,6 +101,7 @@ export default function AppearanceSettingsPage() {
                 { id: "light", label: t("Cream") },
                 { id: "dark", label: t("Dark") },
                 { id: "glass", label: t("Glass") },
+                { id: "nocturne", label: t("Nocturne") },
               ] as const
             ).map(({ id, label }) => (
               <ThemePreviewCard
@@ -115,6 +117,11 @@ export default function AppearanceSettingsPage() {
             {t("System follows the device's light or dark appearance.")}{" "}
             {t(
               "Default is a clean pure-white theme with a blue accent. Cream is warm and paper-like with a terracotta accent. Dark keeps Cream's warmth on near-black. Glass adds translucent purple panels on a deep gradient.",
+            )}
+          </p>
+          <p className="mt-2 text-[11.5px] leading-relaxed text-[var(--muted-foreground)]/80">
+            {t(
+              "Nocturne stays on one dark surface and follows the sun: cool at dawn, neutral at noon, warm at night. It changes with your local time — there is no light or dark switch inside it.",
             )}
           </p>
         </div>
