@@ -28,7 +28,11 @@ from deeptutor.services.llm.image_caption_batch import ImageCaptionBatcher
 from deeptutor.services.llm.image_caption_cache import complete_image_caption
 from deeptutor.services.llm.image_description import get_image_description_client
 from deeptutor.services.rag.source_pages import SourcePageError
-from deeptutor.services.rag.visual_assets import VisualAssetCandidate, collect_visual_assets
+from deeptutor.services.rag.visual_assets import (
+    VisualAssetCandidate,
+    collect_markdown_visuals,
+    collect_visual_assets,
+)
 from deeptutor.utils.document_validator import DocumentValidator
 from deeptutor.utils.file_types import FileTypeRouter
 
@@ -162,6 +166,11 @@ class LlamaIndexDocumentLoader:
             self.logger.info(f"Parsing text: {file_path.name}")
             text = await FileTypeRouter.read_text_file(str(file_path))
             self._append_if_nonempty(documents, file_path, text)
+            if kb_dir is not None and file_path.suffix.lower() in {".md", ".markdown"}:
+                visuals = await asyncio.to_thread(collect_markdown_visuals, text, file_path, kb_dir)
+                images = [_ImageSource(path=v.path, origin=file_path, visual=v) for v in visuals]
+                image_sources.extend(images)
+                self._append_visual_documents(documents, images, visual_candidates)
 
         for file_path_str in classification.image_files:
             path = Path(file_path_str)
@@ -211,21 +220,25 @@ class LlamaIndexDocumentLoader:
                 if isinstance(getattr(doc, "metadata", None), dict)
                 and doc.metadata.get("file_path")
             }
+            embedding, unusable = [], []
             for name in (
                 classification.parser_files + classification.text_files + classification.image_files
             ):
                 source = Path(name)
                 if str(source.resolve()) in accepted:
-                    run.document(source, "embedding")
+                    embedding.append(source)
                 elif (
                     run.data["documents"].get(run.source_key(source), {}).get("status") != "failed"
                 ):
-                    run.document(
-                        source,
-                        "failed",
-                        reason="invalid_output",
-                        detail="No usable document content.",
-                    )
+                    unusable.append(source)
+            # One journal rewrite per status instead of one per source (#3046).
+            run.documents(embedding, "embedding")
+            run.documents(
+                unusable,
+                "failed",
+                reason="invalid_output",
+                detail="No usable document content.",
+            )
         return documents
 
     def _parse_document(

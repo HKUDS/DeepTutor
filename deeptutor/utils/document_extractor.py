@@ -36,6 +36,7 @@ import zipfile
 from deeptutor.utils.document_images import (
     EmbeddedImage,
     build_marker,
+    docx_paragraphs,
     extract_docx_rich,
     extract_pdf_images,
     extract_pptx_rich,
@@ -1161,8 +1162,28 @@ def _extract_docx_ooxml(data: bytes, filename: str) -> str:
             root = _parse_xml_member(zf, member, filename)
             if root is None:
                 continue
-            chunks.extend(_extract_paragraph_text(root, renderer=render_docx_text))
+            for paragraph in docx_paragraphs(root):
+                text = render_docx_text(paragraph, nested_paragraphs=False).strip()
+                if text:
+                    chunks.append(text)
         return "\n\n".join(chunks)
+
+
+def _xlsx_string_item_text(node: Any) -> str:
+    """Text of a SpreadsheetML string item (``<si>`` or ``<is>``).
+
+    Only the plain ``<t>`` and rich-text ``<r><t>`` runs are cell text.
+    ``<rPh>`` runs hold phonetic readings (furigana) for East Asian text and
+    are not part of the value, matching what openpyxl and Excel show.
+    """
+    parts: list[str] = []
+    for child in node:
+        name = _local_name(child.tag)
+        if name == "t":
+            parts.append(child.text or "")
+        elif name == "r":
+            parts.extend(sub.text or "" for sub in child if _local_name(sub.tag) == "t")
+    return "".join(parts).strip()
 
 
 def _xlsx_shared_strings(zf: zipfile.ZipFile, filename: str) -> list[str]:
@@ -1173,7 +1194,7 @@ def _xlsx_shared_strings(zf: zipfile.ZipFile, filename: str) -> list[str]:
     for node in root:
         if _local_name(node.tag) != "si":
             continue
-        strings.append(_collect_ooxml_text(node))
+        strings.append(_xlsx_string_item_text(node))
     return strings
 
 
@@ -1208,7 +1229,9 @@ def _xlsx_sheet_names(zf: zipfile.ZipFile, filename: str) -> dict[str, str] | No
 def _xlsx_cell_text(cell: Any, shared_strings: list[str]) -> str:
     cell_type = cell.attrib.get("t", "")
     if cell_type == "inlineStr":
-        return _collect_ooxml_text(cell)
+        return "".join(
+            _xlsx_string_item_text(child) for child in cell if _local_name(child.tag) == "is"
+        )
 
     value = ""
     for child in cell:
@@ -1272,6 +1295,28 @@ def _extract_xlsx_ooxml(data: bytes, filename: str) -> str:
         return "\n\n".join(sheets)
 
 
+def _pptx_ooxml_lines(node: Any) -> Iterable[str]:
+    """Preserve slide paragraphs and the column position of table cells."""
+    name = _local_name(node.tag)
+    if name == "tbl":
+        for row in node:
+            if _local_name(row.tag) == "tr":
+                cells = [
+                    "\n".join(_extract_paragraph_text(cell)).strip()
+                    for cell in row
+                    if _local_name(cell.tag) == "tc"
+                ]
+                if any(cells):
+                    yield "\t".join(cells).rstrip("\t")
+    elif name == "p":
+        text = _collect_ooxml_text(node)
+        if text:
+            yield text
+    else:
+        for child in node:
+            yield from _pptx_ooxml_lines(child)
+
+
 def _extract_pptx_ooxml(data: bytes, filename: str) -> str:
     with _open_ooxml(data, filename) as zf:
         slide_members = ordered_pptx_slide_members(zf)
@@ -1280,7 +1325,7 @@ def _extract_pptx_ooxml(data: bytes, filename: str) -> str:
             root = _parse_xml_member(zf, member, filename)
             if root is None:
                 continue
-            paragraphs = _extract_paragraph_text(root)
+            paragraphs = list(_pptx_ooxml_lines(root)) or _extract_paragraph_text(root)
             if paragraphs:
                 slides.append(f"--- Slide {index} ---\n" + "\n".join(paragraphs))
         return "\n\n".join(slides)
@@ -1297,9 +1342,10 @@ def _collect_pptx_shape_text(shape, out: list[str]) -> None:
     if getattr(shape, "has_table", False):
         for row in shape.table.rows:
             cells = [cell.text.strip() for cell in row.cells]
-            line = "\t".join(cell for cell in cells if cell)
-            if line:
-                out.append(line)
+            # Keep empty cells so each value stays under its column header;
+            # empty cells at the end of a row shift nothing, so they go.
+            if any(cells):
+                out.append("\t".join(cells).rstrip("\t"))
         return
 
     text = getattr(shape, "text", "")

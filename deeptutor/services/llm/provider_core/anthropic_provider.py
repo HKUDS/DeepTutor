@@ -14,10 +14,10 @@ import secrets
 import string
 from typing import Any
 
-import json_repair
-
 from deeptutor.services.llm.provider_core.base import LLMProvider, LLMResponse, ToolCallRequest
+from deeptutor.services.llm.provider_core.tool_arguments import load_tool_arguments
 from deeptutor.services.llm.reasoning_params import minimax_reasoning_kwargs
+from deeptutor.services.llm.stream_timeout import get_stream_idle_timeout_seconds
 from deeptutor.services.llm.types import CONTEXT_LENGTH_EXCEEDED_FINISH
 from deeptutor.services.provider_registry import ANTHROPIC_EFFORT_BASED_FAMILIES
 from deeptutor.services.session.provider_response_state import (
@@ -38,6 +38,11 @@ def _gen_tool_id() -> str:
 
 
 DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5-5"
+
+# Prefix for a system message that arrives after the conversation has started.
+# Anthropic has a single top-level system prompt, so such a message is sent in
+# place as user text under this label.
+SYSTEM_NOTE_LABEL = "[System note]"
 
 
 class AnthropicProvider(LLMProvider):
@@ -110,8 +115,17 @@ class AnthropicProvider(LLMProvider):
         self,
         messages: list[dict[str, Any]],
     ) -> tuple[str | list[dict[str, Any]], list[dict[str, Any]]]:
-        """Return ``(system, anthropic_messages)``."""
-        system: str | list[dict[str, Any]] = ""
+        """Return ``(system, anthropic_messages)``.
+
+        Anthropic takes one top-level ``system``, so only the system messages
+        that open the conversation become it. A system message further down
+        (a solve checkpoint, a lesson notice, a history summary) stays where it
+        is as a labelled user text block: lifting it into ``system`` would
+        either replace the opening instructions or rewrite the start of every
+        later request, and the model would lose where in the conversation it
+        was said.
+        """
+        leading: list[Any] = []
         raw: list[dict[str, Any]] = []
 
         for msg in messages:
@@ -119,22 +133,19 @@ class AnthropicProvider(LLMProvider):
             content = msg.get("content")
 
             if role == "system":
-                system = content if isinstance(content, (str, list)) else str(content or "")
+                text = self._system_text(content)
+                if not text:
+                    continue
+                if raw:
+                    self._append_user_blocks(
+                        raw, [{"type": "text", "text": f"{SYSTEM_NOTE_LABEL}\n{text}"}]
+                    )
+                else:
+                    leading.append(content)
                 continue
 
             if role == "tool":
-                block = self._tool_result_block(msg)
-                if raw and raw[-1]["role"] == "user":
-                    prev_c = raw[-1]["content"]
-                    if isinstance(prev_c, list):
-                        prev_c.append(block)
-                    else:
-                        raw[-1]["content"] = [
-                            {"type": "text", "text": prev_c or ""},
-                            block,
-                        ]
-                else:
-                    raw.append({"role": "user", "content": [block]})
+                self._append_user_blocks(raw, [self._tool_result_block(msg)])
                 continue
 
             if role == "assistant":
@@ -150,7 +161,57 @@ class AnthropicProvider(LLMProvider):
                 )
                 continue
 
+        system: str | list[dict[str, Any]] = ""
+        if len(leading) == 1:
+            system = leading[0] if isinstance(leading[0], (str, list)) else str(leading[0])
+        elif leading:
+            system = [
+                block
+                for content in leading
+                for block in (
+                    content
+                    if isinstance(content, list)
+                    else [{"type": "text", "text": str(content)}]
+                )
+            ]
         return system, self._merge_consecutive(raw)
+
+    @staticmethod
+    def _system_text(content: Any) -> str:
+        if isinstance(content, list):
+            return "\n".join(
+                part["text"]
+                for part in content
+                if isinstance(part, dict)
+                and part.get("type") == "text"
+                and isinstance(part.get("text"), str)
+                and part["text"]
+            )
+        return content if isinstance(content, str) else str(content or "")
+
+    @staticmethod
+    def _append_user_blocks(raw: list[dict[str, Any]], blocks: list[dict[str, Any]]) -> None:
+        """Add *blocks* to the trailing user message, or start one.
+
+        Anthropic requires a user message's ``tool_result`` blocks to come
+        before any other content, so a tool result is placed after the leading
+        results already there rather than after a system note.
+        """
+        if not raw or raw[-1]["role"] != "user":
+            raw.append({"role": "user", "content": list(blocks)})
+            return
+        prev_c = raw[-1]["content"]
+        if not isinstance(prev_c, list):
+            prev_c = [{"type": "text", "text": prev_c or ""}]
+            raw[-1]["content"] = prev_c
+        for block in blocks:
+            if block.get("type") == "tool_result":
+                at = 0
+                while at < len(prev_c) and prev_c[at].get("type") == "tool_result":
+                    at += 1
+                prev_c.insert(at, block)
+            else:
+                prev_c.append(block)
 
     @staticmethod
     def _tool_id(raw: Any) -> str:
@@ -226,7 +287,7 @@ class AnthropicProvider(LLMProvider):
             func = tc.get("function", {})
             args = func.get("arguments", "{}")
             if isinstance(args, str):
-                args = json_repair.loads(args)
+                args = load_tool_arguments(args)
             blocks.append(
                 {
                     "type": "tool_use",
@@ -571,7 +632,14 @@ class AnthropicProvider(LLMProvider):
             reasoning_effort,
             tool_choice,
         )
-        for key in ("response_format", "seed", "logit_bias", "stream", "stream_options"):
+        for key in (
+            "deeptutor_session_id",
+            "response_format",
+            "seed",
+            "logit_bias",
+            "stream",
+            "stream_options",
+        ):
             extra_kwargs.pop(key, None)
         kwargs.update({k: v for k, v in extra_kwargs.items() if v is not None})
         try:
@@ -602,45 +670,42 @@ class AnthropicProvider(LLMProvider):
             reasoning_effort,
             tool_choice,
         )
-        for key in ("response_format", "seed", "logit_bias", "stream", "stream_options"):
+        for key in (
+            "deeptutor_session_id",
+            "response_format",
+            "seed",
+            "logit_bias",
+            "stream",
+            "stream_options",
+        ):
             extra_kwargs.pop(key, None)
         kwargs.update({k: v for k, v in extra_kwargs.items() if v is not None})
-        idle_timeout_s = 90
+        idle_timeout_s = get_stream_idle_timeout_seconds()
         try:
             async with self._client.messages.stream(**kwargs) as stream:
-                if on_content_delta or on_reasoning_delta:
-                    # Iterate the raw event stream rather than ``text_stream``.
-                    # ``text_stream`` yields text blocks only, so an extended
-                    # thinking model streamed its answer here while its
-                    # reasoning — the part a reader most wants to watch arrive —
-                    # was silently dropped, and ``on_reasoning_delta`` went
-                    # unused despite being accepted.
-                    stream_iter = stream.__aiter__()
-                    while True:
-                        try:
-                            event = await asyncio.wait_for(
-                                stream_iter.__anext__(),
-                                timeout=idle_timeout_s,
-                            )
-                        except StopAsyncIteration:
-                            break
-                        if getattr(event, "type", "") != "content_block_delta":
-                            continue
-                        delta = getattr(event, "delta", None)
-                        delta_type = str(getattr(delta, "type", "") or "")
-                        if delta_type == "text_delta" and on_content_delta:
-                            text = str(getattr(delta, "text", "") or "")
-                            if text:
-                                await on_content_delta(text)
-                        elif delta_type == "thinking_delta" and on_reasoning_delta:
-                            thinking = str(getattr(delta, "thinking", "") or "")
-                            if thinking:
-                                await on_reasoning_delta(thinking)
-                response = await asyncio.wait_for(
-                    stream.get_final_message(),
-                    timeout=idle_timeout_s,
-                )
-            return self._parse_response(response)
+                # The SDK's accumulated message can be returned after EOF
+                # even if the server never finished sending it.
+                stream_iter = stream.__aiter__()
+                while True:
+                    try:
+                        event = await asyncio.wait_for(
+                            stream_iter.__anext__(),
+                            timeout=idle_timeout_s,
+                        )
+                    except StopAsyncIteration:
+                        return LLMResponse(
+                            content="Error calling LLM: Anthropic stream ended before message_stop",
+                            finish_reason="error",
+                        )
+                    if event.type == "message_stop":
+                        return self._parse_response(event.message)
+                    if event.type != "content_block_delta":
+                        continue
+                    delta = event.delta
+                    if delta.type == "text_delta" and on_content_delta and delta.text:
+                        await on_content_delta(delta.text)
+                    elif delta.type == "thinking_delta" and on_reasoning_delta and delta.thinking:
+                        await on_reasoning_delta(delta.thinking)
         except asyncio.TimeoutError:
             return LLMResponse(
                 content=f"Error calling LLM: stream stalled for more than {idle_timeout_s} seconds",

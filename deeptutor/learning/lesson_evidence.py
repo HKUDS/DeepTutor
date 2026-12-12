@@ -51,10 +51,13 @@ class CoverageGap(LessonUnavailable):
     retrieval and inspection and returns the same gap (#2363).
     """
 
-    def __init__(self, message: str, *, missing: str = "", retry_prepare: bool = False):
+    def __init__(
+        self, message: str, *, missing: str = "", retry_prepare: bool = False, evidence_id: str = ""
+    ):
         super().__init__(message)
         self.missing = missing
         self.retry_prepare = retry_prepare
+        self.evidence_id = evidence_id
 
 
 def covered_scope(evidence: dict[str, Any]) -> list[str]:
@@ -247,7 +250,25 @@ def objective_fingerprint(progress: Any, kp_id: str) -> str:
     )
 
 
-def selected_scope(topic: Any, progress: Any, kp_id: str) -> dict[str, list[str] | None]:
+def selected_scope(
+    topic: Any,
+    progress: Any,
+    kp_id: str,
+    *,
+    skipped: list[str] | None = None,
+) -> dict[str, list[str] | None]:
+    """The PDF-grounded scope for this objective.
+
+    ``skipped`` is an output list, not an input: when given, it receives a label
+    for every selected source this scope left out because it carries no PDF
+    pages. This function is the only place that rule is decided, so callers get
+    the real reason rather than re-deriving it (#2859).
+
+    Skipping is not a defect: the evidence chain verifies questions against
+    rendered original pages, and a Markdown source cannot take part in that.
+    What was broken was a topic mixing a PDF KB with a Markdown KB reporting a
+    "complete" PDF scope and then blaming the question for the mismatch.
+    """
     kp, _, _ = find_knowledge_point(progress, kp_id)
     if kp is None:
         raise LessonUnavailable("Unknown learning objective.")
@@ -282,13 +303,17 @@ def selected_scope(topic: Any, progress: Any, kp_id: str) -> dict[str, list[str]
                 raise LessonUnavailable("Access to a selected knowledge base is unavailable.")
             raw = Path(resource.base_dir) / resource.name / "raw"
             if not any(p.suffix.lower() == ".pdf" for p in raw.rglob("*") if p.is_file()):
-                continue  # Text-only KBs retain their existing tutoring route.
+                # Text-only KBs retain their existing tutoring route.
+                _note_skipped(skipped, source)
+                continue
             scope[source.source_id] = None
         else:
             kb = str(source.metadata.get("kb_name") or source.metadata.get("knowledge_base") or "")
             key = str(source.metadata.get("path") or source.source_id or "").replace("\\", "/")
             if Path(key).suffix.lower() != ".pdf":
-                continue  # Keep the existing text/Office route; no visual-PDF claim.
+                # Keep the existing text/Office route; no visual-PDF claim.
+                _note_skipped(skipped, source)
+                continue
             if not kb or not key:
                 raise LessonUnavailable("A selected file has no knowledge-base locator.")
             if kb not in scope:
@@ -296,6 +321,23 @@ def selected_scope(topic: Any, progress: Any, kp_id: str) -> dict[str, list[str]
             if scope[kb] is not None:
                 scope[kb].append(key)
     return scope
+
+
+def _lesson_embedding_entry(kb_ref: str, kb_dir: Path) -> dict[str, Any] | None:
+    """Read internal binding fields only for the authorized physical KB."""
+    from deeptutor.core.errors import AccessError
+    from deeptutor.multi_user.knowledge_access import resolve_kb, resolve_kb_metadata
+    from deeptutor.services.config.knowledge_base_config import KnowledgeBaseConfigService
+
+    try:
+        resource = resolve_kb(kb_ref, require_write=False)
+    except AccessError:
+        return None
+    if resource is None or (Path(resource.base_dir) / resource.name).resolve() != kb_dir.resolve():
+        return None
+    catalog = KnowledgeBaseConfigService(Path(resource.base_dir) / "kb_config.json")
+    entry = catalog.get_all_configs().get("knowledge_bases", {}).get(resource.name)
+    return entry if isinstance(entry, dict) else (resolve_kb_metadata(kb_ref) or {})
 
 
 def ready_index_storage(kb_ref: str, kb_dir: Path) -> Path | None:
@@ -306,8 +348,7 @@ def ready_index_storage(kb_ref: str, kb_dir: Path) -> Path | None:
     GraphRAG and LightRAG publish a provider signature instead, so their newest
     provider-ready version is the index they read.
     """
-    from deeptutor.multi_user.knowledge_access import resolve_kb_metadata
-    from deeptutor.services.rag.embedding_binding import entry_signature
+    from deeptutor.services.rag.embedding_binding import binding_status, entry_signature
     from deeptutor.services.rag.factory import (
         normalize_provider_name,
         provider_uses_embedding_versions,
@@ -315,12 +356,67 @@ def ready_index_storage(kb_ref: str, kb_dir: Path) -> Path | None:
     from deeptutor.services.rag.index_probe import latest_ready_provider_version
     from deeptutor.services.rag.index_versioning import resolve_storage_dir_for_read
 
-    entry = resolve_kb_metadata(kb_ref) or {}
+    entry = _lesson_embedding_entry(kb_ref, kb_dir)
+    if entry is None:
+        return None
     provider = normalize_provider_name(entry.get("rag_provider"))
     if provider_uses_embedding_versions(provider):
-        return resolve_storage_dir_for_read(kb_dir, entry_signature(entry))
+        if entry.get("embedding_selection") and binding_status(entry, kb_dir=kb_dir)[0] != "ready":
+            return None
+        return resolve_storage_dir_for_read(kb_dir, entry_signature(entry, kb_dir=kb_dir))
     ready = latest_ready_provider_version(kb_dir, provider)
     return Path(str(ready["storage_path"])) if ready else None
+
+
+async def _bound_lesson_search(pipeline, kb_ref: str, kb_dir: Path, query: str, **kwargs):
+    """Direct lesson retrieval must use the same bound index as readiness."""
+    from contextlib import nullcontext
+
+    from deeptutor.services.embedding.config import embedding_config_scope
+    from deeptutor.services.rag.embedding_binding import binding_status
+
+    entry = _lesson_embedding_entry(kb_ref, kb_dir)
+    if entry is None:
+        raise LessonUnavailable("Access to the selected knowledge base is unavailable.")
+    config = None
+    if entry.get("embedding_selection"):
+        state, config = binding_status(entry, kb_dir=kb_dir)
+        if state != "ready":
+            raise LessonUnavailable("The selected index has an unavailable embedding binding.")
+    with embedding_config_scope(config) if config is not None else nullcontext():
+        return await pipeline.search(query, kb_dir.name, **kwargs)
+
+
+def describe_skipped(skipped: list[str]) -> str:
+    """Name the selected materials that carry no PDF pages, for an error message.
+
+    Returns "" when nothing was skipped, so callers can append it unconditionally.
+    """
+    if not skipped:
+        return ""
+    listed = ", ".join(f"“{label}”" for label in skipped[:3])
+    if len(skipped) > 3:
+        listed += ", and others"
+    if len(skipped) == 1:
+        return (
+            f" This selected material has no PDF pages and cannot be verified against "
+            f"original pages, so it is outside the evidence chain: {listed}."
+        )
+    return (
+        f" These selected materials have no PDF pages and cannot be verified against "
+        f"original pages, so they are outside the evidence chain: {listed}."
+    )
+
+
+def _note_skipped(skipped: list[str] | None, source: Any) -> None:
+    """Record one out-of-scope source by the label the reader picked it by."""
+    if skipped is None:
+        return
+    label = str(getattr(source, "label", "") or "").strip()
+    if not label:
+        label = str(getattr(source, "source_id", "") or "").strip()
+    if label and label not in skipped:
+        skipped.append(label)
 
 
 def scope_snapshot(
@@ -412,6 +508,7 @@ def validate_evidence(
     allow_partial: bool = False,
     allow_covered: bool = False,
     pinned_pages: bool = False,
+    skipped: list[str] | None = None,
 ) -> None:
     """Fail closed unless ``evidence`` still authorizes this objective.
 
@@ -419,15 +516,25 @@ def validate_evidence(
     assessment that is explicitly limited to its covered facets. Focus-only
     packets never qualify: they were not prepared for the objective.
 
+    ``skipped`` is an output list; see :func:`selected_scope`. It lets a caller
+    that is about to report a failure name the selected materials which carry no
+    PDF pages, without evaluating the scope rule a second time.
+
     ``pinned_pages`` is for an already issued question: it is bound to the
     exact pages it cites, so a re-index that leaves those pages unchanged
     (e.g. another document added to the same KB) does not strand it (#2650).
     """
     topic = store.get_topic(progress.book_id, progress=progress)
-    scope = selected_scope(topic, progress, kp_id)
+    # The caller's list (when given) must be filled, so it is passed straight
+    # through rather than replaced by a local one.
+    skipped_labels = skipped if skipped is not None else []
+    scope = selected_scope(topic, progress, kp_id, skipped=skipped_labels)
     if not scope:
         if evidence:
-            raise LessonUnavailable("This question's selected PDF materials have changed.")
+            raise LessonUnavailable(
+                "This question's selected PDF materials have changed."
+                + describe_skipped(skipped_labels)
+            )
         return
     if (
         not evidence
@@ -506,7 +613,12 @@ def validate_evidence(
             "This objective's source packet is incomplete and cannot authorize an arbitrary "
             "assessment." + detail
         )
-    raise CoverageGap(message, missing=missing[:500], retry_prepare=focus_only)
+    raise CoverageGap(
+        message,
+        missing=missing[:500],
+        retry_prepare=focus_only,
+        evidence_id=str(evidence.get("id") or ""),
+    )
 
 
 def assessment_evidence(progress: Any, kp_id: str) -> dict[str, Any]:
@@ -583,21 +695,30 @@ def _json_response(text: str) -> dict[str, Any]:
 
 
 async def _complete_json(config: Any, **request: Any) -> dict[str, Any]:
-    """Request one JSON object, retrying once with reasoning turned down.
+    """Request one JSON object, allowing reasoning and JSON on one bounded retry.
 
     A reasoning model pays for hidden tokens out of ``max_tokens``. At a high
-    effort it can spend the budget before the JSON is complete (#2367). The
-    retry follows the project rule in ``services.llm.structured_retry``.
+    effort it can spend the budget before the JSON is complete (#2367).
+    Low effort can still exhaust a small budget, so the retry also gives the
+    answer room and preserves an explicit thinking-off setting.
     """
     from deeptutor.services.llm.factory import complete_with_config
-    from deeptutor.services.llm.reasoning_params import RETRY_REASONING_EFFORT
+    from deeptutor.services.llm.reasoning_params import retry_effort_for
 
     response = await complete_with_config(config=config, prompt="", **request)
     try:
         return _json_response(response)
     except LessonUnavailable:
-        retry = config.model_copy(update={"reasoning_effort": RETRY_REASONING_EFFORT})
-        return _json_response(await complete_with_config(config=retry, prompt="", **request))
+        retry_effort = retry_effort_for(config.reasoning_effort)
+        retry = config.model_copy(
+            update={
+                "reasoning_effort": (
+                    config.reasoning_effort if retry_effort is None else retry_effort
+                )
+            }
+        )
+        retry_request = {**request, "max_tokens": max(request.get("max_tokens") or 0, 8192)}
+        return _json_response(await complete_with_config(config=retry, prompt="", **retry_request))
 
 
 async def _ask(
@@ -795,11 +916,13 @@ async def prepare_lesson(
     if progress is None:
         raise LessonUnavailable("The learning path is unavailable.")
     topic = await asyncio.to_thread(store.get_topic, path_id, progress=progress)
-    scope = selected_scope(topic, progress, kp_id)
+    skipped: list[str] = []
+    scope = selected_scope(topic, progress, kp_id, skipped=skipped)
     if not scope:
         if progress.lesson_evidence.get(kp_id):
             raise LessonUnavailable(
                 "This source-grounded path no longer has selected PDF materials."
+                + describe_skipped(skipped)
             )
         return {}
     obj_key = objective_fingerprint(progress, kp_id)
@@ -880,8 +1003,13 @@ async def prepare_lesson(
                         query, [n for n in nodes if n.score is not None and n.score > 0]
                     )
                 else:
-                    result = await pipeline.search(
-                        query[:400], index["name"], top_k=8, document_keys=index["keys"]
+                    result = await _bound_lesson_search(
+                        pipeline,
+                        kb,
+                        Path(index["base_dir"]) / index["name"],
+                        query[:400],
+                        top_k=8,
+                        document_keys=index["keys"],
                     )
                 if result.get("needs_reindex") or result.get("error_type"):
                     raise LessonUnavailable(

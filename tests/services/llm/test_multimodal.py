@@ -280,6 +280,13 @@ def test_should_degrade_is_false_without_images() -> None:
     assert should_degrade_to_text("moonshot", "moonshot-v1-8k", text_only) is False
 
 
+def test_exact_vision_match_controls_image_fallback() -> None:
+    messages = _img_messages()
+    assert should_degrade_to_text("minimax", "MiniMax-M3", messages) is False
+    assert should_degrade_to_text("minimax", "MiniMax-M3-private", messages) is True
+    assert should_degrade_to_text("custom", "MiniMax-M3", messages) is True
+
+
 def test_strip_image_parts_inplace_mutates_and_reports() -> None:
     msgs = _img_messages()
     assert has_image_parts(msgs) is True

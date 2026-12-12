@@ -206,7 +206,7 @@ async def test_pocketbase_summary_preserves_native_message_cursor(fake_pb) -> No
         assert (await store.get_session(session["id"]))["summary_up_to_msg_id"] == 0
 
 
-async def test_source_inventory_accepts_native_parent_ids(fake_pb) -> None:
+async def test_source_inventory_accepts_native_parent_ids(fake_pb, monkeypatch) -> None:
     """The lineage walker must retain attachments when native IDs are strings."""
     from deeptutor.services.session.source_inventory import collect_prior_image_attachments
 
@@ -222,10 +222,24 @@ async def test_source_inventory_accepts_native_parent_ids(fake_pb) -> None:
         leaf_id = await store.add_message(
             session["id"], "assistant", "answer", parent_message_id=user_id
         )
+        await store.add_message(
+            session["id"],
+            "user",
+            "sibling",
+            parent_message_id=user_id,
+            attachments=[{"mime_type": "image/png", "url": "/sibling.png"}],
+        )
+
+        def reject_ui_read(*args):
+            pytest.fail("source lookup must use its own projection")
+
+        monkeypatch.setattr(store, "get_messages", reject_ui_read)
         images = await collect_prior_image_attachments(
             store, session_id=session["id"], leaf_message_id=leaf_id, limit=1
         )
     assert [row["url"] for row in images] == ["/image.png"]
+    with as_user("bob"):
+        assert await store.get_messages_for_sources(session["id"]) == []
 
 
 async def test_list_sessions_only_returns_own(fake_pb) -> None:
@@ -388,6 +402,32 @@ async def test_failed_turn_disappears_after_answered_pocketbase_retry(fake_pb) -
         assert "orphaned_failed_turn" not in detail["messages"][0]["metadata"]
 
 
+async def test_worker_loss_journal_resumes_after_partial_write(fake_pb, monkeypatch):
+    store = PocketBaseSessionStore()
+    with as_user("alice"):
+        session = await store.create_session(session_id="s_recovery")
+        turn = await store.begin_turn(session["id"], capability="chat")
+        assert await store.transition_turn(
+            turn["id"], "failed", error="Lost", failure_code="worker_lost", retryable=True
+        )
+        collection = fake_pb.collection("turn_events")
+        create = collection.create
+
+        def reject_done(data):
+            if data["type"] == "done":
+                raise RuntimeError("storage interrupted")
+            return create(data)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(collection, "create", reject_done)
+            with pytest.raises(RuntimeError, match="interrupted"):
+                await store.get_events(turn["id"])
+        events = await PocketBaseSessionStore().get_events(turn["id"])
+        assert [(event["seq"], event["type"]) for event in events] == [(1, "error"), (2, "done")]
+        assert await store.get_events(turn["id"], 2) == []
+        assert len(collection.get_full_list()) == 2
+
+
 async def test_legacy_pocketbase_answer_suppresses_only_its_own_failed_user(fake_pb) -> None:
     store = PocketBaseSessionStore()
     with as_user("alice"):
@@ -501,3 +541,31 @@ async def test_session_pagination_handles_offsets_between_pages(fake_pb) -> None
         full = await store.list_sessions(limit=20)
         page = await store.list_sessions(limit=5, offset=7)
         assert [row["session_id"] for row in page] == [row["session_id"] for row in full[7:12]]
+
+
+async def test_regenerate_retries_after_lost_update_receipt(fake_pb, monkeypatch):
+    store = PocketBaseSessionStore()
+    with as_user("alice"):
+        session = await store.create_session(session_id="s_retry")
+        sid = session["id"]
+        original = await store.add_message(sid, "assistant", "first answer")
+        messages = fake_pb.collection("messages")
+        update = messages.update
+
+        def lose_receipt(mid, payload):
+            update(mid, payload)
+            raise TimeoutError("response lost after the write")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(messages, "update", lose_receipt)
+            assert (
+                await store.add_message(
+                    sid, "assistant", "new", replace_assistant_message_id=original
+                )
+                == 0
+            )
+        assert (
+            await store.add_message(sid, "assistant", "new", replace_assistant_message_id=original)
+            == original
+        )
+        assert [(row.id, row.content) for row in messages.get_full_list()] == [(original, "new")]

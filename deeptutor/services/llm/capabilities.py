@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 import threading
+from urllib.parse import urlsplit
 
 # Provider capabilities configuration
 # Keys are binding names (lowercase), values are capability dictionaries
@@ -279,6 +280,12 @@ DEFAULT_CAPABILITIES: dict[str, object] = {
     "forced_temperature": None,  # None means no forced value, use requested temperature
 }
 
+# Exact model IDs with image input on the named binding's API.
+_VISION_MODELS_BY_BINDING: dict[str, set[str]] = {
+    # https://platform.minimax.io/docs/api-reference/text-openai-api
+    "minimax": {"minimax-m3", "minimax-m3.1-flash", "minimax-m4"},
+}
+
 # Model-specific overrides
 # Format: {model_pattern: {capability: value}}
 # Patterns are matched with case-insensitive startswith
@@ -344,6 +351,9 @@ MODEL_OVERRIDES: dict[str, dict[str, object]] = {
     # Reasoning models - only support temperature=1.0
     # See: https://github.com/HKUDS/DeepTutor/issues/141
     "gpt-5": {
+        "forced_temperature": 1.0,
+    },
+    "gpt-6": {
         "forced_temperature": 1.0,
     },
     "o1": {
@@ -457,10 +467,11 @@ def get_capability(
 
     Checks in order:
     0. Explicit per-model overrides from the model catalog
-    1. Model-specific overrides (matched by prefix)
-    2. Provider/binding capabilities
-    3. Default capabilities for unknown providers
-    4. Explicit default value
+    1. Exact binding and model matches for vision support
+    2. Model-specific overrides (matched by prefix)
+    3. Provider/binding capabilities
+    4. Default capabilities for unknown providers
+    5. Explicit default value
 
     Args:
         binding: Provider binding name (e.g., "openai", "anthropic", "deepseek")
@@ -485,7 +496,6 @@ def _static_capability(
 ) -> object:
     binding_lower = (binding or "openai").lower()
 
-    # 1. Check model-specific overrides first
     if model:
         # Google's model list returns resource names ("models/gemini-2.5-flash")
         # while every MODEL_OVERRIDES key is a bare id, so a catalog-supplied id
@@ -494,18 +504,23 @@ def _static_capability(
         # and embedding/adapters/gemini.py); match the same normalized form here
         # so "Vision: Auto" resolves identically for both spellings (#1579).
         model_lower = model.lower().removeprefix("models/")
+        if capability == "supports_vision" and model_lower in _VISION_MODELS_BY_BINDING.get(
+            binding_lower, ()
+        ):
+            return True
+
         # Sort by pattern length descending to match most specific first
         for pattern, overrides in sorted(MODEL_OVERRIDES.items(), key=lambda x: -len(x[0])):
             if model_lower.startswith(pattern):
                 if capability in overrides:
                     return overrides[capability]
 
-    # 2. Check provider capabilities
+    # Check provider capabilities
     provider_caps = PROVIDER_CAPABILITIES.get(binding_lower, {})
     if capability in provider_caps:
         return provider_caps[capability]
 
-    # 3. Check default capabilities for unknown providers
+    # Check default capabilities for unknown providers
     if capability in DEFAULT_CAPABILITIES:
         return DEFAULT_CAPABILITIES[capability]
 
@@ -566,6 +581,62 @@ def is_forced_tool_choice_disabled_at_runtime(
     if not binding or not model:
         return False
     return (binding.lower(), model.lower()) in _RUNTIME_DISABLED_FORCED_TOOL_CHOICE
+
+
+# Runtime cache for endpoints/models that reject reasoning/thinking parameters
+# themselves (HTTP 400/422). Keyed by (binding_lower, model_lower, endpoint) so
+# multi-turn / tool-call loops skip unsupported parameters on the same endpoint
+# without leaking disablement across different relays that share a binding and
+# model ID.
+_RUNTIME_DISABLED_REASONING_PARAMS: set[tuple[str, str, str]] = set()
+
+
+def _normalize_runtime_endpoint(api_base: str | None) -> str:
+    raw = str(api_base or "").strip()
+    if not raw:
+        return ""
+    parsed = urlsplit(raw)
+    if parsed.scheme and parsed.netloc:
+        scheme = parsed.scheme.lower()
+        netloc = parsed.netloc.lower()
+        if (scheme == "https" and netloc.endswith(":443")) or (
+            scheme == "http" and netloc.endswith(":80")
+        ):
+            netloc = netloc.rsplit(":", 1)[0]
+        path = parsed.path.rstrip("/")
+        normalized = f"{scheme}://{netloc}{path}"
+        if parsed.query:
+            normalized = f"{normalized}?{parsed.query}"
+        return normalized
+    return raw.rstrip("/").lower()
+
+
+def disable_reasoning_params_at_runtime(
+    binding: str | None,
+    model: str | None,
+    api_base: str | None = None,
+) -> None:
+    """Mark a (binding, model, endpoint) tuple as rejecting reasoning/thinking parameters."""
+    if not binding or not model:
+        return
+    _RUNTIME_DISABLED_REASONING_PARAMS.add(
+        (binding.lower(), model.lower(), _normalize_runtime_endpoint(api_base))
+    )
+
+
+def is_reasoning_params_disabled_at_runtime(
+    binding: str | None,
+    model: str | None,
+    api_base: str | None = None,
+) -> bool:
+    """Whether this (binding, model, endpoint) was recorded by :func:`disable_reasoning_params_at_runtime`."""
+    if not binding or not model:
+        return False
+    return (
+        binding.lower(),
+        model.lower(),
+        _normalize_runtime_endpoint(api_base),
+    ) in _RUNTIME_DISABLED_REASONING_PARAMS
 
 
 def supports_response_format(binding: str, model: str | None = None) -> bool:
@@ -740,8 +811,10 @@ def get_effective_temperature(
 SESSION_SCOPED_BINDINGS: frozenset[str] = frozenset({"codebuddy", "openai_codex", "claude_code"})
 
 
-def threads_session_id(binding: str | None) -> bool:
-    """Whether *binding* expects ``deeptutor_session_id`` on each request."""
+def threads_session_id(binding: str | None, *, wire_api: str | None = None) -> bool:
+    """Whether *binding* or *wire_api* expects ``deeptutor_session_id`` on each request."""
+    if (wire_api or "").strip().lower() == "responses":
+        return True
     return (binding or "").strip().lower() in SESSION_SCOPED_BINDINGS
 
 
@@ -768,4 +841,6 @@ __all__ = [
     "is_response_format_disabled_at_runtime",
     "disable_forced_tool_choice_at_runtime",
     "is_forced_tool_choice_disabled_at_runtime",
+    "disable_reasoning_params_at_runtime",
+    "is_reasoning_params_disabled_at_runtime",
 ]

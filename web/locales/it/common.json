@@ -1,7 +1,6 @@
 {
   "language.english": "English",
   "language.chinese": "中文",
-  "language.italian": "Italiano",
   "common.loading": "Caricamento in corso...",
   "common.save": "Salva",
   "common.cancel": "Annulla",
@@ -30,7 +29,7 @@
   "Shared skills can be assigned to multiple workspaces.": "Le competenze condivise possono essere assegnate a più workspace.",
   "Used by workspaces: {{names}}": "Utilizzato dai workspace: {{names}}",
   "account": "account",
-  "workspace": "workspace",
+  "workspace": "spazio di lavoro",
   "builtin": "predefinito",
   "deployment": "distribuzione",
   "admin": "amministratore",

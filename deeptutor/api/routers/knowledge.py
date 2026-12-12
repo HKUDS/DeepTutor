@@ -35,6 +35,7 @@ from fastapi import (
     WebSocketDisconnect,
 )
 from fastapi.responses import FileResponse, PlainTextResponse, Response, StreamingResponse
+import httpx
 from pydantic import BaseModel, Field
 
 from deeptutor.api.routers.auth import require_admin
@@ -45,10 +46,11 @@ from deeptutor.core.errors import AccessError
 from deeptutor.knowledge.add_documents import (
     DocumentAdder,
     hashes_for_indexed_files,
+    relocate_raw_document_metadata,
     remove_raw_document,
 )
 from deeptutor.knowledge.initializer import KnowledgeBaseInitializer
-from deeptutor.knowledge.kb_types import is_connected_kb, supports_local_raw_files
+from deeptutor.knowledge.kb_types import IMA_KB_TYPE, is_connected_kb, supports_local_raw_files
 from deeptutor.knowledge.manager import KnowledgeBaseManager
 from deeptutor.knowledge.naming import validate_knowledge_base_name
 from deeptutor.knowledge.progress_tracker import ProgressStage, ProgressTracker
@@ -95,7 +97,9 @@ from deeptutor.services.rag.pipelines.ima.client import (
 from deeptutor.services.rag.pipelines.ima.config import (
     ImaConfig,
     ImaCredentials,
+    ImaNotConfiguredError,
     get_account_credentials,
+    resolve_kb_config,
 )
 from deeptutor.services.rag.visual_assets import VisualAssetStore
 from deeptutor.services.web_source.scheduler import get_web_source_sync_scheduler
@@ -110,6 +114,7 @@ from deeptutor.utils.document_extractor import (
 from deeptutor.utils.document_validator import DocumentValidator
 from deeptutor.utils.error_utils import format_exception_message
 from deeptutor.utils.file_types import FileTypeRouter
+from deeptutor.utils.filenames import NAME_MAX_BYTES, fit_filename_bytes
 
 # Initialize logger with config
 config = load_config_with_main("main.yaml", PROJECT_ROOT)
@@ -428,7 +433,9 @@ _BAD_PATH_CHARS = re.compile(r'[\\:*?"<>|\x00-\x1f]')
 def _sanitize_path_segment(segment: str) -> str:
     """Sanitize a single folder/file path segment for safe FS use."""
     cleaned = _BAD_PATH_CHARS.sub("", segment).strip().strip(".")
-    return cleaned[:128]
+    # 128 characters of CJK is up to 384 bytes — still over the 255-byte
+    # ext4 component limit, so byte-fit after the character cap.
+    return fit_filename_bytes(cleaned[:128], max_bytes=NAME_MAX_BYTES)
 
 
 def _sanitize_rel_subdir(rel_path: str | None) -> str:
@@ -1459,25 +1466,31 @@ def _knowledge_health():
         return {"status": "error", "error": str(e), "traceback": traceback.format_exc()}
 
 
+def _rag_providers_payload() -> dict:
+    from deeptutor.services.config import get_kb_config_service
+    from deeptutor.services.rag.service import RAGService
+
+    providers = RAGService.list_providers()
+    kb_config = get_kb_config_service()
+    for provider in providers:
+        modes = provider.get("modes") or []
+        if modes:
+            stored = kb_config.get_provider_mode(provider["id"])
+            if stored in modes:
+                provider["default_mode"] = stored
+        # Whether an existing index for this engine can be linked in place
+        # (self-contained on disk). Drives the "link existing folder" UI.
+        provider["linkable"] = provider.get("id") in LINKABLE_PROVIDERS
+    return {"providers": providers}
+
+
 @router.get("/knowledge-bases/rag-providers")
 async def get_rag_providers():
     """Get list of available RAG providers (with the active per-engine mode)."""
     try:
-        from deeptutor.services.config import get_kb_config_service
-        from deeptutor.services.rag.service import RAGService
-
-        providers = RAGService.list_providers()
-        kb_config = get_kb_config_service()
-        for provider in providers:
-            modes = provider.get("modes") or []
-            if modes:
-                stored = kb_config.get_provider_mode(provider["id"])
-                if stored in modes:
-                    provider["default_mode"] = stored
-            # Whether an existing index for this engine can be linked in place
-            # (self-contained on disk). Drives the "link existing folder" UI.
-            provider["linkable"] = provider.get("id") in LINKABLE_PROVIDERS
-        return {"providers": providers}
+        # Engine discovery probes packages and config files; keep it off the
+        # event loop so health checks stay responsive (#3374).
+        return await asyncio.to_thread(_rag_providers_payload)
     except Exception as e:
         logger.error(f"Error getting RAG providers: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -1644,17 +1657,16 @@ async def get_llamaindex_pipeline_config():
     """Read the LlamaIndex engine's retrieval + chunking knobs.
 
     ``retrieval_profile`` is what is *configured*; ``effective_retrieval_profile``
-    is what would actually run — a hybrid configuration degrades to vector-only
+    reflects installed dependencies — a hybrid configuration degrades to vector-only
     when the BM25 package is missing (e.g. Python 3.14 installs, #1792).
     """
     try:
         from deeptutor.services.config import get_runtime_settings_service
-
-        settings = get_runtime_settings_service().load_llamaindex()
-        from deeptutor.services.rag.pipelines.llamaindex.retrievers import (
+        from deeptutor.services.rag.pipelines.llamaindex.config import (
             effective_retrieval_profile,
         )
 
+        settings = get_runtime_settings_service().load_llamaindex()
         payload = dict(settings)
         payload["effective_retrieval_profile"] = effective_retrieval_profile(
             settings.get("retrieval_profile")
@@ -1774,7 +1786,9 @@ async def get_lightrag_model_options() -> dict[str, Any]:
     """Return accessible catalog models with supported role capabilities."""
     from deeptutor.services.rag.pipelines.lightrag.roles import model_options
 
-    return model_options()
+    # Catalog reads take an inter-process file lock and may write migrated
+    # defaults; run them off the event loop so health probes stay live (#3374).
+    return await asyncio.to_thread(model_options)
 
 
 @router.put("/knowledge-bases/rag-pipelines/lightrag/config", dependencies=[Depends(require_admin)])
@@ -1883,7 +1897,9 @@ async def get_rag_pipeline_preflight(provider: str):
     try:
         from deeptutor.services.rag.preflight import engine_preflight
 
-        return engine_preflight(provider)
+        # Preflight imports optional engine packages (e.g. llama_index for
+        # BM25), which can take a long time on a cold start (#3374).
+        return await asyncio.to_thread(engine_preflight, provider)
     except Exception as e:
         logger.error(f"Error running preflight for '{provider}': {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -1943,7 +1959,9 @@ async def get_rag_model_options(kinds: str = "llm,embedding"):
         requested = [
             k.strip() for k in kinds.split(",") if k.strip() in _ENGINE_MODEL_KINDS
         ] or list(_ENGINE_MODEL_KINDS)
-        return _model_options_payload(requested)
+        # The catalog read takes an inter-process file lock; keep it off the
+        # event loop (#3374).
+        return await asyncio.to_thread(_model_options_payload, requested)
     except Exception as e:
         logger.error(f"Error reading model options: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -3143,6 +3161,46 @@ def _resolve_kb_raw_file_or_404(kb_name: str, filename: str) -> Path:
     return _resolve_raw_file_or_404(raw_dir, filename)
 
 
+@router.get("/knowledge-bases/{kb_name}/ima-files")
+async def list_ima_kb_files(
+    kb_name: str,
+    folder_id: Annotated[str, Query(max_length=512)] = "",
+    cursor: Annotated[str, Query(max_length=4096)] = "",
+):
+    """Browse one page of a connected IMA library using its stored credentials."""
+    resource = resolve_kb(kb_name)
+    entry = _load_kb_entry_or_404(manager_for_resource(resource), resource.name)
+    if entry.get("type") != IMA_KB_TYPE:
+        raise HTTPException(status_code=409, detail="This knowledge base is not connected to IMA.")
+    try:
+        config = resolve_kb_config(entry)
+        page = await ImaClient(config, timeout=10.0).get_knowledge_list(
+            folder_id=folder_id, cursor=cursor, limit=MAX_PAGE_LIMIT
+        )
+    except ImaNotConfiguredError as exc:
+        raise HTTPException(
+            status_code=409, detail="Configure IMA credentials to browse files."
+        ) from exc
+    except ImaAuthError as exc:
+        raise HTTPException(status_code=403, detail="IMA denied access to this library.") from exc
+    except ImaRateLimitError as exc:
+        raise HTTPException(
+            status_code=429, detail="IMA rate limit reached. Try again shortly."
+        ) from exc
+    except (ImaAPIError, httpx.RequestError) as exc:
+        raise HTTPException(
+            status_code=502, detail="Could not read files from Tencent IMA."
+        ) from exc
+
+    return {
+        "folders": [{"id": folder.folder_id, "name": folder.name} for folder in page.folders],
+        "files": [
+            {"id": doc.media_id, "name": doc.title} for doc in page.documents if doc.media_id
+        ],
+        "next_cursor": "" if page.is_end or page.next_cursor == cursor else page.next_cursor,
+    }
+
+
 @router.get("/knowledge-bases/{kb_name}/files")
 async def list_kb_raw_files(kb_name: str):
     """List raw documents under <kb>/raw/, recursing into folders.
@@ -3209,42 +3267,69 @@ async def create_kb_folder(kb_name: str, payload: CreateFolderPayload):
 
 @router.post("/knowledge-bases/{kb_name}/files/move")
 async def move_kb_file(kb_name: str, payload: MoveFilePayload):
-    """Move a file/folder between organizational folders (display only).
+    """Move a file/folder between organizational folders under ``raw/``.
 
-    Moving never re-indexes: folders don't affect retrieval, so this is a pure
-    filesystem relocation under ``raw/``.
+    Moving never re-indexes: after relocating the filesystem entry, stored
+    document paths (``file_hashes``, visual assets, ``source_pages.json``,
+    ``docstore.json``, and any persisted BM25 corpus) are updated in place.
     """
     manager, kb_name, _ = _writable_kb(kb_name)
     _assert_kb_writable_or_409(kb_name, _load_kb_entry_or_404(manager, kb_name))
-    raw_dir = manager.get_knowledge_base_path(kb_name) / "raw"
+    kb_dir = manager.get_knowledge_base_path(kb_name)
+    return await asyncio.to_thread(_move_kb_file_with_ownership, kb_dir, payload)
+
+
+def _move_kb_file_with_ownership(kb_dir: Path, payload: MoveFilePayload):
+    from deeptutor.services.rag.pipelines.lightrag.indexing_policy import IndexingPolicyError
+    from deeptutor.services.rag.pipelines.lightrag.write_lock import write_ownership
+
+    try:
+        with write_ownership(kb_dir), VisualAssetStore(kb_dir).transaction():
+            return _move_indexed_kb_file(kb_dir, payload)
+    except IndexingPolicyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+def _move_indexed_kb_file(kb_dir: Path, payload: MoveFilePayload):
+    from deeptutor.services.file_io import atomic_write_json
+
+    raw_dir = kb_dir / "raw"
 
     source_rel = _sanitize_rel_subdir(payload.source)
     if not source_rel:
         raise HTTPException(status_code=400, detail="Source path is required")
     src = _safe_join_raw(raw_dir, source_rel)
-    if not src.exists():
-        raise HTTPException(status_code=404, detail="Source not found")
 
     dest_folder = _sanitize_rel_subdir(payload.dest_folder)
     dest_dir = _safe_join_raw(raw_dir, dest_folder) if dest_folder else raw_dir.resolve()
     dest = dest_dir / src.name
 
     if dest.resolve() == src.resolve():
+        if not src.exists():
+            raise HTTPException(status_code=404, detail="Source not found")
         return {"status": "ok", "path": source_rel}
     if src.is_dir() and dest_dir.resolve().is_relative_to(src.resolve()):
         raise HTTPException(status_code=400, detail="Cannot move a folder into itself")
-    if dest.exists():
-        raise HTTPException(
-            status_code=409,
-            detail=f"'{src.name}' already exists in the target folder",
-        )
+    new_rel = dest.relative_to(raw_dir.resolve()).as_posix()
+    journal = kb_dir / ".pending-raw-move.json"
+    operation = {"source": source_rel, "destination": new_rel}
+    pending = json.loads(journal.read_text(encoding="utf-8")) if journal.exists() else None
+    if pending is not None and pending != operation:
+        raise HTTPException(status_code=409, detail="Retry the unfinished file move first")
+    if src.exists():
+        if dest.exists():
+            raise HTTPException(status_code=409, detail="Destination already exists")
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        if pending is None:
+            atomic_write_json(journal, operation)
+        shutil.move(str(src), str(dest))
+    elif pending != operation or not dest.exists():
+        raise HTTPException(status_code=404, detail="Source not found")
 
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    shutil.move(str(src), str(dest))
-    VisualAssetStore(manager.get_knowledge_base_path(kb_name)).move_source(
-        source_rel, dest.relative_to(raw_dir.resolve()).as_posix()
-    )
-    return {"status": "ok", "path": dest.relative_to(raw_dir.resolve()).as_posix()}
+    # Each index rewrite maps old to new and can be resumed after a partial write.
+    relocate_raw_document_metadata(kb_dir, source_rel, new_rel)
+    journal.unlink()
+    return {"status": "ok", "path": new_rel}
 
 
 @router.get("/knowledge-bases/{kb_name}/file-preview-text/{filename:path}")
@@ -3291,17 +3376,27 @@ async def serve_kb_visual_asset(kb_name: str, asset_id: str):
     """Serve a verified source image from an access checked local KB."""
     raw_dir = _resolve_kb_raw_dir(kb_name)
     assert raw_dir is not None
-    loaded = VisualAssetStore(raw_dir.parent).read(asset_id)
-    if loaded is None:
-        raise HTTPException(status_code=404, detail="Visual asset not found")
-    record, data = loaded
-    from deeptutor.services.rag.source_visuals import source_state
 
-    if source_state(raw_dir.parent, record) in {"changed", "missing"}:
-        raise HTTPException(
-            status_code=409,
-            detail="The referenced source changed or is missing. Select its current version explicitly.",
-        )
+    def read_current_asset():
+        from deeptutor.services.rag.source_visuals import source_state
+
+        store = VisualAssetStore(raw_dir.parent)
+        with store.transaction():
+            loaded = store.read(asset_id)
+            if loaded is None:
+                raise HTTPException(status_code=404, detail="Visual asset not found")
+            record, data = loaded
+            if source_state(raw_dir.parent, record) in {"changed", "missing"}:
+                raise HTTPException(
+                    status_code=409,
+                    detail="The referenced source changed or is missing. Select its current version explicitly.",
+                )
+            return record, data
+
+    try:
+        record, data = await asyncio.to_thread(read_current_asset)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Visual asset not found") from exc
     return Response(
         content=data,
         media_type=record["mime_type"],
@@ -3390,7 +3485,7 @@ async def delete_kb_file(kb_name: str, filename: str):
         )
     # Source figures are dropped by remove_raw_document, the layer every
     # deletion path (this route and both source syncs) shares.
-    removal = remove_raw_document(Path(kb_dir), target)
+    removal = await asyncio.to_thread(remove_raw_document, Path(kb_dir), target)
     return {
         "status": "ok",
         "path": removal.rel_path,
@@ -3511,7 +3606,7 @@ async def upload_files(
         from deeptutor.services.embedding.config import embedding_config_scope
         from deeptutor.services.rag.embedding_binding import binding_status
 
-        binding_state, bound_config = binding_status(kb_entry)
+        binding_state, bound_config = binding_status(kb_entry, kb_dir=Path(kb_base_dir) / kb_name)
         if binding_state in {"missing", "changed", "unconfigured"}:
             raise HTTPException(
                 status_code=409,
@@ -3751,25 +3846,27 @@ async def _create_knowledge_base_owned(
             },
         )
         # Also store rag_provider in config (reload and update)
-        manager.config = manager._load_config()
-        if name in manager.config.get("knowledge_bases", {}):
-            manager.config["knowledge_bases"][name]["rag_provider"] = rag_provider
-            manager.config["knowledge_bases"][name]["needs_reindex"] = False
-            if embedding_selection:
-                from deeptutor.services.rag.embedding_binding import binding_fields
+        with manager.catalog_transaction():
+            if name in manager.config.get("knowledge_bases", {}):
+                manager.config["knowledge_bases"][name]["rag_provider"] = rag_provider
+                manager.config["knowledge_bases"][name]["needs_reindex"] = False
+                if embedding_selection:
+                    from deeptutor.services.rag.embedding_binding import binding_fields
 
-                manager.config["knowledge_bases"][name].update(
-                    binding_fields(embedding_selection, embedding_config)
-                )
-            if rag_provider == PAGEINDEX_OSS_PROVIDER and pageindex_mode:
-                manager.config["knowledge_bases"][name]["pageindex_mode"] = pageindex_mode
-            if search_mode:
-                manager.config["knowledge_bases"][name]["search_mode"] = search_mode
-            if indexing_snapshot is not None and files:
-                pending_policy = indexing_snapshot.persisted_policy()
-                pending_policy["policy"] = "pending_pinned"
-                manager.config["knowledge_bases"][name]["pending_indexing_policy"] = pending_policy
-            manager._save_config()
+                    manager.config["knowledge_bases"][name].update(
+                        binding_fields(embedding_selection, embedding_config)
+                    )
+                if rag_provider == PAGEINDEX_OSS_PROVIDER and pageindex_mode:
+                    manager.config["knowledge_bases"][name]["pageindex_mode"] = pageindex_mode
+                if search_mode:
+                    manager.config["knowledge_bases"][name]["search_mode"] = search_mode
+                if indexing_snapshot is not None and files:
+                    pending_policy = indexing_snapshot.persisted_policy()
+                    pending_policy["policy"] = "pending_pinned"
+                    manager.config["knowledge_bases"][name]["pending_indexing_policy"] = (
+                        pending_policy
+                    )
+                manager._save_config()
 
         progress_tracker = ProgressTracker(name, kb_base_dir)
 
@@ -4050,25 +4147,25 @@ async def run_reindex_task(
                 # ProgressTracker persists through its own manager instance. Refresh
                 # this cached instance before clearing flags so stale processing
                 # state cannot overwrite the completed status it just wrote.
-                manager.config = manager._load_config()
-                # Clear the legacy mismatch / needs_reindex flags now that an
-                # index version matching the active config exists on disk.
-                kb_entry = manager.config.get("knowledge_bases", {}).get(kb_name) or {}
-                if kb_entry.get("status") != ("processing" if candidate_root else "ready"):
-                    raise RuntimeError(
-                        f"Re-index terminal state was not persisted for '{kb_name}'."
-                    )
-                if candidate_root is not None:
-                    return
-                mutated = False
-                if signature_hash != LIGHTRAG_PROVIDER and kb_entry.get("needs_reindex"):
-                    kb_entry["needs_reindex"] = False
-                    mutated = True
-                if signature_hash != LIGHTRAG_PROVIDER and kb_entry.get("embedding_mismatch"):
-                    kb_entry.pop("embedding_mismatch", None)
-                    mutated = True
-                if mutated:
-                    manager._save_config()
+                with manager.catalog_transaction():
+                    # Clear the legacy mismatch / needs_reindex flags now that an
+                    # index version matching the active config exists on disk.
+                    kb_entry = manager.config.get("knowledge_bases", {}).get(kb_name) or {}
+                    if kb_entry.get("status") != ("processing" if candidate_root else "ready"):
+                        raise RuntimeError(
+                            f"Re-index terminal state was not persisted for '{kb_name}'."
+                        )
+                    if candidate_root is not None:
+                        return
+                    mutated = False
+                    if signature_hash != LIGHTRAG_PROVIDER and kb_entry.get("needs_reindex"):
+                        kb_entry["needs_reindex"] = False
+                        mutated = True
+                    if signature_hash != LIGHTRAG_PROVIDER and kb_entry.get("embedding_mismatch"):
+                        kb_entry.pop("embedding_mismatch", None)
+                        mutated = True
+                    if mutated:
+                        manager._save_config()
 
             success = await rag_service.initialize(
                 task_id=task_id,
@@ -4259,10 +4356,12 @@ async def reindex_knowledge_base(
         ):
             from deeptutor.services.rag.embedding_binding import binding_fields
 
-            kb_entry.update(binding_fields(embedding_selection, embedding_config))
-            kb_entry["needs_reindex"] = False
-            kb_entry["status"] = "ready"
-            manager._save_config()
+            with manager.catalog_transaction() as catalog:
+                kb_entry = catalog["knowledge_bases"][kb_name]
+                kb_entry.update(binding_fields(embedding_selection, embedding_config))
+                kb_entry["needs_reindex"] = False
+                kb_entry["status"] = "ready"
+                manager._save_config()
             return {
                 "message": "Embedding model updated for the empty knowledge base.",
                 "task_id": None,

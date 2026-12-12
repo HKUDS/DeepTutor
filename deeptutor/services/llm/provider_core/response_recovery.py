@@ -12,8 +12,10 @@ import time
 from types import SimpleNamespace
 
 from deeptutor.services.llm.exceptions import LLMOperationPaused
+from deeptutor.services.llm.request_compat import is_transient_transport_error
 
-PROGRESS_DEADLINE_S = 300.0
+_DEFAULT_PROGRESS_DEADLINE_S = 300.0
+PROGRESS_DEADLINE_S = _DEFAULT_PROGRESS_DEADLINE_S
 RECOVERY_ALLOWANCE_S = 30.0
 LOOKUP_TIMEOUT_S = 8.0
 CLOSE_TIMEOUT_S = 2.0
@@ -73,13 +75,23 @@ async def guarded_responses(stream, *, progress, retrieve=None, owner=lambda: No
             await asyncio.sleep(min(1.0, max(0, until - time.monotonic())))
         raise LLMOperationPaused("the original response is still pending")
 
+    progress_deadline_s = (
+        max(PROGRESS_DEADLINE_S, float(idle_s))
+        if float(idle_s) > _DEFAULT_PROGRESS_DEADLINE_S
+        else PROGRESS_DEADLINE_S
+    )
     while not terminal:
-        remaining = PROGRESS_DEADLINE_S - (time.monotonic() - progress._last_output)
+        remaining = progress_deadline_s - (time.monotonic() - progress._last_output)
         try:
             if remaining <= 0:
                 raise TimeoutError
             event = await bounded(iterator.__anext__(), min(idle_s, remaining))
-        except (TimeoutError, StopAsyncIteration):
+        except Exception as exc:
+            if not isinstance(exc, StopAsyncIteration) and not is_transient_transport_error(exc):
+                raise
+            # Creation already succeeded. A body-read failure has the same
+            # uncertain outcome as idle timeout or EOF; a fresh POST could
+            # repeat the operation and stream its prefix a second time.
             yield await recover()
             return
         if owner() != binding:

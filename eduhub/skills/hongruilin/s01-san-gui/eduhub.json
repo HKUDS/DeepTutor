@@ -1,0 +1,20 @@
+{
+  "owner": "hongruilin",
+  "owner_id": 28920994,
+  "collaborators": [],
+  "name": "s01-san-gui",
+  "summary": "【何时调用】想从自身或团队经验中提炼可复用认知、做复盘，或把反复发生的现象升级为背后因果/法则时。触发词：从经验找规律/找本质（find rules from experience）、复盘（retrospective）、底层逻辑（root cause）。\n【何时不调用】仅记事实、直接学他人结论、或只需套用已有模型时不必走三归；高精确度归因需配合 s02 控制变量法。",
+  "category": "academics",
+  "tags": [
+    "三归模型",
+    "向内求",
+    "向外求",
+    "归纳",
+    "归因",
+    "归道",
+    "第一原理"
+  ],
+  "version": "1.0.0",
+  "license": "MIT",
+  "repo_url": "https://github.com/hongruilin"
+}

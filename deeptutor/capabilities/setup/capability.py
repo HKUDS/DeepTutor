@@ -89,8 +89,12 @@ class SetupCapability:
             return True
         # A message heuristic must not change the turn's tool surface or system
         # prompt; where deferral is available the tools are one ``load_tools``
-        # away and :meth:`turn_note` tells the model so.
-        return bool(reason) and not deferral_available(context)
+        # away and :meth:`turn_note` tells the model so. Nor does it open on a
+        # partner turn, which may not write anything (:func:`_offered`): a
+        # partner whitelist without ``load_tools`` would otherwise mount the
+        # tools for the first message of a fresh install and drop them on the
+        # next.
+        return bool(reason) and not deferral_available(context) and _offered(context)
 
     def system_block(
         self,

@@ -281,6 +281,18 @@ auth enabled, add exact frontend origins:
 }
 ```
 
+### Unreadable account store (`users.json`)
+
+`data/system/auth/users.json` is never rewritten when it cannot be read as a
+JSON object — a stray trailing comma, a truncated file, an unreadable file, or a
+non-empty top-level array leaves the bytes exactly as they are. Registration and
+admin provisioning then answer 503 until the file is repaired, while the log
+records the full path and the reason. Because that file is the only copy of the
+account password hashes, recovery is an operator action: fix the JSON or restore
+the file from a backup, as nothing in the application replaces it. A store that
+is absent, empty, whitespace-only, byte-order-mark-only, `null`, `[]` or a JSON
+scalar holds no accounts and is treated as a new store instead.
+
 ### Host LLM providers (Ollama / LM Studio / llama.cpp / vLLM / Lemonade)
 
 Inside Docker, `localhost` is the container itself, not your host
@@ -430,7 +442,7 @@ restart, do **not** try to drive these with compose env vars.
 
 | File | Purpose |
 |:---|:---|
-| `system.json` | Backend/frontend ports, public API base, CORS, SSL verification, attachment directory |
+| `system.json` | Backend/frontend ports, public API base, CORS, SSL verification, attachment directory, SSRF policy |
 | `auth.json` | Optional auth toggle, username, password hash, token/cookie settings |
 | `integrations.json` | Optional PocketBase and sidecar integration settings |
 | `model_catalog.json` | LLM, embedding, and search provider profiles; API keys; active models |
@@ -450,6 +462,55 @@ The two settings most relevant to a fresh install:
   ports the supervisor binds inside the container. If you change these,
   update the right side of every `-p host:container` mapping (or the
   `HOST_PORT_*` env var that `compose.yaml` reads) to match.
+- **`model_catalog.json` → `services.llm.fallbacks`**. An optional ordered list
+  of `{"profile_id": "...", "model_id": "..."}` entries, drawn from profiles that
+  already exist in the same catalog. It applies to **every LLM text call**:
+  chat, and the background task model (book compilation, reading quizzes,
+  translations, memory maintenance, topic naming). It does **not** apply to
+  image/video generation, speech synthesis or transcription, search providers, or
+  embeddings — those services have their own clients, and silently swapping an
+  embedding model would invalidate existing vector indexes.
+
+  When the active model fails **before any output** (rate limit, quota, auth,
+  5xx, transport error), the turn moves to the next declared candidate and
+  continues; the failed candidate is cooled down (60s → 5m → 15m for repeated
+  failures, rate limits honour `Retry-After`, auth failures disable it until the
+  profile is edited) and the next request starts on the primary again once the
+  cooldown expires. Once a chain is declared, each candidate gets a single
+  attempt instead of the full multi-minute retry schedule. Up to four fallbacks
+  are allowed; duplicates and entries pointing at the active model are dropped.
+
+  The chain is edited on **Settings → Language models** (the editor lists the
+  profiles already configured). Applying a provider on that page preserves the
+  chain; a chain is never created implicitly.
+
+- **`system.json` → SSRF policy**. One policy
+  (`deeptutor/services/net_policy.py`) covers all three outbound guards: MCP
+  server URLs, `web_fetch`, and partner-channel media downloads.
+
+  - `network_synthetic_ranges` (default `[]`) lists the private CIDRs a local
+    Fake-IP proxy synthesises for public hostnames. Declaring them is what
+    makes public sites load through such a proxy: Clash/Mihomo
+    `["198.18.0.0/15"]`, Loon `["fd27:712::/32"]`, Surge/sing-box as
+    appropriate. Only *hostname* answers inside a declared range are exempt —
+    IP-literal URLs, loopback, link-local and cloud-metadata answers stay
+    refused, and a second private answer for the same hostname still fails the
+    gate.
+  - `ssrf_protection_enabled` (default `true`) set to `false` drops only the
+    RFC1918/CGNAT/ULA layer, for a self-hosted deployment that must reach a
+    LAN MCP server or an intranet page. Loopback, link-local and metadata
+    answers stay refused, so it cannot be used to reach the app process itself
+    or a cloud credential endpoint.
+
+  Deployment overrides: `DEEPTUTOR_SSRF_SYNTHETIC_RANGES` and
+  `DEEPTUTOR_SSRF_PROTECTION_ENABLED`; the MCP-only
+  `DEEPTUTOR_MCP_FAKE_IP_RANGES` from PR #2857 is still honoured. All of it is
+  read at request time, so an edit applies to the next fetch without a restart.
+
+  Both opt-ins are for a **single-user** deployment. Settings → Network shows a
+  red warning while the private layer is off, naming whether the instance is
+  shared (authentication on) or reachable by anyone, because every caller
+  inherits the relaxed layer. The same relaxation is logged at startup.
 
 Project-root `.env` files are intentionally ignored as application
 config. The Web **Settings** page is the recommended editor for the

@@ -1,0 +1,40 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "guitar-practice-coach",
+  "summary": "Create focused guitar practice sessions for chords, rhythm, transitions, scales, and songs. Use when the learner wants a practice plan, help fixing a tricky passage, or feedback on how to improve efficiently.",
+  "category": "skills-interests",
+  "tags": [
+    "guitar",
+    "music",
+    "practice"
+  ],
+  "version": "1.0.1",
+  "license": "MIT-0",
+  "created_at": 1781696276826,
+  "updated_at": 1781696276826,
+  "stats": {
+    "downloads": 191,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "guitar-practice-coach",
+    "version": "1.0.0",
+    "sha256": "6170692ed48aa3481e66a10598255a527c7e7018734296086433ebb66bcd9bfd",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "deeptutor"
+  }
+}

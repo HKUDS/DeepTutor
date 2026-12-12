@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 
 import {
-  MASTERY_OPENING_SCOPE,
+  masteryOpeningScope,
   masteryOpeningMessage,
   masterySessionRoute,
 } from "@/lib/mastery-mode";
@@ -34,6 +34,7 @@ import { LearnerProfileCard } from "@/components/space/learning/LearnerProfileCa
 import { ModuleOutline } from "@/components/space/learning/ModuleOutline";
 import { ConfirmDialog } from "@/components/space/learning/ConfirmDialog";
 import { EditTopicRouteDialog } from "@/components/space/learning/EditTopicRouteDialog";
+import { EditTopicMaterialsDialog } from "@/components/space/learning/EditTopicMaterialsDialog";
 import { LearningBoard } from "@/components/space/learning/LearningBoard";
 import {
   topicDisplayName,
@@ -81,6 +82,7 @@ export default function MasteryTopicPage() {
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
+  const [materialsOpen, setMaterialsOpen] = useState(false);
   const [confirmAction, setConfirmAction] = useState<"reset" | "delete" | null>(
     null,
   );
@@ -99,12 +101,18 @@ export default function MasteryTopicPage() {
   const [strategyBusy, setStrategyBusy] = useState(false);
   const [strategyError, setStrategyError] = useState<string | null>(null);
   const editorTriggerRef = useRef<HTMLElement | null>(null);
+  const materialsTriggerRef = useRef<HTMLElement | null>(null);
   const confirmTriggerRef = useRef<HTMLElement | null>(null);
   const activity = useMasteryPathActivity(pathId || null);
 
   const openEditor = (trigger: HTMLButtonElement) => {
     editorTriggerRef.current = trigger;
     setEditorOpen(true);
+  };
+
+  const openMaterials = (trigger: HTMLButtonElement) => {
+    materialsTriggerRef.current = trigger;
+    setMaterialsOpen(true);
   };
 
   const openConfirmation = (
@@ -265,8 +273,10 @@ export default function MasteryTopicPage() {
       const saved = await bindMasteryReviewStrategy(pathId, templateId);
       setTopic(saved);
       activity.refresh();
+      return true;
     } catch {
       setStrategyError(t("Could not save review strategy. Try again."));
+      return false;
     } finally {
       setStrategyBusy(false);
     }
@@ -282,19 +292,27 @@ export default function MasteryTopicPage() {
       const savedStrategy = templateId
         ? await updateMasteryReviewStrategy(templateId, input)
         : await createMasteryReviewStrategy(input);
-      const savedTopic = await bindMasteryReviewStrategy(
-        pathId,
-        savedStrategy.template_id,
-      );
-      setTopic(savedTopic);
-      await loadStrategies();
-      activity.refresh();
+      setStrategies((current) => {
+        if (templateId) {
+          return current.map((strategy) =>
+            strategy.template_id === templateId ? savedStrategy : strategy,
+          );
+        }
+        // The catalog lists presets first, then custom strategies newest first.
+        return [
+          ...current.filter((strategy) => strategy.builtin),
+          savedStrategy,
+          ...current.filter((strategy) => !strategy.builtin),
+        ];
+      });
+      return savedStrategy.template_id;
     } catch (error) {
       setStrategyError(
         error instanceof Error
           ? error.message
           : t("Could not save review strategy. Try again."),
       );
+      return null;
     } finally {
       setStrategyBusy(false);
     }
@@ -373,7 +391,7 @@ export default function MasteryTopicPage() {
       masteryOpeningMessage("review", t as Translate, {
         dueTitles: [knowledgePointName],
       }),
-      MASTERY_OPENING_SCOPE,
+      masteryOpeningScope(pathId, "review"),
     );
     setSelectedId(objectiveId);
     router.push(masterySessionRoute(pathId, "review"));
@@ -407,11 +425,7 @@ export default function MasteryTopicPage() {
 
   const nextLabel = NEXT_LABELS[topic.next.action];
   // The reason comes from the server as-is; only the known labels are catalog copy.
-  const nextCopy = nextLabel
-    ? zh
-      ? nextLabel.zh
-      : t(nextLabel.en)
-    : topic.next.reason;
+  const nextCopy = nextLabel ? t(nextLabel.en) : topic.next.reason;
   const progress = topic.map.counts.total
     ? Math.round((topic.map.counts.mastered / topic.map.counts.total) * 100)
     : 0;
@@ -449,6 +463,14 @@ export default function MasteryTopicPage() {
           </Link>
           {/* The goal's own actions go up to the page bar, top right. */}
           <PageBarSlot name="actions" className="ml-auto flex items-center gap-1">
+            <button
+              type="button"
+              onClick={(event) => openMaterials(event.currentTarget)}
+              className="dt-quiet-button"
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{t("Edit materials")}</span>
+            </button>
             <button
               type="button"
               onClick={(event) => openEditor(event.currentTarget)}
@@ -574,23 +596,21 @@ export default function MasteryTopicPage() {
                         ? [topic.next.knowledge_point_name]
                         : [],
                     }),
-                    MASTERY_OPENING_SCOPE,
+                    masteryOpeningScope(pathId, "review"),
                   );
                 }
               }}
               href={
-                continuationSessionId
-                  ? existingMasterySessionRoute(pathId, continuationSessionId)
-                  : topic.next.action === "review"
-                    ? masterySessionRoute(pathId, "review")
+                topic.next.action === "review"
+                  ? masterySessionRoute(pathId, "review")
+                  : continuationSessionId
+                    ? existingMasterySessionRoute(pathId, continuationSessionId)
                     : masterySessionsRoute(pathId)
               }
               className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[var(--primary)] px-3.5 text-[13px] font-medium text-[var(--primary-foreground)] transition hover:opacity-90"
             >
               {nextCta
-                ? zh
-                  ? nextCta.zh
-                  : t(nextCta.en)
+                ? t(nextCta.en)
                 : topic.session_count > 0
                   ? t("Continue learning")
                   : t("Begin first waypoint")}
@@ -619,7 +639,7 @@ export default function MasteryTopicPage() {
                 onClick={() =>
                   setPendingPrompt(
                     masteryOpeningMessage("outline", t),
-                    MASTERY_OPENING_SCOPE,
+                    masteryOpeningScope(pathId, "outline"),
                   )
                 }
                 href={masterySessionRoute(pathId, "outline")}
@@ -717,6 +737,7 @@ export default function MasteryTopicPage() {
               )}
               </div>
               <ReviewTrail
+                key={pathId}
                 reviews={topic.reviews}
                 desiredRetention={
                   topic.review_settings?.desired_retention ??
@@ -731,10 +752,10 @@ export default function MasteryTopicPage() {
                   topic.review_settings?.strategy?.template_id ?? ""
                 }
                 strategyLoading={strategiesLoading}
-                strategyError={strategiesError}
+                strategyError={strategiesError ?? strategyError}
                 strategyBusy={strategyBusy}
-                onStrategyChange={(value) => void handleStrategyChange(value)}
-                onRetryStrategies={() => void loadStrategies()}
+                onStrategyChange={handleStrategyChange}
+                onRetryStrategies={strategiesError ? loadStrategies : undefined}
                 onStrategySave={handleStrategySave}
                 onStrategyDuplicate={handleStrategyDuplicate}
                 onStrategyDelete={handleStrategyDelete}
@@ -768,6 +789,18 @@ export default function MasteryTopicPage() {
           </div>
         </div>
       </PageContainer>
+      {materialsOpen && (
+        <EditTopicMaterialsDialog
+          topic={topic}
+          returnFocusRef={materialsTriggerRef}
+          onClose={() => setMaterialsOpen(false)}
+          onSaved={(next) => {
+            setTopic(next);
+            setMaterialsOpen(false);
+            activity.refresh();
+          }}
+        />
+      )}
       {editorOpen && (
         <EditTopicRouteDialog
           topic={topic}
