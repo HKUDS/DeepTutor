@@ -112,6 +112,97 @@ def test_same_name_stays_reserved_until_delete_finishes(tmp_path, monkeypatch):
     assert "shared-name" in _read_config(other.config_file)["knowledge_bases"]
 
 
+def _pause_delete_after_rmtree(root, removed, release):
+    import shutil
+    from unittest.mock import patch
+
+    real_rmtree = shutil.rmtree
+
+    def remove_and_wait(path, *args, **kwargs):
+        real_rmtree(path, *args, **kwargs)
+        if Path(path) == root / "same":
+            removed.set()
+            assert release.wait(30)
+
+    manager = KnowledgeBaseManager(root)
+    with patch.object(shutil, "rmtree", remove_and_wait):
+        assert manager.delete_knowledge_base("same", confirm=True)
+
+
+@pytest.mark.parametrize("registered", [True, False])
+def test_process_cannot_reuse_name_between_rmtree_and_catalog_commit(tmp_path, registered):
+    import multiprocessing
+
+    from deeptutor.knowledge.initializer import KnowledgeBaseInitializer
+    from deeptutor.services.config.knowledge_base_config import KnowledgeBaseConfigService
+
+    manager = KnowledgeBaseManager(tmp_path)
+    if registered:
+        _create_kb(manager, "same")
+    else:
+        (tmp_path / "same" / "raw").mkdir(parents=True)
+    _create_kb(manager, "other")
+    entry = {"type": "obsidian", "vault_path": str(tmp_path)}
+
+    # Spawn a fresh interpreter so no in-memory deletion reservation is shared.
+    context = multiprocessing.get_context("spawn")
+    removed, release = context.Event(), context.Event()
+    worker = context.Process(target=_pause_delete_after_rmtree, args=(tmp_path, removed, release))
+    worker.start()
+    try:
+        assert removed.wait(30)
+        names = manager.list_knowledge_bases()
+        # Pruning the old row here used to let this registration succeed, only
+        # for the deletion worker to erase it on its final catalog write.
+        assert not manager.register_connected_entry("same", entry)
+        if registered:
+            assert "same" in names
+        with pytest.raises(KnowledgeBaseDeletionInProgress):
+            manager.delete_knowledge_base("same", confirm=True)
+        with pytest.raises(KnowledgeBaseDeletionInProgress):
+            KnowledgeBaseInitializer("same", base_dir=str(tmp_path)).create_directory_structure()
+        with pytest.raises(KnowledgeBaseDeletionInProgress):
+            KnowledgeBaseConfigService(manager.config_file).set_kb_config("same", entry)
+        assert not (tmp_path / "same").exists()
+        assert manager.delete_knowledge_base("other", confirm=True)
+        assert manager.register_connected_entry("new", entry)
+    finally:
+        release.set()
+        worker.join(timeout=30)
+        if worker.is_alive():
+            worker.terminate()
+            worker.join()
+
+    assert worker.exitcode == 0
+    assert manager.register_connected_entry("same", entry)
+    assert set(_read_config(manager.config_file)["knowledge_bases"]) == {"same", "new"}
+
+
+def _exit_while_deleting(root):
+    import os
+
+    from deeptutor.knowledge.catalog import kb_catalog
+
+    with kb_catalog(root).reserve_deletion("interrupted"):
+        os._exit(0)  # Skip context cleanup as a crashed worker would.
+
+
+def test_worker_exit_releases_deletion_reservation(tmp_path):
+    import multiprocessing
+
+    worker = multiprocessing.get_context("spawn").Process(
+        target=_exit_while_deleting, args=(tmp_path,)
+    )
+    worker.start()
+    worker.join(timeout=30)
+    if worker.is_alive():
+        worker.terminate()
+        worker.join()
+    assert worker.exitcode == 0
+    manager = KnowledgeBaseManager(tmp_path)
+    assert manager.register_connected_entry("interrupted", {"type": "obsidian", "path": "new"})
+
+
 def test_deletion_reservation_uses_platform_name_equivalence(tmp_path, monkeypatch):
     from deeptutor.knowledge import catalog
 

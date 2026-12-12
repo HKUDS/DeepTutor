@@ -3619,6 +3619,19 @@ async def stream_task_logs(task_id: str):
     )
 
 
+def _prepare_kb_upload(manager: KnowledgeBaseManager, kb_name: str) -> tuple[dict, Path]:
+    # Check ownership and create raw/ in one transaction. A status update
+    # after writing the files would detect a delete too late to avoid residue.
+    with manager.catalog_transaction():
+        kb_entry = _load_kb_entry_or_404(manager, kb_name)
+        _assert_kb_writable_or_409(kb_name, kb_entry)
+        if kb_catalog(Path(manager.base_dir)).is_deleting(kb_name):
+            raise KnowledgeBaseDeletionInProgress(kb_name)
+        raw_dir = manager.get_knowledge_base_path(kb_name) / "raw"
+        raw_dir.mkdir(parents=True, exist_ok=True)
+        return kb_entry, raw_dir
+
+
 @router.post("/knowledge-bases/{kb_name}/upload")
 async def upload_files(
     kb_name: str,
@@ -3651,22 +3664,7 @@ async def upload_files(
         if rag_provider is not None and str(rag_provider).strip():
             requested_provider = _validate_registered_provider(rag_provider)
 
-        # Catalog reads and the delete-reservation probe both touch the lock
-        # that worker threads hold through slow config reads, so keep them off
-        # the event loop.
-        kb_entry = await asyncio.to_thread(_load_kb_entry_or_404, manager, kb_name)
-        _assert_kb_writable_or_409(kb_name, kb_entry)
-        # Check before creating ``raw/``: the catalog only rejects writers when
-        # the status is persisted, which happens after the upload has already
-        # been written. Answering 409 from that point leaves an orphan
-        # directory under a name whose config row the delete just removed.
-        if kb_catalog(Path(kb_base_dir)).is_deleting(kb_name):
-            raise HTTPException(
-                status_code=409, detail=f"Knowledge base '{kb_name}' is already being deleted"
-            )
-        kb_path = await asyncio.to_thread(manager.get_knowledge_base_path, kb_name)
-        raw_dir = kb_path / "raw"
-        raw_dir.mkdir(parents=True, exist_ok=True)
+        kb_entry, raw_dir = await asyncio.to_thread(_prepare_kb_upload, manager, kb_name)
         kb_provider = _validate_registered_provider(
             kb_entry.get("rag_provider") or DEFAULT_PROVIDER
         )
@@ -3740,7 +3738,7 @@ async def upload_files(
         }
     except (HTTPException, AccessError):
         raise
-    except WorkspaceError as exc:
+    except (KnowledgeBaseDeletionInProgress, WorkspaceError) as exc:
         # A workspace problem is not a missing knowledge base; keep the reason.
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError:

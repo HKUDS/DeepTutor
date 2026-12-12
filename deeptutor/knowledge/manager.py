@@ -734,7 +734,9 @@ class KnowledgeBaseManager:
                 kb_list.add(kb_name)
                 continue
             if directory_missing:
-                if _entry_updated_after(kb_entry, grace_cutoff):
+                if self._catalog.is_deleting(kb_name) or _entry_updated_after(
+                    kb_entry, grace_cutoff
+                ):
                     kb_list.add(kb_name)
                     continue
                 logger.warning(
@@ -765,7 +767,7 @@ class KnowledgeBaseManager:
                     continue
 
                 # Skip if already in config
-                if item.name in kb_list:
+                if item.name in kb_list or self._catalog.is_deleting(item.name):
                     continue
 
                 # Check if this is a valid KB directory (flat versions or legacy stores)

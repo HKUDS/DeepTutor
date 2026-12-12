@@ -1,11 +1,16 @@
-"""Coordinate in-process knowledge base catalog updates and deletions."""
+"""Coordinate knowledge base catalog updates and deletions."""
 
 import asyncio
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
+import errno
 from functools import wraps
+from hashlib import sha256
+import os
 from os.path import normcase
 from pathlib import Path
 from threading import Lock, RLock
+
+from deeptutor.services.config.catalog_lock import catalog_lock
 
 # Resolve and reserve the name before another deletion can release it.
 KB_DELETION_LOCK = RLock()
@@ -27,25 +32,56 @@ class KnowledgeBaseDeletionInProgress(Exception):
 
 
 class KnowledgeBaseCatalog:
-    def __init__(self):
+    def __init__(self, root: Path):
+        self._root = root
         self.lock = RLock()
         self._deleting: dict[str, str] = {}
 
-    def is_deleting(self, name: str) -> bool:
-        """Whether ``name`` is currently reserved for a running delete.
+    @contextmanager
+    def _deletion_lease(self, name: str, *, create: bool):
+        """Try to own one name without waiting behind a storage cleanup.
 
-        Deliberately lock-free. Async routes call this on the event loop, and
-        waiting there for the lock would block every request behind whichever
-        worker thread holds it — the stall this module exists to remove.
-
-        Safety rests on the writes being single ``dict`` insert/delete under
-        the lock, so a concurrent membership test sees the before or the after
-        state, never a torn one, and it never iterates. That atomicity comes
-        from the GIL on CPython and PyPy; free-threaded builds get it from the
-        dict's per-object lock. ``deleting_names`` still takes the lock because
-        it builds a snapshot rather than testing one key.
+        Keep the inode outside the removable KB. A lock, never the file's
+        presence, denotes ownership, so a crashed worker cannot strand a name.
+        Hash the catalog key since legacy connected names can contain slashes.
         """
-        return normcase(name) in self._deleting
+        key = sha256(normcase(name).encode()).hexdigest()
+        path = self._root / f".kb-delete-{key}.lock"
+        if path.is_symlink():
+            raise OSError("A deletion lock cannot be a symbolic link.")
+        flags = os.O_RDWR | os.O_CREAT if create else os.O_RDONLY
+        descriptor = os.open(path, flags | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        with os.fdopen(descriptor, "r+b" if create else "rb") as handle:
+            try:
+                if os.name == "nt":
+                    import msvcrt
+
+                    # Windows byte locks are exclusive even for probes. The
+                    # catalog transaction serializes probes, and no caller
+                    # needs to read or write the locked byte.
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+
+                    mode = fcntl.LOCK_EX if create else fcntl.LOCK_SH
+                    fcntl.flock(handle.fileno(), mode | fcntl.LOCK_NB)
+            except OSError as exc:
+                if exc.errno in {errno.EACCES, errno.EAGAIN, errno.EDEADLK}:
+                    raise KnowledgeBaseDeletionInProgress(name) from exc
+                raise
+            yield  # Closing releases the byte lock on Windows and flock on POSIX.
+
+    def is_deleting(self, name: str) -> bool:
+        """Probe under the catalog transaction, on a worker in async routes."""
+        if normcase(name) in self._deleting:
+            return True
+        try:
+            with self._deletion_lease(name, create=False):
+                return False
+        except FileNotFoundError:
+            return False
+        except KnowledgeBaseDeletionInProgress:
+            return True
 
     def deleting_names(self) -> set[str]:
         """Names under deletion, as registered (the spelling callers passed in).
@@ -61,15 +97,19 @@ class KnowledgeBaseCatalog:
     @contextmanager
     def reserve_deletion(self, name: str):
         key = normcase(name)
-        with KB_DELETION_LOCK, self.lock:
-            if key in self._deleting:
-                raise KnowledgeBaseDeletionInProgress(name)
-            self._deleting[key] = name
-        try:
-            yield
-        finally:
-            with KB_DELETION_LOCK, self.lock:
-                del self._deleting[key]
+        with ExitStack() as leases:
+            # Writers test this lease inside their catalog transactions. Only
+            # admission needs that lock; unrelated writes can run during rmtree.
+            with KB_DELETION_LOCK, self.lock, catalog_lock(self._root / "kb_config.json"):
+                if key in self._deleting:
+                    raise KnowledgeBaseDeletionInProgress(name)
+                leases.enter_context(self._deletion_lease(name, create=True))
+                self._deleting[key] = name
+            try:
+                yield
+            finally:
+                with KB_DELETION_LOCK, self.lock:
+                    del self._deleting[key]
 
 
 _catalogs: dict[Path, "KnowledgeBaseCatalog"] = {}
@@ -90,7 +130,7 @@ def kb_catalog(base_dir: Path) -> KnowledgeBaseCatalog:
     with _catalogs_lock:
         catalog = _catalogs.get(key)
         if catalog is None:
-            catalog = KnowledgeBaseCatalog()
+            catalog = KnowledgeBaseCatalog(key)
             _catalogs[key] = catalog
         return catalog
 

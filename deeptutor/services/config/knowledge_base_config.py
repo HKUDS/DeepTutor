@@ -154,9 +154,9 @@ class KnowledgeBaseConfigService:
 
     @serialize_catalog
     def set_kb_config(self, kb_name: str, config: dict[str, Any]) -> None:
-        if self._catalog.is_deleting(kb_name):
-            raise KnowledgeBaseDeletionInProgress(kb_name)
         with catalog_lock(self.config_path):
+            if self._catalog.is_deleting(kb_name):
+                raise KnowledgeBaseDeletionInProgress(kb_name)
             self._refresh()
             entry = self._ensure_kb(kb_name)
             entry.update(config)
@@ -192,9 +192,9 @@ class KnowledgeBaseConfigService:
 
     @serialize_catalog
     def delete_kb_config(self, kb_name: str) -> None:
-        if self._catalog.is_deleting(kb_name):
-            raise KnowledgeBaseDeletionInProgress(kb_name)
         with catalog_lock(self.config_path):
+            if self._catalog.is_deleting(kb_name):
+                raise KnowledgeBaseDeletionInProgress(kb_name)
             self._refresh()
             knowledge_bases = self._config.get("knowledge_bases", {})
             if kb_name in knowledge_bases:

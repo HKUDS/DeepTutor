@@ -20,6 +20,7 @@ from deeptutor.knowledge.naming import validate_knowledge_base_name
 from deeptutor.knowledge.progress_tracker import ProgressStage, ProgressTracker
 from deeptutor.knowledge.staging import stage_source
 from deeptutor.services.config import resolve_llm_runtime_config
+from deeptutor.services.config.catalog_lock import catalog_lock
 from deeptutor.services.file_io import atomic_write_json
 from deeptutor.services.rag.factory import normalize_provider_name
 from deeptutor.services.rag.service import RAGService
@@ -136,7 +137,7 @@ class KnowledgeBaseInitializer:
         ensure_data_volume_writable(self.base_dir)
 
         catalog = kb_catalog(self.base_dir)
-        with catalog.lock:
+        with catalog.lock, catalog_lock(self.base_dir / "kb_config.json"):
             if catalog.is_deleting(self.kb_name):
                 raise KnowledgeBaseDeletionInProgress(self.kb_name)
             for dir_path in [
