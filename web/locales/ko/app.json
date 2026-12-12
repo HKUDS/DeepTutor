@@ -795,5 +795,15 @@
   "No text was found in this PDF. For a scan, run OCR first.": "이 PDF에서 텍스트를 찾을 수 없습니다. 스캔한 문서라면 먼저 OCR을 실행하세요.",
   "Code repair timeout per attempt (seconds)": "코드 수정 1회당 제한 시간(초)",
   "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "모델이 응답하는 동안에도 코드 수정마다 따로 시간을 측정합니다. 기본값은 180초이며 범위는 1–3600초입니다. 이후 렌더링에 적용됩니다.",
-  "Enter a whole number between 1 and 3600 seconds for code repair.": "코드 수정 제한 시간으로 1–3600초 사이의 정수를 입력하세요."
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "코드 수정 제한 시간으로 1–3600초 사이의 정수를 입력하세요.",
+  "Supported reasoning levels": "지원되는 추론 강도",
+  "Use detected levels": "감지된 단계 적용",
+  "No configurable reasoning levels reported.": "설정 가능한 추론 단계가 보고되지 않았습니다.",
+  "Managed model catalog": "관리형 모델 목록",
+  "Provider model metadata": "제공업체 모델 메타데이터",
+  "Enable reasoning in model capabilities to use these levels.": "이 단계를 사용하려면 모델 기능에서 추론을 활성화하세요.",
+  "Reasoning levels could not be determined. Keep your manual selection.": "추론 단계를 확인할 수 없습니다. 수동 선택을 유지하세요.",
+  "Selectable through this connection: {{levels}}": "이 연결에서 선택 가능한 단계: {{levels}}",
+  "Built-in model defaults (not verified by this connection)": "내장 모델 기본값(이 연결에서 확인되지 않음)",
+  "Use recommended levels": "권장 단계 사용"
 }

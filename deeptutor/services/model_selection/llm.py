@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
@@ -11,6 +12,11 @@ from deeptutor.services.provider_registry import find_by_name
 
 # Re-exported for existing service-layer importers: the canonical
 # reasoning-effort vocabulary lives in ``deeptutor.core.reasoning_efforts``.
+
+
+# Web turns have a composer where omitting the effort means Auto. CLI and
+# SDK calls have no such implicit choice. The turn task inherits this scope.
+composer_reasoning = ContextVar("composer_reasoning", default=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,6 +155,8 @@ def list_llm_options(catalog: dict[str, Any]) -> dict[str, Any]:
                 context_window = _coerce_int(model.get("context_window_tokens"))
             if context_window is not None:
                 option["context_window"] = context_window
+            if isinstance(model.get("enabled_reasoning_efforts"), list):
+                option["enabled_reasoning_efforts"] = model["enabled_reasoning_efforts"]
             reasoning_effort = str(model.get("reasoning_effort") or "").strip().lower()
             if reasoning_effort:
                 option["reasoning_effort"] = reasoning_effort
@@ -171,6 +179,7 @@ def list_llm_options(catalog: dict[str, Any]) -> dict[str, Any]:
                 model_provider,
                 model_value,
                 supported_reasoning_efforts=option.get("supported_reasoning_efforts"),
+                enabled_reasoning_efforts=option.get("enabled_reasoning_efforts"),
                 declared_reasoning=option.get("declared_reasoning"),
                 configured_effort=option.get("reasoning_effort"),
             )

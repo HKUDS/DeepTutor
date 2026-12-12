@@ -6931,5 +6931,19 @@
   "No text was found in this PDF. For a scan, run OCR first.": "A PDF nem tartalmaz kinyerhető szöveget. Szkennelt dokumentum esetén előbb futtass szövegfelismerést (OCR).",
   "Code repair timeout per attempt (seconds)": "Kódjavítás időkorlátja próbálkozásonként (másodperc)",
   "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "Minden kódjavítás külön időzítést kap, a modell válasza közben is. Alapérték: 180 másodperc; tartomány: 1–3600. A következő renderelésekre érvényes.",
-  "Enter a whole number between 1 and 3600 seconds for code repair.": "A kódjavításhoz adjon meg 1 és 3600 másodperc közötti egész számot."
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "A kódjavításhoz adjon meg 1 és 3600 másodperc közötti egész számot.",
+  "Enabled reasoning levels": "Engedélyezett gondolkodási szintek",
+  "Enable the levels your model accepts, then choose one in chat. No selection uses the provider default.": "Engedélyezd a modell által támogatott szinteket, majd válassz egyet a beszélgetésben. Ha nem választasz, a szolgáltató alapértelmezése érvényes.",
+  "Provider reasoning mode": "A szolgáltató gondolkodási módja",
+  "Other tasks: default reasoning": "Egyéb feladatok: alapértelmezett gondolkodás",
+  "Supported reasoning levels": "Támogatott gondolkodási szintek",
+  "Use detected levels": "Észlelt szintek alkalmazása",
+  "No configurable reasoning levels reported.": "Nincs jelentett beállítható gondolkodási szint.",
+  "Managed model catalog": "Kezelt modellkatalógus",
+  "Provider model metadata": "A szolgáltató modellmetaadatai",
+  "Enable reasoning in model capabilities to use these levels.": "A szintek használatához engedélyezze a gondolkodást a modell képességeinél.",
+  "Reasoning levels could not be determined. Keep your manual selection.": "A gondolkodási szintek nem állapíthatók meg. Tartsa meg a kézi választást.",
+  "Selectable through this connection: {{levels}}": "Ezen a kapcsolaton választható szintek: {{levels}}",
+  "Built-in model defaults (not verified by this connection)": "Beépített modell alapértékei (ezen a kapcsolaton nem ellenőrzöttek)",
+  "Use recommended levels": "Ajánlott szintek használata"
 }

@@ -121,6 +121,9 @@ def redacted_model_access(user_id: str | None = None) -> dict[str, list[dict[str
             }
             # Omit rather than emit null: the admin serializer does the same,
             # and null made the composer crash for non-admin accounts (#2732).
+            enabled = (model or {}).get("enabled_reasoning_efforts")
+            if isinstance(enabled, list):
+                option["enabled_reasoning_efforts"] = enabled
             levels = declared_reasoning_levels(
                 (model or {}).get("codex_supported_reasoning_levels")
             )
@@ -177,6 +180,7 @@ def allowed_llm_options() -> dict[str, Any]:
                 provider,
                 model_name,
                 supported_reasoning_efforts=supported_levels,
+                enabled_reasoning_efforts=item.get("enabled_reasoning_efforts"),
                 declared_reasoning=item.get("declared_reasoning"),
                 configured_effort=reasoning_effort,
             ),
@@ -188,6 +192,9 @@ def allowed_llm_options() -> dict[str, Any]:
         }
         # Omit rather than emit null when unset (#3053, #2845):
         # the admin serializer does the same and null crashed the composer.
+        enabled = item.get("enabled_reasoning_efforts")
+        if isinstance(enabled, list):
+            option["enabled_reasoning_efforts"] = enabled
         if reasoning_effort:
             option["reasoning_effort"] = reasoning_effort
         if isinstance(levels, list):

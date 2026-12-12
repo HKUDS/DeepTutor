@@ -110,6 +110,39 @@ function isMinimax(provider: string): boolean {
   return provider === "minimax" || provider === "minimax_anthropic";
 }
 
+export function nativeMinimaxEffortLevels(
+  binding: string | null | undefined,
+  model: string | null | undefined,
+): readonly string[] | undefined {
+  return isMinimax(canonicalProvider(binding)) &&
+    ["minimax-m3.1-flash", "minimax-m4"].includes(norm(model))
+    ? ["low", "medium", "high", "xhigh", "max"]
+    : undefined;
+}
+
+// Keep these published native model defaults aligned with documented_reasoning_efforts
+// in deeptutor/services/llm/reasoning_params.py. Custom aliases remain manual.
+function documentedReasoningEffortLevels(provider: string, model: string): string[] | undefined {
+  const name = model.replace(/-(?:\d{4}-\d{2}-\d{2}|\d{8}|latest)$/, "");
+  const levels = ["low", "medium", "high", "xhigh", "max"];
+  if (provider === "openai" || provider === "azure_openai") {
+    if (["gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6.2-sol"].includes(name)) {
+      return levels;
+    }
+    if (["gpt-6-sol", "gpt-6-luna", "gpt-6.1-terra"].includes(name)) {
+      return ["none", ...levels];
+    }
+  }
+  if (provider === "anthropic" && [
+    "claude-opus-4-7", "claude-opus-4-8", "claude-opus-5", "claude-sonnet-5",
+    "claude-fable-5", "claude-mythos-5", "claude-opus-5-5", "claude-sonnet-5-5",
+    "claude-haiku-5-5", "claude-fable-5-1", "claude-fable-5-2",
+  ].includes(name.replace(/^anthropic\//, ""))) {
+    return levels;
+  }
+  return undefined;
+}
+
 function isAnthropic(provider: string): boolean {
   return provider === "anthropic" || provider === "custom_anthropic";
 }
@@ -184,10 +217,13 @@ function tableReasoningEffortOptions(
 ): ReasoningEffortOption[] {
   const provider = canonicalProvider(binding);
   const modelName = norm(model);
+  const documented = documentedReasoningEffortLevels(provider, modelName);
+  if (documented) return options(documented, current);
 
   if (isMinimax(provider)) {
-    if (modelName === "minimax-m3.1-flash") {
-      return options([...NON_NONE_STD, "xhigh", "max"], current);
+    const nativeLevels = nativeMinimaxEffortLevels(provider, modelName);
+    if (nativeLevels) {
+      return options([...nativeLevels], current);
     }
     if (modelName === "minimax-m3") {
       return options(ADAPTIVE_LEVELS, current);
@@ -333,6 +369,7 @@ export interface ReasoningEffortModelOption {
   model?: string | null;
   reasoning_effort?: string | null;
   supported_reasoning_efforts?: string[] | null;
+  enabled_reasoning_efforts?: string[] | null;
   reasoning_control?: BackendReasoningControl | null;
   declared_reasoning?: boolean | null;
 }
@@ -423,7 +460,10 @@ function tableSupportedReasoningEffortValues(
         "",
         option.declared_reasoning,
       );
-  return validOptionValues(offered);
+  const nativeLevels = nativeMinimaxEffortLevels(option.provider, option.model);
+  return validOptionValues(offered).filter(
+    (level) => !nativeLevels || nativeLevels.includes(level),
+  );
 }
 
 /**
@@ -442,6 +482,10 @@ export function supportedReasoningEffortValues(
   option: ReasoningEffortModelOption | null | undefined,
 ): string[] {
   if (!option || option.declared_reasoning === false) return [];
+  if (Array.isArray(option.enabled_reasoning_efforts)) {
+    const control = resolveReasoningControl(option);
+    return control.kind === "levels" ? validOptionValues(control.options) : [];
+  }
 
   if (
     !option.reasoning_control &&
@@ -510,6 +554,22 @@ export function dropUnvalidatedReasoningEffort<
   return rest as T;
 }
 
+/** Settings and chat must show the same choices before a legacy catalog is edited. */
+export function configuredReasoningLevels(model: {
+  model: string;
+  enabled_reasoning_efforts?: string[];
+  codex_supported_reasoning_levels?: string[];
+  capabilities?: { reasoning?: boolean | null };
+}, binding?: string): string[] {
+  return supportedReasoningEffortValues({
+    model: model.model,
+    provider: binding,
+    enabled_reasoning_efforts: model.enabled_reasoning_efforts,
+    supported_reasoning_efforts: model.codex_supported_reasoning_levels,
+    declared_reasoning: model.capabilities?.reasoning,
+  });
+}
+
 export type ReasoningControlMode =
   | { kind: "none" }
   | { kind: "toggle"; offValue: string; onValue: string; defaultOn: boolean }
@@ -529,6 +589,29 @@ export function resolveReasoningControl(
 ): ReasoningControlMode {
   if (!option || option.declared_reasoning === false) {
     return NONE_CONTROL;
+  }
+
+  // Explicit user-selected levels override inferred defaults, but never a
+  // published provider capability restriction.
+  if (Array.isArray(option.enabled_reasoning_efforts)) {
+    const enabled = option.enabled_reasoning_efforts;
+    const declared = option.supported_reasoning_efforts;
+    const nativeLevels = nativeMinimaxEffortLevels(option.provider, option.model);
+    const control = option.reasoning_control;
+    const serverLevels = control?.mode === "levels"
+      ? control.levels ?? []
+      : control?.mode === "toggle"
+        ? [control.off_value, control.on_value]
+        : undefined;
+    if (control?.mode === "none") return NONE_CONTROL;
+    return toLevelsControl(
+      [...VALID_REASONING_EFFORTS].filter(
+        (level) => enabled.includes(level)
+          && (!Array.isArray(declared) || declared.includes(level))
+          && (!nativeLevels || nativeLevels.includes(level))
+          && (!serverLevels || serverLevels.includes(level)),
+      ),
+    );
   }
 
   const provider = canonicalProvider(option.provider);
@@ -582,7 +665,7 @@ export function resolveReasoningControl(
     modelName.includes("gemini") ||
     modelName.includes("claude") ||
     isGlm53(modelName) ||
-    (isMinimax(provider) && modelName === "minimax-m3.1-flash");
+    Boolean(nativeMinimaxEffortLevels(provider, modelName));
 
   if (isMultiLevelProvider && valid.length > 0) {
     return toLevelsControl(valid);

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from deeptutor.services.config.provider_runtime import (
     SEARCH_PROVIDERS,
     resolve_llm_runtime_config,
@@ -1458,3 +1460,133 @@ def test_llm_standardcompute_base_url_detection_preserves_openai_binding_compati
     assert resolved.provider_name == "standardcompute"
     assert resolved.provider_mode == "gateway"
     assert resolved.effective_url == "https://api.stdcmpt.com/v1"
+
+
+@pytest.mark.parametrize(
+    "requested,expected", [(None, ""), ("low", "low"), ("high", ""), ("max", "")]
+)
+def test_enabled_levels_replace_default_and_bound_chat_override(requested, expected):
+    catalog = _build_catalog(
+        llm_profile={
+            "id": "llm-p",
+            "binding": "openai",
+            "base_url": "https://api.openai.com/v1",
+            "api_key": "test-key",
+            "models": [
+                {
+                    "id": "llm-m",
+                    "model": "gpt-5.2",
+                    "reasoning_effort": "high",
+                    "enabled_reasoning_efforts": ["low", "max"],
+                    "codex_supported_reasoning_levels": ["low", "high"],
+                }
+            ],
+        }
+    )
+    resolved = resolve_llm_runtime_config(
+        catalog=catalog,
+        conversation_reasoning=True,
+        llm_selection={
+            "profile_id": "llm-p",
+            "model_id": "llm-m",
+            "reasoning_effort": requested,
+        },
+    )
+    assert resolved.reasoning_effort == expected
+
+
+def test_non_chat_selection_keeps_explicit_effort_outside_enabled_levels():
+    catalog = _build_catalog(
+        llm_profile={
+            "id": "llm-p",
+            "binding": "openai",
+            "base_url": "https://api.openai.com/v1",
+            "api_key": "test-key",
+            "models": [{"id": "llm-m", "model": "gpt-5.2", "enabled_reasoning_efforts": ["low"]}],
+        }
+    )
+    resolved = resolve_llm_runtime_config(
+        catalog=catalog,
+        llm_selection={
+            "profile_id": "llm-p",
+            "model_id": "llm-m",
+            "reasoning_effort": "high",
+        },
+    )
+    assert resolved.reasoning_effort == "high"
+
+
+@pytest.mark.real_llm_resolver
+def test_legacy_catalog_auto_omits_default_only_for_conversation(monkeypatch):
+    from deeptutor.services.config import provider_runtime
+    from deeptutor.services.model_selection.llm import composer_reasoning
+    from deeptutor.services.model_selection.runtime import (
+        activate_llm_selection,
+        reset_llm_selection,
+    )
+
+    catalog = _build_catalog(
+        llm_profile={
+            "id": "llm-p",
+            "binding": "openai",
+            "base_url": "https://api.openai.com/v1",
+            "api_key": "test-key",
+            "models": [{"id": "llm-m", "model": "gpt-5.2", "reasoning_effort": "high"}],
+        }
+    )
+    assert resolve_llm_runtime_config(catalog=catalog).reasoning_effort == "high"
+    assert (
+        resolve_llm_runtime_config(catalog=catalog, conversation_reasoning=True).reasoning_effort
+        == ""
+    )
+
+    monkeypatch.setattr(provider_runtime, "_load_catalog", lambda raw: catalog)
+    selection = {"profile_id": "llm-p", "model_id": "llm-m"}
+
+    def turn_effort(payload):
+        config, token = activate_llm_selection(payload, conversation_reasoning=True)
+        try:
+            return config.reasoning_effort
+        finally:
+            reset_llm_selection(token)
+
+    assert turn_effort(None) == "high"
+    assert turn_effort({}) == "high"
+    assert turn_effort(selection) == "high"
+    assert turn_effort({**selection, "reasoning_effort": "low"}) == "low"
+    scope = composer_reasoning.set(True)
+    try:
+        assert turn_effort(selection) == ""
+        assert turn_effort(None) == ""
+        assert turn_effort({}) == ""
+        assert turn_effort({**selection, "reasoning_effort": "low"}) == "low"
+    finally:
+        composer_reasoning.reset(scope)
+    assert turn_effort(selection) == "high"
+
+
+@pytest.mark.parametrize("binding", ["minimax", "minimax_anthropic"])
+@pytest.mark.parametrize(
+    "requested,expected", [("none", ""), ("minimal", ""), ("low", "low"), ("max", "max")]
+)
+def test_native_minimax_conversation_filters_unsupported_saved_levels(binding, requested, expected):
+    catalog = _build_catalog(
+        llm_profile={
+            "id": "llm-p",
+            "binding": binding,
+            "api_key": "test-key",
+            "models": [
+                {
+                    "id": "llm-m",
+                    "model": "MiniMax-M4",
+                    "enabled_reasoning_efforts": ["none", "minimal", "low", "max"],
+                }
+            ],
+        }
+    )
+    resolved = resolve_llm_runtime_config(
+        catalog=catalog,
+        conversation_reasoning=True,
+        llm_selection={"profile_id": "llm-p", "model_id": "llm-m", "reasoning_effort": requested},
+    )
+    assert resolved.reasoning_effort == expected

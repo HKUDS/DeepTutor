@@ -897,7 +897,7 @@ class TestRegenerateLastTurn:
         )
         monkeypatch.setattr(
             "deeptutor.services.model_selection.runtime.activate_llm_selection",
-            lambda _selection: (llm_config, None),
+            lambda _selection, *, conversation_reasoning=False: (llm_config, None),
         )
         monkeypatch.setattr(
             "deeptutor.runtime.orchestrator.ChatOrchestrator", CapturingOrchestrator

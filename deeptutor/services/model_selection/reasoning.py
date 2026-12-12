@@ -9,7 +9,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from deeptutor.services.llm.reasoning_params import build_openai_compatible_reasoning_kwargs
+from deeptutor.services.llm.reasoning_params import (
+    MINIMAX_ADAPTIVE_EFFORT_MODELS,
+    MINIMAX_ADAPTIVE_EFFORTS,
+    build_openai_compatible_reasoning_kwargs,
+    documented_reasoning_efforts,
+)
 from deeptutor.services.provider_registry import find_by_name
 
 
@@ -32,8 +37,12 @@ def supported_reasoning_efforts(
     }.get(provider, provider)
     spec = find_by_name(provider)
     if spec and spec.name in {"minimax", "minimax_anthropic"}:
-        if model.lower() == "minimax-m3.1-flash":
-            return ["low", "medium", "high", "xhigh", "max"]
+        if model.lower() in MINIMAX_ADAPTIVE_EFFORT_MODELS:
+            return [
+                level
+                for level in MINIMAX_ADAPTIVE_EFFORTS
+                if not isinstance(declared, list) or level in declared
+            ]
         if model.lower() == "minimax-m3":
             return ["none", "adaptive"]
     binary_choices = None
@@ -55,6 +64,9 @@ def supported_reasoning_efforts(
         ]
     if capabilities.get("reasoning") is False:
         return []
+    documented = documented_reasoning_efforts(provider, model)
+    if documented is not None:
+        return list(documented)
     if binary_choices is not None:
         return binary_choices
     name = model.lower()

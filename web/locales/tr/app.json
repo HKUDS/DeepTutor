@@ -6931,5 +6931,19 @@
   "No text was found in this PDF. For a scan, run OCR first.": "Bu PDF içinde metin bulunamadı. Taranmış bir belgeyse önce OCR uygulayın.",
   "Code repair timeout per attempt (seconds)": "Her kod düzeltmesi için zaman aşımı (saniye)",
   "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "Model yanıt verirken de her kod düzeltmesi ayrı zamanlanır. Varsayılan: 180 saniye; aralık: 1-3600. Sonraki işleme girişimlerinde geçerlidir.",
-  "Enter a whole number between 1 and 3600 seconds for code repair.": "Kod düzeltmesi için 1 ile 3600 saniye arasında bir tam sayı girin."
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "Kod düzeltmesi için 1 ile 3600 saniye arasında bir tam sayı girin.",
+  "Enabled reasoning levels": "Etkin akıl yürütme düzeyleri",
+  "Enable the levels your model accepts, then choose one in chat. No selection uses the provider default.": "Modelinizin desteklediği düzeyleri etkinleştirin, ardından sohbette birini seçin. Seçim yapılmazsa sağlayıcının varsayılanı kullanılır.",
+  "Provider reasoning mode": "Sağlayıcının akıl yürütme modu",
+  "Other tasks: default reasoning": "Diğer görevler: varsayılan akıl yürütme",
+  "Supported reasoning levels": "Desteklenen akıl yürütme düzeyleri",
+  "Use detected levels": "Algılanan düzeyleri uygula",
+  "No configurable reasoning levels reported.": "Yapılandırılabilir akıl yürütme düzeyi bildirilmedi.",
+  "Managed model catalog": "Yönetilen model kataloğu",
+  "Provider model metadata": "Sağlayıcı model meta verileri",
+  "Enable reasoning in model capabilities to use these levels.": "Bu düzeyleri kullanmak için model yeteneklerinde akıl yürütmeyi etkinleştirin.",
+  "Reasoning levels could not be determined. Keep your manual selection.": "Akıl yürütme düzeyleri belirlenemedi. Elle yaptığınız seçimi koruyun.",
+  "Selectable through this connection: {{levels}}": "Bu bağlantı üzerinden seçilebilen düzeyler: {{levels}}",
+  "Built-in model defaults (not verified by this connection)": "Yerleşik model varsayılanları (bu bağlantıda doğrulanmadı)",
+  "Use recommended levels": "Önerilen düzeyleri kullan"
 }

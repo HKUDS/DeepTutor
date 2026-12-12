@@ -6949,5 +6949,19 @@
   "No text was found in this PDF. For a scan, run OCR first.": "Nenhum texto foi encontrado neste PDF. Se for uma digitalização, execute primeiro o reconhecimento de texto (OCR).",
   "Code repair timeout per attempt (seconds)": "Tempo limite por correção de código (segundos)",
   "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "Cada correção é cronometrada separadamente, mesmo enquanto o modelo responde. Padrão: 180 segundos; intervalo: 1–3600. Aplica-se às renderizações seguintes.",
-  "Enter a whole number between 1 and 3600 seconds for code repair.": "Insira um número inteiro entre 1 e 3600 segundos para a correção do código."
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "Insira um número inteiro entre 1 e 3600 segundos para a correção do código.",
+  "Enabled reasoning levels": "Níveis de raciocínio ativados",
+  "Enable the levels your model accepts, then choose one in chat. No selection uses the provider default.": "Ative os níveis aceitos pelo modelo e escolha um no chat. Sem uma seleção, será usado o padrão do provedor.",
+  "Provider reasoning mode": "Modo de raciocínio do provedor",
+  "Other tasks: default reasoning": "Outras tarefas: raciocínio padrão",
+  "Supported reasoning levels": "Níveis de raciocínio suportados",
+  "Use detected levels": "Usar níveis detectados",
+  "No configurable reasoning levels reported.": "Nenhum nível de raciocínio configurável informado.",
+  "Managed model catalog": "Catálogo de modelos gerenciado",
+  "Provider model metadata": "Metadados do modelo do provedor",
+  "Enable reasoning in model capabilities to use these levels.": "Ative o raciocínio nas capacidades do modelo para usar estes níveis.",
+  "Reasoning levels could not be determined. Keep your manual selection.": "Não foi possível determinar os níveis de raciocínio. Mantenha a seleção manual.",
+  "Selectable through this connection: {{levels}}": "Níveis selecionáveis nesta conexão: {{levels}}",
+  "Built-in model defaults (not verified by this connection)": "Valores predefinidos do modelo integrado (não verificados nesta conexão)",
+  "Use recommended levels": "Usar níveis recomendados"
 }

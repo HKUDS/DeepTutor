@@ -6931,5 +6931,19 @@
   "No text was found in this PDF. For a scan, run OCR first.": "Không tìm thấy văn bản trong tệp PDF này. Với bản quét, hãy nhận dạng ký tự (OCR) trước.",
   "Code repair timeout per attempt (seconds)": "Thời gian chờ mỗi lần sửa mã (giây)",
   "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "Mỗi lần sửa mã được tính giờ riêng, kể cả khi mô hình đang phản hồi. Mặc định: 180 giây; phạm vi: 1–3600. Áp dụng cho các lần kết xuất tiếp theo.",
-  "Enter a whole number between 1 and 3600 seconds for code repair.": "Nhập số nguyên từ 1 đến 3600 giây cho thời gian sửa mã."
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "Nhập số nguyên từ 1 đến 3600 giây cho thời gian sửa mã.",
+  "Enabled reasoning levels": "Các mức suy luận đã bật",
+  "Enable the levels your model accepts, then choose one in chat. No selection uses the provider default.": "Bật các mức mà mô hình hỗ trợ, rồi chọn một mức trong cuộc trò chuyện. Nếu không chọn, hệ thống dùng mặc định của nhà cung cấp.",
+  "Provider reasoning mode": "Chế độ suy luận của nhà cung cấp",
+  "Other tasks: default reasoning": "Tác vụ khác: mức suy luận mặc định",
+  "Supported reasoning levels": "Các mức suy luận được hỗ trợ",
+  "Use detected levels": "Dùng các mức đã phát hiện",
+  "No configurable reasoning levels reported.": "Không có mức suy luận có thể cấu hình được báo cáo.",
+  "Managed model catalog": "Danh mục mô hình được quản lý",
+  "Provider model metadata": "Siêu dữ liệu mô hình của nhà cung cấp",
+  "Enable reasoning in model capabilities to use these levels.": "Bật suy luận trong khả năng của mô hình để dùng các mức này.",
+  "Reasoning levels could not be determined. Keep your manual selection.": "Không xác định được các mức suy luận. Hãy giữ lựa chọn thủ công.",
+  "Selectable through this connection: {{levels}}": "Các mức có thể chọn qua kết nối này: {{levels}}",
+  "Built-in model defaults (not verified by this connection)": "Mức mặc định của mô hình tích hợp (chưa xác minh qua kết nối này)",
+  "Use recommended levels": "Sử dụng mức đề xuất"
 }

@@ -6931,5 +6931,19 @@
   "No text was found in this PDF. For a scan, run OCR first.": "In dieser PDF wurde kein Text gefunden. Führe bei einem Scan zuerst eine Texterkennung (OCR) durch.",
   "Code repair timeout per attempt (seconds)": "Zeitlimit je Codekorrektur (Sekunden)",
   "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "Jede Codekorrektur wird einzeln gemessen, auch während das Modell antwortet. Standard: 180 Sekunden; Bereich: 1–3600. Gilt für nachfolgende Rendervorgänge.",
-  "Enter a whole number between 1 and 3600 seconds for code repair.": "Gib für die Codekorrektur eine ganze Zahl zwischen 1 und 3600 Sekunden ein."
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "Gib für die Codekorrektur eine ganze Zahl zwischen 1 und 3600 Sekunden ein.",
+  "Enabled reasoning levels": "Aktivierte Denkstufen",
+  "Enable the levels your model accepts, then choose one in chat. No selection uses the provider default.": "Aktiviere die vom Modell unterstützten Stufen und wähle eine im Chat. Ohne Auswahl gilt die Vorgabe des Anbieters.",
+  "Provider reasoning mode": "Denkmodus des Anbieters",
+  "Other tasks: default reasoning": "Andere Aufgaben: standardmäßige Denkstufe",
+  "Supported reasoning levels": "Unterstützte Denkstufen",
+  "Use detected levels": "Erkannte Stufen übernehmen",
+  "No configurable reasoning levels reported.": "Keine konfigurierbaren Denkstufen gemeldet.",
+  "Managed model catalog": "Verwalteter Modellkatalog",
+  "Provider model metadata": "Modellmetadaten des Anbieters",
+  "Enable reasoning in model capabilities to use these levels.": "Aktivieren Sie das Denken in den Modellfähigkeiten, um diese Stufen zu verwenden.",
+  "Reasoning levels could not be determined. Keep your manual selection.": "Die Denkstufen konnten nicht ermittelt werden. Behalten Sie Ihre manuelle Auswahl bei.",
+  "Selectable through this connection: {{levels}}": "Über diese Verbindung wählbare Stufen: {{levels}}",
+  "Built-in model defaults (not verified by this connection)": "Integrierte Modellvorgaben (für diese Verbindung nicht verifiziert)",
+  "Use recommended levels": "Empfohlene Stufen verwenden"
 }

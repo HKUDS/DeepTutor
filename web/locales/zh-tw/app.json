@@ -6931,5 +6931,19 @@
   "No text was found in this PDF. For a scan, run OCR first.": "在這個 PDF 中找不到文字。若是掃描檔，請先進行 OCR。",
   "Code repair timeout per attempt (seconds)": "單次程式碼修復逾時（秒）",
   "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "每次程式碼修復分別計時，模型持續輸出時也會計時。預設 180 秒，範圍 1–3600 秒；適用於後續算繪流程。",
-  "Enter a whole number between 1 and 3600 seconds for code repair.": "請輸入 1–3600 秒之間的整數作為程式碼修復時限。"
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "請輸入 1–3600 秒之間的整數作為程式碼修復時限。",
+  "Enabled reasoning levels": "啟用的推理強度",
+  "Enable the levels your model accepts, then choose one in chat. No selection uses the provider default.": "勾選模型支援的級別，並在聊天中選擇。未選擇時使用提供方的預設值。",
+  "Provider reasoning mode": "提供方推理模式",
+  "Other tasks: default reasoning": "其他任務的預設推理強度",
+  "Supported reasoning levels": "支援的推理強度",
+  "Use detected levels": "採用偵測到的級別",
+  "No configurable reasoning levels reported.": "未回報可設定的推理級別。",
+  "Managed model catalog": "託管模型目錄",
+  "Provider model metadata": "提供方模型中繼資料",
+  "Enable reasoning in model capabilities to use these levels.": "請在模型能力中啟用推理，再採用這些級別。",
+  "Reasoning levels could not be determined. Keep your manual selection.": "暫時無法確定推理級別，請保留手動選擇。",
+  "Selectable through this connection: {{levels}}": "此連線可採用的級別：{{levels}}",
+  "Built-in model defaults (not verified by this connection)": "內建模型預設等級（尚未透過此連線驗證）",
+  "Use recommended levels": "使用建議等級"
 }

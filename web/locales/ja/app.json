@@ -6931,5 +6931,19 @@
   "No text was found in this PDF. For a scan, run OCR first.": "この PDF からテキストを抽出できませんでした。スキャンした文書は先に OCR で文字を認識してください。",
   "Code repair timeout per attempt (seconds)": "コード修正1回あたりのタイムアウト（秒）",
   "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "モデルの応答中も含め、コード修正ごとに個別に計測します。既定値は180秒、範囲は1–3600秒です。以降のレンダリング処理に適用されます。",
-  "Enter a whole number between 1 and 3600 seconds for code repair.": "コード修正の制限時間には1–3600秒の整数を入力してください。"
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "コード修正の制限時間には1–3600秒の整数を入力してください。",
+  "Enabled reasoning levels": "有効な推論レベル",
+  "Enable the levels your model accepts, then choose one in chat. No selection uses the provider default.": "モデルが対応するレベルを有効にして、チャットで選択します。選択しない場合は提供元の既定値を使用します。",
+  "Provider reasoning mode": "提供元の推論モード",
+  "Other tasks: default reasoning": "その他のタスクの既定の推論",
+  "Supported reasoning levels": "対応する推論強度",
+  "Use detected levels": "検出した段階を適用",
+  "No configurable reasoning levels reported.": "設定可能な推論段階は報告されていません。",
+  "Managed model catalog": "管理対象モデルカタログ",
+  "Provider model metadata": "プロバイダーのモデルメタデータ",
+  "Enable reasoning in model capabilities to use these levels.": "これらの段階を使用するには、モデルの機能で推論を有効にしてください。",
+  "Reasoning levels could not be determined. Keep your manual selection.": "推論段階を特定できませんでした。手動の選択を維持してください。",
+  "Selectable through this connection: {{levels}}": "この接続で選択できる段階：{{levels}}",
+  "Built-in model defaults (not verified by this connection)": "組み込みモデルの既定値（この接続では未検証）",
+  "Use recommended levels": "推奨レベルを使用"
 }
