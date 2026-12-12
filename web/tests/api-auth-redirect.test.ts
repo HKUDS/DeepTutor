@@ -137,3 +137,67 @@ test("apiFetch passes successful responses through without redirecting", async (
     clearWindow();
   }
 });
+
+test("apiFetch does NOT redirect on 401 when already on /login or /register", async () => {
+  const { apiFetch, setRuntimeAuthEnabled } = await loadApiModule();
+  setRuntimeAuthEnabled(true);
+
+  for (const [pathname, search] of [
+    ["/login", "?next=%2Fchat"],
+    ["/login/", ""],
+    ["/register", ""],
+  ]) {
+    const win = installWindow(pathname, search);
+    const restore = stubFetch(jsonResponse(401, { detail: "unauthorized" }));
+    try {
+      const res = await apiFetch("http://localhost:8001/api/auth/status");
+      assert.equal(res.status, 401);
+      assert.equal(win.redirectedTo(), null);
+    } finally {
+      restore();
+      clearWindow();
+    }
+  }
+});
+
+test("checkIsFirstUser passes skipAuthRedirect and does not redirect on 401", async () => {
+  const { setRuntimeAuthEnabled } = await loadApiModule();
+  const { checkIsFirstUser } = await import("../lib/auth");
+  setRuntimeAuthEnabled(true);
+  const win = installWindow("/dashboard");
+  const restore = stubFetch(jsonResponse(401, { detail: "unauthorized" }));
+  try {
+    const isFirst = await checkIsFirstUser();
+    assert.equal(isFirst, false);
+    assert.equal(win.redirectedTo(), null);
+  } finally {
+    restore();
+    clearWindow();
+  }
+});
+
+test("expectJson does NOT redirect on 401 while on /login, and rejects cleanly", async () => {
+  const { expectJson } = await import("../lib/session-api");
+  const win = installWindow("/login", "?next=%2Fchat");
+  try {
+    await assert.rejects(
+      () => expectJson(jsonResponse(401, { detail: "unauthorized" })),
+      /Request failed: 401/,
+    );
+    assert.equal(win.redirectedTo(), null);
+  } finally {
+    clearWindow();
+  }
+});
+
+test("expectJson redirects to /login on 401 for non-auth routes", async () => {
+  const { expectJson } = await import("../lib/session-api");
+  const win = installWindow("/notebooks/notes-1");
+  try {
+    void expectJson(jsonResponse(401, { detail: "unauthorized" }));
+    await tick();
+    assert.equal(win.redirectedTo(), "/login?next=%2Fnotebooks%2Fnotes-1");
+  } finally {
+    clearWindow();
+  }
+});

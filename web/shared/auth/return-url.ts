@@ -45,20 +45,27 @@ export function browserReturnPath(location: BrowserLocationParts): string {
 }
 
 const LOGIN_PAGE = "/login";
-const MAX_NEXT_LENGTH = 2000;
+const REGISTER_PAGE = "/register";
 
 export function loginHref(returnPath: string): string {
   const url = new URL(normalizeInternalReturnPath(returnPath), RETURN_URL_BASE);
-  // A previous `next` must not be encoded into the new one. That is the loop.
-  url.searchParams.delete("next");
-  if (url.pathname === LOGIN_PAGE) {
+  if (url.pathname === LOGIN_PAGE || url.pathname.startsWith(`${LOGIN_PAGE}/`)) {
+    // Never nest a login URL (or its `next` param) inside another login redirect.
     return LOGIN_PAGE;
   }
   const cleaned = `${url.pathname}${url.search}${url.hash}`;
-  const query = new URLSearchParams({
-    next: cleaned.length > MAX_NEXT_LENGTH ? "/" : cleaned,
-  });
+  const query = new URLSearchParams({ next: cleaned });
   return `${LOGIN_PAGE}?${query.toString()}`;
+}
+
+export function isAuthPage(pathname: string): boolean {
+  const normalized = pathname.split(/[?#]/, 1)[0];
+  return (
+    normalized === LOGIN_PAGE ||
+    normalized.startsWith(`${LOGIN_PAGE}/`) ||
+    normalized === REGISTER_PAGE ||
+    normalized.startsWith(`${REGISTER_PAGE}/`)
+  );
 }
 
 /**

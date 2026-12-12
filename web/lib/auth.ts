@@ -203,7 +203,9 @@ export async function register(
  */
 export async function checkIsFirstUser(): Promise<boolean> {
   try {
-    const res = await apiFetch(apiUrl("/api/auth/is_first_user"));
+    const res = await apiFetch(apiUrl("/api/auth/is_first_user"), {
+      skipAuthRedirect: true,
+    });
     if (!res.ok) return false;
     const data = await res.json();
     return Boolean(data.is_first_user);
