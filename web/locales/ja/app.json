@@ -6928,5 +6928,10 @@
   "Import document": "ドキュメントをインポート",
   "The Markdown file is empty.": "Markdown ファイルが空です。",
   "Choose a Word, Markdown or PDF document.": "Word、Markdown、PDF のいずれかのファイルを選択してください。",
-  "No text was found in this PDF. For a scan, run OCR first.": "この PDF からテキストを抽出できませんでした。スキャンした文書は先に OCR で文字を認識してください。"
+  "No text was found in this PDF. For a scan, run OCR first.": "この PDF からテキストを抽出できませんでした。スキャンした文書は先に OCR で文字を認識してください。",
+  "Export": "エクスポート",
+  "Export selected ({{count}})": "選択した問題をエクスポート（{{count}}）",
+  "Export format": "エクスポート形式",
+  "CSV": "CSV",
+  "Excel (XLSX)": "Excel (XLSX)"
 }

@@ -6928,5 +6928,10 @@
   "Import document": "Dokumentum importálása",
   "The Markdown file is empty.": "A Markdown-fájl üres.",
   "Choose a Word, Markdown or PDF document.": "Válassz Word-, Markdown- vagy PDF-dokumentumot.",
-  "No text was found in this PDF. For a scan, run OCR first.": "A PDF nem tartalmaz kinyerhető szöveget. Szkennelt dokumentum esetén előbb futtass szövegfelismerést (OCR)."
+  "No text was found in this PDF. For a scan, run OCR first.": "A PDF nem tartalmaz kinyerhető szöveget. Szkennelt dokumentum esetén előbb futtass szövegfelismerést (OCR).",
+  "Export": "Exportálás",
+  "Export selected ({{count}})": "Kijelöltek exportálása ({{count}})",
+  "Export format": "Exportálási formátum",
+  "CSV": "CSV",
+  "Excel (XLSX)": "Excel (XLSX)"
 }

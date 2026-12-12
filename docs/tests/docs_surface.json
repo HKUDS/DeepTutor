@@ -469,6 +469,7 @@
     "/api/question-notebook/categories/{category_id}",
     "/api/question-notebook/entries",
     "/api/question-notebook/entries/categories/bulk",
+    "/api/question-notebook/entries/export",
     "/api/question-notebook/entries/lookup/by-question",
     "/api/question-notebook/entries/upsert",
     "/api/question-notebook/entries/{entry_id}",

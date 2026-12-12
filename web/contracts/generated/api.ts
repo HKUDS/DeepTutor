@@ -7035,6 +7035,28 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/question-notebook/entries/export": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /**
+     * Export Entries
+     * @description Download the question bank (or a filtered part, or a selection) as a
+     *     file. CSV and XLSX use the import template's columns, so the file can be
+     *     imported again through /practice/import.
+     */
+    readonly get: operations["export_entries_api_question_notebook_entries_export_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/question-notebook/entries/lookup/by-question": {
     readonly parameters: {
       readonly query?: never;
@@ -35804,6 +35826,68 @@ export interface operations {
         readonly "application/json": components["schemas"]["BulkCategoryRequest"];
       };
     };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly export_entries_api_question_notebook_entries_export_get: {
+    readonly parameters: {
+      readonly query?: {
+        readonly assessment_type?: string;
+        readonly bookmarked?: boolean | null;
+        readonly category_id?: number | null;
+        readonly format?: "csv" | "xlsx" | "md";
+        /** @description Comma-separated entry ids. When set, only these entries are exported and the filters are ignored. */
+        readonly ids?: string;
+        readonly is_correct?: boolean | null;
+        readonly knowledge_point_id?: string;
+        readonly mastery_path_id?: string;
+        readonly material_id?: string;
+        readonly mistakes_only?: boolean;
+        readonly resolved?: boolean | null;
+        readonly result?: string;
+        readonly score_trend?: string;
+        readonly search?: string;
+        readonly section_id?: string;
+        readonly sort?: string;
+        readonly source?:
+          | (
+              | "deep_question"
+              | "mastery_path"
+              | "immersive_reading"
+              | "book"
+              | "partner_chat"
+              | "import"
+            )
+          | "";
+        readonly uncategorized?: boolean;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
     readonly responses: {
       /** @description Successful Response */
       readonly 200: {

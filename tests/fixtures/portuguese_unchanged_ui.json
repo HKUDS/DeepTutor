@@ -21,6 +21,8 @@
   "gpt-4o": "gpt-4o",
   "Web": "Web",
   "Markdown": "Markdown",
+  "CSV": "CSV",
+  "Excel (XLSX)": "Excel (XLSX)",
   "Logs": "Logs",
   "Backend": "Backend",
   "Responses API": "Responses API",

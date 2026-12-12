@@ -6928,5 +6928,10 @@
   "Import document": "Nhập tài liệu",
   "The Markdown file is empty.": "Tệp Markdown trống.",
   "Choose a Word, Markdown or PDF document.": "Chọn tài liệu Word, Markdown hoặc PDF.",
-  "No text was found in this PDF. For a scan, run OCR first.": "Không tìm thấy văn bản trong tệp PDF này. Với bản quét, hãy nhận dạng ký tự (OCR) trước."
+  "No text was found in this PDF. For a scan, run OCR first.": "Không tìm thấy văn bản trong tệp PDF này. Với bản quét, hãy nhận dạng ký tự (OCR) trước.",
+  "Export": "Xuất",
+  "Export selected ({{count}})": "Xuất mục đã chọn ({{count}})",
+  "Export format": "Định dạng xuất",
+  "CSV": "CSV",
+  "Excel (XLSX)": "Excel (XLSX)"
 }

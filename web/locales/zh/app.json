@@ -6928,5 +6928,10 @@
   "Import document": "导入文档",
   "The Markdown file is empty.": "Markdown 文件为空。",
   "Choose a Word, Markdown or PDF document.": "请选择 Word、Markdown 或 PDF 文档。",
-  "No text was found in this PDF. For a scan, run OCR first.": "未能从这份 PDF 中提取文字。如果是扫描件，请先进行 OCR 文字识别。"
+  "No text was found in this PDF. For a scan, run OCR first.": "未能从这份 PDF 中提取文字。如果是扫描件，请先进行 OCR 文字识别。",
+  "Export": "导出",
+  "Export selected ({{count}})": "导出所选（{{count}}）",
+  "Export format": "导出格式",
+  "CSV": "CSV",
+  "Excel (XLSX)": "Excel (XLSX)"
 }
