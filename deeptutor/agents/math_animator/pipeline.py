@@ -203,7 +203,7 @@ class MathAnimatorPipeline:
             )
         )
         review_callback: Callable[[str, RenderResult], Any] | None = None
-        review_is_advisory = False
+        review_is_advisory: bool | Callable[[], bool] = False
         if self.enable_visual_review and self.visual_review_agent is not None:
             review_service = VisualReviewService(
                 turn_id,
@@ -251,10 +251,19 @@ class MathAnimatorPipeline:
             async def _geometry_callback(
                 current_code: str, render_result: RenderResult
             ) -> VisualReviewResult | None:
-                # Record-only: what the rendered scene still has, for the result payload.
-                return _record_only_review(await geometry_review(current_code, runtime=runtime))
+                # Keep what the rendered scene still has for the result payload.
+                # It is advisory only after the pre-render rounds are exhausted;
+                # before that the review still triggers a repair, so the report
+                # keeps its original wording.
+                review = await geometry_review(current_code, runtime=runtime)
+                if layout_rounds["left"] == 0:
+                    return _record_only_review(review)
+                return review
 
-            review_is_advisory = True
+            def _advisory_after_rounds() -> bool:
+                return layout_rounds["left"] == 0
+
+            review_is_advisory = _advisory_after_rounds
             review_callback = _geometry_callback
 
         # Read the repair deadline once so an in-flight render keeps the value it
