@@ -1448,6 +1448,11 @@ class _TurnExecution:
     # reply. Such a turn holds its resources (notably a mastery path lease)
     # but is doing no work, so another turn may take over from it.
     awaiting_user_reply: bool = False
+    # A reply has been enqueued for the current pause, or has already been
+    # consumed by it. Together they separate a duplicate (queue full) from a
+    # stale answer arriving after the question was answered.
+    reply_pending: bool = False
+    reply_consumed: bool = False
     subscribers: list[_LiveSubscriber] = field(default_factory=list)
     events: list[dict[str, Any]] = field(default_factory=list)
     next_seq: int = 1

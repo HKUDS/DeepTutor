@@ -252,12 +252,17 @@ class TurnLifecycle:
                             execution.task.cancel()
                         return
                     if command.kind == "submit_user_reply":
-                        delivered = await self.submit_user_reply(
+                        delivery = await self._deliver_user_reply(
                             execution.turn_id,
                             text=command.payload.get("text"),
                             answers=command.payload.get("answers"),
                         )
-                        if not delivered:
+                        if delivery == "duplicate":
+                            # The first answer is already queued. This is an
+                            # idempotent retry, not a missing waiter; never
+                            # cancel the turn that is about to consume it.
+                            continue
+                        if delivery != "accepted":
                             turn = await self.store.get_turn(execution.turn_id)
                             persisted_status = str((turn or {}).get("status") or "")
                             logger.warning(
@@ -350,6 +355,40 @@ class TurnLifecycle:
             inbox.put(command_id, content)
         return True
 
+    async def _deliver_user_reply(
+        self,
+        turn_id: str,
+        text: str | None = None,
+        *,
+        answers: list[dict[str, Any]] | None = None,
+    ) -> str:
+        """Deliver one reply, distinguishing accepted/duplicate/missing."""
+        queue = self._reply_queues.get(turn_id)
+        if queue is None:
+            return "missing"
+        async with self._lock:
+            execution = self._executions.get(turn_id)
+        if execution is None:
+            return "missing"
+        if not execution.awaiting_user_reply:
+            # After the first reply is consumed, the row can still say
+            # waiting_input until the executor restores ``running``. That
+            # window must not accept a stale answer for the next question.
+            if getattr(execution, "reply_consumed", False):
+                return "missing"
+            turn = await self.store.get_turn(turn_id)
+            if str((turn or {}).get("status") or "") != "waiting_input":
+                return "missing"
+        if getattr(execution, "reply_pending", False):
+            return "duplicate"
+        payload: dict[str, Any] = {"text": text or "", "answers": answers}
+        try:
+            queue.put_nowait(payload)
+        except asyncio.QueueFull:
+            return "duplicate"
+        execution.reply_pending = True
+        return "accepted"
+
     async def submit_user_reply(
         self,
         turn_id: str,
@@ -357,45 +396,14 @@ class TurnLifecycle:
         *,
         answers: list[dict[str, Any]] | None = None,
     ) -> bool:
-        """Deliver a user reply to a turn that's paused on ``ask_user``.
+        """Deliver a user reply to a turn paused on ``ask_user``.
 
-        Returns ``True`` if the turn was waiting and the reply was
-        accepted; ``False`` if no waiter is registered (turn finished,
-        was cancelled, or the model never asked).
-
-        Accepts either ``text`` (single free-form reply, legacy single-
-        question shape) or ``answers`` (list of ``{questionId, text}``
-        pairs, v2 multi-question shape). Both may be passed; the
-        consumer prefers structured ``answers`` when present and falls
-        back to ``text`` for the legacy case. The payload is enqueued —
-        the pipeline's ``await waiter()`` call unblocks on the next
-        event-loop tick and substitutes the reply into the matching
-        ``role=tool`` message.
+        A duplicate answer for the same pause is idempotent (``True``); a
+        stale answer after the pause was consumed, or a turn with no waiter,
+        returns ``False``.
         """
-        queue = self._reply_queues.get(turn_id)
-        if queue is None:
-            return False
-        async with self._lock:
-            execution = self._executions.get(turn_id)
-        # The queue outlives individual pauses. Only accept a reply while the
-        # execution is actually parked; otherwise a stale answer would wait in
-        # the queue and be consumed by the next ask_user question.
-        if execution is None:
-            return False
-        if not execution.awaiting_user_reply:
-            # The persisted status can beat the in-memory flag by a few
-            # microseconds (WAIT_FOR_INPUT is emitted before the waiter sets
-            # it). Trust a waiting_input row there; a stale answer to a
-            # running/completed turn is still refused.
-            turn = await self.store.get_turn(turn_id)
-            if str((turn or {}).get("status") or "") != "waiting_input":
-                return False
-        payload: dict[str, Any] = {"text": text or "", "answers": answers}
-        try:
-            queue.put_nowait(payload)
-        except asyncio.QueueFull:
-            return False
-        return True
+        result = await self._deliver_user_reply(turn_id, text, answers=answers)
+        return result in {"accepted", "duplicate"}
 
     async def subscribe_turn(
         self,

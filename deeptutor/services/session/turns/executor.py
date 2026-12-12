@@ -198,10 +198,14 @@ class TurnExecutor:
                 execution.lease_lost = self.coordinator is not None
                 raise asyncio.CancelledError
             execution.awaiting_user_reply = True
+            execution.reply_pending = False
+            execution.reply_consumed = False
             try:
                 return await reply_queue.get()
             finally:
                 execution.awaiting_user_reply = False
+                execution.reply_pending = False
+                execution.reply_consumed = True
                 # Restore the active execution state before the loop resumes or
                 # the outer cancellation handler performs its terminal CAS.
                 # A stale fencing token is rejected by the repository.
