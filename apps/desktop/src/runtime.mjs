@@ -1,9 +1,10 @@
 import { EventEmitter } from 'node:events';
+import { randomBytes } from 'node:crypto';
 import { access, cp, mkdir, readFile, rm, symlink, realpath, readdir, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
 import { validateConfig } from './config.mjs';
-import { ProcessGroup, availablePort, waitReady, probe } from './processes.mjs';
+import { ProcessGroup, availablePort, waitReady, probeStatus } from './processes.mjs';
 import { WINDOWS, runtimePath } from './platform.mjs';
 
 const SKIP = new Set(['node_modules', 'dist', 'out', 'coverage', 'playwright-report', 'test-results', '.git']);
@@ -66,7 +67,7 @@ export class SourceRuntime extends EventEmitter {
 
   update(state) { this.state = { ...this.state, ...state }; this.emit('status', this.state); }
 
-  async start(input, cachePath) {
+  async start(input, cachePath, planKey, planSessionToken) {
     const config = validateConfig(input);
     this.config = config;
     this.update({ phase: 'starting', step: 'checking', mode: config.mode });
@@ -103,6 +104,9 @@ export class SourceRuntime extends EventEmitter {
       delete env.DEEPTUTOR_LAUNCHER_PID;
       delete env.ELECTRON_RUN_AS_NODE;
       delete env.PYTHONHOME;
+      delete env.DEEPTUTOR_CHATGPT_PLAN_KEY;
+      delete env.DEEPTUTOR_CHATGPT_PLAN_SESSION;
+      delete env.DEEPTUTOR_DESKTOP_READY_KEY;
       delete env.DEEPTUTOR_DESKTOP_FILE_KEY;
       await this.group.run(config.pythonPath, ['-m', 'deeptutor_cli.main', 'init', '--non-interactive', '--home', config.runtimeHome],
         { cwd: config.runtimeHome, env });
@@ -110,6 +114,9 @@ export class SourceRuntime extends EventEmitter {
       try { auth = JSON.parse(await readFile(path.join(config.runtimeHome, 'data/user/settings/auth.json'), 'utf8')); }
       catch (error) { if (error.code !== 'ENOENT') throw error; }
       const authEnabled = String(Boolean(auth.enabled));
+      const planEnabled = Boolean(config.mode === 'bundled' && !auth.enabled && planKey && planSessionToken);
+      const backendProofKey = planEnabled ? randomBytes(32).toString('hex') : undefined;
+      const frontendProofKey = planEnabled ? randomBytes(32).toString('hex') : undefined;
       Object.assign(env, {
         AUTH_ENABLED: authEnabled, NEXT_PUBLIC_AUTH_ENABLED: authEnabled,
         DEEPTUTOR_AUTH_ENABLED: authEnabled, DEEPTUTOR_API_BASE_URL: backendURL,
@@ -131,41 +138,65 @@ export class SourceRuntime extends EventEmitter {
           env: {
             ...env, DEEPTUTOR_DESKTOP_FILE_KEY: process.env.DEEPTUTOR_DESKTOP_FILE_KEY,
             DEEPTUTOR_DESKTOP_STOP_ON_STDIN_CLOSE: WINDOWS ? '1' : undefined,
+            ...(planEnabled ? { DEEPTUTOR_BACKEND_WORKERS: '1', DEEPTUTOR_CHATGPT_PLAN_KEY: planKey, DEEPTUTOR_CHATGPT_PLAN_SESSION: planSessionToken, DEEPTUTOR_DESKTOP_READY_KEY: backendProofKey } : {}),
           },
         });
       await waitReady(`${backendURL}/health/ready`, {
-        signal: this.controller.signal, alive: () => this.group.alive(this.backend),
+        signal: this.controller.signal, alive: () => this.group.alive(this.backend), proofKey: backendProofKey,
       });
       this.update({ step: 'openingSpace' });
       this.frontend = this.group.spawn(config.nodePath,
         config.mode === 'bundled' ? [path.join(webPath, 'server.js')]
           : [path.join(webPath, 'scripts/dev.mjs'), '--webpack', '--hostname', '127.0.0.1', '--port', String(frontendPort)],
-        { cwd: webPath, env: { ...env, PORT: String(frontendPort), HOSTNAME: '127.0.0.1', DEEPTUTOR_NEXT_DIST_DIR: '.next', DEEPTUTOR_NEXT_TSCONFIG: 'tsconfig.json', NEXT_TELEMETRY_DISABLED: '1' } });
-      await waitReady(url, {
+        { cwd: webPath, env: { ...env, PORT: String(frontendPort), HOSTNAME: '127.0.0.1', DEEPTUTOR_NEXT_DIST_DIR: '.next', DEEPTUTOR_NEXT_TSCONFIG: 'tsconfig.json', NEXT_TELEMETRY_DISABLED: '1',
+          ...(planEnabled ? { DEEPTUTOR_DESKTOP_READY_KEY: frontendProofKey } : {}) } });
+      const frontendReadyURL = planEnabled ? `${url}/_deeptutor_desktop/ready` : url;
+      await waitReady(frontendReadyURL, {
         signal: this.controller.signal, timeout: 240000,
         alive: () => this.group.alive(this.frontend) && this.group.alive(this.backend),
+        proofKey: frontendProofKey,
       });
       const versionFile = await readFile(path.join(config.sourcePath, 'deeptutor/__version__.py'), 'utf8');
       const coreVersion = /__version__\s*=\s*['"]([^'"]+)/.exec(versionFile)?.[1] ?? 'dev';
-      this.update({ phase: 'ready', step: 'ready', coreVersion, url, owned: true });
+      if (planEnabled) await waitReady(`${backendURL}/health/ready`, {
+        signal: this.controller.signal, timeout: 90000, proofKey: backendProofKey,
+        alive: () => this.group.alive(this.backend) && this.group.alive(this.frontend),
+      });
+      this.controller.signal.throwIfAborted();
+      if (!this.group.alive(this.backend) || !this.group.alive(this.frontend)) {
+        throw new Error('A runtime process exited early; see the runtime log');
+      }
+      this.update({ phase: 'ready', step: 'ready', coreVersion, url, owned: true, planAuthenticated: planEnabled });
       for (const child of [this.backend, this.frontend]) {
         child.done.then(() => {
           if (this.state.phase === 'ready') void this.fail(new Error('A core process exited. Restart the core.'));
         });
       }
-      this.monitor = setInterval(() => void this.checkHealth(backendURL), 10000);
+      this.monitor = setInterval(() => void this.checkHealth(backendURL, { backendProofKey, frontendProofKey, frontendReadyURL }), 10000);
     } catch (error) {
       if (this.state.phase !== 'stopping' && this.state.phase !== 'stopped') await this.fail(error);
     }
   }
 
-  async checkHealth(backendURL) {
+  async checkHealth(backendURL, { backendProofKey, frontendProofKey, frontendReadyURL } = {}) {
     if (this.checking || this.state.phase !== 'ready') return;
     this.checking = true;
     try {
-      const healthy = await probe(`${backendURL}/health/live`, { timeout: 10000 });
+      const liveness = await probeStatus(`${backendURL}/health/live`, { timeout: 10000 });
+      const backend = backendProofKey && liveness === 'ready'
+        ? await probeStatus(`${backendURL}/health/ready`, { timeout: 10000, proofKey: backendProofKey }) : liveness;
+      const frontend = backendProofKey && backend === 'ready'
+        ? await probeStatus(frontendReadyURL, { proofKey: frontendProofKey }) : backend;
       if (this.state.phase !== 'ready') return;
-      if (healthy) {
+      if (backend === 'invalid-identity' || frontend === 'invalid-identity') {
+        await this.fail(new Error('The Desktop runtime identity could not be verified. Restart the core.'));
+        return;
+      }
+      const planReady = backend === 'ready' && frontend === 'ready';
+      if (backendProofKey && this.state.planAuthenticated !== planReady) {
+        this.update({ planAuthenticated: planReady });
+      }
+      if (liveness === 'ready') {
         if (this.unhealthySince !== undefined) this.group.log('[desktop] Core health recovered.\n');
         this.unhealthySince = undefined;
         return;

@@ -410,6 +410,45 @@ class TestContextBuilderBuild:
         assert result.token_count > 0
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("question_id", [3, "pb-question"])
+    async def test_regeneration_bounds_history_before_excluding_current_question(
+        self, question_id: int | str
+    ) -> None:
+        # A store without branch-aware context returns old answers and later
+        # turns too. Plan reply variants must retain them in storage only.
+        messages = [
+            {"id": 1, "role": "user", "content": "Earlier question"},
+            {"id": 2, "role": "assistant", "content": "Earlier answer"},
+            {"id": question_id, "role": "user", "content": "Retry this question"},
+            {"id": 4, "role": "assistant", "content": "Old answer"},
+            {"id": 5, "role": "user", "content": "Later question"},
+        ]
+        store = AsyncMock()
+        store.get_session.return_value = {
+            "id": "s1",
+            "compressed_summary": "Summary of later turns",
+            "summary_up_to_msg_id": 4,
+        }
+        store.get_messages_for_context.return_value = messages
+        cfg = MagicMock()
+        cfg.max_tokens = 4096
+
+        result = await ContextBuilder(store=store).build(
+            session_id="s1",
+            llm_config=cfg,
+            through_message_id=question_id,
+            current_message_id=question_id,
+        )
+
+        assert result.conversation_history == [
+            {"role": "user", "content": "Earlier question"},
+            {"role": "assistant", "content": "Earlier answer"},
+        ]
+        assert result.conversation_summary == ""
+        assert len(messages) == 5
+        store.update_summary.assert_not_called()
+
+    @pytest.mark.asyncio
     async def test_large_context_model_avoids_premature_summarize(self) -> None:
         long_user = "user says " + ("alpha " * 1400)
         long_assistant = "assistant says " + ("beta " * 1400)

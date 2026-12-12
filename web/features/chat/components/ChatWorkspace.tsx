@@ -40,7 +40,6 @@ import type { SelectedHistorySession } from "@/components/chat/HistorySessionPic
 import type { SelectedQuestionEntry } from "@/components/chat/QuestionBankPicker";
 import ChatComposer from "@/components/chat/home/ChatComposer";
 import { ChatMessageList } from "@/features/chat/messages";
-import { TurnNavigator } from "@/components/chat/home/TurnNavigator";
 import SessionLoadingView from "@/components/chat/home/SessionLoadingView";
 import {
   SESSION_LOAD_TIMEOUT_MS,
@@ -182,10 +181,18 @@ import {
 import "@/features/chat/inline-answers/inline-answers.css";
 import type { SideChatResponder } from "@/lib/side-chat";
 import QueuedMessages from "@/features/chat/components/QueuedMessages";
-import SelectionActions, {
-  type SelectionAnchor,
-} from "@/features/chat/components/SelectionActions";
+import type { SelectionAnchor } from "@/features/chat/components/SelectionActions";
 import { shouldReturnToChatAfterResearch } from "@/lib/deep-research-report";
+
+// These controls are needed only once a conversation or selection exists.
+const TurnNavigator = dynamic(
+  () => import("@/components/chat/home/TurnNavigator").then((module) => module.TurnNavigator),
+  { ssr: false },
+);
+const SelectionActions = dynamic(
+  () => import("@/features/chat/components/SelectionActions"),
+  { ssr: false },
+);
 
 const FilePreviewDrawer = dynamic(
   () => import("@/components/chat/preview/FilePreviewDrawer"),

@@ -1154,6 +1154,11 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | Method | Path |
 | --- | --- |
 | `GET` | `/api/settings` |
+| `GET` | `/api/settings/providers/chatgpt-plan/status` |
+| `GET` | `/api/settings/providers/chatgpt-plan/models` |
+| `POST` | `/api/settings/providers/chatgpt-plan/web-search` |
+| `POST` | `/api/settings/providers/chatgpt-plan/search-preview` |
+| `POST` | `/api/settings/providers/chatgpt-plan/{action}` |
 | `POST` | `/api/settings/providers/openai-codex/oauth/start` |
 | `GET` | `/api/settings/providers/openai-codex/oauth/status` |
 | `POST` | `/api/settings/providers/openai-codex/oauth/complete` |

@@ -8,6 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
+import { prepareChatGPTPlanVault } from '../src/chatgpt-plan-vault.mjs';
 
 const main = await readFile(new URL('../src/main.mjs', import.meta.url), 'utf8');
 const functions = [...main.matchAll(/^async function (writeJSON|readJSON|recoverInterruptedUpgrade|openAndActivate|boot|installUpdate)\([^]*?^\}/gm)]
@@ -25,7 +26,7 @@ function run(root, command, openContent) {
   return runInNewContext(`${functions}\n${command}`, {
     userRoot: root, runtimeHome, activeFile: path.join(root, 'active.json'),
     transactionFile: path.join(root, 'upgrade.json'),
-    path, mkdir, readFile, writeFile, rename, cp, openContent,
+    path, mkdir, readFile, writeFile, rename, cp, openContent, prepareChatGPTPlanVault,
     busy: false, quitting: false, active: { manifest: previous }, publicKey: '',
     window: {}, t: key => key, buildMenu() {}, publish() {}, status() {}, stopWorker() {},
     dialog: {

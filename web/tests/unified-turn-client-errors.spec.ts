@@ -2,10 +2,14 @@ import { expect, it, vi } from 'vitest'
 import { UnifiedTurnClient } from '@/features/chat/transport/UnifiedTurnClient'
 import type { ServerEvent } from '@/contracts/generated/turn-protocol'
 
-const fixture = vi.hoisted(() => ({ receive: (_event: ServerEvent) => {} }))
+const fixture = vi.hoisted(() => ({ receive: (_event: ServerEvent) => {}, retry: vi.fn() }))
 vi.mock('@/features/chat/transport/TurnRuntimeClient', () => ({
   TurnRuntimeClient: class {
     constructor(options: { onEvent: (event: ServerEvent) => void }) { fixture.receive = options.onEvent }
+    connect() {}
+    stop() {}
+    setResumeCursor() {}
+    manualRetry() { fixture.retry() }
   },
 }))
 
@@ -53,4 +57,15 @@ it.each([
     }),
   )
   expect(onEvent.mock.calls[0][0].metadata.status).toBeUndefined()
+})
+
+it('retries an idle chat connection when the Desktop runtime recovers', () => {
+  fixture.retry.mockClear()
+  const client = new UnifiedTurnClient(vi.fn())
+  client.connect()
+  window.dispatchEvent(new Event('deeptutor:runtime-recovered'))
+  expect(fixture.retry).toHaveBeenCalledTimes(1)
+  client.disconnect()
+  window.dispatchEvent(new Event('deeptutor:runtime-recovered'))
+  expect(fixture.retry).toHaveBeenCalledTimes(1)
 })
