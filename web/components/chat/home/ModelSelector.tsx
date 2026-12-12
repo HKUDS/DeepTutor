@@ -20,6 +20,33 @@ import {
   type ReasoningControlMode,
 } from "@/lib/reasoning-effort";
 
+/** Widest the dropdown may grow, and the gap it keeps from the viewport. */
+const MENU_MAX_WIDTH = 280;
+const MENU_VIEWPORT_MARGIN = 8;
+
+/**
+ * Horizontal offset that keeps a right-aligned dropdown inside the viewport.
+ *
+ * The menu is anchored to the trigger's right edge. When the trigger sits near
+ * the middle of a phone screen, that puts most of the 280px panel past the
+ * left edge, so rows are clipped. Shifting the panel back by this offset keeps
+ * both edges on screen without moving the trigger.
+ */
+export function menuViewportOffset(
+  triggerRight: number,
+  viewportWidth: number,
+  menuWidth = MENU_MAX_WIDTH,
+  margin = MENU_VIEWPORT_MARGIN,
+): number {
+  const width = Math.min(menuWidth, viewportWidth - margin * 2);
+  if (width <= 0) return 0;
+  const rightAlignedLeft = triggerRight - width;
+  const minLeft = margin;
+  const maxLeft = Math.max(minLeft, viewportWidth - width - margin);
+  const clampedLeft = Math.min(Math.max(rightAlignedLeft, minLeft), maxLeft);
+  return Math.round(clampedLeft - rightAlignedLeft);
+}
+
 function formatContextWindow(value?: number) {
   if (!value) return "";
   if (value >= 1_000_000) return `${Math.round(value / 1_000_000)}M ctx`;
@@ -351,6 +378,7 @@ export default function ModelSelector({
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const [menuOffset, setMenuOffset] = useState(0);
   const closeFlyoutTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [hoveredFlyout, setHoveredFlyout] = useState<{
     key: string;
@@ -400,6 +428,28 @@ export default function ModelSelector({
   useEffect(() => clearFlyoutTimer, [clearFlyoutTimer]);
 
   useOutsideClick(rootRef, open, closeMenu);
+
+  // Keep the right-aligned panel on screen on narrow layouts: the composer's
+  // model trigger can sit near the middle of a phone, where 280px to its left
+  // is past the viewport edge and the row labels get clipped.
+  const syncMenuOffset = useCallback(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    setMenuOffset(
+      menuViewportOffset(root.getBoundingClientRect().right, window.innerWidth),
+    );
+  }, []);
+
+  const openMenu = useCallback(() => {
+    syncMenuOffset();
+    setOpen(true);
+  }, [syncMenuOffset]);
+
+  useEffect(() => {
+    if (!open) return;
+    window.addEventListener("resize", syncMenuOffset);
+    return () => window.removeEventListener("resize", syncMenuOffset);
+  }, [open, syncMenuOffset]);
 
   const selectedReasoningActive = useMemo(() => {
     if (!onSelectReasoning || !selectedOption) return false;
@@ -486,7 +536,7 @@ export default function ModelSelector({
             if (canRefresh) {
               onRefresh?.();
             } else if (!open) {
-              setOpen(true);
+              openMenu();
             }
           }}
           aria-label={canRefresh ? t("Refresh models") : t("Select model")}
@@ -525,6 +575,8 @@ export default function ModelSelector({
       {open && !disabled && (
         <div
           ref={menuRef}
+          data-testid="model-selector-menu"
+          style={menuOffset ? { transform: `translateX(${menuOffset}px)` } : undefined}
           className={`absolute right-0 z-50 ${menuPlacementClass} w-[min(280px,calc(100vw-32px))] rounded-xl border border-[var(--border)] bg-[var(--popover)] shadow-lg backdrop-blur-md`}
         >
           <div className="overflow-hidden rounded-xl">

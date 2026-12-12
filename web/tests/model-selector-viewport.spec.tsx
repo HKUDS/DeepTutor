@@ -1,0 +1,90 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+
+import ModelSelector, {
+  menuViewportOffset,
+} from "@/components/chat/home/ModelSelector";
+import type { LLMOption } from "@/lib/llm-options";
+
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({ t: (key: string) => key }),
+}));
+
+const option: LLMOption = {
+  profile_id: "p-oa",
+  profile_name: "OpenAI",
+  model_id: "m-oa",
+  model_name: "gemini-2.5-flash",
+  model: "gemini-2.5-flash",
+  provider: "openai",
+  provider_label: "OpenAI",
+  is_active_default: true,
+};
+
+function renderSelector() {
+  render(
+    <ModelSelector
+      options={[option]}
+      activeDefault={{ profile_id: "p-oa", model_id: "m-oa" }}
+      value={{ profile_id: "p-oa", model_id: "m-oa" }}
+      loading={false}
+      error={false}
+      onChange={() => {}}
+    />,
+  );
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+it("keeps a right-aligned menu inside the viewport", () => {
+  // 360px phone, trigger right edge at 96px: a 280px panel right-aligned to
+  // the trigger would start at -184px and clip every row label.
+  expect(menuViewportOffset(96, 360)).toBe(192);
+  expect(menuViewportOffset(280, 360)).toBe(8);
+  // Wide screens keep the natural right alignment.
+  expect(menuViewportOffset(1000, 1024)).toBe(0);
+  // Even a viewport narrower than the panel gets symmetric margins.
+  expect(menuViewportOffset(150, 300)).toBeGreaterThan(0);
+});
+
+it("shifts the open menu back on screen and follows a resize", () => {
+  const viewport = vi.spyOn(window, "innerWidth", "get").mockReturnValue(360);
+  const rect = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockReturnValue({
+      x: 16,
+      y: 0,
+      left: 16,
+      right: 96,
+      top: 0,
+      bottom: 32,
+      width: 80,
+      height: 32,
+      toJSON: () => ({}),
+    } as DOMRect);
+
+  renderSelector();
+  fireEvent.click(screen.getByRole("button", { name: "Select model" }));
+
+  const menu = screen.getByTestId("model-selector-menu");
+  expect(menu.style.transform).toBe("translateX(192px)");
+
+  // A desktop viewport puts the trigger far enough right that the natural
+  // right alignment fits, so the shift goes away.
+  viewport.mockReturnValue(1024);
+  rect.mockReturnValue({
+    x: 920,
+    y: 0,
+    left: 920,
+    right: 1000,
+    top: 0,
+    bottom: 32,
+    width: 80,
+    height: 32,
+    toJSON: () => ({}),
+  } as DOMRect);
+  fireEvent(window, new Event("resize"));
+  expect(menu.style.transform).toBe("");
+});
