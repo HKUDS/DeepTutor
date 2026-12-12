@@ -129,6 +129,11 @@
       "sha256": "b8ba9a992247f59bd2af8206354e76e8cebcb5a39a885150366f3cf1aeaad1c9",
       "source": "Official website asset"
     },
+    "atlara.png": {
+      "url": "https://atlara.ai/apple-touch-icon.png?v=4",
+      "sha256": "2789dbc5f5939f0e18c17b877e77a4ac0fbf3c6ff7422e176658f769e89c0cfb",
+      "source": "Official website asset"
+    },
     "api-route.png": {
       "url": "https://www.api-route.com/apple-touch-icon.png?v=2",
       "sha256": "28866bf8b7c0913c634a34d2839a3201b0eab2019b926e556411a72f4c969e42",
