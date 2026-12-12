@@ -337,8 +337,11 @@ function StandaloneComposerImpl({
   const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBaseSummary[]>(
     [],
   );
-  const [knowledgeBasesLoaded, setKnowledgeBasesLoaded] = useState(false);
+  const [knowledgeBasesState, setKnowledgeBasesState] = useState<
+    "idle" | "cached" | "fresh" | "failed"
+  >("idle");
   const knowledgeBasesRequest = useRef(0);
+  const freshKnowledgeBasesInFlight = useRef(false);
   const mountedRef = useRef(true);
   const [llmOptions, setLLMOptions] = useState<LLMOption[]>([]);
   const [activeLLMDefault, setActiveLLMDefault] = useState<LLMSelection | null>(
@@ -353,6 +356,7 @@ function StandaloneComposerImpl({
 
   useEffect(() => {
     mountedRef.current = true;
+    freshKnowledgeBasesInFlight.current = false;
     return () => {
       mountedRef.current = false;
     };
@@ -360,21 +364,23 @@ function StandaloneComposerImpl({
 
   const refreshKnowledgeBases = useCallback(
     async (options?: { force?: boolean }) => {
+      const force = options?.force ?? false;
       const request = ++knowledgeBasesRequest.current;
+      if (force) freshKnowledgeBasesInFlight.current = true;
       try {
-        const list = await listKnowledgeBases({
-          force: options?.force ?? false,
-        });
+        const list = await listKnowledgeBases({ force });
         if (!mountedRef.current || request !== knowledgeBasesRequest.current) {
           return;
         }
+        if (force) freshKnowledgeBasesInFlight.current = false;
         setKnowledgeBases(list);
-        setKnowledgeBasesLoaded(true);
+        setKnowledgeBasesState(force ? "fresh" : "cached");
       } catch {
         if (!mountedRef.current || request !== knowledgeBasesRequest.current) {
           return;
         }
-        setKnowledgeBasesLoaded(false);
+        if (force) freshKnowledgeBasesInFlight.current = false;
+        setKnowledgeBasesState("failed");
       }
     },
     [],
@@ -474,20 +480,31 @@ function StandaloneComposerImpl({
   );
 
   // A physical KB delete does not cascade into persisted session preferences.
-  // Reconcile only after a successful fetch: an empty result then means every
-  // KB was deleted, while a failed request must keep the existing selection.
+  // Never prune against a non-forced (possibly cached) catalog response: a KB
+  // created in another tab/client may be absent from this tab's still-valid
+  // cache. Revalidate with `{ force: true }` first and prune only once a fresh
+  // server response confirms the KB is gone; a failed request keeps the
+  // existing selection untouched.
   useEffect(() => {
-    if (!knowledgeBasesLoaded) return;
+    if (knowledgeBasesState === "idle" || knowledgeBasesState === "failed") {
+      return;
+    }
     const pruned = selectedKnowledgeBases.filter((name) =>
       availableKbNames.has(name),
     );
-    if (pruned.length !== selectedKnowledgeBases.length) {
-      applyKnowledgeBases(pruned);
+    if (pruned.length === selectedKnowledgeBases.length) return;
+    if (knowledgeBasesState !== "fresh") {
+      if (!freshKnowledgeBasesInFlight.current) {
+        void refreshKnowledgeBases({ force: true });
+      }
+      return;
     }
+    applyKnowledgeBases(pruned);
   }, [
     applyKnowledgeBases,
     availableKbNames,
-    knowledgeBasesLoaded,
+    knowledgeBasesState,
+    refreshKnowledgeBases,
     selectedKnowledgeBases,
   ]);
 

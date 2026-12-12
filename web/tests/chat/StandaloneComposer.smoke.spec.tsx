@@ -224,8 +224,8 @@ describe("StandaloneComposer smoke", () => {
     );
   });
 
-  it("prunes deleted knowledge bases from controlled selections after loading", async () => {
-    vi.mocked(listKnowledgeBases).mockResolvedValueOnce([
+  it("prunes deleted knowledge bases from controlled selections after a fresh catalog response", async () => {
+    vi.mocked(listKnowledgeBases).mockResolvedValue([
       { name: "alive-kb" },
       {
         id: "account:kb:max",
@@ -240,14 +240,58 @@ describe("StandaloneComposer smoke", () => {
       onKnowledgeBasesChange,
     });
 
+    expect(listKnowledgeBases).toHaveBeenNthCalledWith(1, { force: false });
+    expect(listKnowledgeBases).toHaveBeenNthCalledWith(2, { force: true });
     expect(onKnowledgeBasesChange).toHaveBeenCalledWith([
       "alive-kb",
       "account:kb:max",
     ]);
   });
 
-  it("prunes all selected knowledge bases when the catalog returns empty", async () => {
-    vi.mocked(listKnowledgeBases).mockResolvedValueOnce([]);
+  it("keeps a selected knowledge base omitted from a cached catalog when a fresh fetch returns it", async () => {
+    let finishFresh!: (
+      list: Awaited<ReturnType<typeof listKnowledgeBases>>,
+    ) => void;
+    vi.mocked(listKnowledgeBases)
+      .mockResolvedValueOnce([
+        { name: "old-kb" },
+      ] as Awaited<ReturnType<typeof listKnowledgeBases>>)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishFresh = resolve;
+          }),
+      );
+    const onKnowledgeBasesChange = vi.fn();
+
+    await mount({
+      selectedKnowledgeBases: ["new-kb"],
+      onKnowledgeBasesChange,
+    });
+
+    // Cached response omitted "new-kb", but must NOT prune before a fresh response.
+    expect(listKnowledgeBases).toHaveBeenNthCalledWith(1, { force: false });
+    expect(listKnowledgeBases).toHaveBeenNthCalledWith(2, { force: true });
+    expect(onKnowledgeBasesChange).not.toHaveBeenCalled();
+
+    await act(async () => {
+      finishFresh([
+        { name: "old-kb" },
+        { name: "new-kb" },
+      ] as Awaited<ReturnType<typeof listKnowledgeBases>>);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(onKnowledgeBasesChange).not.toHaveBeenCalled();
+    expect(harness.composerProps!.knowledgeBases).toEqual([
+      { name: "old-kb" },
+      { name: "new-kb" },
+    ]);
+  });
+
+  it("prunes all selected knowledge bases when a fresh catalog returns empty", async () => {
+    vi.mocked(listKnowledgeBases).mockResolvedValue([]);
     const onKnowledgeBasesChange = vi.fn();
 
     await mount({
@@ -255,6 +299,7 @@ describe("StandaloneComposer smoke", () => {
       onKnowledgeBasesChange,
     });
 
+    expect(listKnowledgeBases).toHaveBeenCalledWith({ force: true });
     expect(onKnowledgeBasesChange).toHaveBeenCalledWith([]);
   });
 
@@ -267,6 +312,23 @@ describe("StandaloneComposer smoke", () => {
       onKnowledgeBasesChange,
     });
 
+    expect(onKnowledgeBasesChange).not.toHaveBeenCalled();
+  });
+
+  it("preserves selected knowledge bases when forced revalidation after a cached miss fails", async () => {
+    vi.mocked(listKnowledgeBases)
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new Error("offline"));
+    const onKnowledgeBasesChange = vi.fn();
+
+    await mount({
+      selectedKnowledgeBases: ["new-kb"],
+      onKnowledgeBasesChange,
+    });
+
+    expect(listKnowledgeBases).toHaveBeenCalledTimes(2);
+    expect(listKnowledgeBases).toHaveBeenNthCalledWith(1, { force: false });
+    expect(listKnowledgeBases).toHaveBeenNthCalledWith(2, { force: true });
     expect(onKnowledgeBasesChange).not.toHaveBeenCalled();
   });
 
