@@ -24,9 +24,10 @@ type Store = {
   folders: Item[];
   recent?: string;
   rootFiles?: string[];
+  trash?: string[];
+  listMode?: boolean;
 };
 const storageKey = 'deeptutor.local-study.v1';
-
 export function StudyHub({ close }: { close: () => void }) {
   const [store, setStore] = useState<Store>({ paths: [], folders: [] });
   const [ready, setReady] = useState(false);
@@ -56,6 +57,7 @@ export function StudyHub({ close }: { close: () => void }) {
       lock.current = false;
     }
   }
+
   return (
     <Library
       store={store}
@@ -68,7 +70,6 @@ export function StudyHub({ close }: { close: () => void }) {
     />
   );
 }
-
 const styles = StyleSheet.create({
   input: {
     paddingHorizontal: 18,
@@ -77,9 +78,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
   },
 });
-
 type Entry = { id: string; name: string; parent: string; folder?: boolean };
-
 function Library({
   store,
   save,
@@ -102,9 +101,14 @@ function Library({
     muted = { color: t.muted },
     surface = { backgroundColor: t.surface, borderColor: t.border };
   const [parent, enter] = useState('root'),
-    [menu, show] = useState<'add' | null>(null),
+    [q, search] = useState(''),
+    [menu, show] = useState<'add' | 'more' | null>(null),
     [name, rename] = useState(''),
-    [creating, create] = useState(false);
+    [creating, create] = useState(false),
+    [bin, recycle] = useState(false),
+    [selection, select] = useState<string[] | null>(null);
+  const trash = store.trash ?? [],
+    list = store.listMode;
   const folder = store.folders.find(f => f.id === parent);
   const folders: Entry[] = store.folders.map(f => ({
     id: f.id,
@@ -119,8 +123,16 @@ function Library({
     ...files(store.rootFiles ?? [], 'root'),
     ...store.folders.flatMap(f => files(f.files, f.id)),
   ];
-  const entries = all.filter(e => e.parent === parent);
-
+  const term = q.trim().toLowerCase();
+  const entries = all.filter(
+    e =>
+      (bin
+        ? trash.includes(e.id)
+        : !trash.includes(e.id) &&
+          !trash.includes(e.parent) &&
+          (e.parent === parent || (!folder && term))) &&
+      e.name.toLowerCase().includes(term),
+  );
   function back() {
     if (menu) {
       show(null);
@@ -132,10 +144,15 @@ function Library({
       rename('');
       return;
     }
-    if (folder) enter('root');
+    if (selection) {
+      select(null);
+      return;
+    }
+    search('');
+    if (bin) recycle(false);
+    else if (folder) enter('root');
     else close();
   }
-
   function addFolder() {
     const title = name.trim();
     if (!title) return;
@@ -151,10 +168,10 @@ function Library({
           ...store.folders,
         ],
       });
+      search('');
       back();
     });
   }
-
   function upload() {
     show(null);
     run(async () => {
@@ -181,7 +198,11 @@ function Library({
       }
       const names = folder?.files ?? store.rootFiles ?? [];
       if (names.includes(filename)) {
-        report('这里已有同名文件，未重复导入。');
+        report(
+          trash.includes(parent + '/' + filename)
+            ? '同名文件在回收站中，可直接恢复。'
+            : '这里已有同名文件，未重复导入。',
+        );
         return;
       }
       const directory = new Directory(Paths.document, 'study', parent);
@@ -208,9 +229,26 @@ function Library({
         file.delete();
         throw e;
       }
+      search('');
     });
   }
-
+  function move() {
+    if (!selection?.length) return;
+    const ids = selection;
+    run(async () => {
+      const restore = [
+        ...ids,
+        ...all.filter(e => ids.includes(e.id)).map(e => e.parent),
+      ];
+      await save({
+        ...store,
+        trash: bin
+          ? trash.filter(id => !restore.includes(id))
+          : [...trash, ...ids],
+      });
+      select(null);
+    });
+  }
   function option(icon: StudyIconName, label: string, action: () => void) {
     return (
       <Pressable
@@ -226,8 +264,8 @@ function Library({
       </Pressable>
     );
   }
-
   function render({ item: e }: { item: Entry }) {
+    const chosen = selection?.includes(e.id);
     const type = e.folder
       ? '文件夹'
       : /\.pdf$/i.test(e.name)
@@ -237,9 +275,21 @@ function Library({
       : 'TXT';
     const color =
       type === 'PDF' ? '#ed4557' : type === 'Word' ? '#6898de' : t.primary;
+    function toggle() {
+      select(old =>
+        old?.includes(e.id)
+          ? old.filter(id => id !== e.id)
+          : [...(old ?? []), e.id],
+      );
+    }
     function open() {
+      if (selection || bin) {
+        toggle();
+        return;
+      }
       if (e.folder) {
         enter(e.id);
+        search('');
         report('');
         return;
       }
@@ -259,16 +309,31 @@ function Library({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={e.name}
+        accessibilityState={{ selected: !!chosen }}
+        onLongPress={toggle}
         onPress={open}
-        style={[lib.card, surface, lib.tile]}
+        style={[
+          lib.card,
+          surface,
+          list ? lib.line : lib.tile,
+          chosen && { borderColor: t.primary, backgroundColor: t.secondary },
+        ]}
       >
-        <View style={[lib.preview, lib.large, { borderColor: t.border }]}>
+        <View
+          style={[
+            lib.preview,
+            list ? lib.small : lib.large,
+            { borderColor: t.border },
+          ]}
+        >
           <StudyIcon
-            name={e.folder ? 'folder' : 'document'}
-            color={color}
+            name={chosen ? 'check' : e.folder ? 'folder' : 'document'}
+            color={chosen ? t.primary : color}
             size={30}
           />
-          {!e.folder && <Text style={[lib.tag, { color }]}>{type}</Text>}
+          {!e.folder && !chosen && (
+            <Text style={[lib.tag, { color }]}>{type}</Text>
+          )}
         </View>
         <View style={lib.caption}>
           <Text numberOfLines={1} style={[lib.label, ink]}>
@@ -281,7 +346,6 @@ function Library({
       </Pressable>
     );
   }
-
   return (
     <Modal visible animationType="slide" onRequestClose={back}>
       <Screen>
@@ -294,20 +358,38 @@ function Library({
             <StudyIcon name="back" />
           </Pressable>
           <Text numberOfLines={1} style={[lib.title, ink]}>
-            {creating ? '新建文件夹' : folder?.name ?? '资料空间'}
+            {creating
+              ? '新建文件夹'
+              : selection
+              ? '已选 ' + selection.length + ' 项'
+              : bin
+              ? '回收站'
+              : folder?.name ?? '资料空间'}
           </Text>
-          {!creating && (
+          {!creating && !selection && (
             <View style={[lib.tools, { backgroundColor: t.secondary }]}>
+              {!bin && (
+                <Pressable
+                  disabled={!ready}
+                  accessibilityLabel="添加资料"
+                  style={lib.circle}
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    show('add');
+                  }}
+                >
+                  <StudyIcon name="plus" />
+                </Pressable>
+              )}
               <Pressable
-                disabled={!ready}
-                accessibilityLabel="添加资料"
+                accessibilityLabel="更多操作"
                 style={lib.circle}
                 onPress={() => {
                   Keyboard.dismiss();
-                  show('add');
+                  show('more');
                 }}
               >
-                <StudyIcon name="plus" />
+                <StudyIcon name="more" />
               </Pressable>
             </View>
           )}
@@ -337,20 +419,58 @@ function Library({
             </Pressable>
           </View>
         ) : (
-          <FlatList
-            data={entries}
-            keyExtractor={e => e.id}
-            numColumns={2}
-            columnWrapperStyle={lib.columns}
-            contentContainerStyle={lib.content}
-            renderItem={render}
-            keyboardDismissMode="on-drag"
-            ListEmptyComponent={
-              <Text style={[lib.empty, muted]}>
-                {!ready ? '正在读取资料…' : '点击右上角 ＋ 添加学习资料'}
-              </Text>
-            }
-          />
+          <>
+            <FlatList
+              key={list ? 'list' : 'grid'}
+              data={entries}
+              keyExtractor={e => e.id}
+              numColumns={list ? 1 : 2}
+              columnWrapperStyle={list ? undefined : lib.columns}
+              contentContainerStyle={lib.content}
+              renderItem={render}
+              keyboardDismissMode="on-drag"
+              ListEmptyComponent={
+                <Text style={[lib.empty, muted]}>
+                  {!ready
+                    ? '正在读取资料…'
+                    : term
+                    ? '未找到匹配的名称'
+                    : bin
+                    ? '回收站为空'
+                    : '点击右上角 ＋ 添加学习资料'}
+                </Text>
+              }
+            />
+            {selection ? (
+              <Pressable
+                disabled={!selection.length}
+                style={[lib.bottom, surface]}
+                onPress={move}
+              >
+                <Text style={{ color: selection.length ? t.primary : t.muted }}>
+                  {bin ? '恢复所选项目' : '移入回收站'}
+                </Text>
+              </Pressable>
+            ) : (
+              <View style={[lib.bottom, surface]}>
+                <StudyIcon name="search" />
+                <TextInput
+                  accessibilityLabel="搜索资料"
+                  style={[lib.search, ink]}
+                  placeholder={
+                    bin
+                      ? '搜索回收站'
+                      : folder
+                      ? '搜索当前文件夹'
+                      : '资料空间内搜索'
+                  }
+                  placeholderTextColor={t.muted}
+                  value={q}
+                  onChangeText={search}
+                />
+              </View>
+            )}
+          </>
         )}
         {menu && (
           <View style={StyleSheet.absoluteFill}>
@@ -360,12 +480,32 @@ function Library({
               onPress={() => show(null)}
             />
             <View style={[lib.popup, surface]}>
-              {option('upload', '导入文件', upload)}
-              {!folder &&
-                option('folder', '新建文件夹', () => {
-                  report('');
-                  create(true);
-                })}
+              {menu === 'add' ? (
+                <>
+                  {option('upload', '导入文件', upload)}
+                  {!folder &&
+                    option('folder', '新建文件夹', () => {
+                      report('');
+                      create(true);
+                    })}
+                </>
+              ) : (
+                <>
+                  {option(
+                    list ? 'grid' : 'list',
+                    list ? '以网格形式查看' : '以列表形式查看',
+                    () => run(() => save({ ...store, listMode: !list })),
+                  )}
+                  {!!entries.length &&
+                    option('check', '选择', () => select([]))}
+                  {!bin &&
+                    option('trash', '回收站', () => {
+                      search('');
+                      report('');
+                      recycle(true);
+                    })}
+                </>
+              )}
             </View>
           </View>
         )}
