@@ -64,8 +64,20 @@ async function openConversation(page: Page) {
       })
     if (path === '/api/settings/llm-options')
       return json({
-        options: [{ provider: 'openai', model: 'gpt-5.1', label: 'GPT-5.1' }],
-        active: { provider: 'openai', model: 'gpt-5.1' },
+        options: [
+          {
+            profile_id: 'p-oa',
+            profile_name: 'OpenAI',
+            model_id: 'm-oa',
+            model_name: 'gpt-5.1',
+            model: 'gpt-5.1',
+            provider: 'openai',
+            provider_label: 'OpenAI',
+            is_active_default: true,
+            supported_reasoning_efforts: ['low', 'medium', 'high'],
+          },
+        ],
+        active: { profile_id: 'p-oa', model_id: 'm-oa' },
       })
     if (path.includes('partners') || path.includes('personas')) return json([])
     if (path.includes('tools')) return json({ tools: [] })
@@ -113,11 +125,17 @@ test('the model menu stays inside a phone viewport', async ({ page }) => {
   await page.getByRole('button', { name: 'Select model' }).click()
   const menu = page.getByTestId('model-selector-menu')
   await expect(menu).toBeVisible()
-  await expect
-    .poll(async () => {
-      const box = await menu.boundingBox()
-      return box ? [box.x >= 0, box.x + box.width <= 360] : null
-    })
-    .toEqual([true, true])
+  const fits = async (locator: typeof menu) => {
+    const box = await locator.boundingBox()
+    return box ? [box.x >= 0, box.x + box.width <= 360] : null
+  }
+  await expect.poll(() => fits(menu)).toEqual([true, true])
+
+  // The reasoning flyout must stay reachable even when the menu was shifted
+  // and neither side has a 200px gutter.
+  await page.getByRole('button', { name: 'gpt-5.1 | OpenAI' }).hover()
+  const flyout = page.getByRole('region', { name: 'Reasoning effort' })
+  await expect(flyout).toBeVisible()
+  await expect.poll(() => fits(flyout)).toEqual([true, true])
   await page.screenshot({ path: test.info().outputPath('model-menu-mobile.png') })
 })

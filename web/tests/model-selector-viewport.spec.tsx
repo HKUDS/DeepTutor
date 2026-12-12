@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import ModelSelector, {
+  flyoutViewportLeft,
   menuViewportOffset,
 } from "@/components/chat/home/ModelSelector";
 import type { LLMOption } from "@/lib/llm-options";
@@ -47,6 +48,18 @@ it("keeps a right-aligned menu inside the viewport", () => {
   expect(menuViewportOffset(1000, 1024)).toBe(0);
   // Even a viewport narrower than the panel gets symmetric margins.
   expect(menuViewportOffset(150, 300)).toBeGreaterThan(0);
+});
+
+it("keeps the reasoning flyout inside the viewport when neither side fits", () => {
+  // Reviewer's 430px case: the shifted menu spans 8..288. The right side would
+  // end at 490px and the left side would start at -194px, so it stacks over
+  // the menu instead of becoming unreachable.
+  expect(flyoutViewportLeft(8, 288, 430, 196)).toBe(226);
+  expect(flyoutViewportLeft(8, 288, 430, 176)).toBe(246);
+  // Wide screens keep the flyout on the right.
+  expect(flyoutViewportLeft(700, 980, 1440, 196)).toBe(986);
+  // Near the right edge it still has room to flip left.
+  expect(flyoutViewportLeft(1100, 1380, 1440, 196)).toBe(898);
 });
 
 it("shifts the open menu back on screen and follows a resize", () => {

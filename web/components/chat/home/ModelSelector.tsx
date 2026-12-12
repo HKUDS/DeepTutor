@@ -47,6 +47,31 @@ export function menuViewportOffset(
   return Math.round(clampedLeft - rightAlignedLeft);
 }
 
+/**
+ * Left edge (viewport coordinates) for the reasoning flyout attached to the
+ * model menu. Prefer its right side, fall back to the left, and clamp into the
+ * viewport when neither side has room. On a phone the shifted menu leaves no
+ * 200px gutter on either side, so the flyout stacks over the menu instead of
+ * disappearing past the edge.
+ */
+export function flyoutViewportLeft(
+  menuLeft: number,
+  menuRight: number,
+  viewportWidth: number,
+  flyoutWidth: number,
+  gap = 6,
+  margin = 8,
+): number {
+  const maxLeft = Math.max(margin, viewportWidth - flyoutWidth - margin);
+  const rightSide = menuRight + gap;
+  if (rightSide + flyoutWidth <= viewportWidth - margin) {
+    return Math.round(rightSide);
+  }
+  const leftSide = menuLeft - gap - flyoutWidth;
+  if (leftSide >= margin) return Math.round(leftSide);
+  return Math.round(Math.min(Math.max(rightSide, margin), maxLeft));
+}
+
 function formatContextWindow(value?: number) {
   if (!value) return "";
   if (value >= 1_000_000) return `${Math.round(value / 1_000_000)}M ctx`;
@@ -79,7 +104,7 @@ function ReasoningFlyout({
   isSelectedModel,
   currentEffort,
   top,
-  side,
+  left,
   onSelectReasoning,
   onCloseMenu,
   onMouseEnter,
@@ -90,7 +115,7 @@ function ReasoningFlyout({
   isSelectedModel: boolean;
   currentEffort: string | null;
   top: number;
-  side: "right" | "left";
+  left: number;
   onSelectReasoning: (selection: LLMSelection, effort: string | null) => void;
   onCloseMenu: () => void;
   onMouseEnter: () => void;
@@ -101,9 +126,6 @@ function ReasoningFlyout({
     profile_id: option.profile_id,
     model_id: option.model_id,
   };
-  const positionClass =
-    side === "right" ? "left-full pl-1.5" : "right-full pr-1.5";
-
   if (control.kind === "toggle") {
     const isThinkingOn = isToggleThinkingOn(
       control,
@@ -113,10 +135,10 @@ function ReasoningFlyout({
       <div
         role="region"
         aria-label={t("Reasoning effort")}
-        style={{ top }}
+        style={{ top, left }}
         onMouseEnter={onMouseEnter}
         onMouseLeave={onMouseLeave}
-        className={`absolute z-50 ${positionClass}`}
+        className="absolute z-50"
       >
         <div className="w-[176px] rounded-xl border border-[var(--border)] bg-[var(--popover)] p-1.5 shadow-lg backdrop-blur-md">
           <Tooltip
@@ -181,10 +203,10 @@ function ReasoningFlyout({
     <div
       role="region"
       aria-label={t("Reasoning effort")}
-      style={{ top }}
+      style={{ top, left }}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
-      className={`absolute z-50 ${positionClass}`}
+      className="absolute z-50"
     >
       <div className="w-[196px] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--popover)] py-1 shadow-lg backdrop-blur-md">
         <div className="flex items-center gap-1.5 border-b border-[var(--border)]/50 px-3 py-1.5 text-[11px] font-medium text-[var(--muted-foreground)]">
@@ -385,7 +407,7 @@ export default function ModelSelector({
     option: LLMOption;
     control: Exclude<ReasoningControlMode, { kind: "none" }>;
     top: number;
-    side: "right" | "left";
+    left: number;
   } | null>(null);
   const {
     expanded,
@@ -483,7 +505,7 @@ export default function ModelSelector({
       }
       const menuEl = menuRef.current;
       let top = 0;
-      let side: "right" | "left" = "right";
+      let left = 0;
       if (menuEl) {
         const menuRect = menuEl.getBoundingClientRect();
         const rowRect = rowEl.getBoundingClientRect();
@@ -491,14 +513,19 @@ export default function ModelSelector({
         const estimatedHeight = control.kind === "toggle" ? 48 : 180;
         const maxTop = Math.max(0, menuRect.height - estimatedHeight);
         top = Math.max(0, Math.min(rawTop, maxTop));
-        if (
-          typeof window !== "undefined" &&
-          menuRect.right + 204 > window.innerWidth
-        ) {
-          side = "left";
+        if (typeof window !== "undefined") {
+          const flyoutWidth = control.kind === "toggle" ? 176 : 196;
+          left = Math.round(
+            flyoutViewportLeft(
+              menuRect.left,
+              menuRect.right,
+              window.innerWidth,
+              flyoutWidth,
+            ) - menuRect.left,
+          );
         }
       }
-      setHoveredFlyout({ key: optionKey, option, control, top, side });
+      setHoveredFlyout({ key: optionKey, option, control, top, left });
     },
     [clearFlyoutTimer, onSelectReasoning],
   );
@@ -679,7 +706,7 @@ export default function ModelSelector({
               isSelectedModel={hoveredFlyout.key === selectedKey}
               currentEffort={value?.reasoning_effort ?? null}
               top={hoveredFlyout.top}
-              side={hoveredFlyout.side}
+              left={hoveredFlyout.left}
               onSelectReasoning={onSelectReasoning}
               onCloseMenu={closeMenu}
               onMouseEnter={clearFlyoutTimer}
