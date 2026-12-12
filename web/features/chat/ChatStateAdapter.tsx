@@ -74,6 +74,7 @@ import {
   buildVisiblePath,
   persistedBranchSelections,
   selectChildBranch,
+  spliceRemovedRows,
   tipMessageId,
 } from "@/lib/message-branches";
 import { nextOptimisticId, resolvePersistedMessage } from "@/lib/optimistic-id";
@@ -1659,7 +1660,14 @@ function reduce(state: ProviderState, action: Action): ProviderState {
           toRemove.add(idx - 1);
         }
       }
-      const nextMessages = session.messages.filter((_, i) => !toRemove.has(i));
+      // Match the server's splice: children of the removed rows inherit their
+      // parent, so later turns stay reachable on the visible path.
+      const removedIds = [...toRemove]
+        .map((i) => session.messages[i]?.id)
+        .filter((id): id is number => typeof id === "number");
+      const nextMessages = removedIds.length === toRemove.size
+        ? spliceRemovedRows(session.messages, removedIds)
+        : session.messages.filter((_, i) => !toRemove.has(i));
       return {
         ...state,
         sessions: {
