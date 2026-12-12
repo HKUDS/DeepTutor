@@ -261,12 +261,9 @@ def test_domestic_provider_thinking_styles_wire_mapping() -> None:
     assert build_openai_compatible_reasoning_kwargs(
         spec=None, binding="zhipu", model="glm-5.3", reasoning_effort="low"
     ) == {"reasoning_effort": "low"}
-    assert (
-        build_openai_compatible_reasoning_kwargs(
-            spec=None, binding="zhipu", model="glm-5.3", reasoning_effort="minimal"
-        )
-        == {}
-    )
+    assert build_openai_compatible_reasoning_kwargs(
+        spec=None, binding="zhipu", model="glm-5.3", reasoning_effort="minimal"
+    ) == {"reasoning_effort": "low"}
     assert build_openai_compatible_reasoning_kwargs(
         spec=None, binding="moonshot", model="kimi-k2.5", reasoning_effort="minimal"
     ) == {"extra_body": {"thinking": {"type": "disabled"}}}
@@ -384,3 +381,117 @@ def test_gemini_3_8_selector_offers_none_not_minimal() -> None:
         "mode": "levels",
         "levels": ["none"],
     }
+
+
+@pytest.mark.parametrize("binding", ["zhipu", "custom", "openai_compatible", "openai-compatible"])
+@pytest.mark.parametrize(
+    "model",
+    [
+        "glm-5.3",
+        "GLM-5.3",
+        "glm-5.3-flash",
+        "GLM-5.3-Flash",
+        "z-ai/glm-5.3",
+        "z-ai/glm-5.3-flash",
+    ],
+)
+@pytest.mark.parametrize("effort", ["none", "minimal", "minimum"])
+def test_glm53_maps_explicit_off_to_low(binding: str, model: str, effort: str) -> None:
+    kwargs = build_openai_compatible_reasoning_kwargs(
+        spec=None, binding=binding, model=model, reasoning_effort=effort
+    )
+    assert kwargs == {"reasoning_effort": "low"}
+
+
+@pytest.mark.parametrize("binding", ["zhipu", "custom", "openai_compatible", "openai-compatible"])
+def test_glm53_flash_with_registered_provider_spec(binding: str) -> None:
+    from deeptutor.services.provider_registry import find_by_name
+
+    spec = find_by_name(binding)
+    assert spec is not None
+    kwargs = build_openai_compatible_reasoning_kwargs(
+        spec=spec,
+        binding=spec.name,
+        model="glm-5.3-flash",
+        reasoning_effort="none",
+    )
+    assert kwargs == {"reasoning_effort": "low"}
+
+
+@pytest.mark.parametrize("binding", ["zhipu", "custom", "openai_compatible"])
+@pytest.mark.parametrize("model", ["glm-5.3", "glm-5.3-flash"])
+@pytest.mark.parametrize("effort", [None, "", "medium", "xhigh"])
+def test_glm53_omits_unset_and_unsupported_efforts(
+    binding: str, model: str, effort: str | None
+) -> None:
+    kwargs = build_openai_compatible_reasoning_kwargs(
+        spec=None, binding=binding, model=model, reasoning_effort=effort
+    )
+    assert kwargs == {}
+
+
+@pytest.mark.parametrize("binding", ["zhipu", "custom", "openai_compatible"])
+@pytest.mark.parametrize("model", ["glm-5.3", "glm-5.3-flash", "z-ai/glm-5.3-flash"])
+@pytest.mark.parametrize("effort", ["low", "high", "max"])
+def test_glm53_preserves_supported_efforts(binding: str, model: str, effort: str) -> None:
+    kwargs = build_openai_compatible_reasoning_kwargs(
+        spec=None, binding=binding, model=model, reasoning_effort=effort
+    )
+    assert kwargs == {"reasoning_effort": effort}
+
+
+@pytest.mark.parametrize("model", ["glm-5", "glm-5.1", "glm-5.2"])
+def test_older_glm_models_keep_disabled_thinking(model: str) -> None:
+    kwargs = build_openai_compatible_reasoning_kwargs(
+        spec=None, binding="zhipu", model=model, reasoning_effort="none"
+    )
+    assert kwargs == {"extra_body": {"thinking": {"type": "disabled"}}}
+
+
+@pytest.mark.parametrize(
+    "model", ["glm-5.3-unknown", "glm-5.3-flash-custom", "my-glm-5.3", "glm-5.99"]
+)
+def test_unknown_glm_variants_are_not_matched_as_glm53(model: str) -> None:
+    from deeptutor.services.llm.reasoning_params import resolve_reasoning_control
+
+    kwargs = build_openai_compatible_reasoning_kwargs(
+        spec=None, binding="zhipu", model=model, reasoning_effort="none"
+    )
+    assert kwargs == {"extra_body": {"thinking": {"type": "disabled"}}}
+    assert resolve_reasoning_control("openai", model) == {"mode": "none"}
+
+
+def test_glm53_openrouter_keeps_provider_specific_reasoning() -> None:
+    kwargs = build_openai_compatible_reasoning_kwargs(
+        spec=None, binding="openrouter", model="z-ai/glm-5.3", reasoning_effort="none"
+    )
+    assert kwargs == {"extra_body": {"reasoning": {"effort": "none", "exclude": True}}}
+
+
+@pytest.mark.parametrize("binding", ["zhipu", "custom", "openai_compatible", "openai", "azure"])
+@pytest.mark.parametrize("model", ["glm-5.3", "glm-5.3-flash", "z-ai/glm-5.3-flash"])
+def test_glm53_reasoning_controls_and_selector_consistency(binding: str, model: str) -> None:
+    from deeptutor.services.llm.reasoning_params import resolve_reasoning_control
+    from deeptutor.services.model_selection.reasoning import supported_reasoning_efforts
+
+    assert resolve_reasoning_control(binding, model) == {
+        "mode": "levels",
+        "levels": ["low", "high", "max"],
+    }
+    assert supported_reasoning_efforts(binding, model) == ["low", "high", "max"]
+
+
+def test_glm53_selector_respects_explicit_metadata_precedence() -> None:
+    from deeptutor.services.model_selection.reasoning import supported_reasoning_efforts
+
+    assert (
+        supported_reasoning_efforts(
+            "zhipu", "glm-5.3-flash", metadata={"capabilities": {"reasoning": False}}
+        )
+        == []
+    )
+    assert supported_reasoning_efforts(
+        "zhipu",
+        "glm-5.3-flash",
+        metadata={"codex_supported_reasoning_levels": ["low", "high"]},
+    ) == ["low", "high"]

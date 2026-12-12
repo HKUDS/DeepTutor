@@ -115,7 +115,8 @@ function isAnthropic(provider: string): boolean {
 }
 
 function isGlm53(modelName: string): boolean {
-  return modelName === "glm-5.3" || modelName.endsWith("/glm-5.3");
+  const modelId = modelName.slice(modelName.lastIndexOf("/") + 1);
+  return modelId === "glm-5.3" || modelId === "glm-5.3-flash";
 }
 
 function isMinimalOffProvider(provider: string): boolean {
