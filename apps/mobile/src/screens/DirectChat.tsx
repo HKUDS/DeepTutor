@@ -1,3 +1,5 @@
+import { LocalSettings } from './LocalSettings';
+
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { useEffect, useRef, useState } from 'react';
@@ -193,54 +195,56 @@ export function DirectChat({ openServer }: { openServer?: () => void }) {
   if (loading) return <LoadingScreen label="正在读取本机数据…" />;
   if (!config || panel === 'settings')
     return (
-      <FormScreen
-        title="API 配置"
-        description="连接 OpenAI 兼容的模型 API。会话保存在本机。"
-      >
-        {!config && openServer ? (
-          <Action
-            title="DeepTutor · Server address"
-            tone="secondary"
-            onPress={openServer}
+      <LocalSettings configured={!!config} close={() => setPanel('chat')}>
+        <FormScreen
+          title="API 配置"
+          description="连接 OpenAI 兼容的模型 API。会话保存在本机。"
+        >
+          {!config && openServer ? (
+            <Action
+              title="DeepTutor · Server address"
+              tone="secondary"
+              onPress={openServer}
+            />
+          ) : null}
+          <Field
+            label="API 地址"
+            value={endpoint}
+            onChangeText={setEndpoint}
+            autoCapitalize="none"
+            keyboardType="url"
+            placeholder="https://api.example.com/v1"
           />
-        ) : null}
-        <Field
-          label="API 地址"
-          value={endpoint}
-          onChangeText={setEndpoint}
-          autoCapitalize="none"
-          keyboardType="url"
-          placeholder="https://api.example.com/v1"
-        />
-        <Field
-          label="模型名称"
-          value={model}
-          onChangeText={setModel}
-          autoCapitalize="none"
-        />
-        <Field
-          label="API Key"
-          value={key}
-          onChangeText={setKey}
-          autoCapitalize="none"
-          secureTextEntry
-          autoCorrect={false}
-        />
-        <ErrorNotice message={error} />
-        <Action
-          title="保存并开始聊天"
-          onPress={() => {
-            saveConfig().catch(() => {});
-          }}
-        />
-        {config ? (
-          <Action
-            title="返回"
-            tone="secondary"
-            onPress={() => setPanel('chat')}
+          <Field
+            label="模型名称"
+            value={model}
+            onChangeText={setModel}
+            autoCapitalize="none"
           />
-        ) : null}
-      </FormScreen>
+          <Field
+            label="API Key"
+            value={key}
+            onChangeText={setKey}
+            autoCapitalize="none"
+            secureTextEntry
+            autoCorrect={false}
+          />
+          <ErrorNotice message={error} />
+          <Action
+            title="保存并开始聊天"
+            onPress={() => {
+              saveConfig().catch(() => {});
+            }}
+          />
+          {config ? (
+            <Action
+              title="返回"
+              tone="secondary"
+              onPress={() => setPanel('chat')}
+            />
+          ) : null}
+        </FormScreen>
+      </LocalSettings>
     );
   function openChat(id: string | null) {
     setSelected(id);
