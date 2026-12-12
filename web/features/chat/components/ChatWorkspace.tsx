@@ -1,5 +1,8 @@
 "use client";
 
+import type { MasteryCardTurnAnswer } from "@/lib/mastery-question";
+import { buildMasteryCardSubmission } from "@/features/chat/controllers/mastery-card-submission";
+
 import { COMMAND_CONFIRMATION_FAILED } from "@/features/chat/transport/command-delivery";
 
 import { useChatPartnerChoice } from "@/features/chat/controllers/useChatPartnerChoice";
@@ -2403,27 +2406,15 @@ export default function ChatWorkspace() {
   // and ``masteryAnswer`` tells the backend which question it settles so the
   // engine has the answer committed before the tutor reads anything.
   const answerMasteryQuestion = useCallback(
-    (answer: { questionId: string; text: string; answers?: Array<{ questionId: string; text: string }> }) => {
+    async (answer: MasteryCardTurnAnswer) => {
       const text = answer.text.trim();
       // One live turn per path: submitting into a running one is refused, and
       // ``false`` reopens the card rather than surfacing that refusal.
       if (!text || state.isStreaming) return false;
-      sendMessage(
-        text,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        {
-          masteryAnswer: {
-            question_id: answer.questionId,
-            text,
-            ...(answer.answers ? { answers: Object.fromEntries(answer.answers.map((item) => [item.questionId, item.text])) } : {}),
-          },
-        },
-      );
-      shouldAutoScrollRef.current = true;
-      return true;
+      const { attachments, masteryAnswer } = await buildMasteryCardSubmission(answer);
+      const accepted = await sendMessage(text, attachments, undefined, undefined, undefined, { masteryAnswer });
+      if (accepted) shouldAutoScrollRef.current = true;
+      return accepted;
     },
     [sendMessage, shouldAutoScrollRef, state.isStreaming],
   );

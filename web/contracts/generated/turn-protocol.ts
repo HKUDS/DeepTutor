@@ -47,6 +47,9 @@ export type ReasoningEffort = string | null;
 export type Answers = {
   [k: string]: string;
 } | null;
+export type ImageAnswers = {
+  [k: string]: number;
+} | null;
 export type QuestionId = string;
 export type Text = string;
 export type MasteryPathId = string | null;
@@ -385,6 +388,7 @@ export interface LLMSelection {
  */
 export interface MasteryCardAnswer {
   answers?: Answers;
+  image_answers?: ImageAnswers;
   question_id: QuestionId;
   text: Text;
 }

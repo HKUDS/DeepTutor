@@ -871,8 +871,13 @@ class TurnExecutor:
                     execution,
                     path_id=_mastery_path_id(payload.get("mastery_path_id")),
                     answer=payload.get("mastery_answer") or {},
+                    answer_attachments=payload.get("attachments") or [],
+                    answer_config=llm_config,
                 )
-                if mastery_card_grade and mastery_card_grade.get("reason") == "stale_card":
+                if mastery_card_grade and mastery_card_grade.get("reason") in {
+                    "stale_card",
+                    "image_answer",
+                }:
                     mastery_card_rejection = mastery_card_grade
                     mastery_card_grade = None
                 # And its counterpart: a question the learner declined instead

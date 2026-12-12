@@ -784,6 +784,18 @@ def _wrong_mode_result(tool_name: str, kwargs: dict[str, Any]) -> ToolResult | N
     the same either way: the engine refuses, so an outline sitting cannot
     examine them and a lesson cannot replace their course.
     """
+    if kwargs.get("_image_answer_rejected") and tool_name in {
+        "mastery_grade",
+        "mastery_assess",
+        "mastery_quiz",
+        "mastery_skip_question",
+        "mastery_repair_question",
+        "mastery_defer_objective",
+    }:
+        return ToolResult(
+            content="Retry the image answer on the same card. No score was saved.",
+            success=False,
+        )
     # The RAW value, never ``_mode_of``: normalising first would turn "this
     # conversation never recorded a mode" into "study", and every pre-modes
     # conversation would lose ``mastery_build`` it has always been able to call.
@@ -2024,6 +2036,17 @@ class MasteryGradeTool(BaseTool):
             if question.question_type != "choice" or is_readable_choice_answer(
                 stored, question.choice_map
             ):
+                if kwargs.get("_card_image_transcription"):
+                    normalize = (
+                        (lambda value: resolve_choice_submission(value, question.choice_map))
+                        if question.question_type == "choice"
+                        else str.strip
+                    )
+                    if normalize(stored) != normalize(answer):
+                        return ToolResult(
+                            content="This card already has a different committed answer.",
+                            success=False,
+                        )
                 answer = stored
         progress_before = _load_path(service, path_id)
         if progress_before is None:

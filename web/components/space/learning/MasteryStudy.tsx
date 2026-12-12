@@ -1,5 +1,8 @@
 "use client";
 
+import type { MasteryCardTurnAnswer } from "@/lib/mastery-question";
+import { buildMasteryCardSubmission } from "@/features/chat/controllers/mastery-card-submission";
+
 import { scopedUrl } from "@/lib/workspace-scope";
 import { MASTERY_HOME, masterySessionsRoute, masteryTopicRoute } from "@/lib/learning-routes";
 
@@ -480,20 +483,15 @@ export function MasteryStudy({
   // backend, and returning ``false`` here reopens the card instead of showing
   // the learner that refusal.
   const answerMasteryQuestion = useCallback(
-    (answer: { questionId: string; text: string; answers?: Array<{ questionId: string; text: string }> }) => {
+    async (answer: MasteryCardTurnAnswer) => {
       const text = answer.text.trim();
       if (!text || state.isStreaming || sessionLoading || sessionError) {
         return false;
       }
-      sendMessage(text, undefined, undefined, undefined, undefined, {
-        masteryAnswer: {
-          question_id: answer.questionId,
-          text,
-          ...(answer.answers ? { answers: Object.fromEntries(answer.answers.map((item) => [item.questionId, item.text])) } : {}),
-        },
-      });
-      shouldAutoScrollRef.current = true;
-      return true;
+      const { attachments, masteryAnswer } = await buildMasteryCardSubmission(answer);
+      const accepted = await sendMessage(text, attachments, undefined, undefined, undefined, { masteryAnswer });
+      if (accepted) shouldAutoScrollRef.current = true;
+      return accepted;
     },
     [
       sendMessage,

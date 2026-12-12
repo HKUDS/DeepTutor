@@ -5,7 +5,15 @@ from __future__ import annotations
 from typing import Any, Literal
 import warnings
 
-from pydantic import BaseModel, ConfigDict, Field, StrictStr, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictInt,
+    StrictStr,
+    field_validator,
+    model_validator,
+)
 
 from deeptutor.core.reasoning_efforts import VALID_REASONING_EFFORTS, normalize_reasoning_effort
 from deeptutor.core.response_languages import validate_reply_language_override
@@ -115,6 +123,18 @@ class MasteryCardAnswer(BaseModel):
     question_id: str = Field(min_length=1)
     text: str = Field(min_length=1)
     answers: dict[str, StrictStr] | None = Field(default=None, min_length=1, max_length=4)
+    image_answers: dict[str, StrictInt] | None = Field(default=None, min_length=1, max_length=4)
+
+    @field_validator("image_answers")
+    @classmethod
+    def validate_image_answers(cls, value: dict[str, int] | None) -> dict[str, int] | None:
+        if value is not None and (
+            any(not key.strip() or len(key) > 200 for key in value)
+            or any(not 0 <= index < 4 for index in value.values())
+            or len(set(value.values())) != len(value)
+        ):
+            raise ValueError("image answers require unique attachment indexes and question IDs")
+        return value
 
     @field_validator("answers")
     @classmethod

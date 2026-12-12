@@ -168,6 +168,8 @@ class LearningTurnAdapter:
         *,
         path_id: str,
         answer: dict[str, Any],
+        answer_attachments: list[dict[str, Any]] | None = None,
+        answer_config: Any = None,
     ) -> dict[str, Any] | None:
         """Rule on a card answer now, before the tutor writes a word.
 
@@ -199,6 +201,24 @@ class LearningTurnAdapter:
         from deeptutor.learning.pending import supersedes_ungraded_reply
         from deeptutor.learning.storage import LearningStore
 
+        image_answer = bool(answer.get("image_answers"))
+        if image_answer:
+            from deeptutor.learning.card_image_answer import (
+                ImageAnswerUnavailable,
+                transcribe_card_answer,
+            )
+
+            try:
+                answer = await transcribe_card_answer(
+                    path_id, answer, answer_attachments or [], answer_config
+                )
+                text, answers = answer["text"], answer.get("answers")
+            except ImageAnswerUnavailable:
+                await self._publish_mastery_group_rejection(
+                    execution, question_id, reason="image_answer"
+                )
+                return {"question_id": question_id, "reason": "image_answer"}
+
         try:
             interaction = await asyncio.to_thread(
                 LearningStore().get_interaction, path_id, question_id
@@ -211,6 +231,11 @@ class LearningTurnAdapter:
                 _session_id=execution.session_id,
                 _turn_id=execution.turn_id,
                 question_id=question_id,
+                **(
+                    {"_learner_message": text, "_card_image_transcription": True}
+                    if image_answer and answers is None
+                    else {}
+                ),
                 **({"answers": answers} if answers is not None else {"answer": text}),
             )
         except Exception:
@@ -220,12 +245,14 @@ class LearningTurnAdapter:
                 question_id,
                 exc_info=True,
             )
-            await self._publish_mastery_group_rejection(execution, question_id)
-            return None
+            reason = "image_answer" if image_answer else ""
+            await self._publish_mastery_group_rejection(execution, question_id, reason=reason)
+            return {"question_id": question_id, "reason": reason} if reason else None
         payload = (result.metadata or {}).get("mastery_grade")
         if not result.success or not isinstance(payload, dict):
-            await self._publish_mastery_group_rejection(execution, question_id)
-            return None
+            reason = "image_answer" if image_answer else ""
+            await self._publish_mastery_group_rejection(execution, question_id, reason=reason)
+            return {"question_id": question_id, "reason": reason} if reason else None
         try:
             mismatched = await self._is_mismatched_card_replay(
                 path_id=path_id, submission=answer, receipt=payload
@@ -295,6 +322,8 @@ class LearningTurnAdapter:
         message = (
             "This question was already completed. This reply was not graded; request a new practice question."
             if reason == "stale_card"
+            else "The image answer could not be graded. Retry with a clear photo or enter your answer as text."
+            if reason == "image_answer"
             else "These answers could not be submitted. Please review or retry."
         )
         await self._publish_live_event(

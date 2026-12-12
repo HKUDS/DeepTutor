@@ -15636,6 +15636,13 @@ export interface components {
       readonly answers: {
         readonly [key: string]: string;
       } | null;
+      /**
+       * Image Answers
+       * @default null
+       */
+      readonly image_answers: {
+        readonly [key: string]: number;
+      } | null;
       /** Question Id */
       readonly question_id: string;
       /** Text */

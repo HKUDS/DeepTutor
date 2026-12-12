@@ -24,9 +24,11 @@ import { useTranslation } from "react-i18next";
 import { LearningText } from "@/components/common/LearningText";
 import InlineMarkdown from "@/components/common/InlineMarkdown";
 import { useCardSubmission } from "@/hooks/use-card-submission";
+import { useAttachmentLimits } from "@/lib/attachment-limits";
 import { REPLY_NOT_DELIVERED } from "@/lib/ask-user-state";
 import {
   MASTERY_ANSWER_REJECTED_MESSAGE,
+  type MasteryCardSubmission,
   type MasteryGradeResult,
   type MasteryQuestion,
 } from "@/lib/mastery-question";
@@ -106,10 +108,7 @@ interface MasteryQuestionCardProps {
   submittedAnswer: string;
   /** Unique server rejection event; changes reopen an optimistically sent card. */
   rejectionKey?: string;
-  onSubmit: (payload: {
-    text?: string;
-    answers?: Array<{ questionId: string; text: string }>;
-  }) => void | boolean | Promise<void | boolean>;
+  onSubmit: (payload: MasteryCardSubmission) => void | boolean | Promise<void | boolean>;
   /** Drop this question and let the tutor move on. Absent where the surface
    *  cannot start a turn of its own, which hides the control entirely. */
   onSkip?: (questionId: string) => void | boolean | Promise<void | boolean>;
@@ -119,8 +118,10 @@ interface MasteryQuestionCardProps {
 /** The same native controls, with submission owned by their group instead. */
 interface GroupInput {
   locked: boolean;
-  onChange: (questionId: string, answer: string, sourceAvailable: boolean) => void;
+  onChange: (questionId: string, answer: string, sourceAvailable: boolean, image: File | null) => void;
 }
+
+const CARD_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
 
 const SingleMasteryQuestionCard = memo(function SingleMasteryQuestionCard({
   question, grade, answered, skipped, submittedAnswer, onSubmit, onSkip,
@@ -132,6 +133,10 @@ const SingleMasteryQuestionCard = memo(function SingleMasteryQuestionCard({
   const [sourceUnavailable, setSourceUnavailable] = useState(false);
   const [freeText, setFreeText] = useState(() => grade?.final === false ? grade.learnerAnswer : "");
   const [freeSelected, setFreeSelected] = useState(false);
+  const [image, setImage] = useState<File | null>(null);
+  const [imageError, setImageError] = useState(false);
+  const imageInput = useRef<HTMLInputElement>(null);
+  const { maxFileBytes, maxTotalBytes } = useAttachmentLimits();
   const acknowledgementKey = grade ? grade.receiptKey ?? JSON.stringify(grade) : undefined;
   const { sending, failed: sendFailed, submit } = useCardSubmission(onSubmit, rejectionKey, acknowledgementKey);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -142,17 +147,24 @@ const SingleMasteryQuestionCard = memo(function SingleMasteryQuestionCard({
 
   const hasChoices = question.options.length > 0;
   const usesFreeText = freeSelected || !hasChoices;
-  const answer = usesFreeText ? freeText.trim() : picked;
+  const answer = (usesFreeText ? freeText.trim() : picked) || (image ? "Image" : "");
   // Skipping settles the card exactly as answering does: the engine closed the
   // question, so there is nothing left on it to send.
   const settled = (answered && grade?.final !== false) || skipped === true;
   const ungraded = grade?.result === "ungraded";
   const locked = settled || sending || skipping || groupInput?.locked === true;
 
+  const attachImage = (file: File) => {
+    const valid = CARD_IMAGE_TYPES.includes(file.type)
+      && file.size > 0 && file.size <= Math.min(maxFileBytes, maxTotalBytes, 3 * 1024 * 1024);
+    setImageError(!valid);
+    setImage(valid ? file : null);
+  };
+
   const onGroupChange = groupInput?.onChange;
   useEffect(() => {
-    onGroupChange?.(question.questionId, answer, !sourceUnavailable);
-  }, [onGroupChange, question.questionId, answer, sourceUnavailable]);
+    onGroupChange?.(question.questionId, answer, !sourceUnavailable, image);
+  }, [onGroupChange, question.questionId, answer, sourceUnavailable, image]);
 
   const handleSkip = useCallback(() => {
     if (locked || !onSkip) return;
@@ -168,8 +180,9 @@ const SingleMasteryQuestionCard = memo(function SingleMasteryQuestionCard({
     void submit({
       text: answer,
       answers: [{ questionId: question.questionId, text: answer }],
+      ...(image ? { images: [{ questionId: question.questionId, file: image }] } : {}),
     });
-  }, [answer, locked, sourceUnavailable, submit, question.questionId]);
+  }, [answer, image, locked, sourceUnavailable, submit, question.questionId]);
 
   // Which answer to treat as the learner's, preferring what the graded record
   // committed over what this browser happens to remember.
@@ -207,7 +220,18 @@ const SingleMasteryQuestionCard = memo(function SingleMasteryQuestionCard({
   };
 
   return (
-    <div className={"my-4 border-l-2 pl-4 transition-colors sm:pl-5 " + rule}>
+    <div
+      tabIndex={locked ? undefined : 0}
+      onPaste={(event) => {
+        if (locked) return;
+        const file = Array.from(event.clipboardData.files).find((item) => item.type.startsWith("image/"));
+        if (!file) return;
+        event.preventDefault();
+        event.stopPropagation();
+        attachImage(file);
+      }}
+      className={"my-4 border-l-2 pl-4 transition-colors sm:pl-5 " + rule}
+    >
       {meta.length > 0 ? (
         <div className="text-[11px] leading-5 text-[var(--muted-foreground)]">
           {meta.join(" · ")}
@@ -307,6 +331,40 @@ const SingleMasteryQuestionCard = memo(function SingleMasteryQuestionCard({
         </div>
       ) : null}
 
+      {!settled && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+          <input
+            ref={imageInput}
+            type="file"
+            aria-label={t("Attach image")}
+            accept={CARD_IMAGE_TYPES.join(",")}
+            className="sr-only"
+            tabIndex={-1}
+            disabled={locked}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (file) attachImage(file);
+            }}
+          />
+          <button type="button" disabled={locked} onClick={() => imageInput.current?.click()} className="underline disabled:opacity-50">
+            {t("Attach image")}
+          </button>
+          {!image && !locked && (
+            <span className="text-[var(--muted-foreground)]">{t("Paste an image into this card")}</span>
+          )}
+          {image && (
+            <>
+              <span className="break-all">{image.name}</span>
+              <button type="button" disabled={locked} onClick={() => { setImage(null); setImageError(false); }} className="underline disabled:opacity-50">
+                {t("Remove image")}
+              </button>
+            </>
+          )}
+          {imageError && <p role="alert" className="text-[var(--destructive)]">{t("Upload failed")}{" · PNG / JPEG / WebP · ≤ 3 MiB"}</p>}
+        </div>
+      )}
+
       {/* Footer: only while the question is still the learner's move. */}
       {!groupInput && (!settled ? (
         <div className="mt-3 flex items-center justify-between gap-3">
@@ -322,7 +380,9 @@ const SingleMasteryQuestionCard = memo(function SingleMasteryQuestionCard({
               ? t("Sending your answers…")
               : sendFailed
                 ? t(rejectionKey ? MASTERY_ANSWER_REJECTED_MESSAGE : REPLY_NOT_DELIVERED)
-                : hasChoices
+                : image
+                  ? null
+                  : hasChoices
                   ? t("Pick the option you think is right.")
                   : t("Write your answer to continue.")}
           </span>
@@ -367,7 +427,7 @@ function GroupedMasteryQuestionCard({
   question, grade, answered, skipped, onSubmit, onSkip, onChallenge, rejectionKey,
 }: MasteryQuestionCardProps) {
   const { t } = useTranslation();
-  const [answers, setAnswers] = useState<Record<string, { text: string; available: boolean }>>({});
+  const [answers, setAnswers] = useState<Record<string, { text: string; available: boolean; image: File | null }>>({});
   const [skipping, setSkipping] = useState(false);
   const [skipFailed, setSkipFailed] = useState(false);
   const questions = question.questions ?? [];
@@ -379,15 +439,20 @@ function GroupedMasteryQuestionCard({
   const drafted = remaining.filter((part) => Boolean(answers[part.questionId]?.text));
   const ready = questions.length >= 2 && drafted.length > 0 && drafted.every((part) => answers[part.questionId]?.available);
 
-  const updateAnswer = useCallback((questionId: string, text: string, available: boolean) => {
+  const updateAnswer = useCallback((questionId: string, text: string, available: boolean, image: File | null) => {
     setAnswers((current) => current[questionId]?.text === text && current[questionId]?.available === available
-      ? current : { ...current, [questionId]: { text, available } });
+      && current[questionId]?.image === image
+      ? current : { ...current, [questionId]: { text, available, image } });
   }, []);
 
   const handleSubmit = () => {
     if (locked || !ready) return;
     const parts = drafted.map((part) => ({ questionId: part.questionId, text: answers[part.questionId].text }));
-    void submit({ text: parts.map((part) => `${questions.findIndex((question) => question.questionId === part.questionId) + 1}. ${part.text}`).join("\n"), answers: parts });
+    const images = drafted.flatMap((part) => {
+      const file = answers[part.questionId].image;
+      return file ? [{ questionId: part.questionId, file }] : [];
+    });
+    void submit({ ...(images.length ? { images } : {}), text: parts.map((part) => `${questions.findIndex((question) => question.questionId === part.questionId) + 1}. ${part.text}`).join("\n"), answers: parts });
   };
 
   const handleSkip = async () => {

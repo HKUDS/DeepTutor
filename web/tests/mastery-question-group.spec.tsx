@@ -15,6 +15,10 @@ import {
 
 initI18n("en");
 
+vi.mock("@/lib/attachment-limits", () => ({
+  useAttachmentLimits: () => ({ maxFileBytes: 3 * 1024 * 1024, maxTotalBytes: 12 * 1024 * 1024 }),
+}));
+
 const leaf = (id: string) => ({
   question_id: id,
   prompt: id === "part-a" ? "Select the matching description." : "Explain the distinction.",
@@ -279,6 +283,34 @@ describe("grouped mastery assessment", () => {
       answered submittedAnswer="" onSubmit={() => true} />);
     expect(screen.getByText("First part understood.")).toBeInTheDocument();
     expect(screen.getByText("Second part needs correction.")).toBeInTheDocument();
+  });
+
+  it("attaches a pasted screenshot only to the focused subquestion", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn(() => true);
+    render(<MasteryQuestionCard question={question()} grade={null} answered={false}
+      submittedAnswer="" onSubmit={onSubmit} />);
+    const photo = new File(["screenshot"], "answer.png", { type: "image/png" });
+    const [firstHint] = screen.getAllByText("Paste an image into this card");
+    await user.click(firstHint);
+    const paste = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, "clipboardData", { value: { files: [photo] } });
+    fireEvent(document.activeElement!, paste);
+    expect(paste.defaultPrevented).toBe(true);
+    expect(screen.getByText("answer.png")).toBeInTheDocument();
+
+    const textAnswer = screen.getByRole("textbox");
+    await user.click(textAnswer);
+    await user.paste("Second answer");
+    expect(textAnswer).toHaveValue("Second answer");
+    await user.click(screen.getByRole("button", { name: "Submit" }));
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
+      images: [{ questionId: "part-a", file: photo }],
+      answers: [
+        { questionId: "part-a", text: "Image" },
+        { questionId: "part-b", text: "Second answer" },
+      ],
+    }));
   });
 
   it("skips the parent once, not each child", async () => {
