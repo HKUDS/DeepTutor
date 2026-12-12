@@ -63,6 +63,7 @@ ChannelActivityCallback = Callable[[InboundMessage, dict[str, Any]], Awaitable[N
 _MAX_IMAGE_BYTES = 8 * 1024 * 1024
 _MAX_MEDIA_BYTES = 10 * 1024 * 1024
 _TOOL_HINT_MAX_CHARS = 120
+_HINT_SKIP_ARGS = frozenset({"output_dir", "output_path", "workdir", "cwd"})
 
 # Channels that post the "thinking…" notice and retract it when the answer
 # starts arriving. Opt-in: a channel that cannot retract would leave it behind.
@@ -113,14 +114,14 @@ def _format_tool_hint(tool_name: str, args: Any) -> str:
     if isinstance(args, dict) and args:
         parts = []
         for key, value in args.items():
-            if str(key).startswith("_"):
+            if str(key).startswith("_") or str(key) in _HINT_SKIP_ARGS:
                 continue
             text = str(value)
             if len(text) > 40:
                 text = text[:37] + "…"
             parts.append(f"{key}={text!r}" if isinstance(value, str) else f"{key}={text}")
         rendered = ", ".join(parts)
-    hint = f"⚙ {tool_name}({rendered})"
+    hint = f"⚙ {tool_name}({rendered})" if rendered else f"⚙ {tool_name}"
     if len(hint) > _TOOL_HINT_MAX_CHARS:
         hint = hint[: _TOOL_HINT_MAX_CHARS - 1] + "…"
     return hint

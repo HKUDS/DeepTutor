@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "math-mentor-simple",
+  "summary": "简化版数学辅导 skill，用于测试核心功能。提供分步提示、错误检查和基础总结。",
+  "category": "academics",
+  "tags": [
+    "数学",
+    "苏格拉底",
+    "解题",
+    "提示",
+    "错误检查"
+  ],
+  "version": "1.0.1",
+  "license": "MIT-0",
+  "created_at": 1785384764517,
+  "updated_at": 1785384764517,
+  "stats": {
+    "downloads": 333,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "clawhub-socraticmathcoach",
+    "version": "1.0.0",
+    "sha256": "4fc399bd9c11618fd1fa44a5984fe709b08cef931bdb29df5988cade3cc088d9",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "deeptutor"
+  }
+}

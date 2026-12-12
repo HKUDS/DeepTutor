@@ -544,6 +544,7 @@ def test_document_parsing_v1_to_v2_migration(tmp_path: Path) -> None:
     assert mineru["allow_local_model_download"] is False
     # All engines are always present after normalization.
     assert set(full["engines"]) == {
+        "paddle",
         "text_only",
         "mineru",
         "docling",

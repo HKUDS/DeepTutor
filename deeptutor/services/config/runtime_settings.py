@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass
+import ipaddress
 import json
 import logging
 import os
@@ -49,6 +50,7 @@ DEFAULT_SYSTEM_SETTINGS: dict[str, Any] = {
     # validated against the FETCH_PROVIDERS table in _normalize_system.
     # DEEPTUTOR_FETCH_BACKEND is the deployment override.
     "web_fetch_backend": "local",
+    "llm_stream_idle_timeout_seconds": 90,
     # Reference policy applied after every web-search provider. This belongs in
     # runtime JSON so packaged installs and the settings service share one
     # source of truth; project main.yaml is intentionally not an operator
@@ -97,6 +99,19 @@ DEFAULT_SYSTEM_SETTINGS: dict[str, Any] = {
         "whitelist": [],
         "blacklist": [],
     },
+    # SSRF policy shared by the MCP, web_fetch and partner guards
+    # (deeptutor/services/net_policy.py, issues #2739 / #2789 / #2889).
+    # ``network_synthetic_ranges`` lists the private CIDRs a local Fake-IP
+    # proxy synthesises for public hostnames (Clash: 198.18.0.0/15, Loon:
+    # fd27:712::/32). A hostname answer inside one is treated as public;
+    # IP-literal URLs, loopback, link-local and cloud-metadata answers stay
+    # refused. ``ssrf_protection_enabled=false`` drops only the
+    # RFC1918/CGNAT/ULA layer, for self-hosted deployments that reach LAN
+    # targets; the always-refused answers above are unaffected.
+    # Deployment overrides: DEEPTUTOR_SSRF_SYNTHETIC_RANGES and
+    # DEEPTUTOR_SSRF_PROTECTION_ENABLED.
+    "ssrf_protection_enabled": True,
+    "network_synthetic_ranges": [],
 }
 
 # Clamp bounds for the chat attachment knobs. The MB ceilings are deliberately
@@ -172,6 +187,7 @@ DOCUMENT_PARSING_ENGINE_MARKITDOWN = "markitdown"
 DOCUMENT_PARSING_ENGINE_PYMUPDF4LLM = "pymupdf4llm"
 DOCUMENT_PARSING_ENGINE_LITEPARSE = "liteparse"
 DOCUMENT_PARSING_ENGINE_TIKA = "tika"
+DOCUMENT_PARSING_ENGINE_PADDLE = "paddle"
 _DOCUMENT_PARSING_ENGINES = frozenset(
     {
         DOCUMENT_PARSING_ENGINE_TEXT_ONLY,
@@ -181,6 +197,7 @@ _DOCUMENT_PARSING_ENGINES = frozenset(
         DOCUMENT_PARSING_ENGINE_PYMUPDF4LLM,
         DOCUMENT_PARSING_ENGINE_LITEPARSE,
         DOCUMENT_PARSING_ENGINE_TIKA,
+        DOCUMENT_PARSING_ENGINE_PADDLE,
     }
 )
 # Image formats PyMuPDF4LLM can write extracted page images as.
@@ -270,6 +287,27 @@ _DEFAULT_TIKA_ENGINE: dict[str, Any] = {
     "server_url": "http://localhost:9998",
 }
 
+# PaddleOCR (飞桨) engine slice — cloud-only via the PaddleOCR AI Studio API
+# (https://paddleocr.aistudio-app.com, same backend the paddleocr-mcp server
+# uses). ``api_token`` is the AI Studio access token
+# (https://aistudio.baidu.com/account/accessToken). ``model`` is the document
+# parsing model id (PaddleOCR-VL-1.6 by default). The remaining knobs map to
+# the API's ``optionalPayload`` (snake_case here, camelCased on the wire).
+_DEFAULT_PADDLE_ENGINE: dict[str, Any] = {
+    "api_token": "",
+    "base_url": "https://paddleocr.aistudio-app.com",
+    "model": "PaddleOCR-VL-1.6",
+    "use_layout_detection": True,
+    "use_chart_recognition": False,
+    "use_ocr_for_image_block": False,
+    "use_doc_orientation_classify": False,
+    "use_doc_unwarping": False,
+    "layout_threshold": 0.5,
+    "write_images": True,
+    "request_timeout": 120,
+    "poll_timeout": 600,
+}
+
 # Built-in text-only engine slice. It deliberately has no knobs: it reuses
 # DeepTutor's legacy text extractors for PDF / Office / text-like files.
 _DEFAULT_TEXT_ONLY_ENGINE: dict[str, Any] = {}
@@ -293,6 +331,7 @@ DEFAULT_DOCUMENT_PARSING_SETTINGS: dict[str, Any] = {
         DOCUMENT_PARSING_ENGINE_PYMUPDF4LLM: _DEFAULT_PYMUPDF4LLM_ENGINE,
         DOCUMENT_PARSING_ENGINE_LITEPARSE: _DEFAULT_LITEPARSE_ENGINE,
         DOCUMENT_PARSING_ENGINE_TIKA: _DEFAULT_TIKA_ENGINE,
+        DOCUMENT_PARSING_ENGINE_PADDLE: _DEFAULT_PADDLE_ENGINE,
     },
 }
 
@@ -472,6 +511,13 @@ def _coerce_int(value: Any, default: int) -> int:
         return default
 
 
+def _coerce_float(value: Any, default: float) -> float:
+    try:
+        return float(str(value).strip())
+    except (TypeError, ValueError):
+        return default
+
+
 def _coerce_clamped_int(value: Any, default: int, low: int, high: int) -> int:
     coerced = _coerce_int(value, default)
     return max(low, min(high, coerced))
@@ -560,6 +606,33 @@ def _string_or_list(value: Any) -> str | list[str]:
     if isinstance(value, list):
         return [_string(raw) for raw in value if (item := _string(raw))]
     return _string(value)
+
+
+def _network_cidr_list(value: Any) -> list[str]:
+    """Keep only the valid CIDRs, in the operator's order.
+
+    A typo must not break the settings load: the guards read this list on the
+    request path, so an unparsable entry is dropped (and logged once here) and
+    everything else keeps working.
+    """
+    if isinstance(value, (list, tuple)):
+        raw = list(value)
+    else:
+        raw = _string(value).replace(";", ",").replace("\n", ",").split(",")
+    networks: list[str] = []
+    seen: set[str] = set()
+    for item in raw:
+        text = _string(item)
+        if not text or text in seen:
+            continue
+        try:
+            ipaddress.ip_network(text, strict=False)
+        except ValueError:
+            logger.warning("Ignoring invalid network_synthetic_ranges entry %r", text)
+            continue
+        seen.add(text)
+        networks.append(text)
+    return networks
 
 
 def _normalize_web_fetch_backend(value: Any) -> str:
@@ -719,6 +792,15 @@ class RuntimeSettingsService:
             slice_ = self._apply_mineru_process_overrides(slice_)
         return slice_
 
+    def load_paddle(self, *, include_process_overrides: bool = True) -> dict[str, Any]:
+        """Return the PaddleOCR engine slice (flat) from the v2 structure."""
+        del include_process_overrides  # no env overrides for paddle yet
+        return dict(
+            self.load_document_parsing(include_process_overrides=False)["engines"][
+                DOCUMENT_PARSING_ENGINE_PADDLE
+            ]
+        )
+
     def save_mineru(self, settings: dict[str, Any]) -> dict[str, Any]:
         """Persist only the MinerU engine slice, preserving the other engines."""
         full = self.load_document_parsing(include_process_overrides=False)
@@ -848,6 +930,7 @@ class RuntimeSettingsService:
         integrations = self.load_integrations()
         return {
             "DEEPTUTOR_VERSION_CHECK_ENABLED": _bool_env(system["version_check_enabled"]),
+            "DEEPTUTOR_STREAM_IDLE_TIMEOUT_SECONDS": str(system["llm_stream_idle_timeout_seconds"]),
             "BACKEND_PORT": str(system["backend_port"]),
             "BACKEND_WORKERS": str(system["backend_workers"]),
             "FRONTEND_PORT": str(system["frontend_port"]),
@@ -1019,6 +1102,8 @@ class RuntimeSettingsService:
             payload["capability_routing_enabled"] = value
         if value := self._process_env_value("DEEPTUTOR_FETCH_BACKEND"):
             payload["web_fetch_backend"] = value
+        if value := self._process_env_value("DEEPTUTOR_STREAM_IDLE_TIMEOUT_SECONDS"):
+            payload["llm_stream_idle_timeout_seconds"] = value
         if value := self._process_env_value("CHAT_ATTACHMENT_MAX_FILE_MB"):
             payload["chat_attachment_max_file_mb"] = value
         if value := self._process_env_value("CHAT_ATTACHMENT_MAX_TOTAL_MB"):
@@ -1029,6 +1114,18 @@ class RuntimeSettingsService:
             payload["chat_attachment_max_chars_total"] = value
         if value := self._process_env_value("CHAT_PRIOR_IMAGE_REINJECT_MAX"):
             payload["chat_prior_image_reinject_max"] = value
+        if value := self._process_env_value("DEEPTUTOR_SSRF_PROTECTION_ENABLED"):
+            payload["ssrf_protection_enabled"] = value
+        # The MCP-only name from PR #2857 stays honoured so a deployment that
+        # already configured it does not have to migrate; merge both when set
+        # so effective network settings match ``net_policy.current_policy()``.
+        synthetic_env_values = [
+            raw
+            for env_name in ("DEEPTUTOR_SSRF_SYNTHETIC_RANGES", "DEEPTUTOR_MCP_FAKE_IP_RANGES")
+            if (raw := self._process_env_value(env_name))
+        ]
+        if synthetic_env_values:
+            payload["network_synthetic_ranges"] = ",".join(synthetic_env_values)
         guard = dict(payload.get("security_guard") or {})
         for env_name, key in _SECURITY_GUARD_ENV_KEYS:
             if value := self._process_env_value(env_name):
@@ -1317,6 +1414,9 @@ class RuntimeSettingsService:
             DOCUMENT_PARSING_ENGINE_TIKA: self._normalize_tika_engine(
                 engines_in.get(DOCUMENT_PARSING_ENGINE_TIKA) or {}
             ),
+            DOCUMENT_PARSING_ENGINE_PADDLE: self._normalize_paddle_engine(
+                engines_in.get(DOCUMENT_PARSING_ENGINE_PADDLE) or {}
+            ),
         }
 
         engine = _string(settings.get("engine")).lower().replace("-", "_").replace(" ", "_")
@@ -1405,6 +1505,38 @@ class RuntimeSettingsService:
             or "http://localhost:9998",
         }
 
+    def _normalize_paddle_engine(self, settings: dict[str, Any]) -> dict[str, Any]:
+        """Normalize the PaddleOCR (飞桨) cloud engine slice."""
+        payload = dict(_DEFAULT_PADDLE_ENGINE)
+        payload.update(
+            {
+                "api_token": _string(settings.get("api_token")),
+                "base_url": _string(settings.get("base_url")).rstrip("/")
+                or "https://paddleocr.aistudio-app.com",
+                "model": _string(settings.get("model")) or "PaddleOCR-VL-1.6",
+                "use_layout_detection": _coerce_bool(settings.get("use_layout_detection"), True),
+                "use_chart_recognition": _coerce_bool(settings.get("use_chart_recognition"), False),
+                "use_ocr_for_image_block": _coerce_bool(
+                    settings.get("use_ocr_for_image_block"), False
+                ),
+                "use_doc_orientation_classify": _coerce_bool(
+                    settings.get("use_doc_orientation_classify"), False
+                ),
+                "use_doc_unwarping": _coerce_bool(settings.get("use_doc_unwarping"), False),
+                "layout_threshold": min(
+                    1.0, max(0.0, _coerce_float(settings.get("layout_threshold"), 0.5))
+                ),
+                "write_images": _coerce_bool(settings.get("write_images"), True),
+                "request_timeout": max(
+                    1.0, min(3600.0, _coerce_float(settings.get("request_timeout"), 120.0))
+                ),
+                "poll_timeout": max(
+                    1.0, min(3600.0, _coerce_float(settings.get("poll_timeout"), 600.0))
+                ),
+            }
+        )
+        return payload
+
     def _apply_tika_process_overrides(self, settings: dict[str, Any]) -> dict[str, Any]:
         payload = dict(settings)
         if value := self._process_env_value("TIKA_SERVER_URL"):
@@ -1482,6 +1614,12 @@ class RuntimeSettingsService:
                 settings.get("capability_routing_enabled"), False
             ),
             "web_fetch_backend": _normalize_web_fetch_backend(settings.get("web_fetch_backend")),
+            "llm_stream_idle_timeout_seconds": _coerce_clamped_int(
+                settings.get("llm_stream_idle_timeout_seconds"),
+                DEFAULT_SYSTEM_SETTINGS["llm_stream_idle_timeout_seconds"],
+                30,
+                1800,
+            ),
             "web_search_source_filtering": {
                 "enabled": _coerce_bool(source_filter.get("enabled"), True),
                 "blocked_domains": _string_or_list(source_filter.get("blocked_domains")),
@@ -1528,6 +1666,10 @@ class RuntimeSettingsService:
                 "whitelist": _host_list(guard.get("whitelist")),
                 "blacklist": _host_list(guard.get("blacklist")),
             },
+            "ssrf_protection_enabled": _coerce_bool(settings.get("ssrf_protection_enabled"), True),
+            "network_synthetic_ranges": _network_cidr_list(
+                settings.get("network_synthetic_ranges")
+            ),
         }
 
     def _normalize_auth(self, settings: dict[str, Any]) -> dict[str, Any]:
@@ -1700,6 +1842,10 @@ def load_integrations_settings() -> dict[str, Any]:
 
 def load_mineru_settings() -> dict[str, Any]:
     return get_runtime_settings_service().load_mineru()
+
+
+def load_paddle_settings() -> dict[str, Any]:
+    return get_runtime_settings_service().load_paddle()
 
 
 def load_llamaindex_settings() -> dict[str, Any]:

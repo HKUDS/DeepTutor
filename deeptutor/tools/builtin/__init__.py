@@ -141,7 +141,7 @@ def _rag_selector_error(message: str) -> ToolResult:
     )
 
 
-def _semantic_tool_result(
+async def _semantic_tool_result(
     result: dict[str, Any], *, query: str, kb_name: str, vision_supported: bool
 ) -> ToolResult:
     """Shape one semantic ``rag_search`` result into the tool's envelope."""
@@ -163,7 +163,7 @@ def _semantic_tool_result(
     ]
     model_message = None
     if visual_sources and vision_supported:
-        model_message = _rag_visual_model_message(kb_name, visual_sources)
+        model_message = await asyncio.to_thread(_rag_visual_model_message, kb_name, visual_sources)
         if model_message is None:
             content += "\nRetrieved source visuals were unavailable for pixel inspection."
     elif visual_sources:
@@ -531,7 +531,7 @@ class RAGTool(_PromptHintsMixin, BaseTool):
             event_sink=event_sink,
             **extra_kwargs,
         )
-        return _semantic_tool_result(
+        return await _semantic_tool_result(
             result, query=query, kb_name=kb_name, vision_supported=vision_supported
         )
 
@@ -585,7 +585,7 @@ class RAGTool(_PromptHintsMixin, BaseTool):
             document_keys=[source_path],
         )
         if result.get("error_type") or result.get("needs_reindex"):
-            return _semantic_tool_result(
+            return await _semantic_tool_result(
                 result, query=query, kb_name=kb_name, vision_supported=vision_supported
             )
         matching, foreign = _split_scoped_sources(result.get("sources"), source_path)
@@ -619,7 +619,7 @@ class RAGTool(_PromptHintsMixin, BaseTool):
             )
         result["sources"] = matching
         result["source_scope"] = source_path
-        return _semantic_tool_result(
+        return await _semantic_tool_result(
             result, query=query, kb_name=kb_name, vision_supported=vision_supported
         )
 
@@ -644,11 +644,15 @@ def _rag_visual_model_message(kb_name: str, sources: list[dict[str, Any]]) -> di
         if asset_id in seen:
             continue
         seen.add(asset_id)
-        loaded = store.read(asset_id)
-        if loaded is None:
-            continue
-        record, data = loaded
-        if source_state(store.kb_dir, record) in {"changed", "missing"}:
+        try:
+            with store.transaction():
+                loaded = store.read(asset_id)
+                if loaded is None:
+                    continue
+                record, data = loaded
+                if source_state(store.kb_dir, record) in {"changed", "missing"}:
+                    continue
+        except OSError:
             continue
         parts.append(
             {

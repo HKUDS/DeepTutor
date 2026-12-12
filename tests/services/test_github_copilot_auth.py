@@ -223,6 +223,8 @@ def test_storage_delete_removes_credentials_and_handles_missing(tmp_path) -> Non
 
 @pytest.mark.asyncio
 async def test_web_auth_service_device_flow_lifecycle(tmp_path, monkeypatch) -> None:
+    import asyncio
+
     from deeptutor.services.github_copilot_storage import GitHubCopilotStorage
 
     store = GitHubCopilotStorage(tmp_path)
@@ -233,7 +235,14 @@ async def test_web_auth_service_device_flow_lifecycle(tmp_path, monkeypatch) -> 
     _Client.calls = []
     _Client.poll_count = 0
     monkeypatch.setattr(auth.httpx, "AsyncClient", _Client)
-    monkeypatch.setattr(auth.asyncio, "sleep", lambda _seconds: _immediate())
+    # Keep background polling paused until idempotency checks finish so a slow
+    # storage thread cannot let the task complete before the second start_login.
+    allow_poll = asyncio.Event()
+
+    async def _gated_sleep(_seconds: float) -> None:
+        await allow_poll.wait()
+
+    monkeypatch.setattr(auth.asyncio, "sleep", _gated_sleep)
 
     initial = await service.status()
     assert initial["connection"] == "disconnected"
@@ -256,6 +265,7 @@ async def test_web_auth_service_device_flow_lifecycle(tmp_path, monkeypatch) -> 
 
     # Wait for background polling task to finish.
     assert service._active_task is not None
+    allow_poll.set()
     await service._active_task
 
     done = await service.status()

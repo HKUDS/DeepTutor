@@ -238,3 +238,86 @@ def test_unreadable_storage_is_not_ready(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(Path, "iterdir", deny)
 
     assert index_versioning._is_storage_ready(storage) is False
+
+
+def test_unknown_dimension_version_matches_only_its_actual_vector_width(tmp_path: Path) -> None:
+    import numpy as np
+    import pytest
+
+    from deeptutor.services.rag.pipelines.llamaindex import vector_store
+
+    faiss = pytest.importorskip("faiss")
+    kb = tmp_path / "kb"
+    version = resolve_storage_dir_for_rebuild(kb, _signature(dim=0), publication_guard=True)
+    index = faiss.IndexFlatIP(4)
+    index.add(np.ones((1, 4), dtype="float32"))
+    vector_store.faiss_write_index(index, str(version / vector_store.DEFAULT_VECTOR_STORE_FILENAME))
+    (version / "docstore.json").write_text("{}")
+    (version / "index_store.json").write_text("{}")
+    write_version_meta(kb, _signature(dim=0), storage_dir=version)
+
+    assert resolve_storage_dir_for_read(kb, _signature(dim=4)) == version
+    assert resolve_storage_dir_for_read(kb, _signature(dim=8)) is None
+    assert resolve_storage_dir_for_read(kb, _signature(model="different", dim=4)) is None
+
+    from dataclasses import replace
+
+    assert (
+        resolve_storage_dir_for_read(
+            kb, replace(_signature(dim=4), base_url="https://another.example.test/v1")
+        )
+        is None
+    )
+    (version / vector_store.DEFAULT_VECTOR_STORE_FILENAME).unlink()
+    assert resolve_storage_dir_for_read(kb, _signature(dim=4)) is None
+
+
+def test_legacy_dimension_probe_respects_size_budget(tmp_path, monkeypatch):
+    from deeptutor.services.rag.pipelines.llamaindex import vector_store
+
+    path = tmp_path / vector_store.DEFAULT_VECTOR_STORE_FILENAME
+    path.write_text(json.dumps({"embedding_dict": {"node": [1.0, 2.0, 3.0]}}))
+    monkeypatch.setattr(vector_store, "_LEGACY_SIMPLE_PROBE_LIMIT", 8)
+    assert vector_store.persisted_embedding_dimension(tmp_path) is None
+
+
+def test_flat_dimension_probe_does_not_deserialize_native_indexes(tmp_path, monkeypatch):
+    import numpy as np
+    import pytest
+
+    from deeptutor.services.rag.pipelines.llamaindex import vector_store
+
+    faiss = pytest.importorskip("faiss")
+    path = tmp_path / vector_store.DEFAULT_VECTOR_STORE_FILENAME
+
+    def forbidden(*_args):
+        pytest.fail("metadata probing must not deserialize native indexes")
+
+    monkeypatch.setattr(faiss, "deserialize_index", forbidden)
+    for index_type in (faiss.IndexFlatIP, faiss.IndexFlatL2):
+        index = index_type(4)
+        index.add(np.ones((3, 4), dtype="float32"))
+        vector_store.faiss_write_index(index, str(path))
+        assert vector_store.persisted_embedding_dimension(tmp_path) == 4
+
+    index = faiss.IndexHNSWFlat(4, 8)
+    index.add(np.ones((3, 4), dtype="float32"))
+    vector_store.faiss_write_index(index, str(path))
+    assert vector_store.persisted_embedding_dimension(tmp_path) is None
+
+
+def test_unsupported_provider_metadata_does_not_break_dimension_matching(tmp_path):
+    from dataclasses import replace
+
+    root = tmp_path / "kb"
+    version = resolve_storage_dir_for_rebuild(root, _signature(dim=0))
+    (version / "docstore.json").write_text("{}")
+    (version / "index_store.json").write_text("{}")
+    (version / "default__vector_store.json").write_text(
+        json.dumps({"embedding_dict": {"a": [1.0, 0.0]}})
+    )
+    write_version_meta(root, _signature(dim=0), version)
+    meta = json.loads((version / "meta.json").read_text())
+    meta["provider"] = ["not-a-provider"]
+    (version / "meta.json").write_text(json.dumps(meta))
+    assert find_matching_version(root, replace(_signature(dim=0), dimension=2)) is None

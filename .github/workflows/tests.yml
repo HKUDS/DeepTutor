@@ -303,11 +303,11 @@ jobs:
       - name: Verify native process ownership and hidden launch on Windows
         if: runner.os == 'Windows'
         run: |
-          python -m pip install pytest pytest-asyncio pywin32
+          python -m pip install pytest pytest-asyncio pytest-timeout pywin32
           # -rA and --durations make a failure triageable without the job log:
           # without them this step reported only "exit code 1", and the 2026-11-30
           # failures could not be attributed to a test or a timing margin.
-          python -m pytest -q -rA --durations=15 tests/services/parsing/test_mineru_process_lifecycle.py tests/runtime/test_launcher.py::test_detached_venv_launcher_has_no_console
+          python -m pytest -q -rA --durations=15 tests/services/parsing/test_mineru_process_lifecycle.py tests/runtime/test_launcher.py::test_detached_venv_launcher_has_no_console tests/scripts/test_windows_source_launcher.py tests/cli/test_desktop_stdin.py
         env:
           PYTHONPATH: ${{ github.workspace }}
           DEEPTUTOR_HOME: ${{ runner.temp }}/mineru-process-tests
@@ -353,7 +353,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements/full.txt
           pip install -r requirements/partners.txt
-          pip install pytest pytest-asyncio
+          pip install pytest pytest-asyncio pytest-timeout
 
       - name: Install optional fastapi-guard
         run: pip install -r requirements/guard.txt
@@ -415,7 +415,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements/full.txt
           pip install -r requirements/partners.txt
-          pip install pytest pytest-asyncio
+          pip install pytest pytest-asyncio pytest-timeout
 
       - name: Create minimal runtime config
         shell: bash

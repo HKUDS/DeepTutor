@@ -10,6 +10,7 @@ import sqlite3
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from openpyxl import Workbook
+from openpyxl.chart import BarChart, Reference
 import pytest
 
 from deeptutor.api.routers import practice, question_notebook
@@ -247,6 +248,74 @@ def test_template_round_trips_and_formulas_are_rejected(bank):
         preview(file.getvalue(), "formulas.xlsx")
 
 
+def test_xlsx_import_skips_active_chartsheet_and_rejects_chart_only(bank):
+    _, _, client = bank
+
+    def _workbook_with_active_chartsheet(chart_index: int | None) -> bytes:
+        book = Workbook()
+        ws = book.active
+        ws.title = "Questions"
+        ws.append(["question", "correct_answer"])
+        ws.append(["2 + 2 = ?", "4"])
+        chart = BarChart()
+        chart.add_data(Reference(ws, min_col=2, min_row=2, max_row=2))
+        chartsheet = book.create_chartsheet(title="Chart", index=chart_index)
+        chartsheet.add_chart(chart)
+        book.active = chartsheet
+        buf = io.BytesIO()
+        book.save(buf)
+        book.close()
+        return buf.getvalue()
+
+    for chart_index in (0, None):
+        data = _workbook_with_active_chartsheet(chart_index)
+        parsed = preview(data, "with_chart.xlsx")
+        assert len(parsed["questions"]) == 1
+        assert parsed["questions"][0]["question"] == "2 + 2 = ?"
+        response = client.post(
+            "/practice/import/preview",
+            files={"file": ("with_chart.xlsx", data)},
+        )
+        assert response.status_code == 200
+        assert response.json()["valid"] == 1
+
+    # Chart-only workbook has no ordinary worksheet and should return 422, not 500.
+    chart_only = Workbook()
+    ws = chart_only.active
+    ws.append([1])
+    chart = BarChart()
+    chart.add_data(Reference(ws, min_col=1, min_row=1, max_row=1))
+    chartsheet = chart_only.create_chartsheet(title="Chart")
+    chartsheet.add_chart(chart)
+    chart_only.remove(ws)
+    chart_only.active = chartsheet
+    buf = io.BytesIO()
+    chart_only.save(buf)
+    chart_only.close()
+    with pytest.raises(ValueError, match="no active worksheet"):
+        preview(buf.getvalue(), "chart_only.xlsx")
+    rejected = client.post(
+        "/practice/import/preview",
+        files={"file": ("chart_only.xlsx", buf.getvalue())},
+    )
+    assert rejected.status_code == 422
+
+    # When an ordinary non-first worksheet is active, keep reading that active worksheet.
+    multi = Workbook()
+    multi.active.title = "Ignore"
+    multi.active.append(["question", "correct_answer"])
+    multi.active.append(["First sheet?", "No"])
+    second = multi.create_sheet("Target")
+    second.append(["question", "correct_answer"])
+    second.append(["Active sheet?", "Yes"])
+    multi.active = second
+    buf = io.BytesIO()
+    multi.save(buf)
+    multi.close()
+    parsed_multi = preview(buf.getvalue(), "multi.xlsx")
+    assert parsed_multi["questions"][0]["question"] == "Active sheet?"
+
+
 def test_multi_select_text_and_json_validation():
     row = normalize_question(
         {"题干": "Primes?", "题型": "多选题", "options": ["2", "3", "4"], "答案": "AB"}
@@ -357,6 +426,29 @@ def test_imports_keep_file_provenance_without_creating_sessions(bank):
     assert asyncio.run(store.list_sessions()) == []
     assert client.get("/bank/entries").json()["total"] == 1
     assert client.get("/practice/summary").json()["mistakes"] == 1
+
+
+def test_navigation_names_the_imported_file_of_each_sessionless_question(bank):
+    """Imports have no session, so navigation groups them by the file they came from."""
+    store, repo, _ = bank
+    files = {
+        "unit-4.xlsx": ["Q1", "Q2", "Q3"],
+        "unit-5.csv": ["Q4", "Q5"],
+    }
+    for filename, texts in files.items():
+        questions = [normalize_question({"question": text, "answer": "A"}) for text in texts]
+        repo.commit_import(repo.stage_import(filename, "bank", questions))
+    rows = asyncio.run(store.list_notebook_navigation())
+    assert len(rows) == 5
+    sets: dict[str, set[str]] = {}
+    for row in rows:
+        assert row["session_id"] is None
+        assert row["origin_type"] == "external_import"
+        assert row["material_id"].startswith("import:")
+        sets.setdefault(row["material_title"], set()).add(row["material_id"])
+    # Each file is one set, and the two files are different sets.
+    assert {title: len(ids) for title, ids in sets.items()} == {"unit-4.xlsx": 1, "unit-5.csv": 1}
+    assert sets["unit-4.xlsx"] != sets["unit-5.csv"]
 
 
 def test_analytics_separates_creation_first_mistake_and_repeat_reviews(bank):

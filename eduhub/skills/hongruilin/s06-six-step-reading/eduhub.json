@@ -1,0 +1,18 @@
+{
+  "owner": "hongruilin",
+  "owner_id": 28920994,
+  "collaborators": [],
+  "name": "s06-six-step-reading",
+  "summary": "当读完非虚构书却说不出收获、想用模型树把书变成自己的模型、或读书笔记只是抄书无独立见解时调用。不要在纯文学/虚构体验阅读、消遣阅读、或已烂熟领域逐句硬拆时调用。触发词: \"读完了但没记住什么\"、\"怎么做读书笔记\"、\"怎么把书变成自己的\"、\"how to extract models from a book\"、\"I just copy quotes\"。",
+  "category": "academics",
+  "tags": [
+    "阅读",
+    "六步",
+    "五马分尸",
+    "六经注我",
+    "提炼模型"
+  ],
+  "version": "1.0.0",
+  "license": "MIT",
+  "repo_url": "https://github.com/hongruilin"
+}

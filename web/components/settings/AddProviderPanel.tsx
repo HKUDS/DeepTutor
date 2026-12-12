@@ -3,7 +3,7 @@
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ProviderIcon from '@/components/common/ProviderIcon'
-import { formatProviderLabel } from '@/lib/provider-branding'
+import { formatProviderLabel, providerBadge } from '@/lib/provider-branding'
 import type { ApiFormat, ServiceName } from '@/lib/model-catalog-types'
 import { SERVICE_TITLES } from '@/lib/provider-registry'
 import { inputClass, selectClass, subPanelClass } from './shared'
@@ -147,10 +147,15 @@ export function AddProviderPanel({
           >
             {/* Anchor the hidden radio to its card so focus cannot scroll the settings shell. */}
             <input type="radio" className="sr-only" name={radioName} value={option.value} aria-label={option.value === 'custom' ? t('Custom') : option.label} checked={vendor === option.value} onChange={() => onVendor(option.value)} />
-            <span className="flex items-start gap-2.5 text-[15px] font-medium leading-6">
+            <span className={`flex items-start gap-2.5 text-[15px] font-medium leading-6 ${providerBadge(option.value) ? 'pr-16' : ''}`}>
               <ProviderIcon provider={option.value} size={20} />
               <span className="min-w-0 break-words">{option.value === 'custom' ? t('Custom') : option.label}</span>
             </span>
+            {providerBadge(option.value) && (
+              <span className="absolute right-3 top-3 rounded-full border border-[var(--border)] bg-[var(--muted)] px-2 py-0.5 text-[11px] font-medium leading-4 text-[var(--muted-foreground)]">
+                {providerBadge(option.value)}
+              </span>
+            )}
             <span className="mt-3 flex flex-wrap gap-1.5">
               {option.value === 'custom' ? (
                 <span className="text-[13px] text-[var(--muted-foreground)]">

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import importlib.util
+import asyncio
 import time
 from typing import Any
 
@@ -14,18 +14,14 @@ from deeptutor.i18n import StatusI18n
 from deeptutor.runtime.agentic.usage import UsageTracker
 from deeptutor.runtime.bootstrap.builtin_capabilities import builtin_capability_manifest
 from deeptutor.runtime.stream_bus import StreamBus
+from deeptutor.services.manim_runtime import require_manim_runtime
 
 
 class MathAnimatorCapability(TurnCapability):
     manifest = builtin_capability_manifest("math_animator")
 
     async def run(self, context: UnifiedContext, stream: StreamBus) -> None:
-        if importlib.util.find_spec("manim") is None:
-            raise RuntimeError(
-                "math_animator requires optional dependencies. "
-                "Install with `pip install 'deeptutor[math-animator]'` "
-                "or `pip install -r requirements/math-animator.txt`."
-            )
+        manim_runtime = await asyncio.to_thread(require_manim_runtime)
         from deeptutor.agents.math_animator.pipeline import MathAnimatorPipeline
         from deeptutor.agents.math_animator.request_config import (
             validate_math_animator_request_config,
@@ -38,6 +34,7 @@ class MathAnimatorCapability(TurnCapability):
         i18n = StatusI18n(self.name, context.status_language, module="math_animator")
         workspace = context.runtime.workspace
         pipeline = MathAnimatorPipeline(
+            manim_runtime=manim_runtime,
             api_key=llm_config.api_key,
             base_url=llm_config.base_url,
             api_version=llm_config.api_version,

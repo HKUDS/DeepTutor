@@ -95,6 +95,8 @@ def parse_rows(data: bytes, filename: str) -> list[tuple[int, dict]]:
         book = load_workbook(io.BytesIO(data), read_only=True, data_only=False, keep_links=False)
         try:
             sheet = book.active
+            if sheet is None or not any(ws is sheet for ws in book.worksheets):
+                sheet = book.worksheets[0] if book.worksheets else None
             if sheet is None:
                 raise ValueError("The workbook has no active worksheet")
             if (sheet.max_column or 0) > MAX_COLUMNS:

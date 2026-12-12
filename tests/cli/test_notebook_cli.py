@@ -61,10 +61,14 @@ class FakeNotebookManager:
             "created_at": time.time(),
             "kb_name": kb_name,
         }
+        # Like NotebookManager.add_record: a notebook that does not exist is
+        # skipped and left out of added_to_notebooks.
+        added_to = []
         for nb_id in notebook_ids:
             if nb_id in self.notebooks:
                 self.notebooks[nb_id]["records"].append(record)
-        return {"record": record, "added_to_notebooks": notebook_ids}
+                added_to.append(nb_id)
+        return {"record": record, "added_to_notebooks": added_to}
 
     def update_record(self, notebook_id: str, record_id: str, **kwargs) -> dict | None:
         nb = self.notebooks.get(notebook_id)
@@ -207,6 +211,21 @@ def test_notebook_add_md_file_not_found(monkeypatch) -> None:
 
     assert result.exit_code == 1
     assert "File not found" in result.output
+
+
+def test_notebook_add_md_notebook_not_found(monkeypatch, tmp_path: Path) -> None:
+    """add-md should exit with an error, not report success, for a missing notebook."""
+    _patch_facade(monkeypatch)
+    _fake_manager.notebooks.clear()
+
+    md_file = tmp_path / "note.md"
+    md_file.write_bytes(b"# Note\n")
+
+    result = runner.invoke(app, ["notebook", "add-md", "nope1234", str(md_file)])
+
+    assert result.exit_code == 1
+    assert "Notebook not found" in result.output
+    assert "Added record" not in result.output
 
 
 def test_notebook_replace_md_updates_record(monkeypatch, tmp_path: Path) -> None:

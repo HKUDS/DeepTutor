@@ -5,7 +5,7 @@ import { updateRecoveryPrincipal } from '@/lib/recovery-principal'
 import { initI18n } from '@/i18n/init'
 import type { ChatState, MessageItem } from '@/features/chat/ChatStateAdapter'
 import type { StreamEvent } from '@/features/chat/model/protocol'
-import { updateSessionOrganization } from '@/lib/session-api'
+import { deleteSession, updateSessionOrganization } from '@/lib/session-api'
 import type { SessionSummary } from '@/lib/session-api'
 
 initI18n('en')
@@ -41,6 +41,7 @@ const fixture = vi.hoisted(() => ({
     queueMessage: vi.fn(),
     withdrawQueuedMessage: vi.fn(),
     cancelStreamingTurn: vi.fn(),
+    cancelSessionTurn: vi.fn(),
     submitUserReply: vi.fn(async () => true),
     regenerateLastMessage: vi.fn(),
     resendLastMessage: vi.fn(),
@@ -51,7 +52,7 @@ const fixture = vi.hoisted(() => ({
     editMessage: vi.fn(),
     switchBranch: vi.fn(),
     newSession: vi.fn(() => 'draft:general'),
-    loadSession: vi.fn(async () => []),
+    loadSession: vi.fn(async (_id: string, _options?: { signal?: AbortSignal }) => []),
     showCachedSession: vi.fn(() => false),
     loadMessageTrace: vi.fn(async () => undefined),
     releaseMessageTrace: vi.fn(),
@@ -276,6 +277,7 @@ vi.mock('@/components/watching/WatchingPane', () => ({
 }))
 
 const { default: ChatWorkspace } = await import('@/features/chat/components/ChatWorkspace')
+const { default: SessionPage } = await import('@/app/(workspace)/chat/[sessionId]/page')
 
 function emptyChatState(): ChatState {
   return {
@@ -348,6 +350,43 @@ describe('ChatWorkspace smoke', () => {
     window.localStorage.clear()
   })
 
+  it('aborts the old cold load when the route remounts for another session', async () => {
+    fixture.routeSessionId = 'A'
+    fixture.adapter.loadSession.mockImplementationOnce(() => new Promise(() => {}))
+    const first = await SessionPage({ params: Promise.resolve({ sessionId: 'A' }) })
+    const next = await SessionPage({ params: Promise.resolve({ sessionId: 'B' }) })
+    const view = render(first)
+    await act(async () => {})
+    const signal = fixture.adapter.loadSession.mock.calls[0][1]?.signal
+    expect(signal?.aborted).toBe(false)
+    fixture.routeSessionId = 'B'
+    await act(async () => { view.rerender(next) })
+    expect(fixture.adapter.loadSession.mock.calls[1][0]).toBe('B')
+    expect(signal?.aborted).toBe(true)
+  })
+
+  it('ignores a header delete that resolves after its page unmounted', async () => {
+    let finish!: () => void
+    vi.mocked(deleteSession).mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve }))
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(true)
+    fixture.routeSessionId = 'A'
+    applyState({ sessionId: 'A', sessionKey: 'A' })
+    const first = await SessionPage({ params: Promise.resolve({ sessionId: 'A' }) })
+    const next = await SessionPage({ params: Promise.resolve({ sessionId: 'B' }) })
+    const view = render(first)
+    await act(async () => {})
+    fireEvent.click(await screen.findByRole('button', { name: 'Conversation actions' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete chat' }))
+    expect(deleteSession).toHaveBeenCalledTimes(1)
+
+    fixture.routeSessionId = 'B'
+    applyState({ sessionId: 'B', sessionKey: 'B' })
+    await act(async () => { view.rerender(next) })
+    await act(async () => { finish() })
+    expect(fixture.adapter.newSession).not.toHaveBeenCalled()
+    expect(fixture.adapter.cancelSessionTurn).not.toHaveBeenCalled()
+  })
+
   it('remembers a consult partner on reopening only its own conversation, including deselection', async () => {
     updateRecoveryPrincipal({ enabled: false, authenticated: false })
     try {
@@ -418,6 +457,28 @@ describe('ChatWorkspace smoke', () => {
     await waitFor(() => expect(fixture.adapter.initializeKBs).toHaveBeenCalledWith(
       'draft:general', null, [],
     ))
+  })
+
+  it('keeps a connected agent selected when a workspace lists it by account ref', async () => {
+    // Inside a workspace, account-level agents come back as `account:kb:<name>`.
+    fixture.listKnowledgeBases.mockResolvedValue([
+      { id: 'account:kb:max', name: 'max', metadata: { type: 'subagent', agent_kind: 'opencode' } },
+    ])
+    const view = renderWorkspace()
+    await waitFor(() => expect(fixture.composerProps!.connectedAgents).toEqual([
+      { name: 'max', kind: 'opencode' },
+    ]))
+
+    act(() => (fixture.composerProps!.onSelectAgent as (name: string | null) => void)('max'))
+    expect(fixture.adapter.setKBs).toHaveBeenLastCalledWith(['account:kb:max'])
+
+    fixture.adapter.setKBs.mockClear()
+    applyState({ knowledgeBases: ['account:kb:max'] })
+    view.rerender(<ChatWorkspace />)
+    await act(async () => {})
+    expect(fixture.composerProps!.selectedAgent).toBe('max')
+    // The stale-KB prune must not drop the agent it just selected.
+    expect(fixture.adapter.setKBs).not.toHaveBeenCalled()
   })
 
   it('does not send an unresolved untouched draft', async () => {

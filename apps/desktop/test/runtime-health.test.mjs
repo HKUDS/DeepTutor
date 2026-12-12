@@ -9,9 +9,12 @@ let server;
 let base;
 let status = 200;
 let responseDelay = 0;
+let readinessStatus;
+let lastProbe;
 before(async () => {
   server = http.createServer((request, response) => {
-    const selectedStatus = status;
+    lastProbe = request.url;
+    const selectedStatus = request.url === '/health/ready' ? (readinessStatus ?? status) : status;
     setTimeout(() => { response.writeHead(selectedStatus); response.end('local test'); }, responseDelay);
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -25,6 +28,21 @@ function runtime() {
   instance.state.phase = 'ready';
   return { instance, logs };
 }
+
+
+test('readiness 503 with liveness 200 does not stop an already ready core', async () => {
+  status = 200;
+  readinessStatus = 503;
+  const { instance } = runtime();
+  try {
+    assert.equal(await probe(`${base}/health/ready`), false);
+    for (let index = 0; index < 4; index++) await instance.checkHealth(base);
+    assert.equal(lastProbe, '/health/live');
+    assert.equal(instance.state.phase, 'ready');
+    assert.equal(instance.group.stopping, false);
+    assert.equal(instance.unhealthySince, undefined);
+  } finally { readinessStatus = undefined; }
+});
 
 test('a slow but healthy backend outlives the old 2.5 second deadline', async () => {
   status = 200;
@@ -92,7 +110,7 @@ test('an in-flight probe cannot overwrite a stop or error state', async () => {
   responseDelay = 0;
 });
 
-test('time spent asleep does not count toward the readiness failure deadline', async () => {
+test('time spent asleep does not count toward the liveness failure deadline', async () => {
   status = 503;
   const { instance } = runtime();
   const clock = Date.now;

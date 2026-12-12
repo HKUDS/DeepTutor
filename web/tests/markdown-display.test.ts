@@ -532,3 +532,31 @@ test("appendWithEmphasisRepair leaves non-Chinese replies untouched", () => {
     "text**bold**",
   );
 });
+
+test("normalizeMarkdownForDisplay preserves content inside code spans and fences", () => {
+  const fenced = "```\na\n\n\nb\n```";
+  assert.equal(normalizeMarkdownForDisplay(fenced), fenced);
+
+  const htmlInCode = "```html\n<details><summary></summary></details>\n```";
+  assert.equal(normalizeMarkdownForDisplay(htmlInCode), htmlInCode);
+
+  const inline = "`<input>`";
+  assert.equal(normalizeMarkdownForDisplay(inline), inline);
+});
+
+test("normalizeMarkdownForDisplay keeps ZWJ and ZWNJ in prose", () => {
+  const family = "👨‍👩‍👧‍👦";
+  const persian = "می‌خواهم";
+  assert.equal(normalizeMarkdownForDisplay(family), family);
+  assert.equal(normalizeMarkdownForDisplay(persian), persian);
+});
+
+test("respects long, tilde and streaming code fences with embedded examples", () => {
+  for (const marker of ["````", "~~~"]) {
+    const lines = [marker + "md", "```js", "| a |", "|---|", "| 1 |", "<input>", "", "", "x[1]"];
+    for (const example of [lines, [...lines, marker]]) {
+      const source = example.join("\n");
+      assert.equal(normalizeMarkdownForDisplay(source), source);
+    }
+  }
+});

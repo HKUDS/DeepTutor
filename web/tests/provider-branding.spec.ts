@@ -4,6 +4,7 @@ import { describe, it, expect } from 'vitest'
 import {
   PROVIDER_ICONS,
   providerIconSpec,
+  providerBadge,
   formatProviderLabel,
   formatConfiguredProviderName,
 } from '../lib/provider-branding'
@@ -56,6 +57,13 @@ describe('provider branding', () => {
     for (const id of ['my-gateway', '__proto__', 'constructor', '', null]) {
       expect(providerIconSpec(id)).toBeUndefined()
     }
+  })
+
+  it('marks partner and sponsor providers without labelling unrelated providers', () => {
+    expect(providerBadge('siliconflow')).toBe('Partner')
+    expect(providerBadge('modelgo')).toBe('Sponsor')
+    expect(providerBadge('openai')).toBeUndefined()
+    expect(providerBadge('__proto__')).toBeUndefined()
   })
 
   it('adds Chinese originals once and preserves user account names', () => {

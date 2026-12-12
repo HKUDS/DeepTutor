@@ -28,6 +28,9 @@ class EmbeddingConfig:
     request_timeout: int = 60
     batch_size: int = 10
     batch_delay: float = 0.0
+    # Per-KB LlamaIndex signature width; never changes provider request dimensions.
+    index_dimension: int | None = None
+    index_inference_token: str | None = None
 
 
 _scoped_config: ContextVar[EmbeddingConfig | None] = ContextVar("embedding_config", default=None)

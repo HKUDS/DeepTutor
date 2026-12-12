@@ -302,6 +302,8 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
 .dt-menu-item:hover, .dt-menu-item:focus-visible, .dt-menu-slot :is(a, button):hover { background: var(--accent); outline: none; }
 .dt-menu-item.is-quiet { color: var(--muted-foreground); }
 .dt-menu-item > svg { flex-shrink: 0; opacity: .8; }
+.dt-menu-slot:empty { display: none; }
+.dt-menu-slot:not(:empty) { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
 .dt-menu-slot :is(a, button) { color: var(--foreground) !important; background: transparent; }
 .dt-menu-divider { height: 1px; margin: 6px 4px; background: var(--border); }
 .dt-menu-footer { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 0 8px; font-size: 11.5px; color: var(--muted-foreground); }
@@ -311,8 +313,8 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
    silently made every card entrance use this popover curve. */
 @keyframes dt-popover-in { from { opacity: 0; transform: scale(.97) translateY(-2px); } to { opacity: 1; transform: none; } }
 
-/* ---- Sidebar footer: one generous new-conversation button ------------ */
-.dt-sidebar-footer { flex-shrink: 0; padding: 8px 10px 12px; }
+/* ---- Sidebar footer: new-conversation pill + settings button --------- */
+.dt-sidebar-footer { display: flex; align-items: center; gap: 8px; flex-shrink: 0; padding: 8px 10px 12px; }
 .dt-new-conversation {
   display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 40px;
   border-radius: 999px; background: var(--background); color: var(--foreground);
@@ -323,6 +325,16 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
 .dt-new-conversation:hover { box-shadow: var(--dt-shadow-md); }
 .dt-new-conversation:active { transform: scale(.985); }
 .dt-new-conversation:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.dt-sidebar-settings {
+  display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center;
+  width: 40px; height: 40px; border-radius: 999px;
+  background: var(--background); color: var(--muted-foreground);
+  box-shadow: var(--dt-shadow-sm);
+  transition: box-shadow 160ms var(--dt-ease), transform 160ms var(--dt-ease), color 160ms;
+}
+.dt-sidebar-settings:hover { color: var(--foreground); box-shadow: var(--dt-shadow-md); }
+.dt-sidebar-settings:active { transform: scale(.96); }
+.dt-sidebar-settings:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 
 /* ---- ⌘K command palette --------------------------------------------- */
 .dt-palette-backdrop { position: fixed; inset: 0; z-index: 900; display: flex; justify-content: center; align-items: flex-start; padding: 12vh 16px 16px; background: rgb(15 15 15 / 0.32); animation: dt-fade-in 120ms ease-out; }

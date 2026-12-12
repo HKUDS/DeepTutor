@@ -781,6 +781,14 @@ def test_llm_provider_choices_include_atlascloud() -> None:
     assert llm["atlascloud"]["base_url"] == "https://api.atlascloud.ai/v1"
 
 
+def test_llm_provider_choices_include_modelgo() -> None:
+    llm = {item["value"]: item for item in settings_router._provider_choices()["llm"]}
+
+    assert llm["modelgo"]["label"] == "ModelGo"
+    assert llm["modelgo"]["base_url"] == "https://api.modelgo.ai/v1"
+    assert llm["modelgo"]["base_urls"]["anthropic"] == "https://api.modelgo.ai"
+
+
 def test_llm_provider_choices_include_unifically() -> None:
     llm = {item["value"]: item for item in settings_router._provider_choices()["llm"]}
 

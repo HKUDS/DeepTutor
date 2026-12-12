@@ -7,10 +7,10 @@ import os
 from pathlib import Path
 import re
 import subprocess
-import sys
 import threading
 from typing import Awaitable, Callable
 
+from deeptutor.services.manim_runtime import ManimRuntime, resolve_manim_runtime
 from deeptutor.services.path_service import get_path_service
 
 from .models import RenderedArtifact, RenderResult
@@ -41,7 +41,9 @@ class ManimRenderService:
         *,
         output_dir: str | Path | None = None,
         workspace_root: str | Path | None = None,
+        runtime: ManimRuntime | None = None,
     ) -> None:
+        self.runtime = runtime or resolve_manim_runtime()
         self.turn_id = turn_id
         self.progress_callback = progress_callback
         self.workspace_root = Path(workspace_root).resolve() if workspace_root else None
@@ -142,8 +144,7 @@ class ManimRenderService:
         save_last_frame: bool,
     ) -> None:
         quality_flag = QUALITY_FLAG_MAP.get(quality, "-qm")
-        command = [
-            sys.executable,
+        command = self.runtime.command(
             "-m",
             "manim",
             quality_flag,
@@ -153,7 +154,7 @@ class ManimRenderService:
             str(self.media_dir),
             "--progress_bar",
             "none",
-        ]
+        )
         if save_last_frame:
             command.append("-s")
         else:
@@ -170,6 +171,7 @@ class ManimRenderService:
         # real-time streaming output.
         process = subprocess.Popen(
             command,
+            env=self.runtime.env,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             start_new_session=os.name != "nt",
