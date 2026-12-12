@@ -29,6 +29,7 @@ from pathlib import Path
 import re
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -109,10 +110,7 @@ class _Collection:
         return record
 
     def get_full_list(self, query_params: dict | None = None) -> list[_Record]:
-        return [r for r in self._rows if self._matches(r, query_params)]
-
-    def get_list(self, page: int, per_page: int, query_params: dict | None = None) -> _Result:
-        matched = self.get_full_list(query_params)
+        matched = [r for r in self._rows if self._matches(r, query_params)]
         sort = str((query_params or {}).get("sort") or "")
         if sort:
             for part in reversed(sort.split(",")):
@@ -123,6 +121,10 @@ class _Collection:
                     ),
                     reverse=part.startswith("-"),
                 )
+        return matched
+
+    def get_list(self, page: int, per_page: int, query_params: dict | None = None) -> _Result:
+        matched = self.get_full_list(query_params)
         start = (page - 1) * per_page
         return _Result(matched[start : start + per_page], len(matched))
 
@@ -384,7 +386,7 @@ async def test_get_last_message_reads_only_one_row(fake_pb, monkeypatch, role) -
     expected_filter = 'session_id="s_latest"'
     if role:
         expected_filter += f' && role="{role}"'
-    assert reads == [(1, 1, {"filter": expected_filter, "sort": "-msg_created_at"})]
+    assert reads == [(1, 1, {"filter": expected_filter, "sort": "-msg_created_at,-created,-id"})]
     if role == "system":
         assert last is None
     else:
@@ -393,6 +395,52 @@ async def test_get_last_message_reads_only_one_row(fake_pb, monkeypatch, role) -
         assert last["content"] == ("latest question" if role == "user" else "latest answer")
         if role == "user":
             assert last["metadata"] == {"saved": True}
+
+
+async def test_tied_message_order_is_consistent_across_readers(fake_pb) -> None:
+    store = PocketBaseSessionStore()
+    with as_user("alice"):
+        await store.create_session(session_id="s_tied")
+        # Deliberately disagree with both insertion order and id-only ordering.
+        for mid, created in [("bb", 101), ("zz", 100), ("aa", 101)]:
+            fake_pb.collection("messages").create(
+                {
+                    "id": mid,
+                    "session_id": "s_tied",
+                    "role": "user",
+                    "content": f"message {mid}",
+                    "msg_created_at": 123.0,
+                    "created": created,
+                }
+            )
+
+        for read in (store.get_messages, store.get_messages_for_sources):
+            assert [row["id"] for row in await read("s_tied")] == ["zz", "aa", "bb"]
+        assert (await store.get_last_message("s_tied"))["id"] == "bb"
+        assert (await store.get_last_message("s_tied", role="user"))["id"] == "bb"
+        [summary] = await store.get_session_summaries(["s_tied"])
+        assert summary["last_message"] == "message bb"
+        [match] = (await store.search_sessions("message"))["sessions"]
+        assert match["match_message_id"] == "bb"
+        assert match["last_message"] == "message bb"
+
+
+async def test_message_writes_preserve_order_with_a_frozen_clock(fake_pb, monkeypatch) -> None:
+    monkeypatch.setattr(
+        "deeptutor.services.session.pocketbase_store.time", SimpleNamespace(time=lambda: 123.0)
+    )
+    store = PocketBaseSessionStore()
+    with as_user("alice"):
+        session = await store.create_session(session_id="s_tick")
+        for content in ("first", "second", "third"):
+            await store.add_message(session["id"], "user", content)
+
+        first, second, third = fake_pb.collection("messages").get_full_list()
+        first.created = second.created = third.created = 123.0
+        first.id = "zzz"
+        last = await store.get_last_message(session["id"])
+        assert last["content"] == "third"
+        assert first.msg_created_at < second.msg_created_at < third.msg_created_at
 
 
 async def test_get_last_message_does_not_read_another_users_messages(fake_pb, monkeypatch) -> None:

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from deeptutor.services.parsing import cache
 
@@ -93,6 +93,13 @@ def test_load_ir_absolutizes_relative_img_paths(tmp_path: Path) -> None:
     # Non-str entries are skipped instead of exploding the whole list.
     assert blocks[5]["img_path"] == 42
     assert blocks[6] == {"type": "text", "text": "t"}
+
+
+def test_img_paths_preserve_a_windows_root_without_a_drive(monkeypatch) -> None:
+    monkeypatch.setattr(cache, "Path", PureWindowsPath)
+    blocks = [{"img_path": "/abs/already.png"}, {"img_path": "images/fig1.png"}]
+    cache._absolutize_img_paths(blocks, PureWindowsPath("D:/cache"))
+    assert blocks == [{"img_path": "/abs/already.png"}, {"img_path": r"D:\cache\images\fig1.png"}]
 
 
 def test_load_ir_markdown_only(tmp_path: Path) -> None:

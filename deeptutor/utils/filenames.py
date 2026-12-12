@@ -6,12 +6,29 @@ behind the official Docker deployment): a longer name makes ``open`` or
 is the one owner of that limit.
 """
 
+import mimetypes
+from pathlib import PurePath
 import re
 
 _UNSAFE_CHARS = re.compile(r'[<>:"/\\|?*]')
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 
 NAME_MAX_BYTES = 255
+
+# Windows may lack the Office associations or register EPUB as application/epub.
+# Keep the type stable from discovery through publication and reading.
+_DOCUMENT_TYPES = {
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".epub": "application/epub+zip",
+}
+
+
+def file_mime_type(filename: str) -> str:
+    """Return the display type for a filename, without changing the OS MIME table."""
+    known = _DOCUMENT_TYPES.get(PurePath(filename).suffix.lower())
+    return known or mimetypes.guess_type(filename)[0] or "application/octet-stream"
 
 
 def safe_filename(name: str) -> str:
