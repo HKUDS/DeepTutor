@@ -15,11 +15,12 @@ from pathlib import Path
 import pytest
 
 from deeptutor.runtime.registry.tool_registry import ToolRegistry
-from deeptutor.services.mcp.config import MCPServerConfig
+from deeptutor.services.mcp.config import MCPConfig, MCPServerConfig
 from deeptutor.services.mcp.manager import (
     SHARED_OWNER,
     MCPConnectionManager,
     MCPToolAdapter,
+    _ServerConnection,
 )
 
 
@@ -222,6 +223,63 @@ async def test_an_idle_scope_is_dropped_when_another_arrives(
 
 
 @pytest.mark.asyncio
+async def test_eviction_preserves_the_lock_for_queued_reloads(
+    manager: MCPConnectionManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from deeptutor.services.mcp import manager as manager_module
+
+    _write_user_servers("u_ada", one="https://one.example/mcp")
+    _write_user_servers("u_bob", two="https://two.example/mcp")
+    await manager.ensure_scope("u_ada")
+    monkeypatch.setattr(manager_module, "_SCOPE_IDLE_TTL_S", -1.0)
+
+    disconnecting = asyncio.Event()
+    finish_eviction = asyncio.Event()
+    reloading = asyncio.Event()
+    finish_reload = asyncio.Event()
+    order: list[str] = []
+    disconnect = manager._disconnect
+    sync = manager._sync_to_config
+
+    async def pause_eviction(conn: _ServerConnection) -> None:
+        if conn.owner == "u_ada":
+            disconnecting.set()
+            await finish_eviction.wait()
+        await disconnect(conn)
+
+    async def track_reloads(config: MCPConfig, *, owner: str = SHARED_OWNER) -> None:
+        if owner != "u_ada":
+            await sync(config, owner=owner)
+            return
+        order.append("start")
+        if not reloading.is_set():
+            reloading.set()
+            await finish_reload.wait()
+        await sync(config, owner=owner)
+        order.append("end")
+
+    monkeypatch.setattr(manager, "_disconnect", pause_eviction)
+    monkeypatch.setattr(manager, "_sync_to_config", track_reloads)
+    try:
+        async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
+            eviction = tasks.create_task(manager.ensure_scope("u_bob"))
+            await disconnecting.wait()
+            tasks.create_task(manager.reload_scope("u_ada"))
+            await asyncio.sleep(0)  # Let the first reload queue on the eviction lock.
+            finish_eviction.set()
+            await eviction
+            await reloading.wait()
+            tasks.create_task(manager.reload_scope("u_ada"))
+            await asyncio.sleep(0)  # Give the second reload an opportunity to acquire it.
+            finish_reload.set()
+    finally:
+        finish_eviction.set()
+        await manager.shutdown()
+
+    assert order == ["start", "end", "start", "end"]
+
+
+@pytest.mark.asyncio
 async def test_the_scope_count_is_bounded(
     manager: MCPConnectionManager, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -268,8 +326,11 @@ async def test_one_owners_slow_connect_does_not_serialise_another(
 async def test_shutdown_closes_every_scope(manager: MCPConnectionManager) -> None:
     _write_user_servers("u_ada", one="https://one.example/mcp")
     await manager.ensure_scope("u_ada")
+    task = manager._connections[("u_ada", "one")].task
+    assert task is not None and not task.done()
 
     await manager.shutdown()
 
+    assert task.done()
     assert manager._connections == {}
     assert manager.adapters_for("u_ada") == []
