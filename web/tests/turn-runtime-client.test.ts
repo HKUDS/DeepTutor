@@ -761,3 +761,13 @@ test("a null resume cursor does not replay the next start_turn", () => {
   );
   client.stop();
 });
+
+test("an active turn stops reconnecting after repeated handshake failures", () => {
+  const { client, scheduler } = harness({ factoryFailures: Infinity });
+  client.setResumeCursor("turn-1", 0);
+  client.connect();
+
+  for (let attempt = 0; attempt < 20; attempt += 1) scheduler.runNext();
+
+  assert.equal(client.state, "idle");
+});
