@@ -2588,6 +2588,7 @@ CONFIGURABLE_BUILTIN_TOOL_NAMES: tuple[str, ...] = (
     "knowledge_frontier",
     "read_source",
     "propose_book_edit",
+    "propose_calendar_plan",
     "read_memory",
     "write_memory",
     "learning_status",

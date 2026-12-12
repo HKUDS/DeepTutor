@@ -57,7 +57,7 @@ MAX_PARALLEL_TOOL_CALLS = 15
 # committed: a model that poses a question and shows it in one round would
 # otherwise have its card bound before the question existed, so the card could
 # not carry the persisted version of it.
-PAUSE_LAST_TOOLS = frozenset({"ask_user", "workspace_export"})
+PAUSE_LAST_TOOLS = frozenset({"ask_user", "workspace_export", "propose_calendar_plan"})
 
 
 KwargAugmenter = Callable[[str, dict[str, Any], UnifiedContext], dict[str, Any]]
