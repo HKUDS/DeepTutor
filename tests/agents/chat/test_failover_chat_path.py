@@ -125,6 +125,27 @@ async def test_rate_limited_primary_continues_on_the_declared_backup() -> None:
     assert "provider_failover" in codes
 
 
+@pytest.mark.asyncio
+async def test_native_tool_retry_does_not_send_empty_effort_to_raw_backup() -> None:
+    from unittest.mock import AsyncMock
+
+    from deeptutor.runtime.agentic.client import _ProviderOpenAIAdapter
+    from deeptutor.services.llm.request_compat import without_reasoning_effort
+
+    primary = failover.Candidate("primary", "m1", None)  # type: ignore[arg-type]
+    backup = failover.Candidate("backup", "m2", None)  # type: ignore[arg-type]
+    create = AsyncMock()
+    raw = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    native = _ProviderOpenAIAdapter(object(), "high")
+    client = ChainClient([primary, backup], [native, raw], owner_id="u1")
+    tools = [{"type": "function", "function": {"name": "search"}}]
+    retry = without_reasoning_effort({"tools": tools, "reasoning_effort": "high"}, client=client)
+    assert retry and retry["reasoning_effort"] == ""
+    assert client.advance() is backup
+    await client.chat.completions.create(**retry)
+    create.assert_awaited_once_with(tools=tools)
+
+
 def test_chain_starts_from_the_turn_model_not_the_catalog_default(monkeypatch) -> None:
     """A per-turn model choice must stay the primary of the chain.
 

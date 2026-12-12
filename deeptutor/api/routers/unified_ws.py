@@ -20,6 +20,7 @@ from deeptutor.api.contracts.turn_protocol import (
     ClientCommand,
     StartTurnCommand,
 )
+from deeptutor.services.model_selection.llm import composer_reasoning
 from deeptutor.services.session.protocol import NoLlmAccess
 from deeptutor.services.workspace.models import WorkspaceError
 
@@ -177,6 +178,7 @@ async def unified_websocket(ws: WebSocket) -> None:
         await stop_subscription(key)
         subscription_tasks[key] = asyncio.create_task(_forward())
 
+    reasoning_token = composer_reasoning.set(True)
     try:
         while not closed:
             raw = await ws.receive_text()
@@ -389,6 +391,7 @@ async def unified_websocket(ws: WebSocket) -> None:
         logger.error("Unified WS error: %s", exc, exc_info=True)
         await send_error(str(exc), error_code="internal_error", retryable=True)
     finally:
+        composer_reasoning.reset(reasoning_token)
         closed = True
         for key in list(subscription_tasks):
             await stop_subscription(key)

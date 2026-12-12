@@ -4043,6 +4043,47 @@ async def test_reasoning_effort_tools_rejection_drops_reasoning_effort_and_keeps
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("partial", [False, True])
+async def test_native_tool_retry_suppresses_turn_effort_on_first_read(monkeypatch, partial):
+    from deeptutor.runtime.agentic.client import _ProviderOpenAIAdapter
+    from deeptutor.services.llm.provider_core.base import LLMResponse
+
+    seen = []
+
+    class Provider:
+        async def chat_stream(self, **kwargs):
+            seen.append((kwargs["reasoning_effort"], bool(kwargs["tools"])))
+            if len(seen) == 1:
+                if partial:
+                    await kwargs["on_content_delta"]("Partial reply")
+                return LLMResponse(
+                    content="reasoning_effort is not supported with tools", finish_reason="error"
+                )
+            return LLMResponse(content="Found it.")
+
+    client = _ProviderOpenAIAdapter(Provider(), "high")
+    pipeline = AgenticChatPipeline(language="en")
+    pipeline.registry = _Registry()
+    monkeypatch.setattr(pipeline, "_compose_enabled_tools", lambda _context: ["web_search"])
+    monkeypatch.setattr(pipeline, "_build_openai_client", lambda: client)
+    monkeypatch.setattr(
+        pipeline,
+        "_completion_kwargs",
+        lambda max_tokens=4096: {"max_completion_tokens": max_tokens, "reasoning_effort": "high"},
+    )
+    context = UnifiedContext(session_id="native-retry", user_message="Search for deep tutor")
+    if partial:
+        with pytest.raises(LLMProviderError, match="reasoning_effort"):
+            await pipeline.run(context, StreamBus())
+        assert seen == [("high", True)]
+        return
+
+    events = await _run(pipeline, context)
+    assert seen == [("high", True), ("", True)]
+    assert "Found it." in _contents(events)
+
+
+@pytest.mark.asyncio
 async def test_ask_user_pause_resumes_and_streams_interleaved(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

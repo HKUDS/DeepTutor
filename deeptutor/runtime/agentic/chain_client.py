@@ -55,6 +55,10 @@ class ChainClient:
         return self._candidates[self._index]
 
     @property
+    def _has_reasoning_default(self) -> bool:
+        return getattr(self._clients[self._index], "_has_reasoning_default", False) is True
+
+    @property
     def remaining(self) -> int:
         return len(self._candidates) - self._index - 1
 
@@ -68,6 +72,9 @@ class ChainClient:
         if self._index > 0 and isinstance(kwargs.get("messages"), list):
             # Another provider's private replay state must not reach this one.
             kwargs["messages"] = failover.drop_foreign_message_state(kwargs["messages"])
+        # A retry can switch from a native adapter to a raw SDK client.
+        if kwargs.get("reasoning_effort") == "" and not self._has_reasoning_default:
+            kwargs.pop("reasoning_effort")
         response = await self._clients[self._index].chat.completions.create(**kwargs)
         # Reaching a provider successfully clears its failure ladder, so the
         # cooldown does not escalate after a recovered blip.

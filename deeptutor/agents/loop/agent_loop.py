@@ -926,7 +926,7 @@ class AgentLoop:
             kwargs["stream_options"] = {"include_usage": True}
         if tool_schemas:
             if self._drop_reasoning_effort_with_tools:
-                trimmed = without_reasoning_effort(kwargs)
+                trimmed = without_reasoning_effort(kwargs, client=self.client)
                 if trimmed is not None:
                     kwargs = trimmed
             kwargs["tools"] = tool_schemas
@@ -1109,6 +1109,7 @@ class AgentLoop:
                     await task
 
             response_stream = None
+            received_chunk = False
             try:
                 sent_content = [message.get("content") for message in kwargs["messages"]]
                 sent_had_images = has_image_parts(kwargs["messages"])
@@ -1140,6 +1141,7 @@ class AgentLoop:
                         if "content" in accepted and accepted["content"] is not sent:
                             original["content"] = accepted["content"]
                 async for chunk in _bounded_stream_chunks(response_stream):
+                    received_chunk = True
                     usage = getattr(chunk, "usage", None)
                     if usage is not None:
                         usage_seen = usage
@@ -1280,6 +1282,17 @@ class AgentLoop:
                     )
                 raise
             except Exception as exc:
+                # Native providers may reject the request on the first read.
+                # Never replay a stream once it has produced a chunk.
+                if (
+                    response_stream is not None
+                    and not received_chunk
+                    and attempt < len(_PROVIDER_RETRY_DELAYS)
+                ):
+                    retry_kwargs = self._tool_effort_retry(kwargs, exc)
+                    if retry_kwargs is not None:
+                        kwargs = retry_kwargs
+                        continue
                 if not is_transient_transport_error(exc):
                     if text_parts or reasoning_parts:
                         messages.append(
@@ -1620,6 +1633,24 @@ class AgentLoop:
         response = await self.client.chat.completions.create(**request)
         return _single_chunk_stream(response)
 
+    def _tool_effort_retry(self, kwargs: dict[str, Any], exc: Exception) -> dict[str, Any] | None:
+        if (
+            self._drop_reasoning_effort_with_tools
+            or not kwargs.get("tools")
+            or not is_reasoning_effort_tools_incompatible(exc)
+        ):
+            return None
+        retry = without_reasoning_effort(kwargs, client=self.client)
+        if retry is not None:
+            self._drop_reasoning_effort_with_tools = True
+            logger.warning(
+                "provider rejected tools with reasoning_effort for model=%s; "
+                "retrying without reasoning_effort while keeping tools. error=%s",
+                kwargs.get("model"),
+                logged_error_text(exc),
+            )
+        return retry
+
     async def _create_response_stream(
         self,
         kwargs: dict[str, Any],
@@ -1650,22 +1681,11 @@ class AgentLoop:
                 return await self._create_response_stream(
                     retry_kwargs, trace_meta, stage, request_source=request_source
                 )
-            if kwargs.get("tools") and is_reasoning_effort_tools_incompatible(exc):
-                # Some endpoints reject ``reasoning_effort`` together with
-                # ``tools`` even though native tool calling works without it
-                # (#2439). Drop ``reasoning_effort`` first so tools stay intact.
-                retry_kwargs = without_reasoning_effort(kwargs)
-                if retry_kwargs is not None:
-                    self._drop_reasoning_effort_with_tools = True
-                    logger.warning(
-                        "provider rejected tools with reasoning_effort for model=%s; "
-                        "retrying without reasoning_effort while keeping tools. error=%s",
-                        kwargs.get("model"),
-                        logged_error_text(exc),
-                    )
-                    return await self._create_response_stream(
-                        retry_kwargs, trace_meta, stage, request_source=request_source
-                    )
+            retry_kwargs = self._tool_effort_retry(kwargs, exc)
+            if retry_kwargs is not None:
+                return await self._create_response_stream(
+                    retry_kwargs, trace_meta, stage, request_source=request_source
+                )
             if kwargs.get("tools") and is_tool_schema_unsupported(exc):
                 # Capture the provider's raw rejection body. Without it there is
                 # no way to tell *which* parameter/shape a new model family

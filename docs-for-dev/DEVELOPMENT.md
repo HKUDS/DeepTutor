@@ -104,8 +104,10 @@ from the repository root and avoid personal machine paths.
 Language-model settings can store `enabled_reasoning_efforts` on each model.
 This list controls choices in the conversation composer, including Chat, Deep
 Research, Question Generation, and Deep Solve; it does not set a fixed effort
-for every request. An empty list leaves requests on the provider default. Interactive capability turns use provider defaults when no effort is selected;
-background and indexing callers retain the legacy default. A conversation's explicit choice is checked against
+for every request. In the web composer, Auto leaves the effort
+unset so the provider chooses. CLI and SDK calls without a reasoning override
+keep the configured model default, as do background and indexing requests.
+A conversation's explicit choice is checked against
 the enabled list and any managed catalog declaration before dispatch. Manually
 selecting a level is not evidence that an API endpoint supports it. Known native
 MiniMax M4 and M3.1-Flash connections expose only low, medium, high, xhigh, and

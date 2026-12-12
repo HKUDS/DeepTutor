@@ -880,7 +880,16 @@ async def test_native_pool_keeps_efforts_local_without_extra_transports(monkeypa
         assert not closed
         for client in (high, auto, low, high):
             await client.chat.completions.create(messages=[{"role": "user", "content": "Test"}])
-        assert seen == ["high", "", "low", "high"]
+        from deeptutor.services.llm.request_compat import without_reasoning_effort
+
+        request = {"tools": [{"type": "function"}], "reasoning_effort": "high"}
+        retry = without_reasoning_effort(request, client=high)
+        assert retry and retry["tools"] == request["tools"]
+        assert without_reasoning_effort(retry, client=high) is None
+        await high.chat.completions.create(**retry)
+        await high.chat.completions.create(**request)
+        assert seen == ["high", "", "low", "high", "", "high"]
+        assert without_reasoning_effort({"tools": request["tools"]}, client=high) == retry
     finally:
         await agentic_client.close_agentic_client_pool()
     assert closed == [True] * (2 if rotating else 1)

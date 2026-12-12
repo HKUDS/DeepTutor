@@ -257,6 +257,9 @@ class _KeyRotatingClient:
     def __init__(self, key_pool: KeyPool, clients: dict[str, Any]) -> None:
         self._key_pool = key_pool
         self._clients = clients
+        self._has_reasoning_default = any(
+            getattr(client, "_has_reasoning_default", False) for client in clients.values()
+        )
         self._threads_session_id = any(
             getattr(client, "_threads_session_id", False) for client in clients.values()
         )
@@ -512,6 +515,7 @@ class _ProviderOpenAIAdapter:
     def __init__(self, provider: Any, reasoning_effort: str | None = None):
         self._provider = provider
         self._reasoning_effort = reasoning_effort
+        self._has_reasoning_default = reasoning_effort is not None
         self._threads_session_id = provider.__class__.__name__ != "AnthropicProvider"
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create_completion))
 

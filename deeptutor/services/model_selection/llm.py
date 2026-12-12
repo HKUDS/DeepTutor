@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
@@ -11,6 +12,11 @@ from deeptutor.services.provider_registry import find_by_name
 
 # Re-exported for existing service-layer importers: the canonical
 # reasoning-effort vocabulary lives in ``deeptutor.core.reasoning_efforts``.
+
+
+# Web turns have a composer where omitting the effort means Auto. CLI and
+# SDK calls have no such implicit choice. The turn task inherits this scope.
+composer_reasoning = ContextVar("composer_reasoning", default=False)
 
 
 @dataclass(frozen=True, slots=True)
