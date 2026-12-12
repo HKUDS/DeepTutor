@@ -67,6 +67,30 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def normalize_branch_parent(value: Any) -> tuple[bool, int | str | None]:
+    """Normalize a turn parent id without discarding PocketBase record ids.
+
+    Returns ``(explicit, normalized)``. Numeric strings become integers because
+    SQLite rowids travel as strings through JSON; opaque strings stay strings.
+    Empty or invalid values clear the explicit flag so the store auto-appends.
+    """
+    if value is None:
+        return True, None
+    if isinstance(value, bool):
+        return False, None
+    if isinstance(value, int):
+        return True, value
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return False, None
+        try:
+            return True, int(text)
+        except ValueError:
+            return True, text
+    return False, None
+
+
 class TurnExecutor:
     if TYPE_CHECKING:
         store: SessionStoreProtocol
@@ -284,13 +308,9 @@ class TurnExecutor:
             if execution.replace_assistant_message_id is not None:
                 branch_parent_id = payload["regenerated_from_message_id"]
             elif branch_parent_explicit:
-                try:
-                    branch_parent_id = (
-                        int(branch_parent_raw) if branch_parent_raw is not None else None
-                    )
-                except (TypeError, ValueError):
-                    branch_parent_id = None
-                    branch_parent_explicit = False
+                branch_parent_explicit, branch_parent_id = normalize_branch_parent(
+                    branch_parent_raw
+                )
             else:
                 branch_parent_id = None
             notebook_references = payload.get("notebook_references", []) or []

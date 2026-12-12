@@ -1039,7 +1039,7 @@ export default function ChatWorkspace() {
   );
   /** Delete a turn and release any side-chat tab the server detached from it. */
   const handleDeleteTurn = useCallback(
-    async (messageId: number) => {
+    async (messageId: number | string) => {
       const { detachedThreadIds, deletedMessageIds } = await deleteTurn(messageId);
       for (const threadSessionId of detachedThreadIds) {
         // A turn delete removes a user row and its assistant row. Only forget

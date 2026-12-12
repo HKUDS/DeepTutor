@@ -1541,7 +1541,14 @@
         "properties": {
           "selected_branches": {
             "additionalProperties": {
-              "type": "integer"
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "string"
+                }
+              ]
             },
             "title": "Selected Branches",
             "type": "object"
@@ -13575,6 +13582,9 @@
             "anyOf": [
               {
                 "type": "integer"
+              },
+              {
+                "type": "string"
               },
               {
                 "type": "null"
@@ -55170,7 +55180,7 @@
             "required": true,
             "schema": {
               "title": "Message Id",
-              "type": "integer"
+              "type": "string"
             }
           },
           {

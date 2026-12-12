@@ -1,6 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildVisiblePath } from '../lib/message-branches'
+import {
+  buildVisiblePath,
+  normalizeBranchSelections,
+  persistedBranchSelections,
+} from '../lib/message-branches'
 
 type TreeMessage = {
   id: number
@@ -69,4 +73,43 @@ test("long continuations remain visible without overflowing the call stack", () 
   assert.equal(result.messages[0].id, 1)
   assert.equal(result.messages.at(-1)?.id, 5000)
   assert.deepEqual(buildVisiblePath([...chain, newerShortBranch], { null: 6000 }).messages, [newerShortBranch])
+})
+
+test("PocketBase string ids keep an explicit branch selection", () => {
+  const messages = [
+    { id: 'root', role: 'user', content: 'root', parentMessageId: null },
+    { id: 'left', role: 'assistant', content: 'left', parentMessageId: 'root' },
+    { id: 'right', role: 'assistant', content: 'right', parentMessageId: 'root' },
+    { id: 'tail', role: 'user', content: 'tail', parentMessageId: 'right' },
+  ] as unknown as TreeMessage[]
+
+  const visible = buildVisiblePath(
+    messages,
+    { root: 'right' } as unknown as Record<string, number>,
+  )
+  assert.deepEqual(
+    visible.messages.map(message => message.content),
+    ['root', 'right', 'tail'],
+  )
+})
+
+test("branch selection normalization keeps PocketBase ids and drops optimistic rows", () => {
+  assert.deepEqual(
+    normalizeBranchSelections({
+      null: 'right',
+      root: 'left',
+      optimistic: -4,
+      zero: 0,
+      empty: '',
+    }),
+    { null: 'right', root: 'left' } as unknown as Record<string, number>,
+  )
+  assert.deepEqual(
+    persistedBranchSelections({
+      null: 'right',
+      optimistic: -4,
+      zero: 0,
+    } as unknown as Record<string, number>),
+    { null: 'right' } as unknown as Record<string, number>,
+  )
 })

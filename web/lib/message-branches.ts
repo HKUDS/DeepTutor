@@ -22,7 +22,7 @@ export interface BranchMessage {
 
 const ROOT_KEY = 'null'
 
-function parentKey(id: number | null | undefined): string {
+function parentKey(id: number | string | null | undefined): string {
   return id == null ? ROOT_KEY : String(id)
 }
 
@@ -33,14 +33,13 @@ function parentKey(id: number | null | undefined): string {
 const OPTIMISTIC_RANK_OFFSET = 1e15
 
 function siblingRank(message: BranchMessage): number {
-  // Optimistic, in-flight messages get a negative ``id`` on the client
-  // (``-Date.now()``) and must be treated as the freshest sibling so the
-  // bubble the user just submitted stays visible. Among optimistic rows,
-  // the *more recent* one (more negative id) must rank higher so that a
-  // second optimistic send doesn't get hidden by the first. Persisted
-  // messages keep their natural id-ordered rank.
-  const id = message.id ?? 0
-  return id < 0 ? OPTIMISTIC_RANK_OFFSET - id : id
+  // PocketBase ids are opaque strings. The server already returns messages in
+  // creation order, so a stable sort (all ranks equal) preserves it. Numeric
+  // ids keep their natural order, and optimistic negative ids rank newest.
+  const id = message.id as unknown as number | string | undefined
+  if (typeof id === "string") return 0
+  const numeric = id ?? 0
+  return numeric < 0 ? OPTIMISTIC_RANK_OFFSET - numeric : numeric
 }
 
 /** Parent key the visible-path walk should start from.
@@ -171,8 +170,11 @@ export function buildVisiblePath<T extends BranchMessage>(
       chosen = children[0]
     } else {
       const selectedId = selection[currentParent]
-      const selected =
-        selectedId !== undefined ? children.find(c => c.id === selectedId) : undefined
+      // String comparison keeps SQLite numeric ids and PocketBase string ids
+      // addressing the same child.
+      const selected = selectedId !== undefined
+        ? children.find(c => c.id !== undefined && String(c.id) === String(selectedId))
+        : undefined
       if (selected) {
         chosen = selected
       } else {
@@ -209,13 +211,33 @@ export function buildVisiblePath<T extends BranchMessage>(
   return { messages: visible, siblingsByMessageId }
 }
 
+/** A persisted message id: SQLite uses positive integers, PocketBase strings. */
+function persistedBranchId(id: unknown): number | string | null {
+  if (typeof id === "number") {
+    return Number.isInteger(id) && id > 0 ? id : null
+  }
+  return typeof id === "string" && id.length > 0 ? id : null
+}
+
 /** Branch picks safe to persist — optimistic (negative) ids are client-only. */
 export function persistedBranchSelections(
   selections: Record<string, number>
 ): Record<string, number> {
   const result: Record<string, number> = {}
   for (const [key, id] of Object.entries(selections)) {
-    if (Number.isInteger(id) && id > 0) result[key] = id
+    const persisted = persistedBranchId(id)
+    if (persisted !== null) result[key] = persisted as unknown as number
+  }
+  return result
+}
+
+/** Normalize the server's persisted branch map (SQLite numbers, PocketBase strings). */
+export function normalizeBranchSelections(value: unknown): Record<string, number> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {}
+  const result: Record<string, number> = {}
+  for (const [key, id] of Object.entries(value as Record<string, unknown>)) {
+    const persisted = persistedBranchId(id)
+    if (persisted !== null) result[key] = persisted as unknown as number
   }
   return result
 }
@@ -228,13 +250,13 @@ export function persistedBranchSelections(
  */
 export function selectChildBranch(
   selectedBranches: Record<string, number>,
-  parentId: number | null,
-  childId: number
+  parentId: number | string | null,
+  childId: number | string
 ): Record<string, number> {
   return {
     ...selectedBranches,
     [parentKey(parentId)]: childId,
-  }
+  } as Record<string, number>
 }
 
 /**
