@@ -1956,6 +1956,9 @@ class ResearchPipeline:
                     # ``final_meta`` here would stream a failed attempt and
                     # make a clean retry impossible without duplicated prose.
                     final_meta=None,
+                    # The final label begins a section and does not confirm it
+                    # has finished. Give the provider its configured idle budget.
+                    use_short_final_idle_timeout=False,
                 )
                 resolved_label, body = _recover_report_step_reply(
                     step,
@@ -2316,6 +2319,7 @@ class ResearchPipeline:
         reasoning_effort: str | None = None,
         final_meta: dict[str, Any] | None = None,
         eager_sub_trace: bool = True,
+        use_short_final_idle_timeout: bool = True,
     ) -> LabeledStepResult:
         """Research-flavoured thin wrapper over :func:`run_labeled_step`."""
         if max_tokens is None:
@@ -2337,6 +2341,7 @@ class ResearchPipeline:
             usage=self.usage,
             final_meta=final_meta,
             eager_sub_trace=eager_sub_trace,
+            use_short_final_idle_timeout=use_short_final_idle_timeout,
         )
 
     # ------------------------------------------------------------------

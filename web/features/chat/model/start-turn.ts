@@ -6,6 +6,8 @@ import type {
   MemoryReferences,
   NotebookReference,
   OutgoingAttachment,
+  ParentMessageId,
+  RegeneratedFromMessageId,
   ReadingReference,
   ReadingViewport,
   TimedMediaViewport,
@@ -54,10 +56,10 @@ export interface StartTurnInput {
   readingViewport?: ReadingViewport | null;
   timedMediaId?: string | null;
   timedMediaViewport?: TimedMediaViewport | null;
-  parentMessageId?: number | null;
+  parentMessageId?: ParentMessageId;
   persistUserMessage?: boolean;
   regenerate?: boolean;
-  regeneratedFromMessageId?: number | null;
+  regeneratedFromMessageId?: RegeneratedFromMessageId;
   supersededTurnId?: string | null;
   followupQuestionContext?: Record<string, unknown> | null;
   selectionTutorContext?: Record<string, unknown> | null;
