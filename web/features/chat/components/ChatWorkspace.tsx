@@ -31,6 +31,7 @@ import {
   AlertCircle,
   NotebookPen,
   PenLine,
+  Reply,
   RotateCcw,
   X,
 } from "lucide-react";
@@ -39,7 +40,8 @@ import type { SelectedRecord } from "@/lib/notebook-selection-types";
 import type { SelectedHistorySession } from "@/components/chat/HistorySessionPicker";
 import type { SelectedQuestionEntry } from "@/components/chat/QuestionBankPicker";
 import ChatComposer from "@/components/chat/home/ChatComposer";
-import { ChatMessageList } from "@/features/chat/messages";
+import { QuotedPassage } from "@/components/chat/home/QuotedPassage";
+import { ChatMessageList, RoughActionButton } from "@/features/chat/messages";
 import { TurnNavigator } from "@/components/chat/home/TurnNavigator";
 import SessionLoadingView from "@/components/chat/home/SessionLoadingView";
 import {
@@ -2091,23 +2093,53 @@ export default function ChatWorkspace() {
       .catch(() => undefined);
   }, []);
 
-  // A finished turn taken back into the composer. What is sent next is a new
-  // attempt at that turn — a sibling under the same parent, so the earlier
-  // attempt stays as a version to switch back to — sent with whatever the
-  // composer holds now, edits and all.
-  const [retryingTurn, setRetryingTurn] = useState<{
-    sessionKey: string;
-    parentMessageId: MessageId | null;
-  } | null>(null);
-  const retrying =
-    retryingTurn?.sessionKey === state.sessionKey ? retryingTurn : null;
+  // Retry creates a sibling turn. Reply quotes an answer on the current
+  // branch instead, so the two actions must never be active together.
+  const [composerTarget, setComposerTarget] = useState<
+    | { kind: "retry"; sessionKey: string; parentMessageId: MessageId | null }
+    | { kind: "reply"; sessionKey: string; quote: QuotePendingAttachment }
+    | null
+  >(null);
+  const target =
+    composerTarget?.sessionKey === state.sessionKey ? composerTarget : null;
+  const retrying = target?.kind === "retry" ? target : null;
+  const replyQuote =
+    !awaitingUserReply && target?.kind === "reply" ? target.quote : null;
+  const replyAction = useCallback(
+    ({ content }: { content: string }) => (
+      <RoughActionButton
+        icon={Reply}
+        label={t("Reply to this answer")}
+        onClick={() => {
+          const quote = quoteAttachment(content);
+          if (!quote) return;
+          if (quote.text.length < content.trim().length) {
+            notify(
+              t("Only the first {{limit}} characters of this answer are quoted.", {
+                limit: Array.from(quote.text).length,
+              }),
+            );
+          }
+          setComposerTarget({
+            kind: "reply",
+            sessionKey: state.sessionKey,
+            quote,
+          });
+          dismissSelectedPassage();
+          focusComposerRef.current?.();
+        }}
+      />
+    ),
+    [dismissSelectedPassage, state.sessionKey, t],
+  );
   const handleRetryTurn = useCallback(
     (user: {
       content: string;
       parentMessageId?: MessageId | null;
       attachments?: { type?: string; base64?: string; extracted_text?: string }[];
     }) => {
-      setRetryingTurn({
+      setComposerTarget({
+        kind: "retry",
         sessionKey: state.sessionKey,
         parentMessageId: user.parentMessageId ?? null,
       });
@@ -2199,6 +2231,13 @@ export default function ChatWorkspace() {
       }
 
       let extraAttachments = attachments.map(toOutgoingAttachment);
+      // A manually selected passage may already quote this entire answer.
+      if (
+        replyQuote &&
+        !attachments.some((a) => isQuoteAttachment(a) && a.text === replyQuote.text)
+      ) {
+        extraAttachments.unshift(toOutgoingAttachment(replyQuote));
+      }
       let config: Record<string, unknown> | undefined;
 
       if (isQuizMode) {
@@ -2296,10 +2335,12 @@ export default function ChatWorkspace() {
         if (queueMessage(messageContent, send, plainWords, targetKey) === false) return false;
       } else {
         if (await sendMessage(...send) === false) return false;
-        if (displayedKeyRef.current === targetKey) setRetryingTurn(null);
       }
       // A different conversation may own the composer after an async save.
       if (displayedKeyRef.current !== targetKey) return true;
+      if (replyQuote || (retrying && !state.isStreaming)) {
+        setComposerTarget((current) => (current === target ? null : current));
+      }
       setKBs(retainedKnowledgeBases(state.knowledgeBases, agentRefSet, resourceReuse.policy));
       if (!resourceReuse.policy.persona) setPersonaSelection("");
       setResourceSelection({skills: resourceReuse.policy.skills ? state.resourceSelection.skills : [], mcp: resourceReuse.policy.mcp ? state.resourceSelection.mcp : []});
@@ -2347,7 +2388,9 @@ export default function ChatWorkspace() {
       selectedQuestionEntries.length,
       sendMessage,
       queueMessage,
+      replyQuote,
       retrying,
+      target,
       shouldAutoScrollRef,
       state.isStreaming,
       state.sessionKey,
@@ -2925,6 +2968,7 @@ export default function ChatWorkspace() {
                         sessionId={state.sessionId}
                         language={state.language}
                         onCopyAssistantMessage={copyAssistantMessage}
+                        assistantActions={awaitingUserReply ? undefined : replyAction}
                         onRegenerateMessage={handleRegenerateMessage}
                         canResendLastTurn={state.lastTurnFailed}
                         onResendLastTurn={handleResendMessage}
@@ -3154,7 +3198,12 @@ export default function ChatWorkspace() {
                 focusInputRef={focusComposerRef}
                 queueWhileStreaming
                 inputHeader={
-                  retrying ? (
+                  replyQuote ? (
+                    <QuotedPassage
+                      quote={replyQuote.text}
+                      onRemove={() => setComposerTarget(null)}
+                    />
+                  ) : retrying ? (
                     <div className="flex items-center gap-2 px-4 pt-3 text-[12.5px]">
                       <RotateCcw
                         size={13}
@@ -3171,7 +3220,7 @@ export default function ChatWorkspace() {
                       <button
                         type="button"
                         aria-label={t("Cancel retry")}
-                        onClick={() => setRetryingTurn(null)}
+                        onClick={() => setComposerTarget(null)}
                         className="-mr-1 inline-flex size-5 shrink-0 items-center justify-center rounded-md text-[var(--muted-foreground)] transition hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
                       >
                         <X size={12} />

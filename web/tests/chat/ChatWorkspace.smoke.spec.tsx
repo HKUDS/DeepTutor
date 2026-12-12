@@ -1,6 +1,9 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { notify } from '@/lib/notifications'
+import { MAX_QUOTE_LENGTH, quoteText } from '@/lib/quote-attachments'
 import { updateRecoveryPrincipal } from '@/lib/recovery-principal'
 import { initI18n } from '@/i18n/init'
 import type { ChatState, MessageItem } from '@/features/chat/ChatStateAdapter'
@@ -61,10 +64,12 @@ const fixture = vi.hoisted(() => ({
   routeSessionId: null as string | null,
   listKnowledgeBases: vi.fn(async (): Promise<Array<Record<string, unknown>>> => []),
   composerProps: null as Record<string, unknown> | null,
+  focusComposer: vi.fn(),
   listProps: null as {
     messages: MessageItem[]
     isStreaming: boolean
     canResendLastTurn: boolean
+    onRetryTurn?: (message: MessageItem) => void
     onDetachThread?: (thread: SessionSummary) => Promise<void>
     onDeleteTurn?: (messageId: number) => void | Promise<void>
   } | null,
@@ -221,11 +226,15 @@ vi.mock('@/components/chat/home/ChatComposer', () => ({
     props: Record<string, unknown> & {
       isStreaming?: boolean
       onSend?: (content: string) => void
+      inputHeader?: ReactNode
+      focusInputRef?: { current: (() => void) | null }
     }
   ) => {
     fixture.composerProps = props
+    if (props.focusInputRef) props.focusInputRef.current = fixture.focusComposer
     return (
       <div data-testid="composer" data-streaming={props.isStreaming ? 'true' : 'false'}>
+        {props.inputHeader}
         <button type="button" onClick={() => props.onSend?.('Explain photosynthesis')}>
           Send
         </button>
@@ -235,10 +244,14 @@ vi.mock('@/components/chat/home/ChatComposer', () => ({
 }))
 
 vi.mock('@/features/chat/messages', () => ({
+  RoughActionButton: ({ label, onClick }: { label: string; onClick: () => void }) => (
+    <button type="button" onClick={onClick}>{label}</button>
+  ),
   ChatMessageList: (props: {
     messages: MessageItem[]
     isStreaming: boolean
     canResendLastTurn: boolean
+    assistantActions?: (message: MessageItem) => ReactNode
     onDeleteTurn?: (messageId: number) => void | Promise<void>
   }) => {
     fixture.listProps = props
@@ -247,6 +260,7 @@ vi.mock('@/features/chat/messages', () => ({
         {props.messages.map((message, index) => (
           <div key={message.id ?? index} data-role={message.role}>
             {message.content}
+            {message.role === 'assistant' && props.assistantActions?.(message)}
           </div>
         ))}
       </div>
@@ -543,6 +557,95 @@ describe('ChatWorkspace smoke', () => {
       []
     )
     view.unmount()
+  })
+
+  it('quotes only the chosen answer on the next send without starting a retry', async () => {
+    const first = '面积为 $2\\pi + 4/3$。'
+    applyState({
+      sessionKey: 's-1',
+      sessionId: 's-1',
+      messages: [
+        { id: 1, role: 'assistant', content: first },
+        { id: 2, role: 'assistant', content: 'A later answer' },
+      ],
+    })
+    renderWorkspace()
+    const composer = within(screen.getByTestId('composer'))
+    const [earlier, later] = screen.getAllByRole('button', { name: 'Reply to this answer' })
+    act(() => {
+      fixture.listProps!.onRetryTurn!({ role: 'user', content: 'Previous question', parentMessageId: 1 })
+    })
+    expect(composer.getByText('Retrying this turn')).toBeVisible()
+    fireEvent.click(later)
+    expect(composer.queryByText('Retrying this turn')).toBeNull()
+    expect(composer.getByText('A later answer')).toBeVisible()
+    fireEvent.click(earlier)
+    fireEvent.click(earlier)
+    expect(composer.queryByText('A later answer')).toBeNull()
+    expect(composer.getByText(first)).toBeVisible()
+    expect(fixture.focusComposer).toHaveBeenCalled()
+    expect(fixture.adapter.sendMessage).not.toHaveBeenCalled()
+
+    await act(async () => {
+      fireEvent.click(composer.getByRole('button', { name: 'Send' }))
+    })
+    expect(fixture.adapter.sendMessage).toHaveBeenCalledOnce()
+    const [text, attachments, , , , options] = fixture.adapter.sendMessage.mock.calls[0]
+    expect(text).toBe('Explain photosynthesis')
+    expect(attachments).toEqual([expect.objectContaining({ type: 'quote' })])
+    expect(quoteText(attachments[0])).toBe(first)
+    expect(options).not.toHaveProperty('parentMessageId')
+    expect(composer.queryByText(first)).toBeNull()
+  })
+
+  it('keeps the quote after a refused send and queues it as a separate follow-up', async () => {
+    const answer: MessageItem = { id: 'earlier', role: 'assistant', content: 'First answer' }
+    applyState({ sessionKey: 's-1', sessionId: 's-1', messages: [answer] })
+    const view = renderWorkspace()
+    const composer = within(screen.getByTestId('composer'))
+    const send = composer.getByRole('button', { name: 'Send' })
+    fireEvent.click(screen.getByRole('button', { name: 'Reply to this answer' }))
+    fixture.adapter.sendMessage.mockResolvedValueOnce(false)
+    await act(async () => { fireEvent.click(send) })
+    expect(fixture.adapter.sendMessage).toHaveBeenCalledOnce()
+    expect(composer.getByText(answer.content)).toBeVisible()
+
+    applyState({ isStreaming: true, messages: [answer, { role: 'assistant', content: 'Writing…' }] })
+    view.rerender(<ChatWorkspace />)
+    await act(async () => { fireEvent.click(send) })
+    expect(fixture.adapter.queueMessage).toHaveBeenCalledOnce()
+    const [, queued, canSteer, sessionKey] = fixture.adapter.queueMessage.mock.calls[0]
+    expect(quoteText(queued[1][0])).toBe(answer.content)
+    expect(canSteer).toBe(false)
+    expect(sessionKey).toBe('s-1')
+    expect(composer.queryByText(answer.content)).toBeNull()
+  })
+
+  it('allows cancelling a long reply and never carries it to another session', async () => {
+    applyState({
+      sessionKey: 's-1',
+      sessionId: 's-1',
+      messages: [{ id: 1, role: 'assistant', content: 'a'.repeat(MAX_QUOTE_LENGTH + 1) }],
+    })
+    const view = renderWorkspace()
+    const reply = screen.getByRole('button', { name: 'Reply to this answer' })
+    fireEvent.click(reply)
+    expect(notify).toHaveBeenCalledWith(
+      `Only the first ${MAX_QUOTE_LENGTH} characters of this answer are quoted.`
+    )
+    const remove = () => screen.queryByRole('button', { name: 'Remove quoted passage' })
+    fireEvent.click(remove()!)
+    expect(remove()).toBeNull()
+    fireEvent.click(reply)
+    expect(remove()).toBeVisible()
+    applyState({ sessionKey: 's-2', sessionId: 's-2' })
+    view.rerender(<ChatWorkspace />)
+    expect(remove()).toBeNull()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    })
+    expect(fixture.adapter.sendMessage).toHaveBeenCalledOnce()
+    expect(fixture.adapter.sendMessage.mock.calls[0][1]).toEqual([])
   })
 
   it('walks the streaming turn: sent → streaming → done', async () => {

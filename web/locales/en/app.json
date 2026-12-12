@@ -3499,6 +3499,8 @@
   "This player does not report playback position, so the passage follows the controls below rather than the video.": "This player does not report playback position, so the passage follows the controls below rather than the video.",
   "Thinking…": "Thinking…",
   "This Partner could not answer.": "This Partner could not answer.",
+  "Reply to this answer": "Reply to this answer",
+  "Only the first {{limit}} characters of this answer are quoted.": "Only the first {{limit}} characters of this answer are quoted.",
   "Quote this in a reply": "Quote this in a reply",
   "Follow up": "Follow up",
   "Shared context": "Shared context",

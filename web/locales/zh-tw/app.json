@@ -3465,6 +3465,8 @@
   "This player does not report playback position, so the passage follows the controls below rather than the video.": "這個播放器不會回報播放進度，因此目前段落跟隨下方的控制元件，而不是影片本身。",
   "Thinking…": "正在思考…",
   "This Partner could not answer.": "這位夥伴沒能回答。",
+  "Reply to this answer": "回覆這則回答",
+  "Only the first {{limit}} characters of this answer are quoted.": "這則回答較長，僅引用了前 {{limit}} 個字元。",
   "Quote this in a reply": "引用這段發言追問",
   "Follow up": "追問",
   "Shared context": "共用上下文",
