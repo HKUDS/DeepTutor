@@ -77,23 +77,30 @@ export function resolveChoiceAnswerKey(
   if (!correct || !options) return "";
 
   const directKey = correct.toUpperCase();
-  if (directKey in options) {
-    return directKey;
-  }
+  const keys = Object.keys(options);
+  const findKey = (label: string) => {
+    const matching = keys.filter((key) => key.toUpperCase() === label);
+    return matching.length === 1 ? matching[0] : undefined;
+  };
+  const direct = findKey(directKey);
+  if (direct) return direct.toUpperCase();
 
   const normalizedAnswer = correct.toLowerCase();
-  for (const [key, label] of Object.entries(options)) {
-    if (
-      normalizedAnswer ===
-      String(label || "")
-        .trim()
-        .toLowerCase()
-    ) {
+  const textMatches = keys.filter(
+    (key) => String(options[key] || "").trim().toLowerCase() === normalizedAnswer,
+  );
+  // An explicit label and an exact option text must not name different options.
+  const match = correct.match(/^(?:\(([a-z])\)|([a-z])\s*[).:\-])(?:\s*(.*))?$/i);
+  if (match) {
+    const key = findKey((match[1] || match[2]).toUpperCase());
+    const text = (match[3] || "").trim().toLowerCase();
+    if (!key || textMatches.some((other) => other !== key)) return "";
+    if (textMatches.length === 1 || !text || text === options[key].trim().toLowerCase()) {
       return key.toUpperCase();
     }
+    return "";
   }
-
-  return directKey;
+  return textMatches.length === 1 ? textMatches[0].toUpperCase() : "";
 }
 
 /**

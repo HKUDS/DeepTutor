@@ -84,10 +84,13 @@ const shortAnswerQuestion: QuizQuestion = {
   difficulty: "medium",
 };
 
-function renderViewer(questions: QuizQuestion[], props: {
-  sessionId?: string | null;
-  turnId?: string | null;
-} = {}) {
+function renderViewer(
+  questions: QuizQuestion[],
+  props: {
+    sessionId?: string | null;
+    turnId?: string | null;
+  } = {},
+) {
   return render(
     <StrictMode>
       <QuizViewer
@@ -133,7 +136,9 @@ describe("QuizViewer smoke", () => {
 
   it("renders the quiz card with question, options and progress (render smoke)", () => {
     renderViewer([choiceQuestion, conceptQuestion]);
-    expect(screen.getByText("What is the capital of France?")).toBeInTheDocument();
+    expect(
+      screen.getByText("What is the capital of France?"),
+    ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Berlin/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Paris/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Madrid/ })).toBeInTheDocument();
@@ -167,11 +172,15 @@ describe("QuizViewer smoke", () => {
 
     expect(screen.getByText("Correct")).toBeInTheDocument();
     expect(screen.getByText("Explanation")).toBeInTheDocument();
-    expect(screen.getByText("Paris is the capital of France.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Paris is the capital of France."),
+    ).toBeInTheDocument();
     // Options lock after submission; the action row flips to retry/judge.
     expect(screen.getByRole("button", { name: /Paris/ })).toBeDisabled();
     expect(screen.getByRole("button", { name: /Retry/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /AI Judge/ })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /AI Judge/ }),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Check Answer/ })).toBeNull();
   });
 
@@ -230,7 +239,9 @@ describe("QuizViewer smoke", () => {
     expect(screen.getByText("1/2")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Next" }));
-    expect(screen.getByText("The Earth is perfectly flat.")).toBeInTheDocument();
+    expect(
+      screen.getByText("The Earth is perfectly flat."),
+    ).toBeInTheDocument();
     // Chip 1 is no longer current and was graded correct → green tint.
     expect(screen.getByRole("button", { name: "1" }).className).toContain(
       "bg-green-100",
@@ -239,7 +250,9 @@ describe("QuizViewer smoke", () => {
 
     // Chips are also a navigation surface.
     await user.click(screen.getByRole("button", { name: "1" }));
-    expect(screen.getByText("What is the capital of France?")).toBeInTheDocument();
+    expect(
+      screen.getByText("What is the capital of France?"),
+    ).toBeInTheDocument();
   });
 
   it("persists each submit and records results once every question is answered (mock API)", async () => {
@@ -325,9 +338,7 @@ describe("QuizViewer smoke", () => {
 
     // Free-text question graded against the reference first (label +
     // tab can both render; at least the reference block must show).
-    expect(
-      screen.getAllByText("Reference Answer").length,
-    ).toBeGreaterThan(0);
+    expect(screen.getAllByText("Reference Answer").length).toBeGreaterThan(0);
     expect(
       screen.getByText("Plants convert light into chemical energy."),
     ).toBeInTheDocument();
@@ -376,8 +387,13 @@ describe("QuizViewer smoke", () => {
       turnId: "turn-1",
     });
 
-    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
-    await user.upload(input, new File(["x"], "work.jpg", { type: "image/jpeg" }));
+    const input = container.querySelector(
+      'input[type="file"]',
+    ) as HTMLInputElement;
+    await user.upload(
+      input,
+      new File(["x"], "work.jpg", { type: "image/jpeg" }),
+    );
     await user.click(screen.getByRole("button", { name: /Check Answer/ }));
 
     // A photo answer is pending, not a mistake, until the judge grades it.
@@ -501,6 +517,158 @@ describe("QuizViewer smoke", () => {
     });
     expect(screen.getAllByText("Correct")).toHaveLength(1);
     expect(screen.queryByText("Incorrect")).toBeNull();
+  });
+
+  it.each(["B) Paris", "B. Paris"])(
+    "keeps the objective grade for a wrong choice with key %s",
+    async (key) => {
+      const user = userEvent.setup();
+      renderViewer([{ ...choiceQuestion, correct_answer: key }], {
+        sessionId: "session-1",
+        turnId: "turn-1",
+      });
+      await user.click(screen.getByRole("button", { name: /Madrid/ }));
+      await user.click(screen.getByRole("button", { name: /Check Answer/ }));
+      await user.click(screen.getByRole("button", { name: /AI Judge/ }));
+      const verdict = {
+        result: "correct" as const,
+        is_correct: true,
+        final: true,
+        confidence: 0.9,
+        steps: [],
+      };
+      act(() => {
+        mocks.judgeHandlers!.onVerdict!(verdict);
+        mocks.judgeHandlers!.onDone("Right.");
+      });
+      await waitFor(() => {
+        expect(mocks.updateNotebookEntry).toHaveBeenCalledWith(11, {
+          ai_judgment: "Right.",
+          ai_verdict: verdict,
+          is_correct: false,
+          result: "incorrect",
+        });
+      });
+    },
+  );
+
+  it.each(["Capital of France", "B) Madrid"])(
+    "lets the judge grade an unresolved choice key %s",
+    async (key) => {
+      const user = userEvent.setup();
+      renderViewer([{ ...choiceQuestion, correct_answer: key }], {
+        sessionId: "session-1", turnId: "turn-1",
+      });
+      await user.click(screen.getByRole("button", { name: key === "B) Madrid" ? /Madrid/ : /Paris/ }));
+      await user.click(screen.getByRole("button", { name: /Check Answer/ }));
+      expect(screen.getByRole("button", { name: key === "B) Madrid" ? /Madrid/ : /Paris/ }).className).not.toContain("border-red-400");
+      expect(screen.getByRole("button", { name: /Paris/ }).className).not.toContain("border-green-500");
+      await user.click(screen.getByRole("button", { name: /AI Judge/ }));
+      const verdict = { result: "correct" as const, is_correct: true, final: true, confidence: 0.9, steps: [] };
+      act(() => {
+        mocks.judgeHandlers!.onVerdict!(verdict);
+        mocks.judgeHandlers!.onDone("Right.");
+      });
+      await waitFor(() => expect(mocks.updateNotebookEntry).toHaveBeenCalledWith(11, {
+        ai_judgment: "Right.", ai_verdict: verdict, is_correct: true, result: "correct",
+      }));
+    },
+  );
+
+  it("highlights the option resolved from answer text rather than its first letter", async () => {
+    const user = userEvent.setup();
+    renderViewer([{ ...choiceQuestion, correct_answer: "Berlin" }]);
+    await user.click(screen.getByRole("button", { name: /Paris/ }));
+    await user.click(screen.getByRole("button", { name: /Check Answer/ }));
+    expect(screen.getByRole("button", { name: /Berlin/ }).className).toContain("border-green-500");
+    expect(screen.getByRole("button", { name: /Paris/ }).className).toContain("border-red-400");
+  });
+
+  it("keeps an explicit parenthesized label authoritative against the judge", async () => {
+    const user = userEvent.setup();
+    renderViewer([{ ...choiceQuestion, correct_answer: "(B) Paris" }], { sessionId: "session-1", turnId: "turn-1" });
+    await user.click(screen.getByRole("button", { name: /Madrid/ }));
+    await user.click(screen.getByRole("button", { name: /Check Answer/ }));
+    await user.click(screen.getByRole("button", { name: /AI Judge/ }));
+    const verdict = { result: "correct" as const, is_correct: true, final: true, confidence: 0.9, steps: [] };
+    act(() => { mocks.judgeHandlers!.onVerdict!(verdict); mocks.judgeHandlers!.onDone("Right."); });
+    await waitFor(() => expect(mocks.updateNotebookEntry).toHaveBeenCalledWith(11, {
+      ai_judgment: "Right.", ai_verdict: verdict, is_correct: false, result: "incorrect",
+    }));
+  });
+
+  it("keeps an unresolved choice neutral before a judge verdict", async () => {
+    const user = userEvent.setup();
+    renderViewer([{ ...choiceQuestion, correct_answer: "Capital of France" }, conceptQuestion], { sessionId: "session-1", turnId: "turn-1" });
+    await user.click(screen.getByRole("button", { name: /Paris/ }));
+    await user.click(screen.getByRole("button", { name: /Check Answer/ }));
+    expect(screen.queryByText("Incorrect")).toBeNull();
+    await waitFor(() => expect(mocks.upsertNotebookEntry).toHaveBeenCalledWith(expect.objectContaining({ result: "ungraded" })));
+    await user.click(screen.getByRole("button", { name: /Follow-up/ }));
+    expect(mocks.openFollowupTab).toHaveBeenLastCalledWith(expect.objectContaining({ isCorrect: null }));
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByRole("button", { name: "1" }).className).not.toContain("bg-red-100");
+  });
+
+  it("uses the judge verdict for the unresolved choice chip and follow-up", async () => {
+    const user = userEvent.setup();
+    renderViewer([{ ...choiceQuestion, correct_answer: "Capital of France" }, conceptQuestion]);
+    await user.click(screen.getByRole("button", { name: /Paris/ }));
+    await user.click(screen.getByRole("button", { name: /Check Answer/ }));
+    await user.click(screen.getByRole("button", { name: /AI Judge/ }));
+    act(() => {
+      mocks.judgeHandlers!.onVerdict!({ result: "correct", is_correct: true, final: true, confidence: 0.9, steps: [] });
+      mocks.judgeHandlers!.onDone("Right.");
+    });
+    expect(screen.getByTestId("quiz-verdict")).toHaveTextContent("Correct");
+    await user.click(screen.getByRole("button", { name: /Follow-up/ }));
+    expect(mocks.openFollowupTab).toHaveBeenLastCalledWith(expect.objectContaining({ isCorrect: true }));
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByRole("button", { name: "1" }).className).toContain("bg-green-100");
+  });
+
+  it("resolves lowercase option keys in the viewer", async () => {
+    const user = userEvent.setup();
+    renderViewer([{ ...choiceQuestion, options: { a: "Berlin", b: "Paris" }, correct_answer: "B) Paris" }]);
+    await user.click(screen.getByRole("button", { name: /Paris/ }));
+    await user.click(screen.getByRole("button", { name: /Check Answer/ }));
+    expect(screen.getByText("Correct")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Paris/ }).className).toContain("border-green-500");
+  });
+
+  it("lets the judge grade a true/false item whose key names no truth value", async () => {
+    const user = userEvent.setup();
+    renderViewer(
+      [{ ...conceptQuestion, correct_answer: "Richtig, weil ..." }],
+      {
+        sessionId: "session-1",
+        turnId: "turn-1",
+      },
+    );
+    await user.click(screen.getByRole("button", { name: "True" }));
+    await user.click(screen.getByRole("button", { name: /Check Answer/ }));
+    await user.click(screen.getByRole("button", { name: /AI Judge/ }));
+    const verdict = {
+      result: "correct" as const,
+      is_correct: true,
+      final: true,
+      confidence: 0.9,
+      steps: [],
+    };
+    act(() => {
+      mocks.judgeHandlers!.onVerdict!(verdict);
+      mocks.judgeHandlers!.onDone("Right.");
+    });
+
+    // Exact matching cannot read the key, so it must not overrule the judge.
+    await waitFor(() => {
+      expect(mocks.updateNotebookEntry).toHaveBeenCalledWith(11, {
+        ai_judgment: "Right.",
+        ai_verdict: verdict,
+        is_correct: true,
+        result: "correct",
+      });
+    });
   });
 
   it("closes in-flight judge handles on unmount", async () => {

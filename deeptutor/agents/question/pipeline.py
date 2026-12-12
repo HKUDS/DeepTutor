@@ -1505,10 +1505,26 @@ class QuestionPipeline:
                 if ans in clean:
                     normalized["correct_answer"] = ans
                 else:
-                    for key, value in clean.items():
-                        if normalized["correct_answer"].lower() == value.lower():
+                    answer = normalized["correct_answer"]
+                    text_matches = [
+                        key for key, value in clean.items() if answer.lower() == value.lower()
+                    ]
+                    match = re.fullmatch(
+                        r"(?:\(([a-z])\)|([a-z])\s*[).:\-])(?:\s*(.*))?",
+                        answer,
+                        re.IGNORECASE,
+                    )
+                    if match:
+                        key = (match.group(1) or match.group(2)).upper()
+                        text = (match.group(3) or "").strip().lower()
+                        if (
+                            key in clean
+                            and all(other == key for other in text_matches)
+                            and (text_matches or not text or text == clean[key].strip().lower())
+                        ):
                             normalized["correct_answer"] = key
-                            break
+                    elif len(text_matches) == 1:
+                        normalized["correct_answer"] = text_matches[0]
         elif expected_type == QuestionType.CONCEPT.value:
             # Concept (T/F) answers ride through correct_answer as the lowercase
             # literal "true"/"false". Coerce any Chinese / casing variants the
