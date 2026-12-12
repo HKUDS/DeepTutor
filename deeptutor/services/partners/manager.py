@@ -298,6 +298,8 @@ class PartnerConfig:
     # missing grant must not hand a real account the deployment's servers, while
     # a partner's ``None`` is an owner's deliberate "allow everything".
     mcp_tools: list[str] | None = field(default_factory=list)
+    # Identity is independent of whether a persona has been confirmed.
+    is_companion: bool = False
 
 
 @dataclass
@@ -586,6 +588,7 @@ class PartnerManager:
         "color",
         "avatar",
         "soul_origin",
+        "is_companion",
         "enabled_tools",
         "builtin_tools",
         "mcp_tools",
@@ -614,6 +617,7 @@ class PartnerManager:
                 enabled_tools=_optional_str_list(data.get("enabled_tools")),
                 builtin_tools=_optional_str_list(data.get("builtin_tools")),
                 mcp_tools=_mcp_tools_setting(data),
+                is_companion=data.get("is_companion") is True,
             )
         except Exception:
             logger.exception("Failed to load partner config %s", partner_id)
@@ -646,6 +650,8 @@ class PartnerManager:
             "soul_origin": config.soul_origin,
             "auto_start": auto_start,
         }
+        if config.is_companion:
+            data["is_companion"] = True
         if config.llm_selection:
             data["llm_selection"] = config.llm_selection
         if config.backup_llm_selection:
