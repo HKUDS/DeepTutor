@@ -1,3 +1,4 @@
+import type { StudyPage } from './StudyHub';
 import { StudyIcon } from './StudyIcon';
 import { useMemo, useRef, useState } from 'react';
 import {
@@ -38,7 +39,7 @@ type LocalHistoryDrawerProps = {
   onClose: () => void;
   onOpen: (id: string) => void;
   onNewChat: () => void;
-  navigate: (page: '知识库管理' | 'settings') => void;
+  navigate: (page: StudyPage | 'settings') => void;
   onRename: (id: string, title: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   onSetPinned: (id: string, pinned: boolean) => Promise<void>;
@@ -303,7 +304,7 @@ export function LocalHistoryDrawer({
                   </View>
                 ) : (
                   <View style={[styles.links, { borderColor: theme.border }]}>
-                    {(['新建对话', '知识库管理'] as const).map(
+                    {(['新建对话', '精通之路', '知识库管理'] as const).map(
                       (label, index) => (
                         <Pressable
                           key={label}
@@ -317,7 +318,7 @@ export function LocalHistoryDrawer({
                           }
                         >
                           <StudyIcon
-                            name={(['edit', 'books'] as const)[index]}
+                            name={(['edit', 'route', 'books'] as const)[index]}
                           />
                           <Text
                             style={[styles.linkText, { color: theme.text }]}

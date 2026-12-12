@@ -1,5 +1,5 @@
 import { LocalSettings } from './LocalSettings';
-import { StudyHub } from './StudyHub';
+import { StudyHub, type StudyPage } from './StudyHub';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { useEffect, useRef, useState } from 'react';
@@ -25,9 +25,10 @@ type Thread = {
   createdAt?: number;
   updatedAt?: number;
 };
-type Panel = '知识库管理' | 'chat' | 'history' | 'settings';
+type Panel = StudyPage | 'chat' | 'history' | 'settings';
 
 export function DirectChat({ openServer }: { openServer?: () => void }) {
+  const [prompt, setPrompt] = useState('');
   const [panel, setPanel] = useState<Panel>('chat');
   const [loading, setLoading] = useState(true);
   const [config, setConfig] = useState<ModelConfig | null>(null);
@@ -247,6 +248,7 @@ export function DirectChat({ openServer }: { openServer?: () => void }) {
       </LocalSettings>
     );
   function openChat(id: string | null) {
+    setPrompt('');
     setSelected(id);
     if (id !== selected || id === null) {
       setChatEpoch(value => value + 1);
@@ -259,7 +261,7 @@ export function DirectChat({ openServer }: { openServer?: () => void }) {
     <>
       <DirectChatScreen
         key={chatEpoch}
-        initialDraft={''}
+        initialDraft={prompt}
         title={current ? titleOf(current) : config.model}
         messages={messages}
         running={running}
@@ -296,8 +298,15 @@ export function DirectChat({ openServer }: { openServer?: () => void }) {
           }
         />
       ) : null}
-      {panel === '知识库管理' ? (
-        <StudyHub close={() => setPanel('chat')} />
+      {panel !== 'chat' && panel !== 'history' ? (
+        <StudyHub
+          page={panel}
+          close={() => setPanel('chat')}
+          start={text => {
+            openChat(null);
+            setPrompt(text);
+          }}
+        />
       ) : null}
     </>
   );
