@@ -6463,6 +6463,8 @@
   "Model and run params for the local Antigravity CLI.": "Yerel Antigravity CLI için model ve çalıştırma parametreleri.",
   "Kimi CLI": "Kimi CLI",
   "Model and run params for the local Kimi CLI.": "Yerel Kimi CLI için model ve çalıştırma parametreleri.",
+  "MiniMax Code": "MiniMax Code",
+  "Model, reasoning effort, and run params for the local MiniMax Code.": "Yerel MiniMax Code için model, akıl yürütme düzeyi ve çalıştırma parametreleri.",
   "opencode": "opencode",
   "Model, reasoning effort, and run params for the local opencode.": "Yerel opencode için model, akıl yürütme düzeyi ve çalıştırma parametreleri.",
   "MiMo Code": "MiMo Code",
