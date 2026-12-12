@@ -36,22 +36,36 @@ logger = logging.getLogger(__name__)
 
 
 class _RepairProgress:
-    """Keep only counters for this block run. No prompts, labels or model text."""
+    """Keep counters and the application-authored trigger, never raw repair input."""
 
     def __init__(self, ctx: BlockContext) -> None:
         self.ctx = ctx
         self.run_id = uuid4().hex
         self.attempt = 0
         self.limit = 0.0
+        self.trigger = ""
         self.outcome: StreamOutcome | None = None
         self.last_emit = 0.0
         self.last_activity: float | None = None
         self.request = 0
 
+    def start(self, attempt: int, limit: float, trigger: str) -> None:
+        # A provider can fail before it starts streaming any response.
+        self.attempt, self.limit, self.trigger = attempt, limit, trigger
+        self.request = 0
+        self.outcome = None
+        self.last_activity = None
+
     def snapshot(self) -> dict[str, Any]:
-        data: dict[str, Any] = {}
-        if self.attempt:
-            data.update(attempt=self.attempt, timeout_seconds=self.limit, request=self.request)
+        if not self.attempt:
+            return {}
+        data: dict[str, Any] = {
+            "attempt": self.attempt,
+            "timeout_seconds": self.limit,
+            "trigger": self.trigger,
+        }
+        if self.request:
+            data["request"] = self.request
         if self.last_activity is not None:
             data["last_activity"] = self.last_activity
         outcome = self.outcome
@@ -95,15 +109,16 @@ class _RepairProgress:
             # Optional progress must not replace the generation result or its failure.
             logger.debug("Could not publish animation progress", exc_info=True)
 
-    async def update(self, attempt: int, limit: float, outcome: StreamOutcome | None) -> None:
+    async def update(self, outcome: StreamOutcome | None) -> None:
         if outcome is None:
+            self.attempt = 0
             self.outcome = None
             await self.emit("rendering")
             return
         new_request = outcome is not self.outcome
         if new_request:
-            self.request = self.request + 1 if self.attempt == attempt else 1
-            self.attempt, self.limit, self.outcome = attempt, limit, outcome
+            self.request += 1
+            self.outcome = outcome
             self.last_activity = None
         first_activity = self.last_activity is None and bool(
             outcome.reasoning_chars or outcome.output_chars
@@ -195,7 +210,7 @@ class AnimationGenerator(BlockGenerator):
                 history_context=history_context,
                 request_config=request_config,
                 attachments=[],
-                on_repair_progress=progress.update,
+                repair_progress=progress,
             )
         except CodeRepairTimeout as exc:
             raise GenerationFailure(
@@ -214,7 +229,7 @@ class AnimationGenerator(BlockGenerator):
         except Exception as exc:
             logger.warning(f"AnimationGenerator failed: {exc}", exc_info=True)
             diagnostics = None
-            if progress.outcome is not None:
+            if progress.attempt:
                 diagnostics = {
                     **progress.snapshot(),
                     "failed_at": time.time(),

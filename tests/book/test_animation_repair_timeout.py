@@ -24,7 +24,8 @@ def _categories(page):
 
 
 @pytest.mark.asyncio
-async def test_layout_repair_deadline_survives_book_round_trip(monkeypatch):
+@pytest.mark.parametrize("failure_mode", ["deadline", "connection", "stall", "provider_timeout"])
+async def test_first_layout_trigger_survives_book_round_trip(monkeypatch, failure_mode):
     # Run the real render/retry loop without a model, a renderer or account settings.
     pipeline = MathAnimatorPipeline.__new__(MathAnimatorPipeline)
     pipeline.manim_runtime = object()
@@ -40,10 +41,16 @@ async def test_layout_repair_deadline_survives_book_round_trip(monkeypatch):
         calls.append(kwargs["attempt"])
         if len(calls) == 1:
             return GeneratedCode(code="edited scene")
+        if failure_mode == "connection":
+            raise ConnectionRefusedError("Connection refused")
         outcome = StreamOutcome(model="task-model", reasoning_chars=42)
         await kwargs["on_progress"](outcome)
         outcome.reasoning_chars += 17
         await kwargs["on_progress"](outcome)
+        if failure_mode == "stall":
+            raise RuntimeError("model stream stalled before returning usable code")
+        if failure_mode == "provider_timeout":
+            raise TimeoutError("upstream read timed out")
         await asyncio.Event().wait()
 
     pipeline.repair_agent = SimpleNamespace(repair=repair)
@@ -76,31 +83,42 @@ async def test_layout_repair_deadline_survives_book_round_trip(monkeypatch):
     ctx.stream = AsyncMock()
     await AnimationGenerator().generate(ctx)
     events = [call.args[1] for call in ctx.stream.book_event.await_args_list]
-    assert [event["state"] for event in events] == ["generating", "repairing", "finished"]
-    assert events[1]["reasoning_chars"] == 42
-    assert "private" not in str(events)
     saved = Page.model_validate_json(page.model_dump_json())
     failure = saved.blocks[0].metadata["failure"]
+    diagnostics = failure["diagnostics"]
     assert calls == [1, 2]
-    assert failure["kind"] == "animation_repair_timeout"
-    assert failure["retryable"] is True
-    assert (
-        failure["diagnostics"].pop("failed_at") >= failure["diagnostics"].pop("last_activity") > 0
-    )
-    assert failure["diagnostics"] == {
-        "stage": "code_repair",
-        "cause": "local_deadline",
-        "attempt": 2,
-        "request": 1,
-        "model": "task-model",
-        "reasoning_chars": 59,
-        "output_chars": 0,
-        "timeout_seconds": 0.05,
-        "trigger": "Layout check failed (2 issues).",
-    }
+    assert "private" not in str(events)
     assert "private" not in saved.model_dump_json()
-    assert not systemic_failure_reason(saved)
-    assert _categories(saved) == {"animation_repair_timeout": 1}
+    assert failure["retryable"] is True
+    assert diagnostics["trigger"] == "Layout check failed (2 issues)."
+    assert diagnostics["stage"] == "code_repair"
+    assert diagnostics["attempt"] == 2
+    assert diagnostics["timeout_seconds"] == 0.05
+    assert diagnostics["failed_at"] > 0
+    if failure_mode == "connection":
+        assert [event["state"] for event in events] == ["generating", "finished"]
+        assert "request" not in diagnostics
+        assert "model" not in diagnostics
+    else:
+        assert [event["state"] for event in events] == ["generating", "repairing", "finished"]
+        assert events[1]["reasoning_chars"] == 42
+        assert events[1]["trigger"] == diagnostics["trigger"]
+        assert diagnostics["failed_at"] >= diagnostics["last_activity"] > 0
+        assert diagnostics["request"] == 1
+        assert diagnostics["model"] == "task-model"
+        assert diagnostics["reasoning_chars"] == 59
+        assert diagnostics["output_chars"] == 0
+    if failure_mode == "deadline":
+        assert diagnostics["cause"] == "local_deadline"
+        assert failure["kind"] == "animation_repair_timeout"
+        assert not systemic_failure_reason(saved)
+        assert _categories(saved) == {"animation_repair_timeout": 1}
+    else:
+        assert diagnostics["cause"] == "provider"
+        assert failure["kind"] != "animation_repair_timeout"
+        # A refused connection retains its existing non-systemic generator error kind.
+        assert bool(systemic_failure_reason(saved)) == (failure_mode != "connection")
+        assert _categories(saved) == {"provider": 1}
 
 
 @pytest.mark.parametrize(
@@ -157,21 +175,24 @@ async def test_progress_tracks_latest_request_without_affecting_render():
             stream=stream,
         )
     )
+    progress.start(1, 180, "Manim exited with code 1.")
     first = StreamOutcome()
-    await progress.update(1, 180, first)
+    await progress.update(first)
     first.model = "org/model"
     first.output_chars = 42
-    await progress.update(1, 180, first)
+    await progress.update(first)
     assert stream.book_event.await_args.args[1]["output_chars"] == 42
     second = StreamOutcome(model="https://private.example", finish_reason="unrecognized")
-    await progress.update(1, 180, second)
+    await progress.update(second)
     assert progress.snapshot() == {
         "attempt": 1,
         "timeout_seconds": 180,
         "request": 2,
+        "trigger": "Manim exited with code 1.",
         "reasoning_chars": 0,
         "output_chars": 0,
     }
     stream.book_event.side_effect = RuntimeError("disconnected")
-    await progress.update(1, 180, None)
+    await progress.update(None)
     assert progress.outcome is None
+    assert progress.snapshot() == {}

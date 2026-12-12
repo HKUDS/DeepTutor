@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from functools import partial
 from pathlib import Path
 import time
-from typing import Any, Awaitable, Callable
+from typing import Any, Callable, Protocol
 
 from deeptutor.core.context import Attachment
 from deeptutor.services.config.capabilities_settings import get_math_animator_params
@@ -30,7 +29,11 @@ from .visual_review import VisualReviewService
 # Layout repair rounds checked before rendering (a dry run, seconds each).
 MAX_LAYOUT_ROUNDS = 3
 
-RepairProgress = Callable[[int, float, StreamOutcome | None], Awaitable[None]]
+
+class RepairProgress(Protocol):
+    def start(self, attempt: int, limit: float, trigger: str) -> None: ...
+
+    async def update(self, outcome: StreamOutcome | None) -> None: ...
 
 
 def _record_only_review(
@@ -190,7 +193,7 @@ class MathAnimatorPipeline:
         on_retry: Callable[[Any], Any] | None = None,
         on_render_progress: Callable[[str, bool], Any] | None = None,
         on_retry_status: Callable[[str], Any] | None = None,
-        on_repair_progress: RepairProgress | None = None,
+        repair_progress: RepairProgress | None = None,
     ) -> tuple[str, RenderResult]:
         runtime = self.manim_runtime or resolve_manim_runtime()
         renderer = ManimRenderService(
@@ -276,6 +279,7 @@ class MathAnimatorPipeline:
             repair_timeout_seconds=repair_timeout_seconds,
             on_retry=on_retry,
             on_status=on_retry_status,
+            on_repair_start=repair_progress.start if repair_progress else None,
             review_callback=review_callback,
             review_is_advisory=review_is_advisory,
             repair_callback=lambda current_code, error_message, attempt: self.repair_agent.repair(
@@ -284,9 +288,7 @@ class MathAnimatorPipeline:
                 current_code=current_code,
                 error_message=error_message,
                 attempt=attempt,
-                on_progress=partial(on_repair_progress, attempt, repair_timeout_seconds)
-                if on_repair_progress
-                else None,
+                on_progress=repair_progress.update if repair_progress else None,
                 duration_target_seconds=duration_target_seconds,
             ),
         )
@@ -350,7 +352,7 @@ class MathAnimatorPipeline:
         history_context: str,
         request_config: MathAnimatorRequestConfig,
         attachments: list[Attachment],
-        on_repair_progress: RepairProgress | None = None,
+        repair_progress: RepairProgress | None = None,
     ) -> dict[str, Any]:
         timings: dict[str, float] = {}
 
@@ -386,7 +388,7 @@ class MathAnimatorPipeline:
             user_input=user_input,
             request_config=request_config,
             initial_code=generated.code,
-            on_repair_progress=on_repair_progress,
+            repair_progress=repair_progress,
         )
         timings["code_retry"] = round(time.perf_counter() - start, 3)
 

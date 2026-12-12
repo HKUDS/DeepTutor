@@ -41,6 +41,7 @@ class CodeRetryManager:
         | None = None,
         on_retry: Callable[[RetryAttempt], Awaitable[None]] | None = None,
         on_status: Callable[[str], Awaitable[None]] | None = None,
+        on_repair_start: Callable[[int, float, str], None] | None = None,
         max_retries: int = 4,
         repair_timeout_seconds: float = 180.0,
         review_timeout_seconds: float = 120.0,
@@ -51,6 +52,7 @@ class CodeRetryManager:
         self.review_callback = review_callback
         self.on_retry = on_retry
         self.on_status = on_status
+        self.on_repair_start = on_repair_start
         # A post-render record-only review must stay ``passed=False`` so the
         # warning is visible, but it must not start another repair round.
         self.review_is_advisory = review_is_advisory
@@ -72,6 +74,8 @@ class CodeRetryManager:
         async def repair(retry: RetryAttempt, trigger: str) -> GeneratedCode:
             nonlocal first_trigger
             first_trigger = first_trigger or trigger
+            if self.on_repair_start is not None:
+                self.on_repair_start(retry.attempt, self.repair_timeout_seconds, first_trigger)
             deadline = asyncio.timeout(self.repair_timeout_seconds)
             try:
                 async with deadline:
