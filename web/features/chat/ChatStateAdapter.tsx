@@ -1412,7 +1412,12 @@ function reduce(state: ProviderState, action: Action): ProviderState {
         // whose session went live, but the check belongs here too so no
         // background snapshot can ever clobber a streaming turn.
         const local = state.sessions[action.key];
-        if (!local || local.isStreaming || local.status === "running") {
+        if (
+          !local ||
+          local.isStreaming ||
+          local.status === "running" ||
+          String(local.status) === "waiting_input"
+        ) {
           return state;
         }
       }
@@ -2857,7 +2862,20 @@ export function ChatStateAdapterProvider({
         // re-subscribing from ``after_seq: 0`` would replay them on top of
         // what we have, and the snapshot predates the turn anyway.
         const local = stateRef.current.sessions[key];
-        if (!local || local.isStreaming || local.status === "running") return;
+        if (
+          !local ||
+          local.isStreaming ||
+          local.status === "running" ||
+          String(local.status) === "waiting_input"
+        ) {
+          return;
+        }
+      } else {
+        // A parked ask_user turn has no persisted assistant row; its card
+        // exists only in the replay stream. Re-loading the session would
+        // replace the messages with a snapshot that cannot contain it.
+        const local = stateRef.current.sessions[key];
+        if (local && String(local.status) === "waiting_input") return local.messages;
       }
       // Other conversations' opened traces go back to their previews, as on
       // any switch; this one's are moot, its messages are read afresh below.
