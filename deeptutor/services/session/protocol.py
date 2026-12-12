@@ -228,6 +228,10 @@ class SessionStoreProtocol(SessionRepository, TurnRepository, MessageRepository,
 
     async def delete_message(self, message_id: int | str) -> bool: ...
 
+    async def delete_turn_by_message(
+        self, session_id: str, message_id: int | str
+    ) -> dict[str, Any]: ...
+
     async def get_message_role(self, session_id: str, message_id: int | str) -> str | None: ...
 
     async def get_last_message(

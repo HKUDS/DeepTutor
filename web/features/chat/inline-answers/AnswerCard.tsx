@@ -1,5 +1,6 @@
 'use client'
 
+import type { MessageId } from '@/lib/message-branches'
 import { useEffect, useRef, useState } from 'react'
 import { Link2, MessageSquare } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -24,7 +25,7 @@ export function AnswerCard({
   question = '',
   disabled = false,
 }: {
-  messageId?: number
+  messageId?: MessageId
   questionId: string
   question?: string
   disabled?: boolean

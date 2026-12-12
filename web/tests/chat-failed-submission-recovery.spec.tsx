@@ -175,11 +175,11 @@ function Harness() {
       <button onClick={() => void loadSession("s1", { revalidate: true })}>Revalidate</button>
       <button onClick={() => {
         const first = state.messages.find(message => message.failedSubmission);
-        if (first?.id !== undefined) discardFailedSubmission(first.id);
+        if (typeof first?.id === "number") discardFailedSubmission(first.id);
       }}>Discard first</button>
       <button onClick={() => {
         const last = state.messages.at(-1);
-        if (last?.id !== undefined) discardFailedSubmission(last.id);
+        if (typeof last?.id === "number") discardFailedSubmission(last.id);
       }}>Discard last</button>
       <button onClick={() => discardFailedSubmission(1)}>Discard saved</button>
       <div data-testid="visible">{JSON.stringify(buildVisiblePath(

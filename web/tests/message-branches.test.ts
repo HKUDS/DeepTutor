@@ -1,6 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildVisiblePath, spliceRemovedRows } from '../lib/message-branches'
+import {
+  buildVisiblePath,
+  spliceRemovedRows,
+  latestChildId,
+  normalizeBranchSelections,
+  tipMessageId,
+  persistedBranchSelections,
+} from '../lib/message-branches'
 
 type TreeMessage = {
   id: number
@@ -106,4 +113,44 @@ test('deleting non-adjacent opaque ids reconnects descendants by parent pointers
   assert.deepEqual(spliceRemovedRows(rows, ['question', 'answer']), [
     rows[0], rows[2], { ...rows[4], parentMessageId: 'root' },
   ])
+})
+
+test("PocketBase string ids keep an explicit branch selection", () => {
+  const messages = [
+    { id: 'root', role: 'user', content: 'root', parentMessageId: null },
+    { id: 'left', role: 'assistant', content: 'left', parentMessageId: 'root' },
+    { id: 'right', role: 'assistant', content: 'right', parentMessageId: 'root' },
+    { id: 'tail', role: 'user', content: 'tail', parentMessageId: 'right' },
+  ]
+
+  const visible = buildVisiblePath(messages, { root: 'right' })
+  assert.equal(latestChildId(messages, 'root'), 'right')
+  assert.equal(latestChildId(messages.slice().reverse(), 'root'), 'left')
+  assert.equal(tipMessageId(visible.messages), 'tail')
+  assert.deepEqual(visible.siblingsByMessageId.get('right')?.siblingIds, ['left', 'right'])
+  assert.deepEqual(
+    visible.messages.map(message => message.content),
+    ['root', 'right', 'tail'],
+  )
+})
+
+test("branch selection normalization keeps PocketBase ids and drops optimistic rows", () => {
+  assert.deepEqual(
+    normalizeBranchSelections({
+      null: 'right',
+      root: 'left',
+      optimistic: -4,
+      zero: 0,
+      empty: '',
+    }),
+    { null: 'right', root: 'left' },
+  )
+  assert.deepEqual(
+    persistedBranchSelections({
+      null: 'right',
+      optimistic: -4,
+      zero: 0,
+    }),
+    { null: 'right' },
+  )
 })

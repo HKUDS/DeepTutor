@@ -26,8 +26,20 @@ export function nextOptimisticId(): number {
   return lastOptimisticId;
 }
 
+/** A message id that exists in the browser (including an optimistic negative id). */
+export function hasMessageId(id: unknown): id is number | string {
+  return typeof id === "number" || (typeof id === "string" && id.length > 0);
+}
+
+/** A server-persisted id: SQLite positive rowid or PocketBase opaque string. */
+export function isPersistedMessageId(id: unknown): id is number | string {
+  return typeof id === "number"
+    ? Number.isInteger(id) && id > 0
+    : typeof id === "string" && id.length > 0;
+}
+
 interface IdentifiedMessage {
-  id?: number;
+  id?: number | string;
   role: string;
   failedSubmissionId?: string;
   metadata?: Record<string, unknown>;
@@ -40,7 +52,7 @@ interface IdentifiedMessage {
  */
 export async function resolvePersistedMessage<T extends IdentifiedMessage>(
   messages: readonly T[],
-  messageId: number,
+  messageId: number | string,
   expectedRole: string,
   refreshMessages: () => Promise<readonly T[] | undefined>,
 ): Promise<T | undefined> {
@@ -50,7 +62,7 @@ export async function resolvePersistedMessage<T extends IdentifiedMessage>(
   if (index === -1) return undefined;
 
   const original = messages[index];
-  if (typeof original.id === "number" && original.id >= 0) return original;
+  if (isPersistedMessageId(original.id)) return original;
 
   const submissionId = original.failedSubmissionId ?? original.metadata?.client_submission_id;
   if (typeof submissionId !== "string" || !submissionId) return undefined;
@@ -58,12 +70,7 @@ export async function resolvePersistedMessage<T extends IdentifiedMessage>(
   const candidates = refreshed?.filter((message) => message.role === expectedRole &&
     (message.metadata?.client_submission_id ?? message.failedSubmissionId) === submissionId);
   const candidate = candidates?.length === 1 ? candidates[0] : undefined;
-  if (
-    !candidate ||
-    candidate.role !== expectedRole ||
-    typeof candidate.id !== "number" ||
-    candidate.id < 0
-  ) {
+  if (!candidate || candidate.role !== expectedRole || !isPersistedMessageId(candidate.id)) {
     return undefined;
   }
   return candidate;

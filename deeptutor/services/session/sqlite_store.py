@@ -2624,8 +2624,21 @@ class SQLiteSessionStore:
             "detached_thread_ids": detached_thread_ids,
         }
 
-    async def delete_turn_by_message(self, session_id: str, message_id: int) -> dict[str, Any]:
-        return await self._run(self._delete_turn_by_message_sync, session_id, message_id)
+    async def delete_turn_by_message(
+        self, session_id: str, message_id: int | str
+    ) -> dict[str, Any]:
+        try:
+            normalized = int(message_id)
+        except (TypeError, ValueError):
+            # A PocketBase record id cannot address a SQLite row. Match the
+            # store's "not found" contract instead of raising a 500.
+            return {
+                "deleted": False,
+                "attachment_ids": [],
+                "turn_id": None,
+                "was_active": False,
+            }
+        return await self._run(self._delete_turn_by_message_sync, session_id, normalized)
 
     def _get_last_message_sync(
         self, session_id: str, role: str | None = None

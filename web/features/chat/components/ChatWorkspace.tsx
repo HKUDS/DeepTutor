@@ -1,5 +1,6 @@
 "use client";
 
+import type { MessageId } from "@/lib/message-branches";
 import { COMMAND_CONFIRMATION_FAILED } from "@/features/chat/transport/command-delivery";
 
 import { useChatPartnerChoice } from "@/features/chat/controllers/useChatPartnerChoice";
@@ -17,6 +18,7 @@ import {
   type KeyboardEvent,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -347,6 +349,7 @@ export default function ChatWorkspace() {
     queueMessage,
     withdrawQueuedMessage,
     cancelStreamingTurn,
+    cancelSessionTurn,
     submitUserReply,
     regenerateLastMessage,
     resendLastMessage,
@@ -942,11 +945,18 @@ export default function ChatWorkspace() {
     newSession({ workspaceId: state.workspaceId });
     navigateTask("/chat", router.push);
   }, [newSession, router, state.workspaceId]);
-  const handleSessionDeleted = useCallback(() => {
-    cancelStreamingTurn();
+  const sessionKeyRef = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    sessionKeyRef.current = state.sessionKey;
+    return () => { sessionKeyRef.current = null; };
+  }, [state.sessionKey]);
+  const handleSessionDeleted = useCallback((deletedSessionId: string) => {
+    // The DELETE can resolve after the learner opened another conversation.
+    if (sessionKeyRef.current !== deletedSessionId) return;
+    cancelSessionTurn(deletedSessionId);
     newSession({ workspaceId: state.workspaceId });
     navigateTask("/chat", router.push);
-  }, [cancelStreamingTurn, newSession, router, state.workspaceId]);
+  }, [cancelSessionTurn, newSession, router, state.workspaceId]);
 
   // What a side chat opened from the viewer is about: this
   // conversation up to the tip of the branch on screen. Optimistic rows have
@@ -1034,7 +1044,7 @@ export default function ChatWorkspace() {
   );
   /** Delete a turn and release any side-chat tab the server detached from it. */
   const handleDeleteTurn = useCallback(
-    async (messageId: number) => {
+    async (messageId: number | string) => {
       const { detachedThreadIds, deletedMessageIds } = await deleteTurn(messageId);
       for (const threadSessionId of detachedThreadIds) {
         // A turn delete removes a user row and its assistant row. Only forget
@@ -1363,9 +1373,8 @@ export default function ChatWorkspace() {
   // Initial mount — load the session from the URL.
   // Uses a ref-based flag so Strict Mode double-mount doesn't break the flow:
   // when React tears down + re-mounts in dev, we reset initialLoadRef in
-  // cleanup so the second mount restarts the load cleanly. The abort is
-  // deliberately OMITTED from cleanup — cancelSessionLoad handles
-  // user-initiated cancellation.
+  // cleanup so the second mount restarts the load cleanly. The shared
+  // adapter outlives this page, so discard any late result on unmount.
   useEffect(() => {
     if (initialLoadRef.current) return;
     initialLoadRef.current = true;
@@ -1376,6 +1385,8 @@ export default function ChatWorkspace() {
     }
     return () => {
       initialLoadRef.current = false;
+      loadAbortRef.current?.abort();
+      loadAbortRef.current = null;
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -2086,14 +2097,14 @@ export default function ChatWorkspace() {
   // composer holds now, edits and all.
   const [retryingTurn, setRetryingTurn] = useState<{
     sessionKey: string;
-    parentMessageId: number | null;
+    parentMessageId: MessageId | null;
   } | null>(null);
   const retrying =
     retryingTurn?.sessionKey === state.sessionKey ? retryingTurn : null;
   const handleRetryTurn = useCallback(
     (user: {
       content: string;
-      parentMessageId?: number | null;
+      parentMessageId?: MessageId | null;
       attachments?: { type?: string; base64?: string; extracted_text?: string }[];
     }) => {
       setRetryingTurn({

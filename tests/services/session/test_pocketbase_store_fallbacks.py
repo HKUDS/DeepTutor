@@ -39,6 +39,7 @@ from deeptutor.services.session.pocketbase_store import (
     _json_loads,
     _to_float,
 )
+from deeptutor.services.session.protocol import ActiveTurnConflict
 
 pytestmark = pytest.mark.asyncio
 
@@ -814,3 +815,217 @@ async def test_restored_tutor_thread_does_not_keep_a_deleted_source_message(fake
         assert preferences["tutor_source_message_id"] == ""
         assert preferences["tutor_source_backfill_attempted"] is True
         assert preferences["retained"] == "value"
+
+
+# ----------------------------------------------------------------------
+# Turn deletion (PocketBase string ids)
+# ----------------------------------------------------------------------
+
+
+async def _seed_pb_turn(store: PocketBaseSessionStore, sid: str, turn_id: str):
+    await store.create_session(session_id=sid, title=sid)
+    await store.begin_turn(sid, turn_id=turn_id)
+    user_id = str(await store.add_message(sid, "user", "question", metadata={"turn_id": turn_id}))
+    assistant_id = str(
+        await store.add_message(sid, "assistant", "answer", parent_message_id=user_id)
+    )
+    assert await store.link_turn_message(turn_id, assistant_id)
+    assert await store.transition_turn(turn_id, "completed")
+    await store.append_events(turn_id, [{"type": "content", "content": "answer"}])
+    return user_id, assistant_id
+
+
+async def test_pb_delete_user_turn_removes_pair_turn_and_events(fake_pb) -> None:
+    store = PocketBaseSessionStore()
+    with as_user("alice"):
+        user_id, assistant_id = await _seed_pb_turn(store, "s_delete", "t_delete")
+
+        result = await store.delete_turn_by_message("s_delete", user_id)
+
+        assert result["deleted"] is True
+        assert result["was_active"] is False
+        assert result["turn_id"] == "t_delete"
+        assert set(result["deleted_message_ids"]) == {user_id, assistant_id}
+        assert await store.get_messages("s_delete") == []
+        assert await store.get_turn("t_delete") is None
+    assert fake_pb.collection("turn_events").get_full_list() == []
+
+
+async def test_pb_delete_active_turn_is_refused(fake_pb) -> None:
+    store = PocketBaseSessionStore()
+    with as_user("alice"):
+        await store.create_session(session_id="s_active", title="active")
+        await store.begin_turn("s_active", turn_id="t_active")
+        assert await store.transition_turn("t_active", "waiting_input")
+        user_id = str(await store.add_message("s_active", "user", "parked"))
+
+        result = await store.delete_turn_by_message("s_active", user_id)
+
+        assert result["deleted"] is False
+        assert result["was_active"] is True
+        assert result["turn_id"] == "t_active"
+        assert [m["content"] for m in await store.get_messages("s_active")] == ["parked"]
+
+
+async def test_pb_delete_middle_turn_keeps_chain_connected(fake_pb) -> None:
+    store = PocketBaseSessionStore()
+    with as_user("alice"):
+        first_user, first_assistant = await _seed_pb_turn(store, "s_chain", "t1")
+        # Second turn on the same session: begin_turn rejects an active turn,
+        # but t1 is completed, so this is allowed.
+        await store.begin_turn("s_chain", turn_id="t2")
+        second_user = str(
+            await store.add_message(
+                "s_chain",
+                "user",
+                "q2",
+                metadata={"turn_id": "t2"},
+                parent_message_id=first_assistant,
+            )
+        )
+        second_assistant = str(
+            await store.add_message("s_chain", "assistant", "a2", parent_message_id=second_user)
+        )
+        assert await store.link_turn_message("t2", second_assistant)
+        assert await store.transition_turn("t2", "completed")
+
+        result = await store.delete_turn_by_message("s_chain", first_user)
+
+        assert result["deleted"] is True
+        assert set(result["deleted_message_ids"]) == {first_user, first_assistant}
+        messages = {str(m["id"]): m for m in await store.get_messages("s_chain")}
+        assert set(messages) == {second_user, second_assistant}
+        assert messages[second_user].get("parent_message_id") is None
+        assert messages[second_assistant]["parent_message_id"] == second_user
+
+
+async def test_hard_delete_session_purges_children(fake_pb) -> None:
+    store = PocketBaseSessionStore()
+    with as_user("alice"):
+        await store.create_session(session_id="s_purge", title="purge")
+        await store.begin_turn("s_purge", turn_id="t_purge")
+        await store.add_message("s_purge", "user", "question")
+        await store.append_events("t_purge", [{"type": "content", "content": "x"}])
+        assert await store.soft_delete_session("s_purge")
+
+        assert await store.hard_delete_session("s_purge") is True
+
+        assert await store.get_session("s_purge") is None
+    assert fake_pb.collection("messages").get_full_list() == []
+    assert fake_pb.collection("turns").get_full_list() == []
+    assert fake_pb.collection("turn_events").get_full_list() == []
+
+
+async def test_update_summary_keeps_other_preferences(fake_pb) -> None:
+    store = PocketBaseSessionStore()
+    with as_user("alice"):
+        await store.create_session(session_id="s_summary", title="summary")
+        await store.update_session_preferences("s_summary", {"pinned": True})
+        assistant_id = str(await store.add_message("s_summary", "assistant", "answer"))
+
+        assert await store.update_summary("s_summary", "compressed", assistant_id)
+
+        session = await store.get_session("s_summary")
+        assert session is not None
+        assert session["preferences"]["pinned"] is True
+        # PocketBase keeps opaque cursors in preferences and reports them
+        # through summary_up_to_msg_id, while the numeric column stays zero.
+        assert session["summary_up_to_msg_id"] == assistant_id
+        assert session["compressed_summary"] == "compressed"
+
+
+async def test_begin_turn_translates_unique_race(fake_pb, monkeypatch) -> None:
+    store = PocketBaseSessionStore()
+    with as_user("alice"):
+        await store.create_session(session_id="s_race", title="race")
+        collection = fake_pb.collection("turns")
+
+        def failed_create(_data):
+            raise RuntimeError("UNIQUE constraint failed: turns.session_id")
+
+        monkeypatch.setattr(collection, "create", failed_create)
+
+        with pytest.raises(ActiveTurnConflict):
+            await store.begin_turn("s_race", turn_id="t_race")
+
+
+@pytest.mark.parametrize(
+    "failure", ["turn_events.delete", "turns.delete", "sessions.update", "messages.delete"]
+)
+async def test_retrying_turn_deletion_never_claims_the_previous_turn(fake_pb, failure) -> None:
+    store = PocketBaseSessionStore()
+    with as_user("alice"):
+        sid = "retry_delete"
+        first_user, first_answer = await _seed_pb_turn(store, sid, "first")
+        await store.begin_turn(sid, turn_id="second")
+        user = await store.add_message(
+            sid, "user", "q2", metadata={"turn_id": "second"}, parent_message_id=first_answer
+        )
+        answer = await store.add_message(sid, "assistant", "a2", parent_message_id=user)
+        assert await store.link_turn_message("second", answer)
+        assert await store.transition_turn("second", "completed")
+        await store.append_events("second", [{"type": "content", "content": "a2"}])
+        assert await store.update_summary(sid, "also mentions q2", answer)
+
+        fake_pb.failures[failure] = ConnectionError("one interrupted write")
+        assert not (await store.delete_turn_by_message(sid, user))["deleted"]
+        result = await store.delete_turn_by_message(sid, user)
+        assert result["deleted"]
+        assert set(result["deleted_message_ids"]) == {user, answer}
+        assert [m["id"] for m in await store.get_messages(sid)] == [first_user, first_answer]
+        assert await store.get_turn("second") is None
+        assert await store.get_turn("first") is not None
+        assert [e.turn_id for e in fake_pb.collection("turn_events").get_full_list()] == ["first"]
+        session = await store.get_session(sid)
+        assert not session["summary_up_to_msg_id"]
+        assert not session["compressed_summary"]
+
+
+async def test_unstamped_answer_retry_preserves_the_original_sibling(fake_pb) -> None:
+    store = PocketBaseSessionStore()
+    with as_user("alice"):
+        sid = "siblings"
+        user, first = await _seed_pb_turn(store, sid, "original")
+        await store.begin_turn(sid, turn_id="replacement")
+        other = await store.add_message(sid, "assistant", "second answer", parent_message_id=user)
+        assert await store.link_turn_message("replacement", other)
+        assert await store.transition_turn("replacement", "completed")
+
+        fake_pb.failures["messages.delete"] = ConnectionError("one interrupted write")
+        assert not (await store.delete_turn_by_message(sid, other))["deleted"]
+        assert (await store.delete_turn_by_message(sid, other))["deleted"]
+        assert [m["id"] for m in await store.get_messages(sid)] == [user, first]
+        assert await store.get_turn("original") is not None
+        assert await store.get_turn("replacement") is None
+
+
+async def test_begin_turn_does_not_relabel_a_duplicate_turn_id(fake_pb, monkeypatch) -> None:
+    store = PocketBaseSessionStore()
+    with as_user("alice"):
+        await store.create_session(session_id="s_duplicate")
+        error = RuntimeError("UNIQUE constraint failed: turns.turn_id")
+
+        def failed_create(_data):
+            raise error
+
+        monkeypatch.setattr(fake_pb.collection("turns"), "create", failed_create)
+        with pytest.raises(RuntimeError) as caught:
+            await store.begin_turn("s_duplicate", turn_id="duplicate")
+        assert caught.value is error
+
+
+async def test_begin_turn_rechecks_generic_pocketbase_create_errors(fake_pb, monkeypatch) -> None:
+    store = PocketBaseSessionStore()
+    with as_user("alice"):
+        await store.create_session(session_id="s_busy")
+        collection = fake_pb.collection("turns")
+        create = collection.create
+
+        def insert_competing_turn(data):
+            create({**data, "turn_id": "concurrent"})
+            raise RuntimeError("Failed to create record")
+
+        monkeypatch.setattr(collection, "create", insert_competing_turn)
+        with pytest.raises(ActiveTurnConflict) as caught:
+            await store.begin_turn("s_busy", turn_id="mine")
+        assert caught.value.turn_id == "concurrent"
