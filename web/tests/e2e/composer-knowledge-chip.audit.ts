@@ -104,3 +104,20 @@ test('the selected knowledge base rests beside Resources and unfolds on hover', 
   await expect(surface.getByRole('button', { name: 'Select model' })).toBeVisible()
   await expect(tray.getByRole('button', { name: 'Select model' })).toHaveCount(0)
 })
+
+test('the model menu stays inside a phone viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await openConversation(page)
+
+  await page.getByRole('button', { name: 'Select model' }).click()
+  const menu = page.getByTestId('model-selector-menu')
+  await expect(menu).toBeVisible()
+  await expect
+    .poll(async () => {
+      const box = await menu.boundingBox()
+      return box ? [box.x >= 0, box.x + box.width <= 360] : null
+    })
+    .toEqual([true, true])
+  await page.screenshot({ path: test.info().outputPath('model-menu-mobile.png') })
+})
