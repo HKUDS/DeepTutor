@@ -1,5 +1,5 @@
 {
-  "fingerprint": "5f8ffa73cb14c866ac544ef1df52ad689de2f006ec443b293ac6d78d6e1cb5f9",
+  "fingerprint": "b30d49dff803aa7e32ac3bb9341564401299322acf000dadf4ef34d7cdfccc2c",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -1503,6 +1503,62 @@
         "kind": "http",
         "methods": [
           "POST"
+        ]
+      },
+      {
+        "path": "/construct/timeline",
+        "name": "list_construct_timeline",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/construct/diff",
+        "name": "get_construct_diff",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/construct/revert",
+        "name": "revert_construct_commit",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/construct/cards",
+        "name": "list_construct_cards",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/construct/diagnose",
+        "name": "post_construct_diagnose",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/construct/models",
+        "name": "post_construct_model",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/construct/retention/{kp_id:path}",
+        "name": "get_construct_retention",
+        "kind": "http",
+        "methods": [
+          "GET"
         ]
       }
     ],
