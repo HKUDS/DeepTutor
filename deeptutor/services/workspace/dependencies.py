@@ -184,7 +184,7 @@ def _forward_closure(
         try:
             book = json.loads(read_text(path))
         except (OSError, ValueError) as exc:
-            _warn(warnings, f"Skipping unreadable book manifest {path}: {exc}")
+            _warn(warnings, f"Skipping unreadable book manifest {path.as_posix()}: {exc}")
             continue
         books.append(book)
         if book.get("chat_session_id"):
@@ -294,7 +294,9 @@ def _forward_closure(
                 try:
                     document = json.loads(read_text(path))
                 except (OSError, ValueError) as exc:
-                    _warn(warnings, f"Skipping unreadable {feature} document {path}: {exc}")
+                    _warn(
+                        warnings, f"Skipping unreadable {feature} document {path.as_posix()}: {exc}"
+                    )
                     continue
                 _collect_references(document, prefs, ids, selected)
         if previous == (frozenset(selected), frozenset(ids)):

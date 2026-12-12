@@ -547,6 +547,9 @@ class CommandProvider:
                     f"({completed.returncode}): {(completed.stderr or completed.stdout)[:300]}"
                 )
             root = self._resolve_fetched_root(dest, tmp)
+        except OSError as exc:
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise HubError(f"{self.name}: fetch command could not start: {exc}") from exc
         except Exception:
             shutil.rmtree(tmp, ignore_errors=True)
             raise
