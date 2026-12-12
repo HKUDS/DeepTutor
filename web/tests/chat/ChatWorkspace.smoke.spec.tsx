@@ -155,14 +155,6 @@ vi.mock('@/hooks/useChatWorkspaces', () => ({
   useChatWorkspaces: () => ({ workspaces: [], error: '' }),
 }))
 
-vi.mock('@/hooks/useWorkspaceBinding', () => ({
-  useWorkspaceBinding: () => ({
-    selectWorkspace: vi.fn(),
-    error: '',
-    pending: false,
-  }),
-}))
-
 vi.mock('@/hooks/useComposerResources', () => ({
   useComposerResources: () => ({ skills: [], mcp: [] }),
 }))
