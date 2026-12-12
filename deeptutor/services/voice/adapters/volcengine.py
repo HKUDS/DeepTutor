@@ -75,6 +75,9 @@ class VolcengineTTSAdapter(BaseTTSAdapter):
             "ogg_opus": "audio/ogg",
         }[fmt]
 
+    def stream_mp3(self, text: str, config: TTSConfig) -> AsyncGenerator[bytes, None]:
+        return self._audio_chunks(text, config, "mp3", config.sample_rate)
+
     async def stream_pcm(self, text: str, config: TTSConfig) -> AsyncGenerator[bytes, None]:
         # The chat player consumes mono PCM16 at 24 kHz. SSE
         # boundaries need not fall on sample boundaries.

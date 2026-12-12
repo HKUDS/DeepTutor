@@ -66,6 +66,10 @@ class BaseTTSAdapter(ABC):
         """Stream mono PCM16LE samples at PLAYBACK_SAMPLE_RATE when supported."""
         return None
 
+    def stream_mp3(self, text: str, config: TTSConfig) -> AsyncGenerator[bytes, None] | None:
+        """Stream MP3 bytes for native media playback when supported."""
+        return None
+
     @abstractmethod
     async def synthesize(self, text: str, config: TTSConfig) -> tuple[bytes, str]:
         """Synthesize ``text`` to audio.

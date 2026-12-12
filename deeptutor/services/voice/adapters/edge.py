@@ -8,9 +8,12 @@ Package: https://github.com/rany2/edge-tts
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import AsyncGenerator
+from contextlib import aclosing
 import math
 
-from deeptutor.services.voice.base import BaseTTSAdapter, VoiceProviderError
+from deeptutor.services.voice.base import BaseTTSAdapter, VoiceProviderError, VoiceProviderTimeout
 from deeptutor.services.voice.config import TTSConfig
 
 EDGE_DEFAULT_VOICE = "zh-CN-XiaoxiaoNeural"
@@ -28,7 +31,7 @@ def edge_rate(speed: float | None) -> str:
 class EdgeTTSAdapter(BaseTTSAdapter):
     """Stream mp3 audio from Edge's read-aloud service."""
 
-    async def synthesize(self, text: str, config: TTSConfig) -> tuple[bytes, str]:
+    async def stream_mp3(self, text: str, config: TTSConfig) -> AsyncGenerator[bytes, None]:
         try:
             import edge_tts
         except ImportError as exc:
@@ -40,15 +43,32 @@ class EdgeTTSAdapter(BaseTTSAdapter):
         communicate = edge_tts.Communicate(
             text, config.voice or EDGE_DEFAULT_VOICE, rate=edge_rate(config.speed)
         )
-        audio = bytearray()
+        deadline = asyncio.get_running_loop().time() + config.request_timeout
+        received_audio = False
         try:
-            async for chunk in communicate.stream():
-                if chunk["type"] == "audio":
-                    audio += chunk["data"]
+            async with aclosing(communicate.stream()) as stream:
+                while True:
+                    # A stream may be primed and consumed by different tasks.
+                    # Apply the request deadline to reads, never across a yield.
+                    async with asyncio.timeout_at(deadline):
+                        chunk = await anext(stream, None)
+                    if chunk is None:
+                        break
+                    if chunk["type"] == "audio" and chunk["data"]:
+                        received_audio = True
+                        yield chunk["data"]
+        except TimeoutError as exc:
+            raise VoiceProviderTimeout() from exc
         except Exception as exc:  # edge-tts raises its own and aiohttp errors
             raise VoiceProviderError(f"Edge TTS request failed: {type(exc).__name__}.") from exc
-        if not audio:
+        if not received_audio:
             raise VoiceProviderError("Edge TTS returned no audio.")
+
+    async def synthesize(self, text: str, config: TTSConfig) -> tuple[bytes, str]:
+        audio = bytearray()
+        async with aclosing(self.stream_mp3(text, config)) as stream:
+            async for chunk in stream:
+                audio.extend(chunk)
         return bytes(audio), "audio/mpeg"
 
 
