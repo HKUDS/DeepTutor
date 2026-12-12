@@ -21,7 +21,10 @@ arguments, not a human):
 * IP literals and hostnames resolving to **any private / loopback / link-local**
   address are rejected up front. The strict-host check happens both
   pre-flight (against the parsed URL) and post-redirect (against the
-  final resolved URL) so a redirect to ``127.0.0.1`` can't slip past.
+  final resolved URL) so a redirect to ``127.0.0.1`` can't slip past. The one
+  exception is an operator-declared Fake-IP range for a *hostname* answer
+  (:mod:`deeptutor.services.net_policy`); IP literals and loopback stay
+  rejected.
 * Response size is hard-capped at ``MAX_RESPONSE_BYTES``; we stop reading
   once the body grows past this even before the server finishes.
 * Extracted text is truncated to ``max_chars`` (default 50 000 chars,
@@ -30,6 +33,7 @@ arguments, not a human):
 
 from __future__ import annotations
 
+import asyncio
 import codecs
 from dataclasses import dataclass
 import ipaddress
@@ -40,6 +44,13 @@ from typing import Any
 from urllib.parse import urljoin, urlparse, urlsplit
 
 import httpx
+
+from deeptutor.services.net_policy import (
+    NetPolicy,
+    current_policy,
+    is_always_refused,
+    is_synthetic_answer,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -108,8 +119,10 @@ async def fetch_url_as_markdown(
     ``httpx.AsyncClient``-compatible context manager. ``host_validator``
     is a ``(host: str) -> bool`` that returns ``True`` iff the host
     should be **rejected** as private/loopback — defaults to
-    :py:func:`_is_disallowed_host`. Both default to real production
-    behaviour; tests inject stubs to bypass DNS or network I/O.
+    :py:func:`_is_disallowed_host`, which resolves DNS and therefore runs in a
+    worker thread (``asyncio.to_thread``) so a slow resolver cannot stall the
+    loop. Both default to real production behaviour; tests inject stubs to
+    bypass DNS or network I/O.
     """
     url_clean = (url or "").strip().strip("`\"'")
     parsed = urlparse(url_clean)
@@ -122,6 +135,21 @@ async def fetch_url_as_markdown(
     if not host:
         return FetchOutcome(ok=False, error="URL is missing a host.")
     validator = host_validator or _is_disallowed_host
+    default_validator = host_validator is None
+
+    async def rejected(host_value: str) -> bool:
+        """The SSRF gate, without blocking the event loop on a DNS answer.
+
+        The default validator resolves the hostname (``socket.getaddrinfo``), and
+        this runs once per request plus once per redirect hop. Inline, a slow or
+        dead resolver stalls every other task on the loop — the same reason
+        :func:`deeptutor.services.mcp.network.validate_mcp_url_async` exists. A
+        caller-supplied validator is used as given: tests pass stubs precisely to
+        avoid DNS, and a stub that blocks is the caller's own choice.
+        """
+        if not default_validator:
+            return bool(validator(host_value))
+        return await asyncio.to_thread(validator, host_value)
 
     backend_name = _resolve_backend_name(backend)
     if backend_name is None:
@@ -139,7 +167,7 @@ async def fetch_url_as_markdown(
         # replaces the HTTP+extract step, never the decision of whether the
         # URL is safe to contact — otherwise a private URL would be handed
         # to a third party.
-        if validator(host):
+        if await rejected(host):
             return FetchOutcome(
                 ok=False,
                 error=f"Refusing to fetch private/loopback host: {host}.",
@@ -168,7 +196,7 @@ async def fetch_url_as_markdown(
                 current_host = (current.hostname or "").strip()
                 if current.scheme.lower() not in ALLOWED_SCHEMES or not current_host:
                     return FetchOutcome(ok=False, error="Redirect target is not a valid HTTP URL.")
-                if validator(current_host):
+                if await rejected(current_host):
                     return FetchOutcome(
                         ok=False,
                         error=(
@@ -325,11 +353,20 @@ def _is_disallowed_host(host: str) -> bool:
     names. Every resolved address must be public because the HTTP client later
     connects by hostname and may select any answer. DNS failures and malformed
     answer rows are treated as disallowed so validation fails closed.
+
+    Two operator opt-ins relax that, both from
+    :mod:`deeptutor.services.net_policy`: a Fake-IP proxy synthesises private
+    addresses for public hostnames (#2739, #2889), so a *hostname* answer inside
+    a declared range is not counted as private; and
+    ``ssrf_protection_enabled=false`` drops the RFC1918/ULA layer for
+    self-hosted LAN targets. Loopback, link-local and metadata answers stay
+    refused under both.
     """
 
+    policy = current_policy()
     candidate = host.strip("[]")
     try:
-        return _is_disallowed_ip(ipaddress.ip_address(candidate))
+        return _is_disallowed_ip(ipaddress.ip_address(candidate), policy=policy)
     except ValueError:
         pass
     lower = candidate.lower()
@@ -348,20 +385,30 @@ def _is_disallowed_host(host: str) -> bool:
             ip = ipaddress.ip_address(info[4][0])
         except (IndexError, TypeError, ValueError):
             return True
-        if _is_disallowed_ip(ip):
-            return True
+        if not _is_disallowed_ip(ip, policy=policy):
+            continue
+        # A synthetic answer for a hostname is the proxy's own bookmark; every
+        # other disallowed answer for the same name still fails the gate.
+        if is_synthetic_answer(ip, host=candidate, policy=policy):
+            continue
+        return True
     return False
 
 
-def _is_disallowed_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    return (
-        ip.is_private
-        or ip.is_loopback
-        or ip.is_link_local
-        or ip.is_multicast
-        or ip.is_reserved
-        or ip.is_unspecified
-    )
+def _is_disallowed_ip(
+    ip: ipaddress.IPv4Address | ipaddress.IPv6Address,
+    *,
+    policy: NetPolicy | None = None,
+) -> bool:
+    # Loopback, link-local, metadata and unassigned space: never allowed, not
+    # even when the private-network layer is switched off.
+    if is_always_refused(ip):
+        return True
+    if ip.is_multicast or ip.is_unspecified:
+        return True
+    if not (policy or current_policy()).protection_enabled:
+        return False
+    return ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
 
 
 async def _bounded_read(response: httpx.Response, limit: int) -> str:

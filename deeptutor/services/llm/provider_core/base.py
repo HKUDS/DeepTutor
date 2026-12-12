@@ -79,14 +79,14 @@ class LLMProvider(ABC):
         "overloaded",
         "timeout",
         "timed out",
-        # An idle stream that never delivered its final message: the wording
-        # ``chat_stream`` uses for its own stall guard, which is as retryable
-        # as the timeouts above and was being classified as permanent.
-        "stalled",
         "connection",
         "server error",
         "temporarily unavailable",
     )
+    # An idle stream that never delivered its final message: the wording
+    # ``chat_stream`` uses for its own stall guard, which is as retryable as
+    # the timeouts above. Matched as a whole word so that "not installed" is not.
+    _STALLED_PATTERN = re.compile(r"\bstalled\b")
     _RETRYABLE_HTTP_STATUS_CODES = frozenset({408, 429, 500, 502, 503, 504})
     _HTTP_STATUS_PATTERNS = (
         re.compile(r"\bHTTP(?:/\d+(?:\.\d+)?)?\s+(?P<code>[1-5]\d{2})\b", re.IGNORECASE),
@@ -328,6 +328,8 @@ class LLMProvider(ABC):
         if message_status is not None:
             return message_status in cls._RETRYABLE_HTTP_STATUS_CODES
         if isinstance(exception, (TimeoutError, ConnectionError)):
+            return True
+        if cls._STALLED_PATTERN.search(err):
             return True
         return any(marker in err for marker in cls._TRANSIENT_ERROR_MARKERS)
 
