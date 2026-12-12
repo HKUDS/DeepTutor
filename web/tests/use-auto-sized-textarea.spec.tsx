@@ -84,6 +84,18 @@ it("remeasures after a hidden panel reopens at the same width", () => {
   expect(screen.getByRole("textbox")).toHaveStyle({ height: "200px", overflowY: "auto" });
 });
 
+it("does not read computed style on each keystroke once the width is known", () => {
+  const { rerender } = render(<Input value="a" />);
+  resize(320);
+  const reads = vi.spyOn(window, "getComputedStyle");
+  for (let index = 0; index < 20; index += 1) {
+    rerender(<Input value={`a${index}`} />);
+  }
+  expect(reads).not.toHaveBeenCalled();
+  resize(180);
+  expect(reads).toHaveBeenCalled();
+});
+
 it("reuses one out-of-flow measurement node across edits and removes it on unmount", () => {
   const append = vi.spyOn(document.body, "appendChild");
   const { rerender, unmount } = render(<Input value="first" />);
