@@ -129,17 +129,21 @@ def test_contributors_frontmatter() -> None:
     ok = {**page, "contributors": [{"name": "Ada Lovelace", "github": "ada-l"}]}
     assert check_content.validate_frontmatter_dict(ok, schema, "p.md") == []
 
-    for bad, keyword in [
+    cases: list[tuple[dict[str, list[dict[str, str]]], str]] = [
         ({"contributors": []}, "non-empty list"),
         ({"contributors": [{"name": "Ada"}]}, "GitHub username"),
         ({"contributors": [{"name": "Ada", "github": "@ada"}]}, "GitHub username"),
-        ({"contributors": [{"name": "Ada", "github": "https://github.com/ada"}]}, "GitHub username"),
+        (
+            {"contributors": [{"name": "Ada", "github": "https://github.com/ada"}]},
+            "GitHub username",
+        ),
         ({"contributors": [{"name": "", "github": "ada"}]}, "name must be"),
         ({"contributors": [{"name": "Ada", "github": "ada", "url": "x"}]}, "unknown field"),
         (
             {"contributors": [{"name": "A", "github": "Ada"}, {"name": "B", "github": "ada"}]},
             "listed twice",
         ),
-    ]:
+    ]
+    for bad, keyword in cases:
         errs = check_content.validate_frontmatter_dict({**page, **bad}, schema, "p.md")
         assert any(keyword in err for err in errs), f"Expected {keyword!r} in {errs}"
