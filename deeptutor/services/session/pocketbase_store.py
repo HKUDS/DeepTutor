@@ -1124,13 +1124,10 @@ class PocketBaseSessionStore:
     ) -> dict[str, Any]:
         """Delete a turn, mirroring SQLite's parent-pointer splice.
 
-        PocketBase has no multi-collection transaction. Mutations are ordered so
-        a retry after a partial failure can finish the job: detach threads,
-        remove turn events/turn, reparent descendants, delete rows, then reset
-        the summary cursor and touch the session.
+        Leave the requested message until last so a partial write can be
+        retried. Never infer ownership from timestamps: an earlier turn may
+        be the only one left after a previous attempt removed the real one.
         """
-        sid = _validate_id(session_id, "session_id")
-        mid = _validate_id(str(message_id), "message_id")
         uid = _current_user_id()
         missing = {
             "deleted": False,
@@ -1138,22 +1135,19 @@ class PocketBaseSessionStore:
             "turn_id": None,
             "was_active": False,
         }
+        if not _VALID_ID.fullmatch(session_id) or not _VALID_ID.fullmatch(str(message_id)):
+            return missing
+        sid, target_id = session_id, str(message_id)
 
         def _delete() -> dict[str, Any]:
             pb = _pb()
-            session_record = _find_session_record(pb, sid, uid)
-            if session_record is None:
+            if _find_session_record(pb, sid, uid, recycled=False) is None:
                 return missing
-            try:
-                target = pb.collection("messages").get_one(mid)
-            except Exception:
-                return missing
-            if str(getattr(target, "session_id", "")) != sid:
-                return missing
-
             messages = self._session_message_records(pb, sid)
-            by_id = {str(getattr(row, "id", "")): row for row in messages}
-            target_id = str(getattr(target, "id", ""))
+            by_id = {str(row.id): row for row in messages}
+            target = by_id.get(target_id)
+            if target is None:
+                return missing
             role = str(getattr(target, "role", "") or "")
             parent_ids = {row_id: self._message_parent_id(row) for row_id, row in by_id.items()}
 
@@ -1179,55 +1173,41 @@ class PocketBaseSessionStore:
             turns = pb.collection("turns").get_full_list(
                 query_params={"filter": f'session_id="{sid}"'}
             )
-            turn = None
-            if role == "assistant":
-                turn = next(
-                    (
-                        row
-                        for row in turns
-                        if str(getattr(row, "assistant_message_id", "") or "") == target_id
-                    ),
-                    None,
-                )
+            # The answer link identifies a regenerated turn, even if its
+            # siblings share a question stamped with the original turn id.
+            answer = target if role == "assistant" else paired
+            answer_id = str(answer.id) if answer else ""
+            turn = next(
+                (
+                    row
+                    for row in turns
+                    if answer_id and getattr(row, "assistant_message_id", None) == answer_id
+                ),
+                None,
+            )
             if turn is None and user_row is not None:
                 metadata = _json_loads(getattr(user_row, "metadata_json", None), {})
-                stamped = (
-                    str(metadata.get("turn_id") or "").strip() if isinstance(metadata, dict) else ""
-                )
+                stamped = metadata.get("turn_id") if isinstance(metadata, dict) else None
                 if stamped:
                     turn = next(
                         (
                             row
                             for row in turns
-                            if str(getattr(row, "turn_id", getattr(row, "id", "")) or "") == stamped
+                            if getattr(row, "turn_id", None) == stamped
+                            and not getattr(row, "assistant_message_id", None)
                         ),
                         None,
                     )
-            if turn is None and user_row is not None:
-                user_created = _to_float(getattr(user_row, "msg_created_at", None))
-                older = [
-                    row
-                    for row in turns
-                    if _to_float(getattr(row, "turn_created_at", None)) <= user_created
-                ]
-                if older:
-                    turn = max(
-                        older,
-                        key=lambda row: _to_float(getattr(row, "turn_created_at", None)),
-                    )
 
-            turn_id = None
-            was_active = False
-            if turn is not None:
-                turn_id = str(getattr(turn, "turn_id", getattr(turn, "id", "")) or "") or None
-                was_active = str(getattr(turn, "status", "") or "") in ACTIVE_TURN_STATUSES
-            if was_active:
-                return {
-                    "deleted": False,
-                    "attachment_ids": [],
-                    "turn_id": turn_id,
-                    "was_active": True,
-                }
+            # A legacy question with no ownership metadata can still belong
+            # to a live turn. A missing link is never permission to delete it.
+            active = next(
+                (row for row in turns if getattr(row, "status", "") in ACTIVE_TURN_STATUSES),
+                None,
+            )
+            if active is not None and (turn is None or active is turn):
+                return {**missing, "turn_id": active.turn_id, "was_active": True}
+            turn_id = _validate_id(str(turn.turn_id), "turn_id") if turn else None
 
             if role == "assistant" and paired is not None:
                 paired_id = str(getattr(paired, "id", ""))
@@ -1272,37 +1252,31 @@ class PocketBaseSessionStore:
                     pb.collection("turn_events").delete(str(getattr(event, "id", "")))
                 pb.collection("turns").delete(str(getattr(turn, "id", "")))
 
-            # Descending creation order: assistant children ride up to the
-            # user row first, then the user's children ride up to its parent.
-            positions = {str(getattr(row, "id", "")): index for index, row in enumerate(messages)}
-            for removed_id in sorted(
-                removed_ids,
-                key=lambda value: positions.get(value, -1),
-                reverse=True,
-            ):
-                parent_id = parent_ids.get(removed_id)
-                for row in messages:
-                    row_id = str(getattr(row, "id", ""))
-                    if row_id in removed_set:
-                        continue
-                    if parent_ids.get(row_id) != removed_id:
-                        continue
-                    metadata = _json_loads(getattr(row, "metadata_json", None), {})
-                    metadata = dict(metadata) if isinstance(metadata, dict) else {}
-                    if parent_id:
-                        metadata[_PARENT_MESSAGE_METADATA_KEY] = parent_id
-                    else:
-                        metadata.pop(_PARENT_MESSAGE_METADATA_KEY, None)
-                    pb.collection("messages").update(row_id, {"metadata_json": metadata})
-                    parent_ids[row_id] = parent_id
-
-            for removed_id in removed_ids:
-                pb.collection("messages").delete(removed_id)
+            # Walk the removed edges by identity. An opaque id or equal
+            # timestamps cannot tell us whether parent or child came first.
+            positions = {row_id: index for index, row_id in enumerate(by_id)}
+            for row_id, row in by_id.items():
+                parent_id = parent_ids[row_id]
+                if row_id in removed_set or parent_id not in removed_set:
+                    continue
+                seen = {row_id}
+                while parent_id in removed_set and parent_id not in seen:
+                    seen.add(parent_id)
+                    parent_id = parent_ids.get(parent_id)
+                metadata = _json_loads(getattr(row, "metadata_json", None), {})
+                metadata = dict(metadata) if isinstance(metadata, dict) else {}
+                if parent_id and parent_id not in seen:
+                    metadata[_PARENT_MESSAGE_METADATA_KEY] = parent_id
+                else:
+                    metadata.pop(_PARENT_MESSAGE_METADATA_KEY, None)
+                pb.collection("messages").update(row_id, {"metadata_json": metadata})
 
             # Re-read under the preference lock: a concurrent draft/summary
             # write must not be overwritten by our stale session snapshot.
             with self._prefs_lock(sid, uid):
-                current = _find_session_record(pb, sid, uid) or session_record
+                current = _find_session_record(pb, sid, uid, recycled=False)
+                if current is None:
+                    return missing
                 preferences = _json_loads(getattr(current, "preferences_json", None), {})
                 preferences = dict(preferences) if isinstance(preferences, dict) else {}
                 cursor = preferences.get(_SUMMARY_CURSOR_PREFERENCE_KEY)
@@ -1319,7 +1293,11 @@ class PocketBaseSessionStore:
                     preferences.pop(_SUMMARY_CURSOR_PREFERENCE_KEY, None)
                     update["preferences_json"] = preferences
                     update["summary_up_to_msg_id"] = 0
-                pb.collection("sessions").update(str(getattr(current, "id", "")), update)
+                    update["compressed_summary"] = ""
+                pb.collection("sessions").update(str(current.id), update)
+
+            for removed_id in reversed(removed_ids):
+                pb.collection("messages").delete(removed_id)
 
             return {
                 "deleted": True,
@@ -1774,13 +1752,28 @@ class PocketBaseSessionStore:
 
         try:
             await asyncio.to_thread(_create)
+        except ActiveTurnConflict:
+            raise
         except Exception as exc:
-            # The partial unique index is the durable race guard: another
-            # worker can insert after our active-turn read. Translate that
-            # backend conflict into the same contract as SQLite.
+            # A turn_id collision or an unrelated validation error must not
+            # masquerade as contention for the one-active-session index.
             message = str(exc).lower()
-            if "unique" in message or "constraint" in message:
+            if (
+                "idx_turns_one_active_session" in message
+                or "unique constraint failed: turns.session_id" in message
+            ):
                 raise ActiveTurnConflict(f"Session already has an active turn: {sid}") from exc
+            # PocketBase may return only a generic validation error. Confirm
+            # the concurrent owner instead of relying on the error wording.
+            active = None
+            with contextlib.suppress(Exception):
+                active = await self.get_active_turn(sid)
+            if active and active["turn_id"] != resolved_turn_id:
+                conflicting_turn_id = active["turn_id"]
+                raise ActiveTurnConflict(
+                    f"Session already has an active turn: {conflicting_turn_id}",
+                    turn_id=conflicting_turn_id,
+                ) from exc
             raise
         return {
             "id": resolved_turn_id,
