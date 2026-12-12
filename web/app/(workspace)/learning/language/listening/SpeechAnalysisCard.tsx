@@ -1,6 +1,7 @@
 import { ChevronUp, Loader2, RefreshCw } from 'lucide-react'
 import { Fragment, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Tooltip } from '@/shared/ui/Tooltip'
 import type { ListeningSpeechAnalysis, SpeechPhenomenonKind } from './media'
 
 type AnnotatedToken =
@@ -181,15 +182,16 @@ export function SpeechAnalysisCard({
               </span>
             </p>
             {onCollapse && (
-              <button
-                type="button"
-                aria-label={t('languageLearning.listening.hideSpeechAnalysis')}
-                title={t('languageLearning.listening.hideSpeechAnalysis')}
-                onClick={onCollapse}
-                className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
-              >
-                <ChevronUp size={14} aria-hidden />
-              </button>
+              <Tooltip label={t('languageLearning.listening.hideSpeechAnalysis')}>
+                <button
+                  type="button"
+                  aria-label={t('languageLearning.listening.hideSpeechAnalysis')}
+                  onClick={onCollapse}
+                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+                >
+                  <ChevronUp size={14} aria-hidden />
+                </button>
+              </Tooltip>
             )}
           </div>
 

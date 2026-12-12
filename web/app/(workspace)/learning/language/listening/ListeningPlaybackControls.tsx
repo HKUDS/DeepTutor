@@ -1,6 +1,7 @@
 import { Check, ChevronUp, Pause, Play, RotateCcw, RotateCw, Volume1, Volume2, VolumeX } from 'lucide-react'
 import { useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Tooltip } from '@/shared/ui/Tooltip'
 import type { PlayerController } from '@/lib/video-player-controller'
 import { Button } from '@/shared/ui/Button'
 import { useMenuPopover } from '@/shared/ui/useMenuPopover'
@@ -238,41 +239,44 @@ export function ListeningPlaybackControls({ playback, onSeek, trailingAction, ca
         </div>
         <div className={`${styles.playbackTransport} flex items-center gap-1`}>
           <CaptionNavigation navigation={captionNavigation}>
-            <button
-              type="button"
-              title={backLabel}
-              aria-label={backLabel}
-              disabled={!duration || time <= 0}
-              onClick={() => seek(time - SKIP_SECONDS)}
-              className={skipClass}
-            >
-              <RotateCcw size={23} strokeWidth={1.6} aria-hidden />
-              <span aria-hidden className="absolute text-[10px] font-semibold">{SKIP_SECONDS}</span>
-            </button>
-            <button
-              type="button"
-              title={playLabel}
-              aria-label={playLabel}
-              disabled={!playback}
-              onClick={() => {
-                if (playing) playback?.controller.pause()
-                else playback?.controller.play()
-              }}
-              className={`${controlClass} rounded-full bg-primary text-primary-foreground enabled:hover:opacity-85`}
-            >
-              {playing ? <Pause size={17} fill="currentColor" aria-hidden /> : <Play size={17} fill="currentColor" aria-hidden />}
-            </button>
-            <button
-              type="button"
-              title={forwardLabel}
-              aria-label={forwardLabel}
-              disabled={!duration || time >= duration}
-              onClick={() => seek(time + SKIP_SECONDS)}
-              className={skipClass}
-            >
-              <RotateCw size={23} strokeWidth={1.6} aria-hidden />
-              <span aria-hidden className="absolute text-[10px] font-semibold">{SKIP_SECONDS}</span>
-            </button>
+            <Tooltip label={backLabel}>
+              <button
+                type="button"
+                aria-label={backLabel}
+                disabled={!duration || time <= 0}
+                onClick={() => seek(time - SKIP_SECONDS)}
+                className={skipClass}
+              >
+                <RotateCcw size={23} strokeWidth={1.6} aria-hidden />
+                <span aria-hidden className="absolute text-[10px] font-semibold">{SKIP_SECONDS}</span>
+              </button>
+            </Tooltip>
+            <Tooltip label={playLabel}>
+              <button
+                type="button"
+                aria-label={playLabel}
+                disabled={!playback}
+                onClick={() => {
+                  if (playing) playback?.controller.pause()
+                  else playback?.controller.play()
+                }}
+                className={`${controlClass} rounded-full bg-primary text-primary-foreground enabled:hover:opacity-85`}
+              >
+                {playing ? <Pause size={17} fill="currentColor" aria-hidden /> : <Play size={17} fill="currentColor" aria-hidden />}
+              </button>
+            </Tooltip>
+            <Tooltip label={forwardLabel}>
+              <button
+                type="button"
+                aria-label={forwardLabel}
+                disabled={!duration || time >= duration}
+                onClick={() => seek(time + SKIP_SECONDS)}
+                className={skipClass}
+              >
+                <RotateCw size={23} strokeWidth={1.6} aria-hidden />
+                <span aria-hidden className="absolute text-[10px] font-semibold">{SKIP_SECONDS}</span>
+              </button>
+            </Tooltip>
           </CaptionNavigation>
         </div>
         <div className={`${styles.playbackOptions} flex items-center justify-end gap-1 justify-self-end`}>

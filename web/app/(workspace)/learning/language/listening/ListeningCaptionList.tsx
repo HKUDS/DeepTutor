@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronUp, Loader2, Sparkles } from 'lucide-react'
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Tooltip } from '@/shared/ui/Tooltip'
 import type { SchemaCaptionCue } from '@/contracts/generated/api'
 import type { CaptionRangeEndpoint } from './CaptionRangeEditor'
 import { AnnotatedSpeechLine, SpeechAnalysisCard } from './SpeechAnalysisCard'
@@ -300,26 +301,27 @@ export const ListeningCaptionList = memo(function ListeningCaptionList({
               )}
             </span>
             {canAnalyze && speechAnalysis && (
-              <button
-                type="button"
-                aria-label={`${analyzeLabel} · ${timestamp}`}
-                aria-expanded={isExpanded}
-                title={analyzeLabel}
-                onClick={() => speechAnalysis.onToggle(index)}
-                className={`mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md transition-opacity focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring ${
-                  isExpanded || analysis
-                    ? 'bg-primary/10 text-primary hover:bg-primary/15'
-                    : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-                } ${alwaysShowTrigger ? 'opacity-100' : 'opacity-0 group-hover/caption:opacity-100 group-focus-within/caption:opacity-100'}`}
-              >
-                {isLoading ? (
-                  <Loader2 size={14} aria-hidden className="animate-spin" />
-                ) : analysis ? (
-                  isExpanded ? <ChevronUp size={15} aria-hidden /> : <ChevronDown size={15} aria-hidden />
-                ) : (
-                  <Sparkles size={14} aria-hidden />
-                )}
-              </button>
+              <Tooltip label={analyzeLabel}>
+                <button
+                  type="button"
+                  aria-label={`${analyzeLabel} · ${timestamp}`}
+                  aria-expanded={isExpanded}
+                  onClick={() => speechAnalysis.onToggle(index)}
+                  className={`mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md transition-opacity focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring ${
+                    isExpanded || analysis
+                      ? 'bg-primary/10 text-primary hover:bg-primary/15'
+                      : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                  } ${alwaysShowTrigger ? 'opacity-100' : 'opacity-0 group-hover/caption:opacity-100 group-focus-within/caption:opacity-100'}`}
+                >
+                  {isLoading ? (
+                    <Loader2 size={14} aria-hidden className="animate-spin" />
+                  ) : analysis ? (
+                    isExpanded ? <ChevronUp size={15} aria-hidden /> : <ChevronDown size={15} aria-hidden />
+                  ) : (
+                    <Sparkles size={14} aria-hidden />
+                  )}
+                </button>
+              </Tooltip>
             )}
           </div>
           {isExpanded && speechAnalysis && (
