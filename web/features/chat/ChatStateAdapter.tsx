@@ -3761,18 +3761,18 @@ export function ChatStateAdapterProvider({
     [ensureRunner, sendThroughRunner],
   );
 
-  const regenerateLastMessage = useCallback((replaySnapshot = false) => {
+  const regenerateLastMessage = useCallback((replaySnapshot = false, confirmedUser?: MessageItem) => {
     const currentState = stateRef.current;
     const key = currentState.selectedKey;
     if (!key) return;
     const session = currentState.sessions[key];
     if (!session || !session.sessionId) return;
     if (session.isStreaming) return;
-    if (!canRegenerateVisibleTail(session.messages, session.selectedBranches)) return;
     const visible = buildVisiblePath(
       session.messages,
       session.selectedBranches,
     ).messages;
+    if (!canRegenerateVisibleTail(session.messages, session.selectedBranches, confirmedUser, visible)) return;
     // Legacy rows can have no parent pointers at all; buildVisiblePath then
     // walks only one root. The flat list is the honest transcript there.
     const linear = session.messages.every(
@@ -3939,6 +3939,10 @@ export function ChatStateAdapterProvider({
       return;
     }
     if (decision.kind === "reconcile_regenerate") {
+      // Replay has verified the persisted user row. Install the assistant
+      // placeholder first so RECONCILE_TURN remaps that pair, not the last
+      // completed turn. Both actions run before the next React render.
+      regenerateLastMessage(true, liveLastUser);
       dispatch({
         type: "RECONCILE_TURN",
         key,
@@ -3948,8 +3952,12 @@ export function ChatStateAdapterProvider({
         userMessageId: decision.userId as number,
         assistantMessageId: null,
       });
+      if (liveLastUser.failedSubmissionId) {
+        clearFailedSubmission(session.sessionId, liveLastUser.failedSubmissionId);
+      }
+      return;
     }
-    if (decision.kind === "regenerate" || decision.kind === "reconcile_regenerate") {
+    if (decision.kind === "regenerate") {
       regenerateLastMessage(true);
       return;
     }

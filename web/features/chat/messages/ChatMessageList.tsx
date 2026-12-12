@@ -2265,6 +2265,7 @@ export const ChatMessageList = memo(function ChatMessageList({
         const showRegenerate =
           !isStreaming &&
           isLastAssistant &&
+          msg === messages.at(-1) &&
           Boolean(pairedUserMessage) &&
           (!pairedUserMessage?.capability ||
             pairedUserMessage?.capability === "chat") &&

@@ -45,9 +45,10 @@ export function isFailedTurnVisible<T extends ChatBranchMessage>(
  */
 export function canRegenerateVisibleTail<T extends ChatBranchMessage>(
   messages: T[],
-  selectedBranches: Record<string, number>,
+  selectedBranches: Parameters<typeof buildVisiblePath>[1],
+  confirmedUser?: T,
+  visible = buildVisiblePath(messages, selectedBranches).messages,
 ): boolean {
-  const visible = buildVisiblePath(messages, selectedBranches).messages;
   const tail = messages[messages.length - 1];
   // Legacy sessions can predate parent pointers: every row is a root, and
   // buildVisiblePath only walks one of them. Treat that flat shape as linear.
@@ -58,7 +59,9 @@ export function canRegenerateVisibleTail<T extends ChatBranchMessage>(
   // assistant reply: Resend regenerates that saved turn. It is not an unsent
   // submission, so it must stay allowed.
   if (tail.role === "user") {
-    return Boolean(tail.orphanedFailedTurn?.retryable);
+    // Resend can just have confirmed the exact row on the server. React
+    // still holds the optimistic copy until the pending render commits.
+    return tail === confirmedUser || Boolean(tail.orphanedFailedTurn?.retryable);
   }
   if (tail.role !== "assistant" || tail.failedSubmission) return false;
   const transcript = flat ? messages : visible;

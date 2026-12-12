@@ -2044,3 +2044,27 @@ it("accepts post-DONE metadata from the title generator", async () => {
   });
   expect(screen.getByTestId("sessionTitle")).toHaveTextContent("Revised title");
 });
+
+it("resends a locally unsent row after confirming its exact server identity", async () => {
+  fixture.connected = true;
+  fixture.session = completedServerSession();
+  seedUnsentSubmission();
+  const id = readFailedSubmissions("s1")[0].submissionId;
+  render(<ChatStateAdapterProvider><Harness /></ChatStateAdapterProvider>);
+  await act(async () => { fireEvent.click(screen.getByText("Load")); });
+  expect(screen.getByTestId("lastTurnFailed")).toHaveTextContent("true");
+  const before = completedServerSession();
+  fixture.session = {
+    ...before,
+    status: "failed",
+    messages: [
+      ...before.messages,
+      { ...before.messages[0], id: 3, content: "Hello offline", parent_message_id: 2,
+        metadata: { client_submission_id: id } },
+    ],
+  };
+  await act(async () => { fireEvent.click(screen.getByText("Resend")); });
+  expect(fixture.sent.map(item => item.type)).toEqual(["regenerate"]);
+  expect(readFailedSubmissions("s1")).toEqual([]);
+  expect(screen.getByTestId("streaming")).toHaveTextContent("true");
+});
