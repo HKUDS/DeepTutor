@@ -7,11 +7,19 @@
  * field the user is typing in, instead of as an English 400 after they press
  * Create.
  *
- * Keep the set in step with `_FORBIDDEN_CHARS` in that module.
+ * Keep the set in step with `_FORBIDDEN_CHARS` in that module. The backend
+ * also NFC-normalizes the name, counts Unicode code points rather than UTF-16
+ * units, and rejects control characters; this file mirrors all three so the
+ * hint cannot accept a name the server refuses (or refuse one it accepts).
  */
 export const KB_NAME_FORBIDDEN_CHARS = '<>:"/\\|?*#%';
 
 export const KB_NAME_MAX_LENGTH = 120;
+
+function isControlCharacter(ch: string): boolean {
+  const code = ch.codePointAt(0) ?? 0;
+  return code <= 0x1f || code === 0x7f;
+}
 
 /**
  * Returns the offending characters, in the order the backend reports them, or
@@ -19,14 +27,19 @@ export const KB_NAME_MAX_LENGTH = 120;
  */
 export function forbiddenKbNameChars(name: string): string[] {
   const found = new Set(
-    [...name].filter((ch) => KB_NAME_FORBIDDEN_CHARS.includes(ch)),
+    [...name.normalize("NFC")].filter((ch) =>
+      KB_NAME_FORBIDDEN_CHARS.includes(ch),
+    ),
   );
   return [...found].sort();
 }
 
 export function isValidKbName(name: string): boolean {
-  const trimmed = name.trim();
-  if (!trimmed || trimmed === "." || trimmed === "..") return false;
-  if (trimmed.length > KB_NAME_MAX_LENGTH) return false;
-  return forbiddenKbNameChars(trimmed).length === 0;
+  const normalized = name.normalize("NFC").trim();
+  if (!normalized || normalized === "." || normalized === "..") return false;
+  // Python's len() counts code points, not UTF-16 code units: 120 emoji are
+  // 120 characters to the backend and 240 to naive string.length.
+  if ([...normalized].length > KB_NAME_MAX_LENGTH) return false;
+  if ([...normalized].some(isControlCharacter)) return false;
+  return forbiddenKbNameChars(normalized).length === 0;
 }
