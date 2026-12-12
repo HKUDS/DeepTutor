@@ -160,8 +160,8 @@ The Voice and Multimodal generation pages carry four services beyond LLM, embedd
 
 | Service | Providers | What it unlocks |
 | :------ | :-------- | :-------------- |
-| **Text-to-Speech** | `openai`, `azure_openai`, `gemini`, `groq`, `siliconflow`, `openrouter`, `vllm`, `dashscope`, `volcengine_speech`, `minimax`, `xiaomi_mimo`, `custom` | Reply and reading-material read-aloud. |
-| **Speech-to-Text** | `openai`, `azure_openai`, `groq`, `siliconflow`, `openrouter`, `vllm`, `dashscope`, `volcengine_speech`, `custom` | The composer microphone. |
+| **Text-to-Speech** | `openai`, `azure_openai`, `gemini`, `groq`, `siliconflow`, `openrouter`, `vllm`, `dashscope`, `volcengine_speech`, `minimax`, `xiaomi_mimo`, `deepgram`, `custom` | Reply and reading-material read-aloud. |
+| **Speech-to-Text** | `openai`, `azure_openai`, `groq`, `siliconflow`, `openrouter`, `vllm`, `dashscope`, `volcengine_speech`, `deepgram`, `custom` | The composer microphone. |
 | **Image Generation** | `openai`, `azure_openai`, `volcengine`, `siliconflow`, `openrouter`, `dashscope`, `custom`, `custom_chat` | The `imagegen` chat tool. |
 | **Video Generation** | `volcengine`, `dashscope`, `custom` | The `videogen` chat tool. |
 

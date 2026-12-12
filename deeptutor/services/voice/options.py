@@ -25,6 +25,18 @@ VOLC_LANGUAGES = choices(
     "zh-CN en-US ja-JP id-ID es-MX pt-BR de-DE fr-FR ko-KR fil-PH ms-MY th-TH ar-SA it-IT bn-BD el-GR nl-NL ru-RU tr-TR vi-VN pl-PL ro-RO ne-NP uk-UA yue-CN".split()
 )
 OPENAI_FORMATS = ["mp3", "wav", "opus", "aac", "flac", "pcm"]
+DEEPGRAM_AURA_VOICES = choices(
+    [
+        "aura-2-thalia-en",
+        "aura-2-andromeda-en",
+        "aura-2-helena-en",
+        "aura-2-apollo-en",
+        "aura-2-arcas-en",
+        "aura-2-aries-en",
+        "aura-2-celeste-es",
+        "aura-2-nestor-es",
+    ]
+)
 
 
 def preset(model: str, *, languages=None, formats=None, **kwargs) -> dict:
@@ -150,6 +162,19 @@ def _tts_models(provider: str) -> tuple[list[dict], str]:
                 ),
             )
         ], "https://api-docs.deepseek.com/zh-cn/guides/tts/"
+    if provider == "deepgram":
+        return [
+            preset(
+                model,
+                formats=["mp3", "wav"],
+                voices=DEEPGRAM_AURA_VOICES,
+                configuration_note=(
+                    "Each Aura voice is its own model id (aura-2-<name>-<language>); a voice "
+                    "set here overrides the model. Long text is sent in 2,000-character pieces."
+                ),
+            )
+            for model in ["aura-2-thalia-en", "aura-2-andromeda-en", "aura-2-apollo-en"]
+        ], "https://developers.deepgram.com/docs/tts-models"
     if provider == "gemini":
         return [
             preset(
@@ -262,6 +287,8 @@ def voice_options(provider: str, service: str) -> dict:
             )
         elif provider == "mistral":
             fallback = preset("", formats=["mp3", "wav", "pcm", "flac", "opus"])
+        elif provider == "deepgram":
+            fallback = {**deepcopy(models[0]), "id": ""}
     else:
         ids = {
             "openai": ["gpt-4o-mini-transcribe", "gpt-4o-transcribe", "whisper-1"],
@@ -273,19 +300,22 @@ def voice_options(provider: str, service: str) -> dict:
             "volcengine_speech": ["bigmodel"],
             "mistral": ["voxtral-mini-latest", "voxtral-small-latest"],
             "xai": ["grok-voice-transcribe-2.0"],
+            "deepgram": ["nova-3", "nova-2"],
         }.get(provider, [])
         languages = VOLC_LANGUAGES if provider == "volcengine_speech" else ISO_LANGUAGES
         if provider == "siliconflow":
             languages = choices(["zh", "en", "ja", "ko", "yue"])
         if provider == "dashscope":
             languages = choices(["zh", "en"])
+        if provider == "deepgram":
+            # "multi" is Nova-3's code-switching mode; Nova-2 covers more single languages.
+            languages = choices("multi en es fr de hi ru pt ja it nl zh ko".split())
         models = [preset(m, languages=languages) for m in ids]
         fallback = preset("", languages=languages)
-        docs = (
-            "https://www.volcengine.com/docs/6561/2608628"
-            if provider == "volcengine_speech"
-            else ""
-        )
+        docs = {
+            "volcengine_speech": "https://www.volcengine.com/docs/6561/2608628",
+            "deepgram": "https://developers.deepgram.com/docs/models-languages-overview",
+        }.get(provider, "")
     return {"models": models, "fallback": fallback, "docs_url": docs}
 
 
