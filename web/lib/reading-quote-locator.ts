@@ -73,6 +73,24 @@ interface Projection {
   origin: QuotePosition[];
 }
 
+/**
+ * Lowercase without changing the UTF-16 length.
+ *
+ * Some letters expand under `toLowerCase()` — Turkish `İ` becomes `i` plus a
+ * combining dot. The projection stores one origin entry per character, and the
+ * highlight offsets index the original text, so an expansion would shift every
+ * later match by one and make the quote unresolvable.
+ */
+function foldCase(value: string): string {
+  let out = "";
+  for (let index = 0; index < value.length; index += 1) {
+    const char = value[index];
+    const lower = char.toLowerCase();
+    out += lower.length === 1 ? lower : char;
+  }
+  return out;
+}
+
 interface ProjectOptions {
   soften: boolean;
   /**
@@ -112,7 +130,7 @@ function project(segments: string[], options: ProjectOptions): Projection {
         origin.push({ segment, offset });
         pendingSpace = false;
       }
-      text += char.toLowerCase();
+      text += foldCase(char);
       origin.push({ segment, offset });
     }
   }
@@ -242,11 +260,11 @@ export function segmentTextByQuotes<T extends { quote: string }>(
 ): Array<{ text: string; mark: T | null }> {
   if (!text) return [];
   const found: Array<{ start: number; end: number; mark: T }> = [];
-  const haystack = text.toLowerCase();
+  const haystack = foldCase(text);
 
   for (const mark of marks) {
-    const needle = (mark.quote || "").trim().toLowerCase();
-    if (needle.length < 2) continue;
+    const needle = foldCase((mark.quote || "").trim());
+    if (!needle) continue;
     let at = haystack.indexOf(needle);
     if (at < 0) {
       // Fall back to whitespace-collapsed matching for a quote that was copied
