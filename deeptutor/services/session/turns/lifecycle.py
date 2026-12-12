@@ -252,19 +252,24 @@ class TurnLifecycle:
                             execution.task.cancel()
                         return
                     if command.kind == "submit_user_reply":
+                        version = command.payload.get("waiting_version")
+                        if version is not None:
+                            turn = await self.store.get_turn(execution.turn_id)
+                            if not turn or turn.get("state_version") != version:
+                                continue
                         delivered = await self.submit_user_reply(
                             execution.turn_id,
                             text=command.payload.get("text"),
                             answers=command.payload.get("answers"),
                         )
-                        if not delivered:
+                        if not delivered and execution.turn_id not in self._reply_queues:
                             turn = await self.store.get_turn(execution.turn_id)
                             persisted_status = str((turn or {}).get("status") or "")
                             logger.warning(
                                 "submit_user_reply command %s for turn %s was "
                                 "accepted (lease owner=%s) but not delivered: no "
                                 "waiter is registered (persisted status=%s)",
-                                command.command_id,
+                                command.payload.get("reply_command_id") or command.command_id,
                                 execution.turn_id,
                                 lease.owner_id,
                                 persisted_status or "unknown",
@@ -372,30 +377,19 @@ class TurnLifecycle:
         event-loop tick and substitutes the reply into the matching
         ``role=tool`` message.
         """
-        queue = self._reply_queues.get(turn_id)
-        if queue is None:
-            return False
         async with self._lock:
+            queue = self._reply_queues.get(turn_id)
             execution = self._executions.get(turn_id)
-        # The queue outlives individual pauses. Only accept a reply while the
-        # execution is actually parked; otherwise a stale answer would wait in
-        # the queue and be consumed by the next ask_user question.
-        if execution is None:
-            return False
-        if not execution.awaiting_user_reply:
-            # The persisted status can beat the in-memory flag by a few
-            # microseconds (WAIT_FOR_INPUT is emitted before the waiter sets
-            # it). Trust a waiting_input row there; a stale answer to a
-            # running/completed turn is still refused.
-            turn = await self.store.get_turn(turn_id)
-            if str((turn or {}).get("status") or "") != "waiting_input":
+            if queue is None or execution is None or not execution.awaiting_user_reply:
                 return False
-        payload: dict[str, Any] = {"text": text or "", "answers": answers}
-        try:
-            queue.put_nowait(payload)
-        except asyncio.QueueFull:
-            return False
-        return True
+            try:
+                queue.put_nowait({"text": text or "", "answers": answers})
+            except asyncio.QueueFull:
+                return False
+            # Close admission before the waiter drains the queue. Its durable
+            # waiting_input -> running transition can still be in flight.
+            execution.awaiting_user_reply = False
+            return True
 
     async def subscribe_turn(
         self,

@@ -29,3 +29,5 @@ async def test_a_second_reply_cannot_queue_behind_the_first(tmp_path) -> None:
     assert await runtime.submit_user_reply("parked", text="second") is False
     queued = runtime._reply_queues["parked"].get_nowait()
     assert queued["text"] == "first"
+    assert await runtime.submit_user_reply("parked", text="after dequeue") is False
+    assert runtime._reply_queues["parked"].empty()

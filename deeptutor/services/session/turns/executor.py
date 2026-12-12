@@ -183,25 +183,38 @@ class TurnExecutor:
         inbox = TurnInbox()
         self._inboxes[turn_id] = inbox
 
+        # Stream delivery and the agent's waiter can race. Commit the pause
+        # before exposing its event, and support callers without a pause event.
+        pause_lock = asyncio.Lock()
+        parked = False
+
+        async def _park_for_reply() -> None:
+            nonlocal parked
+            async with pause_lock:
+                if parked:
+                    return
+                entered_waiting = await self.store.transition_turn(
+                    execution.turn_id,
+                    "waiting_input",
+                    expected_status="running",
+                    fencing_token=(
+                        execution.lease.fencing_token if execution.lease is not None else None
+                    ),
+                )
+                if not entered_waiting:
+                    execution.lease_lost = self.coordinator is not None
+                    raise asyncio.CancelledError
+                parked = True
+                execution.awaiting_user_reply = True
+
         async def _wait_for_user_reply() -> dict[str, Any] | None:
-            # Publish the pause so a turn that wants the same mastery path can
-            # tell "busy generating" apart from "parked, learner walked away".
-            entered_waiting = await self.store.transition_turn(
-                execution.turn_id,
-                "waiting_input",
-                expected_status="running",
-                fencing_token=(
-                    execution.lease.fencing_token if execution.lease is not None else None
-                ),
-            )
-            if not entered_waiting:
-                execution.lease_lost = self.coordinator is not None
-                raise asyncio.CancelledError
-            execution.awaiting_user_reply = True
+            nonlocal parked
+            await _park_for_reply()
             try:
                 return await reply_queue.get()
             finally:
                 execution.awaiting_user_reply = False
+                parked = False
                 # Restore the active execution state before the loop resumes or
                 # the outer cancellation handler performs its terminal CAS.
                 # A stale fencing token is rejected by the repository.
@@ -1155,6 +1168,8 @@ class TurnExecutor:
                             "capability_route": dict(capability_route),
                         }
                     continue
+                if event.type == StreamEventType.WAIT_FOR_INPUT:
+                    await _park_for_reply()
                 payload_event = await self._publish_live_event(execution, event)
                 if payload_event.get("type") not in {"done", "session"}:
                     # Cards and tool calls render between runs of answer
