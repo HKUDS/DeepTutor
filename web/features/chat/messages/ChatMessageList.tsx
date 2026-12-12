@@ -1959,8 +1959,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   showModeBadge?: boolean;
   onLoadMessageTrace?: (messageId: number | string) => Promise<void>;
   onReleaseMessageTrace?: (messageId: number | string) => void;
-  /** A surface's own actions on a finished reply, after the shared ones —
-   *  the note companion's "add to the page" lives here. */
+  /** A surface's own actions on a finished reply, before destructive actions. */
   assistantActions?: (message: ChatMessageItem) => ReactNode;
   /** A narrow side surface keeps only copy, regenerate and its own actions:
    *  read-aloud, delete and the usage line belong to the full chat. */
@@ -2382,7 +2381,7 @@ export const ChatMessageList = memo(function ChatMessageList({
               );
             })()}
             {(showActions || costSummary || showDelete) && (
-              <div className="mt-3 flex items-center">
+              <div className="mt-3 flex flex-wrap items-center gap-y-1">
                 {(showActions || showDelete) && (
                   <div className="flex shrink-0 items-center gap-1">
                     {showActions && (
@@ -2439,18 +2438,18 @@ export const ChatMessageList = memo(function ChatMessageList({
                         onClick={() => onResendLastTurn?.()}
                       />
                     ) : null}
+                    {showActions && assistantActions?.(msg)}
                     {showDelete && !compactActions && (
                       <DeleteTurnButton
                         onDelete={() => onDeleteTurn?.(deletableTurnUserId)}
                       />
                     )}
-                    {showActions && assistantActions?.(msg)}
                   </div>
                 )}
                 {costSummary && !compactActions && (
-                  // The room left beside the actions is what the usage pill
-                  // measures itself against (see UsageFooter).
-                  <div className="flex min-w-0 flex-1 justify-end pl-2 [container-type:inline-size]">
+                  // Reserve space for the compact usage pill. On narrow rows
+                  // let it wrap rather than cover the reply or delete button.
+                  <div className="flex min-w-0 grow basis-40 justify-end pl-2 [container-type:inline-size]">
                     <UsageFooter turn={costSummary} session={usageByRow.get(i) ?? costSummary} />
                   </div>
                 )}
