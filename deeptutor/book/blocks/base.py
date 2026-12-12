@@ -28,6 +28,7 @@ from ..models import (
     Page,
     SourceAnchor,
 )
+from ..streaming import BookStream
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +62,48 @@ def block_failure_kind(block: Block) -> str:
     ):
         return ANIMATION_REPAIR_TIMEOUT
     return kind
+
+
+def generation_error_category(message: str) -> str:
+    text = (message or "").lower()
+    if any(token in text for token in ("quota", "insufficient", "credit", "billing")):
+        return "quota"
+    if any(token in text for token in ("unauthorized", "forbidden", "api key", "credential")):
+        return "authentication"
+    if any(token in text for token in ("rate limit", "too many requests", "429")):
+        return "rate_limit"
+    # A block type whose generator needs an optional extra that is not
+    # installed. Distinct from a provider fault: nothing will fix itself on a
+    # retry, and the answer is either to install the extra or to leave that
+    # block type out of the book — so it must not land in "unknown", which is
+    # what the whole animation family was doing.
+    if any(
+        token in text
+        for token in (
+            "requires the optional",
+            "pip install",
+            "modulenotfounderror",
+            "no module named",
+            "not installed",
+        )
+    ):
+        return "missing_dependency"
+    if any(
+        token in text
+        for token in (
+            "timeout",
+            "timed out",
+            "connection",
+            "provider",
+            "connect call failed",
+            "stream stalled",
+            "transport request failed",
+        )
+    ):
+        return "provider"
+    if any(token in text for token in ("parse", "invalid json", "validation")):
+        return "content"
+    return "unknown"
 
 
 def _classify_failure(message: str) -> str:
@@ -133,6 +176,7 @@ class BlockContext:
     # BookEngine v2 — fed in by ``BookCompiler`` so generators can reuse the
     # exploration sweep instead of re-issuing RAG calls.
     exploration: ExplorationReport | None = None
+    stream: BookStream | None = None
 
     @property
     def primary_kb(self) -> str | None:
