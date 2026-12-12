@@ -91,6 +91,8 @@ export default function WhisperPage() {
     }
 
     if (event.type === "error") {
+      // Protocol-level errors keep the turn alive; only a terminal error ends it.
+      if (event.metadata.turn_terminal === false) return;
       const text = event.content || "Something went wrong.";
       setMessages((prev) => [
         ...prev,
