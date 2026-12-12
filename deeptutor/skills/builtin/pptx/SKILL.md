@@ -1,14 +1,11 @@
 ---
 name: pptx
-description: Read, create, or edit PowerPoint .pptx decks — build slides from an outline,
-  extract slide text/speaker notes, edit shapes/tables/charts, replace images, or
-  export to PDF/images. Use whenever a .pptx (or .ppt) file is an input or output,
-  or the user mentions a deck, slides, or a presentation.
-tags:
-- tool
-- office
-requires:
-  sandbox: shell
+description: Read, create, or edit PowerPoint .pptx decks — build slides from an outline, extract slide
+  text/speaker notes, edit shapes/tables/charts, replace images, or export to PDF/images. Use whenever
+  a .pptx (or .ppt) file is an input or output, or the user mentions a deck, slides, or a presentation.
+metadata:
+  tags: tool, office
+  deeptutor-requires-sandbox: shell
 ---
 
 # pptx

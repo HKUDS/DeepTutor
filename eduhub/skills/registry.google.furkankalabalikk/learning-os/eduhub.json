@@ -1,0 +1,36 @@
+{
+  "owner": "furkankalabalikk",
+  "owner_id": null,
+  "owner_provider": "google",
+  "owner_display_name": "Furkan Kalabalık",
+  "collaborators": [],
+  "name": "learning-os",
+  "summary": "Adaptive long-horizon learning orchestrator. Use when the user wants to learn, study, master, understand, review, or build competence in a topic. It researches or ingests sources, maps prerequisites, diagnoses existing knowledge before teaching, uses controlled scaffolding, verifies transfer, and persists learner evidence.\n",
+  "category": "companions",
+  "tags": [],
+  "version": "1.0.0",
+  "license": null,
+  "created_at": 1787254438615,
+  "updated_at": 1787254438615,
+  "stats": {
+    "downloads": 300,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "learning-os",
+    "version": "1.0.0",
+    "sha256": "a4ab47c78855a897cfed5c4f2e4ce7be50d32e10eb22188445d11ad8d391141a",
+    "bundled": false,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "furkankalabalikk"
+  }
+}

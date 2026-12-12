@@ -1,0 +1,40 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "study-habit-coach",
+  "summary": "Help a learner build a realistic study habit through tiny plans, friction checks, and short reflection loops. Use when the user wants consistency, procrastination help, routine design, or a weekly study plan.",
+  "category": "companions",
+  "tags": [
+    "habits",
+    "planning",
+    "reflection"
+  ],
+  "version": "1.0.1",
+  "license": "MIT-0",
+  "created_at": 1781696269457,
+  "updated_at": 1781696269457,
+  "stats": {
+    "downloads": 636,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "study-habit-coach",
+    "version": "1.0.0",
+    "sha256": "2887f5bee2ba11cba2010e4cd5f01add5a39435323c326481f0a751f0d82ad0f",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "deeptutor"
+  }
+}
