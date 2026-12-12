@@ -134,8 +134,7 @@ test("sanitizeIframeHtml removes active URLs in quoted and unquoted forms", () =
   ];
   for (const input of inputs) {
     const output = sanitizeIframeHtml(input);
-    assert.doesNotMatch(output, /javascript:/i, input);
-    assert.doesNotMatch(output, /vbscript:/i, input);
+    assert.doesNotMatch(output, /\s(?:href|src|action|formaction|xlink:href)\s*=/i, input);
   }
 });
 
@@ -152,5 +151,15 @@ test("sanitizeIframeHtml rewrites unquoted parent targets", () => {
 
 test("sanitizeIframeHtml keeps ordinary URLs and targets", () => {
   const input = '<a href="/docs" target="_blank">docs</a><img src="data:image/png;base64,AA">';
+  assert.equal(sanitizeIframeHtml(input), input);
+});
+
+test("sanitization preserves attribute-like literals in scripts, text and other attributes", () => {
+  const input = [
+    '<script>const label = " target=_top ";</script>',
+    '<p title=" target=_parent "> target=_top </p>',
+    '<style>a::after {content:" target=_parent "}</style>',
+    '<!-- <a target="_top"> -->',
+  ].join("\n");
   assert.equal(sanitizeIframeHtml(input), input);
 });
