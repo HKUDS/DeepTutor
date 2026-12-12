@@ -101,3 +101,63 @@ it("shifts the open menu back on screen and follows a resize", () => {
   fireEvent(window, new Event("resize"));
   expect(menu.style.transform).toBe("");
 });
+
+it("renders the reasoning flyout at the clamped viewport position", () => {
+  const levelsOption: LLMOption = {
+    ...option,
+    supported_reasoning_efforts: ["low", "medium", "high"],
+  };
+  vi.spyOn(window, "innerWidth", "get").mockReturnValue(430);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+    function (this: HTMLElement) {
+      const rect = (
+        left: number,
+        right: number,
+        top: number,
+        bottom: number,
+      ) =>
+        ({
+          x: left,
+          y: top,
+          left,
+          right,
+          top,
+          bottom,
+          width: right - left,
+          height: bottom - top,
+          toJSON: () => ({}),
+        }) as DOMRect;
+      if (this.dataset.testid === "model-selector-menu") {
+        return rect(8, 288, 500, 700);
+      }
+      if (this.getAttribute("aria-label")?.includes(" | ")) {
+        return rect(8, 288, 600, 630);
+      }
+      return rect(100, 180, 700, 732);
+    },
+  );
+
+  render(
+    <ModelSelector
+      options={[levelsOption]}
+      activeDefault={{ profile_id: "p-oa", model_id: "m-oa" }}
+      value={{ profile_id: "p-oa", model_id: "m-oa" }}
+      loading={false}
+      error={false}
+      onChange={() => {}}
+      onSelectReasoning={() => {}}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Select model" }));
+
+  const menu = screen.getByTestId("model-selector-menu");
+  expect(menu.style.transform).toBe("translateX(108px)");
+
+  fireEvent.mouseEnter(
+    screen.getByRole("button", { name: "gemini-2.5-flash | OpenAI" }),
+  );
+  const flyout = screen.getByRole("region", { name: "Reasoning effort" });
+  // 430px viewport, menu 8..288: the 196px flyout clamps to 226..422, i.e.
+  // 218px from the menu's left edge.
+  expect((flyout as HTMLElement).style.left).toBe("218px");
+});
