@@ -2471,7 +2471,7 @@ export function ChatStateAdapterProvider({
           const finishedSession = stateRef.current.sessions[effectiveKey];
           const sessionId = finishedSession?.sessionId;
           if (sessionId) {
-            loadSessionRef.current?.(sessionId).catch(() => {
+            loadSessionRef.current?.(sessionId, { revalidate: true }).catch(() => {
               /* non-fatal — local state remains usable */
             });
           }
@@ -4109,9 +4109,15 @@ export function ChatStateAdapterProvider({
       // already running so we don't queue against an in-flight stream
       // (matches the delete-turn guard).
       if (session.isStreaming) return false;
+      // Resolving an optimistic id or validating a replacement can outlive
+      // the editor. Never apply its text to a different selection.
+      const canSubmitEdit = () =>
+        generation === runtimeGeneration.current &&
+        stateRef.current.selectedKey === key &&
+        stateRef.current.sessions[key]?.isStreaming === false;
       const local = session.messages.find((message) => message.id === messageId && message.role === "user");
       if (local?.failedSubmission && local.failedSubmissionId && local.requestSnapshot && !local.failedSubmissionNeedsReview) {
-        if (!(await supportsSubmissionReplacement()) || generation !== runtimeGeneration.current) return false;
+        if (!(await supportsSubmissionReplacement()) || !canSubmitEdit()) return false;
         const rootId = local.requestSnapshot.replacementRootSubmissionId ?? local.failedSubmissionId;
         const pending = readFailedSubmissions(session.sessionId ?? draftFailedSubmissionKey()).find((record) => {
           const snapshot = record.requestSnapshot as MessageRequestSnapshot;
@@ -4126,7 +4132,7 @@ export function ChatStateAdapterProvider({
             // It might never have reached the server, so replacing its ID alone
             // would leave the original delayed request free to be admitted.
             await replaceSubmission(priorEdit.replacesSubmissionId, priorEdit.replacementRequest);
-            if (generation !== runtimeGeneration.current) return false;
+            if (!canSubmitEdit()) return false;
           } catch { return false; }
         }
         const snapshot = { ...(sameEdit ? pending.requestSnapshot as MessageRequestSnapshot : local.requestSnapshot), content: trimmed };
@@ -4159,7 +4165,7 @@ export function ChatStateAdapterProvider({
       } catch {
         return false;
       }
-      if (!original || generation !== runtimeGeneration.current) return false;
+      if (!original || !canSubmitEdit()) return false;
       const parentId = original.parentMessageId ?? null;
       return sendMessage(
         trimmed,

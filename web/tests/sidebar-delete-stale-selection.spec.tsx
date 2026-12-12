@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   listAllSessions: vi.fn(),
   deleteSession: vi.fn(),
-  cancelStreamingTurn: vi.fn(),
+  cancelSessionTurn: vi.fn(),
   newSession: vi.fn(),
   navigateTask: vi.fn(),
   selectedSessionId: { value: "A" as string | null },
@@ -40,7 +40,7 @@ vi.mock("@/features/chat/ChatStateAdapter", () => ({
   useChatStateAdapter: () => ({
     newSession: mocks.newSession,
     configureSession: vi.fn(),
-    cancelStreamingTurn: mocks.cancelStreamingTurn,
+    cancelSessionTurn: mocks.cancelSessionTurn,
     selectedSessionId: mocks.selectedSessionId.value,
     sessionStatuses: {},
     sidebarRefreshToken: 0,
@@ -104,7 +104,7 @@ it("deleting an old selection does not cancel the conversation opened meanwhile"
   });
 
   // B is now selected; deleting A must not cancel B or eject the reader.
-  expect(mocks.cancelStreamingTurn).not.toHaveBeenCalled();
+  expect(mocks.cancelSessionTurn).not.toHaveBeenCalled();
   expect(mocks.newSession).not.toHaveBeenCalled();
   expect(mocks.navigateTask).not.toHaveBeenCalled();
 });

@@ -17,6 +17,7 @@ import {
   type KeyboardEvent,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -941,9 +942,10 @@ export default function ChatWorkspace() {
     newSession({ workspaceId: state.workspaceId });
     navigateTask("/chat", router.push);
   }, [newSession, router, state.workspaceId]);
-  const sessionKeyRef = useRef(state.sessionKey);
-  useEffect(() => {
+  const sessionKeyRef = useRef<string | null>(null);
+  useLayoutEffect(() => {
     sessionKeyRef.current = state.sessionKey;
+    return () => { sessionKeyRef.current = null; };
   }, [state.sessionKey]);
   const handleSessionDeleted = useCallback((deletedSessionId: string) => {
     // The DELETE can resolve after the learner opened another conversation.
@@ -1367,9 +1369,8 @@ export default function ChatWorkspace() {
   // Initial mount — load the session from the URL.
   // Uses a ref-based flag so Strict Mode double-mount doesn't break the flow:
   // when React tears down + re-mounts in dev, we reset initialLoadRef in
-  // cleanup so the second mount restarts the load cleanly. The abort is
-  // deliberately OMITTED from cleanup — cancelSessionLoad handles
-  // user-initiated cancellation.
+  // cleanup so the second mount restarts the load cleanly. The shared
+  // adapter outlives this page, so discard any late result on unmount.
   useEffect(() => {
     if (initialLoadRef.current) return;
     initialLoadRef.current = true;
@@ -1380,6 +1381,8 @@ export default function ChatWorkspace() {
     }
     return () => {
       initialLoadRef.current = false;
+      loadAbortRef.current?.abort();
+      loadAbortRef.current = null;
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 

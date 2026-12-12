@@ -2,7 +2,7 @@
 
 import { activeWorkspaceId, navigateTask } from "@/lib/workspace-scope";
 import { sessionWorkspaceId } from "@/lib/session-api";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
@@ -52,8 +52,9 @@ export default function WorkspaceSidebar() {
   const hasLoadedSessionsRef = useRef(false);
   const refreshRequestRef = useRef(0);
   const selectedSessionIdRef = useRef(selectedSessionId);
-  useEffect(() => {
+  useLayoutEffect(() => {
     selectedSessionIdRef.current = selectedSessionId;
+    return () => { selectedSessionIdRef.current = null; };
   }, [selectedSessionId]);
 
   const refreshSessions = useCallback(async () => {

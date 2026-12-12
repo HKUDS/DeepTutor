@@ -9,6 +9,7 @@ import {
 
 const mocks = vi.hoisted(() => ({
   getSession: vi.fn(),
+  send: vi.fn(),
 }));
 
 vi.mock("@/lib/session-api", async (importOriginal) => ({
@@ -23,7 +24,7 @@ vi.mock("@/features/chat/transport/UnifiedTurnClient", () => ({
     connect() {}
     disconnect() {}
     setResumeState() {}
-    send() {}
+    send = mocks.send;
     sendAwaitingAck() {
       return Promise.resolve(true);
     }
@@ -151,4 +152,39 @@ it("the refresh inside resendLastMessage keeps the user-selected session", async
   });
 
   await waitFor(() => expect(chat!.selectedSessionId).toBe("B"));
+});
+
+it("never sends an edit to the session opened during an optimistic id refresh", async () => {
+  let resolveRefresh!: (value: unknown) => void;
+  const refresh = new Promise((resolve) => { resolveRefresh = resolve; });
+  const sessionA = (id: number) => ({
+    ...healthySession("A"),
+    messages: [{
+      id,
+      session_id: "A",
+      role: "user",
+      content: "draft",
+      metadata: { client_submission_id: "submission-a" },
+    }],
+  });
+  mocks.getSession.mockReset()
+    .mockResolvedValueOnce(sessionA(-123))
+    .mockResolvedValueOnce(healthySession("B"))
+    .mockReturnValueOnce(refresh);
+  render(<ChatStateAdapterProvider><Harness /></ChatStateAdapterProvider>);
+  await act(async () => { await chat!.loadSession("A"); });
+  await act(async () => { await chat!.loadSession("B"); });
+  act(() => { chat!.showCachedSession("A"); });
+  let edit!: Promise<boolean>;
+  act(() => { edit = chat!.editMessage(-123, "edited in A"); });
+  expect(mocks.getSession).toHaveBeenCalledTimes(3);
+  act(() => { chat!.showCachedSession("B"); });
+  await act(async () => {
+    resolveRefresh(sessionA(11));
+    await edit;
+  });
+  expect(chat!.selectedSessionId).toBe("B");
+  expect(mocks.send).not.toHaveBeenCalledWith(
+    expect.objectContaining({ type: "start_turn", session_id: "B" }),
+  );
 });
