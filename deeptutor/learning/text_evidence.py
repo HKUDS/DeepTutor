@@ -104,7 +104,7 @@ def collect_text_passages(
     skipped: dict[str, list[str]] | None = None,
 ) -> list[tuple[dict[str, Any], set[str]]]:
     """Read selected originals once per preparation, including targeted retries."""
-    passages = []
+    passages: list[tuple[dict[str, Any], set[str]]] = []
     remaining = _MAX_TOTAL_BYTES
     documents_seen = 0
     for kb, selected in scope.items():

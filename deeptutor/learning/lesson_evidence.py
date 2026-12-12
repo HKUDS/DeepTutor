@@ -992,7 +992,7 @@ async def prepare_lesson(
     if not isinstance(queries, list) or not queries or any(not isinstance(q, str) for q in queries):
         raise LessonUnavailable("The model did not provide usable retrieval queries.")
 
-    passages = []
+    passages: list[tuple[dict[str, Any], set[str]]] = []
 
     async def retrieve(query_list):
         pages: dict[tuple[str, str, int], dict[str, Any]] = {}
@@ -1232,12 +1232,12 @@ async def prepare_lesson(
         return observations, feedback, failed_start
 
     repair_record = None
-    skipped: dict[str, list[str]] = {}
+    skipped_text: dict[str, list[str]] = {}
     with learning_source_access(list(scope.keys() | text_scope.keys())):
         if text_scope:
             try:
                 passages = await asyncio.to_thread(
-                    collect_text_passages, text_scope, skipped=skipped
+                    collect_text_passages, text_scope, skipped=skipped_text
                 )
             except SourcePageError as exc:
                 raise LessonUnavailable(str(exc)) from exc
@@ -1245,7 +1245,7 @@ async def prepare_lesson(
         if not candidates:
             raise LessonUnavailable(
                 "No useful source matches were retrieved for this request. This does not prove the selected material lacks the topic."
-                + skipped_text_notice(skipped)
+                + skipped_text_notice(skipped_text)
             )
         ranking = await select(candidates)
         sources: list[dict[str, Any]] = []
@@ -1400,7 +1400,7 @@ async def prepare_lesson(
             "repair": repair_record,
         }
 
-        evidence.update(skipped)
+        evidence.update(skipped_text)
 
         def commit(tx: Any) -> None:
             current_topic = store.get_topic(path_id, progress=tx.progress)
