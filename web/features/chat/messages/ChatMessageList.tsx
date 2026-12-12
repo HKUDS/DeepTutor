@@ -2029,7 +2029,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   const deepResearchMergeMap = useMemo(() => {
     const map = new Map<
       number,
-      { mergedEvents: StreamEvent[]; mergedContent: string }
+      { mergedEvents: StreamEvent[]; mergedContent: string; followup: ChatMessageItem }
     >();
     const followupIndices = new Set<number>();
     for (let i = 0; i < visibleMessages.length; i++) {
@@ -2053,7 +2053,7 @@ export const ChatMessageList = memo(function ChatMessageList({
         followup.events,
         followup.content || msg.content,
       );
-      map.set(i, { mergedEvents, mergedContent });
+      map.set(i, { mergedEvents, mergedContent, followup });
       followupIndices.add(absoluteFollowupIdx);
     }
     return { mergedByParent: map, followupIndices };
@@ -2263,10 +2263,13 @@ export const ChatMessageList = memo(function ChatMessageList({
             ?.retryable,
         );
         const isLastAssistant = i === lastRenderedAssistantIndex;
+        // A research row combines the outline and report into a new object.
+        // Only the underlying reply can identify the actual session tail.
+        const sourceReply = deepResearchMergeMap.mergedByParent.get(i)?.followup ?? msg;
         const showRegenerate =
           !isStreaming &&
           isLastAssistant &&
-          msg === messages.at(-1) &&
+          sourceReply === messages.at(-1) &&
           Boolean(pairedUserMessage) &&
           (!pairedUserMessage?.capability ||
             pairedUserMessage?.capability === "chat") &&
