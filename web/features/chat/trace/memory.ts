@@ -236,15 +236,15 @@ export type TraceSettleAction = "keep" | "compact" | "skip";
 
 export function traceSettleAction(
   message: {
-    id?: number;
+    id?: number | string;
     role: string;
     events?: StreamEvent[];
     trace?: MessageTraceMetadata;
   },
-  settledMessageId: number,
+  settledMessageId: number | string,
 ): TraceSettleAction {
   if (message.role !== "assistant") return "skip";
-  if (message.id === settledMessageId) return "keep";
+  if (String(message.id) === String(settledMessageId)) return "keep";
   // An older turn is due for compaction only while it is still holding every
   // event it streamed. ``total`` counts the full stream, so a message whose
   // list is shorter has already been previewed — or was loaded as one.

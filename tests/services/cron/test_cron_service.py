@@ -319,16 +319,77 @@ async def test_edit_during_partner_run_survives_completion(tmp_path):
     assert not saved.delete_after_run
 
 
-def _force_due(service: CronService) -> None:
-    """Make every stored job due now, in the shared store as well as in memory."""
+def _force_due(service: CronService, *job_ids: str) -> None:
+    """Make stored jobs due in the given order, in the store as well as in memory."""
+    next_run_at_ms = _now_ms() - len(job_ids)
 
     def due(raw):
-        raw["state"]["next_run_at_ms"] = _now_ms() - 10
+        raw["state"]["next_run_at_ms"] = next_run_at_ms
         return raw
 
-    for job in service.list_jobs():
-        service.repository.change(job.id, due)
+    for job_id in job_ids:
+        service.repository.change(job_id, due)
+        next_run_at_ms += 1
     service.reload()
+
+
+@pytest.mark.asyncio
+async def test_due_jobs_with_the_same_deadline_run_in_creation_order(tmp_path, monkeypatch):
+    from deeptutor.services.cron import service as cron_service
+
+    ids = iter(("z", "m", "a"))
+    monkeypatch.setattr(
+        cron_service, "uuid", SimpleNamespace(uuid4=lambda: SimpleNamespace(hex=next(ids)))
+    )
+    store = tmp_path / "jobs.sqlite3"
+    fired: list[str] = []
+
+    async def on_job(job):
+        fired.append(job.name)
+        return "ok", None
+
+    service = CronService(store_path=store, on_job=on_job)
+    job_ids = [
+        service.add_job(
+            name=name,
+            message=name,
+            schedule=CronSchedule(kind="every", every_seconds=3600),
+            owner=_chat_owner(),
+        ).id
+        for name in ("first", "second", "third")
+    ]
+
+    deadline = _now_ms() - 10
+
+    def due(raw):
+        raw["state"]["next_run_at_ms"] = deadline
+        return raw
+
+    for job_id in job_ids:
+        service.repository.change(job_id, due)
+    service.reload()
+
+    await service._tick()
+
+    # All three share one deadline; the repository's rowid tie-break must
+    # keep the order they were created in, not the random UUID order.
+    assert fired == ["first", "second", "third"]
+
+
+def test_local_write_does_not_hide_a_concurrent_worker_update(tmp_path, monkeypatch):
+    store = tmp_path / "jobs.sqlite3"
+    leader = CronService(store_path=store)
+    worker = CronService(store_path=store)
+    schedule = CronSchedule(kind="every", every_seconds=3600)
+    upsert = leader.repository.upsert
+
+    def interleaved_write(payload):
+        upsert(payload)
+        worker.add_job(name="other", message="other", schedule=schedule, owner=_chat_owner())
+
+    monkeypatch.setattr(leader.repository, "upsert", interleaved_write)
+    leader.add_job(name="local", message="local", schedule=schedule, owner=_chat_owner())
+    assert {job.name for job in leader.list_jobs()} == {"local", "other"}
 
 
 @pytest.mark.asyncio
@@ -353,7 +414,7 @@ async def test_job_cancelled_while_an_earlier_due_job_runs_does_not_fire(tmp_pat
             schedule=CronSchedule(kind="every", every_seconds=3600),
             owner=_chat_owner(),
         ).id
-    _force_due(leader)
+    _force_due(leader, jobs["first"], jobs["second"])
 
     await leader._tick()
 
@@ -391,7 +452,7 @@ async def test_job_edited_while_an_earlier_due_job_runs_uses_the_edit(tmp_path):
             schedule=CronSchedule(kind="every", every_seconds=3600),
             owner=owner,
         ).id
-    _force_due(leader)
+    _force_due(leader, jobs["first"], jobs["second"])
 
     await leader._tick()
 

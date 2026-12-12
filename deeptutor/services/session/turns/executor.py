@@ -28,7 +28,6 @@ from .._turn_runtime_shared import (
     _assemble_persisted_answer,
     _build_question_bank_context,
     _clip_text,
-    _count_branch_user_turns,
     _extract_followup_question_context,
     _extract_memory_references,
     _extract_side_chat_context,
@@ -66,6 +65,31 @@ if TYPE_CHECKING:
     from deeptutor.services.session.protocol import SessionStoreProtocol
 
 logger = logging.getLogger(__name__)
+
+
+def normalize_branch_parent(value: Any) -> tuple[bool, int | str | None]:
+    """Normalize a turn parent id without discarding PocketBase record ids.
+
+    Returns ``(explicit, normalized)``. Canonical decimal rowids may travel as
+    strings through JSON. Preserve other spellings, including leading zeros.
+    Empty or invalid values clear the explicit flag so the store auto-appends.
+    """
+    if value is None:
+        return True, None
+    if isinstance(value, bool):
+        return False, None
+    if isinstance(value, int):
+        return True, value
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return False, None
+        try:
+            rowid = int(text)
+        except ValueError:
+            return True, text
+        return True, rowid if str(rowid) == text else text
+    return False, None
 
 
 class TurnExecutor:
@@ -177,30 +201,45 @@ class TurnExecutor:
         # Created here (BEFORE the orchestrator runs) so the pipeline can
         # await on the awaitable we publish into ``context.metadata``.
         # Cleaned up unconditionally in the outer ``finally``.
-        reply_queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+        # One answer per pause. A second queued answer would be consumed by
+        # the next ask_user question instead of the one it was written for.
+        reply_queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue(maxsize=1)
         self._reply_queues[turn_id] = reply_queue
         inbox = TurnInbox()
         self._inboxes[turn_id] = inbox
 
+        # Stream delivery and the agent's waiter can race. Commit the pause
+        # before exposing its event, and support callers without a pause event.
+        pause_lock = asyncio.Lock()
+        parked = False
+
+        async def _park_for_reply() -> None:
+            nonlocal parked
+            async with pause_lock:
+                if parked:
+                    return
+                entered_waiting = await self.store.transition_turn(
+                    execution.turn_id,
+                    "waiting_input",
+                    expected_status="running",
+                    fencing_token=(
+                        execution.lease.fencing_token if execution.lease is not None else None
+                    ),
+                )
+                if not entered_waiting:
+                    execution.lease_lost = self.coordinator is not None
+                    raise asyncio.CancelledError
+                parked = True
+                execution.awaiting_user_reply = True
+
         async def _wait_for_user_reply() -> dict[str, Any] | None:
-            # Publish the pause so a turn that wants the same mastery path can
-            # tell "busy generating" apart from "parked, learner walked away".
-            entered_waiting = await self.store.transition_turn(
-                execution.turn_id,
-                "waiting_input",
-                expected_status="running",
-                fencing_token=(
-                    execution.lease.fencing_token if execution.lease is not None else None
-                ),
-            )
-            if not entered_waiting:
-                execution.lease_lost = self.coordinator is not None
-                raise asyncio.CancelledError
-            execution.awaiting_user_reply = True
+            nonlocal parked
+            await _park_for_reply()
             try:
                 return await reply_queue.get()
             finally:
                 execution.awaiting_user_reply = False
+                parked = False
                 # Restore the active execution state before the loop resumes or
                 # the outer cancellation handler performs its terminal CAS.
                 # A stale fencing token is rejected by the repository.
@@ -285,13 +324,9 @@ class TurnExecutor:
             if execution.replace_assistant_message_id is not None:
                 branch_parent_id = payload["regenerated_from_message_id"]
             elif branch_parent_explicit:
-                try:
-                    branch_parent_id = (
-                        int(branch_parent_raw) if branch_parent_raw is not None else None
-                    )
-                except (TypeError, ValueError):
-                    branch_parent_id = None
-                    branch_parent_explicit = False
+                branch_parent_explicit, branch_parent_id = normalize_branch_parent(
+                    branch_parent_raw
+                )
             else:
                 branch_parent_id = None
             notebook_references = payload.get("notebook_references", []) or []
@@ -513,6 +548,17 @@ class TurnExecutor:
                 for r in attachment_records
             ]
 
+            is_chat_capability = (capability_name or "") in {"", "chat"}
+            prior_user_messages = None
+            if is_chat_capability:
+                from deeptutor.services.session.source_inventory import load_source_user_messages
+
+                # Snapshot before persisting this turn's user row. The source
+                # manifest, its turn ordinals and prior images share one branch.
+                prior_user_messages = await load_source_user_messages(
+                    self.store, session_id, branch_parent_id
+                )
+
             # Images attached in earlier turns of this conversation stay
             # readable (#1438): re-attach them (URL-only; the multimodal layer
             # resolves the bytes from the attachment store at request time) so
@@ -529,6 +575,7 @@ class TurnExecutor:
                     self.store,
                     session_id=session_id,
                     leaf_message_id=branch_parent_id,
+                    prior_user_messages=prior_user_messages,
                     exclude_urls={
                         str(r.get("url") or "") for r in attachment_records if r.get("url")
                     },
@@ -654,12 +701,10 @@ class TurnExecutor:
             # user message). All other capabilities keep the legacy concat
             # path because their internal pipelines consume the named blocks
             # (``[Notebook Context]`` etc.) directly.
-            is_chat_capability = (capability_name or "") in {"", "chat"}
-
             source_manifest_text = ""
             source_index: dict[str, str] = {}
 
-            if is_chat_capability:
+            if prior_user_messages is not None:
                 from deeptutor.services.session.source_inventory import (
                     build_inventory,
                     render_manifest,
@@ -670,18 +715,12 @@ class TurnExecutor:
                     if notebook_references
                     else []
                 )
-                # Current turn ordinal = (#user messages on this branch's
-                # ancestor chain) + 1. ``_count_branch_user_turns`` walks
-                # the same lineage the inventory builder uses, so we agree
-                # on what "turn N" means for the historical labels.
-                current_turn_ordinal = (
-                    await _count_branch_user_turns(self.store, session_id, branch_parent_id) + 1
-                )
                 inventory = await build_inventory(
                     self.store,
                     session_id=session_id,
                     leaf_message_id=branch_parent_id,
-                    current_turn_ordinal=current_turn_ordinal,
+                    current_turn_ordinal=len(prior_user_messages) + 1,
+                    prior_user_messages=prior_user_messages,
                     fresh_attachment_records=attachment_records,
                     fresh_notebook_records=resolved_notebook_records,
                     fresh_book_context_text=book_context,
@@ -692,6 +731,9 @@ class TurnExecutor:
                     fresh_reading_references=reading_references,
                     language=str(payload.get("language", "en") or "en"),
                 )
+                # The model may run for minutes. Release the source rows as soon
+                # as their inputs have been materialized.
+                del prior_user_messages
                 source_manifest_text, source_index = render_manifest(inventory)
                 effective_user_message = with_answers(
                     with_quotes(raw_user_content, quotes), answers
@@ -1147,6 +1189,8 @@ class TurnExecutor:
                             "capability_route": dict(capability_route),
                         }
                     continue
+                if event.type == StreamEventType.WAIT_FOR_INPUT:
+                    await _park_for_reply()
                 payload_event = await self._publish_live_event(execution, event)
                 if payload_event.get("type") not in {"done", "session"}:
                     # Cards and tool calls render between runs of answer

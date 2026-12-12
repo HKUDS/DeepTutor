@@ -164,7 +164,19 @@ class BookCompiler:
         """Plan (if needed) and generate every block on *page*."""
         await stream.book_event(
             "page_compile_started",
-            {"page_id": page.id, "chapter_id": chapter.id, "title": page.title},
+            {
+                "page_id": page.id,
+                "chapter_id": chapter.id,
+                "title": page.title,
+                # A resumed compile skips blocks that are already READY and a
+                # forced recompile resets every generated block. Tell the
+                # client where the run starts so its live counter is seeded
+                # rather than continuing the previous run's numerator.
+                "block_count": len(page.blocks),
+                "ready_block_count": sum(
+                    1 for block in page.blocks if block.status == BlockStatus.READY
+                ),
+            },
             stage=STAGE_COMPILATION,
         )
 

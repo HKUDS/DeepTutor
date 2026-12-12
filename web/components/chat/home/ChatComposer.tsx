@@ -54,7 +54,7 @@ import { sameLLMSelection, type LLMOption } from "@/lib/llm-options";
 import { effectiveReasoningEffort } from "@/lib/reasoning-effort";
 import ChatSpaceMenu from "@/components/chat/space/LazyChatSpaceMenu";
 import type { SpaceMemoryFile } from "@/lib/space-items";
-import type { SelectedBookReference } from "@/lib/book-references";
+import { countSelectedBookPages, type SelectedBookReference } from "@/lib/book-references";
 import type { SelectedReadingReference } from "@/lib/reading-references";
 import { usePartnerRoster } from "@/hooks/usePartnerRoster";
 import { usePartnerGroups } from "@/hooks/usePartnerGroups";
@@ -316,6 +316,7 @@ export default memo(function ChatComposer({
   prefillInputRef,
   focusInputRef,
   queueWhileStreaming = false,
+  inputDisabled = false,
   inputFooter,
   inputPlaceholder,
   inputPlaceholderCompletion,
@@ -453,7 +454,8 @@ export default memo(function ChatComposer({
   /** Hide the My Agents reference entry (e.g. the quiz follow-up surface). */
   agentsAvailable?: boolean;
   onToggleMemoryFile: (file: SpaceMemoryFile) => void;
-  onSend: (content: string) => void;
+  /** Return false to refuse a submission without losing its draft. */
+  onSend: (content: string) => void | boolean | Promise<unknown>;
   onRemoveAttachment: (index: number) => void;
   onPreviewAttachment?: (index: number) => void;
   onRemoveHistory: (sessionId: string) => void;
@@ -481,6 +483,8 @@ export default memo(function ChatComposer({
   focusInputRef?: React.MutableRefObject<(() => void) | null>;
   /** Let a message be sent while a turn runs; the surface queues it. */
   queueWhileStreaming?: boolean;
+  /** Block admission while the target session is loading or failed to load. */
+  inputDisabled?: boolean;
   /** Shown just above the input, under any attachments (the queue). */
   inputFooter?: ReactNode;
   /** Override the composer placeholder (e.g. quiz follow-up). */
@@ -957,15 +961,25 @@ export default memo(function ChatComposer({
   }, [scheduleDraftSave]);
 
   const doSend = useCallback(
-    (content: string) => {
+    async (content: string) => {
       // Keyboard and button submissions share the same admission checks.
       // A refused submission must leave the draft in the input.
-      if (isStreaming && !awaitingUserReply) return false;
+      if (inputDisabled) return false;
+      // A surface that queues accepts a message mid-turn.
+      if (isStreaming && !awaitingUserReply && !queueWhileStreaming) return false;
       if (capabilityNeedsConfig && !capabilityConfigConfirmed) {
         onRequestConfigConfirm();
         return false;
       }
-      onSend(content);
+      const submittedText = draftTextRef.current;
+      const submittedLocation = draftLocationRef.current;
+      if ((await onSend(content)) === false) return false;
+      // A slow admission must never clear the next draft or a new workspace.
+      if (
+        draftTextRef.current !== submittedText ||
+        draftLocationRef.current?.workspaceId !== submittedLocation?.workspaceId ||
+        draftLocationRef.current?.pathname !== submittedLocation?.pathname
+      ) return true;
       if (restoredDraftRef.current && !restoreFailedRef.current) {
         const location = draftLocationRef.current ?? currentWorkspaceDraftLocation();
         void enqueueDraftWrite(() => saveWorkspaceDraft(
@@ -991,7 +1005,8 @@ export default memo(function ChatComposer({
       return true;
     },
     [awaitingUserReply, capabilityConfigConfirmed, capabilityNeedsConfig,
-      cancelDraftSave, enqueueDraftWrite, focusTextarea, isStreaming, onRequestConfigConfirm, onSend],
+      cancelDraftSave, enqueueDraftWrite, focusTextarea, isStreaming, onRequestConfigConfirm, onSend,
+      inputDisabled, queueWhileStreaming],
   );
 
   const { board: taskBoard } = useTaskBoard();
@@ -1033,7 +1048,8 @@ export default memo(function ChatComposer({
   // mid-turn is sent (queued) and Stop moves to a button of its own.
   const queuing = Boolean(queueWhileStreaming) && isStreaming && !awaitingUserReply;
   const streamingBlocksSend = isStreaming && !awaitingUserReply && !(queuing && hasIntent);
-  const canSend = hasIntent && !streamingBlocksSend && !isConfigBlocked;
+  const canSend =
+    hasIntent && !streamingBlocksSend && !isConfigBlocked && !inputDisabled;
 
   // `blocked` only exists once there is intent: without it the button stays
   // `idle` so an empty composer doesn't present a live send affordance. That
@@ -1041,7 +1057,7 @@ export default memo(function ChatComposer({
   // the `blocked` state can stay clickable and surface the config card.
   const sendState: SendState = streamingBlocksSend
     ? "streaming"
-    : !hasIntent
+    : !hasIntent || inputDisabled
       ? "idle"
       : isConfigBlocked
         ? "blocked"
@@ -1052,10 +1068,7 @@ export default memo(function ChatComposer({
     knowledge: selectedKnowledgeBases.length,
     chatHistory: selectedHistorySessions.length,
     myAgents: selectedAgentSessions.length,
-    books: selectedBookReferences.reduce(
-      (total, ref) => total + ref.pages.length,
-      0,
-    ),
+    books: countSelectedBookPages(selectedBookReferences),
     reading: selectedReadingReferences.reduce(
       (total, reference) => total + reference.units.length,
       0,
@@ -1074,7 +1087,7 @@ export default memo(function ChatComposer({
       key: `book-${book.bookId}`,
       icon: BookOpen,
       kind: t("Book"),
-      label: `${book.bookTitle} (${book.pages.length})`,
+      label: `${book.bookTitle} (${countSelectedBookPages([book])})`,
       onRemove: () => onRemoveBookReference(book.bookId),
     })),
     ...selectedReadingReferences.map((material): ContextTreeItem => ({
@@ -1282,7 +1295,7 @@ export default memo(function ChatComposer({
     }
     if (!canSend) return;
     const content = inputHandleRef.current?.getValue() || "";
-    doSend(content);
+    void doSend(content);
   }, [canSend, doSend, isConfigBlocked, onRequestConfigConfirm]);
 
   // One button, so one handler: mid-turn the same control cancels — except
@@ -1498,6 +1511,7 @@ export default memo(function ChatComposer({
           <ComposerInput
             ref={inputHandleRef}
             textareaRef={textareaRef}
+            disabled={inputDisabled}
             isVisualizeMode={isVisualizeMode}
             isStreaming={streamingBlocksSend}
             canSendEmpty={hasReferences}

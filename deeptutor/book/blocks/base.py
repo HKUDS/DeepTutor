@@ -16,6 +16,7 @@ from abc import ABC, abstractmethod
 import asyncio
 from dataclasses import dataclass, field
 import logging
+import re
 from typing import Any
 
 from ..models import (
@@ -53,7 +54,7 @@ def _classify_failure(message: str) -> str:
         return "json_parse"
     if "empty" in lower or "did not return" in lower or "returned no" in lower:
         return "empty_response"
-    if "timeout" in lower or "timed out" in lower or "stalled" in lower:
+    if "timeout" in lower or "timed out" in lower or re.search(r"\bstalled\b", lower):
         return "timeout"
     if "rate limit" in lower or "429" in lower:
         return "rate_limit"

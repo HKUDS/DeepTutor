@@ -765,12 +765,20 @@ class BookEngine:
 
             async with bstream.stage(STAGE_SYNTHESIS):
                 await bstream.progress("Synthesising spine + concept graph…", stage=STAGE_SYNTHESIS)
-                spine = await synthesizer.synthesize(
-                    book_id=book.id,
-                    proposal=proposal,
-                    exploration=exploration,
-                    on_round=_on_round,
-                )
+                try:
+                    spine = await synthesizer.synthesize(
+                        book_id=book.id,
+                        proposal=proposal,
+                        exploration=exploration,
+                        on_round=_on_round,
+                    )
+                except Exception:
+                    # The action socket reports the exception only to its caller.
+                    # Subscribers need a failure marker before the stage closes.
+                    await bstream.book_event(
+                        "synthesis_failed", {"book_id": book.id}, stage=STAGE_SYNTHESIS
+                    )
+                    raise
 
             book.chapter_count = len(spine.chapters)
             book.status = BookStatus.SPINE_READY

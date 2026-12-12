@@ -49,7 +49,7 @@ import {
   uploadPolicyForProvider,
   validateFiles,
 } from "@/lib/knowledge-helpers";
-import { forbiddenKbNameChars, isValidKbName } from "@/lib/kb-name";
+import { forbiddenKbNameChars, isValidKbName, normalizeKbName } from "@/lib/kb-name";
 import { activeWorkspaceId } from "@/lib/workspace-scope";
 import FileDropZone from "./FileDropZone";
 import ImaConnectionFields from "./ImaConnectionFields";
@@ -405,7 +405,7 @@ export default function CreateKbModal({
   const selection = validateFiles(files, policyForProvider, t);
 
   // ---- Link mode (mount an existing folder) ----------------------------
-  const trimmed = name.trim();
+  const trimmed = normalizeKbName(name);
   const trimmedPath = folderPath.trim();
 
   const trimmedServerUrl = serverUrl.trim();

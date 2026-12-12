@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import types
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -16,6 +18,7 @@ from deeptutor.agents.research.pipeline import (
 )
 from deeptutor.agents.research.utils.citation_manager import CitationManager
 from deeptutor.runtime.agentic import LABEL_UNKNOWN, LabeledStepResult
+import deeptutor.runtime.agentic.labeled_step as labeled_step_module
 from deeptutor.runtime.stream_bus import StreamBus
 
 pytestmark = pytest.mark.asyncio
@@ -271,6 +274,52 @@ def _complete_section_body(number: int, title: str = "Complete section") -> str:
         "This replacement is long enough to be a real report section, "
         "and it ends with a complete sentence."
     )
+
+
+async def test_report_step_accepts_a_delayed_provider_finish(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(labeled_step_module, "_FINAL_LABEL_IDLE_TIMEOUT_S", 0.01)
+    monkeypatch.setattr(labeled_step_module, "get_stream_idle_timeout_seconds", lambda: 1.0)
+    pipeline = _make_pipeline(monkeypatch)
+    stream = StreamBus()
+    body = _complete_section_body(4)
+
+    async def provider_chunks():
+        yield types.SimpleNamespace(
+            choices=[
+                types.SimpleNamespace(
+                    delta=types.SimpleNamespace(content=f"``SECTION``\n{body}"),
+                    finish_reason=None,
+                )
+            ]
+        )
+        await asyncio.sleep(0.05)
+        yield types.SimpleNamespace(
+            choices=[types.SimpleNamespace(delta=None, finish_reason="stop")]
+        )
+
+    create = AsyncMock(side_effect=lambda **_kwargs: provider_chunks())
+    client = types.SimpleNamespace(
+        chat=types.SimpleNamespace(completions=types.SimpleNamespace(create=create))
+    )
+    result = await pipeline._stream_report_step(
+        system_prompt="system",
+        user_prompt="user",
+        protocol=_PROTOCOL_REPORT_SECTION,
+        stream=stream,
+        client=client,
+        label="Write section",
+        call_id_root="test-delayed-finish",
+        max_tokens=1000,
+        expected_section_number=4,
+    )
+
+    live_content = "".join(
+        event.content for event in stream._history if event.type.value == "content"
+    )
+    assert result == live_content == body
+    assert create.await_count == 1
 
 
 async def test_report_step_recovers_unclosed_section_fence_on_finished_reply(

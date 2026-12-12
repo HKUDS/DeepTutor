@@ -41,7 +41,7 @@ type ListProps = Parameters<typeof ChatMessageList>[0]
 
 function renderList(
   props: Partial<
-    Pick<ListProps, 'selectedBranches' | 'onSwitchBranch' | 'onEditMessage'>
+    Pick<ListProps, 'messages' | 'selectedBranches' | 'onSwitchBranch' | 'onEditMessage'>
   > = {},
 ) {
   const onSwitchBranch = props.onSwitchBranch ?? vi.fn()
@@ -62,6 +62,19 @@ function renderList(
 }
 
 describe('branch navigator discoverability (#1410)', () => {
+  it('submits an edit with the original PocketBase record id', async () => {
+    const user = userEvent.setup()
+    const onEditMessage = vi.fn()
+    renderList({
+      messages: [{ id: 'pb_user', role: 'user', content: 'Question', parentMessageId: null }],
+      onEditMessage,
+    })
+    await user.click(screen.getByRole('button', { name: 'Edit' }))
+    await user.type(screen.getByRole('textbox'), ' edited')
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    expect(onEditMessage).toHaveBeenCalledWith('pb_user', 'Question edited')
+  })
+
   it('keeps the navigator on the Copy/Edit row, outside their hover reveal', () => {
     renderList()
 
