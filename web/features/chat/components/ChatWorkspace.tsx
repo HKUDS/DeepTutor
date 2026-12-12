@@ -15,6 +15,8 @@ import { useComposerResources } from "@/hooks/useComposerResources";
 import { useActiveWorkspaceId } from "@/hooks/useActiveWorkspaceId";
 import dynamic from "next/dynamic";
 import {
+  Suspense,
+  lazy,
   type KeyboardEvent,
   useCallback,
   useEffect,
@@ -39,7 +41,7 @@ import type { SelectedRecord } from "@/lib/notebook-selection-types";
 import type { SelectedHistorySession } from "@/components/chat/HistorySessionPicker";
 import type { SelectedQuestionEntry } from "@/components/chat/QuestionBankPicker";
 import ChatComposer from "@/components/chat/home/ChatComposer";
-import { ChatMessageList } from "@/features/chat/messages";
+import ChatMessageListSkeleton from "@/features/chat/messages/ChatMessageListSkeleton";
 import { TurnNavigator } from "@/components/chat/home/TurnNavigator";
 import SessionLoadingView from "@/components/chat/home/SessionLoadingView";
 import {
@@ -261,6 +263,14 @@ const ResearchConfigPanel = dynamic(
   {
     ssr: false,
   },
+);
+
+// The transcript brings the markdown/KaTeX stack with it. Loading it only when
+// the conversation renders keeps that payload out of the empty `/chat` route.
+const ChatMessageList = lazy(() =>
+  import("@/features/chat/messages").then((module) => ({
+    default: module.ChatMessageList,
+  })),
 );
 
 /* ------------------------------------------------------------------ */
@@ -2919,6 +2929,7 @@ export default function ChatWorkspace() {
                       className="mx-auto w-full max-w-[960px] space-y-9 px-6"
                     >
                       <InlineAnswersProvider value={inlineAnswersValue}>
+                        <Suspense fallback={<ChatMessageListSkeleton />}>
                         <ChatMessageList
                         messages={state.messages}
                         isStreaming={state.isStreaming}
@@ -2969,6 +2980,7 @@ export default function ChatWorkspace() {
                         onDeleteThread={deleteMessageThread}
                         onDetachThread={detachMessageThread}
                         />
+                        </Suspense>
                       </InlineAnswersProvider>
                       <div
                         ref={messagesEndRef}

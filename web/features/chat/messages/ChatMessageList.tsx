@@ -84,6 +84,7 @@ import {
 import { extractVisualizeResult } from "@/lib/visualize-types";
 import type { StreamEvent } from "@/features/chat/model/protocol";
 import { hasVisibleMarkdownContent } from "@/lib/markdown-display";
+import { getModeBadgeLabel } from "./mode-badge";
 import type { SelectedBookReference } from "@/lib/book-references";
 import type { SessionSummary } from "@/lib/session-api";
 import MessageThreadMarker from "./MessageThreadMarker";
@@ -218,18 +219,6 @@ interface NotebookReferenceGroup {
   count: number;
 }
 
-const MODE_BADGE_LABELS: Record<string, string> = {
-  chat: "Chat",
-  ask_questions: "Ask Questions",
-  deep_solve: "Deep Solve",
-  deep_question: "Quiz Generation",
-  deep_research: "Deep Research",
-  math_animator: "Math Animator",
-  video_lesson: "Video Lesson",
-  visualize: "Visualize",
-  mastery_path: "Mastery Path",
-  immersive_reading: "Immersive Reading",
-};
 
 // Returns the i18n key (and a sensible fallback) for the capability badge
 // shown above the user's message. Callers must run `t(...)` on the result.
@@ -546,16 +535,6 @@ function countProcessToolCalls(segments: MessageSegment[]): number {
   return toolCalls;
 }
 
-export function getModeBadgeLabel(capability?: string | null): string {
-  if (!capability) return MODE_BADGE_LABELS.chat;
-  const known = MODE_BADGE_LABELS[capability];
-  if (known) return known;
-  return capability
-    .split("_")
-    .filter(Boolean)
-    .map((word) => word[0].toUpperCase() + word.slice(1))
-    .join(" ");
-}
 
 /**
  * Files the assistant produced this turn (exec/code/media artifacts),
