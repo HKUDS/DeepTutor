@@ -390,6 +390,27 @@ describe("idle turn reconciliation", () => {
     expect(screen.getByTestId("streaming")).toHaveTextContent("true");
   });
 
+  it("ignores a late draft binding when a live runner already owns the session", async () => {
+    render(<ChatStateAdapterProvider><Harness /></ChatStateAdapterProvider>);
+    await act(async () => { fireEvent.click(screen.getByText("Send")); });
+    const oldEmit = fixture.emit;
+    fixture.session = {
+      ...completedServerSession(),
+      status: "running",
+      active_turns: [{ turn_id: "live-turn" }],
+    };
+    await act(async () => { fireEvent.click(screen.getByText("Load")); });
+    expect(fixture.emit).not.toBe(oldEmit);
+    const liveMessages = readMessages();
+    await act(async () => {
+      oldEmit?.({ type: "session", session_id: "s1", turn_id: "old" });
+      oldEmit?.({ type: "done", turn_id: "old", metadata: { status: "completed" } });
+    });
+    expect(readMessages()).toEqual(liveMessages);
+    expect(screen.getByTestId("streaming")).toHaveTextContent("true");
+    expect(readStoredKeys()).toEqual([]);
+  });
+
   it("does not stack requests on the same snapshot or overwrite a late stream frame", async () => {
     await startWithoutTurnId();
     fixture.session = {

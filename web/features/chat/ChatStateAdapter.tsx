@@ -2288,20 +2288,21 @@ export function ChatStateAdapterProvider({
   );
 
   const moveRunner = useCallback((oldKey: string, newKey: string) => {
-    if (oldKey === newKey) return;
+    if (oldKey === newKey) return true;
     const runner = runnersRef.current.get(oldKey);
-    if (!runner) return;
+    if (!runner) return false;
     const existing = runnersRef.current.get(newKey);
     if (existing && existing !== runner) {
       // A newer runner already owns this key. The old one may still emit a
       // late session/DONE; stop it instead of overwriting the live runner.
       runnersRef.current.delete(oldKey);
       runner.client.disconnect();
-      return;
+      return false;
     }
     runnersRef.current.delete(oldKey);
     runner.key = newKey;
     runnersRef.current.set(newKey, runner);
+    return true;
   }, []);
 
   const handleRunnerEvent = useCallback(
@@ -2326,6 +2327,18 @@ export function ChatStateAdapterProvider({
           event.turn_id ||
           null;
         if (sessionId) {
+          // Claim the destination before moving any transcript or recovery
+          // records. A late draft must not overwrite the new runner's state.
+          if (!moveRunner(effectiveKey, sessionId)) {
+            pendingSubmissionIdsRef.current.delete(effectiveKey);
+            dispatch({
+              type: "STREAM_END",
+              key: effectiveKey,
+              status: "failed",
+              submissionFailed: true,
+            });
+            return;
+          }
           const pendingSubmission = pendingSubmissionIdsRef.current.get(effectiveKey);
           const draftSession = stateRef.current.sessions[effectiveKey];
           const movedIds = pendingSubmission && !draftSession?.sessionId
@@ -2357,7 +2370,6 @@ export function ChatStateAdapterProvider({
             sessionId,
             turnId,
           });
-          moveRunner(effectiveKey, sessionId);
         }
         return;
       }
