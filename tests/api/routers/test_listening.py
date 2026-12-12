@@ -738,3 +738,64 @@ def test_transcribe_emits_error_when_stt_not_configured(client: TestClient, monk
     errors = [ev for ev in events if ev.get("type") == "error"]
     assert len(errors) == 1
     assert errors[0]["code"] == "stt_not_configured"
+
+
+def test_platform_captions_survive_reopen_and_manual_replacement(client):
+    url = "https://youtu.be/TcHeUQ0XNf4"
+    saved = client.post(
+        "/api/listening/sessions", data={"request_id": str(uuid4()), "url": url}
+    ).json()
+    session_id = saved["session_id"]
+    payload = {"session_id": session_id, "url": saved["media"]["original_url"]}
+    endpoint = "/api/listening/captions"
+    track_url = f"/api/listening/sessions/{session_id}/captions"
+    platform = listening_remote_captions.ListeningCaptions(
+        language="en", cues=[{"start_seconds": 2, "text": "Platform"}]
+    )
+    with patch("deeptutor.api.routers.listening.captions.fetch_remote_captions") as fetch:
+        fetch.return_value = platform
+        first = client.post(endpoint, json=payload)
+        assert first.json() == platform.model_dump(exclude_none=True)
+        assert client.get(track_url).json() is None
+        manual = {
+            "name": "manual.vtt",
+            "cues": [{"start_seconds": 1, "end_seconds": 3, "text": "Manual"}],
+        }
+        assert client.put(track_url, json=manual).status_code == 204
+        assert client.get(track_url).json()["name"] == "manual.vtt"
+        assert client.delete(track_url).status_code == 204
+        assert client.post(endpoint, json=payload).json() == first.json()
+        assert (
+            client.post(
+                endpoint, json={**payload, "url": "https://youtu.be/AAAAAAAAAAA"}
+            ).status_code
+            == 400
+        )
+        fetch.assert_awaited_once_with(payload["url"])
+
+
+def test_platform_caption_errors_and_empty_results_allow_retry(client):
+    from fastapi import HTTPException
+
+    saved = client.post(
+        "/api/listening/sessions",
+        data={
+            "request_id": str(uuid4()),
+            "url": "https://www.bilibili.com/video/BV1B7411m7LV/?p=3",
+        },
+    ).json()
+    payload = {"session_id": saved["session_id"], "url": saved["media"]["original_url"]}
+    endpoint = "/api/listening/captions"
+    with patch("deeptutor.api.routers.listening.captions.fetch_remote_captions") as fetch:
+        fetch.side_effect = [
+            HTTPException(502),
+            listening_remote_captions.ListeningCaptions(),
+            listening_remote_captions.ListeningCaptions(
+                language="en", cues=[{"start_seconds": 0, "end_seconds": 2, "text": "Retry"}]
+            ),
+        ]
+        assert client.post(endpoint, json=payload).status_code == 502
+        assert client.post(endpoint, json=payload).json()["cues"] == []
+        assert client.post(endpoint, json=payload).json()["cues"][0]["text"] == "Retry"
+        assert client.post(endpoint, json=payload).json()["cues"][0]["end_seconds"] == 2
+        assert fetch.await_count == 3

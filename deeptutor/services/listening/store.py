@@ -7,6 +7,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 from deeptutor.services.listening.schemas import (
+    ListeningCaptions,
     ListeningCaptionTrack,
     ListeningLocalMedia,
     ListeningMedia,
@@ -19,6 +20,7 @@ from deeptutor.services.storage import get_attachment_store
 
 LISTENING_SESSION_ID_RE = re.compile(r"listening_[0-9a-f]{32}")
 CAPTION_ATTACHMENT_ID = "listening-captions"
+REMOTE_CAPTION_ATTACHMENT_ID = "listening-platform-captions"
 CAPTION_FILENAME = "track.json"
 MAX_CAPTION_TRACK_BYTES = 8 * 1024 * 1024
 SPEECH_ANALYSIS_ATTACHMENT_ID = "listening-speech-analyses"
@@ -110,6 +112,28 @@ def same_caption_cues(
         and left.start_seconds == right.start_seconds
         and left.end_seconds == right.end_seconds
         for left, right in zip(existing.cues, incoming.cues, strict=True)
+    )
+
+
+async def load_platform_captions(session_id: str) -> ListeningCaptions | None:
+    saved = await _read_attachment_bytes(session_id, REMOTE_CAPTION_ATTACHMENT_ID, CAPTION_FILENAME)
+    if not saved:
+        return None
+    try:
+        captions = ListeningCaptions.model_validate_json(saved)
+    except ValueError:
+        return None
+    return captions if captions.cues else None
+
+
+async def save_platform_captions(session_id: str, captions: ListeningCaptions) -> None:
+    await _write_json_attachment(
+        session_id,
+        REMOTE_CAPTION_ATTACHMENT_ID,
+        CAPTION_FILENAME,
+        captions.model_dump_json().encode(),
+        max_bytes=MAX_CAPTION_TRACK_BYTES,
+        too_large_detail="The platform subtitle track is too large",
     )
 
 

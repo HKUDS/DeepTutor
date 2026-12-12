@@ -7275,6 +7275,32 @@
         "title": "ListeningAudioLink",
         "type": "object"
       },
+      "ListeningCaptionRequest": {
+        "properties": {
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "url": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "ListeningCaptionRequest",
+        "type": "object"
+      },
       "ListeningCaptionTrack": {
         "properties": {
           "cues": {
@@ -33139,7 +33165,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ImportLink"
+                "$ref": "#/components/schemas/ListeningCaptionRequest"
               }
             }
           },
