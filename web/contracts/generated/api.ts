@@ -28766,7 +28766,9 @@ export interface operations {
   };
   readonly get_listening_translations_api_listening_sessions__session_id__translations_get: {
     readonly parameters: {
-      readonly query?: never;
+      readonly query?: {
+        readonly target_language?: string | null;
+      };
       readonly header?: {
         readonly Authorization?: string | null;
       };
@@ -28834,7 +28836,9 @@ export interface operations {
   };
   readonly cancel_listening_translations_api_listening_sessions__session_id__translations_cancel_post: {
     readonly parameters: {
-      readonly query?: never;
+      readonly query?: {
+        readonly target_language?: string | null;
+      };
       readonly header?: {
         readonly Authorization?: string | null;
       };
@@ -28867,7 +28871,9 @@ export interface operations {
   };
   readonly subscribe_listening_translations_api_listening_sessions__session_id__translations_stream_get: {
     readonly parameters: {
-      readonly query?: never;
+      readonly query?: {
+        readonly target_language?: string | null;
+      };
       readonly header?: {
         readonly Authorization?: string | null;
       };

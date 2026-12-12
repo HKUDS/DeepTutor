@@ -34147,6 +34147,22 @@
             }
           },
           {
+            "in": "query",
+            "name": "target_language",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Target Language"
+            }
+          },
+          {
             "in": "header",
             "name": "Authorization",
             "required": false,
@@ -34221,6 +34237,22 @@
             }
           },
           {
+            "in": "query",
+            "name": "target_language",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Target Language"
+            }
+          },
+          {
             "in": "header",
             "name": "Authorization",
             "required": false,
@@ -34285,6 +34317,22 @@
             "schema": {
               "title": "Session Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "target_language",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Target Language"
             }
           },
           {

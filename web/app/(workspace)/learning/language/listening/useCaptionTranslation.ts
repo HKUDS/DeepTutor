@@ -200,7 +200,7 @@ export function useCaptionTranslation({
     attachTranslationStream(
       (onEvent, signal) => streamListeningTranslations(
         sessionId,
-        { sentences: translatableSentences, target_language: 'zh' },
+        { sentences: translatableSentences },
         onEvent,
         signal,
       ),

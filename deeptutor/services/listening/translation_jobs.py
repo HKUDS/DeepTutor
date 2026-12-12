@@ -1,9 +1,10 @@
 """Background SSE job orchestration for subtitle translation."""
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from weakref import WeakValueDictionary
 
-from fastapi import Request
+from fastapi import HTTPException, Request
 from fastapi.responses import StreamingResponse
 
 from deeptutor.services.listening.sse_jobs import (
@@ -25,37 +26,71 @@ from deeptutor.services.llm.exceptions import LLMConfigError, LLMError
 
 @dataclass
 class TranslationJob(BroadcastJob):
+    language: str = "zh"
+    translations: dict[str, str] = field(default_factory=dict)
     total: int = 0
     completed: int = 0
 
 
-_ACTIVE_TRANSLATION_JOBS: dict[str, TranslationJob] = {}
+_ACTIVE_TRANSLATION_JOBS: dict[tuple[str, str], TranslationJob] = {}
+_SESSION_LOCKS: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
 
-def get_active_translation_job(session_id: str) -> TranslationJob | None:
-    job = _ACTIVE_TRANSLATION_JOBS.get(session_id)
-    if job is not None and job.status == "running":
-        return job
-    return None
+def _session_lock(session_id: str) -> asyncio.Lock:
+    # All targets share a single attachment. Serialize its read-modify-write
+    # and registration/cancellation, never a model call or an SSE subscription.
+    return _SESSION_LOCKS.setdefault(session_id, asyncio.Lock())
 
 
-async def cancel_translation_job(session_id: str) -> None:
-    job = _ACTIVE_TRANSLATION_JOBS.pop(session_id, None)
-    if job is not None:
-        await job.cancel()
+def _language(value: str) -> str:
+    return value.strip().lower().replace("_", "-") or "zh"
+
+
+async def translation_snapshot(
+    session_id: str, target_language: str | None
+) -> tuple[dict[str, str], TranslationJob | None]:
+    async with _session_lock(session_id):
+        cache = await load_caption_translations(session_id)
+        language = _language(target_language) if target_language else cache.selected
+        job = _ACTIVE_TRANSLATION_JOBS.get((session_id, language))
+        # Include the in-flight batch. A reconnect may happen before the next
+        # checkpoint, and the subscriber will only see events after this call.
+        if job is not None:
+            return job.translations.copy(), job
+        return cache.by_language.get(language, {}), None
+
+
+async def _checkpoint(job: TranslationJob) -> None:
+    async with _session_lock(job.session_id):
+        cache = await load_caption_translations(job.session_id)
+        cache.by_language[job.language] = job.translations
+        await save_caption_translations(job.session_id, cache)
+
+
+async def cancel_translation_job(session_id: str, target_language: str | None) -> None:
+    async with _session_lock(session_id):
+        cache = await load_caption_translations(session_id)
+        language = _language(target_language) if target_language else cache.selected
+        job = _ACTIVE_TRANSLATION_JOBS.pop((session_id, language), None)
+        if job is not None:
+            await job.cancel()
+            cache.by_language[language] = job.translations
+            await save_caption_translations(session_id, cache)
 
 
 async def clear_caption_translations(session_id: str) -> None:
-    await cancel_translation_job(session_id)
-    await clear_caption_translations_storage(session_id)
+    async with _session_lock(session_id):
+        for key, job in list(_ACTIVE_TRANSLATION_JOBS.items()):
+            if job.session_id == session_id:
+                _ACTIVE_TRANSLATION_JOBS.pop(key, None)
+                await job.cancel()
+        await clear_caption_translations_storage(session_id)
 
 
 async def _run_translation_job(
     job: TranslationJob,
     ordered_unique: list[str],
     pending: list[str],
-    saved: dict[str, str],
-    target_language: str,
 ) -> None:
     index_by_key = {key: idx for idx, key in enumerate(ordered_unique)}
     batch_size = max(1, DEFAULT_TRANSLATION_BATCH_SIZE)
@@ -70,17 +105,17 @@ async def _run_translation_job(
             async for pos, translated in stream_translate_listening_batch(
                 batch,
                 previous_context=previous_context,
-                target_language=target_language,
+                target_language=job.language,
             ):
                 if not (1 <= pos <= len(batch)) or not translated:
                     continue
                 key = batch[pos - 1]
-                saved[key] = translated
+                job.translations[key] = translated
                 unsaved_count += 1
                 job.completed = min(job.completed + 1, job.total)
 
                 if unsaved_count >= 5:
-                    await save_caption_translations(job.session_id, saved)
+                    await _checkpoint(job)
                     unsaved_count = 0
 
                 job.broadcast(
@@ -93,33 +128,33 @@ async def _run_translation_job(
                 )
 
             if unsaved_count > 0:
-                await save_caption_translations(job.session_id, saved)
+                await _checkpoint(job)
                 unsaved_count = 0
 
         job.status = "done"
         job.broadcast({"type": "done", "total": job.total, "completed": job.completed})
     except asyncio.CancelledError:
-        if unsaved_count > 0:
-            await save_caption_translations(job.session_id, saved)
+        # The caller owns the session lock and decides whether to retain partial work.
         job.status = "cancelled"
         raise
-    except LLMConfigError:
-        if unsaved_count > 0:
-            await save_caption_translations(job.session_id, saved)
+    except (LLMConfigError, LLMError, RuntimeError, ValueError, HTTPException, OSError) as exc:
+        if unsaved_count and not isinstance(exc, (HTTPException, OSError)):
+            try:
+                await _checkpoint(job)
+            except (HTTPException, OSError, ValueError):
+                pass
         job.status = "error"
-        job.error_code = "no_model"
-        job.error_message = "No LLM model is configured for subtitle translation"
-        job.broadcast({"type": "error", "code": job.error_code, "message": job.error_message})
-    except (LLMError, RuntimeError, ValueError):
-        if unsaved_count > 0:
-            await save_caption_translations(job.session_id, saved)
-        job.status = "error"
-        job.error_code = "translation_failed"
-        job.error_message = "Subtitle translation is unavailable right now"
+        if isinstance(exc, LLMConfigError):
+            job.error_code = "no_model"
+            job.error_message = "No LLM model is configured for subtitle translation"
+        else:
+            job.error_code = "translation_failed"
+            job.error_message = "Subtitle translation is unavailable right now"
         job.broadcast({"type": "error", "code": job.error_code, "message": job.error_message})
     finally:
-        if _ACTIVE_TRANSLATION_JOBS.get(job.session_id) is job:
-            _ACTIVE_TRANSLATION_JOBS.pop(job.session_id, None)
+        key = (job.session_id, job.language)
+        if _ACTIVE_TRANSLATION_JOBS.get(key) is job:
+            _ACTIVE_TRANSLATION_JOBS.pop(key, None)
         job.broadcast(None)
 
 
@@ -147,10 +182,9 @@ def subscribe_translation_job(
 
 
 async def subscribe_or_snapshot_translations(
-    session_id: str, request: Request
+    session_id: str, request: Request, target_language: str | None
 ) -> StreamingResponse:
-    saved = await load_caption_translations(session_id)
-    job = get_active_translation_job(session_id)
+    saved, job = await translation_snapshot(session_id, target_language)
     if job is not None:
         return subscribe_translation_job(job, request, initial_translations=saved or None)
 
@@ -170,38 +204,45 @@ async def start_or_attach_translation_job(
     force: bool,
     request: Request,
 ) -> StreamingResponse:
-    existing_job = get_active_translation_job(session_id)
-    if existing_job is not None:
-        if force:
-            await cancel_translation_job(session_id)
-        else:
-            saved = await load_caption_translations(session_id)
-            return subscribe_translation_job(
-                existing_job, request, initial_translations=saved or None
+    language = _language(target_language)
+    key = (session_id, language)
+    async with _session_lock(session_id):
+        cache = await load_caption_translations(session_id)
+        if cache.selected != language:
+            # An unqualified GET follows the most recent request, even when an
+            # older language finishes generating after this one.
+            cache.selected = language
+            await save_caption_translations(session_id, cache)
+
+        existing_job = _ACTIVE_TRANSLATION_JOBS.get(key)
+        saved = cache.by_language.get(language, {})
+        if existing_job is not None:
+            if not force:
+                return subscribe_translation_job(
+                    existing_job, request, initial_translations=existing_job.translations.copy()
+                )
+            await existing_job.cancel()
+            saved = existing_job.translations
+
+        pending = [line for line in ordered_unique if force or not saved.get(line)]
+        total = len(ordered_unique)
+        if not pending:
+            return sse_static_response(
+                [
+                    {"type": "start", "total": total, "completed": total},
+                    {"type": "done", "total": total, "completed": total},
+                ]
             )
 
-    saved = await load_caption_translations(session_id)
-    if force:
-        pending = list(ordered_unique)
-        completed = 0
-    else:
-        pending = [key for key in ordered_unique if not saved.get(key)]
-        completed = len(ordered_unique) - len(pending)
-
-    total = len(ordered_unique)
-    if not pending:
-        return sse_static_response(
-            [
-                {"type": "start", "total": total, "completed": total},
-                {"type": "done", "total": total, "completed": total},
-            ]
+        job = TranslationJob(
+            session_id=session_id,
+            language=language,
+            translations=saved,
+            total=total,
+            completed=total - len(pending),
         )
-
-    job = TranslationJob(session_id=session_id, total=total, completed=completed)
-    _ACTIVE_TRANSLATION_JOBS[session_id] = job
-    # Register subscriber before scheduling the task so no early events are missed.
-    response = subscribe_translation_job(job, request)
-    job.task = asyncio.create_task(
-        _run_translation_job(job, ordered_unique, pending, saved, target_language)
-    )
-    return response
+        _ACTIVE_TRANSLATION_JOBS[key] = job
+        # Subscribe before scheduling so no early events are missed.
+        response = subscribe_translation_job(job, request)
+        job.task = asyncio.create_task(_run_translation_job(job, ordered_unique, pending))
+        return response

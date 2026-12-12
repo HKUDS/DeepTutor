@@ -4,6 +4,7 @@ import asyncio
 import re
 
 from fastapi import HTTPException
+from pydantic import BaseModel, Field
 
 from deeptutor.services.listening.schemas import (
     ListeningCaptionTrack,
@@ -11,7 +12,6 @@ from deeptutor.services.listening.schemas import (
     ListeningMedia,
     ListeningSession,
     ListeningSpeechAnalysisMap,
-    ListeningTranslationMap,
 )
 from deeptutor.services.listening_speech import ListeningSpeechAnalysis
 from deeptutor.services.session import get_session_store
@@ -166,20 +166,27 @@ async def clear_speech_analyses(session_id: str) -> None:
     )
 
 
-async def load_caption_translations(session_id: str) -> dict[str, str]:
+class CaptionTranslationCache(BaseModel):
+    """Internal attachment shape. The public response exposes one language only."""
+
+    selected: str = "zh"
+    by_language: dict[str, dict[str, str]] = Field(default_factory=dict)
+
+
+async def load_caption_translations(session_id: str) -> CaptionTranslationCache:
     saved = await _read_attachment_bytes(
         session_id, TRANSLATION_ATTACHMENT_ID, TRANSLATION_FILENAME
     )
-    if not saved or saved == b"null":
-        return {}
-    try:
-        return ListeningTranslationMap.model_validate_json(saved).translations
-    except ValueError:
-        return {}
+    if saved and saved != b"null":
+        try:
+            return CaptionTranslationCache.model_validate_json(saved)
+        except ValueError:
+            pass
+    return CaptionTranslationCache()
 
 
-async def save_caption_translations(session_id: str, translations: dict[str, str]) -> None:
-    payload = ListeningTranslationMap(translations=translations).model_dump_json().encode()
+async def save_caption_translations(session_id: str, cache: CaptionTranslationCache) -> None:
+    payload = cache.model_dump_json().encode()
     await _write_json_attachment(
         session_id,
         TRANSLATION_ATTACHMENT_ID,

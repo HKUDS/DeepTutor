@@ -503,6 +503,58 @@ def test_caption_translations_stream_persist_resume_and_clear(
     assert error_events[-1]["code"] == "no_model"
 
 
+def test_caption_translation_jobs_are_scoped_to_the_target_language(
+    client: TestClient, monkeypatch
+) -> None:
+    import asyncio
+    from threading import Event
+
+    started = Event()
+    release = Event()
+    calls = []
+
+    async def translate(sentences, *, target_language, **_kwargs):
+        calls.append(target_language)
+        if target_language == "zh":
+            started.set()
+            assert await asyncio.to_thread(release.wait, 10)
+        yield 1, f"{target_language}-{sentences[0]}"
+
+    monkeypatch.setattr(listening_translation_jobs, "stream_translate_listening_batch", translate)
+    sid = client.post(
+        "/api/listening/sessions",
+        data={"request_id": str(uuid4()), "url": "https://example.com/practice.mp3"},
+    ).json()["session_id"]
+    url = f"/api/listening/sessions/{sid}/translations"
+
+    def start(language):
+        return client.post(
+            f"{url}/stream", json={"sentences": ["hello"], "target_language": language}
+        )
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(start, "zh")
+        try:
+            assert started.wait(10)
+            assert client.get(f"{url}?target_language=zh").json()["active"]
+            assert not client.get(f"{url}?target_language=fr").json()["active"]
+            assert "fr-hello" in start("FR").text
+            assert client.post(f"{url}/cancel?target_language=fr").status_code == 204
+            assert client.get(f"{url}?target_language=zh").json()["active"]
+        finally:
+            release.set()
+        assert "zh-hello" in first.result().text
+
+    assert client.get(url).json()["translations"] == {"hello": "fr-hello"}
+    assert "zh-hello" in client.get(f"{url}/stream?target_language=zh").text
+    assert start("zh").status_code == 200
+    assert calls == ["zh", "fr"]
+    assert client.get(url).json()["translations"] == {"hello": "zh-hello"}
+    assert client.delete(url).status_code == 204
+    for language in calls:
+        assert client.get(f"{url}?target_language={language}").json()["translations"] == {}
+
+
 def test_stream_translate_listening_batch_parses_chunks_and_skips_thinking(monkeypatch) -> None:
     import asyncio
 

@@ -11,7 +11,6 @@ from deeptutor.services.listening.schemas import (
     TranslateListeningCaptionsRequest,
 )
 from deeptutor.services.listening.store import (
-    load_caption_translations,
     load_speech_analyses,
     require_listening_session,
     save_speech_analyses,
@@ -19,9 +18,9 @@ from deeptutor.services.listening.store import (
 from deeptutor.services.listening.translation_jobs import (
     cancel_translation_job,
     clear_caption_translations,
-    get_active_translation_job,
     start_or_attach_translation_job,
     subscribe_or_snapshot_translations,
+    translation_snapshot,
 )
 from deeptutor.services.listening_speech import (
     analyze_listening_sentence,
@@ -75,12 +74,11 @@ async def analyze_listening_speech(
 
 @router.get("/sessions/{session_id}/translations")
 async def get_listening_translations(
-    session_id: str, response: Response
+    session_id: str, response: Response, target_language: str | None = None
 ) -> ListeningTranslationMap:
     await require_listening_session(session_id)
     response.headers["Cache-Control"] = "private, no-store"
-    translations = await load_caption_translations(session_id)
-    job = get_active_translation_job(session_id)
+    translations, job = await translation_snapshot(session_id, target_language)
     active = job is not None
     return ListeningTranslationMap(
         translations=translations,
@@ -97,18 +95,21 @@ async def clear_listening_translations(session_id: str) -> None:
 
 
 @router.post("/sessions/{session_id}/translations/cancel", status_code=204)
-async def cancel_listening_translations(session_id: str) -> None:
+async def cancel_listening_translations(
+    session_id: str, target_language: str | None = None
+) -> None:
     await require_listening_session(session_id)
-    await cancel_translation_job(session_id)
+    await cancel_translation_job(session_id, target_language)
 
 
 @router.get("/sessions/{session_id}/translations/stream")
 async def subscribe_listening_translations(
     session_id: str,
     request: Request,
+    target_language: str | None = None,
 ) -> StreamingResponse:
     await require_listening_session(session_id)
-    return await subscribe_or_snapshot_translations(session_id, request)
+    return await subscribe_or_snapshot_translations(session_id, request, target_language)
 
 
 @router.post("/sessions/{session_id}/translations/stream")

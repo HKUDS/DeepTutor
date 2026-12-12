@@ -203,6 +203,9 @@ export type TranslateListeningCaptionsPayload = {
   force?: boolean
 }
 
+// Keep reads, cancellation and reconnects on the player's subtitle target.
+const subtitleTarget = 'zh'
+
 function listeningTranslationsUrl(sessionId: string) {
   return `/api/listening/sessions/${encodeURIComponent(sessionId)}/translations`
 }
@@ -212,7 +215,7 @@ export async function loadListeningTranslations(
   signal: AbortSignal,
 ): Promise<ListeningTranslationMap> {
   const response = await requestJson<ListeningTranslationMap | null>(
-    listeningTranslationsUrl(sessionId),
+    `${listeningTranslationsUrl(sessionId)}?target_language=${subtitleTarget}`,
     { signal, cache: 'no-store' },
   )
   return {
@@ -228,7 +231,7 @@ export function clearListeningTranslations(sessionId: string, signal?: AbortSign
 }
 
 export function cancelListeningTranslations(sessionId: string) {
-  return requestVoid(`${listeningTranslationsUrl(sessionId)}/cancel`, { method: 'POST' })
+  return requestVoid(`${listeningTranslationsUrl(sessionId)}/cancel?target_language=${subtitleTarget}`, { method: 'POST' })
 }
 
 async function readSseStream<T extends { type: string }>(
@@ -294,7 +297,7 @@ export async function streamListeningTranslations(
   const response = await apiFetch(`${listeningTranslationsUrl(sessionId)}/stream`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-    body: JSON.stringify(payload),
+    body: JSON.stringify({ target_language: subtitleTarget, ...payload }),
     signal,
   })
   await readSseStream(response, 'Subtitle translation request failed', onEvent)
@@ -305,7 +308,7 @@ export async function subscribeListeningTranslations(
   onEvent: (event: ListeningTranslationStreamEvent) => void,
   signal: AbortSignal,
 ): Promise<void> {
-  const response = await apiFetch(`${listeningTranslationsUrl(sessionId)}/stream`, {
+  const response = await apiFetch(`${listeningTranslationsUrl(sessionId)}/stream?target_language=${subtitleTarget}`, {
     method: 'GET',
     headers: { Accept: 'text/event-stream' },
     cache: 'no-store',
