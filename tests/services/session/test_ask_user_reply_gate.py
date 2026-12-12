@@ -26,8 +26,19 @@ async def test_a_second_reply_cannot_queue_behind_the_first(tmp_path) -> None:
     runtime._executions["parked"] = SimpleNamespace(awaiting_user_reply=True, task=None)
 
     assert await runtime.submit_user_reply("parked", text="first") is True
-    assert await runtime.submit_user_reply("parked", text="second") is False
+    assert await runtime.submit_user_reply("parked", text="second") is True
     queued = runtime._reply_queues["parked"].get_nowait()
     assert queued["text"] == "first"
     assert await runtime.submit_user_reply("parked", text="after dequeue") is False
+    assert runtime._reply_queues["parked"].empty()
+
+
+@pytest.mark.asyncio
+async def test_a_stale_reply_after_consumption_is_refused(tmp_path) -> None:
+    runtime = TurnRuntimeManager(store=SQLiteSessionStore(tmp_path / "turns.sqlite3"))
+    runtime._reply_queues["parked"] = asyncio.Queue(maxsize=1)
+    runtime._executions["parked"] = SimpleNamespace(awaiting_user_reply=False, task=None)
+    runtime._reply_queues["parked"].put_nowait({"text": "first"})
+    await runtime._reply_queues["parked"].get()
+    assert await runtime.submit_user_reply("parked", text="stale") is False
     assert runtime._reply_queues["parked"].empty()

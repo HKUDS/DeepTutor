@@ -365,7 +365,7 @@ class TurnLifecycle:
         """Deliver a user reply to a turn that's paused on ``ask_user``.
 
         Returns ``True`` if the turn was waiting and the reply was
-        accepted; ``False`` if no waiter is registered (turn finished,
+        accepted or already pending; ``False`` if no waiter is registered (turn finished,
         was cancelled, or the model never asked).
 
         Accepts either ``text`` (single free-form reply, legacy single-
@@ -380,12 +380,16 @@ class TurnLifecycle:
         async with self._lock:
             queue = self._reply_queues.get(turn_id)
             execution = self._executions.get(turn_id)
-            if queue is None or execution is None or not execution.awaiting_user_reply:
+            if queue is None or execution is None:
                 return False
+            # Duplicate delivery while a reply is pending is idempotent. Once
+            # drained, the closed gate also rejects replies during the CAS.
+            if not execution.awaiting_user_reply:
+                return not queue.empty()
             try:
                 queue.put_nowait({"text": text or "", "answers": answers})
             except asyncio.QueueFull:
-                return False
+                return True
             # Close admission before the waiter drains the queue. Its durable
             # waiting_input -> running transition can still be in flight.
             execution.awaiting_user_reply = False
