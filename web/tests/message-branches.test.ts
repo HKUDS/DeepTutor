@@ -94,3 +94,16 @@ test("long continuations remain visible without overflowing the call stack", () 
   assert.equal(result.messages.at(-1)?.id, 5000)
   assert.deepEqual(buildVisiblePath([...chain, newerShortBranch], { null: 6000 }).messages, [newerShortBranch])
 })
+
+test('deleting non-adjacent opaque ids reconnects descendants by parent pointers', () => {
+  const rows = [
+    { id: 'root', parentMessageId: null },
+    { id: 'question', parentMessageId: 'root' },
+    { id: 'other', parentMessageId: 'root' },
+    { id: 'answer', parentMessageId: 'question' },
+    { id: 'follow-up', parentMessageId: 'answer' },
+  ]
+  assert.deepEqual(spliceRemovedRows(rows, ['question', 'answer']), [
+    rows[0], rows[2], { ...rows[4], parentMessageId: 'root' },
+  ])
+})

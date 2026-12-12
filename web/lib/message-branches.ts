@@ -209,38 +209,33 @@ export function buildVisiblePath<T extends BranchMessage>(
   return { messages: visible, siblingsByMessageId }
 }
 
-/** Remove rows and splice their children onto the deleted rows' parent.
- *
- *  Mirrors the server's turn deletion (#912): a deleted row's children inherit
- *  its parent, in descending id order so a whole turn (user + assistant)
- *  disappears without orphaning the rest of the transcript. Local state
- *  applies the same splice immediately, otherwise the visible-path walk stops
- *  at the gap until the next session reload.
- */
-export function spliceRemovedRows<T extends BranchMessage>(
-  messages: T[],
-  removedIds: Iterable<number>,
-): T[] {
-  const removed = new Set<number>()
-  for (const id of removedIds) removed.add(id)
-  if (removed.size === 0) return messages
+/** Match the server's deletion receipt. Parent links, not ID order or row
+ *  adjacency, identify the nearest surviving ancestor of a removed turn. */
+export function spliceRemovedRows<
+  T extends { id?: number | string; parentMessageId?: number | string | null }
+>(messages: T[], removedIds: Iterable<number | string>): T[] {
+  const removed = new Set(removedIds)
+  if (!removed.size) return messages
 
-  const parentById = new Map<number, number | null>()
+  const parents = new Map<number | string, number | string | null>()
   for (const msg of messages) {
-    if (msg.id !== undefined && removed.has(msg.id)) {
-      parentById.set(msg.id, msg.parentMessageId ?? null)
+    if (msg.id != null && removed.has(msg.id)) {
+      parents.set(msg.id, msg.parentMessageId ?? null)
     }
   }
-  if (parentById.size === 0) return messages
+  if (!parents.size) return messages
 
-  let next = messages.filter(msg => msg.id === undefined || !removed.has(msg.id))
-  for (const id of [...parentById.keys()].sort((a, b) => b - a)) {
-    const parent = parentById.get(id) ?? null
-    next = next.map(msg =>
-      msg.parentMessageId === id ? { ...msg, parentMessageId: parent } : msg
-    )
-  }
-  return next
+  return messages
+    .filter(msg => msg.id == null || !removed.has(msg.id))
+    .map(msg => {
+      let parent = msg.parentMessageId
+      if (parent == null || !parents.has(parent)) return msg
+      // A malformed cycle among deleted rows must not block rendering.
+      for (let hops = 0; parent != null && parents.has(parent); hops++) {
+        parent = hops >= parents.size ? null : parents.get(parent) ?? null
+      }
+      return { ...msg, parentMessageId: parent }
+    })
 }
 
 /** Branch picks safe to persist — optimistic (negative) ids are client-only. */

@@ -550,7 +550,7 @@ type Action =
       messageId: number;
       turnId: string | null;
     }
-  | { type: "DELETE_TURN"; key: string; messageId: number }
+  | { type: "DELETE_TURN"; key: string; deletedIds: DeleteMessageResult["deletedMessageIds"] }
   | { type: "DISCARD_FAILED_SUBMISSION"; key: string; messageId: number; submissionId: string }
   | {
       type: "NEW_SESSION";
@@ -1666,31 +1666,8 @@ function reduce(state: ProviderState, action: Action): ProviderState {
     case "DELETE_TURN": {
       const session = state.sessions[action.key];
       if (!session) return state;
-      const idx = session.messages.findIndex((m) => m.id === action.messageId);
-      if (idx === -1) return state;
-      const msg = session.messages[idx];
-      const toRemove = new Set<number>();
-      toRemove.add(idx);
-      if (msg.role === "user") {
-        if (
-          idx + 1 < session.messages.length &&
-          session.messages[idx + 1].role === "assistant"
-        ) {
-          toRemove.add(idx + 1);
-        }
-      } else if (msg.role === "assistant") {
-        if (idx - 1 >= 0 && session.messages[idx - 1].role === "user") {
-          toRemove.add(idx - 1);
-        }
-      }
-      // Match the server's splice: children of the removed rows inherit their
-      // parent, so later turns stay reachable on the visible path.
-      const removedIds = [...toRemove]
-        .map((i) => session.messages[i]?.id)
-        .filter((id): id is number => typeof id === "number");
-      const nextMessages = removedIds.length === toRemove.size
-        ? spliceRemovedRows(session.messages, removedIds)
-        : session.messages.filter((_, i) => !toRemove.has(i));
+      const nextMessages = spliceRemovedRows(session.messages, action.deletedIds);
+      if (nextMessages === session.messages) return state;
       return {
         ...state,
         sessions: {
@@ -1698,8 +1675,7 @@ function reduce(state: ProviderState, action: Action): ProviderState {
           [action.key]: {
             ...session,
             messages: nextMessages,
-            isStreaming: false,
-            status: "idle",
+            status: session.isStreaming ? session.status : "idle",
             updatedAt: Date.now(),
           },
         },
@@ -4400,7 +4376,12 @@ export function ChatStateAdapterProvider({
       const effectiveId = target.id;
       try {
         const result = await deleteMessage(session.sessionId, effectiveId);
-        dispatch({ type: "DELETE_TURN", key, messageId: effectiveId });
+        if (generation !== runtimeGeneration.current) return empty();
+        dispatch({
+          type: "DELETE_TURN",
+          key,
+          deletedIds: result.deletedMessageIds ?? [effectiveId],
+        });
         // The server detached any Little Tutor thread filed under the deleted
         // message. Both the thread list and the open side-chat tabs subscribe
         // to this bus, so marker/popover/context state refresh together.
