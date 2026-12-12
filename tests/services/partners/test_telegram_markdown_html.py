@@ -1,4 +1,4 @@
-"""Fenced code blocks in the Telegram markdown -> HTML converter."""
+"""Fenced code blocks and links in the Telegram markdown -> HTML converter."""
 
 from __future__ import annotations
 
@@ -52,3 +52,39 @@ def test_backtick_fence_output_is_unchanged(markdown: str, expected: str) -> Non
 
 def test_streaming_preview_strips_tilde_fences() -> None:
     assert _strip_md_block("~~~bash\nls\n~~~\nDone") == "ls\n\nDone"
+
+
+@pytest.mark.parametrize(
+    ("markdown", "expected"),
+    [
+        pytest.param(
+            "Read [Function](https://en.wikipedia.org/wiki/Function_(mathematics)) first.",
+            'Read <a href="https://en.wikipedia.org/wiki/Function_(mathematics)">'
+            "Function</a> first.",
+            id="parentheses-in-url",
+        ),
+        pytest.param(
+            "See [init](https://docs.python.org/3/reference/datamodel.html#object.__init__)",
+            'See <a href="https://docs.python.org/3/reference/datamodel.html#object.__init__">'
+            "init</a>",
+            id="double-underscores-in-url",
+        ),
+        pytest.param(
+            "[docs](https://example.com/_static/_build_/index.html)",
+            '<a href="https://example.com/_static/_build_/index.html">docs</a>',
+            id="underscores-in-url",
+        ),
+        pytest.param(
+            '[search](https://example.com/?q="a")',
+            '<a href="https://example.com/?q=&quot;a&quot;">search</a>',
+            id="quote-in-url",
+        ),
+        pytest.param(
+            "[**bold** link](https://example.com/a_b_c)",
+            '<a href="https://example.com/a_b_c"><b>bold</b> link</a>',
+            id="emphasis-in-link-text-still-renders",
+        ),
+    ],
+)
+def test_link_url_is_kept_verbatim(markdown: str, expected: str) -> None:
+    assert _markdown_to_telegram_html(markdown) == expected
