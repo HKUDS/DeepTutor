@@ -287,6 +287,12 @@ DEFAULT_CAPABILITIES: dict[str, object] = {
     "forced_temperature": None,  # None means no forced value, use requested temperature
 }
 
+# Exact model IDs with image input on the named binding's API.
+_VISION_MODELS_BY_BINDING: dict[str, set[str]] = {
+    # https://platform.minimax.io/docs/api-reference/text-openai-api
+    "minimax": {"minimax-m3", "minimax-m3.1-flash", "minimax-m4"},
+}
+
 # Model-specific overrides
 # Format: {model_pattern: {capability: value}}
 # Patterns are matched with case-insensitive startswith
@@ -468,10 +474,11 @@ def get_capability(
 
     Checks in order:
     0. Explicit per-model overrides from the model catalog
-    1. Model-specific overrides (matched by prefix)
-    2. Provider/binding capabilities
-    3. Default capabilities for unknown providers
-    4. Explicit default value
+    1. Exact binding and model matches for vision support
+    2. Model-specific overrides (matched by prefix)
+    3. Provider/binding capabilities
+    4. Default capabilities for unknown providers
+    5. Explicit default value
 
     Args:
         binding: Provider binding name (e.g., "openai", "anthropic", "deepseek")
@@ -496,7 +503,6 @@ def _static_capability(
 ) -> object:
     binding_lower = (binding or "openai").lower()
 
-    # 1. Check model-specific overrides first
     if model:
         # Google's model list returns resource names ("models/gemini-2.5-flash")
         # while every MODEL_OVERRIDES key is a bare id, so a catalog-supplied id
@@ -505,18 +511,23 @@ def _static_capability(
         # and embedding/adapters/gemini.py); match the same normalized form here
         # so "Vision: Auto" resolves identically for both spellings (#1579).
         model_lower = model.lower().removeprefix("models/")
+        if capability == "supports_vision" and model_lower in _VISION_MODELS_BY_BINDING.get(
+            binding_lower, ()
+        ):
+            return True
+
         # Sort by pattern length descending to match most specific first
         for pattern, overrides in sorted(MODEL_OVERRIDES.items(), key=lambda x: -len(x[0])):
             if model_lower.startswith(pattern):
                 if capability in overrides:
                     return overrides[capability]
 
-    # 2. Check provider capabilities
+    # Check provider capabilities
     provider_caps = PROVIDER_CAPABILITIES.get(binding_lower, {})
     if capability in provider_caps:
         return provider_caps[capability]
 
-    # 3. Check default capabilities for unknown providers
+    # Check default capabilities for unknown providers
     if capability in DEFAULT_CAPABILITIES:
         return DEFAULT_CAPABILITIES[capability]
 

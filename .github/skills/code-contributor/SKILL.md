@@ -132,8 +132,9 @@ These are what reviewers check. Hold the change to them while you build:
 - **Desktop app** (`apps/desktop/`): keep macOS arm64, macOS x64 and Windows
   working.
 - **Docs follow behavior.** If users will notice the change, update the
-  matching docs page in English and Chinese
-  (`docs/src/content/docs/docs/` and `docs/src/content/docs/zh-cn/docs/`).
+  matching docs page under `docs/pages/<locale>/docs/` in the languages the
+  contributor can write, and list the page's other language versions in the
+  PR so maintainers can follow up.
 - **Minimal diff.** No unrelated refactors, renames or formatting. Never run
   repo-wide `ruff format .`.
 
@@ -172,7 +173,8 @@ the PR:
 - [ ] Title follows `<type>(<scope>): <summary>`: `feat`, `fix`, `docs`,
       `refactor`, `test`, `chore`.
 - [ ] Tests added or updated, and the checks in §4 pass locally.
-- [ ] User-visible changes have docs updated in both languages.
+- [ ] User-visible changes have their docs page updated (other language
+      versions listed in the PR if not updated).
 - [ ] No secrets, personal paths, runtime data, build output or
       `node_modules`.
 - [ ] The person understands the change and can answer review questions.
