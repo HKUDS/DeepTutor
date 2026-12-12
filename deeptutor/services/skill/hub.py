@@ -59,6 +59,7 @@ import zipfile
 import httpx
 
 from deeptutor.services.path_service import get_path_service
+from deeptutor.utils.zip_names import zip_member_names
 
 from .service import SkillImportError, SkillInstallResult, SkillService
 
@@ -224,8 +225,8 @@ def _extract_skill_zip(zip_path: Path, dest: Path) -> None:
         members = [info for info in archive.infolist() if not info.is_dir()]
         if len(members) > _ZIP_MAX_ENTRIES:
             raise SkillImportError("Package archive has too many entries.")
-        for info in members:
-            raw = info.filename.replace("\\", "/")
+        for info, name in zip(members, zip_member_names(members), strict=True):
+            raw = name.replace("\\", "/")
             rel = Path(raw)
             if rel.is_absolute() or ".." in rel.parts:
                 raise SkillImportError(f"Illegal path in package archive: {raw}")
