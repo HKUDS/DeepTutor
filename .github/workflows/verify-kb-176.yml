@@ -1,0 +1,25 @@
+name: Verify v1.7.6 Windows KB dialog
+on:
+  push:
+    branches:
+      - codex/verify-kb-176
+permissions:
+  contents: read
+jobs:
+  portable:
+    name: Exercise the released Windows portable
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fetch the official v1.7.6 release archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download v1.7.6 -R HKUDS/DeepTutor -p 'Open-DeepTutor-Windows-v1.7.6-Portable.zip' -D $env:RUNNER_TEMP
+      - name: Verify hash, run Electron, exercise both engines and check watchdog
+        run: node apps/desktop/platforms/windows-x64/smoke-kb-portable.mjs (Join-Path $env:RUNNER_TEMP 'Open-DeepTutor-Windows-v1.7.6-Portable.zip')
