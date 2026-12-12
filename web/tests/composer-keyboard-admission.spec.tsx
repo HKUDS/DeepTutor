@@ -1,5 +1,5 @@
 import { createRef, type ComponentProps } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { MessageSquare } from "lucide-react";
 
@@ -57,11 +57,21 @@ it("opens the required configuration on Enter and preserves the unsent draft", a
   expect(input).toHaveValue("Explain limits");
 });
 
-it("sends an answer with Enter while the streaming turn awaits the user", () => {
+it("sends an answer with Enter while the streaming turn awaits the user", async () => {
   const { input, onSend } = composer({ isStreaming: true, awaitingUserReply: true });
-  fireEvent.keyDown(input, { key: "Enter" });
+  await act(async () => {
+    fireEvent.keyDown(input, { key: "Enter" });
+  });
   expect(onSend).toHaveBeenCalledExactlyOnceWith("Explain limits");
   expect(input).toHaveValue("");
+});
+
+it("keeps the draft when admission is refused", async () => {
+  const onSend = vi.fn(() => false);
+  const { input } = composer({ onSend });
+  fireEvent.keyDown(input, { key: "Enter" });
+  await waitFor(() => expect(onSend).toHaveBeenCalledOnce());
+  expect(input).toHaveValue("Explain limits");
 });
 
 it("preserves text while an ordinary turn is streaming", () => {
@@ -71,10 +81,12 @@ it("preserves text while an ordinary turn is streaming", () => {
   expect(input).toHaveValue("Explain limits");
 });
 
-it("sends confirmed configuration and keeps Shift Enter available", () => {
+it("sends confirmed configuration and keeps Shift Enter available", async () => {
   const { input, onSend } = composer({ capabilityNeedsConfig: true, capabilityConfigConfirmed: true });
   fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
   expect(onSend).not.toHaveBeenCalled();
-  fireEvent.keyDown(input, { key: "Enter" });
+  await act(async () => {
+    fireEvent.keyDown(input, { key: "Enter" });
+  });
   expect(onSend).toHaveBeenCalledExactlyOnceWith("Explain limits");
 });

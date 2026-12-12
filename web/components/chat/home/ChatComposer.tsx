@@ -453,7 +453,7 @@ export default memo(function ChatComposer({
   /** Hide the My Agents reference entry (e.g. the quiz follow-up surface). */
   agentsAvailable?: boolean;
   onToggleMemoryFile: (file: SpaceMemoryFile) => void;
-  onSend: (content: string) => void;
+  onSend: (content: string) => void | boolean | Promise<void | boolean>;
   onRemoveAttachment: (index: number) => void;
   onPreviewAttachment?: (index: number) => void;
   onRemoveHistory: (sessionId: string) => void;
@@ -957,7 +957,7 @@ export default memo(function ChatComposer({
   }, [scheduleDraftSave]);
 
   const doSend = useCallback(
-    (content: string) => {
+    async (content: string) => {
       // Keyboard and button submissions share the same admission checks.
       // A refused submission must leave the draft in the input.
       if (isStreaming && !awaitingUserReply) return false;
@@ -965,7 +965,8 @@ export default memo(function ChatComposer({
         onRequestConfigConfirm();
         return false;
       }
-      onSend(content);
+      const accepted = await onSend(content);
+      if (accepted === false) return false;
       if (restoredDraftRef.current && !restoreFailedRef.current) {
         const location = draftLocationRef.current ?? currentWorkspaceDraftLocation();
         void enqueueDraftWrite(() => saveWorkspaceDraft(
@@ -1282,7 +1283,7 @@ export default memo(function ChatComposer({
     }
     if (!canSend) return;
     const content = inputHandleRef.current?.getValue() || "";
-    doSend(content);
+    void doSend(content);
   }, [canSend, doSend, isConfigBlocked, onRequestConfigConfirm]);
 
   // One button, so one handler: mid-turn the same control cancels — except

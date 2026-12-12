@@ -645,6 +645,10 @@ export default function ChatWorkspace() {
   const [sessionLoadFailed, setSessionLoadFailed] = useState(false);
   const [sendPreflight, setSendPreflight] = useState(false);
   const sendInFlightRef = useRef(false);
+  const currentSessionKeyRef = useRef(state.sessionKey);
+  useEffect(() => {
+    currentSessionKeyRef.current = state.sessionKey;
+  }, [state.sessionKey]);
   const loadAbortRef = useRef<AbortController | null>(null);
   // Bridge ref: ``ChatComposer`` writes a prefill function into this on
   // mount; ``ChatMessageList`` reads it via ``handlePrefillComposer`` so an
@@ -2116,7 +2120,7 @@ export default function ChatWorkspace() {
 
   const handleSend = useCallback(
     async (content: string) => {
-      if (sendInFlightRef.current) return;
+      if (sendInFlightRef.current) return false;
       sendInFlightRef.current = true;
       setSendPreflight(true);
       const targetKey = state.sessionKey;
@@ -2129,25 +2133,25 @@ export default function ChatWorkspace() {
           : null,
         content,
         (draft) => prefillInputRef.current?.(draft),
-      ))) return;
+      ))) return false;
       if (!state.sessionId && !state.knowledgeBasesInitialized) {
         prefillInputRef.current?.(content);
         if (knowledgeBasesFailed) void refreshKnowledgeBases();
         notify(t(knowledgeBasesFailed ? "guidedLearning.loadKbFailed" : "Loading..."), { tone: "error" });
-        return;
+        return false;
       }
       // A turn paused on a question: what the user typed is their answer, not
       // a new message. Routing it here means the card is one way to answer,
       // not the only one — and a card that never rendered no longer strands
       // the learner with a turn they can only cancel.
       if (awaitingUserReplyRef.current) {
-        if (!content.trim()) return;
+        if (!content.trim()) return false;
         try {
-          if (await submitUserReply({ text: content })) return;
+          if (await submitUserReply({ text: content })) return true;
         } catch {
           notify(t(COMMAND_CONFIRMATION_FAILED), { tone: "error" });
           prefillInputRef.current?.(content);
-          return;
+          return false;
         }
         // Refused: the turn that asked is gone. Do NOT stop here. The
         // composer has already cleared the box, so returning discarded what
@@ -2166,7 +2170,7 @@ export default function ChatWorkspace() {
           !selectedQuestionEntries.length &&
           !selectedMemoryFiles.length)
       )
-        return;
+        return false;
 
       const quizPrompt = content.trim().toLowerCase();
       const isPlaceholderQuizPrompt = new Set([
@@ -2195,7 +2199,7 @@ export default function ChatWorkspace() {
           ),
         ]);
         ensureActivityPanelOpen();
-        return;
+        return false;
       }
 
       let extraAttachments = attachments.map(toOutgoingAttachment);
@@ -2220,7 +2224,7 @@ export default function ChatWorkspace() {
       }
       if (isVisualizeMode) config = buildVisualizeWSConfig(visualizeConfig);
       if (isResearchMode) {
-        if (!researchValidation.valid) return;
+        if (!researchValidation.valid) return false;
         config = buildResearchWSConfig(researchConfig);
       }
       // When a connected agent is selected, carry the per-turn consult budget
@@ -2295,9 +2299,13 @@ export default function ChatWorkspace() {
           !selectedPartnerGroup;
         queueMessage(messageContent, send, plainWords, targetKey);
       } else {
-        sendMessage(...send);
+        const accepted = await sendMessage(...send);
+        if (accepted === false) return false;
         setRetryingTurn(null);
       }
+      // A session switch while the preflight awaited must not apply A's
+      // cleanup (notably knowledge bases) to the conversation now on screen.
+      if (currentSessionKeyRef.current !== targetKey) return true;
       setKBs(retainedKnowledgeBases(state.knowledgeBases, agentRefSet, resourceReuse.policy));
       if (!resourceReuse.policy.persona) setPersonaSelection("");
       setResourceSelection({skills: resourceReuse.policy.skills ? state.resourceSelection.skills : [], mcp: resourceReuse.policy.mcp ? state.resourceSelection.mcp : []});
@@ -2315,6 +2323,7 @@ export default function ChatWorkspace() {
       if (!resourceReuse.policy.my_agents) setSelectedAgentSessions([]);
       if (!resourceReuse.policy.question_bank) setSelectedQuestionEntries([]);
       if (!resourceReuse.policy.memory) setSelectedMemoryFiles([]);
+      return true;
       } finally {
         sendInFlightRef.current = false;
         setSendPreflight(false);
