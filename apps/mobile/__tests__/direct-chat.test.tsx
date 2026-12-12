@@ -211,3 +211,62 @@ test('left pan gesture dismisses the local history drawer', async () => {
   });
   expect(screen.queryByText('暂无历史会话')).toBeNull();
 });
+
+test('parents can protect configuration without blocking ordinary chat', async () => {
+  const config = JSON.stringify({
+    endpoint: 'https://model.example/v1/chat/completions',
+    model: 'example-model',
+    key: 'test-secret',
+  });
+  let stored: string | null = null;
+  jest
+    .mocked(SecureStore.getItemAsync)
+    .mockImplementation(async key =>
+      key.includes('parent-pin') ? stored : config,
+    );
+  jest.mocked(SecureStore.setItemAsync).mockImplementation(async (_, value) => {
+    stored = value;
+  });
+  jest.mocked(SecureStore.deleteItemAsync).mockImplementation(async () => {
+    stored = null;
+  });
+  const press = async (label: string) => {
+    await act(async () => {
+      fireEvent.press(screen.getByText(label));
+    });
+  };
+  const enter = (label: string, value: string) =>
+    fireEvent.changeText(screen.getByLabelText(label), value);
+  const settings = async () => {
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText('模型设置'));
+    });
+  };
+  renderApp();
+  await act(async () => {});
+  await settings();
+  await press('家长控制');
+  enter('设置 6 位数字密码', '123456');
+  enter('确认密码', '123455');
+  await press('开启保护');
+  expect(stored).toBeNull();
+  enter('确认密码', '123456');
+  await press('开启保护');
+  expect(stored).toBe('123456');
+  await press('返回');
+  await settings();
+  await press('API 配置');
+  enter('家长密码', '222222');
+  await press('解锁配置');
+  expect(screen.queryByLabelText('API 地址')).toBeNull();
+  enter('家长密码', '123456');
+  await press('解锁配置');
+  expect(screen.getByLabelText('API 地址')).toBeTruthy();
+  await press('返回');
+  await settings();
+  await press('家长控制');
+  enter('家长密码', '123456');
+  await press('关闭保护');
+  expect(stored).toBeNull();
+  expect(askModel).not.toHaveBeenCalled();
+});
