@@ -24,7 +24,7 @@ type Thread = {
 };
 type Panel = 'chat' | 'settings';
 
-export function DirectChat() {
+export function DirectChat({ openServer }: { openServer?: () => void }) {
   const [panel, setPanel] = useState<Panel>('chat');
   const [loading, setLoading] = useState(true);
   const [config, setConfig] = useState<ModelConfig | null>(null);
@@ -180,6 +180,13 @@ export function DirectChat() {
         title="API 配置"
         description="连接 OpenAI 兼容的模型 API。会话保存在本机。"
       >
+        {!config && openServer ? (
+          <Action
+            title="DeepTutor · Server address"
+            tone="secondary"
+            onPress={openServer}
+          />
+        ) : null}
         <Field
           label="API 地址"
           value={endpoint}
