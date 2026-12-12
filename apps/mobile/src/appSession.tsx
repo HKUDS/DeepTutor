@@ -5,8 +5,8 @@ type AppSession = ReturnType<typeof useServerSession>;
 
 const SessionContext = createContext<AppSession | null>(null);
 
-export function AppSessionProvider({ children }: PropsWithChildren) {
-  const session = useServerSession();
+export function AppSessionProvider({ children, enabled = true }: PropsWithChildren<{ enabled?: boolean }>) {
+  const session = useServerSession(enabled);
   return (
     <SessionContext.Provider value={session}>
       {children}
