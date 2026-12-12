@@ -1369,6 +1369,68 @@ async def test_kimi_echoed_user_lines_are_dropped() -> None:
 # ---- opencode family: bus event mapping + prompt body -------------------------
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kind", "session_status", "message_status", "error_hint"),
+    [
+        pytest.param("opencode", 405, 200, "where.exe opencode", id="opencode-session-405"),
+        pytest.param("opencode", 500, 200, "500 Internal Server Error", id="other-session-error"),
+        pytest.param("opencode", 200, 405, "405 Method Not Allowed", id="message-405"),
+        pytest.param("mimo", 405, 200, "405 Method Not Allowed", id="mimo-session-405"),
+        pytest.param("opencode", 200, 200, "", id="opencode-success"),
+        pytest.param("mimo", 200, 200, "", id="mimo-success"),
+    ],
+)
+async def test_opencode_family_consult_session_status(
+    monkeypatch, kind, session_status, message_status, error_hint
+) -> None:
+    from functools import partial
+    from unittest.mock import AsyncMock
+
+    import httpx
+
+    from deeptutor.services.subagent import opencode_family as driver
+    from deeptutor.services.subagent.opencode_server import ServerHandle
+
+    requests = []
+    backend = driver.OpencodeBackend() if kind == "opencode" else driver.MimoBackend()
+
+    def send(request):
+        route = (request.method, request.url.path)
+        requests.append(route)
+        if route == ("POST", "/session"):
+            return httpx.Response(session_status, json={"id": "created-session"})
+        if route == ("GET", "/event"):
+            return httpx.Response(200, text='data: {"type":"server.connected"}\n\n')
+        assert route == ("POST", "/session/created-session/message")
+        return httpx.Response(message_status, json={"parts": [{"type": "text", "text": "answer"}]})
+
+    handle = ServerHandle("http://127.0.0.1:3210", backend.basic_auth_user, "", _FakeServerProc())
+    monkeypatch.setattr(driver, "acquire_server", AsyncMock(return_value=handle))
+    client = partial(httpx.AsyncClient, transport=httpx.MockTransport(send))
+    monkeypatch.setattr(driver.httpx, "AsyncClient", client)
+    events = []
+
+    async def on_event(event):
+        events.append((event.kind, event.text))
+
+    result = await backend.consult("question", on_event=on_event)
+
+    expected_requests = [("POST", "/session")]
+    if session_status == 200:
+        expected_requests.extend([("GET", "/event"), ("POST", "/session/created-session/message")])
+    assert requests == expected_requests
+    if error_hint:
+        assert not result.success
+        assert error_hint in result.error
+        assert events == [("error", result.error)]
+    else:
+        assert result.success
+        assert result.session_id == "created-session"
+        assert result.final_text == "answer"
+        assert not events
+
+
 async def _drive_opencode(events, *, auto_approve=True):
     from deeptutor.services.subagent.opencode_family import OpencodeBackend
 
