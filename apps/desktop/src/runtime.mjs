@@ -163,14 +163,15 @@ export class SourceRuntime extends EventEmitter {
     if (this.checking || this.state.phase !== 'ready') return;
     this.checking = true;
     try {
-      const healthy = await probe(`${backendURL}/health/ready`, { timeout: 10000 });
+      const healthy = await probe(`${backendURL}/health/live`, { timeout: 10000 });
       if (this.state.phase !== 'ready') return;
       if (healthy) {
         if (this.unhealthySince !== undefined) this.group.log('[desktop] Core health recovered.\n');
         this.unhealthySince = undefined;
         return;
       }
-      // Readiness can stall during local work; a missed deadline is not a process exit.
+      // Liveness uses the same event loop as indexing. Keep the recovery grace
+      // period: a missed deadline during native work is not a process exit.
       this.unhealthySince ??= Date.now();
       const elapsed = Date.now() - this.unhealthySince;
       this.group.log(`[desktop] Core health probe failed; recovery wait ${Math.floor(elapsed / 1000)}/90 seconds.\n`);
