@@ -24,6 +24,7 @@ from deeptutor.services.session.context_builder import (
     format_messages_as_transcript,
     trim_incomplete_tail,
 )
+from deeptutor.services.session.model_history import has_model_turn, history_groups
 from deeptutor.services.session.sqlite_store import SQLiteSessionStore
 
 # ---------------------------------------------------------------------------
@@ -706,6 +707,112 @@ class TestContextBuilderSummarizePaths:
         }
         contents = [m["content"] for m in result.conversation_history]
         assert "recent answer" in contents
+
+    @pytest.mark.asyncio
+    async def test_failure_trims_a_long_backlog_without_measuring_every_turn(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # A failed summary keeps the whole unsummarized backlog. Trimming it
+        # must not re-measure the remainder once per dropped turn (#3361).
+        _pin_exact_token_counts(monkeypatch)
+        messages: list[dict[str, Any]] = []
+        for turn in range(64):
+            messages.append({"id": 2 * turn + 1, "role": "user", "content": f"q{turn} " * 20})
+            messages.append({"id": 2 * turn + 2, "role": "assistant", "content": f"a{turn} " * 20})
+        store = _make_store(messages, summary="OLD SUMMARY", up_to=0)
+        builder = ContextBuilder(store=store)
+        builder._summarize = AsyncMock(side_effect=ValueError("invalid summary"))
+        config = _small_window_cfg()
+        budget = builder._history_budget(config)
+        fitting = next(
+            start
+            for start in range(0, len(messages), 2)
+            if builder._model_tokens(messages[start:], "OLD SUMMARY") <= budget
+        )
+        measure = builder._model_tokens
+        calls = 0
+
+        def counted(*args: Any, **kwargs: Any) -> int:
+            nonlocal calls
+            calls += 1
+            return measure(*args, **kwargs)
+
+        builder._model_tokens = counted  # type: ignore[method-assign]
+
+        result = await builder.build(session_id="s1", llm_config=config)
+
+        store.update_summary.assert_not_called()
+        kept = [m["content"] for m in result.conversation_history[1:]]
+        assert kept == [m["content"] for m in messages[fitting:]]
+        assert result.token_count <= budget
+        # Before/after the trim plus a binary search, not one pass per turn.
+        assert calls <= 10
+
+    @pytest.mark.asyncio
+    async def test_failure_trim_keeps_the_fitting_suffix_across_accounting_modes(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Suffixes holding a model turn are replayed, which drops completed
+        # thinking; later legacy-only suffixes count it. Cost jumps up at that
+        # switch, so a single search over all cuts skipped the fitting suffix
+        # and kept only the newest turn.
+        _pin_exact_token_counts(monkeypatch)
+        thinking = {
+            "provider_response_state": {
+                "thinking_blocks": [
+                    {"type": "thinking", "thinking": "think " * 150, "signature": "sig"}
+                ]
+            }
+        }
+        messages: list[dict[str, Any]] = []
+        for turn in range(5):
+            answer: dict[str, Any] = {
+                "id": 2 * turn + 2,
+                "role": "assistant",
+                "content": f"answer{turn} " + "w " * 40,
+                "metadata": thinking,
+            }
+            if turn == 1:
+                answer["metadata"] = {
+                    "model_turn": {
+                        "version": 1,
+                        "messages": [
+                            {"role": "user", "content": "question1"},
+                            {"role": "assistant", "content": "answer1"},
+                        ],
+                    }
+                }
+            messages.append(
+                {"id": 2 * turn + 1, "role": "user", "content": f"question{turn} " + "w " * 40}
+            )
+            messages.append(answer)
+        store = _make_store(messages, summary="OLD SUMMARY", up_to=0)
+        builder = ContextBuilder(store=store)
+        builder._summarize = AsyncMock(side_effect=ValueError("invalid summary"))
+        config = _small_window_cfg()
+        budget = builder._history_budget(config)
+        groups = history_groups(messages)
+        costs = [
+            builder._model_tokens([row for group in groups[start:] for row in group], "OLD SUMMARY")
+            for start in range(len(groups))
+        ]
+        # Reference: drop whole turns one at a time until the remainder fits.
+        fitting = next(
+            (start for start in range(1, len(groups)) if costs[start] <= budget),
+            len(groups) - 1,
+        )
+        # The scenario under test: the full backlog overflows, a suffix that
+        # still holds the model turn fits, and the legacy suffix after it does not.
+        modern = next(i for i, group in enumerate(groups) if any(has_model_turn(r) for r in group))
+        assert costs[0] > budget
+        assert fitting <= modern
+        assert costs[modern + 1] > budget
+
+        result = await builder.build(session_id="s1", llm_config=config)
+
+        store.update_summary.assert_not_called()
+        assert result.token_count == costs[fitting]
+        assert "question1" in str(result.conversation_history)
 
     @pytest.mark.asyncio
     async def test_branch_switch_discards_sibling_summary(self) -> None:
