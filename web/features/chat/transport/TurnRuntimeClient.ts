@@ -194,6 +194,17 @@ export class TurnRuntimeClient {
     if (!Number.isInteger(afterSeq) || afterSeq < 0)
       throw new TypeError("afterSeq is invalid");
     const nextTurnId = turnId?.trim() || null;
+    if (!nextTurnId) {
+      // A cursor without a turn id has no sequence. Keeping the previous
+      // turn's lastSeq made the next start_turn's acknowledgment threshold
+      // unreachable, so it was replayed on every reconnect.
+      this.clearReplayProbe();
+      this.turnId = null;
+      this.lastSeq = 0;
+      this.buffered.clear();
+      this.terminalObserved = false;
+      return;
+    }
     if (nextTurnId !== this.turnId) {
       this.clearReplayProbe();
       this.turnId = nextTurnId;
