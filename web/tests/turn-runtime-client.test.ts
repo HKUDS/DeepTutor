@@ -488,6 +488,78 @@ test("Stop after dispatch waits for admission and keeps terminal frames fenced u
   client.stop();
 });
 
+test("a refused Stop releases the terminal frame it was fencing", async () => {
+  const { client, events, sockets } = harness();
+  client.connect();
+  sockets[0].open();
+  client.send({
+    type: "start_turn",
+    content: "first",
+    protocol_version: "2.0",
+  } as never);
+  const stopping = client.cancelCurrentTurn();
+  sockets[0].message(stream(1, "session"));
+  const cancel = sockets[0].sent.find((x) => x.type === "cancel_turn")!;
+  sockets[0].message({
+    ...stream(2, "done"),
+    metadata: { turn_terminal: true, status: "completed" },
+  });
+  assert.equal(
+    events.some((x) => x.type === "done"),
+    false,
+  );
+  sockets[0].message({
+    type: "command_ack",
+    protocol_version: "2.0",
+    command_id: cancel.command_id,
+    command_type: "cancel_turn",
+    turn_id: "turn-1",
+    accepted: false,
+    error_code: "turn_not_active",
+    message: "already terminal",
+  });
+  assert.equal(await stopping, false);
+  assert.equal(
+    events.some((x) => x.type === "done"),
+    true,
+  );
+  client.stop();
+});
+
+test("a refused start is not replayed on the next reconnect", async () => {
+  const { client, scheduler, sockets } = harness();
+  client.connect();
+  sockets[0].open();
+  client.send({
+    type: "start_turn",
+    content: "busy",
+    protocol_version: "2.0",
+  } as never);
+  assert.equal(
+    sockets[0].sent.filter((item) => item.type === "start_turn").length,
+    1,
+  );
+
+  sockets[0].message({
+    type: "protocol_error",
+    protocol_version: "2.0",
+    error_code: "start_turn_rejected",
+    message: "session busy",
+    retryable: false,
+    session_id: "session-1",
+    turn_id: "",
+  });
+  sockets[0].close();
+  scheduler.runNext();
+  sockets[1].open();
+
+  assert.equal(
+    sockets[1].sent.filter((item) => item.type === "start_turn").length,
+    0,
+  );
+  client.stop();
+});
+
 test("Stop of an undispatched start removes it without creating a backend turn", async () => {
   const { client, sockets } = harness();
   client.connect();
@@ -505,7 +577,7 @@ test("Stop of an undispatched start removes it without creating a backend turn",
   client.stop();
 });
 
-test("an unconfirmed Stop keeps terminal state fenced and can be retried", async () => {
+test("a Stop that timed out stops fencing terminal state and can be retried", async () => {
   const { client, events, scheduler, sockets } = harness();
   client.setResumeCursor("turn-1", 0);
   client.connect();
@@ -519,9 +591,11 @@ test("an unconfirmed Stop keeps terminal state fenced and can be retried", async
     ...stream(1, "done"),
     metadata: { status: "cancelled" },
   });
+  // We could not confirm the Stop, so the turn may still be alive. A DONE
+  // that arrives now must reach the UI instead of being fenced forever.
   assert.equal(
     events.some((x) => x.type === "done"),
-    false,
+    true,
   );
   const retry = client.cancelCurrentTurn();
   const cancel = sockets[0].sent

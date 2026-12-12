@@ -308,11 +308,28 @@ export class TurnRuntimeClient {
     this.cancellation = flight;
     flight.timer = this.options.scheduler.setTimeout(() => {
       if (this.cancellation !== flight) return;
-      this.cancellation = null;
-      reject(new CommandDeliveryError());
+      this.failCancellation(new CommandDeliveryError());
     }, this.options.commandAckTimeoutMs);
     this.dispatchCancellation();
     return promise;
+  }
+
+  /** A Stop we could not confirm must not fence terminal frames forever.
+   *  Either the server refused it or the ACK never came; in both cases the
+   *  turn keeps running and its next DONE still has to reach the UI. */
+  private failCancellation(error: Error): void {
+    const flight = this.cancellation;
+    if (!flight) return;
+    this.options.scheduler.clearTimeout(flight.timer);
+    this.cancellation = null;
+    this.releaseStoppedFrames();
+    flight.reject(error);
+  }
+
+  private releaseStoppedFrames(): void {
+    this.stoppingTurn = false;
+    for (const event of this.stoppedFrames.splice(0))
+      this.options.onEvent(event);
   }
 
   private dispatchCancellation(): void {
@@ -326,9 +343,7 @@ export class TurnRuntimeClient {
       },
       (error) => {
         if (this.cancellation !== flight) return;
-        this.options.scheduler.clearTimeout(flight.timer);
-        this.cancellation = null;
-        flight.reject(error);
+        this.failCancellation(error);
       },
     );
   }
@@ -338,11 +353,9 @@ export class TurnRuntimeClient {
     if (!flight) return;
     this.options.scheduler.clearTimeout(flight.timer);
     this.cancellation = null;
-    if (accepted) {
-      this.stoppingTurn = false;
-      for (const event of this.stoppedFrames.splice(0))
-        this.options.onEvent(event);
-    }
+    // Accepted or refused, the fence is over. A refused Stop leaves the turn
+    // running; its already-received terminal frames must still be delivered.
+    this.releaseStoppedFrames();
     flight.resolve(accepted);
   }
 
@@ -431,6 +444,10 @@ export class TurnRuntimeClient {
       if (!this.turnId &&
           (event.error_code === "start_turn_rejected" || event.error_code === NO_LLM_ACCESS))
         this.finishCancellation(true);
+      // An admission rejection is terminal for that command. Leaving it in
+      // the durable queue replays it on the next reconnect, potentially
+      // starting a turn the learner already saw fail.
+      this.settleRejectedAdmission(event.error_code);
       this.options.onDiagnostic?.(
         `turn protocol error; code=${event.error_code}; retryable=${String(event.retryable)}`,
       );
@@ -445,6 +462,25 @@ export class TurnRuntimeClient {
     }
     if (event.type === "pong") return;
     this.acceptStreamEvent(event as StreamEvent);
+  }
+
+  private settleRejectedAdmission(errorCode: string): void {
+    const rejectedTypes =
+      errorCode === "regenerate_rejected"
+        ? ["regenerate"]
+        : errorCode === "start_turn_rejected"
+          ? ["start_turn"]
+          : errorCode === NO_LLM_ACCESS
+            ? ["start_turn", "regenerate"]
+            : [];
+    if (rejectedTypes.length === 0) return;
+    const index = this.pending.findIndex((item) =>
+      rejectedTypes.includes(String(item.command.type)),
+    );
+    if (index === -1) return;
+    const [rejected] = this.pending.splice(index, 1);
+    this.clearCommandTimeout(rejected);
+    rejected.fail?.(new CommandDeliveryError());
   }
 
   private acceptStreamEvent(event: StreamEvent): void {
