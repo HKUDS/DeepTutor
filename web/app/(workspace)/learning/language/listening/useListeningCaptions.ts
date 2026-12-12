@@ -86,7 +86,12 @@ export function useListeningCaptions({
   }, [cancelPendingOffsetSave, restoreAttempt, sessionId])
 
   const importedTrack = activeCaptionImport?.track
-  const needsPlatformCaptions = Boolean(activeCaptionImport && !importedTrack && !currentCaptions)
+  const needsPlatformCaptions = Boolean(
+    activeCaptionImport &&
+      activeCaptionImport.status !== 'load-error' &&
+      !importedTrack &&
+      !currentCaptions,
+  )
 
   useEffect(() => {
     if (!sessionId || !remoteVideo || !needsPlatformCaptions) return
@@ -192,7 +197,14 @@ export function useListeningCaptions({
     return splitCaptionTranslation(cue.text)?.original ?? cue.text
   }, [captionRows])
 
+  const retryCaptions = useCallback(() => {
+    setCaptionImport(null)
+    setCaptionResult(null)
+    setRestoreAttempt(attempt => attempt + 1)
+  }, [])
+
   const loadingCaptionTrack = activeCaptionImport === null
+  const loadingRemoteCaptions = Boolean(remoteVideo && needsPlatformCaptions)
   const pendingCaptionLabel = activeCaptionImport?.status === 'importing'
     ? t('languageLearning.listening.importing')
     : activeCaptionImport?.status === 'removing' ? t('Saving…') : ''
@@ -205,15 +217,12 @@ export function useListeningCaptions({
   return {
     importedTrack,
     currentCaptions,
-    retryCaptions: () => {
-      setCaptionImport(null)
-      setCaptionResult(null)
-      setRestoreAttempt(attempt => attempt + 1)
-    },
+    retryCaptions,
     captionRows,
     captionOffset,
     hasCaptions,
     loadingCaptionTrack,
+    loadingRemoteCaptions,
     pendingCaptionLabel,
     captionErrorKey,
     focusCaptionImportRef: focusCaptionImport,

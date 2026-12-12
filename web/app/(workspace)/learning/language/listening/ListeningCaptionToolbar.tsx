@@ -502,8 +502,8 @@ export function ListeningCaptionToolbar({
               </div>
             ) : (
               <div className={hasCaptions ? 'flex items-center gap-2' : 'flex flex-wrap items-center justify-center gap-2'}>
-                {(remoteCaptionsFailed || captionErrorKey === 'languageLearning.listening.captionRestoreError') && (
-                  <Button variant="secondary" size="lg" onClick={onRetryCaptions}>
+                {!loadingCaptionTrack && !loadingRemoteCaptions && (remoteCaptionsFailed || captionErrorKey === 'languageLearning.listening.captionRestoreError') && (
+                  <Button variant="secondary" size={hasCaptions ? 'sm' : 'lg'} onClick={onRetryCaptions}>
                     {t('Retry')}
                   </Button>
                 )}

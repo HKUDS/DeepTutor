@@ -76,6 +76,7 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
     captionOffset,
     hasCaptions,
     loadingCaptionTrack,
+    loadingRemoteCaptions,
     pendingCaptionLabel,
     captionErrorKey,
     focusCaptionImportRef,
@@ -300,7 +301,7 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
               isAudio={Boolean(audio)}
               canTranscribeMedia={canTranscribeMedia}
               loadingCaptionTrack={loadingCaptionTrack}
-              loadingRemoteCaptions={Boolean(remoteVideo && !currentCaptions)}
+              loadingRemoteCaptions={loadingRemoteCaptions}
               onRetryCaptions={retryCaptions}
               remoteCaptionsFailed={Boolean(currentCaptions && !currentCaptions.captions)}
               importedTrack={importedTrack}

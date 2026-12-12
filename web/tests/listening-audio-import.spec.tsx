@@ -1231,3 +1231,26 @@ it('retries a failed audio subtitle restore without regenerating the track', asy
   expect(attempts).toBe(2)
   expect(requestVoid).not.toHaveBeenCalled()
 })
+
+it('does not fetch platform captions when restoring a video track fails, and recovers on retry', async () => {
+  const media = {
+    provider: 'bilibili', video_id: 'BV1ab411C7mD', page: 1, start_seconds: 0,
+    original_url: 'https://www.bilibili.com/video/BV1ab411C7mD/',
+  }
+  vi.mocked(getSessionOrganization).mockResolvedValue({ preferences: { listening_media: media } } as SessionSummary)
+  const trackPath = '/api/listening/sessions/restore-video/captions'
+  let attempts = 0
+  vi.mocked(requestJson).mockImplementation(async url => {
+    if (url !== trackPath) throw new Error(`Unexpected request to ${url}`)
+    if (++attempts === 1) throw new Error('Failed to load')
+    return { name: 'lesson.vtt', cues: [{ start_seconds: 1, end_seconds: 2, text: 'Restored manual line' }] }
+  })
+  render(<ListeningWorkspace sessionId="restore-video" />)
+  const retryButton = await screen.findByRole('button', { name: 'Retry' })
+  expect(requestJson).not.toHaveBeenCalledWith('/api/listening/captions', expect.anything())
+  expect(screen.getByRole('alert')).toBeVisible()
+  await userEvent.setup().click(retryButton)
+  expect(await screen.findByText('Restored manual line')).toBeVisible()
+  expect(attempts).toBe(2)
+  expect(requestJson).not.toHaveBeenCalledWith('/api/listening/captions', expect.anything())
+})
