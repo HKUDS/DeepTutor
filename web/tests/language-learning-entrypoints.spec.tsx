@@ -172,7 +172,7 @@ it('shows the Bilibili player and lets imported captions override the platform t
     const path = new URL(String(input), window.location.origin).pathname
     if (path === '/api/listening/resolve') return importRequest
     if (path === '/api/listening/sessions') return Response.json({ session_id: 'bilibili', media })
-    if (path === '/api/listening/captions') return captionRequest
+    if (path === '/api/listening/captions') return (await captionRequest).clone()
     if (path === '/api/listening/sessions/bilibili/captions') {
       return options?.method === 'PUT' || options?.method === 'DELETE'
         ? new Response(null, { status: 204 })

@@ -1179,3 +1179,55 @@ it('renders the focused sentence prompter, respects blind mode, and controls aud
   expect(audio.muted).toBe(true)
   expect(volumeTrigger).toHaveAccessibleName('Volume 0%')
 })
+
+it('restores a manual video track without fetching platform captions', async () => {
+  const media = {
+    provider: 'bilibili', video_id: 'BV1ab411C7mD', page: 1, start_seconds: 0,
+    original_url: 'https://www.bilibili.com/video/BV1ab411C7mD/',
+  }
+  vi.mocked(getSessionOrganization).mockResolvedValue({ preferences: { listening_media: media } } as SessionSummary)
+  vi.mocked(requestJson).mockResolvedValueOnce({
+    name: 'lesson.vtt', cues: [{ start_seconds: 1, end_seconds: 2, text: 'Saved line' }],
+  })
+  render(<ListeningWorkspace sessionId="manual-video" />)
+  expect(await screen.findByText('Saved line')).toBeVisible()
+  expect(requestJson).not.toHaveBeenCalledWith('/api/listening/captions', expect.anything())
+})
+
+it('retries unavailable platform captions with the same session id', async () => {
+  const media = {
+    provider: 'bilibili', video_id: 'BV1ab411C7mD', page: 1, start_seconds: 0,
+    original_url: 'https://www.bilibili.com/video/BV1ab411C7mD/',
+  }
+  vi.mocked(getSessionOrganization).mockResolvedValue({ preferences: { listening_media: media } } as SessionSummary)
+  const api = vi.mocked(requestJson)
+  api.mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('502')).mockResolvedValueOnce(null).mockResolvedValueOnce({
+    language: 'en', cues: [{ start_seconds: 2, text: 'Recovered line' }],
+  })
+  render(<ListeningWorkspace sessionId="retry-video" />)
+  await userEvent.setup().click(await screen.findByRole('button', { name: 'Retry' }))
+  expect(await screen.findByText('Recovered line')).toBeVisible()
+  expect(api.mock.calls.filter(([path]) => path === '/api/listening/captions')
+    .map(([, options]) => JSON.parse(String(options?.body)))).toEqual(
+    Array(2).fill({ session_id: 'retry-video', url: media.original_url }),
+  )
+})
+
+it('retries a failed audio subtitle restore without regenerating the track', async () => {
+  const preferences: SessionSummary['preferences'] = {
+    listening_media: { provider: 'local', kind: 'audio', name: 'Practice.mp3', media_type: 'audio/mpeg', attachment_id: 'file' },
+  }
+  vi.mocked(getSessionOrganization).mockResolvedValue({ preferences } as SessionSummary)
+  const path = '/api/listening/sessions/restore-audio/captions'
+  let attempts = 0
+  vi.mocked(requestJson).mockImplementation(async url => {
+    if (url !== path) return null
+    if (++attempts === 1) throw new Error('Failed to load')
+    return { name: 'audio.vtt', cues: [{ start_seconds: 1, end_seconds: 3, text: 'Audio line' }] }
+  })
+  render(<ListeningWorkspace sessionId="restore-audio" />)
+  await userEvent.setup().click(await screen.findByRole('button', { name: 'Retry' }))
+  expect(await screen.findByText('Audio line')).toBeVisible()
+  expect(attempts).toBe(2)
+  expect(requestVoid).not.toHaveBeenCalled()
+})

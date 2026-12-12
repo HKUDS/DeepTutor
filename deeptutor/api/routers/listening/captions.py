@@ -7,11 +7,12 @@ from fastapi.responses import StreamingResponse
 
 from deeptutor.services.listening.remote_captions import fetch_remote_captions
 from deeptutor.services.listening.schemas import (
-    ImportLink,
     ListeningAudioLink,
+    ListeningCaptionRequest,
     ListeningCaptions,
     ListeningCaptionTrack,
     ListeningLocalMedia,
+    ListeningSource,
     ListeningTranscriptionStatus,
     TranscribeListeningCaptionsRequest,
 )
@@ -20,10 +21,12 @@ from deeptutor.services.listening.store import (
     clear_caption_track_raw,
     clear_speech_analyses,
     load_caption_track_raw,
+    load_platform_captions,
     require_listening_session,
     require_listening_session_media,
     resolve_local_media_path,
     same_caption_cues,
+    save_platform_captions,
     write_caption_track_bytes,
 )
 from deeptutor.services.listening.transcription_jobs import (
@@ -38,8 +41,22 @@ router = APIRouter()
 
 
 @router.post("/captions", response_model_exclude_none=True)
-async def get_listening_captions(payload: ImportLink) -> ListeningCaptions:
-    return await fetch_remote_captions(payload.url)
+async def get_listening_captions(payload: ListeningCaptionRequest) -> ListeningCaptions:
+    session_id = payload.session_id
+    if session_id is None:
+        return await fetch_remote_captions(payload.url)
+
+    media = await require_listening_session_media(session_id)
+    if not isinstance(media, ListeningSource) or media.original_url != payload.url:
+        raise HTTPException(400, detail="Video does not match this listening session")
+    saved = await load_platform_captions(session_id)
+    if saved is not None:
+        return saved
+
+    captions = await fetch_remote_captions(media.original_url)
+    if captions.cues:
+        await save_platform_captions(session_id, captions)
+    return captions
 
 
 @router.get("/sessions/{session_id}/captions")

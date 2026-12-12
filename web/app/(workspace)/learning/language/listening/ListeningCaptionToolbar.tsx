@@ -269,6 +269,7 @@ export interface ListeningCaptionToolbarProps {
   loadingCaptionTrack: boolean
   loadingRemoteCaptions: boolean
   remoteCaptionsFailed: boolean
+  onRetryCaptions: () => void
   importedTrack?: ListeningCaptionTrack
   pendingCaptionLabel: string
   captionHiddenMode: CaptionHiddenMode
@@ -314,6 +315,7 @@ export function ListeningCaptionToolbar({
   loadingCaptionTrack,
   loadingRemoteCaptions,
   remoteCaptionsFailed,
+  onRetryCaptions,
   importedTrack,
   pendingCaptionLabel,
   captionHiddenMode,
@@ -500,6 +502,11 @@ export function ListeningCaptionToolbar({
               </div>
             ) : (
               <div className={hasCaptions ? 'flex items-center gap-2' : 'flex flex-wrap items-center justify-center gap-2'}>
+                {(remoteCaptionsFailed || captionErrorKey === 'languageLearning.listening.captionRestoreError') && (
+                  <Button variant="secondary" size="lg" onClick={onRetryCaptions}>
+                    {t('Retry')}
+                  </Button>
+                )}
                 {!hasCaptions && canTranscribeMedia && (
                   <Button
                     variant="primary"

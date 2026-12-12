@@ -85,11 +85,11 @@ export function resolveListeningLink(url: string, signal: AbortSignal) {
   })
 }
 
-export function loadListeningCaptions(source: ListeningSource, signal: AbortSignal) {
+export function loadListeningCaptions(sessionId: string, source: ListeningSource, signal: AbortSignal) {
   return requestJson<ListeningCaptions>('/api/listening/captions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url: source.original_url }),
+    body: JSON.stringify({ session_id: sessionId, url: source.original_url }),
     signal,
   })
 }
