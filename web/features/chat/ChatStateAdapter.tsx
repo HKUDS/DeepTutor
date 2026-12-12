@@ -109,6 +109,7 @@ import {
 } from "@/lib/reading-turn-state";
 import {
   decideIdleTurnRecovery,
+  loadedActiveTurnId,
   resolveLoadedRunStatus,
 } from "@/lib/chat-idle-recovery";
 import i18n from "i18next";
@@ -1475,7 +1476,13 @@ function reduce(state: ProviderState, action: Action): ProviderState {
             messages: action.messages,
             isStreaming: (action.status || "idle") === "running",
             currentStage: "",
-            activeTurnId: action.activeTurnId || null,
+            // Only keep the cursor when the snapshot's server status still
+            // owns a live or parked stream. A stale `active_turns` entry on
+            // an idle row would arm the next send to resume_from a dead turn.
+            activeTurnId: loadedActiveTurnId(
+              action.serverStatus ?? action.status ?? "idle",
+              action.activeTurnId,
+            ),
             // Loaded messages contain only a trace preview. Replay the live
             // turn from the start rather than trusting a cached cursor.
             lastSeq: 0,
@@ -2866,6 +2873,13 @@ export function ChatStateAdapterProvider({
         Date.now(),
         readStoredChatResponseTimeout() * 1000,
       );
+      // A stale `active_turns` entry must not survive an idle load: the next
+      // send would resume_from a turn that no longer exists and replay its
+      // old events into the new message.
+      const loadedTurnId = loadedActiveTurnId(
+        loadedStatus,
+        activeTurn?.turn_id || activeTurn?.id,
+      );
       // Restore every pending submission. A matching client_submission_id on
       // a persisted user row is the only evidence that this particular send
       // was accepted; equal text from another tab is not enough.
@@ -2915,7 +2929,7 @@ export function ChatStateAdapterProvider({
         sessionId: key,
         title: session.title || "",
         messages: restoredMessages,
-        activeTurnId: activeTurn?.turn_id || activeTurn?.id || null,
+        activeTurnId: loadedTurnId,
         status: restoredStatus,
         serverStatus: loadedStatus,
         tools: Array.isArray(session.preferences?.tools)
@@ -2970,7 +2984,7 @@ export function ChatStateAdapterProvider({
           session.preferences?.selected_branches,
         ),
       });
-      const activeTurnId = activeTurn?.turn_id || activeTurn?.id || "";
+      const activeTurnId = loadedTurnId || "";
       if (activeTurnId && loadedStatus === "running") {
         // Reached on a revalidate too, when the turn is live on the server but
         // not in this tab (started in another tab, or our socket dropped) —
