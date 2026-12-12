@@ -85,7 +85,7 @@ CI 会强制检查；`pre-commit run --all-files` 在本地能查出大部分问
 - **正确性** —— 是否真的解决了问题？是否引入回归？
 - **范围** —— 小而聚焦的 PR 比庞大杂烩 PR 合得快；拿不准就拆。
 - **测试** —— 新行为要有对应覆盖；bug 修复尽量带回归测试。
-- **文档** —— 影响用户的改动要同步更新 `docs/pages/en/docs/` 与 `docs/pages/zh-cn/docs/` 下的相关页面。
+- **文档** —— 影响用户的改动要更新 `docs/pages/<语言>/docs/` 下的相关页面。更新你能写的语言版本，其余语言在 PR 里列出来，由维护者跟进。
 
 ## 参与文档与使用手册
 
@@ -93,11 +93,11 @@ CI 会强制检查；`pre-commit run --all-files` 在本地能查出大部分问
 
 | 内容 | 位置 |
 |------|------|
-| 文档页面 | `docs/pages/en/docs/`（英文）与 `docs/pages/zh-cn/docs/`（中文） |
-| 使用手册指南 | `docs/pages/en/manual/<人群>/` 与 `docs/pages/zh-cn/manual/<人群>/` |
+| 文档页面 | `docs/pages/<语言>/docs/`，例如 `zh-cn` 是简体中文、`en` 是英文 |
+| 使用手册指南 | `docs/pages/<语言>/manual/<人群>/` |
 | EduHub 技能 | `eduhub/skills/<github-username>/<skill-name>/`（`SKILL.md` + `eduhub.json`） |
 
-文档和手册的每一页都需要中英文两个版本。提交 PR 前请运行 `python3 -X utf8 docs/scripts/check_content.py`。CI 会运行 `content-checks` 与 `site-build`，并在 PR 里附上预览链接。
+每一页用一种语言写就可以，放在哪个语言文件夹里就代表哪种语言。读者的语言还没有版本时，会看到你写的版本，并提示欢迎补充翻译。在 frontmatter 里加上 `contributors`，页面底部就会署上你的名字。提交 PR 前请运行 `python3 -X utf8 docs/scripts/check_content.py`。CI 会运行 `content-checks` 与 `site-build`，并在 PR 里附上预览链接。
 
 ## 寻求帮助
 

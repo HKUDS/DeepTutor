@@ -67,6 +67,15 @@ def test_moonshot_k3_family_windows(model: str, expected: int) -> None:
     )
 
 
+@pytest.mark.parametrize("model", ["MiniMax-M4", "minimax/minimax-m4"])
+def test_minimax_m4_history_window(model: str) -> None:
+    assert known_context_window(model) == 1_000_000
+    assert resolve_effective_context_window(model=model) == min(
+        1_000_000, MAX_EFFECTIVE_CONTEXT_WINDOW
+    )
+    assert resolve_effective_context_window(model=model, context_window=200_000) == 200_000
+
+
 def test_moonshot_k3_names_do_not_fall_back_to_the_small_window() -> None:
     """A bare ``k3-256k`` id carries no "kimi"/"moonshot" marker.
 

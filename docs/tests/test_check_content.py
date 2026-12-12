@@ -83,7 +83,7 @@ def test_body_security_blocks_xss_mdx_and_jsx() -> None:
         assert any(keyword in err for err in errs), f"Expected {keyword!r} in {errs}"
 
 
-def test_locale_parity_detects_missing_twin() -> None:
+def test_single_language_pages_are_allowed() -> None:
     contract = check_content.load_contract()
     errs = check_content.check_locale_paths(
         {
@@ -91,8 +91,55 @@ def test_locale_parity_detects_missing_twin() -> None:
             "zh-cn/docs/a.md",
             "en/docs/only-en.md",
             "zh-cn/docs/only-zh.md",
+            "ja/manual/primary/only-ja.md",
         },
         contract,
     )
-    assert any("only English: docs/only-en.md" in err for err in errs)
-    assert any("only Chinese: docs/only-zh.md" in err for err in errs)
+    assert errs == []
+
+    unknown = check_content.check_locale_paths({"xx/docs/a.md"}, contract)
+    assert any("unknown locale folder 'xx'" in err for err in unknown)
+
+
+def test_locale_versions_groups_translations_in_contract_order() -> None:
+    contract = check_content.load_contract()
+    versions = check_content.locale_versions(
+        {"ja/docs/a.md", "en/docs/a.md", "zh-cn/docs/b.md"}, contract
+    )
+    assert versions == {"docs/a.md": ["en", "ja"], "docs/b.md": ["zh-cn"]}
+
+
+def test_page_urls_for_new_locales() -> None:
+    contract = check_content.load_contract()
+    assert check_content.page_rel_to_url("ja/docs/get-started/models.md", contract) == (
+        "/ja/docs/get-started/models/"
+    )
+    assert check_content.strip_locale_prefix("/zh-tw/manual/primary/x/", contract) == (
+        "/manual/primary/x/"
+    )
+    assert check_content.strip_locale_prefix("/zh-cn/", contract) == "/"
+    assert check_content.strip_locale_prefix("/docs/", contract) == "/docs/"
+
+
+def test_contributors_frontmatter() -> None:
+    contract = check_content.load_contract()
+    schema = check_content.load_frontmatter_schema(contract)
+    page = {"title": "T", "description": "D.", "quadrant": "how-to"}
+
+    ok = {**page, "contributors": [{"name": "Ada Lovelace", "github": "ada-l"}]}
+    assert check_content.validate_frontmatter_dict(ok, schema, "p.md") == []
+
+    for bad, keyword in [
+        ({"contributors": []}, "non-empty list"),
+        ({"contributors": [{"name": "Ada"}]}, "GitHub username"),
+        ({"contributors": [{"name": "Ada", "github": "@ada"}]}, "GitHub username"),
+        ({"contributors": [{"name": "Ada", "github": "https://github.com/ada"}]}, "GitHub username"),
+        ({"contributors": [{"name": "", "github": "ada"}]}, "name must be"),
+        ({"contributors": [{"name": "Ada", "github": "ada", "url": "x"}]}, "unknown field"),
+        (
+            {"contributors": [{"name": "A", "github": "Ada"}, {"name": "B", "github": "ada"}]},
+            "listed twice",
+        ),
+    ]:
+        errs = check_content.validate_frontmatter_dict({**page, **bad}, schema, "p.md")
+        assert any(keyword in err for err in errs), f"Expected {keyword!r} in {errs}"

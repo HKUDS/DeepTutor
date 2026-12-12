@@ -99,7 +99,9 @@ function wordsAreMath(
     if (word.length < minLength) continue;
     const name = word.toLowerCase();
     if (MATH_WORDS.has(name) || allow(word)) continue;
-    const called = /^\s*\(/.test(value.slice(match.index + word.length));
+    // Actuarial notation calls these with brackets (`Var[X]`, `Cov[X, Y]`),
+    // and a bracket is just as reliable a sign of a call as a parenthesis.
+    const called = /^\s*[(\[]/.test(value.slice(match.index + word.length));
     if (FUNCTION_NAMES.has(name) && called) continue;
     return false;
   }
@@ -256,7 +258,14 @@ function plausibleMathBody(body: string, tight: boolean): boolean {
     return commandsAreKnown(value) && bracesBalanced(value);
   }
 
-  if (value.length > 60) return false;
+  // Length is evidence of prose, not of notation. A list of numbers joined by
+  // commas and control spaces (`$120,\ 145,\ …\ 340$`) has no word for
+  // `wordsAreMath` to judge and no `\word` for the structure test to settle,
+  // so the bound was the only thing rejecting a formula KaTeX renders fine.
+  // Keep it for bodies that actually contain words, in any script.
+  if (value.length > 60 && (CJK_RE.test(value) || /\p{L}/u.test(value))) {
+    return false;
+  }
 
   if (CJK_RE.test(value)) {
     // "速度 = 路程/时间" is a formula a Chinese tutor writes; "5 和 " is the gap
