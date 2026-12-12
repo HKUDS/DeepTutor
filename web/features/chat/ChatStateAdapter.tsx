@@ -1887,6 +1887,12 @@ interface ChatContextValue {
   sidebarRefreshToken: number;
 }
 
+interface RunnerRecord {
+  key: string;
+  client: UnifiedTurnClient;
+  replyCommand?: { fingerprint: string; commandId: string };
+}
+
 const ChatCtx = createContext<ChatContextValue | null>(null);
 
 export function hydrateMessageAttachments(
@@ -2131,16 +2137,7 @@ export function ChatStateAdapterProvider({
   const [state, dispatch] = useReducer(reducer, initialState);
   const stateRef = useRef(initialState);
   const runtimeGeneration = useRef(0);
-  const runnersRef = useRef<
-    Map<
-      string,
-      {
-        key: string;
-        client: UnifiedTurnClient;
-        replyCommand?: { fingerprint: string; commandId: string };
-      }
-    >
-  >(new Map());
+  const runnersRef = useRef<Map<string, RunnerRecord>>(new Map());
   const draftCounterRef = useRef(0);
   const retryTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
   // Tracks in-flight regenerate requests so we can restore the popped
@@ -2301,15 +2298,24 @@ export function ChatStateAdapterProvider({
     if (oldKey === newKey) return;
     const runner = runnersRef.current.get(oldKey);
     if (!runner) return;
+    const existing = runnersRef.current.get(newKey);
+    if (existing && existing !== runner) {
+      // A newer runner already owns this key. The old one may still emit a
+      // late session/DONE; stop it instead of overwriting the live runner.
+      runner.client.disconnect();
+      return;
+    }
     runnersRef.current.delete(oldKey);
     runner.key = newKey;
     runnersRef.current.set(newKey, runner);
   }, []);
 
   const handleRunnerEvent = useCallback(
-    (runnerKey: string, event: StreamEvent) => {
-      const runner = runnersRef.current.get(runnerKey);
-      const effectiveKey = runner?.key || runnerKey;
+    (origin: RunnerRecord, event: StreamEvent) => {
+      // Events from a replaced runner must not be attributed to the newer
+      // runner that inherited the same session key.
+      if (runnersRef.current.get(origin.key) !== origin) return;
+      const effectiveKey = origin.key;
       // Reading tools ask the reader to act (scroll to a locator, show a mark
       // they just made) by tagging their result metadata. Re-broadcast it as a
       // DOM event so the reader pane can listen without the chat knowing it
@@ -2431,17 +2437,16 @@ export function ChatStateAdapterProvider({
         });
         pendingRegenerateRef.current.delete(effectiveKey);
         pendingResendRef.current.delete(effectiveKey);
-        const runner = runnersRef.current.get(effectiveKey);
         // Hold the WS open briefly so post-turn ``session_meta`` events
         // (e.g. the LLM-generated title for the first user/assistant
         // pair) can still reach us. The backend generates the title
         // before its finally block sends the subscriber sentinel, but
         // the title model can take a couple of seconds — disconnecting
         // synchronously on ``done`` would race that publish.
-        if (runner) {
+        if (runnersRef.current.get(effectiveKey) === origin) {
           runnersRef.current.delete(effectiveKey);
           window.setTimeout(() => {
-            runner.client.disconnect();
+            origin.client.disconnect();
           }, POST_DONE_DISCONNECT_DELAY_MS);
         }
         // Pick up a title written after this point — see
@@ -2564,6 +2569,22 @@ export function ChatStateAdapterProvider({
           errorMessage: submissionRejected ? event.content : undefined,
           submissionNoLlmAccess,
         });
+        if (
+          reason === "start_turn_rejected" ||
+          reason === NO_LLM_ACCESS ||
+          reason === "regenerate_rejected"
+        ) {
+          // The admission never created a turn. Once the reducer has settled
+          // the failed row, release the socket too, unless a newer turn has
+          // started on the same session in the meantime.
+          window.setTimeout(() => {
+            if (runnersRef.current.get(effectiveKey) !== origin) return;
+            const current = stateRef.current.sessions[effectiveKey];
+            if (current?.isStreaming || current?.activeTurnId) return;
+            runnersRef.current.delete(effectiveKey);
+            origin.client.disconnect();
+          }, 50);
+        }
       }
     },
     [moveRunner],
@@ -2589,10 +2610,11 @@ export function ChatStateAdapterProvider({
         key,
         client: new UnifiedTurnClient(
           (event) => {
-            if (generation === runtimeGeneration.current) handleRunnerEvent(record.key, event);
+            if (generation === runtimeGeneration.current) handleRunnerEvent(record, event);
           },
           () => {
             if (generation !== runtimeGeneration.current) return;
+            if (runnersRef.current.get(record.key) !== record) return;
             const session = stateRef.current.sessions[record.key];
             if (session?.isStreaming) {
               if (
