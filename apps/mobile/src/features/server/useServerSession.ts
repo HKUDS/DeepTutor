@@ -4,11 +4,12 @@ import { ServerSession } from './serverSession';
 
 const AUTH_REFRESH_MS = 60_000;
 
-export function useServerSession() {
+export function useServerSession(enabled = true) {
   const session = useMemo(() => new ServerSession(), []);
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
 
   useEffect(() => {
+    if (!enabled) return;
     session.restore();
     let timer: ReturnType<typeof setInterval> | undefined;
     const scheduleRefresh = (active: boolean) => {
@@ -27,7 +28,7 @@ export function useServerSession() {
       listener.remove();
       session.abortPending();
     };
-  }, [session]);
+  }, [enabled, session]);
 
   return {
     ...state,
