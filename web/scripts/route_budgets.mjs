@@ -3,6 +3,7 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { budgetReport } from "./route-budget-report.mjs";
 
 const WEB_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const NEXT_OUTPUT_DIR = path.join(WEB_ROOT, ".next");
@@ -158,20 +159,8 @@ function chunkSize(chunkPath) {
   return fs.statSync(filePath).size;
 }
 
-function sumChunkSizes(chunks) {
-  return [...chunks].reduce((total, chunk) => total + chunkSize(chunk), 0);
-}
-
-function kb(bytes) {
-  return Math.round(bytes / 1024);
-}
-
-function printRow(label, sizeKb, budgetKb) {
-  const failed = sizeKb > budgetKb;
-  console.log(
-    `${(failed ? "FAIL" : "OK").padEnd(4)} ${label.padEnd(47)} ${String(sizeKb).padStart(4)}KB / budget ${budgetKb}KB`,
-  );
-  return failed;
+function measureChunks(chunks) {
+  return [...chunks].map((name) => ({ name, bytes: chunkSize(name) }));
 }
 
 async function main() {
@@ -197,16 +186,21 @@ async function main() {
       frameworkChunks,
     );
 
-    console.log("Route budgets (raw production JS; framework and root app shell excluded):");
-    let failed = false;
-    for (const row of rows) {
-      const routeChunks = difference(row.chunks, frameworkChunks, appShellChunks);
-      failed = printRow(row.route, kb(sumChunkSizes(routeChunks)), row.budgetKb) || failed;
-    }
-    failed =
-      printRow("root-app-shell", kb(sumChunkSizes(appShellChunks)), ROOT_SHELL_BUDGET_KB) || failed;
+    const measurements = rows.map(({ route, budgetKb, chunks }) => ({
+      route,
+      budgetKb,
+      chunks: measureChunks(difference(chunks, frameworkChunks, appShellChunks)),
+    }));
+    measurements.push({
+      route: "root-app-shell",
+      budgetKb: ROOT_SHELL_BUDGET_KB,
+      chunks: measureChunks(appShellChunks),
+    });
 
-    if (failed) process.exitCode = 1;
+    const report = budgetReport(measurements, process.env.GITHUB_ACTIONS === "true");
+    console.log("Route budgets (raw production JS, excluding framework and root shell from routes)");
+    console.log(report.output);
+    if (report.failed) process.exitCode = 1;
   } finally {
     server.child.kill("SIGTERM");
   }
