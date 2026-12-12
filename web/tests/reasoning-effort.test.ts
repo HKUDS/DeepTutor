@@ -270,6 +270,8 @@ test("GLM effort choices follow the documented model family and retain invalid v
   assert.deepEqual(values("azure", "z-ai/GLM-5.3-Flash"), ["", "low", "high", "max"]);
   assert.deepEqual(values("zhipu", "glm-5.3-flashx"), ["", "low", "high", "max"]);
   assert.deepEqual(values("custom", "z-ai/GLM-5.3-FlashX"), ["", "low", "high", "max"]);
+  assert.deepEqual(values("zhipu", "glm-5.3-flashx-legal"), ["", "low", "high", "max"]);
+  assert.deepEqual(values("custom", "z-ai/glm-5.3-prime"), ["", "low", "high", "max"]);
   assert.deepEqual(values("zhipu", "glm-5.4"), ["", "low", "high", "max"]);
   assert.deepEqual(values("custom", "z-ai/GLM-5.4"), ["", "low", "high", "max"]);
   assert.deepEqual(values("openai", "glm-4.7"), []);

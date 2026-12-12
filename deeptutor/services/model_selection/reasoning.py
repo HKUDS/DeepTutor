@@ -11,7 +11,7 @@ from typing import Any
 
 from deeptutor.services.llm.reasoning_params import (
     build_openai_compatible_reasoning_kwargs,
-    is_glm53_model,
+    is_forced_thinking_model,
 )
 from deeptutor.services.provider_registry import find_by_name
 
@@ -104,7 +104,7 @@ def supported_reasoning_efforts(
         "github_copilot",
         "custom",
         "zhipu",
-    } and is_glm53_model(name):
+    } and is_forced_thinking_model(name):
         levels = ["low", "high", "max"]
     elif provider == "custom":
         levels = ["none", "low", "medium", "high"]
