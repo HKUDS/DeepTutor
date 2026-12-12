@@ -104,10 +104,13 @@ function parseLocatorList(body: string): number[] {
     if (!piece) continue;
     const range = /^(\d+)\s*[–—-]\s*(\d+)$/.exec(piece);
     if (range) {
-      let from = Number(range[1]);
-      let to = Number(range[2]);
-      if (from > to) [from, to] = [to, from];
-      for (let n = from; n <= Math.min(to, from + MAX_RANGE_SPAN); n += 1) {
+      const from = Number(range[1]);
+      const to = Number(range[2]);
+      // `Number` loses integer precision past 2^53; `n += 1` then stops
+      // advancing and this loop never terminates. Ignore unsafe bounds.
+      if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to)) continue;
+      const [low, high] = from > to ? [to, from] : [from, to];
+      for (let n = low; n <= Math.min(high, low + MAX_RANGE_SPAN); n += 1) {
         if (n >= 1) found.add(n);
       }
       continue;
@@ -115,7 +118,7 @@ function parseLocatorList(body: string): number[] {
     const single = /^(\d+)$/.exec(piece);
     if (single) {
       const n = Number(single[1]);
-      if (n >= 1) found.add(n);
+      if (Number.isSafeInteger(n) && n >= 1) found.add(n);
     }
   }
   return [...found].sort((a, b) => a - b);
