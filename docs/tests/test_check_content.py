@@ -129,17 +129,16 @@ def test_contributors_frontmatter() -> None:
     ok = {**page, "contributors": [{"name": "Ada Lovelace", "github": "ada-l"}]}
     assert check_content.validate_frontmatter_dict(ok, schema, "p.md") == []
 
-    for bad, keyword in [
-        ({"contributors": []}, "non-empty list"),
-        ({"contributors": [{"name": "Ada"}]}, "GitHub username"),
-        ({"contributors": [{"name": "Ada", "github": "@ada"}]}, "GitHub username"),
-        ({"contributors": [{"name": "Ada", "github": "https://github.com/ada"}]}, "GitHub username"),
-        ({"contributors": [{"name": "", "github": "ada"}]}, "name must be"),
-        ({"contributors": [{"name": "Ada", "github": "ada", "url": "x"}]}, "unknown field"),
-        (
-            {"contributors": [{"name": "A", "github": "Ada"}, {"name": "B", "github": "ada"}]},
-            "listed twice",
-        ),
+    for contributors, keyword in [
+        ([], "non-empty list"),
+        ([{"name": "Ada"}], "GitHub username"),
+        ([{"name": "Ada", "github": "@ada"}], "GitHub username"),
+        ([{"name": "Ada", "github": "https://github.com/ada"}], "GitHub username"),
+        ([{"name": "", "github": "ada"}], "name must be"),
+        ([{"name": "Ada", "github": "ada", "url": "x"}], "unknown field"),
+        ([{"name": "A", "github": "Ada"}, {"name": "B", "github": "ada"}], "listed twice"),
     ]:
-        errs = check_content.validate_frontmatter_dict({**page, **bad}, schema, "p.md")
+        errs = check_content.validate_frontmatter_dict(
+            {**page, "contributors": contributors}, schema, "p.md"
+        )
         assert any(keyword in err for err in errs), f"Expected {keyword!r} in {errs}"
