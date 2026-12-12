@@ -74,6 +74,7 @@ export const PROVIDER_ICONS: Readonly<Record<string, ProviderIconSpec>> = {
   volcengine_speech: { file: "volcengine-color.svg" },
   webrouter: { file: "webrouter.png" },
   xiaomi_mimo: { file: "xiaomimimo.svg", mono: true },
+  yir: { file: "yir.svg", mono: true },
   zhipu: { file: "zhipu-color.svg" },
 };
 
