@@ -9,6 +9,7 @@ with a several-minute worst case.
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
 
 import pytest
@@ -25,11 +26,39 @@ from deeptutor.services.cli_apps.models import (
 from deeptutor.services.cli_apps.paths import (
     abi_stamp,
     app_dir,
-    bin_dir,
+    executable_path,
     install_log_path,
     runtime_dir,
 )
 from deeptutor.services.cli_apps.state import load_installed
+
+_CONSOLE = "cli-anything-demo"
+
+
+def _env_bin(env_dir: Path, *, python: bool) -> Path:
+    """The venv layout a real ``python -m venv`` would produce on this host.
+
+    Built by hand rather than by the production helper, so a layout bug in
+    ``paths`` cannot hide behind the test that is meant to catch it.
+    """
+    if python and os.name == "nt":
+        return env_dir / "Scripts"
+    return env_dir / "bin"
+
+
+def _console(env_dir: Path, *, python: bool = True) -> Path:
+    name = f"{_CONSOLE}.exe" if python and os.name == "nt" else _CONSOLE
+    return _env_bin(env_dir, python=python) / name
+
+
+def _interpreter(env_dir: Path) -> Path:
+    return _env_bin(env_dir, python=True) / ("python.exe" if os.name == "nt" else "python")
+
+
+def _write_console(env_dir: Path, *, python: bool = True) -> None:
+    console = _console(env_dir, python=python)
+    console.parent.mkdir(parents=True, exist_ok=True)
+    console.write_text("#!/bin/sh\n", encoding="utf-8")
 
 
 def _entry(
@@ -81,16 +110,13 @@ class _Recorder:
         for token in argv:
             path = Path(token)
             if path.name in {"venv", "node"}:
-                (path / "bin").mkdir(parents=True, exist_ok=True)
-                (path / "bin" / "cli-anything-demo").write_text("#!/bin/sh\n", encoding="utf-8")
+                _write_console(path, python=path.name == "venv")
                 return
         # `pip install` addresses the venv through its own python.
         for token in argv:
-            if token.endswith("/bin/python"):
-                Path(token).parent.mkdir(parents=True, exist_ok=True)
-                (Path(token).parent / "cli-anything-demo").write_text(
-                    "#!/bin/sh\n", encoding="utf-8"
-                )
+            path = Path(token)
+            if path.parent.name in {"bin", "Scripts"} and path.stem == "python":
+                _write_console(path.parent.parent)
                 return
 
 
@@ -112,7 +138,7 @@ def test_a_python_app_gets_its_own_venv_and_the_pinned_requirement(run: _Recorde
     venv = runtime_dir("demo", AppRuntime.PYTHON)
     assert run.calls[0][1:] == ["-m", "venv", str(venv)]
     # Installed with the venv's own python, so no global pip is involved.
-    assert run.calls[1][0] == str(venv / "bin" / "python")
+    assert run.calls[1][0] == str(_interpreter(venv))
     assert run.calls[1][-1] == entry.install.target
 
 
@@ -201,7 +227,7 @@ def test_a_failed_update_puts_the_working_install_back(monkeypatch: pytest.Monke
     shebang pointing at a directory that no longer exists."""
     monkeypatch.setattr("deeptutor.services.cli_apps.installer._run", _Recorder())
     assert asyncio.run(install_app(_entry())).ok
-    executable = bin_dir("demo", AppRuntime.PYTHON) / "cli-anything-demo"
+    executable = executable_path("demo", AppRuntime.PYTHON, _CONSOLE)
     executable.write_text("#!/bin/sh\necho original\n", encoding="utf-8")
 
     monkeypatch.setattr("deeptutor.services.cli_apps.installer._run", _Recorder(fail_at=1))

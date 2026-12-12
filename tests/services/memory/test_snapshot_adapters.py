@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 
 from deeptutor.services.memory.snapshot import adapters
+from deeptutor.utils.filenames import safe_filename
 
 
 class _FakePathService:
@@ -25,7 +26,11 @@ class _FakePathService:
 
 def _write_session(sessions_dir: Path, key: str, turns: list[tuple[str, str]]) -> None:
     sessions_dir.mkdir(parents=True, exist_ok=True)
-    with (sessions_dir / f"{key}.jsonl").open("w", encoding="utf-8") as fh:
+    # The sessions store folds unsafe characters (``:``, ``/``) with the same
+    # helper, so write the file under the name the product would. Writing the
+    # raw key would create an NTFS alternate data stream on Windows ("a:b" is
+    # stream ``b`` of file ``a``) and the file would never be listed.
+    with (sessions_dir / f"{safe_filename(key)}.jsonl").open("w", encoding="utf-8") as fh:
         for i, (role, content) in enumerate(turns):
             fh.write(
                 json.dumps(
@@ -60,7 +65,7 @@ def test_partner_sessions_become_tagged_entities(partner_tree: Path) -> None:
 
     assert len(entities) == 1
     ent = entities[0]
-    assert ent.id == "bot1:telegram:42"
+    assert ent.id == "bot1:telegram_42"
     # Partner tag lands in both the label and the metadata.
     assert "Math Tutor" in ent.label
     assert ent.metadata["partner_id"] == "bot1"

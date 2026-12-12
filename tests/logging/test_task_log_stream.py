@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+from types import SimpleNamespace
 
 import pytest
 
@@ -22,8 +23,14 @@ async def test_reconnecting_to_finished_task_closes_after_late_worker_logs(
     import httpx
 
     from deeptutor.api.routers import knowledge
+    from deeptutor.api.utils import task_log_stream
 
     manager = KnowledgeTaskStreamManager()
+    # Both completions can share a timer tick. Task IDs sort in reverse
+    # completion order here, so a lexical tie-break would evict the wrong one.
+    monkeypatch.setattr(
+        task_log_stream, "time", SimpleNamespace(monotonic=lambda: 1.0, time=lambda: 1.0)
+    )
     monkeypatch.setattr(knowledge, "get_task_stream_manager", lambda: manager)
     monkeypatch.setattr(manager, "_schedule_memory_reclaim", lambda: None)
     manager._MAX_RETAINED_TASKS = 1
@@ -82,6 +89,8 @@ async def test_knowledge_task_stream_keeps_idle_sse_connection_alive():
         assert heartbeat == ": keep-alive\n\n"
 
         manager.emit_log("task-idle", "Indexing resumed")
+        # Deliver the thread-safe callback before starting the next heartbeat.
+        await asyncio.sleep(0)
         event = await asyncio.wait_for(anext(stream), timeout=0.2)
         assert "event: process_log" in event
         assert "Indexing resumed" in event

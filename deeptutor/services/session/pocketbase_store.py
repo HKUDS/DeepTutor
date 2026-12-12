@@ -21,6 +21,7 @@ from datetime import datetime
 from functools import wraps
 import json
 import logging
+import math
 import re
 import threading
 import time
@@ -50,6 +51,10 @@ _VALID_ID = re.compile(r"^[a-zA-Z0-9_-]+$")
 # link inside its JSON metadata until the collection schema can be upgraded.
 _PARENT_MESSAGE_METADATA_KEY = "_parent_message_id"
 _SUMMARY_CURSOR_PREFERENCE_KEY = "_summary_message_id"
+# Legacy and concurrent writes can share both timestamps. Use the record id
+# only as a deterministic final tie-breaker for forward and reverse reads.
+_MESSAGE_ORDER = "msg_created_at,created,id"
+_LATEST_MESSAGE_ORDER = "-msg_created_at,-created,-id"
 
 
 def _captured_store_context(method):
@@ -700,7 +705,7 @@ class PocketBaseSessionStore:
                             '(role="user" || role="assistant") && '
                             f"content~{query_literal}"
                         ),
-                        "sort": "-msg_created_at,-created",
+                        "sort": _LATEST_MESSAGE_ORDER,
                     },
                 )
                 matching_messages = self._page_items(message_page)
@@ -718,7 +723,7 @@ class PocketBaseSessionStore:
                     1,
                     query_params={
                         "filter": f'session_id={json.dumps(sid)} && role!="system"',
-                        "sort": "-msg_created_at,-created",
+                        "sort": _LATEST_MESSAGE_ORDER,
                     },
                 )
                 summary_items = self._page_items(summary_page)
@@ -787,7 +792,7 @@ class PocketBaseSessionStore:
                     1,
                     query_params={
                         "filter": f'session_id="{sid}" && role!="system"',
-                        "sort": "-msg_created_at,-created",
+                        "sort": _LATEST_MESSAGE_ORDER,
                     },
                 )
             )
@@ -948,7 +953,6 @@ class PocketBaseSessionStore:
         replace_assistant_message_id: int | str | None = None,
     ) -> int | str:
         sid = _validate_id(session_id, "session_id")
-        now = time.time()
         stored_metadata = dict(metadata or {})
         if parent_message_id is not None:
             stored_metadata[_PARENT_MESSAGE_METADATA_KEY] = str(parent_message_id)
@@ -957,6 +961,10 @@ class PocketBaseSessionStore:
             session_record = _find_session_record(_pb(), sid, _current_user_id())
             if session_record is None:
                 raise ValueError("Session not found in this workspace")
+            # Keep sequential writes ordered even when both clocks have coarse
+            # resolution. PocketBase record ids are random, not chronological.
+            last_update = _to_float(getattr(session_record, "session_updated_at", None))
+            now = max(time.time(), math.nextafter(last_update, math.inf))
             payload = {
                 "session_id": sid,
                 "role": role,
@@ -1099,7 +1107,7 @@ class PocketBaseSessionStore:
                     1,
                     query_params={
                         "filter": filter_str,
-                        "sort": "-msg_created_at",
+                        "sort": _LATEST_MESSAGE_ORDER,
                     },
                 )
             )
@@ -1226,7 +1234,7 @@ class PocketBaseSessionStore:
                     {
                         "filter": f'({scope}) && role="assistant" && msg_created_at >= {float(start_at)} && msg_created_at < {float(end_at)}',
                         "fields": "id,session_id,role,msg_created_at,events_json,metadata_json",
-                        "sort": "msg_created_at,id",
+                        "sort": _MESSAGE_ORDER,
                     },
                 ):
                     if getattr(row, "session_id", None) not in owned:
@@ -1306,7 +1314,7 @@ class PocketBaseSessionStore:
             records = pb.collection("messages").get_full_list(
                 query_params={
                     "filter": f'session_id="{sid}"',
-                    "sort": "msg_created_at",
+                    "sort": _MESSAGE_ORDER,
                 }
             )
             turns = pb.collection("turns").get_full_list(
@@ -1357,7 +1365,7 @@ class PocketBaseSessionStore:
                 .get_full_list(
                     query_params={
                         "filter": f'session_id="{sid}"',
-                        "sort": "msg_created_at",
+                        "sort": _MESSAGE_ORDER,
                         "fields": "id,role,metadata_json,attachments_json",
                     }
                 )

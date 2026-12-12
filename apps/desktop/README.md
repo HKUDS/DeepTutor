@@ -232,6 +232,24 @@ Chinese characters, checks UI/API readiness and service shutdown on window
 close, then verifies uninstall preserves learning data and unrelated files.
 `OPEN_DEEPTUTOR_TEST_HOME` selects a disposable desktop home for UI checks.
 
+To reproduce the Create knowledge base check for #3320 and #3353 on Windows
+x64, run these commands in PowerShell from `apps/desktop` with Node 22 or
+newer. The test uses the official v1.7.6 portable ZIP, verifies its SHA-256
+and active runtime, and starts the packaged Electron shell in a fresh profile.
+
+```powershell
+$zip = Join-Path $env:TEMP 'Open-DeepTutor-Windows-v1.7.6-Portable.zip'
+Invoke-WebRequest 'https://github.com/HKUDS/DeepTutor/releases/download/v1.7.6/Open-DeepTutor-Windows-v1.7.6-Portable.zip' -OutFile $zip
+node platforms/windows-x64/smoke-kb-portable.mjs $zip
+```
+
+The test drives the embedded view through a temporary loopback debugger.
+It opens the dialog with no embedding profile, switches engines, then checks
+that an offline SiliconFlow profile for `BAAI/bge-m3` enables Create with
+LlamaIndex. It leaves the dialog open for two minutes while probing both
+health endpoints and checking for a core restart. It makes no model request,
+uploads no files and removes its temporary app and profile on exit.
+
 On Windows, `npm test` also launches real Electron windows for the content-zoom
 regression check (no bundled core or Python services required). It measures the
 rendered viewport and device pixel ratio after zoom commands, Ctrl+Shift+Plus,

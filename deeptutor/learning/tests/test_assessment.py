@@ -232,10 +232,15 @@ def test_reanswer_keeps_immutable_attempts_and_updates_latest_projection(
     assert [attempt["result"] for attempt in attempts] == ["incorrect", "correct"]
 
 
-def test_old_submission_retry_cannot_overwrite_newer_answer(store: SQLiteSessionStore) -> None:
+@pytest.mark.parametrize("same_timestamp", [False, True])
+def test_old_submission_retry_cannot_overwrite_newer_answer(
+    store: SQLiteSessionStore, same_timestamp: bool
+) -> None:
     asyncio.run(store.create_session(title="S", session_id="session-1"))
     wrong = _mastery_record(attempt_id="old", user_answer="3", result="incorrect")
     right = _mastery_record(attempt_id="new", user_answer="4", result="correct", is_correct=True)
+    if same_timestamp:
+        right = right.model_copy(update={"created_at": wrong.created_at})
     asyncio.run(record_assessment(wrong))
     asyncio.run(record_assessment(right))
     retried = asyncio.run(record_assessment(wrong))
@@ -246,7 +251,20 @@ def test_old_submission_retry_cannot_overwrite_newer_answer(store: SQLiteSession
     assert retried.upserted is False
     assert latest["user_answer"] == "4"
     assert latest["result"] == "correct"
-    assert len(attempts) == 2
+    assert [attempt["attempt_id"] for attempt in attempts] == ["old", "new"]
+
+
+def test_pending_linked_assessments_follow_event_order_on_timestamp_ties(
+    store: SQLiteSessionStore,
+) -> None:
+    asyncio.run(store.create_session(title="S", session_id="session-1"))
+    for attempt_id, timestamp in [("old", 200.0), ("new", 200.0), ("earlier", 100.0)]:
+        record = _mastery_record(source="book", attempt_id=attempt_id, created_at=timestamp)
+        attempt = {**record.model_dump(mode="json"), "occurred_at": timestamp}
+        assert asyncio.run(store.append_assessment_attempt("session-1", None, attempt))
+
+    pending = asyncio.run(store.pending_linked_assessments())
+    assert [attempt["attempt_id"] for attempt in pending] == ["earlier", "old", "new"]
 
 
 def test_late_arriving_older_attempt_does_not_rewind_question_card(
