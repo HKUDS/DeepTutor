@@ -178,3 +178,15 @@ test("leading and trailing whitespace in segments does not shift the match", () 
   assert.equal(found.start.segment, 1);
   assert.equal(found.start.offset, 2);
 });
+
+test("case expansion before a match preserves both source offsets and whole-string casing", () => {
+  for (const [original, lower] of [["ΟΣ", "ος"], ["𐐀", "𐐨"]]) {
+    const text = `İ ${original}!`;
+    const found = findQuoteRange([text], lower);
+    assert.equal(found?.start.offset, 2);
+    assert.equal(found?.end.offset, 2 + original.length);
+    const runs = segmentTextByQuotes(text, [{ quote: lower }]);
+    assert.equal(runs.find((run) => run.mark)?.text, original);
+  }
+  assert.equal(segmentTextByQuotes("cat", [{ quote: "a" }])[0].mark, null);
+});

@@ -237,6 +237,7 @@ test("locatorFromHref only accepts the reader's own anchors", () => {
   assert.equal(locatorFromHref(`${LOCATOR_HREF_PREFIX}0`), null);
   assert.equal(locatorFromHref(`${LOCATOR_HREF_PREFIX}abc`), null);
   assert.equal(locatorFromHref(null), null);
+  assert.equal(locatorFromHref(`${LOCATOR_HREF_PREFIX}9007199254740992`), null);
   assert.equal(locatorFromHref(undefined), null);
 });
 
@@ -447,4 +448,13 @@ test("absorption is still idempotent", () => {
     "It is on page 3 of the document [p.3].",
   );
   assert.equal(linkifyLocatorCitations(once), once);
+});
+
+test("discarded list entries cannot reappear as links to unverified pages", () => {
+  for (const invalid of ["9007199254740992", "4-9007199254740992", "9007199254740992-4"]) {
+    assert.equal(
+      linkifyLocatorCitations(`[p.3,${invalid}]`, { allowedLocators: [3], maxLocator: 10 }),
+      "[p.3](#dt-locator-3)",
+    );
+  }
 });

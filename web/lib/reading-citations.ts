@@ -30,6 +30,8 @@ export interface LocatorCitation {
   locators: number[];
   /** Raw comma/dash body inside the citation, e.g. `"12,17"`. */
   body?: string;
+  /** Display labels and safe destinations from the same parse as locators. */
+  parts: Array<{ label: string; target: number }>;
   /** Character offsets of `raw` within the input. */
   start: number;
   end: number;
@@ -97,31 +99,27 @@ export function codeRanges(text: string): Array<[number, number]> {
   return ranges.sort((a, b) => a[0] - b[0]);
 }
 
-function parseLocatorList(body: string): number[] {
+function parseLocatorList(body: string) {
   const found = new Set<number>();
+  const parts: LocatorCitation["parts"] = [];
   for (const chunk of body.split(",")) {
-    const piece = chunk.trim();
-    if (!piece) continue;
-    const range = /^(\d+)\s*[–—-]\s*(\d+)$/.exec(piece);
-    if (range) {
-      const from = Number(range[1]);
-      const to = Number(range[2]);
-      // `Number` loses integer precision past 2^53; `n += 1` then stops
-      // advancing and this loop never terminates. Ignore unsafe bounds.
-      if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to)) continue;
-      const [low, high] = from > to ? [to, from] : [from, to];
-      for (let n = low; n <= Math.min(high, low + MAX_RANGE_SPAN); n += 1) {
-        if (n >= 1) found.add(n);
-      }
-      continue;
-    }
-    const single = /^(\d+)$/.exec(piece);
-    if (single) {
-      const n = Number(single[1]);
-      if (Number.isSafeInteger(n) && n >= 1) found.add(n);
+    const label = chunk.trim();
+    const match = /^(\d+)(?:\s*[–—-]\s*(\d+))?$/.exec(label);
+    if (!match) continue;
+    const from = Number(match[1]);
+    const to = Number(match[2] ?? match[1]);
+    // Unsafe bounds can stop n += 1 advancing. Never reparse a discarded
+    // chunk to make links, even when another chunk was valid.
+    if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to)) continue;
+    const low = Math.min(from, to);
+    const high = Math.max(from, to);
+    if (low < 1) continue;
+    parts.push({ label, target: low });
+    for (let n = low; n <= Math.min(high, low + MAX_RANGE_SPAN); n += 1) {
+      found.add(n);
     }
   }
-  return [...found].sort((a, b) => a - b);
+  return { locators: [...found].sort((a, b) => a - b), parts };
 }
 
 /**
@@ -216,11 +214,12 @@ export function findLocatorCitations(text: string): LocatorCitation[] {
     if (masked(start)) continue;
     // Already a Markdown link label — leave it alone.
     if (text[start + raw.length] === "(") continue;
-    const locators = parseLocatorList(match[2]);
+    const { locators, parts } = parseLocatorList(match[2]);
     if (!locators.length) continue;
     out.push({
       raw,
       locators,
+      parts,
       body: match[2],
       start,
       end: start + raw.length,
@@ -299,41 +298,12 @@ export function linkifyLocatorCitations(
     }
 
     out += text.slice(cursor, citation.start);
-    if (citation.body && citation.body.includes(",")) {
-      const chunks = citation.body.split(",");
-      const parts: string[] = [];
-      for (let i = 0; i < chunks.length; i += 1) {
-        const piece = chunks[i].trim();
-        if (!piece) continue;
-        const rangeMatch = /^(\d+)\s*[–—-]\s*(\d+)$/.exec(piece);
-        let target = 0;
-        if (rangeMatch) {
-          target = Math.min(Number(rangeMatch[1]), Number(rangeMatch[2]));
-        } else {
-          const singleMatch = /^(\d+)$/.exec(piece);
-          if (singleMatch) target = Number(singleMatch[1]);
-        }
-        if (!target) continue;
-        if (
-          typeof maxLocator === "number" &&
-          maxLocator > 0 &&
-          target > maxLocator
-        ) {
-          continue;
-        }
-        const label = parts.length === 0 ? `p.${piece}` : piece;
-        parts.push(`[${label}](${buildLocatorHref(target)})`);
-      }
-      out +=
-        parts.length > 0
-          ? parts.join(", ")
-          : `[p.${locators.join(",")}](${buildLocatorHref(locators[0])})`;
-    } else {
-      const label = citation.body?.trim()
-        ? `p.${citation.body.trim()}`
-        : `p.${locators.join(",")}`;
-      out += `[${label}](${buildLocatorHref(locators[0])})`;
-    }
+    out += citation.parts
+      .filter(({ target }) => !maxLocator || maxLocator < 1 || target <= maxLocator)
+      .map(({ label, target }, index) =>
+        `[${index === 0 ? "p." : ""}${label}](${buildLocatorHref(target)})`,
+      )
+      .join(", ");
     cursor = citation.end;
   }
   return out + text.slice(cursor);
@@ -363,7 +333,7 @@ export function citationTargetFromHref(
   if (!href) return null;
   if (href.startsWith(LOCATOR_HREF_PREFIX)) {
     const locator = Number(href.slice(LOCATOR_HREF_PREFIX.length));
-    return Number.isInteger(locator) && locator >= 1 ? { locator } : null;
+    return Number.isSafeInteger(locator) && locator >= 1 ? { locator } : null;
   }
   if (!href.startsWith(MATERIAL_LOCATOR_HREF_PREFIX)) return null;
   // Material ids are content hashes or catalog-minted rm_ ids, matching the

@@ -74,21 +74,20 @@ interface Projection {
 }
 
 /**
- * Lowercase without changing the UTF-16 length.
- *
- * Some letters expand under `toLowerCase()` — Turkish `İ` becomes `i` plus a
- * combining dot. The projection stores one origin entry per character, and the
- * highlight offsets index the original text, so an expansion would shift every
- * later match by one and make the quote unresolvable.
+ * Lowercase as a whole for context-dependent letters (e.g. Greek final sigma).
+ * Only build an offset table when a letter such as İ expands. Every code unit
+ * of its expansion maps to the same original letter.
  */
-function foldCase(value: string): string {
-  let out = "";
-  for (let index = 0; index < value.length; index += 1) {
-    const char = value[index];
-    const lower = char.toLowerCase();
-    out += lower.length === 1 ? lower : char;
+function foldCase(value: string) {
+  const text = value.toLowerCase();
+  const offsets: number[] = [];
+  if (text.length !== value.length) {
+    for (let i = 0; i < value.length; i++) {
+      const length = value[i].toLowerCase().length;
+      for (let j = 0; j < length; j++) offsets.push(i);
+    }
   }
-  return out;
+  return { text, offsets };
 }
 
 interface ProjectOptions {
@@ -130,11 +129,15 @@ function project(segments: string[], options: ProjectOptions): Projection {
         origin.push({ segment, offset });
         pendingSpace = false;
       }
-      text += foldCase(char);
+      text += char;
       origin.push({ segment, offset });
     }
   }
-  return { text, origin };
+  const folded = foldCase(text);
+  return {
+    text: folded.text,
+    origin: folded.offsets.length ? folded.offsets.map((i) => origin[i]) : origin,
+  };
 }
 
 function projectQuote(quote: string, options: ProjectOptions): string {
@@ -260,23 +263,15 @@ export function segmentTextByQuotes<T extends { quote: string }>(
 ): Array<{ text: string; mark: T | null }> {
   if (!text) return [];
   const found: Array<{ start: number; end: number; mark: T }> = [];
-  const haystack = foldCase(text);
+  const { text: haystack, offsets } = foldCase(text);
 
   for (const mark of marks) {
-    const needle = foldCase((mark.quote || "").trim());
-    if (!needle) continue;
-    let at = haystack.indexOf(needle);
-    if (at < 0) {
-      // Fall back to whitespace-collapsed matching for a quote that was copied
-      // out of a re-wrapped rendering of this same text.
-      const collapsed = needle.replace(/\s+/g, " ");
-      at = haystack.replace(/\s+/g, " ").indexOf(collapsed);
-      if (at < 0) continue;
-      // The offset is in collapsed space and cannot index `text`; skip rather
-      // than mark the wrong run.
-      continue;
-    }
-    found.push({ start: at, end: at + needle.length, mark });
+    const needle = (mark.quote || "").trim().toLowerCase();
+    if (needle.length < 2) continue;
+    const at = haystack.indexOf(needle);
+    if (at < 0) continue;
+    const last = at + needle.length - 1;
+    found.push({ start: offsets[at] ?? at, end: (offsets[last] ?? last) + 1, mark });
   }
 
   found.sort((a, b) => a.start - b.start || b.end - a.end);
