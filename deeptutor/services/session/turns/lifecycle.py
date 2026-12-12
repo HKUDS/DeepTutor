@@ -375,8 +375,26 @@ class TurnLifecycle:
         queue = self._reply_queues.get(turn_id)
         if queue is None:
             return False
+        async with self._lock:
+            execution = self._executions.get(turn_id)
+        # The queue outlives individual pauses. Only accept a reply while the
+        # execution is actually parked; otherwise a stale answer would wait in
+        # the queue and be consumed by the next ask_user question.
+        if execution is None:
+            return False
+        if not execution.awaiting_user_reply:
+            # The persisted status can beat the in-memory flag by a few
+            # microseconds (WAIT_FOR_INPUT is emitted before the waiter sets
+            # it). Trust a waiting_input row there; a stale answer to a
+            # running/completed turn is still refused.
+            turn = await self.store.get_turn(turn_id)
+            if str((turn or {}).get("status") or "") != "waiting_input":
+                return False
         payload: dict[str, Any] = {"text": text or "", "answers": answers}
-        await queue.put(payload)
+        try:
+            queue.put_nowait(payload)
+        except asyncio.QueueFull:
+            return False
         return True
 
     async def subscribe_turn(

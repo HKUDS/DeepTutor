@@ -176,7 +176,9 @@ class TurnExecutor:
         # Created here (BEFORE the orchestrator runs) so the pipeline can
         # await on the awaitable we publish into ``context.metadata``.
         # Cleaned up unconditionally in the outer ``finally``.
-        reply_queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+        # One answer per pause. A second queued answer would be consumed by
+        # the next ask_user question instead of the one it was written for.
+        reply_queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue(maxsize=1)
         self._reply_queues[turn_id] = reply_queue
         inbox = TurnInbox()
         self._inboxes[turn_id] = inbox
