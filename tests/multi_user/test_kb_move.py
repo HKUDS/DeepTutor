@@ -407,7 +407,7 @@ async def test_create_destination_overrides_library_scope(as_user, monkeypatch):
         destination = ContentWorkspaceService().create_workspace("Research")["workspace_id"]
         seen = []
 
-        async def fake_create(*_args):
+        async def fake_create(*_args, **_kwargs):
             seen.append(knowledge._current_kb_base_dir())
             return {"name": "new"}
 

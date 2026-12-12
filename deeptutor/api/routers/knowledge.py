@@ -16,7 +16,7 @@ from pathlib import Path
 import re
 import shutil
 import traceback
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 from uuid import uuid4
 
 if TYPE_CHECKING:
@@ -355,6 +355,7 @@ def _save_zip_archive(
     sanitized_filename: str,
     target_dir: Path,
     allowed_extensions: set[str] | None,
+    name_encoding: str | None = None,
 ) -> list[Path]:
     """Safely expand an uploaded ``.zip`` into ``target_dir``.
 
@@ -388,7 +389,10 @@ def _save_zip_archive(
 
         try:
             result = safe_extract_zip(
-                tmp_path, target_dir, allowed_extensions=allowed_extensions or set()
+                tmp_path,
+                target_dir,
+                allowed_extensions=allowed_extensions or set(),
+                name_encoding=name_encoding,
             )
         except ArchiveTooLargeError as exc:
             raise HTTPException(
@@ -422,6 +426,83 @@ def _save_zip_archive(
     finally:
         if tmp_path is not None:
             tmp_path.unlink(missing_ok=True)
+
+
+# A member name in a ZIP without the UTF-8 flag is bare bytes: the archive
+# does not record which code page wrote it, so the server does not guess.
+# ``auto`` keeps ``zipfile``'s own reading; the caller can name the codec.
+ZipNameEncoding = Literal["auto", "gbk", "utf-8"]
+_ZIP_NAME_ENCODING_HELP = (
+    "How to read .zip member names stored without the UTF-8 flag: 'auto' keeps "
+    "the default reading, 'gbk' or 'utf-8' reads them in that encoding."
+)
+
+
+def _zip_metadata_encoding(choice: object) -> str | None:
+    """The ``zipfile`` ``metadata_encoding`` for a form choice; ``auto`` is ``None``."""
+    # Direct callers that omit the field pass FastAPI's Form marker, not a str.
+    return choice if choice in ("gbk", "utf-8") else None
+
+
+def _is_zip_upload(sanitized_filename: str) -> bool:
+    """Whether an upload is expanded as an archive rather than stored as a document."""
+    return Path(sanitized_filename).suffix.lower() == ".zip"
+
+
+def _zip_names_decode(file: UploadFile, encoding: str | None) -> bool:
+    """False only when ``zipfile`` cannot decode a member name with ``encoding``."""
+    import zipfile
+
+    file.file.seek(0)
+    try:
+        with zipfile.ZipFile(file.file, metadata_encoding=encoding):
+            return True
+    except UnicodeDecodeError:
+        return False
+    except Exception:
+        # Not a naming problem: extraction reports it as it always has.
+        return True
+    finally:
+        file.file.seek(0)
+
+
+def _check_zip_name_encoding(
+    files: list[UploadFile], validated: list[dict[str, Any]], encoding: str | None
+) -> None:
+    """Reject a ``.zip`` whose member names do not decode in ``encoding``.
+
+    ``validated`` is :func:`_validate_upload_batch`'s result for ``files``.
+    This runs with those checks, before the KB is touched. ``zipfile`` decodes
+    every name when it opens the archive, so a mismatch fails there, even for
+    a member whose Unicode Path field holds the right name. An archive the
+    default reading cannot open either (a UTF-8-flagged name that is not
+    UTF-8) is left to extraction, since switching to ``auto`` would not help.
+    """
+    for file, entry in zip(files, validated, strict=True):
+        filename = str(entry["sanitized_filename"])
+        if not _is_zip_upload(filename):
+            continue
+        if not _zip_names_decode(file, encoding) and _zip_names_decode(file, None):
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Some file names in '{filename}' are not valid {encoding}. "
+                    "Set zip_name_encoding to 'auto' (the default) and upload it again."
+                ),
+            )
+
+
+async def _check_zip_name_encoding_off_loop(
+    files: list[UploadFile], validated: list[dict[str, Any]], encoding: str | None
+) -> None:
+    """:func:`_check_zip_name_encoding` on a worker thread.
+
+    Opening an archive parses its whole central directory, which is too slow
+    for the event loop on a large upload (#777).
+    """
+    if encoding is None:
+        return
+    await asyncio.to_thread(_check_zip_name_encoding, files, validated, encoding)
 
 
 # Folder organization is purely a human-facing layout: folders are real
@@ -476,6 +557,7 @@ def _save_uploaded_files(
     kb_name: str | None = None,
     rel_paths: list[str] | None = None,
     dest_subdir: str = "",
+    zip_name_encoding: str | None = None,
 ) -> tuple[list[str], list[str]]:
     """
     Save uploaded files to the local raw/ directory.
@@ -523,11 +605,11 @@ def _save_uploaded_files(
                     dest_dir.mkdir(parents=True, exist_ok=True)
                 rel_name = f"{subdir}/{sanitized_filename}" if subdir else sanitized_filename
 
-                if Path(sanitized_filename).suffix.lower() == ".zip":
+                if _is_zip_upload(sanitized_filename):
                     # Expand the archive in place; register each extracted
                     # member instead of the zip itself.
                     for dest in _save_zip_archive(
-                        file, sanitized_filename, dest_dir, allowed_extensions
+                        file, sanitized_filename, dest_dir, allowed_extensions, zip_name_encoding
                     ):
                         written_file_paths.append(dest)
                         uploaded_files.append(dest.relative_to(target_dir).as_posix())
@@ -608,6 +690,7 @@ async def _save_uploaded_files_off_loop(
     kb_name: str | None = None,
     rel_paths: list[str] | None = None,
     dest_subdir: str = "",
+    zip_name_encoding: str | None = None,
 ) -> tuple[list[str], list[str]]:
     """:func:`_save_uploaded_files` on a worker thread.
 
@@ -628,6 +711,7 @@ async def _save_uploaded_files_off_loop(
         kb_name=kb_name,
         rel_paths=rel_paths,
         dest_subdir=dest_subdir,
+        zip_name_encoding=zip_name_encoding,
     )
 
 
@@ -3565,6 +3649,7 @@ async def upload_files(
         None,
         description="Require image analysis with the pinned VLM; false skips images, omitted follows the pinned policy.",
     ),
+    zip_name_encoding: ZipNameEncoding = Form("auto", description=_ZIP_NAME_ENCODING_HELP),
 ):
     """Upload files to a knowledge base and process them in background.
 
@@ -3623,13 +3708,18 @@ async def upload_files(
         # validated against ``allowed_extensions`` during extraction and the
         # archive itself is never indexed (``safe_extract_zip`` skips ``.zip``).
         upload_extensions = allowed_extensions | {".zip"} if allowed_extensions else set()
-        _validate_upload_batch(files, allowed_extensions=upload_extensions, rel_paths=rel_paths)
+        validated = _validate_upload_batch(
+            files, allowed_extensions=upload_extensions, rel_paths=rel_paths
+        )
+        name_encoding = _zip_metadata_encoding(zip_name_encoding)
+        await _check_zip_name_encoding_off_loop(files, validated, name_encoding)
         uploaded_files, uploaded_file_paths = await _save_uploaded_files_off_loop(
             files,
             raw_dir,
             allowed_extensions=upload_extensions,
             rel_paths=rel_paths,
             dest_subdir=_sanitize_rel_subdir(dest_subdir),
+            zip_name_encoding=name_encoding,
         )
         task_id = _build_unique_task_id("kb_upload", kb_name)
         get_task_stream_manager().ensure_task(task_id)
@@ -3685,6 +3775,7 @@ async def create_knowledge_base(
     indexing_llm: str = Form(""),
     embedding_model: str = Form(""),
     storage_workspace_id: str | None = Form(None),
+    zip_name_encoding: ZipNameEncoding = Form("auto", description=_ZIP_NAME_ENCODING_HELP),
 ):
     from contextlib import nullcontext
 
@@ -3740,6 +3831,7 @@ async def create_knowledge_base(
                         rel_paths,
                         indexing_llm,
                         embedding_model,
+                        zip_name_encoding=_zip_metadata_encoding(zip_name_encoding),
                     )
                 result["id"] = resource_id
                 return result
@@ -3762,6 +3854,7 @@ async def _create_knowledge_base_owned(
     rel_paths: list[str] = Form(None),
     indexing_llm: str = Form(""),
     embedding_model: str = Form(""),
+    zip_name_encoding: str | None = None,
 ) -> dict[str, Any]:
     """Create a new knowledge base and initialize it with files."""
     try:
@@ -3825,7 +3918,10 @@ async def _create_knowledge_base_owned(
                 )
         _enforce_provider_formats(rag_provider, files)
         allowed_extensions = FileTypeRouter.accepted_upload_extensions()
-        _validate_upload_batch(files, allowed_extensions=allowed_extensions, rel_paths=rel_paths)
+        validated = _validate_upload_batch(
+            files, allowed_extensions=allowed_extensions, rel_paths=rel_paths
+        )
+        await _check_zip_name_encoding_off_loop(files, validated, zip_name_encoding)
 
         logger.info(f"Creating KB: {name} (provider={rag_provider})")
         task_id = _build_unique_task_id("kb_init", name)
@@ -3925,7 +4021,11 @@ async def _create_knowledge_base_owned(
             }
 
         uploaded_files, _ = await _save_uploaded_files_off_loop(
-            files, initializer.raw_dir, allowed_extensions=allowed_extensions, rel_paths=rel_paths
+            files,
+            initializer.raw_dir,
+            allowed_extensions=allowed_extensions,
+            rel_paths=rel_paths,
+            zip_name_encoding=zip_name_encoding,
         )
 
         progress_tracker.update(

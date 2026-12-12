@@ -30,6 +30,7 @@ from deeptutor.services.rag.pipelines.ima.client import (
 )
 import deeptutor.services.rag.pipelines.ima.config as ima_config_module
 from deeptutor.services.rag.pipelines.ima.models import ImaDocument, ImaFolder, ImaKnowledgePage
+from tests.legacy_zip_fixture import legacy_zip_bytes, unicode_path_field
 
 try:
     from fastapi import FastAPI, HTTPException
@@ -1591,6 +1592,219 @@ def test_upload_without_dest_subdir_is_unchanged(monkeypatch, tmp_path: Path) ->
 
     assert response.status_code == 200
     assert (manager.base_dir / "kb" / "raw" / "Folder" / "note.txt").is_file()
+
+
+def _gbk_zip_upload() -> list[tuple[str, tuple[str, bytes, str]]]:
+    data = legacy_zip_bytes([("讲义.md".encode("gbk"), b"# notes")])
+    return [("files", ("course.zip", data, "application/zip"))]
+
+
+def _cafe_zip_upload(filename: str = "cafe.zip") -> list[tuple[str, tuple[str, bytes, str]]]:
+    # CP437 "café.md" with a Unicode Path field: fine by default, but the bytes
+    # are valid in neither GBK nor UTF-8.
+    raw = b"caf\x82.md"
+    data = legacy_zip_bytes(
+        [("ok.md", b"ok"), (raw, b"x")], {raw: unicode_path_field(raw, "café.md")}
+    )
+    return [("files", (filename, data, "application/zip"))]
+
+
+def _noop_upload_processing(monkeypatch) -> None:
+    async def _noop_upload_task(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(knowledge_router_module, "run_upload_processing_task", _noop_upload_task)
+
+
+def test_upload_reads_zip_names_in_the_chosen_encoding(monkeypatch, tmp_path: Path) -> None:
+    manager = _ready_kb_manager(tmp_path)
+    monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)
+    monkeypatch.setattr(knowledge_router_module, "_kb_base_dir", tmp_path / "knowledge_bases")
+    _noop_upload_processing(monkeypatch)
+
+    with TestClient(_build_app()) as client:
+        response = client.post(
+            "/api/knowledge-bases/kb/upload",
+            files=_gbk_zip_upload(),
+            data={"zip_name_encoding": "gbk"},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["files"] == ["讲义.md"]
+    assert (manager.base_dir / "kb" / "raw" / "讲义.md").read_bytes() == b"# notes"
+
+
+def test_upload_without_zip_name_encoding_keeps_zipfile_names(monkeypatch, tmp_path: Path) -> None:
+    manager = _ready_kb_manager(tmp_path)
+    monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)
+    monkeypatch.setattr(knowledge_router_module, "_kb_base_dir", tmp_path / "knowledge_bases")
+    _noop_upload_processing(monkeypatch)
+
+    with TestClient(_build_app()) as client:
+        response = client.post("/api/knowledge-bases/kb/upload", files=_gbk_zip_upload())
+
+    assert response.status_code == 200
+    assert response.json()["files"] == ["讲义.md".encode("gbk").decode("cp437")]
+
+
+@pytest.mark.parametrize("encoding", ["gbk", "utf-8"])
+def test_upload_rejects_zip_names_invalid_in_the_chosen_encoding(
+    monkeypatch, tmp_path: Path, encoding: str
+) -> None:
+    manager = _ready_kb_manager(tmp_path)
+    raw = manager.base_dir / "kb" / "raw"
+    (raw / "keep.md").write_bytes(b"existing")
+    entry_before = dict(manager.config["knowledge_bases"]["kb"])
+    monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)
+    monkeypatch.setattr(knowledge_router_module, "_kb_base_dir", tmp_path / "knowledge_bases")
+    _noop_upload_processing(monkeypatch)
+
+    with TestClient(_build_app()) as client:
+        response = client.post(
+            "/api/knowledge-bases/kb/upload",
+            files=_cafe_zip_upload(),
+            data={"zip_name_encoding": encoding},
+        )
+
+    assert response.status_code == 400
+    detail = response.json()["detail"]
+    assert detail.startswith(f"Some file names in 'cafe.zip' are not valid {encoding}.")
+    assert "zip_name_encoding to 'auto'" in detail
+    assert sorted(p.name for p in raw.iterdir()) == ["keep.md"]
+    assert manager.config["knowledge_bases"]["kb"] == entry_before
+
+
+def _ready_upload(monkeypatch, tmp_path: Path) -> "_FakeKBManager":
+    manager = _ready_kb_manager(tmp_path)
+    monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)
+    monkeypatch.setattr(knowledge_router_module, "_kb_base_dir", tmp_path / "knowledge_bases")
+    _noop_upload_processing(monkeypatch)
+    return manager
+
+
+def test_upload_with_zip_name_encoding_still_reports_a_broken_zip(
+    monkeypatch, tmp_path: Path
+) -> None:
+    _ready_upload(monkeypatch, tmp_path)
+
+    with TestClient(_build_app()) as client:
+        response = client.post(
+            "/api/knowledge-bases/kb/upload",
+            files=[("files", ("broken.zip", b"not a zip", "application/zip"))],
+            data={"zip_name_encoding": "gbk"},
+        )
+
+    assert response.status_code == 400
+    assert "'broken.zip' is not a valid zip archive" in response.json()["detail"]
+
+
+def test_upload_zip_name_encoding_does_not_suggest_auto_when_the_default_fails(
+    monkeypatch, tmp_path: Path
+) -> None:
+    # A name flagged as UTF-8 whose bytes are not UTF-8 fails every choice.
+    data = legacy_zip_bytes([("badé.md", b"x")]).replace("badé.md".encode(), b"bad\xff\xff.md")
+    manager = _ready_upload(monkeypatch, tmp_path)
+
+    with TestClient(_build_app()) as client:
+        response = client.post(
+            "/api/knowledge-bases/kb/upload",
+            files=[("files", ("odd.zip", data, "application/zip"))],
+            data={"zip_name_encoding": "gbk"},
+        )
+
+    assert response.status_code == 400
+    detail = response.json()["detail"]
+    assert "can't decode" in detail and "zip_name_encoding" not in detail
+    assert list((manager.base_dir / "kb" / "raw").iterdir()) == []
+
+
+def test_upload_zip_name_encoding_checks_only_zip_uploads(monkeypatch, tmp_path: Path) -> None:
+    # A .docx is a zip container too, but it is stored as a document, not
+    # expanded, so the names inside it are not the caller's concern.
+    docx = _cafe_zip_upload()[0][1][1]
+    manager = _ready_upload(monkeypatch, tmp_path)
+
+    with TestClient(_build_app()) as client:
+        response = client.post(
+            "/api/knowledge-bases/kb/upload",
+            files=[("files", ("notes.docx", docx, "application/octet-stream"))],
+            data={"zip_name_encoding": "gbk"},
+        )
+
+    assert response.status_code == 200
+    assert (manager.base_dir / "kb" / "raw" / "notes.docx").read_bytes() == docx
+
+
+def test_upload_rejects_an_unknown_zip_name_encoding(monkeypatch, tmp_path: Path) -> None:
+    manager = _ready_kb_manager(tmp_path)
+    monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)
+
+    with TestClient(_build_app()) as client:
+        response = client.post(
+            "/api/knowledge-bases/kb/upload",
+            files=_gbk_zip_upload(),
+            data={"zip_name_encoding": "big5"},
+        )
+
+    assert response.status_code == 422
+    assert not (manager.base_dir / "kb" / "raw" / "讲义.md").exists()
+
+
+@pytest.mark.parametrize("filename", ["cafe.zip", "CAFE.ZIP"])
+@pytest.mark.parametrize("encoding", ["gbk", "utf-8"])
+def test_create_rejects_zip_names_invalid_in_the_chosen_encoding_before_registering_kb(
+    monkeypatch, tmp_path: Path, encoding: str, filename: str
+) -> None:
+    manager = _FakeKBManager(tmp_path / "knowledge_bases")
+    monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)
+    monkeypatch.setattr(knowledge_router_module, "_kb_base_dir", tmp_path / "knowledge_bases")
+    monkeypatch.setattr(
+        knowledge_router_module.FileTypeRouter,
+        "accepted_upload_extensions",
+        classmethod(lambda cls: {".md", ".zip"}),
+    )
+
+    with TestClient(_build_app()) as client:
+        response = client.post(
+            "/api/knowledge-bases",
+            data={"name": "kb-zip", "rag_provider": "llamaindex", "zip_name_encoding": encoding},
+            files=_cafe_zip_upload(filename),
+        )
+
+    assert response.status_code == 400
+    # The name is the sanitized one, whose extension is lowercase.
+    sanitized = f"{Path(filename).stem}.zip"
+    assert response.json()["detail"].startswith(f"Some file names in '{sanitized}' are not valid")
+    assert "kb-zip" not in manager.config["knowledge_bases"]
+    assert not (tmp_path / "knowledge_bases" / "kb-zip").exists()
+
+
+def test_create_reads_zip_names_in_the_chosen_encoding(monkeypatch, tmp_path: Path) -> None:
+    manager = _FakeKBManager(tmp_path / "knowledge_bases")
+    monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)
+    monkeypatch.setattr(knowledge_router_module, "KnowledgeBaseInitializer", _FakeInitializer)
+    monkeypatch.setattr(knowledge_router_module, "_kb_base_dir", tmp_path / "knowledge_bases")
+    monkeypatch.setattr(
+        knowledge_router_module.FileTypeRouter,
+        "accepted_upload_extensions",
+        classmethod(lambda cls: {".md", ".zip"}),
+    )
+
+    async def _noop_init_task(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(knowledge_router_module, "run_initialization_task", _noop_init_task)
+
+    with TestClient(_build_app()) as client:
+        response = client.post(
+            "/api/knowledge-bases",
+            data={"name": "kb-zip", "rag_provider": "llamaindex", "zip_name_encoding": "gbk"},
+            files=_gbk_zip_upload(),
+        )
+
+    assert response.status_code == 200
+    assert response.json()["files"] == ["讲义.md"]
+    assert (tmp_path / "knowledge_bases" / "kb-zip" / "raw" / "讲义.md").is_file()
 
 
 def test_move_file_into_folder(monkeypatch, tmp_path: Path) -> None:

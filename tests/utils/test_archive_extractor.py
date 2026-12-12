@@ -8,6 +8,7 @@ and the zip-bomb size/count/ratio limits.
 from __future__ import annotations
 
 from pathlib import Path
+import sys
 import zipfile
 
 import pytest
@@ -17,6 +18,7 @@ from deeptutor.utils.archive_extractor import (
     ZipExtractionLimits,
     safe_extract_zip,
 )
+from tests.legacy_zip_fixture import legacy_zip_bytes, unicode_path_field
 
 DOC_EXTS = {".txt", ".md", ".pdf", ".zip"}  # .zip is intentionally never extracted
 
@@ -328,3 +330,80 @@ def test_failed_member_closes_before_cleanup(tmp_path, monkeypatch, failure):
         extractor._extract_member(Archive(), object(), destination, 100)
     assert sinks and all(sink.handle.closed for sink in sinks)
     assert not destination.exists()
+
+
+# Member-name encoding: a name stored without the UTF-8 flag carries no record
+# of its codec. The caller may name one; otherwise zipfile's reading stands.
+
+GBK_NAME = "讲义.md"
+CAFE_CP437 = b"caf\x82.md"  # "café.md" in CP437, not valid GBK or UTF-8
+
+
+def _legacy_zip(path: Path, members, extras=None) -> Path:
+    path.write_bytes(legacy_zip_bytes(members, extras))
+    return path
+
+
+def test_default_name_encoding_matches_zipfile(tmp_path: Path) -> None:
+    src = _legacy_zip(tmp_path / "a.zip", [(GBK_NAME.encode("gbk"), b"x"), ("第一章.md", b"y")])
+    with zipfile.ZipFile(src) as zf:
+        expected = sorted(zf.namelist())
+
+    result = safe_extract_zip(src, tmp_path / "out", allowed_extensions=DOC_EXTS)
+
+    assert sorted(p.name for p in result.extracted) == expected
+    assert "第一章.md" in expected and GBK_NAME not in expected
+
+
+@pytest.mark.parametrize(
+    ("encoding", "raw"),
+    [
+        ("gbk", GBK_NAME.encode("gbk")),
+        # 0x5C is the second byte of 乗, not a path separator.
+        ("gbk", "笔记乗要.md".encode("gbk")),
+        ("utf-8", "课程安排.md".encode()),
+    ],
+    ids=["gbk", "gbk-0x5c", "utf-8"],
+)
+def test_name_encoding_reads_unflagged_names(tmp_path: Path, encoding: str, raw: bytes) -> None:
+    src = _legacy_zip(tmp_path / "a.zip", [(raw, b"x"), ("第一章.md", b"y")])
+    out = tmp_path / "out"
+
+    result = safe_extract_zip(src, out, allowed_extensions=DOC_EXTS, name_encoding=encoding)
+
+    # The flagged UTF-8 name is read as UTF-8 whatever the choice.
+    assert sorted(p.name for p in result.extracted) == sorted([raw.decode(encoding), "第一章.md"])
+    assert (out / raw.decode(encoding)).read_bytes() == b"x"
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="zipfile reads 0x7075 from 3.12")
+def test_unicode_path_field_still_wins_over_the_chosen_encoding(tmp_path: Path) -> None:
+    raw = GBK_NAME.encode("gbk")
+    src = _legacy_zip(
+        tmp_path / "a.zip", [(raw, b"x")], {raw: unicode_path_field(raw, "第二章.md")}
+    )
+
+    result = safe_extract_zip(
+        src, tmp_path / "out", allowed_extensions=DOC_EXTS, name_encoding="gbk"
+    )
+
+    assert [p.name for p in result.extracted] == ["第二章.md"]
+
+
+@pytest.mark.parametrize("encoding", ["gbk", "utf-8"])
+def test_name_not_valid_in_chosen_encoding_raises_and_writes_nothing(
+    tmp_path: Path, encoding: str
+) -> None:
+    # The Unicode Path field holds the right name, but zipfile decodes the raw
+    # name first and fails before it can use the field.
+    src = _legacy_zip(
+        tmp_path / "a.zip",
+        [("ok.md", b"x"), (CAFE_CP437, b"y")],
+        {CAFE_CP437: unicode_path_field(CAFE_CP437, "café.md")},
+    )
+    out = tmp_path / "out"
+
+    with pytest.raises(UnicodeDecodeError):
+        safe_extract_zip(src, out, allowed_extensions=DOC_EXTS, name_encoding=encoding)
+
+    assert list(out.iterdir()) == []
