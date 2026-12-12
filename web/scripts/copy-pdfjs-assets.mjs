@@ -39,6 +39,24 @@ export function copyPdfjsAssets() {
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+// The desktop source launcher also invokes this asset entry point by filename.
+export function copyViewerAssets() {
   copyPdfjsAssets();
+
+  const katex = path.join(webRoot, "node_modules", "katex");
+  const target = path.join(webRoot, "public", "katex");
+  mkdirSync(path.join(target, "contrib"), { recursive: true });
+  for (const asset of [
+    "katex.min.css",
+    "katex.min.js",
+    "contrib/auto-render.min.js",
+    "fonts",
+  ]) {
+    cpSync(path.join(katex, "dist", asset), path.join(target, asset), { recursive: true });
+  }
+  cpSync(path.join(katex, "LICENSE"), path.join(target, "LICENSE.txt"));
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  copyViewerAssets();
 }

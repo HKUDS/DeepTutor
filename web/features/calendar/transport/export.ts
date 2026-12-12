@@ -1,3 +1,4 @@
+import { filenameFromDisposition } from '@/lib/content-disposition'
 import { apiFetch } from '@/shared/api/client'
 import { CalendarRequestError } from './api'
 
@@ -7,20 +8,6 @@ import { CalendarRequestError } from './api'
  */
 
 const endpoint = '/api/calendar'
-
-function filenameFromDisposition(header: string | null, fallback: string): string {
-  if (!header) return fallback
-  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(header)
-  if (encoded?.[1]) {
-    try {
-      return decodeURIComponent(encoded[1].trim())
-    } catch {
-      /* malformed percent-encoding — use the quoted form */
-    }
-  }
-  const plain = /filename="?([^";]+)"?/i.exec(header)
-  return plain?.[1]?.trim() || fallback
-}
 
 function saveBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob)

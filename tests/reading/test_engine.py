@@ -30,10 +30,12 @@ from deeptutor.reading import (
     verify_quote,
 )
 from deeptutor.reading.extract import (
+    SECTION_HARD_CHARS,
     SECTION_TARGET_CHARS,
     extract_material,
     first_line_label,
     split_into_sections,
+    split_markdown_by_headings,
 )
 from deeptutor.reading.models import MAX_TEXT_SELECTOR_CHARS, parse_text_selectors
 from deeptutor.reading.search import normalise, search_units, terms_of
@@ -417,6 +419,67 @@ def test_empty_and_unreadable_sources_raise_reading_error(tmp_path: Path) -> Non
     blank.write_text("   \n\n  ", encoding="utf-8")
     with pytest.raises(ReadingError):
         extract_material(blank)
+
+
+def _fence_lines(unit: str) -> int:
+    return sum(1 for line in unit.splitlines() if line.lstrip().startswith("```"))
+
+
+def test_markdown_sections_never_cut_a_fenced_block_at_a_blank_line() -> None:
+    prose = "Attention weights come from queries and keys. " * 50
+    code = "\n\n".join(f"def step_{i}(x):\n    return x + {i}" for i in range(30))
+    markdown = (
+        "# Intro\n\nHello.\n\n## Example\n\n"
+        f"{prose}\n\n```python\n{code}\n```\n\nAfter the code.\n\n## End\n\nBye."
+    )
+
+    units, _ = split_markdown_by_headings(markdown)
+
+    code_units = [unit for unit in units if "def step_" in unit]
+    assert len(code_units) == 1
+    assert code + "\n```" in code_units[0]
+    assert all(_fence_lines(unit) % 2 == 0 for unit in units)
+    assert any(unit.startswith("After the code.") for unit in units)
+
+
+def test_markdown_sections_reopen_an_oversized_fence_in_every_piece() -> None:
+    code = "\n".join(f"    value_{i} = compute({i})  # step" for i in range(200))
+    markdown = f"# A\n\nIntro.\n\n## B\n\n~~~~python\n{code}\n~~~~\n\nTail prose.\n\n## C\n\nEnd."
+
+    units, _ = split_markdown_by_headings(markdown)
+
+    code_units = [unit for unit in units if "compute(" in unit]
+    assert len(code_units) > 1
+    for unit in code_units:
+        body = unit.removeprefix("## B\n\n")
+        assert body.startswith("~~~~python\n") and body.endswith("\n~~~~")
+        assert len(body) <= SECTION_HARD_CHARS
+    pieces = [
+        unit.removeprefix("## B\n\n")[len("~~~~python\n") : -len("\n~~~~")] for unit in code_units
+    ]
+    assert "\n".join(pieces) == code
+
+
+def test_markdown_splits_minified_code_within_the_unit_budget() -> None:
+    code = "x" * (2 * SECTION_HARD_CHARS + 1)
+    markdown = f"Intro\n\n```js\n{code}\n```\n\nAfter."
+    units, _ = split_markdown_by_headings(markdown)
+    assert all(len(unit) <= SECTION_HARD_CHARS for unit in units)
+    assert all(_fence_lines(unit) in (0, 2) for unit in units)
+    assert (
+        "".join(unit.split("```js\n")[1].split("\n```")[0] for unit in units if "```js" in unit)
+        == code
+    )
+    assert units[-1].endswith("After.")
+
+
+def test_fence_lines_do_not_join_plain_text_or_an_unclosed_fence() -> None:
+    paragraphs = "\n\n".join(["Plain prose after a stray fence line. " * 20] * 6)
+    text = f"```\n{paragraphs}"
+
+    # Plain text and a fence that never closes keep their paragraph cuts.
+    assert len(split_into_sections(text + "\n```")) > 1
+    assert split_into_sections(text, markdown=True) == split_into_sections(text)
 
 
 def test_a_single_enormous_line_is_still_split(tmp_path: Path) -> None:
