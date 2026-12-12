@@ -20,6 +20,7 @@ import {
 } from "@/lib/workspace-drafts";
 import {
   ArrowUp,
+  AudioLines,
   BookMarked,
   BookOpen,
   Bot,
@@ -325,6 +326,7 @@ export default memo(function ChatComposer({
   docked = false,
   trayEnd,
   modelSelectorInTray = false,
+  onOpenRealtimeVoice,
 }: {
   taskSessionId?: string | null;
   draftTaskIds?: string[];
@@ -513,6 +515,7 @@ export default memo(function ChatComposer({
   trayEnd?: ReactNode;
   /** Move the model and reasoning pickers into the tray bar. */
   modelSelectorInTray?: boolean;
+  onOpenRealtimeVoice?: () => void;
 }) {
   const { t } = useTranslation();
   const capabilityLabel = useCapabilityLabel();
@@ -1820,6 +1823,20 @@ export default memo(function ChatComposer({
                     </button>
                   </Tooltip>
                 ) : null}
+                {onOpenRealtimeVoice ? (
+                  <Tooltip label="开启实时语音教学 (Live)" side="top">
+                    <button
+                      type="button"
+                      onClick={onOpenRealtimeVoice}
+                      data-testid="composer-realtime-voice-button"
+                      aria-label="开启实时语音教学 (Live)"
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] text-[var(--primary)] ring-1 ring-inset ring-[color-mix(in_srgb,var(--primary)_28%,transparent)] transition-all duration-150 hover:scale-105 hover:bg-[color-mix(in_srgb,var(--primary)_22%,transparent)] active:scale-95"
+                    >
+                      <AudioLines size={16} strokeWidth={2.1} />
+                    </button>
+                  </Tooltip>
+                ) : null}
+
                 <Tooltip label={sendTitle} side="top">
                   <button
                     type="button"

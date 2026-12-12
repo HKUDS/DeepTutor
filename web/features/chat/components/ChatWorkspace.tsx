@@ -61,6 +61,11 @@ import {
   useGeogebraTabOpener,
 } from "@/context/GeogebraTabContext";
 import { Archive, PanelRight } from "lucide-react";
+import RealtimeCoControlPanel from "@/features/realtime-stage/RealtimeCoControlPanel";
+import type { RealtimeSeedAttachment } from "@/features/realtime-stage/types";
+import { useRealtimeStage } from "@/features/realtime-stage/useRealtimeStage";
+import { invalidateClientCache } from "@/lib/client-cache";
+import { notifySessionsChanged } from "@/lib/session-events";
 import ChatSessionMenu from "@/features/chat/components/ChatSessionMenu";
 import HeaderActionButton from "@/features/chat/components/HeaderActionButton";
 import { ChatLocation } from "@/features/chat/components/ChatLocation";
@@ -518,6 +523,64 @@ export default function ChatWorkspace() {
     null,
   );
   const [capMenuOpen, setCapMenuOpen] = useState(false);
+  const [realtimeStageOpen, setRealtimeStageOpen] = useState(false);
+  const [liveSeedAttachments, setLiveSeedAttachments] = useState<RealtimeSeedAttachment[]>([]);
+  const boundLiveSessionIdRef = useRef<string | null>(null);
+  const handleCloseRealtimeVoiceRef = useRef<() => void>(() => {});
+  const realtimeStage = useRealtimeStage({
+    enabled: realtimeStageOpen,
+    sessionId: state.sessionId,
+    workspaceId: state.workspaceId || "",
+    knowledgeBases: state.knowledgeBases,
+    initialAttachments: liveSeedAttachments,
+    onInitialAttachmentsConsumed: () => setLiveSeedAttachments([]),
+    onSessionBound: (sid) => {
+      boundLiveSessionIdRef.current = sid;
+      invalidateClientCache("sessions:");
+      notifySessionsChanged();
+    },
+    onHistorySaved: (sid) => {
+      boundLiveSessionIdRef.current = sid;
+      invalidateClientCache("sessions:");
+      notifySessionsChanged();
+    },
+    onSessionEnded: () => {
+      handleCloseRealtimeVoiceRef.current();
+    },
+  });
+
+  const handleOpenRealtimeVoice = useCallback(() => {
+    boundLiveSessionIdRef.current = state.sessionId ?? null;
+    if (attachments.length > 0) {
+      setLiveSeedAttachments(
+        attachments.map((item) => ({
+          filename: item.filename,
+          mimeType: item.mimeType || (item.type === "image" ? "image/png" : "application/octet-stream"),
+          base64: item.base64,
+          text: item.text,
+        })),
+      );
+      setAttachments([]);
+    }
+    setRealtimeStageOpen(true);
+  }, [attachments, state.sessionId]);
+
+  const handleCloseRealtimeVoice = useCallback(() => {
+    setRealtimeStageOpen(false);
+    const savedSid = boundLiveSessionIdRef.current || realtimeStage.boundSessionId;
+    if (savedSid) {
+      invalidateClientCache("sessions:");
+      notifySessionsChanged();
+      router.replace(scopedUrl(`/chat/${encodeURIComponent(savedSid)}`), { scroll: false });
+      void loadSession(savedSid, { revalidate: false });
+      setTimeout(() => {
+        invalidateClientCache("sessions:");
+        notifySessionsChanged();
+        void loadSession(savedSid, { revalidate: false });
+      }, 220);
+    }
+  }, [loadSession, realtimeStage.boundSessionId, router]);
+  handleCloseRealtimeVoiceRef.current = handleCloseRealtimeVoice;
   const [quizConfig, setQuizConfig] = useState<DeepQuestionFormConfig>({
     ...DEFAULT_QUIZ_CONFIG,
   });
@@ -2849,6 +2912,13 @@ export default function ChatWorkspace() {
               </PageBarSlot>
             </div>
             <div className="flex w-full flex-1 min-h-0 flex-col">
+              {realtimeStageOpen ? (
+                <RealtimeCoControlPanel
+                  controller={realtimeStage}
+                  onClose={handleCloseRealtimeVoice}
+                />
+              ) : (
+                <>
               {sessionLoading || sessionLoadFailed ? (
                 <div className="flex w-full flex-1 min-h-0 justify-center px-6">
                   <div className="h-full w-full max-w-[960px]">
@@ -3156,6 +3226,7 @@ export default function ChatWorkspace() {
                 onCancelStreaming={cancelStreamingTurn}
                 prefillInputRef={prefillInputRef}
                 focusInputRef={focusComposerRef}
+                onOpenRealtimeVoice={handleOpenRealtimeVoice}
                 queueWhileStreaming
                 inputHeader={
                   retrying ? (
@@ -3212,6 +3283,8 @@ export default function ChatWorkspace() {
                   transition: "flex-grow 650ms cubic-bezier(0.16, 1, 0.3, 1)",
                 }}
               />
+                </>
+              )}
             </div>
             <NotebookRecordPicker
               open={showNotebookPicker}

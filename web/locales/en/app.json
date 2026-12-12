@@ -6931,5 +6931,10 @@
   "No text was found in this PDF. For a scan, run OCR first.": "No text was found in this PDF. For a scan, run OCR first.",
   "Code repair timeout per attempt (seconds)": "Code repair timeout per attempt (seconds)",
   "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.",
-  "Enter a whole number between 1 and 3600 seconds for code repair.": "Enter a whole number between 1 and 3600 seconds for code repair."
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "Enter a whole number between 1 and 3600 seconds for code repair.",
+  "Live stage dispatcher": "Live stage dispatcher",
+  "Builds and updates the central interactive whiteboard during live voice sessions.": "Builds and updates the central interactive whiteboard during live voice sessions.",
+  "Live deep thinker": "Live deep thinker",
+  "Verifies multi-step reasoning and prepares progressive hints behind live voice sessions.": "Verifies multi-step reasoning and prepares progressive hints behind live voice sessions.",
+  "Live voice teaching": "Live voice teaching"
 }

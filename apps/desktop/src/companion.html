@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self';" />
+  <title>DeepTutor Companion</title>
+  <style>
+    :root {
+      --bg: rgba(253, 252, 249, 0.97);
+      --border: rgba(226, 217, 198, 0.96);
+      --ink: #1c1816;
+      --muted: #6d645a;
+      --surface: #f3efe5;
+      --primary: #b0501e;
+      --primary-fg: #ffffff;
+      --danger: #c53a2c;
+      --success: #237a4b;
+    }
+    html[data-theme="dark"] {
+      --bg: rgba(28, 26, 24, 0.96);
+      --border: rgba(74, 68, 63, 0.96);
+      --ink: #ece8e1;
+      --muted: #a09a93;
+      --surface: #2d2a27;
+      --primary: #d4734b;
+      --primary-fg: #1a1918;
+      --danger: #d8483a;
+      --success: #5fd08a;
+    }
+    * { box-sizing: border-box; user-select: none; }
+    html, body {
+      margin: 0;
+      padding: 5px;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif;
+    }
+    .pill {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      width: 100%;
+      height: 100%;
+      padding: 0 12px 0 16px;
+      border-radius: 999px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--ink);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32);
+      -webkit-app-region: drag;
+    }
+    .status {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 78px;
+      flex: 1;
+    }
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 999px;
+      background: var(--success);
+      flex-shrink: 0;
+    }
+    .dot.busy {
+      background: var(--primary);
+      box-shadow: 0 0 0 4px rgba(212, 115, 75, 0.24);
+    }
+    .dot.muted {
+      background: var(--muted);
+    }
+    .label {
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .badge {
+      display: none;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(212, 115, 75, 0.18);
+      color: var(--primary);
+      white-space: nowrap;
+    }
+    .badge.show { display: inline-block; }
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+      -webkit-app-region: no-drag;
+    }
+    button {
+      height: 36px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      transition: opacity 0.12s ease, transform 0.1s ease;
+    }
+    button:hover { opacity: 0.92; }
+    button:active { transform: scale(0.96); }
+    button.primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: var(--primary-fg);
+    }
+    button.danger {
+      padding: 0 14px;
+      background: var(--danger);
+      border-color: var(--danger);
+      color: #ffffff;
+    }
+    button.hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="pill">
+    <div class="status" title="按住此处可拖动悬浮条">
+      <span id="dot" class="dot"></span>
+      <span id="label" class="label">实时伴学中</span>
+      <span id="share-badge" class="badge">共享中</span>
+    </div>
+    <div class="actions">
+      <button id="btn-mic" type="button" class="primary" title="静音或开启麦克风">闭麦</button>
+      <button id="btn-barge" type="button" class="hidden" title="打断导师当前语音">打断</button>
+      <button id="btn-pin" type="button" class="hidden" title="将当前课件画面定格到白板">定格</button>
+      <button id="btn-main" type="button" title="切回 DeepTutor 中央白板">白板</button>
+      <button id="btn-end" type="button" class="danger" title="结束语音通话 (快捷键 ⌘⇧E / Ctrl+Shift+E)">结束通话</button>
+    </div>
+  </div>
+  <script src="./companion.js"></script>
+</body>
+</html>

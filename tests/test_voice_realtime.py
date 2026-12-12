@@ -1,0 +1,936 @@
+"""Unit & WebSocket integration tests for realtime voice & co-control stage."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from deeptutor.api.router_index import INDEX_PATH, source_fingerprint
+from deeptutor.services.config.model_catalog import (
+    ModelCatalogService,
+    get_realtime_voice_config,
+    redact_catalog_secrets,
+    restore_catalog_secrets,
+)
+from deeptutor.services.voice.realtime import (
+    RealtimeToolBridge,
+    RealtimeVoiceSession,
+    SessionState,
+    TurnPolicy,
+)
+from deeptutor.services.voice.realtime.protocol import StageSandboxAction
+
+
+class RealtimeSessionBehaviorTests(unittest.IsolatedAsyncioTestCase):
+    async def test_turn_policy_grace_triggers_hint_without_interrupting(self) -> None:
+        events: list[dict] = []
+
+        async def capture(ev: dict) -> None:
+            events.append(ev)
+
+        session = RealtimeVoiceSession(send_json=capture)
+        await session.start()
+        await session.apply_turn_policy(
+            TurnPolicy(pause_grace_ms=140, allow_proactive_hint=True, reason="recitation_grace")
+        )
+        session.set_hint_ladder(["L1: 先看开头字母 m", "L2: mitigate"])
+        await session.emit_sandbox(
+            StageSandboxAction(action="handoff", scene_id="cloze", prompt="请继续背诵")
+        )
+        self.assertEqual(session.state, SessionState.WAITING_HANDOFF)
+        await asyncio.sleep(0.28)
+
+        hint_events = [e for e in events if e.get("type") == "hint.triggered"]
+        self.assertGreaterEqual(len(hint_events), 1)
+        self.assertIn("mitigate" if hint_events[0]["level"] == 2 else "L1", hint_events[0]["text"])
+        await session.close()
+
+    async def test_barge_in_clears_audio_queue_and_cancels_inflight_tool(self) -> None:
+        events: list[dict] = []
+        cancelled = False
+
+        async def capture(ev: dict) -> None:
+            events.append(ev)
+
+        sent_audio: list[bytes] = []
+
+        async def slow_audio_sender(chunk: bytes) -> None:
+            sent_audio.append(chunk)
+            await asyncio.sleep(0.5)
+
+        bridge = RealtimeToolBridge(filler_delay_ms=50)
+        session = RealtimeVoiceSession(
+            send_json=capture, send_audio=slow_audio_sender, tool_bridge=bridge
+        )
+        await session.start()
+        await session.enqueue_audio(b"\x01\x02" * 100)
+        await asyncio.sleep(0.02)
+        await session.enqueue_audio(b"\x03\x04" * 100)
+        await session.enqueue_audio(b"\x05\x06" * 100)
+
+        async def slow_tool() -> dict:
+            nonlocal cancelled
+            try:
+                await asyncio.sleep(5.0)
+                return {"ok": True}
+            except asyncio.CancelledError:
+                cancelled = True
+                raise
+
+        tool_task = asyncio.create_task(bridge.run("slow_lookup", slow_tool))
+        await asyncio.sleep(0.08)
+        self.assertEqual(bridge.active_count, 1)
+
+        ack = await session.handle_barge_in(reason="test_barge_in")
+        with self.assertRaises(asyncio.CancelledError):
+            await tool_task
+
+        self.assertTrue(cancelled)
+        self.assertEqual(ack["cleared_audio_chunks"], 2)
+        self.assertEqual(ack["cancelled_tools"], 1)
+        self.assertEqual(session.state, SessionState.LISTENING)
+        await session.close()
+
+
+class RealtimeWebSocketAndCatalogTests(unittest.TestCase):
+    def test_model_catalog_realtime_voice_secret_roundtrip(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            svc = ModelCatalogService(Path(tmpdir) / "model_catalog.json")
+            catalog = svc.load()
+            self.assertNotIn("realtime_voice", catalog["services"])
+            catalog["services"]["realtime_voice"] = {
+                "profiles": [
+                    {
+                        "name": "Remote GPU MiniCPM-o",
+                        "provider": "remote_omni",
+                        "endpoint_url": "ws://192.168.1.50:8765/realtime",
+                        "api_key": "rt-secret-token",
+                        "models": [{"model": "minicpm-o-4.5", "voice": "default"}],
+                    }
+                ]
+            }
+            saved = svc.save(catalog)
+            redacted = redact_catalog_secrets(saved)
+            self.assertEqual(
+                redacted["services"]["realtime_voice"]["profiles"][0]["api_key"], "***"
+            )
+            restored = restore_catalog_secrets(redacted, saved)
+            self.assertEqual(
+                restored["services"]["realtime_voice"]["profiles"][0]["api_key"],
+                "rt-secret-token",
+            )
+            resolved = get_realtime_voice_config(saved)
+            self.assertTrue(resolved["configured"])
+            self.assertEqual(resolved["provider"], "remote_omni")
+            self.assertEqual(resolved["endpoint_url"], "ws://192.168.1.50:8765/realtime")
+
+    def test_router_index_fingerprint_matches(self) -> None:
+        recorded = json.loads(INDEX_PATH.read_text(encoding="utf-8"))["fingerprint"]
+        self.assertEqual(recorded, source_fingerprint())
+
+    def test_websocket_bidirectional_cocontrol_and_barge_in(self) -> None:
+        from deeptutor.api.main import app
+
+        with TestClient(app) as client:
+            status_resp = client.get("/api/v1/voice/realtime/status")
+            self.assertEqual(status_resp.status_code, 200)
+            self.assertIn("local_duplex", status_resp.json()["available_adapters"])
+
+            with client.websocket_connect("/api/v1/voice/realtime") as ws:
+                # Drain initial session.ready
+                initial = []
+                for _ in range(5):
+                    msg = ws.receive()
+                    if "text" in msg:
+                        ev = json.loads(msg["text"])
+                        initial.append(ev)
+                        if ev.get("type") == "session.ready":
+                            break
+                self.assertTrue(any(e.get("type") == "session.ready" for e in initial))
+
+                # 1. Trigger progressive co-control flow
+                ws.send_text(
+                    json.dumps({"type": "text.input", "text": "讲讲一次函数斜率 k 的变化"})
+                )
+                frames: list[dict] = []
+                for _ in range(60):
+                    msg = ws.receive()
+                    if "text" not in msg:
+                        continue
+                    ev = json.loads(msg["text"])
+                    frames.append(ev)
+                    if ev.get("type") == "state.change" and ev.get("state") == "WAITING_HANDOFF":
+                        break
+
+                sandbox_actions = [f for f in frames if f.get("type") == "stage.sandbox"]
+                overlay_actions = [f for f in frames if f.get("type") == "stage.overlay"]
+                policies = [f for f in frames if f.get("type") == "turn.policy"]
+                self.assertTrue(any(a.get("action") == "mount" for a in sandbox_actions))
+                self.assertTrue(any(a.get("action") == "patch" for a in sandbox_actions))
+                self.assertTrue(
+                    any(
+                        a.get("action") == "call" and a.get("method") == "setSlope"
+                        for a in sandbox_actions
+                    )
+                )
+                self.assertTrue(any(a.get("action") == "handoff" for a in sandbox_actions))
+                self.assertTrue(
+                    any(o.get("action") in {"spotlight", "laser"} for o in overlay_actions)
+                )
+                self.assertTrue(any(p.get("pause_grace_ms", 0) >= 3500 for p in policies))
+
+                # 2. Send learner UI interaction -> AI must react with k=-1.5 context
+                ws.send_text(
+                    json.dumps(
+                        {"type": "ui.event", "event": "slider_changed", "payload": {"k": -1.5}}
+                    )
+                )
+                ui_reply_frames: list[dict] = []
+                for _ in range(50):
+                    msg = ws.receive()
+                    if "text" not in msg:
+                        continue
+                    ev = json.loads(msg["text"])
+                    ui_reply_frames.append(ev)
+                    if ev.get("type") == "state.change" and ev.get("state") == "WAITING_HANDOFF":
+                        break
+                combined_text = "".join(
+                    f.get("text", "")
+                    for f in ui_reply_frames
+                    if f.get("type") == "transcript.delta" and f.get("role") == "assistant"
+                )
+                self.assertIn("-1.5", combined_text)
+
+                # 3. Trigger barge_in -> immediate LISTENING state ack
+                ws.send_text(json.dumps({"type": "barge_in", "reason": "test_interrupt"}))
+                ack_frames: list[dict] = []
+                for _ in range(20):
+                    msg = ws.receive()
+                    if "text" not in msg:
+                        continue
+                    ev = json.loads(msg["text"])
+                    ack_frames.append(ev)
+                    if ev.get("type") == "barge_in.ack":
+                        break
+                self.assertTrue(any(f.get("type") == "barge_in.ack" for f in ack_frames))
+
+    def test_reverse_gpu_worker_auth_and_duplex_bridge(self) -> None:
+        from fastapi import FastAPI
+        from starlette.websockets import WebSocketDisconnect
+
+        from deeptutor.api.routers.voice_realtime import router as voice_realtime_router
+        from deeptutor.services.voice.realtime.worker_hub import get_or_create_worker_token
+
+        mini_app = FastAPI()
+        mini_app.include_router(voice_realtime_router)
+        token = get_or_create_worker_token()
+        with TestClient(mini_app) as client:
+            # 1. Invalid token rejected with 4401
+            with client.websocket_connect("/api/v1/voice/realtime/worker?token=wrong") as bad_ws:
+                close_msg = bad_ws.receive()
+                self.assertEqual(close_msg.get("type"), "websocket.close")
+                self.assertEqual(close_msg.get("code"), 4401)
+
+            # 2. Valid token connects and exposes gpu_worker_connected=True
+            with client.websocket_connect(
+                f"/api/v1/voice/realtime/worker?token={token}"
+            ) as worker_ws:
+                worker_ws.send_text(
+                    json.dumps(
+                        {
+                            "type": "worker.register",
+                            "info": {"gpu": "RTX 2060 6GB", "capabilities": ["vad", "asr", "tts"]},
+                        }
+                    )
+                )
+                reg_ack = json.loads(worker_ws.receive_text())
+                self.assertEqual(reg_ack.get("type"), "worker.registered")
+
+                status_resp = client.get("/api/v1/voice/realtime/status").json()
+                self.assertTrue(status_resp["gpu_worker_connected"])
+                self.assertEqual(status_resp["active_provider"], "reverse_gpu_worker")
+
+                # 3. Browser client auto-selects reverse_gpu_worker and bridges audio + canvas
+                with client.websocket_connect("/api/v1/voice/realtime") as browser_ws:
+                    init_msg = json.loads(worker_ws.receive_text())
+                    self.assertEqual(init_msg.get("type"), "session.init")
+
+                    # Browser sends 16kHz PCM -> arrives on worker
+                    browser_ws.send_bytes(b"\x01\x00" * 160)
+                    self.assertEqual(worker_ws.receive_bytes(), b"\x01\x00" * 160)
+
+                    # Worker emits final ASR -> drives stage canvas & requests tts.speak on worker
+                    worker_ws.send_text(
+                        json.dumps({"type": "asr.final", "text": "讲讲一次函数斜率 k 的变化"})
+                    )
+
+                    worker_tts_msgs: list[dict] = []
+                    for _ in range(15):
+                        pkt = json.loads(worker_ws.receive_text())
+                        worker_tts_msgs.append(pkt)
+                        if pkt.get("type") == "tts.speak":
+                            break
+                    self.assertTrue(any(m.get("type") == "tts.speak" for m in worker_tts_msgs))
+
+                    # Worker streams 24kHz PCM back -> arrives on browser
+                    worker_ws.send_bytes(b"\x02\x00" * 240)
+                    saw_audio = False
+                    saw_mount = False
+                    for _ in range(60):
+                        msg = browser_ws.receive()
+                        if msg.get("bytes") == b"\x02\x00" * 240:
+                            saw_audio = True
+                        elif msg.get("text"):
+                            ev = json.loads(msg["text"])
+                            if ev.get("type") == "stage.sandbox" and ev.get("action") == "mount":
+                                saw_mount = True
+                        if saw_audio and saw_mount:
+                            break
+                    self.assertTrue(saw_mount)
+                    self.assertTrue(saw_audio)
+
+                    # Worker VAD barge-in cancels worker TTS
+                    worker_ws.send_text(json.dumps({"type": "vad.speech_started"}))
+                    cancelled = False
+                    for _ in range(15):
+                        pkt = json.loads(worker_ws.receive_text())
+                        if pkt.get("type") == "tts.cancel":
+                            cancelled = True
+                            break
+                    self.assertTrue(cancelled)
+
+
+class _FakeGeminiWebSocket:
+    def __init__(self, incoming_frames: list[str]) -> None:
+        self.sent: list[dict] = []
+        self._incoming = list(incoming_frames)
+        self.closed = False
+
+    async def send(self, payload: str) -> None:
+        self.sent.append(json.loads(payload))
+
+    async def recv(self) -> str:
+        return json.dumps({"setupComplete": {}})
+
+    async def close(self) -> None:
+        self.closed = True
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self) -> str:
+        if not self._incoming:
+            await asyncio.sleep(0.05)
+            raise StopAsyncIteration
+        return self._incoming.pop(0)
+
+
+class GeminiLiveAdapterTests(unittest.IsolatedAsyncioTestCase):
+    def test_select_adapter_prefers_gemini_live_when_configured(self) -> None:
+        from deeptutor.api.routers.voice_realtime import _select_adapter
+        from deeptutor.services.voice.realtime.adapters import GeminiLiveRealtimeAdapter
+
+        adapter = _select_adapter(
+            {
+                "provider": "gemini_live",
+                "api_key": "fake-test-key",
+                "model": "models/gemini-4-live",
+                "voice": "Aoede",
+            }
+        )
+        self.assertIsInstance(adapter, GeminiLiveRealtimeAdapter)
+        self.assertEqual(adapter.model, "models/gemini-4-live")
+        self.assertEqual(adapter.voice, "Aoede")
+
+    async def test_gemini_live_protocol_roundtrip_tools_and_redaction(self) -> None:
+        from deeptutor.services.voice.realtime.adapters import GeminiLiveRealtimeAdapter
+
+        events: list[dict] = []
+        audio_out: list[bytes] = []
+
+        async def capture_json(ev: dict) -> None:
+            events.append(ev)
+
+        async def capture_audio(chunk: bytes) -> None:
+            audio_out.append(chunk)
+
+        pcm_reply = b"\x11\x22\x33\x44" * 20
+        incoming = [
+            json.dumps(
+                {
+                    "toolCall": {
+                        "functionCalls": [
+                            {
+                                "id": "call-1",
+                                "name": "stage_sandbox",
+                                "args": {"action": "mount", "scene_id": "slope_lab"},
+                            },
+                            {
+                                "id": "call-2",
+                                "name": "stage_overlay",
+                                "args": {
+                                    "action": "spotlight",
+                                    "label": "斜率 k",
+                                    "x": 50,
+                                    "y": 40,
+                                },
+                            },
+                        ]
+                    }
+                }
+            ),
+            json.dumps(
+                {
+                    "serverContent": {
+                        "modelTurn": {
+                            "parts": [
+                                {"thought": True, "text": "internal thought should be hidden"},
+                                {
+                                    "inlineData": {
+                                        "mimeType": "audio/pcm;rate=24000",
+                                        "data": base64.b64encode(pcm_reply).decode("ascii"),
+                                    }
+                                },
+                            ]
+                        },
+                        "outputTranscription": {"text": "斜率 k 决定直线的倾斜程度。"},
+                        "turnComplete": True,
+                    }
+                }
+            ),
+        ]
+        fake_ws = _FakeGeminiWebSocket(incoming)
+
+        async def fake_connect(url: str, **kwargs):
+            self.assertIn("key=fake-test-key", url)
+            return fake_ws
+
+        session = RealtimeVoiceSession(send_json=capture_json, send_audio=capture_audio)
+        adapter = GeminiLiveRealtimeAdapter(
+            api_key="fake-test-key",
+            model="gemini-4-live",
+            voice="Aoede",
+        )
+        session.attach_adapter(adapter)
+
+        with patch("websockets.connect", side_effect=fake_connect):
+            await adapter.connect(session)
+            await session.start()
+            await adapter.handle_audio(b"\x01\x00" * 160, session)
+            await asyncio.sleep(0.12)
+            await session.close()
+
+        # Setup frame & 16kHz PCM audio uplink
+        self.assertEqual(fake_ws.sent[0]["setup"]["model"], "models/gemini-4-live")
+        self.assertTrue(
+            any(
+                "realtimeInput" in pkt
+                and pkt["realtimeInput"]["audio"]["mimeType"] == "audio/pcm;rate=16000"
+                for pkt in fake_ws.sent
+            )
+        )
+        # Tool response sent back upstream
+        tool_resps = [pkt for pkt in fake_ws.sent if "toolResponse" in pkt]
+        self.assertEqual(len(tool_resps), 1)
+        self.assertEqual(len(tool_resps[0]["toolResponse"]["functionResponses"]), 2)
+
+        # Sandbox mount auto-injected preset slope_lab HTML + overlay emitted
+        sandbox_mounts = [
+            ev for ev in events if ev.get("type") == "stage.sandbox" and ev.get("action") == "mount"
+        ]
+        self.assertEqual(len(sandbox_mounts), 1)
+        self.assertEqual(sandbox_mounts[0]["scene_id"], "slope_lab")
+        self.assertIn("slope-slider", sandbox_mounts[0]["html"])
+        self.assertTrue(any(ev.get("type") == "stage.overlay" for ev in events))
+
+        # 24kHz PCM audio forwarded & thought text filtered
+        self.assertEqual(b"".join(audio_out), pcm_reply)
+        transcripts = [ev.get("text", "") for ev in events if ev.get("type") == "transcript.delta"]
+        combined = "".join(transcripts)
+        self.assertIn("斜率 k 决定直线的倾斜程度", combined)
+        self.assertNotIn("internal thought", combined)
+
+    async def test_gemini_live_error_scrubs_api_key(self) -> None:
+        from deeptutor.services.voice.realtime.adapters import GeminiLiveRealtimeAdapter
+
+        events: list[dict] = []
+
+        async def capture_json(ev: dict) -> None:
+            events.append(ev)
+
+        session = RealtimeVoiceSession(send_json=capture_json)
+        adapter = GeminiLiveRealtimeAdapter(api_key="super-secret-xyz")
+
+        async def failing_connect(url: str, **kwargs):
+            raise RuntimeError(f"handshake failed for {url}")
+
+        with patch("websockets.connect", side_effect=failing_connect):
+            with self.assertRaises(RuntimeError) as ctx:
+                await adapter.connect(session)
+        self.assertNotIn("super-secret-xyz", str(ctx.exception))
+        self.assertIn("***", str(ctx.exception))
+
+    def test_gemini_instruction_uses_central_board_and_three_layers(self) -> None:
+        from deeptutor.services.voice.realtime.adapters import GeminiLiveRealtimeAdapter
+
+        events: list[dict] = []
+
+        async def capture(ev: dict) -> None:
+            events.append(ev)
+
+        session = RealtimeVoiceSession(send_json=capture)
+        session.layer_summary = {
+            "talker": {"model": "models/gemini-4-live"},
+            "dispatcher": {"model": "hy4flash"},
+            "thinker": {"model": "deepseek-v4-pro"},
+        }
+        adapter = GeminiLiveRealtimeAdapter(api_key="fake-key", model="gemini-4-live")
+        instruction = adapter._build_system_instruction(session)
+        self.assertIn("正中央", instruction)
+        self.assertIn("绝对不要说白板在“右边”", instruction)
+        self.assertIn("Layer 1", instruction)
+        self.assertIn("Layer 2", instruction)
+        self.assertIn("Layer 3", instruction)
+        self.assertIn("hy4flash", instruction)
+        self.assertIn("deepseek-v4-pro", instruction)
+
+    async def test_multilayer_orchestrator_media_upload_and_history_persistence(self) -> None:
+        from deeptutor.services.session import get_session_store
+
+        events: list[dict] = []
+
+        async def capture(ev: dict) -> None:
+            events.append(ev)
+
+        session = RealtimeVoiceSession(send_json=capture)
+        await session.bind_context(session_id=None, workspace_id="")
+
+        # 1. Image upload mounts centered image sandbox and records user message
+        tiny_png = (
+            b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+            b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xff\xff?"
+            b"\x00\x05\xfe\x02\xfeA\x95\x00\x00\x00\x00IEND\xaeB`\x82"
+        )
+        res = await session.handle_media_upload(
+            filename="geometry.png",
+            mime_type="image/png",
+            raw_bytes=tiny_png,
+            pin_to_stage=True,
+        )
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["kind"], "image")
+        self.assertTrue(
+            any(
+                ev.get("type") == "stage.sandbox"
+                and ev.get("action") == "mount"
+                and "image_point_clicked" in ev.get("html", "")
+                for ev in events
+            )
+        )
+        bound_events = [ev for ev in events if ev.get("type") == "session.bound"]
+        self.assertTrue(bound_events)
+        sid = bound_events[0]["session_id"]
+
+        # 2. Orchestrator runs Layer 2 + Layer 3 and populates L1-L4 hint_ladder
+        orch_res = await session.orchestrator.orchestrate_teaching_step(
+            session,
+            topic="一次函数斜率",
+            learner_question="斜率 k 为负数时怎么画？",
+            preferred_scene="slope_lab",
+        )
+        self.assertTrue(orch_res["ok"])
+        self.assertEqual(orch_res["stage"]["scene_id"], "slope_lab")
+        self.assertGreaterEqual(len(session.hint_ladder), 2)
+
+        # 3. Assistant turn persists into standard SQLiteSessionStore
+        await session.finalize_assistant_turn("你看正中央的斜率白板，当 k 为负数时直线向右下倾斜。")
+        store = get_session_store()
+        saved_messages = await store.get_messages(sid)
+        self.assertGreaterEqual(len(saved_messages), 2)
+        self.assertEqual(saved_messages[0]["role"], "user")
+        self.assertEqual(saved_messages[-1]["role"], "assistant")
+        self.assertIn("正中央", saved_messages[-1]["content"])
+
+    def test_realtime_config_get_and_put_preserves_secret_and_layers(self) -> None:
+        from fastapi import FastAPI
+
+        from deeptutor.api.routers.voice_realtime import router as voice_realtime_router
+
+        mini_app = FastAPI()
+        mini_app.include_router(voice_realtime_router)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            isolated_svc = ModelCatalogService(Path(tmpdir) / "model_catalog.json")
+            with (
+                patch(
+                    "deeptutor.api.routers.voice_realtime.get_model_catalog_service",
+                    return_value=isolated_svc,
+                ),
+                patch(
+                    "deeptutor.services.voice.realtime.orchestrator.get_model_catalog_service",
+                    return_value=isolated_svc,
+                ),
+                TestClient(mini_app) as client,
+            ):
+                put_resp = client.put(
+                    "/api/voice/realtime/config",
+                    json={
+                        "provider": "gemini_live",
+                        "api_key": "test-live-secret-key",
+                        "model": "models/gemini-4-live",
+                        "voice": "Aoede",
+                        "show_captions": False,
+                        "default_pause_grace_ms": 1800,
+                        "dispatcher_choice": "global",
+                        "thinker_choice": "inherit",
+                    },
+                )
+                self.assertEqual(put_resp.status_code, 200)
+                body = put_resp.json()
+                self.assertEqual(body["realtime_voice"]["api_key_masked"], "***")
+                self.assertFalse(body["realtime_voice"]["show_captions"])
+                self.assertEqual(body["realtime_voice"]["default_pause_grace_ms"], 1800)
+
+                put_again = client.put(
+                    "/api/voice/realtime/config",
+                    json={
+                        "provider": "gemini_live",
+                        "api_key": "***",
+                        "model": "models/gemini-3.8-live",
+                        "voice": "Puck",
+                        "show_captions": True,
+                        "default_pause_grace_ms": 750,
+                        "dispatcher_choice": "inherit",
+                        "thinker_choice": "inherit",
+                    },
+                )
+                self.assertEqual(put_again.status_code, 200)
+                self.assertTrue(put_again.json()["realtime_voice"]["has_api_key"])
+                self.assertEqual(
+                    put_again.json()["realtime_voice"]["model"], "models/gemini-3.8-live"
+                )
+                self.assertTrue(put_again.json()["realtime_voice"]["show_captions"])
+
+    async def test_frontline_stage_authority_operate_inspect_and_empty_mount_guard(self) -> None:
+        from deeptutor.services.voice.realtime.adapters import GeminiLiveRealtimeAdapter
+
+        events: list[dict] = []
+
+        async def capture(ev: dict) -> None:
+            events.append(ev)
+
+        session = RealtimeVoiceSession(send_json=capture)
+        adapter = GeminiLiveRealtimeAdapter(api_key="fake-key", model="gemini-4-live")
+        session.attach_adapter(adapter)
+
+        # 1. Empty stage inspect & operate return truthful mounted=False
+        session.stage.ingest_stage_state({"mounted": False, "empty": True})
+        inspected_empty = await adapter._execute_single_tool("inspect_stage_state", {}, session)
+        self.assertTrue(inspected_empty["ok"])
+        self.assertFalse(inspected_empty["mounted"])
+        op_empty = await adapter._execute_single_tool(
+            "operate_stage_control", {"operation": "click", "target": "播放"}, session
+        )
+        self.assertFalse(op_empty["ok"])
+
+        # 2. Layer 1 direct render_stage_html mounts whiteboard immediately and clears stale empty live_dom
+        rendered = await adapter._execute_single_tool(
+            "render_stage_html",
+            {
+                "title": "斜面重力分解",
+                "html": "<html><body><svg></svg><button id='play'>▶ 播放</button></body></html>",
+            },
+            session,
+        )
+        self.assertTrue(rendered["ok"])
+        self.assertTrue(rendered["mounted"])
+        self.assertEqual(rendered["rendered_by"], "layer1_talker")
+        self.assertTrue(session.stage.snapshot.sandbox_mounted)
+        self.assertTrue(session.stage.describe_live_stage()["mounted"])
+
+        # 3. Empty stage_sandbox mount is rejected and never wipes existing whiteboard
+        wiped = await adapter._execute_single_tool(
+            "stage_sandbox",
+            {"action": "mount", "scene_id": rendered["scene_id"], "html": ""},
+            session,
+        )
+        self.assertFalse(wiped["ok"])
+        self.assertTrue(session.stage.snapshot.sandbox_mounted)
+
+        # 4. operate_stage_control emits universal action="operate" and reads live DOM + visual telemetry
+        session.stage.ingest_stage_state(
+            {
+                "mounted": True,
+                "title": "斜面重力分解",
+                "buttons": [{"id": "play", "text": "▶ 播放"}],
+                "controls": [{"id": "theta", "value": "30"}],
+            }
+        )
+        await session.handle_video_frame("image/jpeg", "ZmFrZWpwZWc=", source="stage")
+        op_ok = await adapter._execute_single_tool(
+            "operate_stage_control",
+            {"operation": "click", "target": "播放"},
+            session,
+        )
+        self.assertTrue(op_ok["ok"])
+        self.assertTrue(op_ok["live_stage"]["mounted"])
+        self.assertTrue(op_ok["live_stage"]["has_recent_visual_frame"])
+        self.assertTrue(
+            any(
+                ev.get("type") == "stage.sandbox"
+                and ev.get("action") == "operate"
+                and ev.get("operation") == "click"
+                and ev.get("target") == "播放"
+                for ev in events
+            )
+        )
+
+    async def test_proactive_async_dispatch_highlight_handoff_and_watchdog(self) -> None:
+        from deeptutor.services.voice.realtime.adapters import GeminiLiveRealtimeAdapter
+
+        events: list[dict] = []
+        upstream_msgs: list[dict] = []
+
+        async def capture(ev: dict) -> None:
+            events.append(ev)
+
+        async def capture_upstream(payload: dict) -> None:
+            upstream_msgs.append(payload)
+
+        session = RealtimeVoiceSession(send_json=capture)
+        adapter = GeminiLiveRealtimeAdapter(api_key="fake-key", model="gemini-4-live")
+        adapter._send_upstream = capture_upstream  # type: ignore[method-assign]
+        session.attach_adapter(adapter)
+
+        async def fake_orchestrate(sess, *, topic, learner_question, goal="", preferred_scene=""):
+            await asyncio.sleep(0.05)
+            await sess.emit_sandbox(
+                StageSandboxAction(
+                    action="mount",
+                    scene_id="stage_tie_1",
+                    html="<html><body><svg></svg><input id='theta' type='range' min='10' max='80' value='30'/></body></html>",
+                )
+            )
+            return {
+                "ok": True,
+                "stage": {
+                    "mounted": True,
+                    "scene_id": "stage_tie_1",
+                    "visual_summary": {
+                        "summary": "领带悬挂模型",
+                        "sliders": [{"id": "theta", "min": "10", "max": "80", "value": "30"}],
+                        "buttons": [],
+                    },
+                },
+                "thinker": {
+                    "verified_points": "夹角越大，绳子拉力越大",
+                    "unlocked_hint_l1": "先观察夹角变大时竖直分力怎么保持平衡。",
+                },
+            }
+
+        session.orchestrator.orchestrate_teaching_step = fake_orchestrate  # type: ignore[method-assign]
+
+        try:
+            # 1. Custom dispatch_teaching_stage returns immediately (non-blocking)
+            res = await adapter._execute_single_tool(
+                "dispatch_teaching_stage",
+                {
+                    "topic": "领带悬挂模型",
+                    "learner_question": "帮我构建一个领带模型的真实场景",
+                    "preferred_scene": "custom",
+                },
+                session,
+            )
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["status"], "building_async")
+            self.assertFalse(res["mounted"])
+            self.assertTrue(len(session._bg_stage_tasks) >= 1)
+
+            # Wait for background build + wakeup notification
+            await asyncio.gather(*list(session._bg_stage_tasks))
+            self.assertTrue(session.stage.snapshot.sandbox_mounted)
+            self.assertTrue(
+                any(
+                    "领带悬挂模型" in str(msg)
+                    and "operate_stage_control" in str(msg)
+                    and "夹角越大，绳子拉力越大" in str(msg)
+                    for msg in upstream_msgs
+                )
+            )
+
+            # 2. operate_stage_control supports highlight_element + callout_label + handoff_prompt
+            op_hl = await adapter._execute_single_tool(
+                "operate_stage_control",
+                {
+                    "operation": "highlight_element",
+                    "target": "theta",
+                    "callout_label": "看这里：θ增大→拉力变大",
+                    "callout_x": 42,
+                    "callout_y": 36,
+                    "handoff_prompt": "试着把夹角拖到 60° 看看拉力怎么变",
+                },
+                session,
+            )
+            self.assertTrue(op_hl["ok"])
+            self.assertEqual(op_hl["operation"], "highlight_element")
+            self.assertTrue(
+                any(
+                    ev.get("type") == "stage.sandbox"
+                    and ev.get("action") == "operate"
+                    and ev.get("operation") == "highlight_element"
+                    and ev.get("prompt") == "看这里：θ增大→拉力变大"
+                    for ev in events
+                )
+            )
+            self.assertTrue(
+                any(
+                    ev.get("type") == "stage.overlay"
+                    and ev.get("action") == "annotate"
+                    and ev.get("label") == "看这里：θ增大→拉力变大"
+                    for ev in events
+                )
+            )
+            self.assertTrue(
+                any(
+                    ev.get("type") == "stage.sandbox"
+                    and ev.get("action") == "handoff"
+                    and ev.get("prompt") == "试着把夹角拖到 60° 看看拉力怎么变"
+                    for ev in events
+                )
+            )
+
+            # 3. Proactive turnComplete watchdog triggers async build if Layer 1 skipped stage tool
+            upstream_msgs.clear()
+            await adapter.handle_text("构建一个真实的拉行李箱场景跟我说明", session, turn_id=9)
+            self.assertFalse(adapter._stage_tool_used_in_turn)
+            await adapter._handle_server_content({"turnComplete": True}, session)
+            self.assertTrue(adapter._stage_tool_used_in_turn)
+            await asyncio.gather(*list(session._bg_stage_tasks))
+            self.assertTrue(any("operate_stage_control" in str(msg) for msg in upstream_msgs))
+
+            # 4. Voice-activated end_realtime_session emits session.ended
+            ended = await adapter._execute_single_tool(
+                "end_realtime_session", {"reason": "user_requested_exit"}, session
+            )
+            self.assertTrue(ended["ok"])
+            self.assertTrue(ended["ended"])
+            self.assertTrue(
+                any(
+                    ev.get("type") == "session.ended" and ev.get("reason") == "user_requested_exit"
+                    for ev in events
+                )
+            )
+        finally:
+            await session.close()
+
+    async def test_physics_slope_disambiguation_and_native_nonblocking_scheduling(self) -> None:
+        from deeptutor.services.voice.realtime.adapters import GeminiLiveRealtimeAdapter
+
+        events: list[dict] = []
+        upstream_msgs: list[dict] = []
+
+        async def capture(ev: dict) -> None:
+            events.append(ev)
+
+        async def capture_upstream(payload: dict) -> None:
+            upstream_msgs.append(payload)
+
+        session = RealtimeVoiceSession(send_json=capture)
+        adapter = GeminiLiveRealtimeAdapter(api_key="fake-key", model="gemini-4-live")
+        adapter._send_upstream = capture_upstream  # type: ignore[method-assign]
+        session.attach_adapter(adapter)
+
+        try:
+            # 1. Even if model mistakenly passes preferred_scene="slope_lab" on physics topic,
+            # semantic guard mounts physics_inclined_plane with angle-slider instead of y=kx!
+            await adapter._handle_tool_batch(
+                [
+                    {
+                        "id": "call-phys-1",
+                        "name": "dispatch_teaching_stage",
+                        "args": {
+                            "topic": "物理必修一受力分析",
+                            "learner_question": "把斜面倾角 θ 做成可动滑块演示重力分解",
+                            "preferred_scene": "slope_lab",
+                        },
+                    }
+                ],
+                session,
+            )
+            mounts = [
+                ev
+                for ev in events
+                if ev.get("type") == "stage.sandbox" and ev.get("action") == "mount"
+            ]
+            self.assertEqual(len(mounts), 1)
+            self.assertEqual(mounts[0]["scene_id"], "physics_inclined_plane")
+            self.assertIn("angle-slider", mounts[0]["html"])
+            self.assertIn("斜面受力分析", mounts[0]["html"])
+
+            tool_resps = [m for m in upstream_msgs if "toolResponse" in m]
+            self.assertEqual(len(tool_resps), 1)
+            fn_resp = tool_resps[0]["toolResponse"]["functionResponses"][0]
+            self.assertEqual(fn_resp["scheduling"], "WHEN_IDLE")
+            self.assertTrue(fn_resp["response"]["mounted"])
+
+            # 2. Co-speech operate_stage_control schedules as SILENT (no double speaking!)
+            # and upgrades missing set_value into sweep_slider
+            upstream_msgs.clear()
+            await adapter._handle_tool_batch(
+                [
+                    {
+                        "id": "call-op-1",
+                        "name": "operate_stage_control",
+                        "args": {"operation": "set_value", "target": "angle-slider"},
+                    }
+                ],
+                session,
+            )
+            op_resp = upstream_msgs[0]["toolResponse"]["functionResponses"][0]
+            self.assertEqual(op_resp["scheduling"], "SILENT")
+            self.assertEqual(op_resp["response"]["operation"], "sweep_slider")
+        finally:
+            await session.close()
+
+    async def test_history_title_skips_short_greeting_and_cleans_latex(self) -> None:
+        from deeptutor.services.session import get_session_store
+        from deeptutor.services.voice.realtime.history_recorder import (
+            RealtimeHistoryRecorder,
+            clean_voice_transcript_text,
+            is_substantive_learner_turn,
+        )
+
+        self.assertFalse(is_substantive_learner_turn("你好。"))
+        self.assertFalse(is_substantive_learner_turn("好了吗？"))
+        self.assertTrue(is_substantive_learner_turn("给我讲一下必修一受力分析"))
+        self.assertEqual(
+            clean_voice_transcript_text(r"把 \(\theta\) 做成可调节变量"),
+            "把 θ 做成可调节变量",
+        )
+
+        recorder = RealtimeHistoryRecorder()
+        sid, created = await recorder.record_user_turn("你好。")
+        self.assertTrue(created)
+        self.assertFalse(recorder._has_substantive_user_turn)
+        await recorder.record_assistant_turn("你好！我是你的专属辅导导师，今天想学什么内容呢？")
+        # Assistant greeting must NOT mark substantive user turn or lock greeting title
+        self.assertFalse(recorder._has_substantive_user_turn)
+        self.assertFalse(recorder._title_refined_for_topic)
+
+        await recorder.record_user_turn(r"把斜面倾角 \(\theta\) 的重力正交分解讲清楚")
+        self.assertTrue(recorder._has_substantive_user_turn)
+        store = get_session_store()
+        sess = await store.get_session(sid)
+        self.assertIsNotNone(sess)
+        self.assertIn("斜面倾角 θ", sess["title"])
+
+
+if __name__ == "__main__":
+    unittest.main()
