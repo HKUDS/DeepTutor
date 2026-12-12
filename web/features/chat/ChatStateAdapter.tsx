@@ -435,6 +435,13 @@ interface ProviderState {
   sidebarRefreshToken: number;
 }
 
+interface RunnerRecord {
+  key: string;
+  client: UnifiedTurnClient;
+  frameCount: number;
+  replyCommand?: { fingerprint: string; commandId: string };
+}
+
 /** A session as the server describes it. ``LOAD_SESSION`` applies it and
  *  selects the session; ``REVALIDATE_SESSION`` applies it in the background
  *  to a session the user is already reading. */
@@ -519,7 +526,7 @@ type Action =
       turnId?: string | null;
     }
   | ({ type: "LOAD_SESSION" } & SessionSnapshot)
-  | ({ type: "REVALIDATE_SESSION" } & SessionSnapshot)
+  | ({ type: "REVALIDATE_SESSION"; reconcileFrom?: SessionEntry } & SessionSnapshot)
   | { type: "SELECT_SESSION"; key: string }
   | { type: "SET_SESSION_TITLE"; key: string; title: string }
   | {
@@ -831,6 +838,12 @@ function hasTurnEvent(events: StreamEvent[], event: StreamEvent): boolean {
     break;
   }
   return events.some((other) => isSameTurnEvent(other, event));
+}
+
+function canApplyRevalidation(local: SessionEntry | undefined, reconcileFrom?: SessionEntry): boolean {
+  if (!local) return false;
+  // The watchdog may replace only the exact idle snapshot it asked about.
+  return reconcileFrom ? local === reconcileFrom : !local.isStreaming && local.status !== "running";
 }
 
 function reducer(state: ProviderState, action: Action): ProviderState {
@@ -1407,19 +1420,12 @@ function reduce(state: ProviderState, action: Action): ProviderState {
     }
     case "LOAD_SESSION":
     case "REVALIDATE_SESSION": {
-      if (action.type === "REVALIDATE_SESSION") {
-        // Second line of defence: ``loadSession`` already drops a revalidate
-        // whose session went live, but the check belongs here too so no
-        // background snapshot can ever clobber a streaming turn.
-        const local = state.sessions[action.key];
-        if (
-          !local ||
-          local.isStreaming ||
-          local.status === "running" ||
-          String(local.status) === "waiting_input"
-        ) {
-          return state;
-        }
+      // A stream update can be queued but not yet visible to loadSession.
+      if (
+        action.type === "REVALIDATE_SESSION" &&
+        !canApplyRevalidation(state.sessions[action.key], action.reconcileFrom)
+      ) {
+        return state;
       }
       const existing =
         state.sessions[action.key] ??
@@ -1892,12 +1898,6 @@ interface ChatContextValue {
   sidebarRefreshToken: number;
 }
 
-interface RunnerRecord {
-  key: string;
-  client: UnifiedTurnClient;
-  replyCommand?: { fingerprint: string; commandId: string };
-}
-
 const ChatCtx = createContext<ChatContextValue | null>(null);
 
 export function hydrateMessageAttachments(
@@ -2142,7 +2142,7 @@ export function ChatStateAdapterProvider({
   const [state, dispatch] = useReducer(reducer, initialState);
   const stateRef = useRef(initialState);
   const runtimeGeneration = useRef(0);
-  const runnersRef = useRef<Map<string, RunnerRecord>>(new Map());
+  const runnersRef = useRef(new Map<string, RunnerRecord>());
   const draftCounterRef = useRef(0);
   const retryTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
   // Tracks in-flight regenerate requests so we can restore the popped
@@ -2607,15 +2607,14 @@ export function ChatStateAdapterProvider({
         return existing;
       }
       const generation = runtimeGeneration.current;
-      const record: {
-        key: string;
-        client: UnifiedTurnClient;
-        replyCommand?: { fingerprint: string; commandId: string };
-      } = {
+      const record: RunnerRecord = {
         key,
+        frameCount: 0,
         client: new UnifiedTurnClient(
           (event) => {
-            if (generation === runtimeGeneration.current) handleRunnerEvent(record, event);
+            if (generation !== runtimeGeneration.current) return;
+            record.frameCount += 1;
+            handleRunnerEvent(record, event);
           },
           () => {
             if (generation !== runtimeGeneration.current) return;
@@ -2846,36 +2845,38 @@ export function ChatStateAdapterProvider({
   const loadSession = useCallback(
     async (
       sessionId: string,
-      options?: { signal?: AbortSignal; revalidate?: boolean },
+      options?: { signal?: AbortSignal; revalidate?: boolean; reconcileFrom?: SessionEntry },
     ) => {
       const generation = runtimeGeneration.current;
+      const reconcileFrom = options?.reconcileFrom;
+      const runner = reconcileFrom ? runnersRef.current.get(sessionId) : undefined;
+      const frameCount = runner?.frameCount;
       const session = await getSession(sessionId, options?.signal);
       if (options?.signal?.aborted || generation !== runtimeGeneration.current) return;
+      // Frames received during the fetch can still be queued for rendering.
+      if (reconcileFrom && (runner !== runnersRef.current.get(sessionId) || runner?.frameCount !== frameCount)) return;
       const key = session.session_id || session.id;
+      // Drop a stale response before hydrating it or asking for a replay.
+      if (
+        options?.revalidate &&
+        !canApplyRevalidation(stateRef.current.sessions[key], reconcileFrom)
+      ) {
+        return;
+      }
       const activeTurn = Array.isArray(session.active_turns)
         ? session.active_turns[0]
         : undefined;
-      if (options?.revalidate) {
-        // Background refresh of a session already on screen. Drop the whole
-        // snapshot — data *and* the re-subscribe below — once a turn is live
-        // locally: this tab is already receiving that turn's events, so
-        // re-subscribing from ``after_seq: 0`` would replay them on top of
-        // what we have, and the snapshot predates the turn anyway.
-        const local = stateRef.current.sessions[key];
-        if (
-          !local ||
-          local.isStreaming ||
-          local.status === "running" ||
-          String(local.status) === "waiting_input"
-        ) {
-          return;
-        }
-      } else {
-        // A parked ask_user turn has no persisted assistant row; its card
-        // exists only in the replay stream. Re-loading the session would
-        // replace the messages with a snapshot that cannot contain it.
-        const local = stateRef.current.sessions[key];
-        if (local && String(local.status) === "waiting_input") return local.messages;
+      // The current question lives in the stream. Only preserve it while
+      // the server still reports this same parked turn.
+      const local = stateRef.current.sessions[key];
+      if (
+        local?.activeTurnId &&
+        String(local.status) === "waiting_input" &&
+        String(session.status) === "waiting_input" &&
+        local.activeTurnId === (activeTurn?.turn_id || activeTurn?.id)
+      ) {
+        if (!options?.revalidate) dispatch({ type: "SELECT_SESSION", key });
+        return local.messages;
       }
       // Other conversations' opened traces go back to their previews, as on
       // any switch; this one's are moot, its messages are read afresh below.
@@ -2965,6 +2966,7 @@ export function ChatStateAdapterProvider({
       }
       dispatch({
         type: options?.revalidate ? "REVALIDATE_SESSION" : "LOAD_SESSION",
+        reconcileFrom,
         key,
         sessionId: key,
         title: session.title || "",
@@ -3125,10 +3127,12 @@ export function ChatStateAdapterProvider({
   // leaves the backend turn alive with replayable events.
   useEffect(() => {
     const CHECK_INTERVAL_MS = 10_000;
+    const attempts = new WeakMap<SessionEntry, { at: number; controller: AbortController }>();
 
     const timer = setInterval(() => {
       const timeoutSeconds = readStoredChatResponseTimeout();
       const idleTimeoutMs = timeoutSeconds * 1000;
+      const now = Date.now();
       const current = stateRef.current;
       for (const [key, session] of Object.entries(current.sessions)) {
         const decision = decideIdleTurnRecovery({
@@ -3140,7 +3144,7 @@ export function ChatStateAdapterProvider({
           activeTurnId: session.activeTurnId,
           lastSeq: session.lastSeq,
           updatedAt: session.updatedAt,
-          now: Date.now(),
+          now,
           idleTimeoutMs,
         });
         if (decision.kind === "none") continue;
@@ -3153,15 +3157,24 @@ export function ChatStateAdapterProvider({
           continue;
         }
 
-        // A local timeout cannot invent a terminal state. Mark the session as
-        // observed so the runtime/session reconciliation path can query the
-        // authoritative turn once the server supplies its id.
-        dispatch({ type: "STREAM_TOUCH", key });
+        if (decision.kind !== "reconcile" || key.startsWith("draft_")) continue;
+
+        // Back off without making a reconciliation request look like stream activity.
+        const previous = attempts.get(session);
+        if (previous && now - previous.at <= idleTimeoutMs) continue;
+        previous?.controller.abort();
+        const controller = new AbortController();
+        attempts.set(session, { at: now, controller });
+        void loadSession(key, {
+          revalidate: true, reconcileFrom: session, signal: controller.signal,
+        }).catch((reason) => {
+          if (!controller.signal.aborted) console.warn("Failed to reconcile an idle turn", reason);
+        });
       }
     }, CHECK_INTERVAL_MS);
 
     return () => clearInterval(timer);
-  }, [sendThroughRunner]);
+  }, [loadSession, sendThroughRunner]);
 
   const sendMessage = useCallback(
     async (
