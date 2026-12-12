@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { sha256 } from '../src/bundles.mjs';
 import { systemTar } from '../src/platform.mjs';
+import { pythonInstallArgs, verifyRuntimePython } from './lib/runtime-python.mjs';
 import { appRoot, loadTarget } from './lib/target.mjs';
 
 // Finder and Spotlight may write .DS_Store into a folder while it is being removed.
@@ -53,7 +54,7 @@ if (!assembleOnly) {
   run(systemTar(), ['-xf', path.join(target.local, 'source.tar'), '-C', build]);
   await writeFile(path.join(build, 'BUILD_COMMIT'), commit + '\n');
   run('uv', ['python', 'install', target.python.build, '--install-dir', path.join(target.local, 'python-downloads'), '--no-bin']);
-  run('uv', ['pip', 'install', '--break-system-packages', '--python', python, ...(target.pip ?? []), '-r', path.join(build, 'requirements/full.txt')]);
+  run('uv', pythonInstallArgs(python, build, target.pip));
   npm(['ci', '--legacy-peer-deps'], path.join(build, 'web'));
   npm(['run', 'build'], path.join(build, 'web'));
 }
@@ -66,6 +67,7 @@ for (const name of ['deeptutor', 'deeptutor_cli', 'assets', 'scripts', 'requirem
   });
 }
 await cp(pythonDirectory, path.join(runtime, 'python'), { recursive: true, verbatimSymlinks: true });
+verifyRuntimePython(path.join(runtime, target.layout.python));
 // Wheel-generated console scripts otherwise retain the builder's absolute path.
 // Windows launchers are .exe files; the runtime only ever calls python -m.
 if (!WINDOWS) {
