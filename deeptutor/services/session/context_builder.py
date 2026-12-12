@@ -525,6 +525,44 @@ class ContextBuilder:
             _provider_response_state_tokens(row) for row in messages
         )
 
+    def _first_fitting_suffix(
+        self,
+        groups: list[list[dict[str, Any]]],
+        summary: str,
+        route: dict[str, str] | None,
+        budget: int,
+    ) -> int:
+        """Index of the longest suffix of ``groups[1:]`` that fits, else the newest.
+
+        ``_model_tokens`` replays a suffix while it still holds a model turn and
+        falls back to the legacy text estimate once it does not. The two modes
+        disagree (replay drops completed thinking, for one), so suffix cost is
+        monotone within a mode but can jump up across the switch. Search each
+        mode separately, replay suffixes first because they are the longer ones.
+        """
+        last_modern = max(
+            (
+                index
+                for index, group in enumerate(groups)
+                if any(has_model_turn(row) for row in group)
+            ),
+            default=-1,
+        )
+        newest = len(groups) - 1
+        for low, high in ((1, min(last_modern, newest)), (max(last_modern + 1, 1), newest)):
+            end = high + 1
+            while low < end:
+                middle = (low + end) // 2
+                candidate = [row for group in groups[middle:] for row in group]
+                if self._model_tokens(candidate, summary, route) <= budget:
+                    end = middle
+                else:
+                    low = middle + 1
+            if low <= high:
+                return low
+        # Always retain the newest whole turn, even if it alone overflows.
+        return newest
+
     def _check_history_budget(self, token_count: int, budget: int) -> None:
         """Validate the final plan; exact-recall builders can defer until projection."""
         if token_count > budget:
@@ -903,14 +941,7 @@ class ContextBuilder:
             len(retained_groups) > 1
             and self._model_tokens(retained_rows, stored_summary, route) > budget
         ):
-            start, end = 1, len(retained_groups) - 1
-            while start < end:
-                middle = (start + end) // 2
-                candidate = [row for group in retained_groups[middle:] for row in group]
-                if self._model_tokens(candidate, stored_summary, route) <= budget:
-                    end = middle
-                else:
-                    start = middle + 1
+            start = self._first_fitting_suffix(retained_groups, stored_summary, route, budget)
             retained_rows = [row for group in retained_groups[start:] for row in group]
         final_tokens = self._model_tokens(retained_rows, stored_summary, route)
         replay = replay_history(retained_rows, stored_summary, route)
