@@ -312,6 +312,17 @@ class IncompleteReportError(RuntimeError):
     """A report stopped after some parts may already have reached the reader."""
 
 
+def _report_rejection_status(exc: Exception) -> int | None:
+    """Return a permanent client error without parsing or exposing the provider body."""
+    status = getattr(exc, "status_code", None)
+    if status is None:
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+    # Timeouts, conflicts, too-early requests, and rate limits can clear on retry.
+    if isinstance(status, int) and 400 <= status < 500 and status not in {408, 409, 425, 429}:
+        return status
+    return None
+
+
 # ---------------------------------------------------------------------------
 # ResearchPipeline
 # ---------------------------------------------------------------------------
@@ -1346,14 +1357,24 @@ class ResearchPipeline:
             f"{conclusion_number}. {self._t('labels.report_conclusion_part', default='Conclusion')}",
         ]
 
-        def incomplete_error(first_missing: int) -> IncompleteReportError:
+        def incomplete_error(first_missing: int, cause: Exception) -> IncompleteReportError:
+            parts = ", ".join(report_parts[first_missing:])
+            status = _report_rejection_status(cause)
+            if status is not None:
+                notice_template = self._t(
+                    "notices.report_rejected",
+                    default=(
+                        "The provider rejected the report request (HTTP {status}). "
+                        "Check the model and provider settings before retrying. "
+                        "Unwritten parts: {parts}."
+                    ),
+                )
+                return IncompleteReportError(notice_template.format(status=status, parts=parts))
             notice_template = self._t(
                 "notices.report_incomplete",
                 default="The report stopped before these parts could be written: {parts}. Retry to generate the full report.",
             )
-            return IncompleteReportError(
-                notice_template.format(parts=", ".join(report_parts[first_missing:]))
-            )
+            return IncompleteReportError(notice_template.format(parts=parts))
 
         section_texts: list[str] = []
 
@@ -1382,7 +1403,7 @@ class ResearchPipeline:
                 topic=topic, outline=outline, stream=stream, client=client
             )
         except Exception as exc:
-            raise incomplete_error(0) from exc
+            raise incomplete_error(0, exc) from exc
         if intro:
             section_texts.append(intro)
 
@@ -1404,7 +1425,7 @@ class ResearchPipeline:
                     client=client,
                 )
             except Exception as exc:
-                raise incomplete_error(section_index) from exc
+                raise incomplete_error(section_index, exc) from exc
             if body:
                 section_texts.append(body)
                 section_bodies.append(body)
@@ -1421,7 +1442,7 @@ class ResearchPipeline:
                 client=client,
             )
         except Exception as exc:
-            raise incomplete_error(section_count + 1) from exc
+            raise incomplete_error(section_count + 1, exc) from exc
         if conclusion:
             section_texts.append(conclusion)
 
@@ -1985,6 +2006,12 @@ class ResearchPipeline:
                     )
                     return body
             except Exception as exc:
+                # A prose-repair prompt cannot fix rejected request parameters.
+                if (
+                    _report_rejection_status(exc) is not None
+                    or getattr(exc, "retryable", None) is False
+                ):
+                    raise
                 last_reason = f"provider error: {type(exc).__name__}"
                 if attempt >= DEFAULT_REPORT_STEP_MAX_ATTEMPTS:
                     raise
