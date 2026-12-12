@@ -1666,11 +1666,11 @@ function ProfileFields({
             <ProviderIcon
               provider={providerValue}
               size={15}
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
+              className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2"
             />
           )}
           <select
-            className={`${selectClass} ${providerValue ? "pl-9" : ""}`}
+            className={`${selectClass} ${providerValue ? "ps-9" : ""}`}
             value={providerValue}
             aria-label={t("Provider")}
             disabled={isManagedCodex || Boolean(linkedConnection)}

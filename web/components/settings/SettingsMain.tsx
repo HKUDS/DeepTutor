@@ -75,7 +75,7 @@ export default function SettingsMain({ children }: { children: React.ReactNode }
       onClick={requestClose}
       className="flex min-w-0 items-center gap-2 justify-self-start rounded-md px-2.5 py-1.5 text-[13px] font-medium text-foreground outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-[var(--ring)] disabled:opacity-40"
     >
-      <ArrowLeft size={16} strokeWidth={1.7} className="shrink-0" />
+      <ArrowLeft size={16} strokeWidth={1.7} className="shrink-0 rtl:rotate-180" />
       <span className="truncate">{t('Back to app')}</span>
     </button>
   )
@@ -91,7 +91,7 @@ export default function SettingsMain({ children }: { children: React.ReactNode }
       onClick={requestClose}
       className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--muted-foreground)] outline-none transition-colors hover:bg-accent hover:text-[var(--foreground)] focus-visible:ring-2 focus-visible:ring-[var(--ring)] disabled:opacity-40"
     >
-      <ArrowLeft size={16} strokeWidth={1.7} />
+      <ArrowLeft size={16} strokeWidth={1.7} className="rtl:rotate-180" />
     </button>
   )
 

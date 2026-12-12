@@ -29,10 +29,51 @@ def _parse_language(language: str | None) -> str:
         return "it"
     if raw.replace("_", "-").split("-", 1)[0] == "hu" or raw in {"hungarian", "magyar"}:
         return "hu"
+    if normalized.split("-", 1)[0] == "ar" or normalized in {"arabic", "العربية"}:
+        return "ar"
     return "en"
 
 
 _MESSAGES: dict[str, dict[str, str]] = {
+    "ar": {
+        "api.content_required": "المحتوى مطلوب",
+        "api.invalid_channels_config": "إعدادات القنوات غير صالحة",
+        "api.partner_already_exists": "الرفيق الذكي '{name}' موجود بالفعل",
+        "api.partner_not_found": "لم يتم العثور على الرفيق الذكي",
+        "api.partner_not_found_or_not_running": "الرفيق الذكي غير موجود أو غير قيد التشغيل",
+        "api.partner_not_running": "الرفيق الذكي غير قيد التشغيل",
+        "api.partner_stopped_start_required": "الرفيق الذكي متوقف. شغّله قبل بدء المحادثة.",
+        "api.persona_already_exists": "الشخصية موجودة بالفعل: {name}",
+        "api.persona_name_required": "اسم الشخصية مطلوب",
+        "api.persona_not_found": "لم يتم العثور على الشخصية: {name}",
+        "api.soul_already_exists": "الشخصية '{name}' موجودة بالفعل",
+        "api.soul_content_empty": "محتوى الشخصية المخصصة فارغ",
+        "api.soul_library_not_found": "لم يتم العثور على الشخصية '{name}' في المكتبة",
+        "api.soul_not_found": "لم يتم العثور على الشخصية",
+        "api.tool_not_found": "لم يتم العثور على الأداة '{name}'",
+        "cli_apps.abi_mismatch": "ثُبِّت تطبيق سطر الأوامر {app!r} لبيئة {installed}، لكن بيئة التشغيل هذه تستخدم {current}. يجب على المسؤول إعادة تثبيته.",
+        "cli_apps.args_required": "تتطلب الأداة {tool} مصفوفة 'args'، بحيث يحتوي كل عنصر على وسيطة واحدة لسطر الأوامر.",
+        "cli_apps.entry_admin_only": "يتولى المسؤول تثبيت تطبيقات سطر الأوامر؛ اطلب منه إضافة هذا التطبيق.",
+        "cli_apps.install_in_progress": "يجري تثبيت هذا التطبيق بالفعل.",
+        "cli_apps.not_in_catalog": "لا يوجد تطبيق سطر أوامر باسم {id!r} في الكتالوج.",
+        "cli_apps.not_installed": "لم يعد تطبيق سطر الأوامر {app!r} مثبتًا في هذا النشر.",
+        "cli_apps.still_running": "لا يزال {app} قيد التشغيل ({seconds} ثانية)",
+        "mcp.configure_command_or_url": "الخادم {name!r}: اضبط أمرًا (stdio) أو عنوان URL.",
+        "mcp.configure_before_testing": "اضبط أمرًا (stdio) أو عنوان URL قبل الاختبار.",
+        "mcp.server_error": "الخادم {name!r}: {error}",
+        "mcp.server_missing": "لا يوجد خادم باسم {name!r} في قائمتك.",
+        "mcp.not_oauth": "لا يستخدم هذا الخادم OAuth؛ أدخل بيانات اعتماد بدلًا من ذلك.",
+        "mcp.oauth_callback_incomplete": "استجابة التفويض غير مكتملة.",
+        "mcp.oauth_callback_unknown": "انتهت صلاحية هذا التفويض أو اكتمل بالفعل. ابدأه من جديد.",
+        "mcp.oauth_done": "تم التفويض. يمكنك إغلاق علامة التبويب هذه.",
+        "mcp.oauth_failed": "فشل التفويض.",
+        "mcp.catalog_entry_missing": "لا توجد خدمة MCP باسم {id!r} في الكتالوج.",
+        "mcp.entry_admin_only": "تعمل هذه الخدمة كأمر محلي، ولا يمكن إضافتها إلا بواسطة المسؤول.",
+        "mcp.tool_not_available": "هذه الأداة غير متاحة في هذه المحادثة. لا يمكن استدعاء سوى الأدوات المدرجة في الموجّه.",
+        "sandbox.command_blocked": "خطأ: حُظر الأمر بواسطة آلية الحماية (نمط خطير).",
+        "sandbox.disabled_for_account": "تنفيذ الشفرة معطّل لحسابك.",
+        "sandbox.no_backend": "لا توجد بيئة خلفية متاحة للتنفيذ المعزول",
+    },
     "it": {
         "api.content_required": "Il contenuto è obbligatorio",
         "api.invalid_channels_config": "Configurazione dei canali non valida",

@@ -20,6 +20,8 @@ export function initI18n(language?: unknown) {
     resources,
     lng: normalizeLanguage(language),
     fallbackLng: "en",
+    // Bundle keys and APP_LANGUAGES use lowercase codes, including zh-tw.
+    lowerCaseLng: true,
     // Use a single default namespace to keep lookups simple.
     // We intentionally keep keySeparator disabled so keys like "Generating..." remain valid.
     // nsSeparator too: keys like "Query:" or "http://localhost:8080" would otherwise split as ns:key.
@@ -40,6 +42,11 @@ export function initI18n(language?: unknown) {
 
 export async function ensureLanguage(language: AppLanguage) {
   if (i18n.hasResourceBundle(language, "app")) return;
+
+  if (language === "ar") {
+    const arApp = (await import("@/locales/ar/app.json")).default;
+    i18n.addResourceBundle("ar", "app", arApp, true, true);
+  }
 
   if (language === "zh") {
     const zhApp = (await import("@/locales/zh/app.json")).default;

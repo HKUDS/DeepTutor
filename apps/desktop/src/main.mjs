@@ -68,6 +68,7 @@ const MORE_LANGUAGES = [
   { code: 'tr', label: 'Türkçe' },
   { code: 'it', label: 'Italiano' },
   { code: 'hu', label: 'Magyar' },
+  { code: 'ar', label: 'العربية' },
 ];
 
 const SUPPORTED_LANGUAGES = new Set([

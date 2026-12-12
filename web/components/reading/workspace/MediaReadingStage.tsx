@@ -886,7 +886,7 @@ export function MediaReadingStage({
                 <span className="sr-only">{t("Search transcript")}</span>
                 <Search
                   size={11}
-                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)]"
+                  className="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)]"
                 />
                 <input
                   type="search"
@@ -911,7 +911,7 @@ export function MediaReadingStage({
                       moveTranscriptMatch(event.shiftKey ? -1 : 1);
                     }
                   }}
-                  className="h-8 w-full rounded-lg bg-[var(--muted)]/60 pl-8 pr-2 text-[10.5px] outline-none transition-colors focus:bg-[var(--background)] focus:shadow-[0_0_0_1px_color-mix(in_srgb,var(--primary)_40%,transparent)]"
+                  className="h-8 w-full rounded-lg bg-[var(--muted)]/60 ps-8 pe-2 text-[10.5px] outline-none transition-colors focus:bg-[var(--background)] focus:shadow-[0_0_0_1px_color-mix(in_srgb,var(--primary)_40%,transparent)]"
                 />
               </label>
               {!!normalizedTranscriptQuery && (

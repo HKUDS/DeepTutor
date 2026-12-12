@@ -345,14 +345,14 @@ export default function KnowledgeHome({
               {kbs.length > 6 && (
                 <div className="relative w-full min-[420px]:w-48">
                   <Search
-                    className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted-foreground)]"
+                    className="pointer-events-none absolute start-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted-foreground)]"
                     aria-hidden
                   />
                   <input
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
                     placeholder={t("Search knowledge bases…")}
-                    className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] py-1.5 pl-8 pr-3 text-[12px] text-[var(--foreground)] outline-none transition-colors placeholder:text-[var(--muted-foreground)] focus:border-[var(--foreground)]/25"
+                    className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] py-1.5 ps-8 pe-3 text-[12px] text-[var(--foreground)] outline-none transition-colors placeholder:text-[var(--muted-foreground)] focus:border-[var(--foreground)]/25"
                   />
                 </div>
               )}

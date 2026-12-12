@@ -6949,5 +6949,6 @@
   "No text was found in this PDF. For a scan, run OCR first.": "Aucun texte trouvé dans ce PDF. Pour un document numérisé, utilisez d’abord la reconnaissance de caractères (OCR).",
   "Code repair timeout per attempt (seconds)": "Délai par correction de code (secondes)",
   "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "Chaque correction est chronométrée séparément, même pendant la réponse du modèle. Par défaut : 180 secondes ; plage : 1–3600. S’applique aux rendus suivants.",
-  "Enter a whole number between 1 and 3600 seconds for code repair.": "Saisissez un nombre entier entre 1 et 3600 secondes pour la correction du code."
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "Saisissez un nombre entier entre 1 et 3600 secondes pour la correction du code.",
+  "language.arabic": "العربية"
 }

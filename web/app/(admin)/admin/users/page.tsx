@@ -366,7 +366,7 @@ export default function AdminUsersPage() {
             <div className="relative flex-1">
               <Search
                 size={14}
-                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)]"
+                className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)]"
               />
               <input
                 type="search"
@@ -374,7 +374,7 @@ export default function AdminUsersPage() {
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder={t("Search users…")}
                 aria-label={t("Search users")}
-                className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] py-2 pl-9 pr-3 text-sm
+                className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] py-2 ps-9 pe-3 text-sm
                            text-[var(--foreground)] placeholder:text-[var(--muted-foreground)]/70
                            outline-none focus:border-[var(--ring)] transition-colors"
               />
