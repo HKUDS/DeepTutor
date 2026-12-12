@@ -165,7 +165,9 @@ def test_run_app_sends_a_literal_argv_and_no_host_secrets(
     request = fake_service.run.await_args.args[0]
     assert request.argv == (str(console), "--name", "two words", "; echo no")
     assert request.argv[1:] == tuple(args)
-    assert request.env["PATH"].split(pathsep)[0] == str(console.parent)
+    # ``console.parent`` is a host-absolute path, so comparing the first split
+    # segment breaks on Windows ("C:" is itself a separator-looking prefix).
+    assert request.env["PATH"].startswith(str(console.parent) + pathsep)
     assert Mount(host_path=str(envdir), sandbox_path=str(envdir)) in request.mounts
     assert "OPENAI_API_KEY" not in request.env
     assert "fixture-secret-value" not in "".join(request.env.values())

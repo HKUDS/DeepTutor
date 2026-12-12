@@ -155,7 +155,10 @@ def test_install_tree_skips_disallowed_files_and_rejects_symlinks(
     assert svc.read_skill_file("demo", "references/ok.md") == "fine"
 
     pkg2 = _make_package(tmp_path / "pkg2", frontmatter="name: demo2\ndescription: d")
-    (pkg2 / "link.md").symlink_to(pkg2 / "SKILL.md")
+    try:
+        (pkg2 / "link.md").symlink_to(pkg2 / "SKILL.md")
+    except OSError as exc:
+        pytest.skip(f"symlink creation is not available on this host: {exc}")
     with pytest.raises(SkillImportError):
         svc.install_tree(pkg2)
     assert not (svc.root / "demo2").exists()  # staged tree never lands

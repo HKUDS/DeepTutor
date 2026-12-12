@@ -255,7 +255,10 @@ def test_source_access_is_bounded_to_managed_kb(textbook, tmp_path):
     kb, source, _, _ = textbook
     outside = tmp_path / "private.pdf"
     outside.write_bytes(source.read_bytes())
-    (source.parent / "link.pdf").symlink_to(outside)
+    try:
+        (source.parent / "link.pdf").symlink_to(outside)
+    except OSError as exc:
+        pytest.skip(f"symlink creation is not available on this host: {exc}")
     for path in ("../private.pdf", str(outside), "link.pdf"):
         with pytest.raises(ValueError):
             page_image(kb, path, 1)

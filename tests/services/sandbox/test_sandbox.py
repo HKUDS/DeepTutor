@@ -103,7 +103,9 @@ def test_bwrap_mounts_only_the_active_virtualenv_read_only(tmp_path) -> None:
     assert (resolved_venv, resolved_venv) in ro_binds
     assert (str(workspace.resolve()), str(workspace.resolve())) not in ro_binds
     assert env["VIRTUAL_ENV"] == resolved_venv
-    assert env["PATH"] == f"{resolved_venv}/bin:/custom/bin:/usr/bin"
+    # The bwrap argv is executed inside the sandbox, where PATH is always
+    # ':'-separated; the venv path itself keeps the building host's layout.
+    assert env["PATH"] == f"{Path(resolved_venv) / 'bin'}:/custom/bin:/usr/bin"
 
 
 def test_bwrap_mounts_only_the_uv_python_runtime_roots(
@@ -115,7 +117,10 @@ def test_bwrap_mounts_only_the_uv_python_runtime_roots(
     runtime_alias = tmp_path / "uv" / "cpython-3.12-linux-x86_64"
     (runtime / "bin").mkdir(parents=True)
     (runtime / "lib").mkdir()
-    runtime_alias.symlink_to(runtime, target_is_directory=True)
+    try:
+        runtime_alias.symlink_to(runtime, target_is_directory=True)
+    except OSError as exc:
+        pytest.skip(f"directory symlinks are not permitted here: {exc}")
 
     monkeypatch.setattr("sys.prefix", str(venv))
     monkeypatch.setattr("sys.base_prefix", str(runtime))
@@ -506,17 +511,22 @@ def test_runner_server_rejects_workdir_outside_allowed_roots(
     allowed.mkdir()
     monkeypatch.setattr(server, "_ALLOWED_WORKDIR_ROOTS", [str(allowed)])
 
-    outside = server.execute({"command": "true", "workdir": str(tmp_path / "elsewhere")})
+    # ``true`` is not a command on Windows; the interpreter always is.
+    ok_command = f'"{sys.executable}" -c pass'
+    outside = server.execute({"command": ok_command, "workdir": str(tmp_path / "elsewhere")})
     assert "outside the shared workspace roots" in outside["error"]
 
     # Symlinks that point out of the allowed tree must not slip through.
     sneaky = allowed / "link"
-    sneaky.symlink_to(tmp_path)
-    via_link = server.execute({"command": "true", "workdir": str(sneaky)})
+    try:
+        sneaky.symlink_to(tmp_path, target_is_directory=True)
+    except OSError as exc:
+        pytest.skip(f"symlink creation is not permitted here: {exc}")
+    via_link = server.execute({"command": ok_command, "workdir": str(sneaky)})
     assert "outside the shared workspace roots" in via_link["error"]
 
     inside = server.execute(
-        {"command": "true", "workdir": str(allowed), "limits": {"timeout_s": 5}}
+        {"command": ok_command, "workdir": str(allowed), "limits": {"timeout_s": 5}}
     )
     assert inside["error"] == ""
     assert inside["exit_code"] == 0

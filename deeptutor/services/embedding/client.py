@@ -80,8 +80,12 @@ class EmbeddingClient:
         if delay <= 0:
             return
         async with EmbeddingClient._hold_spacing_lock():
-            remaining = delay - (monotonic() - EmbeddingClient._last_request_monotonic)
-            if remaining > 0:
+            # Sleep again if the platform timer granularity (Windows ~15.6 ms)
+            # woke us early, so the configured spacing is a floor, not a hint.
+            while True:
+                remaining = delay - (monotonic() - EmbeddingClient._last_request_monotonic)
+                if remaining <= 0:
+                    break
                 await asyncio.sleep(remaining)
             EmbeddingClient._last_request_monotonic = monotonic()
 

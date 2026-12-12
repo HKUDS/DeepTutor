@@ -89,9 +89,15 @@ def test_sqlite_store_migrates_legacy_chat_history_db(tmp_path: Path) -> None:
         service._user_data_dir = tmp_path / "data" / "user"
         legacy_db = tmp_path / "data" / "chat_history.db"
         legacy_db.parent.mkdir(parents=True, exist_ok=True)
-        with sqlite3.connect(legacy_db) as conn:
+        conn = sqlite3.connect(legacy_db)
+        try:
             conn.execute("CREATE TABLE legacy (id INTEGER PRIMARY KEY)")
             conn.commit()
+        finally:
+            # ``with sqlite3.connect(...)`` commits but does not close; a move
+            # of a still-open SQLite file fails on Windows, where the fallback
+            # deliberately leaves the legacy DB in place.
+            conn.close()
 
         store = SQLiteSessionStore()
 

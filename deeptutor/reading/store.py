@@ -1592,6 +1592,12 @@ def _safe_filename(name: str, *, fallback: str) -> str:
 def _guess_mime(filename: str) -> str:
     import mimetypes
 
+    # Windows resolves some extensions through registry keys that disagree with
+    # the IANA type (".epub" becomes "application/epub"), so pin the ones the
+    # viewer depends on before consulting the platform table.
+    suffix = Path(filename).suffix.lower()
+    if suffix == ".epub":
+        return "application/epub+zip"
     mime, _ = mimetypes.guess_type(filename)
     return mime or "application/octet-stream"
 

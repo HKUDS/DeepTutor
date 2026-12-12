@@ -195,7 +195,10 @@ def test_export_checksums_and_symlink_exclusion(account, tmp_path):
         assert "notes.txt" in manifest["sha256"]["book"]
     secret = tmp_path / "outside.txt"
     secret.write_text("outside")
-    (root / "link").symlink_to(secret)
+    try:
+        (root / "link").symlink_to(secret)
+    except OSError as exc:
+        pytest.skip(f"symlink creation is not available on this host: {exc}")
     assert next(row for row in discover()["features"] if row["feature"] == "book")["error"]
     with pytest.raises(WorkspaceError, match="Symbolic"):
         export_data("", ["book"])
@@ -482,18 +485,29 @@ def test_initialized_empty_feature_can_receive_migration(account):
     target = account.create_workspace("Empty initialized")["workspace_id"]
     source = get_path_service().get_workspace_dir() / "reading"
     source.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(source / "_catalog.sqlite3") as conn:
+    conn = sqlite3.connect(source / "_catalog.sqlite3")
+    try:
         conn.execute("CREATE TABLE materials(id TEXT PRIMARY KEY)")
         conn.execute("INSERT INTO materials VALUES ('material')")
+        conn.commit()
+    finally:
+        conn.close()
     with workspace_context(target):
         destination = get_path_service().get_workspace_dir() / "reading"
         destination.mkdir(parents=True, exist_ok=True)
-        with sqlite3.connect(destination / "_catalog.sqlite3") as conn:
+        conn = sqlite3.connect(destination / "_catalog.sqlite3")
+        try:
             conn.execute("CREATE TABLE materials(id TEXT PRIMARY KEY)")
+            conn.commit()
+        finally:
+            conn.close()
     assert not preview("", target, ["reading"])["blockers"]
     assert migrate_data("", target, ["reading"])["status"] == "completed"
-    with sqlite3.connect(destination / "_catalog.sqlite3") as conn:
+    conn = sqlite3.connect(destination / "_catalog.sqlite3")
+    try:
         assert conn.execute("SELECT id FROM materials").fetchone() == ("material",)
+    finally:
+        conn.close()
 
 
 def test_explicit_outputs_include_files_without_sessions(account):
@@ -583,11 +597,11 @@ async def test_corrupt_book_manifest_and_feature_json_are_skipped_with_warnings(
         assert cited["id"] in ids
         assert notebook_chat["id"] in ids
         assert any("book_corrupt/manifest.json" in message for message in warnings)
-        assert any(str(notebook_dir / "corrupt.json") in message for message in warnings)
+        assert any((notebook_dir / "corrupt.json").as_posix() in message for message in warnings)
         assert not any("payload" in message for message in warnings)
         logged = [record.getMessage() for record in caplog.records]
         assert any("book_corrupt/manifest.json" in message for message in logged)
-        assert any(str(notebook_dir / "corrupt.json") in message for message in logged)
+        assert any((notebook_dir / "corrupt.json").as_posix() in message for message in logged)
 
 
 @pytest.mark.asyncio

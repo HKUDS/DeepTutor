@@ -73,16 +73,18 @@ async def test_knowledge_task_stream_emits_process_log_sse_event():
 @pytest.mark.asyncio
 async def test_knowledge_task_stream_keeps_idle_sse_connection_alive():
     manager = KnowledgeTaskStreamManager()
-    manager._HEARTBEAT_SECONDS = 0.01
+    # Windows' event-loop timer granularity is ~15.6 ms; a 10 ms heartbeat
+    # would time out before the queued log event is even scheduled.
+    manager._HEARTBEAT_SECONDS = 0.1
     manager.ensure_task("task-idle")
 
     stream = manager.stream("task-idle")
     try:
-        heartbeat = await asyncio.wait_for(anext(stream), timeout=0.2)
+        heartbeat = await asyncio.wait_for(anext(stream), timeout=1.0)
         assert heartbeat == ": keep-alive\n\n"
 
         manager.emit_log("task-idle", "Indexing resumed")
-        event = await asyncio.wait_for(anext(stream), timeout=0.2)
+        event = await asyncio.wait_for(anext(stream), timeout=1.0)
         assert "event: process_log" in event
         assert "Indexing resumed" in event
     finally:

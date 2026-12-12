@@ -829,6 +829,14 @@ async def test_closed_stdout_does_not_wait_for_process_exit(monkeypatch):
 
 
 @_requires_subprocess
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason=(
+        "Windows pipes do not report EOF while the child is still alive, so a "
+        "closed-stdout-but-running agent is not representable; the in-memory "
+        "variant above covers the same bounded-teardown path."
+    ),
+)
 async def test_real_agent_with_closed_stdout_is_reaped(monkeypatch):
     from deeptutor.services.subagent import acp
 

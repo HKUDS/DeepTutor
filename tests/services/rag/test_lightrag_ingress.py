@@ -142,7 +142,10 @@ def test_bundle_payload_rejects_a_symlinked_parent(tmp_path: Path) -> None:
     markdown = staged.bundle_dir / "markdown.utf8"
     markdown.unlink()
     nested = staged.bundle_dir / "nested"
-    nested.symlink_to(outside, target_is_directory=True)
+    try:
+        nested.symlink_to(outside, target_is_directory=True)
+    except OSError as exc:
+        pytest.skip(f"symlink creation is not available on this host: {exc}")
     manifest = json.loads(staged.manifest_path.read_text(encoding="utf-8"))
     manifest["markdown"]["path"] = "nested/payload"
     staged.manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
@@ -164,7 +167,10 @@ def test_source_and_assets_reject_links(tmp_path: Path) -> None:
     assets = tmp_path / "assets"
     assets.mkdir()
     (assets / "outside.png").write_bytes(b"image")
-    (assets / "link.png").symlink_to(assets / "outside.png")
+    try:
+        (assets / "link.png").symlink_to(assets / "outside.png")
+    except OSError as exc:
+        pytest.skip(f"symlink creation is not available on this host: {exc}")
     with pytest.raises(ingress.IngressError, match="symbolic link"):
         ingress.freeze_document(tmp_path / "version-symlink", ordinary, _structured(assets))
 

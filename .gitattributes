@@ -16,3 +16,8 @@ docker-compose.*.yml text eol=lf
 *.toml text eol=lf
 *.cfg text eol=lf
 *.ini text eol=lf
+# cmd.exe scans batch files line by line and misses ":label" targets in
+# LF-only files ("The system cannot find the batch label specified"), so the
+# Windows launchers must keep CRLF in the working tree.
+*.bat text eol=crlf
+*.cmd text eol=crlf
