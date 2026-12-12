@@ -220,6 +220,21 @@ test("a turn already down to its preview is left alone", () => {
   );
 });
 
+test("opaque PocketBase ids settle by string identity", () => {
+  assert.equal(
+    traceSettleAction(
+      {
+        id: "pb0001",
+        role: "assistant",
+        events: [event("done")],
+        trace: { turn_id: "t1", total: 1 },
+      },
+      "pb0001",
+    ),
+    "keep",
+  );
+});
+
 test("nothing is compacted on the strength of a message with no turn", () => {
   assert.equal(traceSettleAction(assistant(5, [event("done")]), 7), "skip");
   assert.equal(

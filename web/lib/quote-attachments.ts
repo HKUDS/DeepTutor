@@ -9,6 +9,8 @@
  * of the question instead of filing it as a document.
  */
 
+import { truncateAtCodePointBoundary } from "@/lib/text-codepoints";
+
 export const QUOTE_ATTACHMENT_TYPE = "quote";
 export const QUOTE_ATTACHMENT_FILENAME = "quote.md";
 const QUOTE_MIME_TYPE = "text/markdown";
@@ -57,7 +59,7 @@ function base64ToUtf8(value: string): string {
 
 /** A composer attachment holding ``text``; null when there is nothing to quote. */
 export function quoteAttachment(text: string): QuotePendingAttachment | null {
-  const body = text.trim().slice(0, MAX_QUOTE_LENGTH);
+  const body = truncateAtCodePointBoundary(text.trim(), MAX_QUOTE_LENGTH);
   if (!body) return null;
   return {
     type: QUOTE_ATTACHMENT_TYPE,

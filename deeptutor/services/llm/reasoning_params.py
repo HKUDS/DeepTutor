@@ -23,6 +23,31 @@ _THINKING_STYLE_MAP = {
 # provider-native thinking controls for backwards compatibility; OpenRouter
 # receives the canonical ``none`` value below.
 THINKING_OFF_EFFORTS = frozenset({"none", "minimal", "minimum"})
+_FORCED_THINKING_MODELS = frozenset(
+    {
+        "glm-5.3",
+        "glm-5.3-flash",
+        "glm-5.3-flashx",
+        "glm-5.3-flashx-legal",
+        "glm-5.3-prime",
+        "glm-5.4",
+    }
+)
+_FORCED_THINKING_EFFORT_MAP = {
+    "low": "low",
+    "medium": "high",
+    "high": "high",
+    "xhigh": "max",
+    "max": "max",
+}
+
+
+def is_forced_thinking_model(model_name: str) -> bool:
+    """Whether *model_name* is a documented forced-thinking model (low/high/max only)."""
+    model_id = model_name.strip().lower().rsplit("/", 1)[-1]
+    return model_id in _FORCED_THINKING_MODELS
+
+
 _PROVIDER_THINKING_STYLES = {
     "deepseek": "thinking_type",
     "volcengine": "thinking_type",
@@ -220,13 +245,21 @@ def build_openai_compatible_reasoning_kwargs(
         minimax = minimax_reasoning_kwargs(model_name, (reasoning_effort or "").strip().lower())
         if minimax is not None:
             return minimax
-    if provider_name == "zhipu" and (
-        model_name.lower() == "glm-5.3" or model_name.lower().endswith("/glm-5.3")
-    ):
-        # GLM-5.3 always thinks and uses multi-level reasoning_effort (low/high/max);
-        # sending thinking.type=disabled is rejected with HTTP 400.
+    if is_forced_thinking_model(model_name):
+        # Forced-thinking GLM-5.3/5.4 models reject thinking.type=disabled and
+        # effort="none", accept only low/high/max, and default to max when
+        # omitted. Map explicit off requests to "low", and map saved medium/xhigh
+        # to high/max so they do not silently fall back to the max default.
         effort = (reasoning_effort or "").strip().lower()
-        return {"reasoning_effort": effort} if effort in {"low", "high", "max"} else {}
+        if effort in THINKING_OFF_EFFORTS:
+            mapped_effort: str | None = "low"
+        else:
+            mapped_effort = _FORCED_THINKING_EFFORT_MAP.get(effort)
+        if not mapped_effort:
+            return {}
+        if provider_name == "openrouter":
+            return {"extra_body": {"reasoning": {"effort": mapped_effort}}}
+        return {"reasoning_effort": mapped_effort}
     if (
         provider_name == "openrouter"
         and model_name.lower() == "minimax/minimax-m3.1-flash:free"
@@ -502,7 +535,7 @@ def resolve_reasoning_control(
     if (
         resolved_provider in _OPENAI_MULTI_LEVEL_PROVIDERS
         or resolved_provider in {"custom", "zhipu"}
-    ) and (model_name == "glm-5.3" or model_name.endswith("/glm-5.3")):
+    ) and is_forced_thinking_model(model_name):
         return {"mode": "levels", "levels": ["low", "high", "max"]}
 
     if resolved_provider in _OPENAI_MULTI_LEVEL_PROVIDERS:
@@ -605,6 +638,7 @@ __all__ = [
     "build_openai_compatible_reasoning_kwargs",
     "default_reasoning_effort_for",
     "has_reasoning_kwargs",
+    "is_forced_thinking_model",
     "resolve_reasoning_control",
     "strip_reasoning_kwargs",
 ]

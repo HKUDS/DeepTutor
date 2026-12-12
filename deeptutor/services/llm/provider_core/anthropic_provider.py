@@ -14,10 +14,10 @@ import secrets
 import string
 from typing import Any
 
-import json_repair
-
 from deeptutor.services.llm.provider_core.base import LLMProvider, LLMResponse, ToolCallRequest
+from deeptutor.services.llm.provider_core.tool_arguments import load_tool_arguments
 from deeptutor.services.llm.reasoning_params import minimax_reasoning_kwargs
+from deeptutor.services.llm.stream_timeout import get_stream_idle_timeout_seconds
 from deeptutor.services.llm.types import CONTEXT_LENGTH_EXCEEDED_FINISH
 from deeptutor.services.provider_registry import ANTHROPIC_EFFORT_BASED_FAMILIES
 from deeptutor.services.session.provider_response_state import (
@@ -287,7 +287,7 @@ class AnthropicProvider(LLMProvider):
             func = tc.get("function", {})
             args = func.get("arguments", "{}")
             if isinstance(args, str):
-                args = json_repair.loads(args)
+                args = load_tool_arguments(args)
             blocks.append(
                 {
                     "type": "tool_use",
@@ -680,7 +680,7 @@ class AnthropicProvider(LLMProvider):
         ):
             extra_kwargs.pop(key, None)
         kwargs.update({k: v for k, v in extra_kwargs.items() if v is not None})
-        idle_timeout_s = 90
+        idle_timeout_s = get_stream_idle_timeout_seconds()
         try:
             async with self._client.messages.stream(**kwargs) as stream:
                 # The SDK's accumulated message can be returned after EOF

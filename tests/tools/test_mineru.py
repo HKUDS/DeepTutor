@@ -79,6 +79,7 @@ def test_parse_pdf_to_workdir_dispatches_local(
         (Path(base) / Path(p).stem).mkdir(parents=True, exist_ok=True)
         return LocalParseResult.success()
 
+    monkeypatch.setattr(mineru_backend, "local_cli_probe", lambda: {"found": False})
     monkeypatch.setattr(mineru_backend, "parse_document_with_mineru_result", fake_local)
 
     workdir = mineru_backend.parse_pdf_to_workdir(pdf, out, config=MinerUConfig(mode="local"))
@@ -90,6 +91,7 @@ def test_parse_pdf_to_workdir_local_failure_raises(
 ) -> None:
     pdf = tmp_path / "exam.pdf"
     pdf.write_bytes(b"%PDF-1.4")
+    monkeypatch.setattr(mineru_backend, "local_cli_probe", lambda: {"found": False})
     monkeypatch.setattr(
         mineru_backend,
         "parse_document_with_mineru_result",
@@ -137,6 +139,7 @@ def test_parse_document_to_workdir_dispatches_office_local(
         (Path(base) / Path(path).stem).mkdir(parents=True, exist_ok=True)
         return LocalParseResult.success()
 
+    monkeypatch.setattr(mineru_backend, "local_cli_probe", lambda: {"found": False})
     monkeypatch.setattr(mineru_backend, "parse_document_with_mineru_result", fake_local)
 
     workdir = mineru_backend.parse_document_to_workdir(docx, out, config=MinerUConfig(mode="local"))
@@ -304,6 +307,67 @@ def test_document_parser_passes_docx_to_current_mineru_cli(
     assert local_parser.parse_document_with_mineru(str(source), str(out), cli_command="mineru")
     assert captured["cmd"][:3] == ["mineru", "-p", str(source.resolve())]
     assert (out / "lesson" / "lesson.md").exists()
+
+
+def test_parse_local_forwards_configured_options_to_mineru_3_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from deeptutor.services.parsing.engines.mineru import local as local_parser
+
+    source = tmp_path / "exam.pdf"
+    source.write_bytes(b"%PDF-1.4")
+    cli = tmp_path / "mineru.exe"
+    cli.touch()
+    cli.chmod(0o755)
+    captured: dict[str, list[str]] = {}
+
+    def fake_version(cmd, **_kwargs):
+        assert cmd == [str(cli), "--version"]
+        return SimpleNamespace(
+            returncode=0, stdout="Loading...\nmineru.exe, version 3.4.5\n", stderr=""
+        )
+
+    @contextmanager
+    def fake_cli_process(cmd, log_path, env):
+        captured["cmd"] = list(cmd)
+        target = Path(cmd[cmd.index("-o") + 1]) / "exam"
+        target.mkdir(parents=True)
+        (target / "exam.md").write_text("# parsed", encoding="utf-8")
+        log_path.write_text("", encoding="utf-8")
+        yield SimpleNamespace(poll=lambda: 0)
+
+    # Keep both parsing layers real; replace only the external CLI interactions.
+    monkeypatch.setattr(local_parser.subprocess, "run", fake_version)
+    monkeypatch.setattr(local_parser, "cli_process", fake_cli_process)
+
+    workdir = mineru_backend.parse_document_to_workdir(
+        source,
+        tmp_path / "out",
+        config=MinerUConfig(
+            mode="local",
+            local_cli_path=str(cli),
+            model_version="pipeline",
+            is_ocr=True,
+            enable_formula=False,
+            enable_table=True,
+            language="zh-CN",
+        ),
+    )
+
+    assert captured["cmd"][:3] == [str(cli), "-p", str(source.resolve())]
+    assert captured["cmd"][5:] == [
+        "-b",
+        "pipeline",
+        "-f",
+        "false",
+        "-t",
+        "true",
+        "-m",
+        "ocr",
+        "-l",
+        "ch",
+    ]
+    assert (workdir / "exam.md").read_text(encoding="utf-8") == "# parsed"
 
 
 def test_document_parser_rejects_legacy_magic_pdf_for_office(
@@ -719,3 +783,23 @@ def test_parse_cloud_failed_state_raises(tmp_path: Path, monkeypatch: pytest.Mon
             timeout=10,
         )
     assert "corrupt pdf" in str(exc.value)
+
+
+def test_local_cli_options_are_version_and_backend_specific(monkeypatch, tmp_path):
+    executable = tmp_path / "mineru"
+    executable.touch()
+    command = str(executable)
+    options = mineru_backend._local_parse_options
+    config = MinerUConfig(language="not-a-language", is_ocr=True)
+    for version in ("", "2.6.1", "unrecognized"):
+        mineru_backend._cli_major_version.cache_clear()
+        monkeypatch.setattr(mineru_backend, "local_cli_version", lambda _cmd, v=version: v)
+        assert options(command, config) == []
+    mineru_backend._cli_major_version.cache_clear()
+    monkeypatch.setattr(mineru_backend, "local_cli_version", lambda _cmd: "3.4.5")
+    assert options("magic-pdf", config) == []
+    with pytest.raises(MinerUError, match="Unsupported local MinerU OCR language"):
+        options(command, config)
+    vlm = MinerUConfig(model_version="vlm", language="zh", is_ocr=True)
+    assert options(command, vlm) == ["-b", "vlm-auto-engine", "-f", "true", "-t", "true"]
+    assert "-l" not in options(command, MinerUConfig(language="auto"))

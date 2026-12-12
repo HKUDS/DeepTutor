@@ -7,6 +7,8 @@
 # ============================================
 # Runtime data (knowledge bases, partner workspaces, memory, etc.)
 data/
+!docs/data/
+!docs/data/**
 /multi-user/
 # Public user documentation lives in docs/; developer/agent docs live in docs-for-dev/.
 # Keep obsolete local notes and downloaded references out of the repository.
@@ -94,9 +96,9 @@ web/pnpm-workspace.yaml
 .next/
 # Custom distDir builds (DEEPTUTOR_NEXT_DIST_DIR / parallel dev servers)
 web/.next-*/
-# PDF.js decoder files are copied from node_modules for local/dev and release
-# builds; they are dependency-generated assets, not source files.
+# Viewer assets are copied from node_modules for development and release builds.
 web/public/pdfjs/
+web/public/katex/
 # Per-process TypeScript configs used by isolated build/typecheck wrappers
 web/tsconfig.deeptutor-*.json
 # Temporary Next.js dist roots created by isolated build/test runs
@@ -109,6 +111,11 @@ out/
 .open-next/
 .wrangler/
 .vite/
+.astro/
+docs/node_modules/
+docs/dist/
+docs/.astro/
+docs/.wrangler/
 
 # Yarn / Plug'n'Play
 .pnp

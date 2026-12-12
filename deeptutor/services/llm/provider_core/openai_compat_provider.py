@@ -18,7 +18,6 @@ import time
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-import json_repair
 from loguru import logger
 from openai import AsyncOpenAI
 
@@ -47,6 +46,7 @@ from deeptutor.services.llm.provider_core.openai_responses import (
 )
 from deeptutor.services.llm.provider_core.openai_stream import managed_openai_stream
 from deeptutor.services.llm.provider_core.response_recovery import guarded_responses
+from deeptutor.services.llm.provider_core.tool_arguments import load_tool_arguments
 from deeptutor.services.llm.reasoning_params import (
     build_openai_compatible_reasoning_kwargs,
     has_reasoning_kwargs,
@@ -57,6 +57,7 @@ from deeptutor.services.llm.request_compat import (
     is_forced_tool_choice_unsupported,
     is_response_format_unsupported,
 )
+from deeptutor.services.llm.stream_timeout import get_stream_idle_timeout_seconds
 from deeptutor.services.llm.usage_frame import usage_breakdown
 from deeptutor.services.provider_registry import model_overrides_for, normalize_wire_api
 from deeptutor.services.session.provider_response_state import (
@@ -109,12 +110,32 @@ def _tool_call_slot(buffers: dict[int, dict[str, Any]], tc_delta: Any) -> int:
 
     Providers that send no ``index`` (Gemini's and Mistral's compatible
     endpoints) are told apart by ``id``: a new one starts the next call, a
-    delta without one continues the last.
+    delta without one continues the last. Others (Ollama's ``/v1``) repeat one
+    ``index`` for every call, so there a new ``id`` that comes with a function
+    name starts a new call too.
     """
     index = _get(tc_delta, "index")
     tc_id = _get(tc_delta, "id")
     if index is not None:
-        slot = int(index)
+        wire = int(index)
+        # Calls opened under this wire index, most recently addressed first.
+        slots = [key for key in reversed(buffers) if buffers[key].get("index") == wire]
+        same_id = [key for key in slots if tc_id and buffers[key]["id"] == str(tc_id)]
+        if same_id:
+            slot = same_id[0]
+        else:
+            slot = slots[0] if slots else wire
+            held_id = buffers[slot]["id"] if slot in buffers else ""
+            # A slot taken by a call split off another index is not ours.
+            taken = not slots and slot in buffers and "index" in buffers[slot]
+            starts_call = (
+                tc_id
+                and held_id
+                and held_id != str(tc_id)
+                and _get(_get(tc_delta, "function"), "name")
+            )
+            if taken or starts_call:
+                slot = max(buffers) + 1
     elif tc_id and any(buf["id"] == str(tc_id) for buf in buffers.values()):
         slot = next(key for key, buf in buffers.items() if buf["id"] == str(tc_id))
     elif not buffers:
@@ -131,7 +152,7 @@ def _tool_call_slot(buffers: dict[int, dict[str, Any]], tc_delta: Any) -> int:
 
 
 def _accumulate_streamed_tool_call(
-    buffers: dict[int, dict[str, str]],
+    buffers: dict[int, dict[str, Any]],
     tc_delta: Any,
 ) -> dict[str, str] | None:
     """Fold one live ``delta.tool_calls`` entry into *buffers*, return it.
@@ -144,6 +165,9 @@ def _accumulate_streamed_tool_call(
     """
     index = _tool_call_slot(buffers, tc_delta)
     buffer = buffers.setdefault(index, {"id": "", "name": "", "arguments": ""})
+    wire_index = _get(tc_delta, "index")
+    if wire_index is not None:
+        buffer["index"] = int(wire_index)
     tc_id = _get(tc_delta, "id")
     if tc_id:
         buffer["id"] = str(tc_id)
@@ -155,7 +179,11 @@ def _accumulate_streamed_tool_call(
         fn_args = _get(fn, "arguments")
         if fn_args:
             buffer["arguments"] += str(fn_args)
-    return {**buffer, "id": buffer["id"] or f"call_{index}"}
+    return {
+        "id": buffer["id"] or f"call_{index}",
+        "name": buffer["name"],
+        "arguments": buffer["arguments"],
+    }
 
 
 def _provider_state_output_items(message: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1138,7 +1166,7 @@ class OpenAICompatProvider(LLMProvider):
         for tc in raw_tool_calls:
             args = tc.function.arguments
             if isinstance(args, str):
-                args = json_repair.loads(args)
+                args = load_tool_arguments(args)
             tool_calls.append(
                 ToolCallRequest(
                     id=_short_tool_id(),
@@ -1224,7 +1252,7 @@ class OpenAICompatProvider(LLMProvider):
                 ToolCallRequest(
                     id=b["id"] or _short_tool_id(),
                     name=b["name"],
-                    arguments=json_repair.loads(b["arguments"]) if b["arguments"] else {},
+                    arguments=load_tool_arguments(b["arguments"]) if b["arguments"] else {},
                 )
                 for _, b in sorted(tc_bufs.items())
             ],
@@ -1455,7 +1483,7 @@ class OpenAICompatProvider(LLMProvider):
             tool_choice,
         )
         request_kwargs.update({k: v for k, v in extra_kwargs.items() if v is not None})
-        idle_timeout_s = 90
+        idle_timeout_s = get_stream_idle_timeout_seconds()
         try:
             if self._should_use_responses_api(model, reasoning_effort, tools):
                 try:
@@ -1620,7 +1648,7 @@ class OpenAICompatProvider(LLMProvider):
                 # Mirrors the accumulation ``_parse_chunks`` does after the fact,
                 # but live, so ``on_tool_args_delta`` can report a call while it is
                 # still being written. The authoritative parse stays below.
-                streaming_tool_args: dict[int, dict[str, str]] = {}
+                streaming_tool_args: dict[int, dict[str, Any]] = {}
                 while True:
                     try:
                         chunk = await asyncio.wait_for(

@@ -6,17 +6,19 @@
  * the same Markdown the message was written in.
  */
 
+import { truncateAtCodePointBoundary } from "@/lib/text-codepoints";
+
 const MAX_SELECTED_TEXT_LENGTH = 12_000;
 
 /** Collapse selection-only whitespace while preserving paragraph breaks. */
 export function normalizeSelectedText(value: string): string {
-  return value
+  const normalized = value
     .replace(/\r\n?/g, "\n")
     .replace(/[\t\f\v ]+/g, " ")
     .replace(/ *\n */g, "\n")
     .replace(/\n{3,}/g, "\n\n")
-    .trim()
-    .slice(0, MAX_SELECTED_TEXT_LENGTH);
+    .trim();
+  return truncateAtCodePointBoundary(normalized, MAX_SELECTED_TEXT_LENGTH);
 }
 
 /** Wrap KaTeX's raw TeX annotation in the Markdown math delimiters we store. */
