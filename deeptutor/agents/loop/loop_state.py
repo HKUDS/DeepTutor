@@ -54,6 +54,8 @@ class AgentLoopState:
     tool_steps: int = 0
     reasoning_budget_recoveries: int = 0
     sources: list[dict[str, Any]] = field(default_factory=list)
+    # outputs/ files saved this turn that workspace_present has not published.
+    unpresented_outputs: set[str] = field(default_factory=set)
 
 
 @dataclass(slots=True)

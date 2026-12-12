@@ -300,6 +300,12 @@ class AgentLoop:
         if outcome.provider_response_state is not None:
             self.context.runtime.provider_response_state = outcome.provider_response_state
 
+        if outcome.completed and outcome.final_text:
+            from deeptutor.services.workspace.linked_presentation import publish_linked_outputs
+
+            await asyncio.to_thread(
+                publish_linked_outputs, self.context, state, outcome.final_text
+            )
         if state.sources:
             await self.stream.sources(
                 state.sources,
