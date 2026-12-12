@@ -1,16 +1,68 @@
 {
-  "contractVersion": "1.0.0",
+  "contractVersion": "1.1.0",
   "publicRepo": "HKUDS/DeepTutor",
   "siteRepo": "DeepTutor-HKU/opensource-site",
   "defaultLocale": "en",
   "locales": {
     "en": {
       "dir": "en",
-      "urlPrefix": ""
+      "urlPrefix": "",
+      "label": "English"
     },
     "zh-cn": {
       "dir": "zh-cn",
-      "urlPrefix": "/zh-cn"
+      "urlPrefix": "/zh-cn",
+      "label": "简体中文"
+    },
+    "zh-tw": {
+      "dir": "zh-tw",
+      "urlPrefix": "/zh-tw",
+      "label": "繁體中文"
+    },
+    "ja": {
+      "dir": "ja",
+      "urlPrefix": "/ja",
+      "label": "日本語"
+    },
+    "es": {
+      "dir": "es",
+      "urlPrefix": "/es",
+      "label": "Español"
+    },
+    "fr": {
+      "dir": "fr",
+      "urlPrefix": "/fr",
+      "label": "Français"
+    },
+    "ar": {
+      "dir": "ar",
+      "urlPrefix": "/ar",
+      "label": "العربية"
+    },
+    "ru": {
+      "dir": "ru",
+      "urlPrefix": "/ru",
+      "label": "Русский"
+    },
+    "hi": {
+      "dir": "hi",
+      "urlPrefix": "/hi",
+      "label": "हिन्दी"
+    },
+    "pt": {
+      "dir": "pt",
+      "urlPrefix": "/pt",
+      "label": "Português"
+    },
+    "th": {
+      "dir": "th",
+      "urlPrefix": "/th",
+      "label": "ไทย"
+    },
+    "pl": {
+      "dir": "pl",
+      "urlPrefix": "/pl",
+      "label": "Polski"
     }
   },
   "paths": {
