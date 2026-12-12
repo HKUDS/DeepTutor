@@ -740,6 +740,22 @@ def _epub_is_packaging_residue(name: str) -> bool:
     return any(part == "__MACOSX" or part.startswith(".") for part in name.split("/") if part)
 
 
+def _epub_archive_member(path: str, name_set: set[str]) -> str:
+    """Normalize a package-internal reference to an archive member name.
+
+    OCF files live at the archive root, so a root-absolute reference such as
+    ``/OEBPS/ch1.xhtml`` names the same member as ``OEBPS/ch1.xhtml``.
+    Some producers emit the absolute form; without this fallback the chapter
+    silently disappears from the spine, and a nav or NCX link to it loses its
+    outline row, with no error anywhere.
+    """
+    member = posixpath.normpath(path)
+    if member in name_set:
+        return member
+    rooted = member.lstrip("/")
+    return rooted if rooted in name_set else member
+
+
 def _epub_open_package(
     zf: zipfile.ZipFile,
     filename: str,
@@ -770,7 +786,10 @@ def _epub_open_package(
             rootfile = node.get("full-path") or ""
             break
     opf_path = f"{prefix}{rootfile}" if rootfile else ""
-    if not opf_path or opf_path not in set(names):
+    if not opf_path:
+        return names, "", None
+    opf_path = _epub_archive_member(opf_path, set(names))
+    if opf_path not in set(names):
         return names, "", None
 
     return names, opf_path, _epub_parse_member(zf, opf_path, filename)
@@ -808,7 +827,9 @@ def _epub_content_files(zf: zipfile.ZipFile, filename: str) -> list[str]:
         href = manifest.get(idref)
         if not href:
             continue
-        member = posixpath.normpath(posixpath.join(opf_dir, unquote(href.split("#", 1)[0])))
+        member = _epub_archive_member(
+            posixpath.join(opf_dir, unquote(href.split("#", 1)[0])), name_set
+        )
         if member in name_set and member not in seen:
             ordered.append(member)
             seen.add(member)
@@ -825,7 +846,7 @@ def _epub_package_navigation(
     spine_members: list[str],
 ) -> list[EpubOutlineItem]:
     """Read EPUB3 nav or EPUB2 NCX entries and map them to spine locators."""
-    _, opf_path, opf_root = _epub_open_package(zf, filename)
+    names, opf_path, opf_root = _epub_open_package(zf, filename)
     if opf_root is None:
         return []
 
@@ -834,6 +855,7 @@ def _epub_package_navigation(
     ncx_member = ""
     spine_toc = ""
     manifest: dict[str, tuple[str, str]] = {}
+    name_set = set(names)
     for node in opf_root.iter():
         name = _local_name(node.tag)
         if name == "item":
@@ -844,8 +866,8 @@ def _epub_package_navigation(
             if item_id and href:
                 manifest[item_id] = (href, media_type)
                 if "nav" in properties.split():
-                    nav_member = posixpath.normpath(
-                        posixpath.join(opf_dir, unquote(href.split("#", 1)[0]))
+                    nav_member = _epub_archive_member(
+                        posixpath.join(opf_dir, unquote(href.split("#", 1)[0])), name_set
                     )
         elif name == "spine":
             spine_toc = str(node.get("toc") or "")
@@ -853,14 +875,18 @@ def _epub_package_navigation(
     if spine_toc in manifest:
         href, media_type = manifest[spine_toc]
         if media_type == "application/x-dtbncx+xml" or href.lower().endswith(".ncx"):
-            ncx_member = posixpath.normpath(posixpath.join(opf_dir, unquote(href.split("#", 1)[0])))
+            ncx_member = _epub_archive_member(
+                posixpath.join(opf_dir, unquote(href.split("#", 1)[0])), name_set
+            )
 
     locator_by_member = {member: index for index, member in enumerate(spine_members, start=1)}
 
     def resolve_target(href: str, base_member: str) -> tuple[int, str, str]:
         raw_path, separator, raw_anchor = href.partition("#")
         path = unquote(raw_path)
-        member = posixpath.normpath(posixpath.join(posixpath.dirname(base_member), path))
+        member = _epub_archive_member(
+            posixpath.join(posixpath.dirname(base_member), path), name_set
+        )
         return (
             locator_by_member.get(member, 0),
             member,
