@@ -26,12 +26,8 @@ partner:
   ``telemetry/companion_events.jsonl`` under the partner dir and best-effort
   to the event bus.
 
-This module is pure service logic: no HTTP, frontend, scheduling or IM.
-
-``PartnerConfig`` has no ``is_companion`` field yet, so ``_is_companion_config``
-below decides from what this module itself writes (empty soul_origin =
-unconfirmed companion, ``type == "companion"`` = confirmed, anything else = not
-a companion). Replace it with a dedicated field once one exists.
+The dedicated config flag identifies unconfirmed companions. An ordinary
+partner with no persona provenance must never have its Soul rewritten.
 """
 
 from __future__ import annotations
@@ -42,6 +38,7 @@ from pathlib import Path
 import sys
 import time
 
+from deeptutor.multi_user.context import get_current_user
 from deeptutor.multi_user.models import CurrentUser
 from deeptutor.partners.config.paths import get_partner_dir
 from deeptutor.services.companion.personas import (
@@ -85,8 +82,8 @@ _CREATE_LOCK_NAME = "_companion.create.lock"
 
 
 @contextmanager
-def _companion_create_lock(partner_dir: Path) -> None:
-    """Serialise the read-then-create path across *processes*.
+def _companion_lock(partner_dir: Path) -> None:
+    """Serialise companion reads and writes across *processes*.
 
     The deterministic id ``companion-<user>`` means every first access for the
     same user collides on the same partner dir. A per-partner-dir filesystem
@@ -195,23 +192,15 @@ def _actor_user_id(actor: CurrentUser | str | None) -> str:
             f"account {user_id} not found or disabled",
             error_code="account_unavailable",
         )
+    if get_current_user().id != account.id:
+        raise CompanionError(
+            "companion actor does not match the current user", error_code="actor_mismatch"
+        )
     return account.id
 
 
 def _companion_id(user_id: str) -> str:
     return f"{_COMPANION_ID_PREFIX}{user_id}"
-
-
-def _is_companion_config(config: PartnerConfig) -> bool:
-    """Is the partner occupying this slot the companion?
-
-    A confirmed companion records ``{"type": "companion", ...}``; an unconfirmed
-    one has an empty soul_origin (this module wrote it that way). Anything
-    else (e.g. a normal partner born from the soul library) is not the
-    companion.
-    """
-    origin_type = (config.soul_origin or {}).get("type", "")
-    return origin_type in ("", SOUL_ORIGIN_TYPE)
 
 
 def _heal_soul(partner_id: str, config: PartnerConfig) -> None:
@@ -259,90 +248,52 @@ def _user_workspace_id(workspace_id: str | None = None) -> str:
     )
 
 
-def get_companion(actor: CurrentUser | str) -> CompanionIdentity | None:
-    """Look up the user's companion without creating it (for read-only
-    callers such as history paging).
-
-    Returns ``None`` when the user has no companion yet. Raises
-    :class:`CompanionError` when the actor is invalid, or when the slot
-    ``companion-<user>`` is already occupied by another owner / a
-    non-companion partner (cross-account access is refused, not silently
-    served).
-    """
-    user_id = _actor_user_id(actor)
-    partner_id = _companion_id(user_id)
+def _load_companion(user_id: str, partner_id: str) -> CompanionIdentity | None:
+    """Read and repair under the same lock used for creation and persona changes."""
     config = get_partner_manager().load_config(partner_id)
     if config is None:
+        if (get_partner_dir(partner_id) / "config.yaml").exists():
+            raise CompanionError("cannot read occupied partner slot", error_code="invalid_config")
         return None
     if config.owner_id != user_id:
         raise CompanionError(
-            f"companion slot {partner_id} is already owned by "
-            f"{config.owner_id or '<admin>'}; cross-account access refused",
-            error_code="cross_account",
+            "companion slot belongs to another account", error_code="cross_account"
         )
-    if not _is_companion_config(config):
-        raise CompanionError(
-            f"partner at {partner_id} is not a companion; its identity is refused for override",
-            error_code="slot_not_companion",
-        )
+    # Previously confirmed companions have explicit provenance. Never infer
+    # ownership of an unmarked slot from its name or an empty soul_origin.
+    if not config.is_companion and config.soul_origin.get("type") != SOUL_ORIGIN_TYPE:
+        raise CompanionError("partner is not a companion", error_code="slot_not_companion")
     _heal_soul(partner_id, config)
     return CompanionIdentity(partner_id, config)
+
+
+def get_companion(actor: CurrentUser | str) -> CompanionIdentity | None:
+    """Look up an existing companion without creating a partner."""
+    user_id = _actor_user_id(actor)
+    partner_id = _companion_id(user_id)
+    with _companion_lock(get_partner_dir(partner_id)):
+        return _load_companion(user_id, partner_id)
 
 
 def get_or_create_companion(
     actor: CurrentUser | str, workspace_id: str | None = None
 ) -> CompanionIdentity:
-    """Get the user's companion, auto-creating it on first access.
-
-    Creation writes:
-
-    * ``auto_start=False`` — no resident runner per user;
-    * an empty ``soul_origin`` — the persona is recorded only once the user
-      confirms one; the Soul file is seeded with the default preset's voice
-      so the companion has a voice before confirmation;
-    * a non-empty ``workspace_id`` bound to the user's workspace. An explicit
-      ``workspace_id`` wins; otherwise the active binding, then the per-user
-      general workspace, is used.
-
-    The explicit parameter lets the HTTP layer bind each user's companion to
-    *that request's* workspace without depending on process-level "current"
-    context — it falls back to the user's active/general workspace when no
-    valid id is supplied, so it never leaves the slot empty or on admin data.
-
-    Concurrent first-access (several threads, *processes*, or requests at once)
-    always converges to exactly one companion; creation is serialised by
-    ``_companion_create_lock`` around the partner dir.
-    """
+    """Create once per account, binding the first valid workspace in that account."""
     user_id = _actor_user_id(actor)
     partner_id = _companion_id(user_id)
-    with _companion_create_lock(get_partner_dir(partner_id)):
-        manager = get_partner_manager()
-        config = manager.load_config(partner_id)
-        if config is not None:
-            if config.owner_id != user_id:
-                raise CompanionError(
-                    f"companion slot {partner_id} is already owned by "
-                    f"{config.owner_id or '<admin>'}; refusing to override",
-                    error_code="cross_account",
-                )
-            if not _is_companion_config(config):
-                raise CompanionError(
-                    f"partner at {partner_id} is not a companion; refusing to override it",
-                    error_code="slot_not_companion",
-                )
-            return CompanionIdentity(partner_id, config)
+    with _companion_lock(get_partner_dir(partner_id)):
+        existing = _load_companion(user_id, partner_id)
+        if existing is not None:
+            return existing
 
         config = PartnerConfig(
             name="Companion",
             owner_id=user_id,
             workspace_id=_user_workspace_id(workspace_id),
-            # soul_origin is left empty on purpose: it is written only once
-            # the user confirms a persona (set_persona).
+            is_companion=True,
         )
-        manager.save_config(partner_id, config, auto_start=False)
+        get_partner_manager().save_config(partner_id, config, auto_start=False)
         _heal_soul(partner_id, config)
-        # First creation only: repeated idempotent init must not replay it,
-        # and the read-only lookup never fires it either.
         record(
             "companion.created",
             partner_id,
@@ -352,46 +303,20 @@ def get_or_create_companion(
 
 
 def set_persona(actor: CurrentUser | str, persona_id: str) -> CompanionIdentity:
-    """Record a confirmed persona: update ``soul_origin`` and rewrite the Soul.
-
-    The effective persona after the switch is ``persona_id``; the companion id
-    and its session history are unchanged. Re-confirming the *already-confirmed*
-    persona is an idempotent no-op: no config rewrite, no Soul rewrite, and no
-    ``companion.persona.selected`` event. The first confirmation from an
-    *unconfirmed* companion still records ``from=None``. Unknown persona raises
-    :class:`deeptutor.services.companion.personas.UnknownPersonaError` (even for
-    the current persona, before any no-op); a missing companion or
-    cross-account access raises :class:`CompanionError`.
-
-    config is written before the Soul: if a crash lands in between, the next
-    read self-heals the Soul from the (authoritative) new soul_origin.
-    """
-    companion = get_companion(actor)
-    if companion is None:
-        raise CompanionError(
-            "companion does not exist yet; call get_or_create_companion first",
-            error_code="companion_not_found",
-        )
-    # Validate the preset up front: an unknown persona raises before any
-    # mutation or no-op short-circuit, so a rejected persona never emits.
-    new_origin = soul_origin_for(persona_id)
-    # Unconfirmed companions (empty soul_origin) have no confirmed persona,
-    # so "from" is None.
-    previous_origin = companion.config.soul_origin or {}
-    previous = (
-        previous_origin.get("id") if previous_origin.get("type") == SOUL_ORIGIN_TYPE else None
-    )
-    if previous == persona_id:
-        # Already confirmed to this preset: idempotent no-op, no telemetry.
-        return CompanionIdentity(companion.partner_id, companion.config)
-    config = replace(companion.config, soul_origin=new_origin)
-    manager = get_partner_manager()
-    manager.save_config(companion.partner_id, config)
-    _heal_soul(companion.partner_id, config)
-    # Ids only, never raw user text.
-    record(
-        "companion.persona.selected",
-        companion.partner_id,
-        {"from": previous, "to": persona_id},
-    )
-    return CompanionIdentity(companion.partner_id, config)
+    """Serialize config and Soul writes. A repeated confirmation is a no-op."""
+    user_id = _actor_user_id(actor)
+    partner_id = _companion_id(user_id)
+    with _companion_lock(get_partner_dir(partner_id)):
+        companion = _load_companion(user_id, partner_id)
+        if companion is None:
+            raise CompanionError("companion does not exist yet", error_code="companion_not_found")
+        new_origin = soul_origin_for(persona_id)
+        origin = companion.config.soul_origin
+        previous = origin.get("id") if origin.get("type") == SOUL_ORIGIN_TYPE else None
+        if previous == persona_id:
+            return companion
+        config = replace(companion.config, soul_origin=new_origin, is_companion=True)
+        get_partner_manager().save_config(partner_id, config, auto_start=False)
+        _heal_soul(partner_id, config)
+        record("companion.persona.selected", partner_id, {"from": previous, "to": persona_id})
+        return CompanionIdentity(partner_id, config)

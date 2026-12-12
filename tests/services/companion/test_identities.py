@@ -255,6 +255,7 @@ class TestGetOrCreateCompanion:
                     name="Companion",
                     owner_id=dan.id,
                     workspace_id="ws-dan",
+                    is_companion=True,
                     soul_origin={},
                 ),
             )
@@ -689,3 +690,49 @@ if __name__ == "__main__":
         cfg = _config_yaml(partner_id)
         assert cfg["owner_id"] == alice.id
         assert cfg["auto_start"] is False
+
+
+def test_actor_must_match_active_workspace_owner(partners_root, make_user):
+    alice, bob = make_user("alice"), make_user("bob")
+    with paths.user_context(alice):
+        with pytest.raises(CompanionError) as exc:
+            get_or_create_companion(bob.id)
+        assert exc.value.error_code == "actor_mismatch"
+    with paths.user_context(bob):
+        assert get_companion(bob) is None
+
+
+def test_unmarked_partner_is_preserved_even_without_soul_origin(partners_root, make_user):
+    from deeptutor.services.partners.workspace import write_soul
+
+    alice = make_user("alice")
+    with paths.user_context(alice):
+        pid = _pid(alice)
+        get_partner_manager().save_config(pid, PartnerConfig(name="Custom", owner_id=alice.id))
+        write_soul(pid, "Custom persona")
+        for lookup in (get_companion, get_or_create_companion):
+            with pytest.raises(CompanionError) as exc:
+                lookup(alice)
+            assert exc.value.error_code == "slot_not_companion"
+        assert _soul(pid).strip() == "Custom persona"
+
+
+@pytest.mark.asyncio
+async def test_telemetry_publishes_typed_events(partners_root, make_user, monkeypatch):
+    import asyncio
+
+    from deeptutor.events.event_bus import EventType, get_event_bus
+
+    published = []
+
+    async def capture(event):
+        published.append(event.type)
+
+    monkeypatch.setattr(get_event_bus(), "publish", capture)
+    alice = make_user("alice")
+    with paths.user_context(alice):
+        get_or_create_companion(alice)
+        set_persona(alice, "senior")
+    await asyncio.sleep(0)
+    assert published == [EventType.COMPANION_CREATED, EventType.COMPANION_PERSONA_SELECTED]
+    assert all(isinstance(t, EventType) for t in published)

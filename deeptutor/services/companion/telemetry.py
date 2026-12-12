@@ -46,25 +46,18 @@ def _telemetry_path(partner_id: str) -> Path:
 
 
 def _publish_to_bus(event: Mapping[str, Any]) -> None:
-    """Best-effort side channel. Must never raise into the caller.
-
-    The bus's ``Event.type`` enum currently holds only the three capability
-    types. Passing a plain event name through is safe: the bus dispatches
-    only to handlers registered for known types, so an unknown companion
-    event falls through with no handlers. The JSONL file remains the source
-    of truth either way.
-    """
+    """Schedule typed events only when an event loop is available."""
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
         return  # sync context: nothing to await, JSONL is the source of truth
     try:
-        from deeptutor.events.event_bus import Event, get_event_bus
+        from deeptutor.events.event_bus import Event, EventType, get_event_bus
 
         loop.create_task(
             get_event_bus().publish(
                 Event(
-                    type=event["type"],
+                    type=EventType(event["type"]),
                     task_id=f"companion:{event['partner_id']}:{event['type']}",
                     user_input="",
                     agent_output="",
