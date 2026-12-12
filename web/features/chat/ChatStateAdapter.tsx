@@ -2937,7 +2937,12 @@ export function ChatStateAdapterProvider({
           typeof session.preferences?.create_target === "string"
             ? session.preferences.create_target || null
             : null,
-        workspaceId: session.preferences?.workspace_id || null,
+        // Legacy rows in a workspace store may predate the workspace_id
+        // preference. The active URL scope is still authoritative; falling back
+        // to null made the next draft send workspace_id:null and fail the
+        // request/connection workspace check.
+        workspaceId:
+          session.preferences?.workspace_id || activeWorkspaceId() || null,
         personaSelection:
           typeof session.preferences?.persona === "string"
             ? session.preferences.persona
