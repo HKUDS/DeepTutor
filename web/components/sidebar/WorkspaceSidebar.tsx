@@ -38,7 +38,7 @@ export default function WorkspaceSidebar() {
   const {
     newSession,
     configureSession,
-    cancelStreamingTurn,
+    cancelSessionTurn,
     selectedSessionId,
     sessionStatuses,
     sidebarRefreshToken,
@@ -51,6 +51,10 @@ export default function WorkspaceSidebar() {
   const [loadingSessions, setLoadingSessions] = useState(false);
   const hasLoadedSessionsRef = useRef(false);
   const refreshRequestRef = useRef(0);
+  const selectedSessionIdRef = useRef(selectedSessionId);
+  useEffect(() => {
+    selectedSessionIdRef.current = selectedSessionId;
+  }, [selectedSessionId]);
 
   const refreshSessions = useCallback(async () => {
     const request = ++refreshRequestRef.current;
@@ -187,8 +191,8 @@ export default function WorkspaceSidebar() {
       setSessions((prev) =>
         prev.filter((session) => session.session_id !== sessionId),
       );
-      if (selectedSessionId === sessionId) {
-        cancelStreamingTurn();
+      if (selectedSessionIdRef.current === sessionId) {
+        cancelSessionTurn(sessionId);
         newSession({ workspaceId: activeWorkspaceId() || null });
         // A reading conversation was open beside its material; deleting it
         // should leave the reader on that material, not throw them to /chat.
@@ -201,7 +205,7 @@ export default function WorkspaceSidebar() {
         );
       }
     },
-    [cancelStreamingTurn, newSession, router, selectedSessionId, t, sessions],
+    [cancelSessionTurn, newSession, router, t, sessions],
   );
 
   const handleOrganizeSession = useCallback(
