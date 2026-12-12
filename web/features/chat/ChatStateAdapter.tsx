@@ -3710,15 +3710,19 @@ export function ChatStateAdapterProvider({
     const runner = runnersRef.current.get(key);
     if (runner) {
       notify(i18n.t("Cancelling…"), { tone: "info" });
+      let accepted: boolean;
       try {
-        if (!await runner.client.cancelCurrentTurn()) {
-          notify(i18n.t("Couldn't reach the server. Please check your connection and retry."), { tone: "error" });
-          return;
-        }
-        if (generation !== runtimeGeneration.current) return;
+        accepted = await runner.client.cancelCurrentTurn();
       } catch {
         notify(i18n.t("Couldn't reach the server. Please check your connection and retry."), { tone: "error" });
         return;
+      }
+      if (generation !== runtimeGeneration.current) return;
+      if (!accepted) {
+        // The server's only refusal for a cancel is turn_not_active: the turn
+        // ended while the click was in flight. Its terminal frame is already
+        // released, so this is a successful Stop, not a connection failure.
+        notify(i18n.t("This turn has already finished."), { tone: "info" });
       }
       runner.client.disconnect();
       runnersRef.current.delete(runner.key);

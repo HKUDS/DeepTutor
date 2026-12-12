@@ -6997,5 +6997,6 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Confirmer la maîtrise compte dans la progression et conserve l’évaluation initiale.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Passer ce point ne le valide pas comme maîtrisé. Vous pourrez y revenir plus tard.",
   "Optional note": "Note facultative",
-  "Retry grading": "Réessayer la correction"
+  "Retry grading": "Réessayer la correction",
+  "This turn has already finished.": "Ce tour est déjà terminé."
 }
