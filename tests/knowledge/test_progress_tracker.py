@@ -1,9 +1,39 @@
 from __future__ import annotations
 
+import asyncio
 import json
+from threading import get_ident
+
+import pytest
 
 from deeptutor.knowledge.manager import KnowledgeBaseManager
 from deeptutor.knowledge.progress_tracker import ProgressStage, ProgressTracker
+
+
+@pytest.mark.asyncio
+async def test_async_update_persists_on_worker_and_notifies_on_loop(tmp_path, monkeypatch):
+    tracker = ProgressTracker("kb", tmp_path)
+    loop_thread = get_ident()
+    save_threads = []
+    notifications = []
+    save_progress = tracker._save_progress
+
+    def record_persistence(progress):
+        save_threads.append(get_ident())
+        save_progress(progress)
+
+    def record_notification(progress):
+        notifications.append((get_ident(), progress["stage"]))
+
+    monkeypatch.setattr(tracker, "_save_progress", record_persistence)
+    tracker.set_callback(record_notification)
+
+    await tracker.update_async(ProgressStage.PROCESSING_DOCUMENTS)
+    await asyncio.sleep(0)
+
+    assert len(save_threads) == 1 and save_threads[0] != loop_thread
+    assert notifications == [(loop_thread, "processing_documents")]
+    assert tracker.progress_file.is_file()
 
 
 def test_progress_tracker_persists_snapshot_and_config(tmp_path) -> None:

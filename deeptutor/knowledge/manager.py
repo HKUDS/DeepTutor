@@ -8,7 +8,7 @@ Manages multiple knowledge bases and provides utilities for accessing them.
 from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime, timedelta
-from functools import wraps
+from functools import partial, wraps
 import hashlib
 import json
 import logging
@@ -17,11 +17,14 @@ from pathlib import Path
 import shutil
 import stat
 import sys
-from threading import RLock
 import time
 from typing import Any
 from urllib.parse import urlparse
 
+from deeptutor.knowledge.catalog import (
+    KnowledgeBaseDeletionInProgress,
+    kb_catalog,
+)
 from deeptutor.knowledge.kb_types import (
     IMA_KB_TYPE,
     LIGHTRAG_SERVER_KB_TYPE,
@@ -70,6 +73,8 @@ def _assert_move_id_available(base_dir: Path, name: str) -> None:
         workspace_id_for_kb_base_dir,
     )
 
+    if kb_catalog(base_dir).is_deleting(name):
+        raise KnowledgeBaseDeletionInProgress(name)
     workspace_id = workspace_id_for_kb_base_dir(base_dir)
     if workspace_id is None:
         # A manager targeting a partner's separate directory has no catalog ID.
@@ -340,7 +345,8 @@ class KnowledgeBaseManager:
 
         # Config file to track knowledge bases
         self.config_file = self.base_dir / "kb_config.json"
-        self._catalog_lock = RLock()
+        self._catalog = kb_catalog(self.base_dir)
+        self._catalog_lock = self._catalog.lock
         self._config_cache = None
         self._info_cache: dict[tuple, tuple] = {}
         self.config = self._load_config()
@@ -395,21 +401,22 @@ class KnowledgeBaseManager:
                 )
                 return config
 
+    def _read_config_file(self) -> dict:
+        try:
+            with self.config_file.open(encoding="utf-8") as handle:
+                with file_lock_shared(handle):
+                    content = handle.read()
+        except FileNotFoundError:
+            content = ""
+        config = json.loads(content) if content.strip() else {}
+        config.setdefault("knowledge_bases", {})
+        return config
+
     def _read_and_reconcile_config(self) -> dict:
         """Load knowledge base configuration from the canonical kb_config.json file."""
         if self.config_file.exists():
             try:
-                with open(self.config_file, encoding="utf-8") as f:
-                    with file_lock_shared(f):
-                        content = f.read()
-                        if not content.strip():
-                            # Empty file, return default
-                            return {"knowledge_bases": {}}
-                        config = json.loads(content)
-
-                # Ensure knowledge_bases key exists
-                if "knowledge_bases" not in config:
-                    config["knowledge_bases"] = {}
+                config = self._read_config_file()
 
                 # Migration: remove old "default" field if present
                 if "default" in config:
@@ -517,7 +524,6 @@ class KnowledgeBaseManager:
         except Exception as exc:
             logger.debug(f"PocketBase KB sync failed for '{name}': {exc}")
 
-    @_catalog_writer
     def update_kb_status(
         self,
         name: str,
@@ -542,6 +548,14 @@ class KnowledgeBaseManager:
                 - file_name: Current file being processed
                 - error: Error message (if status is "error")
         """
+        kb_config = self._write_kb_status(name, status, progress)
+        self._sync_kb_to_pb(name, kb_config)
+
+    @_catalog_writer
+    def _write_kb_status(self, name: str, status: str, progress: dict | None) -> dict:
+        if self._catalog.is_deleting(name):
+            raise KnowledgeBaseDeletionInProgress(name)
+
         if "knowledge_bases" not in self.config:
             self.config["knowledge_bases"] = {}
 
@@ -640,7 +654,7 @@ class KnowledgeBaseManager:
                 f"Failed to persist KB status update for '{name}' (status='{status}'): {exc}"
             )
             raise
-        self._sync_kb_to_pb(name, kb_config)
+        return kb_config
 
     def get_kb_entry(self, name: str) -> dict | None:
         """The KB's raw ``kb_config.json`` record, or ``None`` if unregistered.
@@ -682,7 +696,8 @@ class KnowledgeBaseManager:
         4. Auto-registers discovered KBs with valid raw/index structure
         """
         config_kbs = self.config.get("knowledge_bases", {})
-        kb_list: set[str] = set()
+        deleting_names = self._catalog.deleting_names()
+        kb_list = deleting_names.copy()
         config_changed = False
 
         # Filter out orphan entries whose KB directory is gone. The on-disk
@@ -699,6 +714,8 @@ class KnowledgeBaseManager:
         base_exists = self.base_dir.exists()
         grace_cutoff = datetime.now() - timedelta(seconds=_ORPHAN_PRUNE_GRACE_SECONDS)
         for kb_name, kb_entry in list(config_kbs.items()):
+            if kb_name in deleting_names:
+                continue
             # Connected KBs (Obsidian vaults, linked indexes) live outside
             # ``base_dir`` — they have no on-disk KB folder by design, so the
             # orphan prune below would wrongly delete them. Keep them
@@ -717,7 +734,9 @@ class KnowledgeBaseManager:
                 kb_list.add(kb_name)
                 continue
             if directory_missing:
-                if _entry_updated_after(kb_entry, grace_cutoff):
+                if self._catalog.is_deleting(kb_name) or _entry_updated_after(
+                    kb_entry, grace_cutoff
+                ):
                     kb_list.add(kb_name)
                     continue
                 logger.warning(
@@ -748,7 +767,7 @@ class KnowledgeBaseManager:
                     continue
 
                 # Skip if already in config
-                if item.name in kb_list:
+                if item.name in kb_list or self._catalog.is_deleting(item.name):
                     continue
 
                 # Check if this is a valid KB directory (flat versions or legacy stores)
@@ -886,6 +905,8 @@ class KnowledgeBaseManager:
         name = (name or "").strip()
         if not name:
             raise ValueError("Knowledge base name is required.")
+        if self._catalog.is_deleting(name):
+            return False
         if not is_connected_kb(entry):
             raise ValueError(f"Not a connected knowledge base entry: {name}")
         _assert_move_id_available(self.base_dir, name)
@@ -1269,6 +1290,8 @@ class KnowledgeBaseManager:
         name = validate_knowledge_base_name(name)
         server_url = normalize_base_url(server_url)
         zim_name = validate_zim_name(zim_name)
+        if self._catalog.is_deleting(name):
+            raise KnowledgeBaseDeletionInProgress(name)
         bases = self.config.setdefault("knowledge_bases", {})
         if name in bases:
             raise ValueError(f"A knowledge base named '{name}' already exists.")
@@ -1325,7 +1348,7 @@ class KnowledgeBaseManager:
             resolve_storage_dir_for_read,
         )
 
-        entry = self.config.get("knowledge_bases", {}).get(name or kb_dir.name, {})
+        entry = self._load_config().get("knowledge_bases", {}).get(name or kb_dir.name, {})
         if entry.get("embedding_selection") and binding_status(entry, kb_dir=kb_dir)[0] != "ready":
             raise ValueError(
                 "The bound embedding model is unavailable or changed. Check this knowledge base's model settings."
@@ -1360,9 +1383,9 @@ class KnowledgeBaseManager:
 
         # Persist default KB selection via the canonical KB config service.
         try:
-            from deeptutor.services.config import get_kb_config_service
+            from deeptutor.services.config import KnowledgeBaseConfigService
 
-            kb_config_service = get_kb_config_service()
+            kb_config_service = KnowledgeBaseConfigService.get_instance(self.config_file)
             kb_config_service.set_default_kb(name)
         except Exception as e:
             logger.warning(f"Failed to save default to centralized config: {e}")
@@ -1384,9 +1407,9 @@ class KnowledgeBaseManager:
 
         # Try centralized config first
         try:
-            from deeptutor.services.config import get_kb_config_service
+            from deeptutor.services.config import KnowledgeBaseConfigService
 
-            kb_config_service = get_kb_config_service()
+            kb_config_service = KnowledgeBaseConfigService.get_instance(self.config_file)
             default_kb = kb_config_service.get_default_kb()
             if default_kb and default_kb in kb_list:
                 return default_kb
@@ -1522,20 +1545,19 @@ class KnowledgeBaseManager:
             default_name: A pre-resolved default name for bulk callers. This
                 avoids rescanning the knowledge-base list for every item.
         """
-        # Reload config to get latest status
-        if refresh_config:
-            self.config = self._load_config()
-
         resolved_default = default_name
         if resolved_default is None:
             resolved_default = self.get_default()
+
+        # Finding the default can auto-register on-disk indexes.
+        config = self._load_config() if refresh_config else self.config
 
         kb_name = name or resolved_default
         if kb_name is None:
             raise ValueError("No knowledge base name provided and no default set")
 
         # Get config from kb_config.json (authoritative source)
-        kb_config = self.config.get("knowledge_bases", {}).get(kb_name, {})
+        kb_config = config.get("knowledge_bases", {}).get(kb_name, {})
 
         # Connected KBs live outside ``base_dir``; resolve to their external
         # pointer so the on-disk stats/index-version scan below reflect reality.
@@ -1838,6 +1860,16 @@ class KnowledgeBaseManager:
         Returns:
             True if deleted successfully
         """
+        with self.reserve_deletion(name, confirm=confirm) as delete:
+            return delete()
+
+    @contextmanager
+    def reserve_deletion(self, name: str, *, confirm: bool):
+        """Reserve the name before running its storage and catalog removal."""
+        with self._catalog.reserve_deletion(name):
+            yield partial(self._delete_knowledge_base, name, confirm=confirm)
+
+    def _delete_knowledge_base(self, name: str, *, confirm: bool) -> bool:
         if not confirm:
             # Ask for confirmation in CLI
             print(f"⚠️  Warning: This will permanently delete the knowledge base '{name}'")
@@ -1847,15 +1879,12 @@ class KnowledgeBaseManager:
                 print("Deletion cancelled.")
                 return False
 
-        return self._delete_knowledge_base(name)
-
-    @_catalog_writer
-    def _delete_knowledge_base(self, name: str) -> bool:
         # Look up against the raw config rather than ``list_knowledge_bases``:
         # the latter prunes orphan entries (dir missing) as a side effect, so
         # calling it here would race-delete the entry we are about to clean up
         # and then raise "not found" on the now-empty config.
-        config_kbs = self.config.get("knowledge_bases", {})
+        with self._catalog_lock, catalog_lock(self.config_file):
+            config_kbs = self._read_config_file()["knowledge_bases"]
         if name not in config_kbs and not (self.base_dir / name).exists():
             raise ValueError(f"Knowledge base not found: {name}")
 
@@ -1951,16 +1980,13 @@ class KnowledgeBaseManager:
                 f"KB directory '{kb_dir}' missing on disk; cleaning up orphaned config entry."
             )
 
-        # Remove from config
-        if name in self.config.get("knowledge_bases", {}):
-            del self.config["knowledge_bases"][name]
-
-        # Update default if this was the default
-        if self.config.get("default") == name:
-            remaining = [n for n in self.config.get("knowledge_bases", {}).keys() if n != name]
-            self.config["default"] = sorted(remaining)[0] if remaining else None
-
-        self._save_config()
+        # Use the current on-disk entries. Removing a row does not need to
+        # reconcile other KBs' indexes while holding the catalog lock.
+        with self._catalog_lock, catalog_lock(self.config_file):
+            self.config = self._read_config_file()
+            self.config.pop("default", None)  # Drop the legacy top-level default.
+            self.config["knowledge_bases"].pop(name, None)
+            self._save_config()
         return True
 
     def _delete_marginnote4_store(self, name: str, entry: dict) -> None:

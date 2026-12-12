@@ -599,3 +599,31 @@ async def test_concurrent_indexing_runs_keep_their_own_progress(
     assert await asyncio.gather(run("a"), run("b")) == ["a", "b"]
     assert events["a"] == [(batch, 4) for batch in range(1, 5)]
     assert events["b"] == [(batch, 4) for batch in range(1, 5)]
+
+
+@pytest.mark.asyncio
+async def test_inferred_dimension_writes_catalog_marker_off_loop(tmp_path, monkeypatch):
+    pipeline, storage, pipeline_cls = _llamaindex_modules()
+    signature = pipeline.EmbeddingSignature("openai", "test", 0, "", "")
+    published = {}
+    loop_thread = threading.get_ident()
+
+    def prepare_marker():
+        # This callback waits on the KB catalog before publishing a new index.
+        assert threading.get_ident() != loop_thread
+        return "recovery-token"
+
+    monkeypatch.setattr(storage, "verify_persisted_index", lambda _path: 4)
+    monkeypatch.setattr(pipeline, "find_matching_version", lambda *_: None)
+    monkeypatch.setattr(pipeline, "write_version_meta", lambda *_, **kw: published.update(kw))
+
+    dimension = await pipeline_cls(str(tmp_path))._publish_verified(
+        tmp_path,
+        tmp_path / "index",
+        signature,
+        [],
+        can_promote_signature=True,
+        prepare_inference_publication=prepare_marker,
+    )
+    assert dimension == 4
+    assert published["inference_token"] == "recovery-token"

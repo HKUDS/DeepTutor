@@ -6,7 +6,7 @@ Handles knowledge base CRUD operations, file uploads, and initialization.
 """
 
 import asyncio
-from contextlib import contextmanager
+from contextlib import ExitStack, asynccontextmanager, contextmanager
 from datetime import datetime
 import json
 import logging
@@ -48,6 +48,11 @@ from deeptutor.knowledge.add_documents import (
     hashes_for_indexed_files,
     relocate_raw_document_metadata,
     remove_raw_document,
+)
+from deeptutor.knowledge.catalog import (
+    KB_DELETION_LOCK,
+    KnowledgeBaseDeletionInProgress,
+    kb_catalog,
 )
 from deeptutor.knowledge.initializer import KnowledgeBaseInitializer
 from deeptutor.knowledge.kb_types import IMA_KB_TYPE, is_connected_kb, supports_local_raw_files
@@ -103,6 +108,7 @@ from deeptutor.services.rag.pipelines.ima.config import (
 )
 from deeptutor.services.rag.visual_assets import VisualAssetStore
 from deeptutor.services.web_source.scheduler import get_web_source_sync_scheduler
+from deeptutor.services.workspace.activity import data_activity
 from deeptutor.services.workspace.knowledge import workspace_id_for_kb_base_dir
 from deeptutor.services.workspace.models import WorkspaceError
 from deeptutor.utils.document_extractor import (
@@ -155,8 +161,11 @@ def get_kb_manager():
     return current_kb_manager()
 
 
-@contextmanager
-def _connected_kb_registration(name: str):
+_DEFAULT_GET_KB_MANAGER = get_kb_manager
+
+
+@asynccontextmanager
+async def _connected_kb_registration(name: str):
     """Register a connected KB in the workspace viewing the library."""
     from contextlib import nullcontext
 
@@ -182,11 +191,16 @@ def _connected_kb_registration(name: str):
                 resource_id = qualified_kb_id(validate_knowledge_base_name(name), workspace_id)
                 if canonical_kb_id(resource_id) != resource_id:
                     raise WorkspaceError("This knowledge base ID is reserved by an earlier move.")
-                yield get_kb_manager(), resource_id
+                yield await asyncio.to_thread(get_kb_manager), resource_id
             finally:
                 if token is not None:
                     library_request.reset(token)
     except WorkspaceError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except KnowledgeBaseDeletionInProgress as exc:
+        # Every connect route registers through here, so map once rather than
+        # letting each route's ``except ValueError`` answer 400 for a name that
+        # is merely busy.
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
@@ -198,9 +212,8 @@ def _overridden_kb_manager() -> KnowledgeBaseManager | None:
     ``get_kb_manager`` directly, so we keep that seam without weakening the
     normal write guard.
     """
-    manager = get_kb_manager()
-    if kb_manager is not None or manager is not current_kb_manager():
-        return manager
+    if kb_manager is not None or get_kb_manager is not _DEFAULT_GET_KB_MANAGER:
+        return get_kb_manager()
     return None
 
 
@@ -327,7 +340,7 @@ def _mark_kb_queued_for_processing(
     from deeptutor.services.rag.pipelines.lightrag.indexing_policy import IndexingPolicyError
     from deeptutor.services.rag.pipelines.lightrag.write_lock import write_ownership
 
-    entry = manager.config.get("knowledge_bases", {}).get(kb_name) or {}
+    entry = manager._load_config().get("knowledge_bases", {}).get(kb_name) or {}
     ownership = (
         write_ownership(Path(manager.base_dir) / kb_name)
         if entry.get("rag_provider") == LIGHTRAG_PROVIDER
@@ -347,6 +360,12 @@ def _mark_kb_queued_for_processing(
                 },
             )
     except IndexingPolicyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except KnowledgeBaseDeletionInProgress as exc:
+        # The upload/reindex/sync routes answer 200 by the time this runs, so
+        # without an explicit mapping the caller's own ``except Exception``
+        # turns a retryable conflict into a 500. The status write raises this
+        # because the deletion reservation rejects catalog writers.
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
@@ -963,8 +982,7 @@ def _resolve_registered_kb_name(manager: KnowledgeBaseManager, kb_name: str | No
 
 
 def _load_kb_entry_or_404(manager: KnowledgeBaseManager, kb_name: str) -> dict:
-    manager.config = manager._load_config()
-    kb_entry = manager.config.get("knowledge_bases", {}).get(kb_name)
+    kb_entry = manager._load_config().get("knowledge_bases", {}).get(kb_name)
     if kb_entry is None:
         raise HTTPException(status_code=404, detail=f"Knowledge base '{kb_name}' not found")
     return kb_entry
@@ -1087,7 +1105,7 @@ async def run_initialization_task(
                     doc.get("status") == "completed" for doc in receipt["documents"].values()
                 )
 
-            initializer.progress_tracker.update(
+            await initializer.progress_tracker.update_async(
                 ProgressStage.COMPLETED,
                 message_key="Knowledge base initialization complete!",
                 current=1,
@@ -1097,8 +1115,9 @@ async def run_initialization_task(
                 index_action="create",
             )
 
-            manager = get_kb_manager()
-            manager.update_kb_status(
+            manager = await asyncio.to_thread(get_kb_manager)
+            await asyncio.to_thread(
+                manager.update_kb_status,
                 name=initializer.kb_name,
                 status="ready",
                 progress={
@@ -1147,8 +1166,9 @@ async def run_initialization_task(
 
             task_manager.update_task_status(task_id, "error", error=error_msg)
 
-            manager = get_kb_manager()
-            manager.update_kb_status(
+            manager = await asyncio.to_thread(get_kb_manager)
+            await asyncio.to_thread(
+                manager.update_kb_status,
                 name=initializer.kb_name,
                 status="error",
                 progress={
@@ -1163,7 +1183,7 @@ async def run_initialization_task(
             )
 
             if initializer.progress_tracker:
-                initializer.progress_tracker.update(
+                await initializer.progress_tracker.update_async(
                     ProgressStage.ERROR,
                     message_key="Initialization failed: {{error}}",
                     message_params={"error": error_msg},
@@ -1256,7 +1276,7 @@ async def run_upload_processing_task(
                     except OSError:
                         pass
             _task_log(task_id, f"Processing {len(uploaded_file_paths)} file(s) for KB '{kb_name}'")
-            progress_tracker.update(
+            await progress_tracker.update_async(
                 ProgressStage.PROCESSING_DOCUMENTS,
                 message_key="Validating {{count}} file(s)...",
                 message_params={"count": len(uploaded_file_paths)},
@@ -1284,7 +1304,7 @@ async def run_upload_processing_task(
                 source_root=folder_root,
             )
             _task_log(task_id, f"Staged {len(staged_files)} new file(s)")
-            progress_tracker.update(
+            await progress_tracker.update_async(
                 ProgressStage.PROCESSING_DOCUMENTS,
                 message_key="Staged {{count}} new file(s)",
                 message_params={"count": len(staged_files)},
@@ -1296,9 +1316,13 @@ async def run_upload_processing_task(
                 _task_log(task_id, "No new files to process (all duplicates or invalid)")
                 if folder_id:
                     try:
-                        manager = get_kb_manager()
-                        manager.update_folder_sync_state(
-                            kb_name, folder_id, uploaded_file_paths, source_mtimes
+                        manager = await asyncio.to_thread(get_kb_manager)
+                        await asyncio.to_thread(
+                            manager.update_folder_sync_state,
+                            kb_name,
+                            folder_id,
+                            uploaded_file_paths,
+                            source_mtimes,
                         )
                         _task_log(task_id, f"Updated folder sync state: {folder_id}")
                     except Exception as sync_err:
@@ -1307,7 +1331,7 @@ async def run_upload_processing_task(
                             f"Folder sync state update failed: {sync_err}",
                             level="warning",
                         )
-                progress_tracker.update(
+                await progress_tracker.update_async(
                     ProgressStage.COMPLETED,
                     message_key="No new files to process (all duplicates or invalid)",
                     current=0,
@@ -1335,7 +1359,7 @@ async def run_upload_processing_task(
                         f"Failed to index {failure.file_path.name}: {failure.error}",
                         level="error",
                     )
-                progress_tracker.update(
+                await progress_tracker.update_async(
                     ProgressStage.ERROR,
                     message_key="Processing failed: {{error}}",
                     message_params={"error": error_msg},
@@ -1360,7 +1384,7 @@ async def run_upload_processing_task(
                 index_result.processed_count
             )
 
-            progress_tracker.update(
+            await progress_tracker.update_async(
                 ProgressStage.PROCESSING_DOCUMENTS,
                 message_key="Saving metadata...",
                 current=index_result.processed_count,
@@ -1370,13 +1394,17 @@ async def run_upload_processing_task(
 
             if folder_id:
                 try:
-                    manager = get_kb_manager()
+                    manager = await asyncio.to_thread(get_kb_manager)
                     # Indexed paths are the staged copies under raw/.
                     # Folder change detection keys state by the original
                     # source paths, so persist the complete successful input
                     # batch instead of the internal staging paths.
-                    manager.update_folder_sync_state(
-                        kb_name, folder_id, uploaded_file_paths, source_mtimes
+                    await asyncio.to_thread(
+                        manager.update_folder_sync_state,
+                        kb_name,
+                        folder_id,
+                        uploaded_file_paths,
+                        source_mtimes,
                     )
                     _task_log(task_id, f"Updated folder sync state: {folder_id}")
                 except Exception as sync_err:
@@ -1385,7 +1413,7 @@ async def run_upload_processing_task(
                     )
 
             num_processed = index_result.processed_count
-            progress_tracker.update(
+            await progress_tracker.update_async(
                 ProgressStage.COMPLETED,
                 message_key="Successfully processed {{count}} files!",
                 message_params={"count": num_processed},
@@ -1427,7 +1455,7 @@ async def run_upload_processing_task(
 
             task_manager.update_task_status(task_id, "error", error=error_msg)
 
-            progress_tracker.update(
+            await progress_tracker.update_async(
                 ProgressStage.ERROR,
                 message_key="Processing failed: {{error}}",
                 message_params={"error": error_msg},
@@ -1524,7 +1552,8 @@ async def set_rag_provider_mode(provider: str, payload: ProviderModeUpdate):
             detail=f"Invalid mode '{payload.mode}' for {provider}. Choose one of: {', '.join(modes)}.",
         )
 
-    get_kb_config_service().set_provider_mode(provider, mode)
+    service = await asyncio.to_thread(get_kb_config_service)
+    await asyncio.to_thread(service.set_provider_mode, provider, mode)
     return {"provider": provider, "mode": mode}
 
 
@@ -2119,8 +2148,8 @@ async def get_all_kb_configs():
     try:
         from deeptutor.services.config import get_kb_config_service
 
-        service = get_kb_config_service()
-        return service.get_all_configs()
+        service = await asyncio.to_thread(get_kb_config_service)
+        return await asyncio.to_thread(service.get_all_configs)
     except Exception as e:
         logger.error(f"Error getting KB configs: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -2132,8 +2161,8 @@ async def get_kb_config(kb_name: str):
     try:
         from deeptutor.services.config import get_kb_config_service
 
-        service = get_kb_config_service()
-        config = service.get_kb_config(kb_name)
+        service = await asyncio.to_thread(get_kb_config_service)
+        config = await asyncio.to_thread(service.get_kb_config, kb_name)
         return {"kb_name": kb_name, "config": config}
     except Exception as e:
         logger.error(f"Error getting config for KB '{kb_name}': {e}")
@@ -2148,8 +2177,8 @@ async def update_kb_config(kb_name: str, config: dict):
         from deeptutor.services.rag.index_probe import has_ready_provider_index
 
         config = dict(config or {})
-        service = get_kb_config_service()
-        current_config = service.get_kb_config(kb_name)
+        service = await asyncio.to_thread(get_kb_config_service)
+        current_config = await asyncio.to_thread(service.get_kb_config, kb_name)
         # Older clients may send back the full GET payload while editing a
         # retrieval setting. Preserve those no-op fields, but disallow rebinding.
         if any(
@@ -2162,8 +2191,8 @@ async def update_kb_config(kb_name: str, config: dict):
             )
         if "rag_provider" in config:
             requested_provider = _validate_registered_provider(config.get("rag_provider"))
-            service = get_kb_config_service()
-            current_config = service.get_kb_config(kb_name)
+            service = await asyncio.to_thread(get_kb_config_service)
+            current_config = await asyncio.to_thread(service.get_kb_config, kb_name)
             current_provider = _validate_registered_provider(
                 current_config.get("rag_provider") or DEFAULT_PROVIDER
             )
@@ -2191,12 +2220,15 @@ async def update_kb_config(kb_name: str, config: dict):
                 }
             config["rag_provider"] = requested_provider
         else:
-            service = get_kb_config_service()
+            service = await asyncio.to_thread(get_kb_config_service)
 
-        service.set_kb_config(kb_name, config)
-        return {"status": "success", "kb_name": kb_name, "config": service.get_kb_config(kb_name)}
+        await asyncio.to_thread(service.set_kb_config, kb_name, config)
+        updated_config = await asyncio.to_thread(service.get_kb_config, kb_name)
+        return {"status": "success", "kb_name": kb_name, "config": updated_config}
     except (HTTPException, AccessError):
         raise
+    except KnowledgeBaseDeletionInProgress as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception as e:
         logger.error(f"Error updating config for KB '{kb_name}': {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -2208,9 +2240,13 @@ async def sync_configs_from_metadata():
     try:
         from deeptutor.services.config import get_kb_config_service
 
-        service = get_kb_config_service()
-        service.sync_all_from_metadata(_current_kb_base_dir())
+        service = await asyncio.to_thread(get_kb_config_service)
+        await asyncio.to_thread(service.sync_all_from_metadata, _current_kb_base_dir())
         return {"status": "success", "message": "Configurations synced from metadata files"}
+    except KnowledgeBaseDeletionInProgress as exc:
+        # One KB being deleted must not fail the whole sync as a server error;
+        # the caller retries once the delete settles.
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception as e:
         logger.error(f"Error syncing configs: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -2220,8 +2256,8 @@ async def sync_configs_from_metadata():
 async def get_default_kb():
     """Get the default knowledge base."""
     try:
-        manager = get_kb_manager()
-        default_kb = manager.get_default()
+        manager = await asyncio.to_thread(get_kb_manager)
+        default_kb = await asyncio.to_thread(manager.get_default)
         return {"default_kb": default_kb}
     except Exception as e:
         logger.error(f"Error getting default KB: {e}")
@@ -2232,13 +2268,13 @@ async def get_default_kb():
 async def set_default_kb(kb_name: str):
     """Set the default knowledge base."""
     try:
-        manager, kb_name, _ = _writable_kb(kb_name)
+        manager, kb_name, _ = await asyncio.to_thread(_writable_kb, kb_name)
 
         # Verify KB exists
-        if kb_name not in manager.list_knowledge_bases():
+        if kb_name not in await asyncio.to_thread(manager.list_knowledge_bases):
             raise HTTPException(status_code=404, detail=f"Knowledge base '{kb_name}' not found")
 
-        manager.set_default(kb_name)
+        await asyncio.to_thread(manager.set_default, kb_name)
         return {"status": "success", "default_kb": kb_name}
     except (HTTPException, AccessError):
         raise
@@ -2266,8 +2302,8 @@ async def connect_obsidian_vault(payload: ConnectObsidianRequest):
         raise HTTPException(status_code=400, detail="Both name and vault_path are required.")
     try:
         folder = assert_path_allowed(vault_path)
-        with _connected_kb_registration(name) as (manager, resource_id):
-            entry = manager.register_obsidian_vault(name, str(folder))
+        async with _connected_kb_registration(name) as (manager, resource_id):
+            entry = await asyncio.to_thread(manager.register_obsidian_vault, name, str(folder))
         return {
             "status": "connected",
             "id": resource_id,
@@ -2302,8 +2338,9 @@ async def connect_marginnote4(payload: ConnectMarginNote4Request):
     if not name:
         raise HTTPException(status_code=400, detail="name is required.")
     try:
-        with _connected_kb_registration(name) as (manager, resource_id):
-            entry = manager.register_marginnote4_kb(
+        async with _connected_kb_registration(name) as (manager, resource_id):
+            entry = await asyncio.to_thread(
+                manager.register_marginnote4_kb,
                 name,
                 db_path=(payload.db_path or "").strip(),
                 description=(payload.description or "").strip(),
@@ -2378,8 +2415,9 @@ async def connect_linked_folder_route(payload: ConnectFolderRequest):
         "doc_count": result.doc_count,
     }
     try:
-        with _connected_kb_registration(name) as (manager, resource_id):
-            entry = manager.register_linked_kb(
+        async with _connected_kb_registration(name) as (manager, resource_id):
+            entry = await asyncio.to_thread(
+                manager.register_linked_kb,
                 name,
                 str(folder),
                 result.provider,
@@ -2489,8 +2527,9 @@ async def connect_lightrag_server_route(payload: ConnectLightRagServerRequest):
         search_mode = ""
 
     try:
-        with _connected_kb_registration(name) as (manager, resource_id):
-            entry = manager.register_lightrag_server_kb(
+        async with _connected_kb_registration(name) as (manager, resource_id):
+            entry = await asyncio.to_thread(
+                manager.register_lightrag_server_kb,
                 name,
                 result.base_url,
                 api_key=api_key,
@@ -2559,8 +2598,9 @@ async def connect_weknora_route(payload: ConnectWeKnoraRequest):
         )
 
     try:
-        with _connected_kb_registration(name) as (manager, resource_id):
-            entry = manager.register_weknora_kb(
+        async with _connected_kb_registration(name) as (manager, resource_id):
+            entry = await asyncio.to_thread(
+                manager.register_weknora_kb,
                 name,
                 result.base_url,
                 payload.api_key or "",
@@ -2710,8 +2750,9 @@ async def connect_kiwix_route(payload: ConnectKiwixRequest) -> dict[str, Any]:
     try:
         client = KiwixClient(payload.server_url, payload.zim_name)
         title = await client.probe()
-        with _connected_kb_registration(payload.name) as (manager, resource_id):
-            entry = manager.register_kiwix_kb(
+        async with _connected_kb_registration(payload.name) as (manager, resource_id):
+            entry = await asyncio.to_thread(
+                manager.register_kiwix_kb,
                 payload.name,
                 client.base_url,
                 client.zim_name,
@@ -2738,7 +2779,7 @@ async def search_kiwix_articles(
     from deeptutor.multi_user.knowledge_access import resolve_kb_metadata
     from deeptutor.tools.rag_tool import rag_search
 
-    entry = resolve_kb_metadata(kb_ref)
+    entry = await asyncio.to_thread(resolve_kb_metadata, kb_ref)
     if not entry or entry.get("type") != "kiwix":
         raise HTTPException(status_code=404, detail="Kiwix knowledge base not found.")
     result = await rag_search(q, kb_ref, top_k=10)
@@ -2810,8 +2851,9 @@ async def connect_ima_route(payload: ConnectImaRequest):
         )
 
     try:
-        with _connected_kb_registration(name) as (manager, resource_id):
-            entry = manager.register_ima_kb(
+        async with _connected_kb_registration(name) as (manager, resource_id):
+            entry = await asyncio.to_thread(
+                manager.register_ima_kb,
                 name,
                 overrides.client_id,
                 overrides.api_key,
@@ -3080,9 +3122,9 @@ async def list_knowledge_bases_proxy_alias():
 async def get_knowledge_base_details(kb_name: str):
     """Get detailed info for a specific KB."""
     try:
-        resource = resolve_kb(kb_name)
-        manager = manager_for_resource(resource)
-        info = manager.get_info(resource.name)
+        resource = await asyncio.to_thread(resolve_kb, kb_name)
+        manager = await asyncio.to_thread(manager_for_resource, resource)
+        info = await asyncio.to_thread(manager.get_info, resource.name)
         info.update(
             {
                 "id": resource.id,
@@ -3168,8 +3210,9 @@ async def list_ima_kb_files(
     cursor: Annotated[str, Query(max_length=4096)] = "",
 ):
     """Browse one page of a connected IMA library using its stored credentials."""
-    resource = resolve_kb(kb_name)
-    entry = _load_kb_entry_or_404(manager_for_resource(resource), resource.name)
+    resource = await asyncio.to_thread(resolve_kb, kb_name)
+    manager = await asyncio.to_thread(manager_for_resource, resource)
+    entry = await asyncio.to_thread(_load_kb_entry_or_404, manager, resource.name)
     if entry.get("type") != IMA_KB_TYPE:
         raise HTTPException(status_code=409, detail="This knowledge base is not connected to IMA.")
     try:
@@ -3211,7 +3254,7 @@ async def list_kb_raw_files(kb_name: str):
     before it holds any files. Folders are purely organizational and have no
     effect on indexing or retrieval.
     """
-    raw_dir = _resolve_kb_raw_dir(kb_name, allow_unsupported=True)
+    raw_dir = await asyncio.to_thread(_resolve_kb_raw_dir, kb_name, allow_unsupported=True)
     if raw_dir is None:
         return {"files": []}
     if not raw_dir.exists() or not raw_dir.is_dir():
@@ -3254,9 +3297,11 @@ class MoveFilePayload(BaseModel):
 @router.post("/knowledge-bases/{kb_name}/folders")
 async def create_kb_folder(kb_name: str, payload: CreateFolderPayload):
     """Create an (organizational) folder under <kb>/raw/. No retrieval effect."""
-    manager, kb_name, _ = _writable_kb(kb_name)
-    _assert_kb_writable_or_409(kb_name, _load_kb_entry_or_404(manager, kb_name))
-    raw_dir = manager.get_knowledge_base_path(kb_name) / "raw"
+    manager, kb_name, _ = await asyncio.to_thread(_writable_kb, kb_name)
+    kb_entry = await asyncio.to_thread(_load_kb_entry_or_404, manager, kb_name)
+    _assert_kb_writable_or_409(kb_name, kb_entry)
+    kb_dir = await asyncio.to_thread(manager.get_knowledge_base_path, kb_name)
+    raw_dir = kb_dir / "raw"
     subdir = _sanitize_rel_subdir(payload.path)
     if not subdir:
         raise HTTPException(status_code=400, detail="Folder name is required")
@@ -3273,9 +3318,10 @@ async def move_kb_file(kb_name: str, payload: MoveFilePayload):
     document paths (``file_hashes``, visual assets, ``source_pages.json``,
     ``docstore.json``, and any persisted BM25 corpus) are updated in place.
     """
-    manager, kb_name, _ = _writable_kb(kb_name)
-    _assert_kb_writable_or_409(kb_name, _load_kb_entry_or_404(manager, kb_name))
-    kb_dir = manager.get_knowledge_base_path(kb_name)
+    manager, kb_name, _ = await asyncio.to_thread(_writable_kb, kb_name)
+    kb_entry = await asyncio.to_thread(_load_kb_entry_or_404, manager, kb_name)
+    _assert_kb_writable_or_409(kb_name, kb_entry)
+    kb_dir = await asyncio.to_thread(manager.get_knowledge_base_path, kb_name)
     return await asyncio.to_thread(_move_kb_file_with_ownership, kb_dir, payload)
 
 
@@ -3335,7 +3381,7 @@ def _move_indexed_kb_file(kb_dir: Path, payload: MoveFilePayload):
 @router.get("/knowledge-bases/{kb_name}/file-preview-text/{filename:path}")
 async def serve_kb_raw_file_text_preview(kb_name: str, filename: str):
     """Serve extracted plain text for a raw KB document preview."""
-    target = _resolve_kb_raw_file_or_404(kb_name, filename)
+    target = await asyncio.to_thread(_resolve_kb_raw_file_or_404, kb_name, filename)
     try:
         extraction_kwargs = {
             "max_bytes": DocumentValidator.MAX_FILE_SIZE,
@@ -3361,7 +3407,7 @@ async def serve_kb_raw_file(kb_name: str, filename: str):
     Resolution is sandboxed to the KB's raw/ directory; any path that
     escapes via traversal yields 403.
     """
-    target = _resolve_kb_raw_file_or_404(kb_name, filename)
+    target = await asyncio.to_thread(_resolve_kb_raw_file_or_404, kb_name, filename)
     media_type, _ = mimetypes.guess_type(target.name)
     return FileResponse(
         target,
@@ -3374,7 +3420,7 @@ async def serve_kb_raw_file(kb_name: str, filename: str):
 @router.get("/knowledge-bases/{kb_name}/visual-assets/{asset_id}")
 async def serve_kb_visual_asset(kb_name: str, asset_id: str):
     """Serve a verified source image from an access checked local KB."""
-    raw_dir = _resolve_kb_raw_dir(kb_name)
+    raw_dir = await asyncio.to_thread(_resolve_kb_raw_dir, kb_name)
     assert raw_dir is not None
 
     def read_current_asset():
@@ -3413,7 +3459,7 @@ async def kb_visual_coverage(
 ):
     from deeptutor.services.rag.visual_coverage import coverage_overview
 
-    raw_dir = _resolve_kb_raw_dir(kb_name)
+    raw_dir = await asyncio.to_thread(_resolve_kb_raw_dir, kb_name)
     assert raw_dir is not None
     try:
         return await asyncio.to_thread(
@@ -3436,7 +3482,7 @@ async def kb_source_page(
 ):
     from deeptutor.services.rag.source_visuals import page_image
 
-    raw_dir = _resolve_kb_raw_dir(kb_name)
+    raw_dir = await asyncio.to_thread(_resolve_kb_raw_dir, kb_name)
     assert raw_dir is not None
     try:
         crop = [float(value) for value in region.split(",")] if region else None
@@ -3467,11 +3513,11 @@ async def delete_kb_file(kb_name: str, filename: str):
     rejected. Vectors are not pruned here; ``was_indexed`` tells the caller
     whether a re-index is needed to purge the file from retrieval.
     """
-    manager, resolved_name, _ = _writable_kb(kb_name)
-    kb_entry = _load_kb_entry_or_404(manager, resolved_name)
+    manager, resolved_name, _ = await asyncio.to_thread(_writable_kb, kb_name)
+    kb_entry = await asyncio.to_thread(_load_kb_entry_or_404, manager, resolved_name)
     _assert_kb_writable_or_409(resolved_name, kb_entry)
 
-    kb_dir = manager.get_knowledge_base_path(resolved_name)
+    kb_dir = await asyncio.to_thread(manager.get_knowledge_base_path, resolved_name)
     raw_dir = kb_dir / "raw"
     target = _resolve_raw_file_or_404(raw_dir, filename)
 
@@ -3496,12 +3542,32 @@ async def delete_kb_file(kb_name: str, filename: str):
 def _delete_kb(kb_name: str) -> dict[str, str]:
     """Delete ``kb_name``, whichever route addressed it."""
     try:
-        manager, resolved_name, _ = _writable_kb(kb_name)
-        success = manager.delete_knowledge_base(resolved_name, confirm=True)
+        from deeptutor.services.workspace.context import (
+            get_workspace_scope,
+            resolve_workspace_scope,
+        )
+
+        # The worker can outlive the HTTP request and its shared lease.
+        with data_activity(), ExitStack() as stack:
+            scope = get_workspace_scope()
+            if (
+                scope
+                and scope.workspace_id
+                and resolve_workspace_scope(scope.workspace_id).archived
+            ):
+                raise HTTPException(
+                    status_code=404, detail="Restore this workspace before changing its data."
+                )
+            with KB_DELETION_LOCK:
+                manager, resolved_name, _ = _writable_kb(kb_name)
+                delete = stack.enter_context(manager.reserve_deletion(resolved_name, confirm=True))
+            success = delete()
     except (HTTPException, AccessError):
         # Re-raised before the catch-all below, which used to turn a 404 from
         # ``_writable_kb`` into a 500 whose detail read "404: ... not found".
         raise
+    except (KnowledgeBaseDeletionInProgress, WorkspaceError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError:
         raise HTTPException(status_code=404, detail=f"Knowledge base '{kb_name}' not found")
     except Exception as e:
@@ -3532,13 +3598,13 @@ async def delete_knowledge_base_by_name(payload: DeleteKnowledgeBaseRequest):
     declared ahead of the DELETE routes for linked folders, GitHub sources and
     web sources, and a greedy converter would silently swallow all three.
     """
-    return _delete_kb(payload.name)
+    return await asyncio.to_thread(_delete_kb, payload.name)
 
 
 @router.delete("/knowledge-bases/{kb_name}")
 async def delete_knowledge_base(kb_name: str):
     """Delete a knowledge base."""
-    return _delete_kb(kb_name)
+    return await asyncio.to_thread(_delete_kb, kb_name)
 
 
 @router.get("/knowledge-bases/tasks/{task_id}/stream")
@@ -3551,6 +3617,19 @@ async def stream_task_logs(task_id: str):
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+def _prepare_kb_upload(manager: KnowledgeBaseManager, kb_name: str) -> tuple[dict, Path]:
+    # Check ownership and create raw/ in one transaction. A status update
+    # after writing the files would detect a delete too late to avoid residue.
+    with manager.catalog_transaction():
+        kb_entry = _load_kb_entry_or_404(manager, kb_name)
+        _assert_kb_writable_or_409(kb_name, kb_entry)
+        if kb_catalog(Path(manager.base_dir)).is_deleting(kb_name):
+            raise KnowledgeBaseDeletionInProgress(kb_name)
+        raw_dir = manager.get_knowledge_base_path(kb_name) / "raw"
+        raw_dir.mkdir(parents=True, exist_ok=True)
+        return kb_entry, raw_dir
 
 
 @router.post("/knowledge-bases/{kb_name}/upload")
@@ -3575,7 +3654,7 @@ async def upload_files(
     belongs instead of piling every batch at the root (#866).
     """
     try:
-        manager, kb_name, kb_base_dir = _writable_kb(kb_name)
+        manager, kb_name, kb_base_dir = await asyncio.to_thread(_writable_kb, kb_name)
         # Resolve the storage scope before copying anything or marking the KB
         # queued: this lookup walks the workspace catalog and may fail, and a
         # failure here must not leave a "queued" progress entry whose
@@ -3585,11 +3664,7 @@ async def upload_files(
         if rag_provider is not None and str(rag_provider).strip():
             requested_provider = _validate_registered_provider(rag_provider)
 
-        kb_entry = _load_kb_entry_or_404(manager, kb_name)
-        _assert_kb_writable_or_409(kb_name, kb_entry)
-        kb_path = manager.get_knowledge_base_path(kb_name)
-        raw_dir = kb_path / "raw"
-        raw_dir.mkdir(parents=True, exist_ok=True)
+        kb_entry, raw_dir = await asyncio.to_thread(_prepare_kb_upload, manager, kb_name)
         kb_provider = _validate_registered_provider(
             kb_entry.get("rag_provider") or DEFAULT_PROVIDER
         )
@@ -3614,8 +3689,8 @@ async def upload_files(
             )
         with embedding_config_scope(bound_config) if bound_config else nullcontext():
             _assert_provider_ready(kb_provider)
-            accepted_snapshot = _freeze_append_indexing(
-                kb_name, kb_base_dir, kb_provider, image_analysis
+            accepted_snapshot = await asyncio.to_thread(
+                _freeze_append_indexing, kb_name, kb_base_dir, kb_provider, image_analysis
             )
         _enforce_provider_formats(kb_provider, files)
         allowed_extensions = FileTypeRouter.accepted_upload_extensions()
@@ -3636,7 +3711,8 @@ async def upload_files(
 
         logger.info(f"Uploading {len(uploaded_files)} files to KB '{kb_name}'")
 
-        _mark_kb_queued_for_processing(
+        await asyncio.to_thread(
+            _mark_kb_queued_for_processing,
             manager,
             kb_name,
             task_id,
@@ -3662,7 +3738,7 @@ async def upload_files(
         }
     except (HTTPException, AccessError):
         raise
-    except WorkspaceError as exc:
+    except (KnowledgeBaseDeletionInProgress, WorkspaceError) as exc:
         # A workspace problem is not a missing knowledge base; keep the reason.
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError:
@@ -3752,6 +3828,96 @@ async def create_knowledge_base(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
+def _clear_reindex_flags(
+    manager: KnowledgeBaseManager,
+    kb_name: str,
+    *,
+    candidate_root,
+    signature_hash: str,
+) -> dict | None:
+    """Clear the legacy mismatch flags after an index version matches.
+
+    Returns ``None`` when the caller should stop (a candidate build was being
+    verified), otherwise the refreshed entry. The async reindex task runs this
+    transaction on a worker thread.
+    """
+    with manager.catalog_transaction():
+        kb_entry = manager.config.get("knowledge_bases", {}).get(kb_name) or {}
+        if kb_entry.get("status") != ("processing" if candidate_root else "ready"):
+            raise RuntimeError(f"Re-index terminal state was not persisted for '{kb_name}'.")
+        if candidate_root is not None:
+            return None
+        mutated = False
+        if signature_hash != LIGHTRAG_PROVIDER and kb_entry.get("needs_reindex"):
+            kb_entry["needs_reindex"] = False
+            mutated = True
+        if signature_hash != LIGHTRAG_PROVIDER and kb_entry.get("embedding_mismatch"):
+            kb_entry.pop("embedding_mismatch", None)
+            mutated = True
+        if mutated:
+            manager._save_config()
+        return kb_entry
+
+
+def _persist_created_kb_config(
+    manager: KnowledgeBaseManager,
+    name: str,
+    *,
+    rag_provider: str,
+    pageindex_mode: str,
+    search_mode: str,
+    embedding_selection,
+    embedding_config,
+    pending_policy: dict | None,
+) -> None:
+    """Record the create-time engine choices under the shared catalog lock.
+
+    Synchronous on purpose: callers hand it to ``asyncio.to_thread``. Holding
+    ``catalog.lock`` on the event-loop thread would block every request behind
+    whichever worker thread owns it, which is the stall this module is trying
+    to remove.
+    """
+    with manager.catalog_transaction():
+        entry = manager.config.get("knowledge_bases", {}).get(name)
+        if entry is None:
+            return
+        entry["rag_provider"] = rag_provider
+        entry["needs_reindex"] = False
+        if embedding_selection:
+            from deeptutor.services.rag.embedding_binding import binding_fields
+
+            entry.update(binding_fields(embedding_selection, embedding_config))
+        if rag_provider == PAGEINDEX_OSS_PROVIDER and pageindex_mode:
+            entry["pageindex_mode"] = pageindex_mode
+        if search_mode:
+            entry["search_mode"] = search_mode
+        if pending_policy is not None:
+            pinned = dict(pending_policy)
+            pinned["policy"] = "pending_pinned"
+            entry["pending_indexing_policy"] = pinned
+        manager._save_config()
+
+
+def _rebind_empty_kb_embedding(
+    manager: KnowledgeBaseManager,
+    kb_name: str,
+    *,
+    embedding_selection,
+    embedding_config,
+) -> None:
+    """Publish the new binding for a KB that has no index to rebuild yet."""
+    from deeptutor.services.rag.embedding_binding import binding_fields
+
+    with manager.catalog_transaction():
+        kb_entry = manager.config.get("knowledge_bases", {}).get(kb_name)
+        if kb_entry is None:
+            raise HTTPException(status_code=404, detail=f"Knowledge base '{kb_name}' not found")
+        kb_entry.update(binding_fields(embedding_selection, embedding_config))
+        kb_entry["needs_reindex"] = False
+        kb_entry["status"] = "ready"
+        manager._save_config()
+
+
 async def _create_knowledge_base_owned(
     background_tasks: BackgroundTasks,
     name: str = Form(...),
@@ -3770,9 +3936,11 @@ async def _create_knowledge_base_owned(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-        manager = get_kb_manager()
+        manager = await asyncio.to_thread(get_kb_manager)
         kb_base_dir = _current_kb_base_dir()
-        if name in manager.list_knowledge_bases():
+        # The catalog lock is shared across manager instances, so a background
+        # indexing thread can hold it while this read runs. Keep it off the loop.
+        if name in await asyncio.to_thread(manager.list_knowledge_bases):
             raise HTTPException(status_code=400, detail=f"Knowledge base '{name}' already exists")
 
         rag_provider = _validate_registered_provider(rag_provider)
@@ -3833,7 +4001,8 @@ async def _create_knowledge_base_owned(
 
         # Register KB to kb_config.json immediately with "initializing" status
         # This ensures the KB appears in the list right away
-        manager.update_kb_status(
+        await asyncio.to_thread(
+            manager.update_kb_status,
             name=name,
             status="initializing",
             progress={
@@ -3845,28 +4014,24 @@ async def _create_knowledge_base_owned(
                 "task_id": task_id,
             },
         )
-        # Also store rag_provider in config (reload and update)
-        with manager.catalog_transaction():
-            if name in manager.config.get("knowledge_bases", {}):
-                manager.config["knowledge_bases"][name]["rag_provider"] = rag_provider
-                manager.config["knowledge_bases"][name]["needs_reindex"] = False
-                if embedding_selection:
-                    from deeptutor.services.rag.embedding_binding import binding_fields
-
-                    manager.config["knowledge_bases"][name].update(
-                        binding_fields(embedding_selection, embedding_config)
-                    )
-                if rag_provider == PAGEINDEX_OSS_PROVIDER and pageindex_mode:
-                    manager.config["knowledge_bases"][name]["pageindex_mode"] = pageindex_mode
-                if search_mode:
-                    manager.config["knowledge_bases"][name]["search_mode"] = search_mode
-                if indexing_snapshot is not None and files:
-                    pending_policy = indexing_snapshot.persisted_policy()
-                    pending_policy["policy"] = "pending_pinned"
-                    manager.config["knowledge_bases"][name]["pending_indexing_policy"] = (
-                        pending_policy
-                    )
-                manager._save_config()
+        # Also store rag_provider in config (reload and update). Off the event
+        # loop: the catalog lock is shared with worker threads, which can hold
+        # it through a slow config read.
+        await asyncio.to_thread(
+            _persist_created_kb_config,
+            manager,
+            name,
+            rag_provider=rag_provider,
+            pageindex_mode=pageindex_mode,
+            search_mode=search_mode,
+            embedding_selection=embedding_selection,
+            embedding_config=embedding_config,
+            pending_policy=(
+                indexing_snapshot.persisted_policy()
+                if indexing_snapshot is not None and files
+                else None
+            ),
+        )
 
         progress_tracker = ProgressTracker(name, kb_base_dir)
 
@@ -3879,7 +4044,7 @@ async def _create_knowledge_base_owned(
             owner=get_current_user(),
         )
 
-        initializer.create_directory_structure()
+        await asyncio.to_thread(initializer.create_directory_structure)
         if indexing_snapshot is not None:
             from deeptutor.services.rag.pipelines.lightrag.indexing_policy import bind_target
 
@@ -3888,21 +4053,22 @@ async def _create_knowledge_base_owned(
             )
         progress_tracker.task_id = task_id
 
-        manager = get_kb_manager()
-        if name not in manager.list_knowledge_bases():
+        manager = await asyncio.to_thread(get_kb_manager)
+        if name not in await asyncio.to_thread(manager.list_knowledge_bases):
             logger.warning(f"KB {name} not found in config, registering manually")
-            initializer._register_to_config()
+            await asyncio.to_thread(initializer._register_to_config)
 
         # Fast path: no files uploaded — create an empty KB ready for web
         # sources, GitHub sources, or later document uploads.
         if not files:
-            progress_tracker.update(
+            await progress_tracker.update_async(
                 ProgressStage.COMPLETED,
                 "Knowledge base created (no documents yet).",
                 current=0,
                 total=0,
             )
-            manager.update_kb_status(
+            await asyncio.to_thread(
+                manager.update_kb_status,
                 name=name,
                 status="ready",
                 progress={
@@ -3928,7 +4094,7 @@ async def _create_knowledge_base_owned(
             files, initializer.raw_dir, allowed_extensions=allowed_extensions, rel_paths=rel_paths
         )
 
-        progress_tracker.update(
+        await progress_tracker.update_async(
             ProgressStage.PROCESSING_DOCUMENTS,
             message_key="Saved {{count}} files, preparing to process...",
             message_params={"count": len(uploaded_files)},
@@ -3956,6 +4122,8 @@ async def _create_knowledge_base_owned(
 
     except (HTTPException, AccessError):
         raise
+    except KnowledgeBaseDeletionInProgress as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception as e:
         logger.error(f"Failed to create KB: {e}")
         logger.debug(traceback.format_exc())
@@ -4040,7 +4208,7 @@ async def run_reindex_task(
 
             progress_tracker = ProgressTracker(kb_name, base_path)
             progress_tracker.task_id = task_id
-            progress_tracker.update(
+            await progress_tracker.update_async(
                 ProgressStage.PROCESSING_DOCUMENTS,
                 message_key="Re-indexing {{count}} document(s) with the selected embedding model...",
                 message_params={"count": len(file_paths)},
@@ -4085,7 +4253,7 @@ async def run_reindex_task(
             # rather than being swallowed into a generic wrapper. A False
             # return is reserved for "no documents to index" — surface that
             # specifically too.
-            def persist_terminal_state(candidate_root=None):
+            async def persist_terminal_state(candidate_root=None):
                 completed_count = (
                     len(indexed_files) if indexed_files is not None else len(file_paths)
                 )
@@ -4109,7 +4277,7 @@ async def run_reindex_task(
                     except Exception:
                         raise
 
-                progress_tracker.update(
+                await progress_tracker.update_async(
                     ProgressStage.COMPLETED,
                     "Re-index complete",
                     current=len(file_paths),
@@ -4143,29 +4311,21 @@ async def run_reindex_task(
                     raise RuntimeError(
                         f"Re-index terminal state was not persisted for '{kb_name}'."
                     )
-                manager = KnowledgeBaseManager(base_dir=str(base_path))
+                manager = await asyncio.to_thread(KnowledgeBaseManager, str(base_path))
                 # ProgressTracker persists through its own manager instance. Refresh
                 # this cached instance before clearing flags so stale processing
                 # state cannot overwrite the completed status it just wrote.
-                with manager.catalog_transaction():
-                    # Clear the legacy mismatch / needs_reindex flags now that an
-                    # index version matching the active config exists on disk.
-                    kb_entry = manager.config.get("knowledge_bases", {}).get(kb_name) or {}
-                    if kb_entry.get("status") != ("processing" if candidate_root else "ready"):
-                        raise RuntimeError(
-                            f"Re-index terminal state was not persisted for '{kb_name}'."
-                        )
-                    if candidate_root is not None:
-                        return
-                    mutated = False
-                    if signature_hash != LIGHTRAG_PROVIDER and kb_entry.get("needs_reindex"):
-                        kb_entry["needs_reindex"] = False
-                        mutated = True
-                    if signature_hash != LIGHTRAG_PROVIDER and kb_entry.get("embedding_mismatch"):
-                        kb_entry.pop("embedding_mismatch", None)
-                        mutated = True
-                    if mutated:
-                        manager._save_config()
+                #
+                # Keep the full catalog transaction on one worker thread.
+                cleared = await asyncio.to_thread(
+                    _clear_reindex_flags,
+                    manager,
+                    kb_name,
+                    candidate_root=candidate_root,
+                    signature_hash=signature_hash,
+                )
+                if cleared is None:
+                    return
 
             success = await rag_service.initialize(
                 task_id=task_id,
@@ -4195,7 +4355,7 @@ async def run_reindex_task(
                     hashes_for_indexed_files, sorted(indexed_files), raw_dir
                 )
 
-            persist_terminal_state()
+            await persist_terminal_state()
 
             if indexed_files is not None and len(indexed_files) < len(file_paths):
                 _task_log(
@@ -4227,7 +4387,7 @@ async def run_reindex_task(
             _server_task_trace(task_id, trace)
             task_manager.update_task_status(task_id, "error", error=error_msg)
             try:
-                ProgressTracker(kb_name, Path(base_dir)).update(
+                await ProgressTracker(kb_name, Path(base_dir)).update_async(
                     ProgressStage.ERROR,
                     f"Re-index failed: {error_msg}",
                     error=error_msg,
@@ -4249,8 +4409,8 @@ async def run_reindex_task(
 @router.get("/knowledge-bases/{kb_name}/reindex-config")
 async def get_reindex_config(kb_name: str, embedding_model: str = "") -> dict[str, Any]:
     """Read selected embedding and current role defaults for rebuild confirmation."""
-    manager, kb_name, _ = _writable_kb(kb_name)
-    entry = _load_kb_entry_or_404(manager, kb_name)
+    manager, kb_name, _ = await asyncio.to_thread(_writable_kb, kb_name)
+    entry = await asyncio.to_thread(_load_kb_entry_or_404, manager, kb_name)
     _assert_not_connected_kb(kb_name, entry)
     if _validate_registered_provider(entry.get("rag_provider")) != LIGHTRAG_PROVIDER:
         raise HTTPException(status_code=400, detail="Rebuild configuration is only for LightRAG.")
@@ -4277,10 +4437,10 @@ async def reindex_knowledge_base(
     without requiring an embedding-signature precheck.
     """
     try:
-        manager, kb_name, kb_base_dir = _writable_kb(kb_name)
+        manager, kb_name, kb_base_dir = await asyncio.to_thread(_writable_kb, kb_name)
         # See upload_files(): resolve the destination scope before queueing.
         storage_workspace_id = workspace_id_for_kb_base_dir(kb_base_dir)
-        kb_entry = _load_kb_entry_or_404(manager, kb_name)
+        kb_entry = await asyncio.to_thread(_load_kb_entry_or_404, manager, kb_name)
         _assert_not_connected_kb(kb_name, kb_entry)
         force_reindex = str(kb_entry.get("status") or "").lower() == "error"
         from deeptutor.knowledge.indexing_run import visible_run
@@ -4354,14 +4514,13 @@ async def reindex_knowledge_base(
             and not has_ready_provider_index(kb_dir, kb_provider)
             and not FileTypeRouter.collect_supported_files(kb_dir / "raw", recursive=True)
         ):
-            from deeptutor.services.rag.embedding_binding import binding_fields
-
-            with manager.catalog_transaction() as catalog:
-                kb_entry = catalog["knowledge_bases"][kb_name]
-                kb_entry.update(binding_fields(embedding_selection, embedding_config))
-                kb_entry["needs_reindex"] = False
-                kb_entry["status"] = "ready"
-                manager._save_config()
+            await asyncio.to_thread(
+                _rebind_empty_kb_embedding,
+                manager,
+                kb_name,
+                embedding_selection=embedding_selection,
+                embedding_config=embedding_config,
+            )
             return {
                 "message": "Embedding model updated for the empty knowledge base.",
                 "task_id": None,
@@ -4412,8 +4571,13 @@ async def reindex_knowledge_base(
         task_id = _build_unique_task_id("kb_reindex", kb_name)
         get_task_stream_manager().ensure_task(task_id)
 
-        _mark_kb_queued_for_processing(
-            manager, kb_name, task_id, "Queueing re-index...", status="initializing"
+        await asyncio.to_thread(
+            _mark_kb_queued_for_processing,
+            manager,
+            kb_name,
+            task_id,
+            "Queueing re-index...",
+            status="initializing",
         )
 
         background_tasks.add_task(
@@ -4451,8 +4615,8 @@ async def update_pending_indexing_policy(
     payload: LightRagIndexingSelection | IndexingLLMSelectionRequest,
 ) -> dict[str, Any]:
     """Reject obsolete model edits instead of saving a policy that will not apply."""
-    manager, kb_name, _ = _writable_kb(kb_name)
-    _load_kb_entry_or_404(manager, kb_name)
+    manager, kb_name, _ = await asyncio.to_thread(_writable_kb, kb_name)
+    await asyncio.to_thread(_load_kb_entry_or_404, manager, kb_name)
     raise HTTPException(
         status_code=409,
         detail="Empty LightRAG knowledge bases follow defaults. Configure models in Settings.",
@@ -4466,8 +4630,8 @@ async def retry_knowledge_base(
 ) -> dict[str, Any]:
     """Retry a failed KB initialization/indexing run from its stored raw files."""
     try:
-        manager, resolved_name, _ = _writable_kb(kb_name)
-        kb_entry = _load_kb_entry_or_404(manager, resolved_name)
+        manager, resolved_name, _ = await asyncio.to_thread(_writable_kb, kb_name)
+        kb_entry = await asyncio.to_thread(_load_kb_entry_or_404, manager, resolved_name)
         status = str(kb_entry.get("status") or "").lower()
         progress = kb_entry.get("progress") if isinstance(kb_entry.get("progress"), dict) else {}
         progress_stage = str(progress.get("stage") or "").lower()
@@ -4499,7 +4663,7 @@ async def get_indexing_run(kb_name: str):
     """Pure durable diagnostics; reading never recreates a task or retries work."""
     from deeptutor.knowledge.indexing_run import visible_run
 
-    resource = resolve_kb(kb_name)
+    resource = await asyncio.to_thread(resolve_kb, kb_name)
     return {"run": visible_run(resource.base_dir / resource.name)}
 
 
@@ -4507,7 +4671,7 @@ async def get_indexing_run(kb_name: str):
 async def cancel_indexing_run(kb_name: str, task_id: str):
     from deeptutor.knowledge.indexing_run import request_cancel
 
-    _, name, base_dir = _writable_kb(kb_name)
+    _, name, base_dir = await asyncio.to_thread(_writable_kb, kb_name)
     if not request_cancel(base_dir / name, task_id):
         raise HTTPException(status_code=409, detail="This indexing run is no longer active.")
     return {
@@ -4522,7 +4686,7 @@ async def get_indexing_readiness(kb_name: str):
     from deeptutor.services.parsing import get_parse_service
     from deeptutor.services.parsing.engines.factory import get_parser
 
-    resource = resolve_kb(kb_name)
+    resource = await asyncio.to_thread(resolve_kb, kb_name)
     engine = get_parse_service().active_engine()
     parser = get_parser(engine)
     config = parser.resolve_config()
@@ -4551,9 +4715,9 @@ async def get_indexing_readiness(kb_name: str):
 async def get_progress(kb_name: str):
     """Get initialization progress for a knowledge base"""
     try:
-        resource = resolve_kb(kb_name)
+        resource = await asyncio.to_thread(resolve_kb, kb_name)
         progress_tracker = ProgressTracker(resource.name, resource.base_dir)
-        progress = progress_tracker.get_progress()
+        progress = await asyncio.to_thread(progress_tracker.get_progress)
 
         if progress is None:
             return {"status": "not_started", "message": "Initialization not started"}
@@ -4569,7 +4733,7 @@ async def get_progress(kb_name: str):
 async def clear_progress(kb_name: str):
     """Clear progress file for a knowledge base (useful for stuck states)"""
     try:
-        _, resolved_name, base_dir = _writable_kb(kb_name)
+        _, resolved_name, base_dir = await asyncio.to_thread(_writable_kb, kb_name)
         progress_tracker = ProgressTracker(resolved_name, base_dir)
         progress_tracker.clear()
         return {"status": "success", "message": f"Progress cleared for {kb_name}"}
@@ -4615,7 +4779,7 @@ async def websocket_progress(websocket: WebSocket, kb_name: str):
         from deeptutor.services.workspace.knowledge import parse_kb_id
 
         if parse_kb_id(kb_name) is not None:
-            resource = resolve_kb(kb_name)
+            resource = await asyncio.to_thread(resolve_kb, kb_name)
             base_dir, kb_name = resource.base_dir, resource.name
             # Qualified catalogs use the durable polling path below, avoiding
             # the legacy broadcaster's unqualified name channel.
@@ -4624,12 +4788,13 @@ async def websocket_progress(websocket: WebSocket, kb_name: str):
             base_dir = _current_kb_base_dir()
         await broadcaster.connect(subscription_key, websocket)
         progress_tracker = ProgressTracker(kb_name, base_dir)
-        initial_progress = progress_tracker.get_progress()
+        initial_progress = await asyncio.to_thread(progress_tracker.get_progress)
         expected_task_id = websocket.query_params.get("task_id")
         task_manager = TaskIDManager.get_instance()
 
         try:
-            kb_info = KnowledgeBaseManager(base_dir=str(base_dir)).get_info(kb_name)
+            manager = await asyncio.to_thread(KnowledgeBaseManager, base_dir=str(base_dir))
+            kb_info = await asyncio.to_thread(manager.get_info, kb_name)
             kb_is_ready = bool(kb_info.get("statistics", {}).get("rag_initialized"))
         except Exception:
             kb_is_ready = False
@@ -4661,14 +4826,14 @@ async def websocket_progress(websocket: WebSocket, kb_name: str):
                     "error",
                 }:
                     progress_tracker.task_id = expected_task_id
-                    progress_tracker.update(
+                    await progress_tracker.update_async(
                         ProgressStage.ERROR,
                         message=error_message,
                         error=error_message,
                         error_code="knowledge_task_interrupted",
                         retryable=True,
                     )
-                    initial_progress = progress_tracker.get_progress()
+                    initial_progress = await asyncio.to_thread(progress_tracker.get_progress)
                 else:
                     initial_progress = {
                         "kb_name": kb_name,
@@ -4795,7 +4960,7 @@ async def websocket_progress(websocket: WebSocket, kb_name: str):
                 try:
                     await asyncio.wait_for(websocket.receive_text(), timeout=1.0)
                 except asyncio.TimeoutError:
-                    current_progress = progress_tracker.get_progress()
+                    current_progress = await asyncio.to_thread(progress_tracker.get_progress)
                     if current_progress:
                         progress_task_id = current_progress.get("task_id")
                         if (
@@ -4894,9 +5059,12 @@ async def link_folder(kb_name: str, request: LinkFolderRequest):
     - Relative paths (resolved from server working directory)
     """
     try:
-        manager, resolved_name, _ = _writable_kb(kb_name)
-        _assert_not_connected_kb(resolved_name, _load_kb_entry_or_404(manager, resolved_name))
-        folder_info = manager.link_folder(resolved_name, request.folder_path)
+        manager, resolved_name, _ = await asyncio.to_thread(_writable_kb, kb_name)
+        kb_entry = await asyncio.to_thread(_load_kb_entry_or_404, manager, resolved_name)
+        _assert_not_connected_kb(resolved_name, kb_entry)
+        folder_info = await asyncio.to_thread(
+            manager.link_folder, resolved_name, request.folder_path
+        )
         logger.info(f"Linked folder '{request.folder_path}' to KB '{kb_name}'")
         return LinkedFolderInfo(**folder_info)
     except (HTTPException, AccessError):
@@ -4914,9 +5082,9 @@ async def link_folder(kb_name: str, request: LinkFolderRequest):
 async def get_linked_folders(kb_name: str):
     """Get list of linked folders for a knowledge base."""
     try:
-        resource = resolve_kb(kb_name)
-        manager = manager_for_resource(resource)
-        folders = manager.get_linked_folders(resource.name)
+        resource = await asyncio.to_thread(resolve_kb, kb_name)
+        manager = await asyncio.to_thread(manager_for_resource, resource)
+        folders = await asyncio.to_thread(manager.get_linked_folders, resource.name)
         return [LinkedFolderInfo(**f) for f in folders]
     except (HTTPException, AccessError):
         raise
@@ -4930,9 +5098,10 @@ async def get_linked_folders(kb_name: str):
 async def unlink_folder(kb_name: str, folder_id: str):
     """Unlink a folder from a knowledge base."""
     try:
-        manager, resolved_name, _ = _writable_kb(kb_name)
-        _assert_not_connected_kb(resolved_name, _load_kb_entry_or_404(manager, resolved_name))
-        success = manager.unlink_folder(resolved_name, folder_id)
+        manager, resolved_name, _ = await asyncio.to_thread(_writable_kb, kb_name)
+        kb_entry = await asyncio.to_thread(_load_kb_entry_or_404, manager, resolved_name)
+        _assert_not_connected_kb(resolved_name, kb_entry)
+        success = await asyncio.to_thread(manager.unlink_folder, resolved_name, folder_id)
         if not success:
             raise HTTPException(status_code=404, detail=f"Folder '{folder_id}' not found")
         logger.info(f"Unlinked folder '{folder_id}' from KB '{kb_name}'")
@@ -4957,18 +5126,18 @@ async def sync_folder(kb_name: str, folder_id: str, background_tasks: Background
     any new files that haven't been added yet.
     """
     try:
-        manager, kb_name, kb_base_dir = _writable_kb(kb_name)
+        manager, kb_name, kb_base_dir = await asyncio.to_thread(_writable_kb, kb_name)
         # See upload_files(): resolve the destination scope before queueing so a
         # failing lookup cannot leave a task-less "starting" progress entry.
         storage_workspace_id = workspace_id_for_kb_base_dir(kb_base_dir)
-        kb_entry = _load_kb_entry_or_404(manager, kb_name)
+        kb_entry = await asyncio.to_thread(_load_kb_entry_or_404, manager, kb_name)
         _assert_kb_writable_or_409(kb_name, kb_entry)
         kb_provider = _validate_registered_provider(
             kb_entry.get("rag_provider") or DEFAULT_PROVIDER
         )
 
         # Get linked folders and find the one with matching ID
-        folders = manager.get_linked_folders(kb_name)
+        folders = await asyncio.to_thread(manager.get_linked_folders, kb_name)
         folder_info = next((f for f in folders if f["id"] == folder_id), None)
 
         if not folder_info:
@@ -4977,14 +5146,14 @@ async def sync_folder(kb_name: str, folder_id: str, background_tasks: Background
         folder_path = folder_info["path"]
 
         # Check for changes (new or modified files)
-        changes = manager.detect_folder_changes(kb_name, folder_id)
+        changes = await asyncio.to_thread(manager.detect_folder_changes, kb_name, folder_id)
         files_to_process = changes["new_files"] + changes["modified_files"]
 
         if not files_to_process:
             # A completed scan is a successful sync even when it found no work.
             # Persisting this timestamp makes the UI's "last successful sync"
             # truthful for empty and already-current folders as well.
-            manager.update_folder_sync_state(kb_name, folder_id, [])
+            await asyncio.to_thread(manager.update_folder_sync_state, kb_name, folder_id, [])
             return SyncFolderResponse(
                 message="No new or modified files to sync",
                 folder_path=folder_path,
@@ -5005,7 +5174,8 @@ async def sync_folder(kb_name: str, folder_id: str, background_tasks: Background
         # It is updated in run_upload_processing_task only after successful processing.
         # This prevents marking files as synced if processing fails (race condition fix).
 
-        _mark_kb_queued_for_processing(
+        await asyncio.to_thread(
+            _mark_kb_queued_for_processing,
             manager,
             kb_name,
             task_id,
@@ -5013,7 +5183,9 @@ async def sync_folder(kb_name: str, folder_id: str, background_tasks: Background
         )
 
         # Add background task to process files
-        accepted_snapshot = _freeze_append_indexing(kb_name, kb_base_dir, kb_provider)
+        accepted_snapshot = await asyncio.to_thread(
+            _freeze_append_indexing, kb_name, kb_base_dir, kb_provider
+        )
         background_tasks.add_task(
             run_upload_processing_task,
             accepted_indexing_snapshot=accepted_snapshot,
@@ -5144,9 +5316,14 @@ def _knowledge_source_errors(kb_name: str, *, validation_status: int = 404):
 @router.post("/knowledge-bases/{kb_name}/github-source", response_model=GitHubSourceInfo)
 async def add_github_source(kb_name: str, request: AddGitHubSourceRequest):
     with _knowledge_source_errors(kb_name, validation_status=400):
-        manager, resolved_name, _ = _writable_kb(kb_name)
-        info = manager.add_github_source(
-            resolved_name, request.repo, request.branch, request.path, request.glob
+        manager, resolved_name, _ = await asyncio.to_thread(_writable_kb, kb_name)
+        info = await asyncio.to_thread(
+            manager.add_github_source,
+            resolved_name,
+            request.repo,
+            request.branch,
+            request.path,
+            request.glob,
         )
         return GitHubSourceInfo(**info)
 
@@ -5154,15 +5331,18 @@ async def add_github_source(kb_name: str, request: AddGitHubSourceRequest):
 @router.get("/knowledge-bases/{kb_name}/github-sources", response_model=list[GitHubSourceInfo])
 async def get_github_sources(kb_name: str):
     with _knowledge_source_errors(kb_name):
-        manager, resolved_name, _ = _writable_kb(kb_name)
-        return [GitHubSourceInfo(**s) for s in manager.get_github_sources(resolved_name)]
+        manager, resolved_name, _ = await asyncio.to_thread(_writable_kb, kb_name)
+        return [
+            GitHubSourceInfo(**s)
+            for s in await asyncio.to_thread(manager.get_github_sources, resolved_name)
+        ]
 
 
 @router.delete("/knowledge-bases/{kb_name}/github-source/{source_id}")
 async def remove_github_source(kb_name: str, source_id: str):
     with _knowledge_source_errors(kb_name):
-        manager, resolved_name, _ = _writable_kb(kb_name)
-        if not manager.remove_github_source(resolved_name, source_id):
+        manager, resolved_name, _ = await asyncio.to_thread(_writable_kb, kb_name)
+        if not await asyncio.to_thread(manager.remove_github_source, resolved_name, source_id):
             raise HTTPException(status_code=404, detail=f"Source '{source_id}' not found")
         return {"message": "Removed", "source_id": source_id}
 
@@ -5170,8 +5350,8 @@ async def remove_github_source(kb_name: str, source_id: str):
 @router.post("/knowledge-bases/{kb_name}/sync-github")
 async def sync_github_sources(kb_name: str):
     with _knowledge_source_errors(kb_name):
-        manager, resolved_name, kb_base_dir = _writable_kb(kb_name)
-        sources = manager.get_github_sources(resolved_name)
+        manager, resolved_name, kb_base_dir = await asyncio.to_thread(_writable_kb, kb_name)
+        sources = await asyncio.to_thread(manager.get_github_sources, resolved_name)
         if not sources:
             return {"message": "No GitHub sources", "results": []}
         from deeptutor.services.github_source.sync import sync_source
@@ -5199,9 +5379,9 @@ async def sync_github_sources(kb_name: str):
 @router.post("/knowledge-bases/{kb_name}/web-source", response_model=WebSourceInfo)
 async def add_web_source(kb_name: str, request: AddWebSourceRequest):
     with _knowledge_source_errors(kb_name, validation_status=400):
-        manager, resolved_name, _ = _writable_kb(kb_name)
-        info = manager.add_web_source(
-            resolved_name, request.url, request.max_depth, request.max_pages
+        manager, resolved_name, _ = await asyncio.to_thread(_writable_kb, kb_name)
+        info = await asyncio.to_thread(
+            manager.add_web_source, resolved_name, request.url, request.max_depth, request.max_pages
         )
         scheduler = get_web_source_sync_scheduler()
         scheduler.repo.ensure_source((get_current_user().id, resolved_name, str(info["id"])))
@@ -5211,15 +5391,16 @@ async def add_web_source(kb_name: str, request: AddWebSourceRequest):
 @router.get("/knowledge-bases/{kb_name}/web-sources", response_model=list[WebSourceInfo])
 async def get_web_sources(kb_name: str):
     with _knowledge_source_errors(kb_name):
-        manager, resolved_name, _ = _writable_kb(kb_name)
-        return [WebSourceInfo(**s) for s in manager.get_web_sources(resolved_name)]
+        manager, resolved_name, _ = await asyncio.to_thread(_writable_kb, kb_name)
+        sources = await asyncio.to_thread(manager.get_web_sources, resolved_name)
+        return [WebSourceInfo(**s) for s in sources]
 
 
 @router.delete("/knowledge-bases/{kb_name}/web-source/{source_id}")
 async def remove_web_source(kb_name: str, source_id: str):
     with _knowledge_source_errors(kb_name):
-        manager, resolved_name, _ = _writable_kb(kb_name)
-        if not manager.remove_web_source(resolved_name, source_id):
+        manager, resolved_name, _ = await asyncio.to_thread(_writable_kb, kb_name)
+        if not await asyncio.to_thread(manager.remove_web_source, resolved_name, source_id):
             raise HTTPException(status_code=404, detail=f"Source '{source_id}' not found")
         await get_web_source_sync_scheduler().request_cancel(
             get_current_user().id, resolved_name, source_id
@@ -5236,7 +5417,7 @@ async def remove_web_source(kb_name: str, source_id: str):
 )
 async def get_web_source_sync_jobs(kb_name: str):
     with _knowledge_source_errors(kb_name):
-        manager, resolved_name, _ = _writable_kb(kb_name)
+        manager, resolved_name, _ = await asyncio.to_thread(_writable_kb, kb_name)
         scheduler = get_web_source_sync_scheduler()
         jobs = scheduler.repo.list_jobs(get_current_user().id, resolved_name)
         return [WebSourceSyncJobInfo(**job.public_dict()) for job in jobs]
@@ -5248,15 +5429,9 @@ async def get_web_source_sync_jobs(kb_name: str):
 )
 async def get_web_source_pairings(kb_name: str, source_id: str):
     with _knowledge_source_errors(kb_name):
-        manager, resolved_name, _ = _writable_kb(kb_name)
-        source = next(
-            (
-                item
-                for item in manager.get_web_sources(resolved_name)
-                if item.get("id") == source_id
-            ),
-            None,
-        )
+        manager, resolved_name, _ = await asyncio.to_thread(_writable_kb, kb_name)
+        sources = await asyncio.to_thread(manager.get_web_sources, resolved_name)
+        source = next((item for item in sources if item.get("id") == source_id), None)
         if source is None:
             raise HTTPException(status_code=404, detail=f"Source '{source_id}' not found")
         scheduler = get_web_source_sync_scheduler()
@@ -5279,8 +5454,9 @@ async def update_web_source_schedule(
     request: WebSourceScheduleUpdate,
 ):
     with _knowledge_source_errors(kb_name, validation_status=400):
-        manager, resolved_name, _ = _writable_kb(kb_name)
-        info = manager.update_web_source_schedule(
+        manager, resolved_name, _ = await asyncio.to_thread(_writable_kb, kb_name)
+        info = await asyncio.to_thread(
+            manager.update_web_source_schedule,
             resolved_name,
             source_id,
             auto_sync_enabled=request.auto_sync_enabled,
@@ -5301,8 +5477,9 @@ async def update_web_source_schedule(
 )
 async def cancel_web_source_sync(kb_name: str, source_id: str):
     with _knowledge_source_errors(kb_name):
-        manager, resolved_name, _ = _writable_kb(kb_name)
-        if not any(item.get("id") == source_id for item in manager.get_web_sources(resolved_name)):
+        manager, resolved_name, _ = await asyncio.to_thread(_writable_kb, kb_name)
+        sources = await asyncio.to_thread(manager.get_web_sources, resolved_name)
+        if not any(item.get("id") == source_id for item in sources):
             raise HTTPException(status_code=404, detail=f"Source '{source_id}' not found")
         cancelled = await get_web_source_sync_scheduler().request_cancel(
             get_current_user().id, resolved_name, source_id
@@ -5317,15 +5494,9 @@ async def cancel_web_source_sync(kb_name: str, source_id: str):
 )
 async def retry_web_source_sync(kb_name: str, source_id: str):
     with _knowledge_source_errors(kb_name):
-        manager, resolved_name, _ = _writable_kb(kb_name)
-        source = next(
-            (
-                item
-                for item in manager.get_web_sources(resolved_name)
-                if item.get("id") == source_id
-            ),
-            None,
-        )
+        manager, resolved_name, _ = await asyncio.to_thread(_writable_kb, kb_name)
+        sources = await asyncio.to_thread(manager.get_web_sources, resolved_name)
+        source = next((item for item in sources if item.get("id") == source_id), None)
         if source is None:
             raise HTTPException(status_code=404, detail=f"Source '{source_id}' not found")
         if not source.get("enabled", True) or not source.get("auto_sync_enabled", True):
@@ -5345,8 +5516,8 @@ async def retry_web_source_sync(kb_name: str, source_id: str):
 async def sync_web_sources(kb_name: str):
     """Run one bounded crawl-and-sync pass for every enabled web source."""
     with _knowledge_source_errors(kb_name):
-        manager, resolved_name, kb_base_dir = _writable_kb(kb_name)
-        sources = manager.get_web_sources(resolved_name)
+        manager, resolved_name, kb_base_dir = await asyncio.to_thread(_writable_kb, kb_name)
+        sources = await asyncio.to_thread(manager.get_web_sources, resolved_name)
         if not sources:
             return {"message": "No web sources", "results": []}
         from deeptutor.services.web_source.sync import sync_source
@@ -5364,7 +5535,7 @@ async def sync_web_sources(kb_name: str):
                 max_depth=source.get("max_depth"),
                 max_pages=source.get("max_pages"),
             )
-            refreshed = manager.get_web_sources(resolved_name)
+            refreshed = await asyncio.to_thread(manager.get_web_sources, resolved_name)
             page_count = next(
                 (
                     item.get("page_count", 0)

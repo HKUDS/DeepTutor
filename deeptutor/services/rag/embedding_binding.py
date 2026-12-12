@@ -6,6 +6,7 @@ from the current catalog; changing the global default never changes a binding.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import replace
 from functools import wraps
 import logging
@@ -423,7 +424,7 @@ def with_kb_embedding(method):
         # search(query, kb_name); initialize/add_documents(kb_name, files).
         kb_name = kwargs.get("kb_name") or args[1 if method.__name__ == "search" else 0]
         service = _service(self.kb_base_dir)
-        entry = service.get_kb_config(kb_name)
+        entry = await asyncio.to_thread(service.get_kb_config, kb_name)
         entry["rag_provider"] = self._resolve_provider(kb_name)
         if not uses_bound_embedding(entry):
             return await method(self, *args, **kwargs)
@@ -436,8 +437,10 @@ def with_kb_embedding(method):
         explicit = selection is not None
         if not explicit:
             if migrate_binding(entry, Path(self.kb_base_dir) / kb_name):
-                service.set_kb_config(
-                    kb_name, {k: v for k, v in entry.items() if k.startswith("embedding_")}
+                await asyncio.to_thread(
+                    service.set_kb_config,
+                    kb_name,
+                    {k: v for k, v in entry.items() if k.startswith("embedding_")},
                 )
             selection = entry.get("embedding_selection")
             if not selection and method.__name__ != "initialize":
@@ -538,11 +541,16 @@ def with_kb_embedding(method):
                 expected_selection = entry.get("embedding_selection")
 
                 def prepare_inference_publication() -> str:
+                    from deeptutor.knowledge.catalog import kb_catalog
                     from deeptutor.services.config.catalog_lock import catalog_lock
 
                     # Called after verification under indexing write ownership.
                     # Serialize the binding comparison and marker write.
-                    with catalog_lock(service.config_path):
+                    # Match the manager and config writers' lock order.
+                    with (
+                        kb_catalog(service.config_path.parent).lock,
+                        catalog_lock(service.config_path),
+                    ):
                         current = service.get_kb_config(kb_name)
                         if (
                             current.get("embedding_selection") != expected_selection
@@ -566,12 +574,16 @@ def with_kb_embedding(method):
             if result and method.__name__ != "search" and selection and not locked_publication:
                 if inferred_dimension:
                     config = replace(config, index_dimension=inferred_dimension)
-                persist_binding(self.kb_base_dir, kb_name, selection, config)
+                await asyncio.to_thread(
+                    persist_binding, self.kb_base_dir, kb_name, selection, config
+                )
                 if inferred_dimension and config.dim == 0:
                     # This is optional informational metadata, not part of
                     # publication of the knowledge base's actual binding.
                     try:
-                        persist_inferred_dimension(selection, config, inferred_dimension)
+                        await asyncio.to_thread(
+                            persist_inferred_dimension, selection, config, inferred_dimension
+                        )
                     except Exception:
                         logger.warning(
                             "Could not record an observed embedding dimension in the catalog."

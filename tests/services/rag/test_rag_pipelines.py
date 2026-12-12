@@ -308,9 +308,11 @@ async def test_smart_retrieve_aggregates_passages_with_query_hints(
     )
     assert out["answer"].startswith("AGG:")
     assert out["answer"].count("PASSAGE") == 2
-    assert len(out["sources"]) == 2
+    assert [source["query"] for source in out["sources"]] == ["q1", "q2"]
+
+    # Concurrent searches can reach the pipeline in either order.
     queries = [c["query"] for c in pipeline.calls if c["op"] == "search"]
-    assert queries == ["q1", "q2"]
+    assert sorted(queries) == ["q1", "q2"]
 
 
 @pytest.mark.asyncio

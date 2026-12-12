@@ -15,10 +15,12 @@ if TYPE_CHECKING:
     from deeptutor.multi_user.models import CurrentUser
     from deeptutor.services.rag.pipelines.lightrag.indexing_policy import IndexingPolicySnapshot
 
+from deeptutor.knowledge.catalog import KnowledgeBaseDeletionInProgress, kb_catalog
 from deeptutor.knowledge.naming import validate_knowledge_base_name
 from deeptutor.knowledge.progress_tracker import ProgressStage, ProgressTracker
 from deeptutor.knowledge.staging import stage_source
 from deeptutor.services.config import resolve_llm_runtime_config
+from deeptutor.services.config.catalog_lock import catalog_lock
 from deeptutor.services.file_io import atomic_write_json
 from deeptutor.services.rag.factory import normalize_provider_name
 from deeptutor.services.rag.service import RAGService
@@ -67,22 +69,22 @@ class KnowledgeBaseInitializer:
             from deeptutor.knowledge.manager import KnowledgeBaseManager
 
             manager = KnowledgeBaseManager(base_dir=str(self.base_dir))
-            manager.config = manager._load_config()
-            if self.kb_name in manager.config.get("knowledge_bases", {}):
-                return
-
-            manager.update_kb_status(
-                name=self.kb_name,
-                status="initializing",
-                progress={
-                    "stage": "initializing",
-                    "message": "Creating directory structure...",
-                    "percent": 0,
-                    "current": 0,
-                    "total": 0,
-                },
-            )
             with manager.catalog_transaction():
+                if self.kb_name in manager.config.get("knowledge_bases", {}):
+                    return
+
+                manager.update_kb_status(
+                    name=self.kb_name,
+                    status="initializing",
+                    progress={
+                        "stage": "initializing",
+                        "message": "Creating directory structure...",
+                        "percent": 0,
+                        "current": 0,
+                        "total": 0,
+                    },
+                )
+                manager.config = manager._load_config()
                 manager.config.setdefault("knowledge_bases", {}).setdefault(self.kb_name, {})[
                     "rag_provider"
                 ] = self.rag_provider
@@ -134,23 +136,27 @@ class KnowledgeBaseInitializer:
         logger.info(f"Creating directory structure for knowledge base: {self.kb_name}")
         ensure_data_volume_writable(self.base_dir)
 
-        for dir_path in [
-            self.raw_dir,
-        ]:
-            dir_path.mkdir(parents=True, exist_ok=True)
+        catalog = kb_catalog(self.base_dir)
+        with catalog.lock, catalog_lock(self.base_dir / "kb_config.json"):
+            if catalog.is_deleting(self.kb_name):
+                raise KnowledgeBaseDeletionInProgress(self.kb_name)
+            for dir_path in [
+                self.raw_dir,
+            ]:
+                dir_path.mkdir(parents=True, exist_ok=True)
 
-        metadata = {
-            "name": self.kb_name,
-            "created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "description": f"Knowledge base: {self.kb_name}",
-            "version": "1.0",
-            "rag_provider": self.rag_provider,
-            "needs_reindex": False,
-        }
+            metadata = {
+                "name": self.kb_name,
+                "created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                "description": f"Knowledge base: {self.kb_name}",
+                "version": "1.0",
+                "rag_provider": self.rag_provider,
+                "needs_reindex": False,
+            }
 
-        atomic_write_json(self.kb_dir / "metadata.json", metadata)
+            atomic_write_json(self.kb_dir / "metadata.json", metadata)
 
-        self._register_to_config()
+            self._register_to_config()
 
     def copy_documents(self, source_files: list[str]) -> list[str]:
         """Stage source documents into the raw directory.
@@ -182,7 +188,7 @@ class KnowledgeBaseInitializer:
         """Process documents with the KB's bound provider."""
         provider = self.rag_provider
 
-        self.progress_tracker.update(
+        await self.progress_tracker.update_async(
             ProgressStage.PROCESSING_DOCUMENTS,
             message_key="Starting to process documents with {{provider}} provider...",
             message_params={"provider": provider},
@@ -195,14 +201,14 @@ class KnowledgeBaseInitializer:
         doc_files = FileTypeRouter.collect_supported_files(self.raw_dir, recursive=True)
 
         if not doc_files:
-            self.progress_tracker.update(
+            await self.progress_tracker.update_async(
                 ProgressStage.ERROR,
                 message_key="No documents found to process",
                 error="No documents found",
             )
             raise ValueError("No documents found to process")
 
-        self.progress_tracker.update(
+        await self.progress_tracker.update_async(
             ProgressStage.PROCESSING_DOCUMENTS,
             message_key="Found {{count}} documents, starting to process...",
             message_params={"count": len(doc_files)},
@@ -234,9 +240,9 @@ class KnowledgeBaseInitializer:
                 total=total,
             )
 
-        def _prepare_publication(candidate_root: Path) -> None:
-            self._update_metadata_with_provider(provider)
-            self.progress_tracker.update(
+        async def _prepare_publication(candidate_root: Path) -> None:
+            await asyncio.to_thread(self._update_metadata_with_provider, provider)
+            await self.progress_tracker.update_async(
                 ProgressStage.COMPLETED,
                 message_key="Knowledge base initialization complete!",
                 current=1,
@@ -246,7 +252,8 @@ class KnowledgeBaseInitializer:
                 index_action="create",
                 publication_version=candidate_root.name,
             )
-            self.progress_tracker.verify_terminal(
+            await asyncio.to_thread(
+                self.progress_tracker.verify_terminal,
                 current=1,
                 total=1,
                 indexed_count=len(doc_files),
@@ -265,7 +272,7 @@ class KnowledgeBaseInitializer:
                 before_publish=_prepare_publication if provider == "lightrag" else None,
             )
             if not success:
-                self.progress_tracker.update(
+                await self.progress_tracker.update_async(
                     ProgressStage.ERROR,
                     message_key="Document processing failed",
                     error="RAG pipeline returned failure",
@@ -275,8 +282,8 @@ class KnowledgeBaseInitializer:
             self.index_published = provider == "lightrag"
             try:
                 if provider != "lightrag":
-                    self._update_metadata_with_provider(provider)
-                    self.progress_tracker.update(
+                    await asyncio.to_thread(self._update_metadata_with_provider, provider)
+                    await self.progress_tracker.update_async(
                         ProgressStage.PROCESSING_DOCUMENTS,
                         message_key="Documents processed successfully",
                         current=len(doc_files),
@@ -293,7 +300,7 @@ class KnowledgeBaseInitializer:
         except PermissionError as e:
             error_msg = format_data_volume_permission_error(self.kb_dir, cause=e)
             logger.error("Error processing documents: %s", error_msg)
-            self.progress_tracker.update(
+            await self.progress_tracker.update_async(
                 ProgressStage.ERROR,
                 message_key="Failed to process documents",
                 error=error_msg,
@@ -302,7 +309,7 @@ class KnowledgeBaseInitializer:
         except Exception as e:
             error_msg = str(e)
             logger.error(f"Error processing documents: {error_msg}")
-            self.progress_tracker.update(
+            await self.progress_tracker.update_async(
                 ProgressStage.ERROR,
                 message_key="Failed to process documents",
                 error=error_msg,

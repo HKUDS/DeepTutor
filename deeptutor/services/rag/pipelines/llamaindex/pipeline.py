@@ -13,6 +13,7 @@ import time
 import traceback
 from typing import Any, Callable, Dict, List, Optional
 
+from deeptutor.knowledge.catalog import finish_catalog_write
 from deeptutor.runtime.home import get_runtime_data_root
 from deeptutor.services.embedding import get_embedding_config
 from deeptutor.services.rag.embedding_signature import signature_from_embedding_config
@@ -725,7 +726,7 @@ class LlamaIndexPipeline:
                     and signature.dimension == 0
                     and find_matching_version(kb_dir, signature) is None
                 ):
-                    inference_token = prepare_inference_publication()
+                    inference_token = await finish_catalog_write(prepare_inference_publication)
                 signature = replace(signature, dimension=dimension)
             write_version_meta(
                 kb_dir,
