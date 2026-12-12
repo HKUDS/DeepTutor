@@ -277,3 +277,74 @@ test("a book with a saved knowledge base is not reported as unsourced", () => {
   const sweep = activity.preparation.find((row) => row.id === "exploration");
   assert.notEqual(sweep?.detail, "No sources selected — general knowledge");
 });
+
+test("a forced recompile restarts the live block counter", () => {
+  // Force regenerate keeps the existing blocks (so no page_planned) and
+  // resets every generated block to pending. The server's start event is the
+  // only place that knows the new run begins at zero.
+  const progress = feed([
+    {
+      type: "progress",
+      metadata: {
+        kind: "page_compile_started",
+        page_id: "pg_b",
+        block_count: 2,
+        ready_block_count: 0,
+      },
+    },
+    {
+      type: "progress",
+      metadata: {
+        kind: "page_planned",
+        page_id: "pg_b",
+        block_types: ["text", "quiz"],
+      },
+    },
+    { type: "progress", metadata: { kind: "block_ready", page_id: "pg_b", block_type: "text" } },
+    { type: "progress", metadata: { kind: "block_ready", page_id: "pg_b", block_type: "quiz" } },
+    { type: "progress", metadata: { kind: "page_compiled", page_id: "pg_b" } },
+    // Forced recompile of the same page, same two blocks, no new plan.
+    {
+      type: "progress",
+      metadata: {
+        kind: "page_compile_started",
+        page_id: "pg_b",
+        block_count: 2,
+        ready_block_count: 0,
+      },
+    },
+    { type: "progress", metadata: { kind: "block_started", page_id: "pg_b", block_type: "text" } },
+    { type: "progress", metadata: { kind: "block_ready", page_id: "pg_b", block_type: "text" } },
+  ]);
+
+  assert.equal(progress.pages["pg_b"].total, 2);
+  assert.equal(progress.pages["pg_b"].done, 1);
+});
+
+test("a resumed compile starts from the blocks already ready", () => {
+  const progress = feed([
+    {
+      type: "progress",
+      metadata: {
+        kind: "page_compile_started",
+        page_id: "pg_b",
+        block_count: 5,
+        ready_block_count: 2,
+      },
+    },
+    { type: "progress", metadata: { kind: "block_started", page_id: "pg_b", block_type: "text" } },
+    { type: "progress", metadata: { kind: "block_ready", page_id: "pg_b", block_type: "text" } },
+  ]);
+
+  assert.equal(progress.pages["pg_b"].total, 5);
+  assert.equal(progress.pages["pg_b"].done, 3);
+
+  const activity = buildBookActivity({
+    book: book(),
+    pages: [page({ id: "pg_b", status: "generating" })],
+    generation: generation(),
+    progress,
+    t,
+  });
+  assert.equal(activity.chapters[0].detail, "3/5 blocks");
+});

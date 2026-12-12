@@ -315,6 +315,7 @@ function chapterRows(
         live?.live && durableState !== "error" ? "running" : durableState;
       const blockCount = page.block_count ?? page.blocks.length;
       const planned = live?.planned?.length || 0;
+      const total = live?.total || planned;
 
       let detail = "";
       if (state === "error") {
@@ -326,8 +327,8 @@ function chapterRows(
       } else if (state === "running") {
         const written = live?.done ?? 0;
         const current = blockLabel(live?.current || "", t);
-        const of = planned
-          ? t("{{done}}/{{total}} blocks", { done: written, total: planned })
+        const of = total
+          ? t("{{done}}/{{total}} blocks", { done: written, total })
           : t("{{count}} blocks", { count: written });
         detail = current ? `${t("Writing {{block}}", { block: current })} · ${of}` : of;
       } else if (page.status === "pending") {
