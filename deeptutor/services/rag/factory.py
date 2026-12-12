@@ -43,6 +43,7 @@ LIGHTRAG_SERVER_PROVIDER = "lightrag-server"
 IMA_PROVIDER = "ima"
 WEKNORA_PROVIDER = "weknora"
 KIWIX_PROVIDER = "kiwix"
+SAG2_PROVIDER = "sag2"
 
 # Providers the factory can instantiate. Unknown / legacy strings fall back to
 # the default with a re-index hint upstream.
@@ -57,6 +58,7 @@ KNOWN_PROVIDERS = frozenset(
         IMA_PROVIDER,
         WEKNORA_PROVIDER,
         KIWIX_PROVIDER,
+        SAG2_PROVIDER,
     }
 )
 
@@ -102,6 +104,7 @@ def version_matches_provider(entry: dict[str, Any], provider: Optional[str]) -> 
             IMA_PROVIDER,
             WEKNORA_PROVIDER,
             KIWIX_PROVIDER,
+            SAG2_PROVIDER,
         }
 
     return entry_provider == resolved or signature == resolved
@@ -182,6 +185,13 @@ def _build_pipeline(provider: str, kb_base_dir: Optional[str], **kwargs: Any):
         if kb_base_dir is not None:
             kwargs.setdefault("kb_base_dir", kb_base_dir)
         return KiwixPipeline(**kwargs)
+
+    if provider == SAG2_PROVIDER:
+        from .pipelines.sag2.pipeline import SAG2Pipeline
+
+        if kb_base_dir is not None:
+            kwargs.setdefault("kb_base_dir", kb_base_dir)
+        return SAG2Pipeline(**kwargs)
 
     from .pipelines.llamaindex.pipeline import LlamaIndexPipeline
 
@@ -345,6 +355,19 @@ def list_pipelines() -> List[Dict[str, Any]]:
             "configured": True,
             "requires_api_key": True,
         },
+        {
+            "id": SAG2_PROVIDER,
+            "name": "SAG2 (Embedding-Free)",
+            "description": (
+                "Zero-embedding local Search-Judge-Expand retrieval over SQLite FTS5. "
+                "Indexes PDF, Office, and Markdown files in milliseconds with no "
+                "embedding model lock-in and query-time multi-hop expansion."
+            ),
+            "configured": True,
+            "requires_api_key": False,
+            "modes": ["hybrid", "lexical", "multi_hop"],
+            "default_mode": "hybrid",
+        },
     ]
 
 
@@ -357,6 +380,7 @@ __all__ = [
     "LIGHTRAG_SERVER_PROVIDER",
     "IMA_PROVIDER",
     "WEKNORA_PROVIDER",
+    "SAG2_PROVIDER",
     "KNOWN_PROVIDERS",
     "get_pipeline",
     "has_ready_provider_index",
