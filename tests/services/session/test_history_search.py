@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 import sqlite3
 
+import pytest
+
 from deeptutor.services.session.sqlite_store import SQLiteSessionStore
 
 
@@ -55,6 +57,48 @@ def test_search_is_literal_paginated_and_preserves_history_visibility(tmp_path) 
     assert first_page["sessions"][0]["match_excerpt"] == "100%_literal"
     assert [row["session_id"] for row in second_page["sessions"]] == ["archived"]
     assert second_page["sessions"][0]["preferences"]["archived"] is True
+
+
+@pytest.mark.parametrize(
+    ("query", "expected_session", "expected_excerpt"),
+    [
+        ("теорема", "ru", "Теорема Байеса"),  # title
+        ("ПРИВЕТ", "ru", "Привет"),  # message text
+        ("übungen", "de", "Übungen zur Analysis"),  # title
+        ("ändere", "de", "Ändere die Reihenfolge"),  # message text
+    ],
+)
+def test_search_matches_non_ascii_text_regardless_of_case(
+    tmp_path, query: str, expected_session: str, expected_excerpt: str
+) -> None:
+    """SQLite folds ASCII case only; "теорема" must still find "Теорема"."""
+    store = SQLiteSessionStore(tmp_path / "history.db")
+    russian = run(store.create_session(title="Теорема Байеса", session_id="ru"))
+    run(store.add_message(russian["id"], "user", "Привет! Объясни подробно"))
+    german = run(store.create_session(title="Übungen zur Analysis", session_id="de"))
+    run(store.add_message(german["id"], "assistant", "Ändere die Reihenfolge der Integration"))
+    run(store.create_session(title="Unrelated", session_id="other"))
+
+    result = run(store.search_sessions(query, limit=10, offset=0))
+
+    assert result["total"] == 1
+    [match] = result["sessions"]
+    assert match["session_id"] == expected_session
+    assert expected_excerpt in match["match_excerpt"]
+
+
+def test_search_excerpt_finds_a_match_after_text_that_changes_length_when_folded(
+    tmp_path,
+) -> None:
+    """Folding "ß" to "ss" shifts positions, so the folded match is mapped back."""
+    store = SQLiteSessionStore(tmp_path / "history.db")
+    session = run(store.create_session(title="Notizen", session_id="de"))
+    run(store.add_message(session["id"], "user", "Straße " * 200 + "ÜBUNGEN " + "tail " * 210))
+
+    result = run(store.search_sessions("übungen", limit=10, offset=0))
+
+    assert result["total"] == 1
+    assert "ÜBUNGEN" in result["sessions"][0]["match_excerpt"]
 
 
 def test_search_ignores_system_only_matches_and_empty_queries(tmp_path) -> None:
