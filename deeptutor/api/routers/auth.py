@@ -1201,6 +1201,113 @@ async def complete_session_handoff(
     return {"ok": True}
 
 
+class QRPairingCreateRequest(BaseModel):
+    endpoint: str = Field(min_length=8, max_length=256)
+    allow_private_overlay: bool = False
+    device_label: str = Field(default="Mobile Companion", max_length=80)
+
+
+class QRPairingRedeemRequest(BaseModel):
+    pair_code: str = Field(min_length=16, max_length=256)
+    device_pubkey: str = Field(min_length=16, max_length=4096)
+    device_name: str = Field(default="", max_length=80)
+
+
+@router.post("/qr-pairing")
+async def create_qr_pairing(
+    body: QRPairingCreateRequest,
+    response: Response,
+    payload: TokenPayload | None = Depends(require_auth),
+) -> dict:
+    """Create a 60-second burn-after-use QR pairing payload for mobile clients."""
+    from deeptutor.multi_user.qr_pairing import (
+        QRPairingError,
+        QRPairingRateLimited,
+        get_qr_pairing_store,
+    )
+
+    _no_store(response)
+    user_id = (payload.user_id if payload else "") or "local_owner"
+    username = (payload.username if payload else "") or "admin"
+    role = (payload.role if payload else "") or "admin"
+
+    try:
+        challenge = get_qr_pairing_store().create_challenge(
+            user_id=user_id,
+            username=username,
+            role=role,
+            endpoint=body.endpoint,
+            allow_private_overlay=body.allow_private_overlay,
+            device_label=body.device_label,
+        )
+    except QRPairingRateLimited as exc:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(exc)) from exc
+    except QRPairingError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return {"ok": True, "qr_payload": challenge.to_payload()}
+
+
+@router.post("/qr-pairing/redeem")
+async def redeem_qr_pairing(
+    body: QRPairingRedeemRequest,
+    response: Response,
+) -> dict:
+    """Consume a 60-second QR pair_code once and bind the mobile client's public key."""
+    from deeptutor.multi_user.qr_pairing import QRPairingError, get_qr_pairing_store
+
+    _no_store(response)
+    try:
+        device = get_qr_pairing_store().redeem_challenge(
+            pair_code=body.pair_code,
+            device_pubkey=body.device_pubkey,
+            device_name=body.device_name,
+        )
+    except QRPairingError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    token = create_token(
+        device["username"],
+        device["role"],
+        device["user_id"],
+        device_credential_id=device["device_id"],
+        device_session_nonce=device["device_pubkey_jkt"][:32],
+    )
+    return {
+        "ok": True,
+        "device": device,
+        "access_token": token,
+        "token_type": "bearer",
+    }
+
+
+@router.get("/qr-pairing/devices")
+async def list_qr_paired_devices(
+    include_revoked: bool = False,
+    payload: TokenPayload | None = Depends(require_auth),
+) -> dict:
+    """List paired mobile devices for the authenticated user (or local owner)."""
+    from deeptutor.multi_user.qr_pairing import get_qr_pairing_store
+
+    user_id = (payload.user_id if payload else "") or "local_owner"
+    devices = get_qr_pairing_store().list_devices(user_id=user_id, include_revoked=include_revoked)
+    return {"ok": True, "devices": devices}
+
+
+@router.post("/qr-pairing/devices/{device_id}/revoke")
+async def revoke_qr_paired_device(
+    device_id: str,
+    payload: TokenPayload | None = Depends(require_auth),
+) -> dict:
+    """Revoke a previously paired mobile device immediately."""
+    from deeptutor.multi_user.qr_pairing import get_qr_pairing_store
+
+    actor = (payload.username if payload else "") or "admin"
+    revoked = get_qr_pairing_store().revoke_device(device_id, revoked_by=actor)
+    if not revoked:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Paired device not found.")
+    return {"ok": True, "device_id": device_id, "revoked": True}
+
+
 @router.post("/device/heartbeat")
 async def device_heartbeat(
     response: Response,
