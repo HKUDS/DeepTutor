@@ -47,9 +47,9 @@ function ActiveRuntime({
  * the settings screen mid-response would otherwise close the socket and lose
  * the turn's subscription.
  */
-export function ChatRuntimeProvider({ children }: PropsWithChildren) {
+export function ChatRuntimeProvider({ children, enabled = true }: PropsWithChildren<{ enabled?: boolean }>) {
   const session = useAppSession();
-  if (session.phase !== 'chat' || !session.origin) {
+  if (!enabled || session.phase !== 'chat' || !session.origin) {
     return (
       <ChatRuntimeContext.Provider value={null}>
         {children}

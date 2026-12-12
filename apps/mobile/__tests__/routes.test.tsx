@@ -7,6 +7,7 @@ import { redirectSystemPath } from '../app/+native-intent';
 import ChatRoute from '../app/chat';
 import SessionsRoute from '../app/sessions';
 import IndexRoute from '../app/index';
+import BackendRoute from '../app/backend';
 import KnowledgeDetailRoute from '../app/knowledge/detail';
 import KnowledgeListRoute from '../app/knowledge/index';
 import LoginRoute from '../app/login';
@@ -14,6 +15,10 @@ import ServerRoute from '../app/server';
 import SettingsRoute from '../app/settings';
 import { useChatRuntime } from '../src/features/chat/useChatRuntime';
 import { useServerSession } from '../src/features/server/useServerSession';
+
+jest.mock('../src/screens/DirectChat', () => ({
+  DirectChat: () => null,
+}));
 
 jest.mock('../src/features/server/useServerSession', () => ({
   useServerSession: jest.fn(),
@@ -25,6 +30,7 @@ jest.mock('../src/features/chat/useChatRuntime', () => ({
 const routes = {
   _layout: RootLayout,
   index: IndexRoute,
+  backend: BackendRoute,
   server: ServerRoute,
   login: LoginRoute,
   chat: ChatRoute,
@@ -129,7 +135,7 @@ test('a warm chat link reuses the existing runtime with Settings open', async ()
     useEffect(mount, []);
     return initialChat;
   });
-  const { getPathname } = renderRouter(routes);
+  const { getPathname } = renderRouter(routes, { initialUrl: '/backend' });
   await waitFor(() => expect(getPathname()).toBe('/chat'));
   fireEvent.press(screen.getByRole('button', { name: 'Settings' }));
   await waitFor(() => expect(getPathname()).toBe('/settings'));
@@ -147,7 +153,7 @@ test('a protected deep link routes to server setup while disconnected', async ()
 
 test('connecting opens login, and signing out removes protected history', async () => {
   mockSession('connect');
-  const { getPathname } = renderRouter(routes);
+  const { getPathname } = renderRouter(routes, { initialUrl: '/backend' });
   await waitFor(() => expect(getPathname()).toBe('/server'));
   fireEvent.changeText(screen.getByLabelText('Server address'), origin);
   fireEvent.press(screen.getByRole('button', { name: 'Connect' }));
@@ -162,4 +168,12 @@ test('connecting opens login, and signing out removes protected history', async 
   fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
   await waitFor(() => expect(getPathname()).toBe('/login'));
   expect(testRouter.canGoBack()).toBe(false);
+});
+
+test('direct mode does not enable the server session or mount the server chat runtime', async () => {
+  mockSession('chat');
+  const { getPathname } = renderRouter(routes, { initialUrl: '/' });
+  await waitFor(() => expect(getPathname()).toBe('/'));
+  expect(mockServer).toHaveBeenLastCalledWith(false);
+  expect(mockChat).not.toHaveBeenCalled();
 });

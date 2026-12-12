@@ -4,11 +4,11 @@ module.exports = {
   preset: 'jest-expo',
   moduleDirectories: ['node_modules', '<rootDir>/node_modules'],
   moduleNameMapper: { '^@/(.*)$': '<rootDir>/../../web/$1' },
-  // query-string uses a CommonJS bridge to the patched ESM decoder.
+  // Transform the patched decoder and the ESM packages used by shared LaTeX normalization.
   transformIgnorePatterns: expoPreset.transformIgnorePatterns.map(pattern =>
     pattern.replace(
       '|standard-navigation)',
-      '|standard-navigation|decode-uri-component)',
+      '|standard-navigation|decode-uri-component|mdast-util-[^/]+|micromark[^/]*|decode-named-character-reference|devlop|unist-util-stringify-position|character-entities)',
     ),
   ),
 };
