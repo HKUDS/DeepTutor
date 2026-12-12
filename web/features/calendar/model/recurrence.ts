@@ -100,20 +100,26 @@ function addDaysKey(key: DateKey, days: number): DateKey {
 export function buildRule(rule: RecurrenceRule, allDay: boolean): string {
   const parts = [`FREQ=${rule.freq}`]
   if (rule.interval > 1) parts.push(`INTERVAL=${rule.interval}`)
-  if (rule.freq === 'WEEKLY' && rule.byDay.length)
-    parts.push(`BYDAY=${rule.byDay.map(day => WEEKDAY_CODES[day]).join(',')}`)
-  if (
-    (rule.freq === 'MONTHLY' || rule.freq === 'YEARLY') &&
-    rule.byDay.length &&
-    !rule.monthlyWeekday
-  )
-    parts.push(`BYDAY=${rule.byDay.map(day => WEEKDAY_CODES[day]).join(',')}`)
-  if (rule.freq === 'MONTHLY' && rule.monthlyWeekday)
+  if ((rule.freq === 'MONTHLY' || rule.freq === 'YEARLY') && rule.monthlyWeekday)
     parts.push(`BYDAY=${rule.monthlyWeekday.ordinal}${WEEKDAY_CODES[rule.monthlyWeekday.weekday]}`)
+  else if (rule.byDay.length)
+    parts.push(`BYDAY=${rule.byDay.map(day => WEEKDAY_CODES[day]).join(',')}`)
   if (rule.end.kind === 'count') parts.push(`COUNT=${rule.end.count}`)
   if (rule.end.kind === 'until') parts.push(`UNTIL=${formatUntil(rule.end.date, allDay)}`)
-  parts.push(...rule.extra.filter(part => !/^(FREQ|INTERVAL|BYDAY|COUNT|UNTIL)=/i.test(part)))
+  parts.push(...rule.extra.filter(part => !/^(FREQ|INTERVAL|COUNT|UNTIL)=/i.test(part)))
   return parts.join(';')
+}
+
+/** Only an explicit frequency change discards the former weekday filter. */
+export function changeFrequency(rule: RecurrenceRule, freq: Frequency): RecurrenceRule {
+  if (freq === rule.freq) return rule
+  return {
+    ...rule,
+    freq,
+    byDay: [],
+    monthlyWeekday: null,
+    extra: rule.extra.filter(part => !/^BYDAY=/i.test(part)),
+  }
 }
 
 /** Which of its weekday's dates in the month this is: 1–4, or -1 for a fifth (the last). */
@@ -164,6 +170,8 @@ export function detectPreset(text: string | null | undefined, start: Date): Repe
   const rule = parseRule(text)
   if (!rule) return 'none'
   if (rule.interval !== 1 || rule.end.kind !== 'never' || rule.extra.length) return 'custom'
+  if (rule.freq !== 'WEEKLY' && rule.byDay.length) return 'custom'
+  if (rule.freq === 'YEARLY' && rule.monthlyWeekday) return 'custom'
   if (rule.freq === 'DAILY') return 'daily'
   if (rule.freq === 'WEEKLY') {
     if (rule.byDay.join() === WORKWEEK.join()) return 'weekdays'
