@@ -5,7 +5,6 @@ import {
   SectionList,
   Image,
   Modal,
-  PanResponder,
   Pressable,
   StyleSheet,
   Text,
@@ -14,6 +13,11 @@ import {
   type LayoutRectangle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  GestureDetector,
+  GestureHandlerRootView,
+  usePanGesture,
+} from 'react-native-gesture-handler';
 import Svg, { Path } from 'react-native-svg';
 import { Action, ErrorNotice, Field } from '../components/FormControls';
 import { Screen } from '../components/Screen';
@@ -142,17 +146,14 @@ export function LocalHistoryDrawer({
       ),
     [query, sessions],
   );
-  const swipe = useMemo(
-    () =>
-      PanResponder.create({
-        onMoveShouldSetPanResponderCapture: (_, gesture) =>
-          gesture.dx < -18 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.5,
-        onPanResponderRelease: (_, gesture) => {
-          if (gesture.dx < -45) onClose();
-        },
-      }),
-    [onClose],
-  );
+  const swipe = usePanGesture({
+    activeOffsetX: -18,
+    failOffsetY: [-12, 12],
+    runOnJS: true,
+    onDeactivate: event => {
+      if (event.translationX < -45) onClose();
+    },
+  });
 
   function openActions(session: LocalSessionSummary) {
     setMenuHeight(0);
@@ -227,326 +228,344 @@ export function LocalHistoryDrawer({
 
   return (
     <Modal transparent visible animationType="fade" onRequestClose={onClose}>
-      <View style={styles.overlay} {...swipe.panHandlers}>
-        <View
-          style={[
-            styles.drawer,
-            {
-              backgroundColor: theme.background,
-              borderEndColor: theme.border,
-            },
-          ]}
-        >
-          <Screen>
+      <GestureHandlerRootView unstable_forceActive>
+        <GestureDetector gesture={swipe}>
+          <View style={styles.overlay}>
             <View
               style={[
-                styles.header,
+                styles.drawer,
                 {
                   backgroundColor: theme.background,
-                  borderColor: theme.border,
+                  borderEndColor: theme.border,
                 },
               ]}
             >
-              <View style={styles.heading}>
-                <Image
-                  accessible
-                  accessibilityLabel="DeepTutor"
-                  accessibilityRole="header"
-                  source={require('../../assets/deeptutor-wordmark.png')}
-                  resizeMode="contain"
-                  style={styles.wordmark}
-                />
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="搜索"
-                hitSlop={12}
-                onPress={() => {
-                  setSearching(!searching);
-                  setSearch('');
-                }}
-              >
-                <StudyIcon name="search" />
-              </Pressable>
-            </View>
-            {searching ? (
-              <View style={styles.searchRow}>
-                <TextInput
-                  accessibilityLabel="搜索历史会话"
-                  autoFocus
-                  placeholder="搜索会话"
-                  placeholderTextColor={theme.muted}
-                  autoCorrect={false}
-                  returnKeyType="search"
-                  maxLength={200}
-                  value={search}
-                  onChangeText={setSearch}
-                  style={[
-                    styles.search,
-                    !!search && styles.searchWithClear,
-                    { color: theme.text, backgroundColor: theme.secondary },
-                  ]}
-                />
-                {search ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="清空搜索"
-                    onPress={() => setSearch('')}
-                    style={styles.clearSearch}
-                  >
-                    <Text style={{ color: theme.text }}>×</Text>
-                  </Pressable>
-                ) : null}
-              </View>
-            ) : (
-              <View style={[styles.links, { borderColor: theme.border }]}>
-                {(['新建对话'] as const).map((label, index) => (
-                  <Pressable
-                    key={label}
-                    style={styles.link}
-                    accessibilityRole="button"
-                    accessibilityLabel={label === '新建对话' ? '新建' : label}
-                    onPress={() => onNewChat()}
-                  >
-                    <StudyIcon name={(['edit'] as const)[index]} />
-                    <Text style={[styles.linkText, { color: theme.text }]}>
-                      {label}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-            )}
-            <SectionList
-              sections={sections}
-              stickySectionHeadersEnabled={false}
-              keyboardShouldPersistTaps="handled"
-              keyboardDismissMode="on-drag"
-              keyExtractor={session => session.id}
-              contentContainerStyle={styles.list}
-              ListEmptyComponent={
-                <View style={styles.center}>
-                  <Text style={[styles.emptyTitle, { color: theme.text }]}>
-                    {query ? '没有找到相关会话' : '暂无历史会话'}
-                  </Text>
-                </View>
-              }
-              renderSectionHeader={({ section }) => (
-                <Text
-                  accessibilityRole="header"
-                  style={[styles.sectionTitle, { color: theme.muted }]}
-                >
-                  {section.title}
-                </Text>
-              )}
-              renderItem={({ item }) => {
-                const current = item.id === currentSessionId;
-                const title = titleOf(item);
-                return (
-                  <Pressable
-                    ref={node => {
-                      if (node) rowViews.current.set(item.id, node);
-                      else rowViews.current.delete(item.id);
-                    }}
-                    collapsable={false}
-                    accessibilityRole="button"
-                    accessibilityLabel={title}
-                    accessibilityState={{ selected: current }}
-                    accessibilityActions={[
-                      { name: 'longpress', label: '会话操作' },
-                    ]}
-                    onAccessibilityAction={({ nativeEvent }) => {
-                      if (nativeEvent.actionName === 'longpress') {
-                        openActions(item);
-                      }
-                    }}
-                    onPress={() => onOpen(item.id)}
-                    onLongPress={() => openActions(item)}
-                    style={({ pressed }) => [
-                      styles.row,
-                      {
-                        backgroundColor:
-                          current || pressed ? theme.secondary : 'transparent',
-                      },
-                    ]}
-                  >
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        styles.entryLabel,
-                        { color: current ? theme.primary : theme.text },
-                      ]}
-                    >
-                      {title}
-                    </Text>
-                  </Pressable>
-                );
-              }}
-            />
-
-            <Pressable
-              style={[
-                styles.link,
-                styles.bottomBar,
-                { borderColor: theme.border },
-              ]}
-              accessibilityRole="button"
-              onPress={() => navigate('settings')}
-            >
-              <StudyIcon name="settings" />
-              <Text style={[styles.linkText, { color: theme.text }]}>设置</Text>
-            </Pressable>
-            <Modal
-              visible={dialog !== null}
-              transparent
-              animationType="fade"
-              onRequestClose={closeDialog}
-            >
-              <View
-                ref={overlay}
-                collapsable={false}
-                onLayout={() =>
-                  overlay.current?.measureInWindow((x, y, width, height) => {
-                    if (width > 0 && height > 0)
-                      setOverlayFrame({ x, y, width, height });
-                  })
-                }
-                style={[styles.backdrop, menuOpen && styles.menuBackdrop]}
-              >
-                {menuOpen ? (
-                  <Pressable
-                    accessible={false}
-                    testID="session-menu-backdrop"
-                    disabled={saving}
-                    onPress={closeDialog}
-                    style={StyleSheet.absoluteFill}
-                  />
-                ) : null}
+              <Screen>
                 <View
-                  accessibilityViewIsModal
-                  onAccessibilityEscape={closeDialog}
-                  onLayout={
-                    menuOpen
-                      ? event => setMenuHeight(event.nativeEvent.layout.height)
-                      : undefined
-                  }
                   style={[
-                    styles.dialog,
-                    menuOpen && styles.menuDialog,
-                    menuPosition,
-                    anchor &&
-                      (!menuPosition || !menuHeight) &&
-                      styles.measuringMenu,
+                    styles.header,
                     {
                       backgroundColor: theme.background,
                       borderColor: theme.border,
                     },
                   ]}
                 >
-                  {dialog && !menuOpen ? (
+                  <View style={styles.heading}>
+                    <Image
+                      accessible
+                      accessibilityLabel="DeepTutor"
+                      accessibilityRole="header"
+                      source={require('../../assets/deeptutor-wordmark.png')}
+                      resizeMode="contain"
+                      style={styles.wordmark}
+                    />
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="搜索"
+                    hitSlop={12}
+                    onPress={() => {
+                      setSearching(!searching);
+                      setSearch('');
+                    }}
+                  >
+                    <StudyIcon name="search" />
+                  </Pressable>
+                </View>
+                {searching ? (
+                  <View style={styles.searchRow}>
+                    <TextInput
+                      accessibilityLabel="搜索历史会话"
+                      autoFocus
+                      placeholder="搜索会话"
+                      placeholderTextColor={theme.muted}
+                      autoCorrect={false}
+                      returnKeyType="search"
+                      maxLength={200}
+                      value={search}
+                      onChangeText={setSearch}
+                      style={[
+                        styles.search,
+                        !!search && styles.searchWithClear,
+                        { color: theme.text, backgroundColor: theme.secondary },
+                      ]}
+                    />
+                    {search ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="清空搜索"
+                        onPress={() => setSearch('')}
+                        style={styles.clearSearch}
+                      >
+                        <Text style={{ color: theme.text }}>×</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                ) : (
+                  <View style={[styles.links, { borderColor: theme.border }]}>
+                    {(['新建对话'] as const).map((label, index) => (
+                      <Pressable
+                        key={label}
+                        style={styles.link}
+                        accessibilityRole="button"
+                        accessibilityLabel={
+                          label === '新建对话' ? '新建' : label
+                        }
+                        onPress={() => onNewChat()}
+                      >
+                        <StudyIcon name={(['edit'] as const)[index]} />
+                        <Text style={[styles.linkText, { color: theme.text }]}>
+                          {label}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                )}
+                <SectionList
+                  sections={sections}
+                  stickySectionHeadersEnabled={false}
+                  keyboardShouldPersistTaps="handled"
+                  keyboardDismissMode="on-drag"
+                  keyExtractor={session => session.id}
+                  contentContainerStyle={styles.list}
+                  ListEmptyComponent={
+                    <View style={styles.center}>
+                      <Text style={[styles.emptyTitle, { color: theme.text }]}>
+                        {query ? '没有找到相关会话' : '暂无历史会话'}
+                      </Text>
+                    </View>
+                  }
+                  renderSectionHeader={({ section }) => (
                     <Text
                       accessibilityRole="header"
-                      style={[styles.emptyTitle, { color: theme.text }]}
+                      style={[styles.sectionTitle, { color: theme.muted }]}
                     >
-                      {dialog.kind === 'rename' ? '重命名会话' : '删除此会话？'}
+                      {section.title}
                     </Text>
-                  ) : null}
-                  {menuOpen && selected ? (
-                    <View>
-                      <SessionMenuItem
-                        icon="pin"
-                        label={selected.pinned ? '取消置顶' : '置顶'}
-                        disabled={saving}
-                        busy={saving}
-                        onPress={() =>
-                          runAction(
-                            () => onSetPinned(selected.id, !selected.pinned),
-                            selected.pinned
-                              ? '取消置顶失败，请重试。'
-                              : '置顶失败，请重试。',
-                          )
-                        }
-                      />
-                      <SessionMenuItem
-                        icon="rename"
-                        label="重命名"
-                        disabled={saving}
-                        onPress={() => {
-                          setActionError(null);
-                          setDraft(titleOf(selected));
-                          setDialog({ kind: 'rename', session: selected });
+                  )}
+                  renderItem={({ item }) => {
+                    const current = item.id === currentSessionId;
+                    const title = titleOf(item);
+                    return (
+                      <Pressable
+                        ref={node => {
+                          if (node) rowViews.current.set(item.id, node);
+                          else rowViews.current.delete(item.id);
                         }}
-                      />
-                      <SessionMenuItem
-                        icon="delete"
-                        label="删除"
-                        disabled={saving}
-                        onPress={() => {
-                          setActionError(null);
-                          setDialog({ kind: 'delete', session: selected });
+                        collapsable={false}
+                        accessibilityRole="button"
+                        accessibilityLabel={title}
+                        accessibilityState={{ selected: current }}
+                        accessibilityActions={[
+                          { name: 'longpress', label: '会话操作' },
+                        ]}
+                        onAccessibilityAction={({ nativeEvent }) => {
+                          if (nativeEvent.actionName === 'longpress') {
+                            openActions(item);
+                          }
                         }}
-                      />
-                    </View>
-                  ) : null}
-                  {dialog?.kind === 'rename' ? (
-                    <Field
-                      label="标题"
-                      value={draft}
-                      onChangeText={setDraft}
-                      autoFocus
-                      editable={!saving}
-                      maxLength={200}
-                      returnKeyType="done"
-                      onSubmitEditing={saveRename}
-                    />
-                  ) : null}
-                  {dialog?.kind === 'delete' && selected ? (
-                    <Text style={[styles.hint, { color: theme.muted }]}>
-                      {`手机上的「${titleOf(selected)}」及其中的消息将被删除。`}
-                    </Text>
-                  ) : null}
-                  <ErrorNotice message={actionError} />
-                  {dialog && !menuOpen ? (
-                    <View style={styles.dialogActions}>
-                      <Action
-                        title="取消"
-                        tone="secondary"
+                        onPress={() => onOpen(item.id)}
+                        onLongPress={() => openActions(item)}
+                        style={({ pressed }) => [
+                          styles.row,
+                          {
+                            backgroundColor:
+                              current || pressed
+                                ? theme.secondary
+                                : 'transparent',
+                          },
+                        ]}
+                      >
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.entryLabel,
+                            { color: current ? theme.primary : theme.text },
+                          ]}
+                        >
+                          {title}
+                        </Text>
+                      </Pressable>
+                    );
+                  }}
+                />
+
+                <Pressable
+                  style={[
+                    styles.link,
+                    styles.bottomBar,
+                    { borderColor: theme.border },
+                  ]}
+                  accessibilityRole="button"
+                  onPress={() => navigate('settings')}
+                >
+                  <StudyIcon name="settings" />
+                  <Text style={[styles.linkText, { color: theme.text }]}>
+                    设置
+                  </Text>
+                </Pressable>
+                <Modal
+                  visible={dialog !== null}
+                  transparent
+                  animationType="fade"
+                  onRequestClose={closeDialog}
+                >
+                  <View
+                    ref={overlay}
+                    collapsable={false}
+                    onLayout={() =>
+                      overlay.current?.measureInWindow(
+                        (x, y, width, height) => {
+                          if (width > 0 && height > 0)
+                            setOverlayFrame({ x, y, width, height });
+                        },
+                      )
+                    }
+                    style={[styles.backdrop, menuOpen && styles.menuBackdrop]}
+                  >
+                    {menuOpen ? (
+                      <Pressable
+                        accessible={false}
+                        testID="session-menu-backdrop"
                         disabled={saving}
                         onPress={closeDialog}
+                        style={StyleSheet.absoluteFill}
                       />
+                    ) : null}
+                    <View
+                      accessibilityViewIsModal
+                      onAccessibilityEscape={closeDialog}
+                      onLayout={
+                        menuOpen
+                          ? event =>
+                              setMenuHeight(event.nativeEvent.layout.height)
+                          : undefined
+                      }
+                      style={[
+                        styles.dialog,
+                        menuOpen && styles.menuDialog,
+                        menuPosition,
+                        anchor &&
+                          (!menuPosition || !menuHeight) &&
+                          styles.measuringMenu,
+                        {
+                          backgroundColor: theme.background,
+                          borderColor: theme.border,
+                        },
+                      ]}
+                    >
+                      {dialog && !menuOpen ? (
+                        <Text
+                          accessibilityRole="header"
+                          style={[styles.emptyTitle, { color: theme.text }]}
+                        >
+                          {dialog.kind === 'rename'
+                            ? '重命名会话'
+                            : '删除此会话？'}
+                        </Text>
+                      ) : null}
+                      {menuOpen && selected ? (
+                        <View>
+                          <SessionMenuItem
+                            icon="pin"
+                            label={selected.pinned ? '取消置顶' : '置顶'}
+                            disabled={saving}
+                            busy={saving}
+                            onPress={() =>
+                              runAction(
+                                () =>
+                                  onSetPinned(selected.id, !selected.pinned),
+                                selected.pinned
+                                  ? '取消置顶失败，请重试。'
+                                  : '置顶失败，请重试。',
+                              )
+                            }
+                          />
+                          <SessionMenuItem
+                            icon="rename"
+                            label="重命名"
+                            disabled={saving}
+                            onPress={() => {
+                              setActionError(null);
+                              setDraft(titleOf(selected));
+                              setDialog({ kind: 'rename', session: selected });
+                            }}
+                          />
+                          <SessionMenuItem
+                            icon="delete"
+                            label="删除"
+                            disabled={saving}
+                            onPress={() => {
+                              setActionError(null);
+                              setDialog({ kind: 'delete', session: selected });
+                            }}
+                          />
+                        </View>
+                      ) : null}
                       {dialog?.kind === 'rename' ? (
-                        <Action
-                          title="保存"
-                          disabled={!draft.trim()}
-                          busy={saving}
-                          onPress={saveRename}
+                        <Field
+                          label="标题"
+                          value={draft}
+                          onChangeText={setDraft}
+                          autoFocus
+                          editable={!saving}
+                          maxLength={200}
+                          returnKeyType="done"
+                          onSubmitEditing={saveRename}
                         />
                       ) : null}
                       {dialog?.kind === 'delete' && selected ? (
-                        <Action
-                          title="确认删除"
-                          busy={saving}
-                          onPress={() =>
-                            runAction(
-                              () => onDelete(selected.id),
-                              '删除会话失败，请重试。',
-                            )
-                          }
-                        />
+                        <Text style={[styles.hint, { color: theme.muted }]}>
+                          {`手机上的「${titleOf(
+                            selected,
+                          )}」及其中的消息将被删除。`}
+                        </Text>
+                      ) : null}
+                      <ErrorNotice message={actionError} />
+                      {dialog && !menuOpen ? (
+                        <View style={styles.dialogActions}>
+                          <Action
+                            title="取消"
+                            tone="secondary"
+                            disabled={saving}
+                            onPress={closeDialog}
+                          />
+                          {dialog?.kind === 'rename' ? (
+                            <Action
+                              title="保存"
+                              disabled={!draft.trim()}
+                              busy={saving}
+                              onPress={saveRename}
+                            />
+                          ) : null}
+                          {dialog?.kind === 'delete' && selected ? (
+                            <Action
+                              title="确认删除"
+                              busy={saving}
+                              onPress={() =>
+                                runAction(
+                                  () => onDelete(selected.id),
+                                  '删除会话失败，请重试。',
+                                )
+                              }
+                            />
+                          ) : null}
+                        </View>
                       ) : null}
                     </View>
-                  ) : null}
-                </View>
-              </View>
-            </Modal>
-          </Screen>
-        </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="收起历史会话"
-          onPress={onClose}
-          style={styles.scrim}
-        />
-      </View>
+                  </View>
+                </Modal>
+              </Screen>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="收起历史会话"
+              onPress={onClose}
+              style={styles.scrim}
+            />
+          </View>
+        </GestureDetector>
+      </GestureHandlerRootView>
     </Modal>
   );
 }
