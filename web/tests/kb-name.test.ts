@@ -5,6 +5,7 @@ import {
   KB_NAME_MAX_LENGTH,
   forbiddenKbNameChars,
   isValidKbName,
+  normalizeKbName,
 } from "../lib/kb-name";
 
 test("reserved path and URL characters are reported", () => {
@@ -41,4 +42,11 @@ test("empty and dot-only names stay invalid", () => {
   for (const name of ["", "   ", ".", "..", " . "]) {
     assert.equal(isValidKbName(name), false, JSON.stringify(name));
   }
+});
+
+test("uses Python whitespace semantics when normalizing the submitted name", () => {
+  assert.equal(isValidKbName("\u0085"), false);
+  assert.equal(normalizeKbName("\u001c\u0085e\u0301\u001f"), "é");
+  assert.equal(normalizeKbName("\ufeffname"), "\ufeffname");
+  assert.equal(isValidKbName("x\u001cy"), false);
 });

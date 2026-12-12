@@ -83,3 +83,13 @@ test("a missing or unusable filename uses the fallback", () => {
   assert.equal(filenameFromDisposition("attachment; filename="), "export");
   assert.equal(filenameFromDisposition(null, "chat"), "chat");
 });
+
+test("only complete parameters outside quoted values can supply filenames", () => {
+  const nested = "one; filename*=UTF-8'en'report.pdf";
+  assert.equal(filenameFromDisposition(`attachment; filename="${nested}"`), nested);
+  assert.equal(
+    filenameFromDisposition('attachment; x-filename="wrong"; filename="right"'),
+    "right",
+  );
+  assert.equal(filenameFromDisposition('attachment; filename="broken'), "export");
+});

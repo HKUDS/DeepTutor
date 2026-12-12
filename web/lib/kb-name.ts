@@ -16,6 +16,20 @@ export const KB_NAME_FORBIDDEN_CHARS = '<>:"/\\|?*#%';
 
 export const KB_NAME_MAX_LENGTH = 120;
 
+/** Mirror Python str.strip(), including separators U+001C..U+001F. */
+export function normalizeKbName(name: string): string {
+  const chars = [...name.normalize("NFC")];
+  const isSpace = (ch: string) => {
+    const code = ch.charCodeAt(0);
+    return (code >= 0x1c && code <= 0x1f) || /\p{White_Space}/u.test(ch);
+  };
+  let start = 0;
+  let end = chars.length;
+  while (start < end && isSpace(chars[start])) start++;
+  while (start < end && isSpace(chars[end - 1])) end--;
+  return chars.slice(start, end).join("");
+}
+
 function isControlCharacter(ch: string): boolean {
   const code = ch.codePointAt(0) ?? 0;
   return code <= 0x1f || code === 0x7f;
@@ -35,7 +49,7 @@ export function forbiddenKbNameChars(name: string): string[] {
 }
 
 export function isValidKbName(name: string): boolean {
-  const normalized = name.normalize("NFC").trim();
+  const normalized = normalizeKbName(name);
   if (!normalized || normalized === "." || normalized === "..") return false;
   // Python's len() counts code points, not UTF-16 code units: 120 emoji are
   // 120 characters to the backend and 240 to naive string.length.
