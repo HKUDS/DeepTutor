@@ -270,3 +270,52 @@ test('parents can protect configuration without blocking ordinary chat', async (
   expect(stored).toBeNull();
   expect(askModel).not.toHaveBeenCalled();
 });
+
+test('library keeps legacy files, searches, switches views and restores recycled entries', async () => {
+  jest.mocked(SecureStore.getItemAsync).mockResolvedValue(
+    JSON.stringify({
+      endpoint: 'https://model.example/v1/chat/completions',
+      model: 'example-model',
+      key: 'test-secret',
+    }),
+  );
+  const key = 'deeptutor.local-study.v1';
+  const folders = [{ id: 'old', name: '考试', files: ['示例文档.pdf'] }];
+  await AsyncStorage.setItem(key, JSON.stringify({ folders, paths: [] }));
+  renderApp();
+  await act(async () => {});
+  const press = async (label: string) => {
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText(label));
+    });
+  };
+  const choose = async (label: string) => {
+    await act(async () => {
+      fireEvent.press(screen.getByText(label));
+    });
+  };
+  await press('历史会话');
+  await press('知识库管理');
+  fireEvent.changeText(screen.getByLabelText('搜索资料'), '示例文档');
+  expect(screen.getByLabelText('示例文档.pdf')).toBeTruthy();
+  await press('更多操作');
+  await choose('以列表形式查看');
+  await press('更多操作');
+  await choose('选择');
+  await press('示例文档.pdf');
+  await choose('移入回收站');
+  expect(screen.queryByLabelText('示例文档.pdf')).toBeNull();
+  await press('更多操作');
+  await choose('回收站');
+  await press('示例文档.pdf');
+  await choose('恢复所选项目');
+  await press('返回');
+  await press('考试');
+  expect(screen.getByLabelText('示例文档.pdf')).toBeTruthy();
+  expect(JSON.parse((await AsyncStorage.getItem(key))!)).toMatchObject({
+    folders,
+    listMode: true,
+    trash: [],
+  });
+  expect(askModel).not.toHaveBeenCalled();
+});
