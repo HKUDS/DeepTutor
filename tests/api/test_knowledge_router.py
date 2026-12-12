@@ -1718,6 +1718,23 @@ def test_upload_zip_name_encoding_does_not_suggest_auto_when_the_default_fails(
     assert list((manager.base_dir / "kb" / "raw").iterdir()) == []
 
 
+def test_upload_zip_name_encoding_checks_only_zip_uploads(monkeypatch, tmp_path: Path) -> None:
+    # A .docx is a zip container too, but it is stored as a document, not
+    # expanded, so the names inside it are not the caller's concern.
+    docx = _cafe_zip_upload()[0][1][1]
+    manager = _ready_upload(monkeypatch, tmp_path)
+
+    with TestClient(_build_app()) as client:
+        response = client.post(
+            "/api/knowledge-bases/kb/upload",
+            files=[("files", ("notes.docx", docx, "application/octet-stream"))],
+            data={"zip_name_encoding": "gbk"},
+        )
+
+    assert response.status_code == 200
+    assert (manager.base_dir / "kb" / "raw" / "notes.docx").read_bytes() == docx
+
+
 def test_upload_rejects_an_unknown_zip_name_encoding(monkeypatch, tmp_path: Path) -> None:
     manager = _ready_kb_manager(tmp_path)
     monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)

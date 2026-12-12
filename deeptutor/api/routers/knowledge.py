@@ -444,6 +444,11 @@ def _zip_metadata_encoding(choice: object) -> str | None:
     return choice if choice in ("gbk", "utf-8") else None
 
 
+def _is_zip_upload(sanitized_filename: str) -> bool:
+    """Whether an upload is expanded as an archive rather than stored as a document."""
+    return Path(sanitized_filename).suffix.lower() == ".zip"
+
+
 def _zip_names_decode(file: UploadFile, encoding: str | None) -> bool:
     """False only when ``zipfile`` cannot decode a member name with ``encoding``."""
     import zipfile
@@ -473,11 +478,9 @@ def _check_zip_name_encoding(
     default reading cannot open either (a UTF-8-flagged name that is not
     UTF-8) is left to extraction, since switching to ``auto`` would not help.
     """
-    if encoding is None:
-        return
     for file, entry in zip(files, validated, strict=True):
         filename = str(entry["sanitized_filename"])
-        if Path(filename).suffix.lower() != ".zip":
+        if not _is_zip_upload(filename):
             continue
         if not _zip_names_decode(file, encoding) and _zip_names_decode(file, None):
             raise HTTPException(
@@ -602,7 +605,7 @@ def _save_uploaded_files(
                     dest_dir.mkdir(parents=True, exist_ok=True)
                 rel_name = f"{subdir}/{sanitized_filename}" if subdir else sanitized_filename
 
-                if Path(sanitized_filename).suffix.lower() == ".zip":
+                if _is_zip_upload(sanitized_filename):
                     # Expand the archive in place; register each extracted
                     # member instead of the zip itself.
                     for dest in _save_zip_archive(
