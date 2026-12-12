@@ -234,7 +234,8 @@ function preparationRows(
 
   // ── The spine ──────────────────────────────────────────────────────
   const synthesisState = stage("synthesis").state;
-  const spineDone = Boolean(spine?.chapters?.length) || synthesisState === "completed";
+  const spineDone = synthesisState !== "error" &&
+    (Boolean(spine?.chapters?.length) || synthesisState === "completed");
   const concepts = countConcepts(spine) || progress.synthesis.conceptNodes;
   // Don't list the spine as finished work before it has started: the row's
   // "Drafting…" detail made the activity layer file it under completed work.
@@ -281,7 +282,9 @@ function preparationRows(
         : t("{{count}} rounds · nothing to change", {
             count: progress.critique.rounds,
           }),
-      state: stage("critique").state === "running" ? "running" : "done",
+      state: stage("critique").state === "error"
+        ? "error"
+        : stage("critique").state === "running" ? "running" : "done",
     });
   }
 

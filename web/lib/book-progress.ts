@@ -277,6 +277,12 @@ export function reduceBookEvent(
       // panel does not claim the sweep succeeded.
       next = patchStage(next, "exploration", { state: "error" });
       break;
+    case "synthesis_failed":
+      next = patchStage(next, "synthesis", { state: "error" });
+      if (next.stages.critique.state === "running") {
+        next = patchStage(next, "critique", { state: "error" });
+      }
+      break;
     case "spine_round": {
       const isCritique = asString(meta.round).startsWith("critique");
       next = startStage(next, isCritique ? "critique" : "synthesis");

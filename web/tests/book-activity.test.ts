@@ -259,8 +259,13 @@ test("an unstarted synthesis is not listed as finished work", () => {
 });
 
 test("a failed synthesis is reported as failed, not as done", () => {
-  const progress = emptyBookProgress();
-  progress.stages.synthesis = { id: "synthesis", state: "error" };
+  const progress = feed([
+    { type: "stage_start", stage: "synthesis" },
+    { type: "progress", metadata: { kind: "spine_round", round: "critique#1" } },
+    { type: "progress", stage: "synthesis", metadata: { kind: "synthesis_failed" } },
+    { type: "stage_end", stage: "synthesis" },
+    { type: "stage_end", stage: "spine" },
+  ]);
 
   const activity = buildBookActivity({
     book: book({ status: "draft" }),
@@ -273,6 +278,12 @@ test("a failed synthesis is reported as failed, not as done", () => {
   const synthesis = activity.preparation.find((row) => row.id === "synthesis");
   assert.equal(synthesis?.state, "error");
   assert.equal(synthesis?.detail, "Failed");
+  assert.equal(activity.preparation.find((row) => row.id === "critique")?.state, "error");
+
+  const retry = reduceBookEvent(progress, { type: "stage_start", stage: "synthesis" });
+  const completed = reduceBookEvent(retry, { type: "progress", content: "spine_ready" });
+  assert.equal(completed.stages.synthesis.state, "completed");
+  assert.equal(completed.stages.critique.state, "completed");
 });
 
 test("a book built from notes is not reported as unsourced", () => {
