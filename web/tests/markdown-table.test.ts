@@ -63,3 +63,13 @@ test("separateMarkdownTables leaves a table inside a fenced block alone", () => 
   );
   assert.equal(separateMarkdownTables(tilde), tilde);
 });
+
+test("respects long, tilde and streaming code fences with embedded examples", () => {
+  for (const marker of ["````", "~~~"]) {
+    const lines = [marker + "md", "```js", "| a |", "|---|", "| 1 |", "<input>", "", "", "x[1]"];
+    for (const example of [lines, [...lines, marker]]) {
+      const source = example.join("\n");
+      assert.equal(separateMarkdownTables(source), source);
+    }
+  }
+});

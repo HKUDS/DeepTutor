@@ -25,7 +25,8 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import type { Nodes } from "mdast";
 import { KATEX_COMMANDS, isKnownLatexCommand, isMathTriggerCommand } from "./latex-commands";
 
-const FENCE_LINE_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+import { mapMarkdownProse } from "./markdown-fences";
+
 const INLINE_CODE_SPAN_RE = /(`+)([^`\n]+?)\1/g;
 // `$$...$$` first so a display span is never split into two inline ones.
 // Escaped dollars (`\$`, written by `escapeStrayDollars`) are literal text,
@@ -138,65 +139,6 @@ function maskSpans(content: string, regex: RegExp, label: string): Mask {
     restore: (value: string) =>
       value.replace(placeholder, (_m, idx: string) => spans[Number(idx)] ?? ""),
   };
-}
-
-/**
- * Run a transform over the prose of a markdown document, leaving every fenced
- * code block byte-for-byte intact.
- *
- * Without this a tutorial *about* LaTeX had its own examples rewritten — a
- * ```tex fence containing a `\(x+y\)` sample came out as ` $x+y$ `.
- */
-export function mapMarkdownProse(
-  content: string,
-  transform: (text: string) => string,
-): string {
-  if (!content.includes("```") && !content.includes("~~~")) {
-    return transform(content);
-  }
-
-  const lines = content.split("\n");
-  const out: string[] = [];
-  let prose: string[] = [];
-  let fence: string | null = null;
-
-  const flush = () => {
-    if (prose.length === 0) return;
-    out.push(transform(prose.join("\n")));
-    prose = [];
-  };
-
-  for (const line of lines) {
-    const match = FENCE_LINE_RE.exec(line);
-    const marker = match?.[1];
-
-    if (fence) {
-      out.push(line);
-      // A closing fence carries no info string; a same-char line with one
-      // (```tex inside a ```text block) is code content, not a close.
-      if (
-        marker &&
-        marker[0] === fence[0] &&
-        marker.length >= fence.length &&
-        (match?.[2] ?? "").trim() === ""
-      ) {
-        fence = null;
-      }
-      continue;
-    }
-
-    if (marker) {
-      flush();
-      out.push(line);
-      fence = marker;
-      continue;
-    }
-
-    prose.push(line);
-  }
-
-  flush();
-  return out.join("\n");
 }
 
 // ---------------------------------------------------------------------------

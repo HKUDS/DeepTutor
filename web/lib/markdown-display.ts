@@ -1,5 +1,7 @@
 "use client";
 
+import { mapMarkdownProse } from "./markdown-fences";
+
 const INVISIBLE_CONTROL_REGEX =
   /[\u200B\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g;
 const EMPTY_DETAILS_REGEX =
@@ -137,7 +139,6 @@ const ALLOWED_HTML_TAGS = new Set<string>([
 ]);
 
 const HTML_LIKE_TAG_REGEX = /<\/?([A-Za-z][A-Za-z0-9_-]*)\b[^<>]*?\/?>/g;
-const FENCED_CODE_BLOCK_REGEX = /```[\s\S]*?```/g;
 const INLINE_CODE_SPAN_REGEX = /`[^`\n]*`/g;
 // Display math (\[…\], \(…\), $$…$$) plus single-dollar inline math ($…$).
 // The inline form mirrors remark-math's "tight" rule — no space just inside the
@@ -554,14 +555,18 @@ function formatCitationLinks(
 
 function maskProtectedSpans(
   content: string,
-  regex: RegExp,
+  pattern: RegExp | "fenced",
   label: string,
 ): { masked: string; restore: (value: string) => string } {
   const protectedSpans: string[] = [];
-  const masked = content.replace(regex, (match) => {
+  const mask = (match: string) => {
     protectedSpans.push(match);
     return `\u0000${label}_${protectedSpans.length - 1}\u0000`;
-  });
+  };
+  const masked =
+    pattern === "fenced"
+      ? mapMarkdownProse(content, (text) => text, mask)
+      : content.replace(pattern, mask);
   const placeholderRegex = new RegExp(`\\u0000${label}_(\\d+)\\u0000`, "g");
   return {
     masked,
@@ -578,7 +583,7 @@ export function repairMalformedStrongEmphasis(content: string): string {
 
   const fenced = maskProtectedSpans(
     content,
-    FENCED_CODE_BLOCK_REGEX,
+    "fenced",
     "STRONG_FENCED_CODE",
   );
   const math = maskProtectedSpans(
@@ -779,7 +784,7 @@ export function repairChineseEmphasis(
   if (!content || !needsCjkEmphasisRepair(language)) return content;
   const fenced = maskProtectedSpans(
     content,
-    FENCED_CODE_BLOCK_REGEX,
+    "fenced",
     "CJK_FENCED",
   );
   const math = maskProtectedSpans(fenced.masked, MATH_SPAN_REGEX, "CJK_MATH");
@@ -844,7 +849,7 @@ function repairStrongEmphasisLine(line: string): string {
 function linkifyCitationsOutsideCode(content: string): string {
   const fenced = maskProtectedSpans(
     content,
-    FENCED_CODE_BLOCK_REGEX,
+    "fenced",
     "FENCED_CODE",
   );
   const math = maskProtectedSpans(fenced.masked, MATH_SPAN_REGEX, "MATH");
@@ -862,7 +867,7 @@ function linkifyCitationsOutsideCode(content: string): string {
 function decodeEscapedUnicodeRuns(content: string): string {
   const fenced = maskProtectedSpans(
     content,
-    FENCED_CODE_BLOCK_REGEX,
+    "fenced",
     "UNICODE_FENCED_CODE",
   );
   const math = maskProtectedSpans(
@@ -976,7 +981,7 @@ export function normalizeMarkdownForDisplay(content: string): string {
   // fence are content, not markup. Mask first, clean, then restore.
   const fenced = maskProtectedSpans(
     prepared,
-    FENCED_CODE_BLOCK_REGEX,
+    "fenced",
     "DISPLAY_FENCED",
   );
   const math = maskProtectedSpans(

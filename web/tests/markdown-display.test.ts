@@ -550,3 +550,13 @@ test("normalizeMarkdownForDisplay keeps ZWJ and ZWNJ in prose", () => {
   assert.equal(normalizeMarkdownForDisplay(family), family);
   assert.equal(normalizeMarkdownForDisplay(persian), persian);
 });
+
+test("respects long, tilde and streaming code fences with embedded examples", () => {
+  for (const marker of ["````", "~~~"]) {
+    const lines = [marker + "md", "```js", "| a |", "|---|", "| 1 |", "<input>", "", "", "x[1]"];
+    for (const example of [lines, [...lines, marker]]) {
+      const source = example.join("\n");
+      assert.equal(normalizeMarkdownForDisplay(source), source);
+    }
+  }
+});

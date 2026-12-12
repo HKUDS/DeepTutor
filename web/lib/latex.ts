@@ -6,11 +6,11 @@
  * This utility converts between formats.
  */
 
+import { mapMarkdownProse } from "./markdown-fences";
 import { normalizeAtxHeadings } from "./markdown-display";
 import {
   hasBareLatexTrigger,
   hasInlineMathCandidate,
-  mapMarkdownProse,
   normalizeMathMarkup,
   wrapBareScriptMath,
 } from "./latex-normalize";
@@ -36,22 +36,6 @@ export function hasMarkdownMath(content: string): boolean {
   return hasBareLatexTrigger(value) || wrapBareScriptMath(value) !== value;
 }
 
-const FENCED_CODE_BLOCK_RE = /```[\s\S]*?```|~~~[\s\S]*?~~~/g;
-
-function collapseProseBlankLines(content: string): string {
-  const blocks: string[] = [];
-  const masked = content.replace(FENCED_CODE_BLOCK_RE, (block) => {
-    blocks.push(block);
-    return `\u0000LATEX_FENCED_${blocks.length - 1}\u0000`;
-  });
-  return masked
-    .replace(/\n{3,}/g, "\n\n")
-    .replace(
-      /\u0000LATEX_FENCED_(\d+)\u0000/g,
-      (_match, index: string) => blocks[Number(index)] ?? "",
-    );
-}
-
 /**
  * Normalise a model's maths into the `$...$` / `$$...$$` remark-math parses.
  *
@@ -69,7 +53,9 @@ export function convertLatexDelimiters(content: string): string {
   // Rewrites insert blank lines around promoted display math; collapse the
   // runs so a formula does not tear its paragraph in half. Fenced examples
   // are content, so their blank lines must survive the collapse.
-  return collapseProseBlankLines(normalizeMathMarkup(String(content)));
+  return mapMarkdownProse(normalizeMathMarkup(String(content)), (text) =>
+    text.replace(/\n{3,}/g, "\n\n"),
+  );
 }
 
 const LIKELY_LATEX_BLOCK_RE = /\\[A-Za-z]+|\\\\|[_^&]/;

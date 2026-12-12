@@ -8,6 +8,8 @@
  * table without turning every one-line stem into a block document.
  */
 
+import { mapMarkdownProse } from "./markdown-fences";
+
 // The row GFM reads as a table header separator: cells of hyphens with
 // optional alignment colons, at least one pipe somewhere on the line.
 const TABLE_DELIMITER_ROW_REGEX =
@@ -38,24 +40,14 @@ export function hasMarkdownTable(content: string): boolean {
  */
 export function separateMarkdownTables(content: string): string {
   if (!content || !content.includes("|")) return content;
-  const lines = String(content).split("\n");
-  const out: string[] = [];
-  let fence: string | null = null;
+  return mapMarkdownProse(content, separateProseTables);
+}
 
+function separateProseTables(content: string): string {
+  const lines = content.split("\n");
+  const out: string[] = [];
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const openingFence = /^\s*(`{3,}|~{3,})/.exec(line);
-    if (fence) {
-      out.push(line);
-      if (openingFence && line.trim().startsWith(fence)) fence = null;
-      continue;
-    }
-    if (openingFence) {
-      fence = openingFence[1];
-      out.push(line);
-      continue;
-    }
-
     out.push(line);
     if (!isTableDelimiterRow(line) || i === 0 || !lines[i - 1].includes("|"))
       continue;
