@@ -305,3 +305,14 @@ describe('calendar models', () => {
     expect(draftToInput(draftFromOccurrence(occurrence)).tzid).toBe('Europe/Berlin')
   })
 })
+
+it('drops weekly BYDAY when the editor switches to monthly or yearly', () => {
+  const weekly = parseRule('FREQ=WEEKLY;BYDAY=TH')!
+  const monthly = changeFrequency(weekly, 'MONTHLY')
+  expect(monthly.byDay).toEqual([])
+  expect(buildRule(monthly, false)).toBe('FREQ=MONTHLY')
+
+  const yearly = changeFrequency(weekly, 'YEARLY')
+  expect(yearly.byDay).toEqual([])
+  expect(buildRule(yearly, false)).toBe('FREQ=YEARLY')
+})
