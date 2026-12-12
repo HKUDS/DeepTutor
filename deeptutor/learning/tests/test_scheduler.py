@@ -738,3 +738,179 @@ class TestQualitativeRepairFollowups:
         assert fail_state.lapse_count == 2
         assert fail_state.stability < post_repair_stability
         assert fail_state.scheduled_after_failure is True
+
+
+# ── custom interval sequences (#3225) ───────────────────────────────────
+
+
+class TestCustomIntervalRounds:
+    @staticmethod
+    def _concept_scheduler(rounds: list[float]) -> SpacedRepetitionScheduler:
+        return SpacedRepetitionScheduler(interval_sequences={KnowledgeType.CONCEPT: rounds})
+
+    @staticmethod
+    def _event(timestamp: float, *, quality: float) -> LearningEvidence:
+        return LearningEvidence(
+            knowledge_point_id="kp1",
+            timestamp=timestamp,
+            quality=quality,
+            result="correct" if quality >= 0.5 else "incorrect",
+            assessment_type="review",
+        )
+
+    def test_same_session_repeats_do_not_skip_custom_rounds(self):
+        """Regression test for #3225: quick same-session repeats of an already
+        scheduled review bump the audit counter only; the configured round
+        index must not advance, so the next real review lands on the next
+        custom interval (4d) instead of skipping to the last one (16d).
+        """
+        scheduler = self._concept_scheduler([1.0, 2.0, 4.0, 8.0, 16.0])
+        start = 1_700_000_000.0
+        state = scheduler.get_initial_state(KnowledgeType.CONCEPT, now=start)
+        assert state.scheduled_round == 0
+
+        # Seed round 0 exactly on the configured 1-day interval.
+        state.next_review_at = start + 1.0 * 86400
+        state.last_scheduled_at = start
+
+        # Round 1: correct review at due -> 2-day interval.
+        due1 = start + 1.0 * 86400
+        scheduler.schedule_review(state, KnowledgeType.CONCEPT, self._event(due1, quality=1.0))
+        assert state.review_count == 1
+        assert state.scheduled_round == 1
+        assert (state.next_review_at - due1) / 86400 == pytest.approx(2.0)
+
+        # Two quick in-lesson repeats minutes later: the audit counter moves,
+        # the round index must not, and the due time holds at the 2-day mark.
+        for minute in (2, 5):
+            scheduler.schedule_review(
+                state, KnowledgeType.CONCEPT, self._event(due1 + minute * 60, quality=1.0)
+            )
+        assert state.review_count == 3
+        assert state.scheduled_round == 1
+        assert (state.next_review_at - due1) / 86400 == pytest.approx(2.0)
+
+        # Round 2: after the 2-day wait, a correct review must land on the
+        # third configured interval (4d) — not the final round (16d).
+        due2 = due1 + 2.0 * 86400
+        scheduler.schedule_review(state, KnowledgeType.CONCEPT, self._event(due2, quality=1.0))
+        assert state.review_count == 4
+        assert state.scheduled_round == 2
+        assert (state.next_review_at - due2) / 86400 == pytest.approx(4.0)
+
+    def test_custom_rounds_replay_consistently(self):
+        scheduler = self._concept_scheduler([1.0, 2.0, 4.0, 8.0, 16.0])
+        start = 1_700_000_000.0
+        events = [
+            self._event(start + 1.0 * 86400, quality=1.0),
+            self._event(start + 1.0 * 86400 + 3 * 60, quality=1.0),
+            self._event(start + 1.0 * 86400 + 7 * 60, quality=1.0),
+            self._event(start + 3.0 * 86400, quality=1.0),
+        ]
+        replayed = scheduler.replay(KnowledgeType.CONCEPT, events)
+        assert replayed.review_count == 4
+        assert replayed.scheduled_round == 2
+        final_due = events[-1].timestamp
+        assert (replayed.next_review_at - final_due) / 86400 == pytest.approx(4.0)
+
+    def test_hydrate_backfills_scheduled_round_from_review_count(self):
+        """Legacy snapshots written before #3225 only carry review_count; the
+        round index must recover from it so existing multi-round items are not
+        dropped back to round 0.
+        """
+        scheduler = self._concept_scheduler([2.0, 6.0, 14.0, 28.0])
+        legacy = RepetitionState(
+            review_count=7,
+            last_review_at=1000.0,
+            last_scheduled_at=1000.0,
+            next_review_at=2000.0,
+            stability=12.0,
+            difficulty=0.4,
+        )
+        scheduler.hydrate(legacy, KnowledgeType.CONCEPT)
+        # Round derivation is lazy in this design: an ambiguous deadline
+        # leaves ``scheduled_round`` as None and the attempt counter applies.
+        assert legacy.scheduled_round is None
+        assert scheduler._scheduled_round(legacy, KnowledgeType.CONCEPT) == 7
+        assert legacy.review_count == 7
+
+    def test_failure_reschedule_advances_scheduled_round_once(self):
+        scheduler = self._concept_scheduler([1.0, 2.0, 4.0, 8.0, 16.0])
+        start = 1_700_000_000.0
+        state = scheduler.get_initial_state(KnowledgeType.CONCEPT, now=start)
+        state.next_review_at = start + 1.0 * 86400
+
+        scheduler.schedule_review(
+            state, KnowledgeType.CONCEPT, self._event(start + 1.0 * 86400, quality=0.0)
+        )
+        assert state.scheduled_round == 1
+        assert state.review_count == 1
+        assert state.scheduled_after_failure is True
+        failure_due = state.next_review_at
+        # The failure retry is capped by the configured round (2d) and must not
+        # exceed the unclamped stability projection.
+        assert failure_due - (start + 1.0 * 86400) < 2.0 * 86400
+
+        # A later correct review (outside the same-session window) continues
+        # from the failure retry round, i.e. the round index advanced exactly
+        # once for the failure reschedule.
+        recovery_due = failure_due + 4.0 * 86400
+        scheduler.schedule_review(
+            state, KnowledgeType.CONCEPT, self._event(recovery_due, quality=1.0)
+        )
+        assert state.scheduled_round == 2
+        assert state.review_count == 2
+        assert state.scheduled_after_failure is False
+        assert state.next_review_at > recovery_due
+
+    def test_hydrate_recovers_effective_rounds_from_interval_index(self):
+        """Regression for the redesign review on #3258: a pre-#3225 snapshot
+        stores review_count=3 (one due review plus two quick same-session
+        repeats) with ``interval_index=1`` from the single review that
+        rescheduled. The round must recover the effective round (1) instead of
+        replaying the mixed attempt counter (3), so the next real due review
+        lands on the third configured interval (4d) — not the final round
+        (16d) — and the stored due time survives the upgrade untouched.
+        """
+        scheduler = self._concept_scheduler([1.0, 2.0, 4.0, 8.0, 16.0])
+        legacy = RepetitionState(
+            interval_index=1,
+            review_count=3,
+            last_review_at=1_700_000_000.0 + 86400.0,
+            last_scheduled_at=1_700_000_000.0 + 86400.0,
+            next_review_at=1_700_000_000.0 + 3.0 * 86400.0,
+            stability=2.0,
+            difficulty=0.3,
+        )
+        due_before = legacy.next_review_at
+        hydrated = scheduler.hydrate(legacy, KnowledgeType.CONCEPT)
+        assert hydrated is legacy
+        # The stored deadline (+2d from the anchor) identifies round 1
+        # unambiguously — not the mixed attempt counter (3).
+        assert scheduler._scheduled_round(hydrated, KnowledgeType.CONCEPT) == 1
+        # Migration must preserve the stored due date.
+        assert hydrated.next_review_at == due_before
+
+        # The next real due review advances exactly one round: configured
+        # index 2 -> 4d interval, reproducing the maintainer's expectation.
+        scheduler.schedule_review(
+            legacy, KnowledgeType.CONCEPT, self._event(due_before, quality=1.0)
+        )
+        assert legacy.review_count == 4
+        assert legacy.scheduled_round == 2
+        assert (legacy.next_review_at - due_before) / 86400 == pytest.approx(4.0)
+
+    def test_hydrate_keeps_review_count_fallback_without_round_marker(self):
+        """Snapshots whose deadline does not identify a configured interval
+        (no recoverable round marker) still fall back to the attempt counter
+        instead of restarting the sequence at round 0."""
+        scheduler = self._concept_scheduler([1.0, 2.0, 4.0, 8.0, 16.0])
+        legacy = RepetitionState(
+            review_count=3,
+            last_review_at=1000.0,
+            last_scheduled_at=1000.0,
+            next_review_at=2000.0,
+            stability=5.0,
+        )
+        scheduler.hydrate(legacy, KnowledgeType.CONCEPT)
+        assert scheduler._scheduled_round(legacy, KnowledgeType.CONCEPT) == 3
