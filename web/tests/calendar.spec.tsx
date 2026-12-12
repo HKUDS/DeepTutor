@@ -258,6 +258,15 @@ describe('calendar models', () => {
     expect(buildRule(rule, false)).toContain('WKST=MO')
     expect(buildRule(rule, false)).toContain('COUNT=12')
   })
+  it('preserves BYDAY for monthly and yearly rules', () => {
+    for (const text of ['FREQ=MONTHLY;BYDAY=MO,TU', 'FREQ=YEARLY;BYDAY=MO']) {
+      const rule = parseRule(text)!
+      expect(buildRule(rule, false)).toBe(text)
+    }
+    // An ordinal monthly weekday still takes the MONTHLY path.
+    const ordinal = parseRule('FREQ=MONTHLY;BYDAY=3TH')!
+    expect(buildRule(ordinal, false)).toBe('FREQ=MONTHLY;BYDAY=3TH')
+  })
   it('preserves the event timezone when editing from another browser zone', () => {
     const occurrence: Occurrence = {
       id: 'test',
