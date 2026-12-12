@@ -138,6 +138,7 @@ export default function AppShell({ sidebar, pageBar, children, homeHref = "/" }:
                 alt="DeepTutor"
                 width={1200}
                 height={310}
+                sizes="120px"
                 className="h-[18px] w-auto"
               />
             </Link>

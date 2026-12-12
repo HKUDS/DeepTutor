@@ -2146,6 +2146,148 @@ async def test_mastery_preparation_at_settlement_boundary_gets_one_delivery_roun
 
 
 @pytest.mark.asyncio
+async def test_settlement_recovery_survives_benign_writes_during_settlement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A benign settlement-phase write cannot abort a successful repair (#2860).
+
+    Between the repair (``mastery_prepare_lesson``) and the recovery round the
+    tutor may legitimately record teaching or a learner profile update. Each
+    write bumps the path version without touching the prepared evidence; the
+    receipt is bound to the evidence id, so recovery must still deliver the
+    card instead of silently discarding the turn.
+    """
+    from deeptutor.capabilities.mastery.tools import MasteryPrepareLessonTool
+    from deeptutor.learning import semantic_assessment
+
+    monkeypatch.setenv("DEEPTUTOR_WORKSPACE_ROOT", str(tmp_path))
+
+    def init_store(self, root=None):
+        self._root = tmp_path / "learning"
+        self._root.mkdir(parents=True, exist_ok=True)
+
+    monkeypatch.setattr(LearningStore, "__init__", init_store)
+    progress = LearningProgress(
+        book_id="p1",
+        modules=[
+            LearningModule(
+                id="m1",
+                name="Synthetic",
+                order=0,
+                knowledge_points=[
+                    KnowledgePoint(
+                        id="kp1", name="Synthetic objective", type="memory", module_id="m1"
+                    )
+                ],
+            )
+        ],
+    )
+    # A previously prepared evidence packet exists: its repair is what the
+    # settlement recovery is meant to deliver.
+    progress.lesson_evidence["kp1"] = {"id": "ev-1"}
+    LearningStore().save(progress)
+    repaired = False
+
+    async def verify(_store, _progress, _questions, config=None):
+        if not repaired:
+            raise semantic_assessment.AssessmentUnavailable("First attempt has no evidence yet.")
+
+    monkeypatch.setattr(semantic_assessment, "bind_questions", verify)
+    from deeptutor.learning import lesson_evidence
+
+    # The delivery registration re-snapshots the objective's source packet
+    # for itself. The synthetic fixture has no real topic scope, so keep the
+    # stored packet as its own snapshot; evidence freshness is tested in
+    # tests/capabilities — this test targets recovery's tolerance of benign
+    # settlement-phase writes.
+    monkeypatch.setattr(
+        lesson_evidence,
+        "question_snapshot",
+        lambda _store, _progress, _kp_id: {"id": "ev-1"},
+    )
+    quiz_args = {
+        "questions": [
+            {"knowledge_point_id": "kp1", "question": "Synthetic first?", "expected_answer": "one"},
+            {
+                "knowledge_point_id": "kp1",
+                "question": "Synthetic second?",
+                "expected_answer": "two",
+            },
+        ]
+    }
+
+    class Registry(_Registry):
+        def build_openai_schemas(self, _enabled):
+            return [
+                tool.get_definition().to_openai_schema()
+                for tool in (MasteryQuizTool(), MasteryPrepareLessonTool())
+            ]
+
+        async def execute(self, name, **kwargs):
+            self.executed.append({"name": name, "kwargs": kwargs})
+            if name == "mastery_quiz":
+                return await MasteryQuizTool().execute(**kwargs)
+            assert name == "mastery_prepare_lesson"
+            kwargs["_bind_lesson_objective"]("kp1")
+            nonlocal repaired
+            # The repair succeeded: questions posed from here verify cleanly.
+            repaired = True
+            # The tutor records teaching in the same settlement phase —
+            # a benign write that increments the path version.
+            LearningStore().mutate(
+                "p1",
+                lambda tx: (
+                    tx.touch(),
+                    tx.progress.explained_objectives.update(
+                        {"kp1": {"summary": "taught", "coverage": "partial"}}
+                    ),
+                ),
+            )
+            return ToolResult(content="Synthetic source preparation succeeded.", success=True)
+
+    def tool(name, args, call_id):
+        return [
+            _llm_chunk(
+                tool_calls=[{"id": call_id, "name": name, "arguments": json.dumps(args)}],
+                finish_reason="tool_calls",
+            )
+        ]
+
+    script = [
+        tool("mastery_quiz", quiz_args, "quiz-1"),
+        tool("mastery_quiz", quiz_args, "quiz-2"),
+        [_llm_chunk(content="Done.", finish_reason="stop")],
+        tool("mastery_prepare_lesson", {"knowledge_point_id": "kp1"}, "repair"),
+        tool("mastery_quiz", quiz_args, "delivery"),
+    ]
+    client, registry = _ScriptedChatClient(script), Registry()
+    pipeline = MasteryLoopPipeline(language="en")
+    pipeline._max_rounds = 1
+    pipeline.registry = registry
+    monkeypatch.setattr(
+        pipeline, "_compose_enabled_tools", lambda _ctx: ["mastery_quiz", "mastery_prepare_lesson"]
+    )
+    monkeypatch.setattr(pipeline, "_build_openai_client", lambda: client)
+    context = UnifiedContext(
+        session_id="s1",
+        user_message="Give me two practice questions.",
+        allowed_builtin_tools=["mastery_quiz", "mastery_prepare_lesson"],
+        metadata={
+            "mastery_mode": True,
+            "mastery_path_id": "p1",
+            "mastery_session_mode": "study",
+            "turn_id": "repair-turn",
+        },
+    )
+    events = await _run(pipeline, context)
+    assert client.call_count == 5
+    assert [schema["function"]["name"] for schema in client.calls[-1]["tools"]] == ["mastery_quiz"]
+    assert _result(events).metadata["completed"] is True
+    pending = LearningStore().load("p1").pending_question
+    assert pending is not None and len(pending.questions) == 2
+
+
+@pytest.mark.asyncio
 async def test_truncated_pure_reasoning_round_is_told_to_act_not_continue(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -3094,7 +3236,7 @@ async def test_cold_start_stalled_provider_settles_with_bounded_retries(monkeypa
     pipeline = AgenticChatPipeline(language="en")
     pipeline.registry = _Registry()
     monkeypatch.setattr(agent_loop_mod, "_PROVIDER_RETRY_DELAYS", (0, 0))
-    monkeypatch.setattr(agent_loop_mod, "_STREAM_IDLE_TIMEOUT_SECONDS", 0.01)
+    monkeypatch.setattr(agent_loop_mod, "get_stream_idle_timeout_seconds", lambda: 0.01)
     monkeypatch.setattr(pipeline, "_compose_enabled_tools", lambda _: ["web_search"])
     monkeypatch.setattr(pipeline, "_build_openai_client", lambda: client)
     bus = StreamBus()

@@ -8,7 +8,7 @@ Manages multiple knowledge bases and provides utilities for accessing them.
 from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime, timedelta
-from functools import partial
+from functools import partial, wraps
 import hashlib
 import json
 import logging
@@ -24,7 +24,6 @@ from urllib.parse import urlparse
 from deeptutor.knowledge.catalog import (
     KnowledgeBaseDeletionInProgress,
     kb_catalog,
-    serialize_catalog,
 )
 from deeptutor.knowledge.kb_types import (
     IMA_KB_TYPE,
@@ -39,6 +38,7 @@ from deeptutor.knowledge.kb_types import (
 )
 from deeptutor.knowledge.manifest import iter_kb_documents
 from deeptutor.knowledge.naming import validate_knowledge_base_name
+from deeptutor.services.config.catalog_lock import catalog_lock
 from deeptutor.services.file_io import atomic_write_json
 from deeptutor.services.parsing.cache import cache_root_for, reclaim_sources
 from deeptutor.services.rag.factory import (
@@ -327,6 +327,15 @@ def _reconcile_embedding_flags(knowledge_bases: dict, base_dir: Path | None = No
     return changed
 
 
+def _catalog_writer(method):
+    @wraps(method)
+    def locked(self, *args, **kwargs):
+        with self.catalog_transaction():
+            return method(self, *args, **kwargs)
+
+    return locked
+
+
 class KnowledgeBaseManager:
     """Manager for knowledge bases"""
 
@@ -348,6 +357,13 @@ class KnowledgeBaseManager:
         from deeptutor.services.pocketbase_client import is_pocketbase_enabled
 
         self._pb_enabled = is_pocketbase_enabled()
+
+    @contextmanager
+    def catalog_transaction(self):
+        """Load the latest catalog and exclude other writers through its save."""
+        with self._catalog_lock, catalog_lock(self.config_file):
+            self.config = self._load_config()
+            yield self.config
 
     def _catalog_revision(self) -> tuple:
         from deeptutor.multi_user.context import get_current_user_or_none
@@ -376,13 +392,14 @@ class KnowledgeBaseManager:
             cached = self._config_cache
             if cached and cached[0] == revision and time.monotonic() < cached[1]:
                 return deepcopy(cached[2])
-            config = self._read_and_reconcile_config()
-            self._config_cache = (
-                self._catalog_revision(),
-                time.monotonic() + _CATALOG_CACHE_SECONDS,
-                deepcopy(config),
-            )
-            return config
+            with catalog_lock(self.config_file):
+                config = self._read_and_reconcile_config()
+                self._config_cache = (
+                    self._catalog_revision(),
+                    time.monotonic() + _CATALOG_CACHE_SECONDS,
+                    deepcopy(config),
+                )
+                return config
 
     def _read_config_file(self) -> dict:
         try:
@@ -534,11 +551,10 @@ class KnowledgeBaseManager:
         kb_config = self._write_kb_status(name, status, progress)
         self._sync_kb_to_pb(name, kb_config)
 
-    @serialize_catalog
+    @_catalog_writer
     def _write_kb_status(self, name: str, status: str, progress: dict | None) -> dict:
         if self._catalog.is_deleting(name):
             raise KnowledgeBaseDeletionInProgress(name)
-        self.config = self._load_config()
 
         if "knowledge_bases" not in self.config:
             self.config["knowledge_bases"] = {}
@@ -648,12 +664,14 @@ class KnowledgeBaseManager:
         which additionally probes every index version on disk — and parses a
         provider's docstore to do it.
         """
-        entry = self._load_config().get("knowledge_bases", {}).get(name)
+        config = self._load_config()
+        entry = config.get("knowledge_bases", {}).get(name)
         return dict(entry) if isinstance(entry, dict) else None
 
     def get_kb_status(self, name: str) -> dict | None:
         """Get status and progress for a knowledge base."""
-        kb_config = self._load_config().get("knowledge_bases", {}).get(name)
+        config = self._load_config()
+        kb_config = config.get("knowledge_bases", {}).get(name)
         if not kb_config:
             return None
         return {
@@ -666,6 +684,7 @@ class KnowledgeBaseManager:
         with self._catalog_lock:
             return self._list_knowledge_bases()
 
+    @_catalog_writer
     def _list_knowledge_bases(self) -> list[str]:
         """List all available knowledge bases.
 
@@ -676,9 +695,6 @@ class KnowledgeBaseManager:
         3. Scans the directory for existing KBs not yet registered
         4. Auto-registers discovered KBs with valid raw/index structure
         """
-        # Always reload config from file to ensure we have the latest data
-        self.config = self._load_config()
-
         config_kbs = self.config.get("knowledge_bases", {})
         deleting_names = self._catalog.deleting_names()
         kb_list = deleting_names.copy()
@@ -853,7 +869,7 @@ class KnowledgeBaseManager:
 
         logger.info(f"Auto-registered KB '{name}' to kb_config.json")
 
-    @serialize_catalog
+    @_catalog_writer
     def register_knowledge_base(self, name: str, description: str = "", set_default: bool = False):
         """Register a knowledge base"""
         name = validate_knowledge_base_name(name)
@@ -862,19 +878,16 @@ class KnowledgeBaseManager:
         if not kb_dir.exists():
             raise ValueError(f"Knowledge base directory does not exist: {kb_dir}")
 
-        self.config = self._load_config()
         if "knowledge_bases" not in self.config:
             self.config["knowledge_bases"] = {}
 
         self.config["knowledge_bases"][name] = {"path": name, "description": description}
 
-        # Only set default if explicitly requested
         if set_default:
-            self.set_default(name)
-
+            self.config.setdefault("defaults", {})["default_kb"] = name
         self._save_config()
 
-    @serialize_catalog
+    @_catalog_writer
     def register_connected_entry(self, name: str, entry: dict) -> bool:
         """Adopt an already-built connected-KB entry under this manager.
 
@@ -896,7 +909,6 @@ class KnowledgeBaseManager:
             raise ValueError(f"Not a connected knowledge base entry: {name}")
         _assert_move_id_available(self.base_dir, name)
 
-        self.config = self._load_config()
         knowledge_bases = self.config.setdefault("knowledge_bases", {})
         if name in knowledge_bases:
             return False
@@ -904,7 +916,7 @@ class KnowledgeBaseManager:
         self._save_config()
         return True
 
-    @serialize_catalog
+    @_catalog_writer
     def register_obsidian_vault(self, name: str, vault_path: str, description: str = "") -> dict:
         """Register a connected Obsidian vault as a pointer-type KB.
 
@@ -919,7 +931,6 @@ class KnowledgeBaseManager:
         if not vault.is_dir():
             raise ValueError(f"Vault path is not a directory: {vault_path}")
 
-        self.config = self._load_config()
         knowledge_bases = self.config.setdefault("knowledge_bases", {})
         if name in knowledge_bases:
             raise ValueError(f"A knowledge base named '{name}' already exists.")
@@ -938,7 +949,7 @@ class KnowledgeBaseManager:
         self._save_config()
         return entry
 
-    @serialize_catalog
+    @_catalog_writer
     def register_linked_kb(
         self,
         name: str,
@@ -965,7 +976,6 @@ class KnowledgeBaseManager:
         if not folder.is_dir():
             raise ValueError(f"Folder path is not a directory: {external_path}")
 
-        self.config = self._load_config()
         knowledge_bases = self.config.setdefault("knowledge_bases", {})
         if name in knowledge_bases:
             raise ValueError(f"A knowledge base named '{name}' already exists.")
@@ -992,7 +1002,7 @@ class KnowledgeBaseManager:
         self._save_config()
         return entry
 
-    @serialize_catalog
+    @_catalog_writer
     def register_subagent_connection(
         self,
         name: str,
@@ -1016,7 +1026,6 @@ class KnowledgeBaseManager:
                 raise ValueError(f"Working directory is not a directory: {cwd}")
             resolved_cwd = str(folder.resolve())
 
-        self.config = self._load_config()
         knowledge_bases = self.config.setdefault("knowledge_bases", {})
         if name in knowledge_bases:
             raise ValueError(f"A knowledge base named '{name}' already exists.")
@@ -1036,7 +1045,7 @@ class KnowledgeBaseManager:
         self._save_config()
         return entry
 
-    @serialize_catalog
+    @_catalog_writer
     def register_lightrag_server_kb(
         self,
         name: str,
@@ -1062,7 +1071,6 @@ class KnowledgeBaseManager:
         if not server_url:
             raise ValueError("LightRAG server URL is required.")
 
-        self.config = self._load_config()
         knowledge_bases = self.config.setdefault("knowledge_bases", {})
         if name in knowledge_bases:
             raise ValueError(f"A knowledge base named '{name}' already exists.")
@@ -1087,7 +1095,7 @@ class KnowledgeBaseManager:
         self._save_config()
         return entry
 
-    @serialize_catalog
+    @_catalog_writer
     def register_marginnote4_kb(
         self,
         name: str,
@@ -1108,7 +1116,6 @@ class KnowledgeBaseManager:
         name = validate_knowledge_base_name(name)
         _assert_move_id_available(self.base_dir, name)
 
-        self.config = self._load_config()
         knowledge_bases = self.config.setdefault("knowledge_bases", {})
         if name in knowledge_bases:
             raise ValueError(f"A knowledge base named '{name}' already exists.")
@@ -1161,7 +1168,7 @@ class KnowledgeBaseManager:
                 return other_name
         return None
 
-    @serialize_catalog
+    @_catalog_writer
     def register_ima_kb(
         self,
         name: str,
@@ -1196,7 +1203,6 @@ class KnowledgeBaseManager:
         if not knowledge_base_id:
             raise ValueError("IMA knowledge base ID is required.")
 
-        self.config = self._load_config()
         knowledge_bases = self.config.setdefault("knowledge_bases", {})
         if name in knowledge_bases:
             raise ValueError(f"A knowledge base named '{name}' already exists.")
@@ -1220,7 +1226,7 @@ class KnowledgeBaseManager:
         self._save_config()
         return entry
 
-    @serialize_catalog
+    @_catalog_writer
     def register_weknora_kb(
         self,
         name: str,
@@ -1241,7 +1247,6 @@ class KnowledgeBaseManager:
         if not api_key:
             raise ValueError("A WeKnora API key is required.")
 
-        self.config = self._load_config()
         knowledge_bases = self.config.setdefault("knowledge_bases", {})
         if name in knowledge_bases:
             raise ValueError(f"A knowledge base named '{name}' already exists.")
@@ -1264,7 +1269,7 @@ class KnowledgeBaseManager:
         self._save_config()
         return entry
 
-    @serialize_catalog
+    @_catalog_writer
     def register_kiwix_kb(
         self,
         name: str,
@@ -1285,7 +1290,6 @@ class KnowledgeBaseManager:
         zim_name = validate_zim_name(zim_name)
         if self._catalog.is_deleting(name):
             raise KnowledgeBaseDeletionInProgress(name)
-        self.config = self._load_config()
         bases = self.config.setdefault("knowledge_bases", {})
         if name in bases:
             raise ValueError(f"A knowledge base named '{name}' already exists.")
@@ -1343,11 +1347,11 @@ class KnowledgeBaseManager:
         )
 
         entry = self._load_config().get("knowledge_bases", {}).get(name or kb_dir.name, {})
-        if entry.get("embedding_selection") and binding_status(entry)[0] != "ready":
+        if entry.get("embedding_selection") and binding_status(entry, kb_dir=kb_dir)[0] != "ready":
             raise ValueError(
                 "The bound embedding model is unavailable or changed. Check this knowledge base's model settings."
             )
-        active_storage = resolve_storage_dir_for_read(kb_dir, entry_signature(entry))
+        active_storage = resolve_storage_dir_for_read(kb_dir, entry_signature(entry, kb_dir=kb_dir))
         legacy_storage = kb_dir / "rag_storage"
         if active_storage is not None:
             return active_storage
@@ -1441,7 +1445,8 @@ class KnowledgeBaseManager:
                 return {}
 
         # First, try kb_config.json (authoritative source)
-        kb_config = self._load_config().get("knowledge_bases", {}).get(kb_name, {})
+        config = self._load_config()
+        kb_config = config.get("knowledge_bases", {}).get(kb_name, {})
 
         if kb_config:
             # Build metadata from config
@@ -1787,7 +1792,7 @@ class KnowledgeBaseManager:
         pageindex_provider = rag_provider in {PAGEINDEX_PROVIDER, PAGEINDEX_OSS_PROVIDER}
         from deeptutor.services.rag.embedding_binding import entry_signature
 
-        active_signature = None if pageindex_provider else entry_signature(kb_config)
+        active_signature = None if pageindex_provider else entry_signature(kb_config, kb_dir=kb_dir)
         if provider_uses_embedding_versions(rag_provider):
             matched_entry = (
                 find_matching_version(kb_probe_dir, active_signature)
@@ -1802,10 +1807,17 @@ class KnowledgeBaseManager:
                 # docstore.json) and is the dominant cost of kb list / the
                 # knowledge API (see issue #859).
                 matched_path = matched_entry.get("storage_path")
-                active_match = any(
-                    entry.get("storage_path") == matched_path and entry.get("ready")
-                    for entry in index_versions
-                )
+                for version in index_versions:
+                    if version.get("storage_path") != matched_path or not version.get("ready"):
+                        continue
+                    active_match = True
+                    # Display a verified legacy width without rewriting its
+                    # immutable on-disk signature or other historical metadata.
+                    if version.get("dimension") == 0:
+                        width = matched_entry.get("dimension") or kb_config.get("embedding_dim")
+                        if width and kb_config.get("embedding_status") == "ready":
+                            version["dimension"] = width
+                    break
         else:
             active_match = rag_initialized
 
@@ -1820,7 +1832,13 @@ class KnowledgeBaseManager:
             "rag_provider": rag_provider,
             "needs_reindex": effective_needs_reindex,
             "index_versions": index_versions,
-            "active_signature": active_signature.hash() if active_signature else None,
+            "active_signature": (
+                matched_entry["signature"]
+                if provider_uses_embedding_versions(rag_provider) and matched_entry
+                else active_signature.hash()
+                if active_signature
+                else None
+            ),
             "active_match": active_match,
             # Include status and progress in statistics for backward compatibility
             "status": status,
@@ -1850,11 +1868,20 @@ class KnowledgeBaseManager:
             yield partial(self._delete_knowledge_base, name, confirm=confirm)
 
     def _delete_knowledge_base(self, name: str, *, confirm: bool) -> bool:
+        if not confirm:
+            # Ask for confirmation in CLI
+            print(f"⚠️  Warning: This will permanently delete the knowledge base '{name}'")
+            print(f"   Path: {self.base_dir / name}")
+            response = input("Are you sure? Type 'yes' to confirm: ")
+            if response.lower() != "yes":
+                print("Deletion cancelled.")
+                return False
+
         # Look up against the raw config rather than ``list_knowledge_bases``:
         # the latter prunes orphan entries (dir missing) as a side effect, so
         # calling it here would race-delete the entry we are about to clean up
         # and then raise "not found" on the now-empty config.
-        with self._catalog_lock:
+        with self._catalog_lock, catalog_lock(self.config_file):
             config_kbs = self._read_config_file()["knowledge_bases"]
         if name not in config_kbs and not (self.base_dir / name).exists():
             raise ValueError(f"Knowledge base not found: {name}")
@@ -1878,67 +1905,74 @@ class KnowledgeBaseManager:
         # in an external resource the user manages. Leaving it behind would also
         # resurrect every paired device the moment a library of the same name is
         # connected again.
-        if not confirm:
-            # Ask for confirmation in CLI
-            print(f"⚠️  Warning: This will permanently delete the knowledge base '{name}'")
-            print(f"   Path: {kb_dir}")
-            response = input("Are you sure? Type 'yes' to confirm: ")
-            if response.lower() != "yes":
-                print("Deletion cancelled.")
-                return False
-
         if entry.get("type") == MARGINNOTE4_KB_TYPE:
             self._delete_marginnote4_store(name, entry)
 
         if dir_exists:
-            # Reclaim the derived parse cache while the raw bytes are still
-            # readable: entries are keyed by each source file's content hash.
-            # Enumerate exactly what ``rmtree`` below will delete — dotfiles
-            # included, symlinks skipped because only the link goes away — and
-            # derive the cache root from this KB's directory, not from the
-            # request scope (library-view requests run in the account scope).
-            # Best-effort: a cache failure must never leave the KB stuck in the
-            # list (cf. the rmtree handling below and issue #370).
-            raw_dir = kb_dir / "raw"
-            source_files = (
-                path for path in raw_dir.rglob("*") if path.is_file() and not path.is_symlink()
-            )
-            try:
-                reclaim_sources(source_files, cache_root=cache_root_for(Path(self.base_dir)))
-            except Exception as exc:  # noqa: BLE001 - cache cleanup is never fatal
-                logger.warning(
-                    f"Could not reclaim the parse cache for KB '{name}': {exc}. "
-                    "Continuing; the KB is still deleted."
-                )
+            from contextlib import ExitStack
 
-            def _on_rmtree_error(func, path, exc_info):
-                exc = exc_info[1]
-                if isinstance(exc, FileNotFoundError):
-                    # Race: something else removed the entry between walk and unlink.
-                    return
-                # On Windows (and some bind-mounted filesystems) a read-only bit
-                # or a stale handle from a failed RAG init can block removal.
-                # Clear the read-only bit and retry once; if it still fails, log
-                # and continue so the config entry gets cleaned up regardless —
-                # leaving the KB stuck in the list is worse than orphan files on
-                # disk (issue #370).
+            from deeptutor.knowledge.indexing_run import _lease_is_held
+            from deeptutor.services.rag.visual_assets import VisualAssetStore
+
+            with ExitStack() as ownership:
                 try:
-                    current_mode = os.stat(path).st_mode
-                    writable_mode = current_mode | stat.S_IWRITE
-                    if stat.S_ISDIR(current_mode):
-                        # POSIX directories need execute permission to remain
-                        # traversable. Replacing the whole mode with S_IWRITE
-                        # leaves an orphan that even later cleanup cannot enter.
-                        writable_mode |= stat.S_IXUSR
-                    os.chmod(path, writable_mode)
-                    func(path)
-                except Exception as retry_exc:
+                    ownership.enter_context(VisualAssetStore(kb_dir).transaction(blocking=False))
+                except OSError as exc:
                     logger.warning(
-                        f"Could not remove '{path}' while deleting KB '{name}': "
-                        f"{retry_exc}. Continuing; orphan files may remain on disk."
+                        "Cannot delete KB '%s' while source figures are in use: %s", name, exc
+                    )
+                    return False
+                if _lease_is_held(kb_dir):
+                    logger.warning("Cannot delete KB '%s' while an indexing worker owns it", name)
+                    return False
+                # Reclaim the derived parse cache while the raw bytes are still
+                # readable: entries are keyed by each source file's content hash.
+                # Enumerate exactly what ``rmtree`` below will delete — dotfiles
+                # included, symlinks skipped because only the link goes away — and
+                # derive the cache root from this KB's directory, not from the
+                # request scope (library-view requests run in the account scope).
+                # Best-effort: a cache failure must never leave the KB stuck in the
+                # list (cf. the rmtree handling below and issue #370).
+                raw_dir = kb_dir / "raw"
+                source_files = (
+                    path for path in raw_dir.rglob("*") if path.is_file() and not path.is_symlink()
+                )
+                try:
+                    reclaim_sources(source_files, cache_root=cache_root_for(Path(self.base_dir)))
+                except Exception as exc:  # noqa: BLE001 - cache cleanup is never fatal
+                    logger.warning(
+                        f"Could not reclaim the parse cache for KB '{name}': {exc}. "
+                        "Continuing; the KB is still deleted."
                     )
 
-            shutil.rmtree(kb_dir, onerror=_on_rmtree_error)
+                def _on_rmtree_error(func, path, exc_info):
+                    exc = exc_info[1]
+                    if isinstance(exc, FileNotFoundError):
+                        # Race: something else removed the entry between walk and unlink.
+                        return
+                    # On Windows (and some bind-mounted filesystems) a read-only bit
+                    # or a stale handle from a failed RAG init can block removal.
+                    # Clear the read-only bit and retry once; if it still fails, log
+                    # and continue so the config entry gets cleaned up regardless —
+                    # leaving the KB stuck in the list is worse than orphan files on
+                    # disk (issue #370).
+                    try:
+                        current_mode = os.stat(path).st_mode
+                        writable_mode = current_mode | stat.S_IWRITE
+                        if stat.S_ISDIR(current_mode):
+                            # POSIX directories need execute permission to remain
+                            # traversable. Replacing the whole mode with S_IWRITE
+                            # leaves an orphan that even later cleanup cannot enter.
+                            writable_mode |= stat.S_IXUSR
+                        os.chmod(path, writable_mode)
+                        func(path)
+                    except Exception as retry_exc:
+                        logger.warning(
+                            f"Could not remove '{path}' while deleting KB '{name}': "
+                            f"{retry_exc}. Continuing; orphan files may remain on disk."
+                        )
+
+                shutil.rmtree(kb_dir, onerror=_on_rmtree_error)
         elif not connected:
             logger.warning(
                 f"KB directory '{kb_dir}' missing on disk; cleaning up orphaned config entry."
@@ -1946,7 +1980,7 @@ class KnowledgeBaseManager:
 
         # Use the current on-disk entries. Removing a row does not need to
         # reconcile other KBs' indexes while holding the catalog lock.
-        with self._catalog_lock:
+        with self._catalog_lock, catalog_lock(self.config_file):
             self.config = self._read_config_file()
             self.config.pop("default", None)  # Drop the legacy top-level default.
             self.config["knowledge_bases"].pop(name, None)

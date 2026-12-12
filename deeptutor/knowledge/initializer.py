@@ -68,8 +68,7 @@ class KnowledgeBaseInitializer:
             from deeptutor.knowledge.manager import KnowledgeBaseManager
 
             manager = KnowledgeBaseManager(base_dir=str(self.base_dir))
-            with kb_catalog(self.base_dir).lock:
-                manager.config = manager._load_config()
+            with manager.catalog_transaction():
                 if self.kb_name in manager.config.get("knowledge_bases", {}):
                     return
 

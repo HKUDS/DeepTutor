@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
 if TYPE_CHECKING:
     from deeptutor.services.embedding.config import EmbeddingConfig
 
+from deeptutor.knowledge.catalog import finish_catalog_write
 from deeptutor.runtime.home import get_runtime_data_root
 from deeptutor.services.rag.index_versioning import (
     list_kb_versions,
@@ -49,22 +50,6 @@ async def _run_before_publish(hook, root_dir) -> None:
     result = hook(root_dir)
     if inspect.isawaitable(result):
         await result
-
-
-async def _finish_catalog_write(write, *args) -> None:
-    """Keep write ownership until the worker has finished, even on cancellation."""
-    worker = asyncio.create_task(asyncio.to_thread(write, *args))
-    try:
-        await asyncio.shield(worker)
-    except asyncio.CancelledError:
-        while not worker.done():
-            try:
-                await asyncio.wait({worker})
-            except asyncio.CancelledError:
-                continue
-        if not worker.cancelled():
-            worker.exception()
-        raise
 
 
 @dataclass(frozen=True)
@@ -484,14 +469,14 @@ class LightRagPipeline:
             policy = dict(outcome.indexing_policy)
             policy["vlm_used"] = outcome.vlm_used
             await _run_before_publish(kwargs.get("before_publish"), root_dir)
-            await _finish_catalog_write(
+            await finish_catalog_write(
                 self._publish_new_version,
                 root_dir,
                 policy,
                 snapshot.embedding_config,
                 kwargs.get("publish_embedding_binding") if outcome.complete else None,
             )
-            await _finish_catalog_write(self._clear_pending_policy, kb_name)
+            await finish_catalog_write(self._clear_pending_policy, kb_name)
             if outcome.complete and (indexed_file_callback := kwargs.get("indexed_file_callback")):
                 # Reconciliation confirmed every requested file as processed
                 # before publication, so these paths can be hashed (#1481).
@@ -586,20 +571,20 @@ class LightRagPipeline:
             policy["vlm_used"] = outcome.vlm_used or previous_policy.get("vlm_used") is True
             if not is_update:
                 await _run_before_publish(kwargs.get("before_publish"), root_dir)
-                await _finish_catalog_write(
+                await finish_catalog_write(
                     self._publish_new_version,
                     root_dir,
                     policy,
                     snapshot.embedding_config,
                     kwargs.get("publish_embedding_binding") if outcome.complete else None,
                 )
-                await _finish_catalog_write(self._clear_pending_policy, kb_name)
+                await finish_catalog_write(self._clear_pending_policy, kb_name)
             else:
                 try:
                     storage.write_meta(
                         root_dir, indexing_policy=policy, embedding_config=snapshot.embedding_config
                     )
-                    await _finish_catalog_write(self._clear_pending_policy, kb_name)
+                    await finish_catalog_write(self._clear_pending_policy, kb_name)
                 except Exception:
                     self.logger.warning(
                         "LightRAG append completed but metadata refresh failed; preserving the "
@@ -609,7 +594,7 @@ class LightRagPipeline:
                 if outcome.complete and (
                     publish_binding := kwargs.get("publish_embedding_binding")
                 ):
-                    await _finish_catalog_write(publish_binding)
+                    await finish_catalog_write(publish_binding)
             return outcome.complete
         except LightRagBatchError as exc:
             if not is_update and exc.outcome.accepted == 0:
@@ -623,12 +608,10 @@ class LightRagPipeline:
     def _clear_pending_policy(self, kb_name: str) -> None:
         """Best-effort cleanup after version metadata became authoritative."""
         try:
-            from deeptutor.knowledge.catalog import kb_catalog
             from deeptutor.knowledge.manager import KnowledgeBaseManager
 
             manager = KnowledgeBaseManager(base_dir=self.kb_base_dir)
-            with kb_catalog(manager.base_dir).lock:
-                manager.config = manager._load_config()
+            with manager.catalog_transaction():
                 entry = manager.config.get("knowledge_bases", {}).get(kb_name) or {}
                 if "pending_indexing_policy" in entry:
                     entry.pop("pending_indexing_policy", None)

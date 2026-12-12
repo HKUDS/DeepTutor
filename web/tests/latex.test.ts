@@ -206,10 +206,14 @@ test("display math: fences already on their own lines are left alone", () => {
   assert.equal(processMarkdownContent(input).trim(), input);
 });
 
-test("display math: an unclosed $$ across a blank line is not rewritten", () => {
+test("display math: an unclosed $$ across a blank line cannot swallow the prose", () => {
+  // micromark runs an unclosed display block to the end of the document, so
+  // the fence is escaped instead: the operator line stays literal and the
+  // prose below it is not handed to KaTeX as one giant formula.
   const input = "$$x = 1\n\nprice is 5$ tomorrow";
   const result = processMarkdownContent(input);
-  assert.ok(result.includes("$$x = 1"));
+  assert.ok(result.includes("\\$\\$x = 1"), result);
+  assert.ok(result.includes("price is 5$ tomorrow"), result);
 });
 
 // ---------------------------------------------------------------------------

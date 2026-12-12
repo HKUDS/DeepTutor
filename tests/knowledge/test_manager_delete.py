@@ -207,6 +207,33 @@ def test_catalog_service_update_survives_delete_commit(tmp_path, monkeypatch):
     assert entries["kept"]["description"] == "edited during delete"
 
 
+def test_delete_rejects_active_publication_then_succeeds_without_recreating_kb(tmp_path):
+    from deeptutor.services.rag.visual_assets import VisualAssetStore
+
+    manager = KnowledgeBaseManager(base_dir=str(tmp_path))
+    kb_dir = _create_kb(manager, "demo")
+    with VisualAssetStore(kb_dir).transaction(), ThreadPoolExecutor(max_workers=1) as executor:
+        assert executor.submit(manager.delete_knowledge_base, "demo", True).result(3) is False
+        assert kb_dir.exists()
+        assert "demo" in _read_config(manager.config_file)["knowledge_bases"]
+    assert manager.delete_knowledge_base("demo", confirm=True)
+    assert not kb_dir.exists()
+    with pytest.raises(FileNotFoundError):
+        VisualAssetStore(kb_dir).publish([])
+    assert not kb_dir.exists()
+
+
+def test_delete_rejects_running_indexer(tmp_path):
+    from deeptutor.knowledge.indexing_run import IndexingRun
+
+    manager = KnowledgeBaseManager(base_dir=str(tmp_path))
+    kb_dir = _create_kb(manager, "demo")
+    with IndexingRun(kb_dir, []):
+        assert manager.delete_knowledge_base("demo", confirm=True) is False
+        assert kb_dir.exists()
+    assert manager.delete_knowledge_base("demo", confirm=True)
+
+
 def test_delete_knowledge_base_clears_config_when_rmtree_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -1,13 +1,16 @@
 'use client'
 
+import dynamic from 'next/dynamic'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ArrowLeft, Bookmark, Check, ChevronRight, CornerUpRight, FileDown, FileText, Pin, PinOff } from 'lucide-react'
+import { ArrowLeft, Bookmark, Check, ChevronRight, CornerUpRight, FileDown, FileText, Pin, PinOff, Upload } from 'lucide-react'
 import type { NotePage, NoteSummary } from '@/lib/notes-api'
 import { pageHasFlashcards } from '../model/flashcards'
 
+const NotePageActions = dynamic(() => import('./NotePageActions'), { ssr: false })
+
 export default function NotePageMenu({
-  page, pages, invalidParents, busy, onClose, onMetadata, onInsertFavorite, onExport,
+  page, pages, invalidParents, busy, onClose, onMetadata, onInsertFavorite, onExport, onImport, onDelete,
 }: {
   page: NotePage
   pages: NoteSummary[]
@@ -17,6 +20,8 @@ export default function NotePageMenu({
   onMetadata: (patch: Partial<NotePage>) => void
   onInsertFavorite: () => void
   onExport: (format: 'md' | 'docx' | 'anki') => void
+  onImport?: () => void
+  onDelete?: (page: NotePage) => void
 }) {
   const { t } = useTranslation()
   const [moving, setMoving] = useState(false)
@@ -118,6 +123,19 @@ export default function NotePageMenu({
             {t('Insert favorite')}
           </button>
           <div className="dt-menu-divider" />
+          {onImport && (
+            <button
+              role="menuitem"
+              className="dt-menu-item"
+              onClick={() => {
+                onClose()
+                onImport()
+              }}
+            >
+              <Upload size={14} />
+              {t('Import document')}
+            </button>
+          )}
           <button
             role="menuitem"
             className="dt-menu-item"
@@ -156,6 +174,20 @@ export default function NotePageMenu({
           <p className="dt-note-menu-note">
             {t('Word export keeps text and source links; interactive blocks become static.')}
           </p>
+          {onDelete && (
+            <>
+              <div className="dt-menu-divider" />
+              <NotePageActions
+                current
+                page={page}
+                hasChildren={pages.some(p => p.parent_id === page.id)}
+                onDelete={() => {
+                  onClose()
+                  onDelete(page)
+                }}
+              />
+            </>
+          )}
         </>
       )}
     </div>

@@ -317,3 +317,107 @@ async def test_edit_during_partner_run_survives_completion(tmp_path):
     assert saved.state.last_status == "ok"
     assert saved.schedule.every_seconds == 90
     assert not saved.delete_after_run
+
+
+def _force_due(service: CronService, *job_ids: str) -> None:
+    """Make stored jobs due in the given order, in the store as well as in memory."""
+    next_run_at_ms = _now_ms() - len(job_ids)
+
+    def due(raw):
+        raw["state"]["next_run_at_ms"] = next_run_at_ms
+        return raw
+
+    for job_id in job_ids:
+        service.repository.change(job_id, due)
+        next_run_at_ms += 1
+    service.reload()
+
+
+@pytest.mark.asyncio
+async def test_job_cancelled_while_an_earlier_due_job_runs_does_not_fire(tmp_path):
+    store = tmp_path / "jobs.sqlite3"
+    api_worker = CronService(store_path=store)
+    fired: list[str] = []
+    jobs: dict[str, str] = {}
+
+    async def on_job(job):
+        fired.append(job.name)
+        if job.name == "first":
+            # The learner cancels the second reminder while the first turn runs.
+            assert api_worker.cancel_job(jobs["second"])
+        return "ok", None
+
+    leader = CronService(store_path=store, on_job=on_job)
+    for name in ("first", "second"):
+        jobs[name] = leader.add_job(
+            name=name,
+            message=name,
+            schedule=CronSchedule(kind="every", every_seconds=3600),
+            owner=_chat_owner(),
+        ).id
+    _force_due(leader, jobs["first"], jobs["second"])
+
+    await leader._tick()
+
+    assert fired == ["first"]
+    assert leader.get_job(jobs["second"]) is None
+
+
+@pytest.mark.asyncio
+async def test_job_edited_while_an_earlier_due_job_runs_uses_the_edit(tmp_path):
+    store = tmp_path / "jobs.sqlite3"
+    owner = CronOwner(kind="partner", partner_id="ada", channel="web", session_key="web-current")
+    api_worker = CronService(store_path=store)
+    delivered: list[tuple[str, str]] = []
+    jobs: dict[str, str] = {}
+
+    async def on_job(job):
+        delivered.append((job.name, job.message))
+        if job.name == "first":
+            # The learner moves the second task to a later time and rewords it.
+            api_worker.edit_job(
+                jobs["second"],
+                owner_key=owner.key,
+                session_key=owner.session_key,
+                name="second",
+                message="reworded",
+                schedule=CronSchedule(kind="every", every_seconds=7200),
+            )
+        return "ok", None
+
+    leader = CronService(store_path=store, on_job=on_job)
+    for name in ("first", "second"):
+        jobs[name] = leader.add_job(
+            name=name,
+            message="original",
+            schedule=CronSchedule(kind="every", every_seconds=3600),
+            owner=owner,
+        ).id
+    _force_due(leader, jobs["first"], jobs["second"])
+
+    await leader._tick()
+
+    # The edit pushed the second task an interval into the future, so it is no
+    # longer due in this tick and must not fire with the old wording.
+    assert delivered == [("first", "original")]
+    second = leader.get_job(jobs["second"])
+    assert second is not None and second.message == "reworded"
+    assert second.state.last_run_at_ms is None
+
+
+@pytest.mark.asyncio
+async def test_future_jobs_do_not_trigger_individual_store_reads(tmp_path, monkeypatch):
+    service = CronService(store_path=tmp_path / "jobs.sqlite3")
+    for name in ("first", "second", "third"):
+        service.add_job(
+            name=name,
+            message=name,
+            schedule=CronSchedule(kind="every", every_seconds=3600),
+            owner=_chat_owner(),
+        )
+    from unittest.mock import Mock
+
+    load = Mock(wraps=service._load)
+    monkeypatch.setattr(service, "_load", load)
+    await service._tick()
+    load.assert_called_once_with()

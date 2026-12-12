@@ -149,6 +149,11 @@ const SetupCredentialCard = dynamic(
   { ssr: false },
 );
 
+const RagSourceFigures = dynamic(
+  () => import("@/components/chat/RagSourceFigures").then((module) => module.RagSourceFigures),
+  { ssr: false },
+);
+
 const GeneratedFileCardList = dynamic(() => import("./GeneratedFileCardList"), { ssr: false });
 
 const MathAnimatorViewer = dynamic(
@@ -2100,43 +2105,24 @@ export const ChatMessageList = memo(function ChatMessageList({
   }, [visibleMessages]);
 
   const messageRows = useMemo(() => {
-    // System messages are backend grounding (e.g. quiz follow-up context) and
-    // must never be rendered as a chat bubble. Filter them out defensively in
-    // addition to the hydration-time filter in UnifiedChatContext.
-    return visibleMessages
-      .map((msg, index) => ({ msg, originalIndex: index }))
-      .filter(({ msg, originalIndex }) => {
-        if (msg.role === "system") return false;
-        // Drop deep_research followup msgs — their events were merged
-        // into the parent (outline-preview) bubble.
-        if (deepResearchMergeMap.followupIndices.has(originalIndex))
-          return false;
-        return true;
-      })
-      .map(({ msg, originalIndex }) => {
-        // Splice in the merged event stream when this row owns a
-        // deep_research two-turn pair.
-        const merged = deepResearchMergeMap.mergedByParent.get(originalIndex);
-        const effectiveMsg: ChatMessageItem = merged
-          ? {
-              ...msg,
-              events: merged.mergedEvents,
-              content: merged.mergedContent,
-            }
-          : msg;
-        if (effectiveMsg.role === "user") {
-          return {
-            msg: effectiveMsg,
-            originalIndex,
-            pairedUserMessage: null as ChatMessageItem | null,
-          };
-        }
-        const pairedUserMessage =
-          [...visibleMessages.slice(0, originalIndex)]
-            .reverse()
-            .find((previous) => previous.role === "user") ?? null;
-        return { msg: effectiveMsg, originalIndex, pairedUserMessage };
+    const rows = [];
+    let previousUser: ChatMessageItem | null = null;
+    for (const [originalIndex, msg] of visibleMessages.entries()) {
+      // Grounding stays hidden, and a research follow-up renders in its outline row.
+      if (msg.role === "system" || deepResearchMergeMap.followupIndices.has(originalIndex)) {
+        continue;
+      }
+      const merged = deepResearchMergeMap.mergedByParent.get(originalIndex);
+      rows.push({
+        msg: merged
+          ? { ...msg, events: merged.mergedEvents, content: merged.mergedContent }
+          : msg,
+        originalIndex,
+        pairedUserMessage: msg.role === "user" ? null : previousUser,
       });
+      if (msg.role === "user") previousUser = msg;
+    }
+    return rows;
   }, [visibleMessages, deepResearchMergeMap]);
 
   const usageByRow = useMemo(() => {
@@ -2339,6 +2325,9 @@ export const ChatMessageList = memo(function ChatMessageList({
                 masteryAnswerRejections={masteryAnswerRejections}
               />
             </InlineFileCardProvider>
+            {msg.events?.some((event) => event.type === "sources") && (
+              <RagSourceFigures events={msg.events} onOpen={onPreviewAttachment} />
+            )}
             <GeneratedFileCards
               attachments={msg.attachments ?? []}
               events={msg.events}

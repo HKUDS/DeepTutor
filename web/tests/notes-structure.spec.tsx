@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import NotePageTree from '@/features/notes/components/NotePageTree'
+import NotePageActions from '@/features/notes/components/NotePageActions'
 import { pageDescendants } from '@/features/notes/model/page-tree'
 import { moveNoteBlock } from '@/features/notes/model/move-block'
 import type { NoteBlock, NoteSummary } from '@/lib/notes-api'
@@ -36,4 +37,57 @@ it('allows folding page branches and identifies the current page', () => {
   fireEvent.click(screen.getByRole('link', {name: 'Long child page title'}))
   expect(onNavigate).toHaveBeenCalledWith(expect.anything(), 'child')
   expect(pageDescendants(pages, 'root')).toEqual(new Set(['root', 'child', 'leaf']))
+})
+
+it('applies right-click, keyboard, and pin actions to their row while another page is open', async () => {
+  const onDelete = vi.fn()
+  const onPin = vi.fn()
+  const onNavigate = vi.fn()
+  render(
+    <NotePageTree
+      pages={pages}
+      currentId="root"
+      busy={false}
+      onNavigate={onNavigate}
+      onCreate={vi.fn()}
+      onPin={onPin}
+      onDelete={onDelete}
+    />
+  )
+  fireEvent.contextMenu(screen.getByRole('link', { name: 'Long child page title' }))
+  expect((await screen.findByRole('menu')).parentElement).toBe(document.body)
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Pin to top' }))
+  expect(onPin).toHaveBeenCalledWith(pages[1])
+
+  fireEvent.contextMenu(screen.getByRole('link', { name: 'Long child page title' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+  expect(screen.getByRole('status')).toHaveTextContent('Long child page title')
+  expect(screen.getByRole('status')).toHaveTextContent('subpages move up')
+  expect(onDelete).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Delete page' }))
+  expect(onDelete).toHaveBeenCalledWith(pages[1])
+
+  fireEvent.click(screen.getByRole('button', { name: 'Page actions for Leaf' }))
+  expect(await screen.findByRole('menuitem', { name: 'Pin to top' })).toHaveFocus()
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+  expect(screen.queryByRole('menu')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Page actions for Leaf' })).toHaveFocus()
+  fireEvent.click(screen.getByRole('button', { name: 'Page actions for Leaf' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Delete page' }))
+  expect(onDelete).toHaveBeenCalledWith(pages[2])
+  expect(onNavigate).not.toHaveBeenCalled()
+})
+
+it.each([true, false])('shows target title in compact delete confirmation (has children: %s)', hasChildren => {
+  const title = 'Linear Algebra Notes'
+  const onDelete = vi.fn()
+  render(<NotePageActions compact page={{ title }} hasChildren={hasChildren} onDelete={onDelete} />)
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
+  const confirmation = screen.getByRole('status')
+  expect(confirmation).toHaveTextContent(title)
+  expect(confirmation).toHaveTextContent(hasChildren ? 'subpages move up' : 'cannot be undone')
+  expect(onDelete).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Confirm delete' }))
+  expect(onDelete).toHaveBeenCalledTimes(1)
 })

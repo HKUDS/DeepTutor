@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import builtins
 import hashlib
 import importlib
+from importlib import metadata
 import json
 import logging
 from pathlib import Path
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -180,6 +183,11 @@ class _FakeKBManager:
 
     def _load_config(self) -> dict:
         return self.config
+
+    def catalog_transaction(self):
+        from contextlib import nullcontext
+
+        return nullcontext(self._load_config())
 
     def _save_config(self) -> None:
         pass
@@ -3034,6 +3042,94 @@ def test_lightrag_server_defaults_are_redacted_and_reused_for_probe(
     assert calls == [("http://localhost:9621", "private-key")]
 
 
+@pytest.mark.parametrize(
+    ("package_metadata", "effective_profile"),
+    [
+        pytest.param(b"Version: 0.7.1\n", "hybrid", id="installed"),
+        pytest.param(None, "vector", id="not-installed"),
+        pytest.param(b"\xff", "vector", id="corrupt-metadata"),
+        pytest.param(b"", "vector", id="empty-metadata"),
+        pytest.param(b"Version: invalid\n", "vector", id="invalid-version"),
+        pytest.param(b"Name: llama-index-retrievers-bm25\n", "vector", id="missing-version"),
+        pytest.param(b"Version: \n", "vector", id="empty-version"),
+        pytest.param(PermissionError("unreadable metadata"), "vector", id="unreadable-metadata"),
+    ],
+)
+def test_llamaindex_status_uses_metadata_without_importing_retrievers(
+    monkeypatch, tmp_path, package_metadata, effective_profile
+):
+    service = RuntimeSettingsService(tmp_path, process_env={})
+    monkeypatch.setattr(config_module, "get_runtime_settings_service", lambda: service)
+
+    dist_info = tmp_path / "llama_index_retrievers_bm25-0.7.1.dist-info"
+    dist_info.mkdir()
+    if isinstance(package_metadata, bytes):
+        (dist_info / "METADATA").write_bytes(package_metadata)
+
+    original_distribution = metadata.distribution
+
+    def distribution(name):
+        if name != "llama-index-retrievers-bm25":
+            return original_distribution(name)
+        if package_metadata is None:
+            raise metadata.PackageNotFoundError(name)
+        if isinstance(package_metadata, OSError):
+            raise package_metadata
+        return metadata.PathDistribution(dist_info)
+
+    monkeypatch.setattr(metadata, "distribution", distribution)
+    forbidden_modules = (
+        "deeptutor.services.rag.pipelines.llamaindex.retrievers",
+        "llama_index.core",
+        "numpy",
+    )
+    attempted = []
+    original_import = builtins.__import__
+    original_import_module = importlib.import_module
+
+    def reject_heavy_import(name):
+        if any(name == target or name.startswith(target + ".") for target in forbidden_modules):
+            attempted.append(name)
+            raise ImportError(f"Status checks must not import {name}")
+
+    def guarded_import(name, globals=None, locals=None, fromlist=(), level=0):
+        package = (globals or {}).get("__package__")
+        qualified = importlib.util.resolve_name("." * level + name, package) if package else name
+        reject_heavy_import(qualified)
+        for member in fromlist or ():
+            reject_heavy_import(f"{qualified}.{member}")
+        return original_import(name, globals, locals, fromlist, level)
+
+    def guarded_import_module(name, package=None):
+        if name.startswith(".") and package:
+            reject_heavy_import(importlib.util.resolve_name(name, package))
+        else:
+            reject_heavy_import(name)
+        return original_import_module(name, package)
+
+    # Cover import attempts even when the modules were cached by earlier tests.
+    monkeypatch.setattr(builtins, "__import__", guarded_import)
+    monkeypatch.setattr(importlib, "import_module", guarded_import_module)
+    for name in (
+        "deeptutor.services.rag.pipelines.llamaindex.config",
+        "deeptutor.services.rag.preflight",
+    ):
+        if name in sys.modules:
+            importlib.reload(sys.modules[name])
+
+    client = TestClient(_build_app())
+    config = client.get("/api/knowledge-bases/rag-pipelines/llamaindex/config")
+    assert attempted == []
+    assert config.status_code == 200
+    assert config.json()["effective_retrieval_profile"] == effective_profile
+
+    preflight = client.get("/api/knowledge-bases/rag-pipelines/llamaindex/preflight")
+    assert attempted  # Explicit readiness probes the native import.
+    assert preflight.status_code == 200
+    bm25 = next(check for check in preflight.json()["checks"] if check["key"] == "bm25")
+    assert bm25["ok"] is False
+
+
 def test_llamaindex_config_endpoint_round_trips_vector_index_knobs(
     monkeypatch, tmp_path: Path
 ) -> None:
@@ -3621,6 +3717,62 @@ async def test_default_kb_routes_leave_catalog_wait_off_loop(tmp_path, monkeypat
             release.set()
             await asyncio.to_thread(holder.join)
         assert result["default_kb"] == "first"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("target", "attribute", "call"),
+    [
+        (
+            "deeptutor.api.routers.knowledge",
+            "_rag_providers_payload",
+            lambda router: router.get_rag_providers(),
+        ),
+        (
+            "deeptutor.services.rag.preflight",
+            "engine_preflight",
+            lambda router: router.get_rag_pipeline_preflight("llamaindex"),
+        ),
+        (
+            "deeptutor.services.rag.pipelines.lightrag.roles",
+            "model_options",
+            lambda router: router.get_lightrag_model_options(),
+        ),
+        (
+            "deeptutor.api.routers.knowledge",
+            "_model_options_payload",
+            lambda router: router.get_rag_model_options(),
+        ),
+    ],
+)
+async def test_create_dialog_discovery_leaves_event_loop_responsive(
+    monkeypatch, target, attribute, call
+):
+    """Opening Create Knowledge Base must not stall health probes (#3374)."""
+    from contextvars import ContextVar
+    from threading import Event
+
+    started, release = Event(), Event()
+    request_scope = ContextVar("test_discovery_scope", default="missing")
+
+    def slow_discovery(*_args):
+        assert request_scope.get() == "workspace-user"
+        started.set()
+        assert release.wait(timeout=2)
+        return {"ok": True}
+
+    monkeypatch.setattr(importlib.import_module(target), attribute, slow_discovery)
+    token = request_scope.set("workspace-user")
+    task = asyncio.create_task(call(knowledge_router_module))
+    try:
+        await asyncio.wait_for(asyncio.to_thread(started.wait), timeout=1)
+        # This await must run while the discovery worker is still blocked.
+        await asyncio.sleep(0)
+        assert not task.done()
+    finally:
+        release.set()
+        request_scope.reset(token)
+    assert await task == {"ok": True}
 
 
 @pytest.mark.asyncio

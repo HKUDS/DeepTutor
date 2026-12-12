@@ -11,11 +11,12 @@ manim, …). When those packages are missing the generator raises
 
 from __future__ import annotations
 
-import importlib.util
+import asyncio
 import logging
 from typing import Any
 
 from deeptutor.services.keypool import primary_api_key
+from deeptutor.services.manim_runtime import ManimRuntimeError, require_manim_runtime
 
 from ..models import BlockType, SourceAnchor
 from ._prompts import get_book_prompt, load_book_prompts
@@ -33,12 +34,10 @@ class AnimationGenerator(BlockGenerator):
         from deeptutor.modules.catalog import require_module
 
         require_module("renderer-manim")
-        if importlib.util.find_spec("manim") is None:
-            raise GenerationFailure(
-                "AnimationGenerator requires the optional math-animator extras. "
-                "Install with `pip install -e '.[math-animator]'` "
-                "or `pip install -r requirements/math-animator.txt`."
-            )
+        try:
+            manim_runtime = await asyncio.to_thread(require_manim_runtime)
+        except ManimRuntimeError as exc:
+            raise GenerationFailure(str(exc)) from exc
 
         params = ctx.block.params
         chapter_title = params.get("chapter_title", ctx.chapter.title)
@@ -86,6 +85,7 @@ class AnimationGenerator(BlockGenerator):
                 enable_visual_review=params.get("enable_visual_review", False),
             )
             pipeline = MathAnimatorPipeline(
+                manim_runtime=manim_runtime,
                 api_key=primary_api_key(llm_config.api_key),
                 base_url=llm_config.base_url,
                 api_version=llm_config.api_version,

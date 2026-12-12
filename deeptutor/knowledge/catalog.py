@@ -1,5 +1,6 @@
 """Coordinate in-process knowledge base catalog updates and deletions."""
 
+import asyncio
 from contextlib import contextmanager
 from functools import wraps
 from os.path import normcase
@@ -103,3 +104,19 @@ def serialize_catalog(method):
             return method(self, *args, **kwargs)
 
     return locked
+
+
+async def finish_catalog_write(write, *args):
+    """Keep write ownership until the worker has finished, even on cancellation."""
+    worker = asyncio.create_task(asyncio.to_thread(write, *args))
+    try:
+        return await asyncio.shield(worker)
+    except asyncio.CancelledError:
+        while not worker.done():
+            try:
+                await asyncio.wait({worker})
+            except asyncio.CancelledError:
+                continue
+        if not worker.cancelled():
+            worker.exception()
+        raise

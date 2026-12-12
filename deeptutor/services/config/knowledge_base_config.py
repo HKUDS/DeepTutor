@@ -10,6 +10,7 @@ from deeptutor.knowledge.catalog import (
     kb_catalog,
     serialize_catalog,
 )
+from deeptutor.services.config.catalog_lock import catalog_lock
 from deeptutor.services.path_service import get_path_service
 from deeptutor.services.rag.factory import (
     DEFAULT_PROVIDER,
@@ -138,9 +139,9 @@ class KnowledgeBaseConfigService:
 
     @serialize_catalog
     def get_kb_config(self, kb_name: str) -> dict[str, Any]:
-        self._refresh()
-        defaults = dict(self._config.get("defaults", {}))
-        kb_config = dict(self._config.get("knowledge_bases", {}).get(kb_name, {}))
+        config = self._load_config()
+        defaults = dict(config.get("defaults", {}))
+        kb_config = dict(config.get("knowledge_bases", {}).get(kb_name, {}))
         merged = {
             "default_kb": defaults.get("default_kb"),
             "rag_provider": defaults.get("rag_provider", DEFAULT_PROVIDER),
@@ -155,10 +156,11 @@ class KnowledgeBaseConfigService:
     def set_kb_config(self, kb_name: str, config: dict[str, Any]) -> None:
         if self._catalog.is_deleting(kb_name):
             raise KnowledgeBaseDeletionInProgress(kb_name)
-        self._refresh()
-        entry = self._ensure_kb(kb_name)
-        entry.update(config)
-        self._save()
+        with catalog_lock(self.config_path):
+            self._refresh()
+            entry = self._ensure_kb(kb_name)
+            entry.update(config)
+            self._save()
 
     def get_rag_provider(self, kb_name: str) -> str:
         return normalize_provider_name(self.get_kb_config(kb_name).get("rag_provider"))
@@ -175,50 +177,56 @@ class KnowledgeBaseConfigService:
     @serialize_catalog
     def get_provider_mode(self, provider: str) -> str:
         """Global default retrieval mode for an engine ("" when unset)."""
-        self._refresh()
-        modes = self._config.get("defaults", {}).get("provider_modes", {})
+        config = self._load_config()
+        modes = config.get("defaults", {}).get("provider_modes", {})
         return str(modes.get(provider, "")) if isinstance(modes, dict) else ""
 
     @serialize_catalog
     def set_provider_mode(self, provider: str, mode: str) -> None:
-        self._refresh()
-        defaults = self._config.setdefault("defaults", _default_payload()["defaults"])
-        modes = defaults.setdefault("provider_modes", {})
-        modes[provider] = mode
-        self._save()
+        with catalog_lock(self.config_path):
+            self._refresh()
+            defaults = self._config.setdefault("defaults", _default_payload()["defaults"])
+            modes = defaults.setdefault("provider_modes", {})
+            modes[provider] = mode
+            self._save()
 
     @serialize_catalog
     def delete_kb_config(self, kb_name: str) -> None:
         if self._catalog.is_deleting(kb_name):
             raise KnowledgeBaseDeletionInProgress(kb_name)
-        self._refresh()
-        knowledge_bases = self._config.get("knowledge_bases", {})
-        if kb_name in knowledge_bases:
-            del knowledge_bases[kb_name]
-            self._save()
+        with catalog_lock(self.config_path):
+            self._refresh()
+            knowledge_bases = self._config.get("knowledge_bases", {})
+            if kb_name in knowledge_bases:
+                del knowledge_bases[kb_name]
+                self._save()
 
     @serialize_catalog
     def get_all_configs(self) -> dict[str, Any]:
-        self._refresh()
-        return self._config
+        config = self._load_config()
+        return config
 
     @serialize_catalog
     def set_global_defaults(self, defaults: dict[str, Any]) -> None:
-        self._refresh()
-        current = self._config.setdefault("defaults", _default_payload()["defaults"])
-        current.update(defaults)
-        self._save()
+        with catalog_lock(self.config_path):
+            self._refresh()
+            current = self._config.setdefault("defaults", _default_payload()["defaults"])
+            current.update(defaults)
+            self._save()
 
     @serialize_catalog
     def set_default_kb(self, kb_name: str | None) -> None:
-        self._refresh()
-        self._config.setdefault("defaults", _default_payload()["defaults"])["default_kb"] = kb_name
-        self._save()
+        with catalog_lock(self.config_path):
+            self._refresh()
+            self._config.setdefault("defaults", _default_payload()["defaults"])["default_kb"] = (
+                kb_name
+            )
+            self._save()
 
     @serialize_catalog
     def get_default_kb(self) -> str | None:
-        self._refresh()
-        return self._config.get("defaults", {}).get("default_kb")
+        config = self._load_config()
+        return config.get("defaults", {}).get("default_kb")
 
     def sync_from_metadata(self, kb_name: str, kb_base_dir: Path) -> None:
         metadata_file = kb_base_dir / kb_name / "metadata.json"

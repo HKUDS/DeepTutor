@@ -7,7 +7,7 @@ export interface ModuleStatus {
   id: string
   installed: boolean
   enabled: boolean
-  ready: boolean
+  ready: boolean | null
   navigation: string[]
   issues: string[]
 }

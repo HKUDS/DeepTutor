@@ -79,6 +79,10 @@ Multi-stage pipelines that own the turn:
 | `mastery_path`   | responding (Guided Learning — chat loop + mastery tools, gated per topic type) |
 | `immersive_reading` | responding (document- or timestamp-grounded media reading loop) |
 | `video_lesson`   | code_generation → render_check → render_output (Remotion lesson played live in the browser, with TTS narration) |
+| `audio_overview` | retrieving → script_writing → voice_generation → publishing (grounded two-voice audio overview + transcript from a knowledge base) |
+
+Capabilities are declared per module in `deeptutor/modules/manifests/*.json`
+(`capabilities` key); update this table when a manifest adds or renames one.
 
 All capabilities converge on `emit_capability_result()` in
 `deeptutor/agents/_shared/capability_result.py` so every turn emits the same envelope
