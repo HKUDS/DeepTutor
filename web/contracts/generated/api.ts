@@ -12790,6 +12790,13 @@ export interface components {
       readonly search_mode: string;
       /** Storage Workspace Id */
       readonly storage_workspace_id?: string | null;
+      /**
+       * Zip Name Encoding
+       * @description How to read .zip member names stored without the UTF-8 flag: 'auto' keeps the default reading, 'gbk' or 'utf-8' reads them in that encoding.
+       * @default auto
+       * @enum {string}
+       */
+      readonly zip_name_encoding: "auto" | "gbk" | "utf-8";
     };
     /** Body_import_docx_api_documents_import_docx_post */
     readonly Body_import_docx_api_documents_import_docx_post: {
@@ -12904,6 +12911,13 @@ export interface components {
       readonly rag_provider?: string;
       /** Rel Paths */
       readonly rel_paths?: readonly string[];
+      /**
+       * Zip Name Encoding
+       * @description How to read .zip member names stored without the UTF-8 flag: 'auto' keeps the default reading, 'gbk' or 'utf-8' reads them in that encoding.
+       * @default auto
+       * @enum {string}
+       */
+      readonly zip_name_encoding: "auto" | "gbk" | "utf-8";
     };
     /** Body_upload_material_api_reading_materials_post */
     readonly Body_upload_material_api_reading_materials_post: {

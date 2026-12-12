@@ -1093,6 +1093,17 @@
               }
             ],
             "title": "Storage Workspace Id"
+          },
+          "zip_name_encoding": {
+            "default": "auto",
+            "description": "How to read .zip member names stored without the UTF-8 flag: 'auto' keeps the default reading, 'gbk' or 'utf-8' reads them in that encoding.",
+            "enum": [
+              "auto",
+              "gbk",
+              "utf-8"
+            ],
+            "title": "Zip Name Encoding",
+            "type": "string"
           }
         },
         "required": [
@@ -1306,6 +1317,17 @@
             },
             "title": "Rel Paths",
             "type": "array"
+          },
+          "zip_name_encoding": {
+            "default": "auto",
+            "description": "How to read .zip member names stored without the UTF-8 flag: 'auto' keeps the default reading, 'gbk' or 'utf-8' reads them in that encoding.",
+            "enum": [
+              "auto",
+              "gbk",
+              "utf-8"
+            ],
+            "title": "Zip Name Encoding",
+            "type": "string"
           }
         },
         "required": [

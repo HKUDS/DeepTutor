@@ -27,7 +27,6 @@ from pathlib import Path
 import zipfile
 
 from deeptutor.utils.document_validator import DocumentValidator
-from deeptutor.utils.zip_names import zip_member_names
 
 logger = logging.getLogger(__name__)
 
@@ -56,10 +55,6 @@ class ZipExtractionResult:
 
     extracted: list[Path] = field(default_factory=list)
     skipped: list[tuple[str, str]] = field(default_factory=list)
-
-
-def _basename(member: str) -> str:
-    return member.replace("\\", "/").rsplit("/", 1)[-1]
 
 
 def _is_within(path: Path, root: Path) -> bool:
@@ -94,6 +89,7 @@ def safe_extract_zip(
     *,
     allowed_extensions: set[str],
     limits: ZipExtractionLimits | None = None,
+    name_encoding: str | None = None,
 ) -> ZipExtractionResult:
     """Extract ``zip_path`` into ``target_dir``, flattening to safe basenames.
 
@@ -107,6 +103,10 @@ def safe_extract_zip(
         allowed_extensions: Extensions a member may have to be extracted.
             ``.zip`` is always excluded to prevent nested-archive recursion.
         limits: Optional size/count bounds; sensible defaults are used.
+        name_encoding: Codec for member names stored without the UTF-8 flag,
+            passed to ``zipfile.ZipFile`` as ``metadata_encoding``. ``None``
+            keeps ``zipfile``'s own reading (CP437). Names flagged as UTF-8
+            are always read as UTF-8.
 
     Returns:
         A :class:`ZipExtractionResult` listing written paths and skipped
@@ -115,6 +115,7 @@ def safe_extract_zip(
     Raises:
         ArchiveTooLargeError: If the archive trips a zip-bomb guard.
         zipfile.BadZipFile: If the file is not a valid zip archive.
+        UnicodeDecodeError: If a member name is not valid in ``name_encoding``.
 
     When any error propagates, the files this call already wrote are removed
     first, so a rejected archive leaves none of its members behind in
@@ -132,26 +133,19 @@ def safe_extract_zip(
     seen_names: set[str] = set()
     total_bytes = 0
 
-    with zipfile.ZipFile(zip_path) as archive, _remove_on_error(result.extracted):
+    with (
+        zipfile.ZipFile(zip_path, metadata_encoding=name_encoding) as archive,
+        _remove_on_error(result.extracted),
+    ):
         members = [info for info in archive.infolist() if not info.is_dir()]
         if len(members) > limits.max_entries:
             raise ArchiveTooLargeError(
                 f"Archive has too many entries: {len(members)} > {limits.max_entries}"
             )
 
-        def flattened(member: str) -> str:
-            # The name validation below writes the member under.
-            basename = _basename(member)
-            try:
-                return DocumentValidator.validate_upload_safety(
-                    basename, None, allowed_extensions=extract_extensions
-                )
-            except ValueError:
-                return basename
-
-        names = zip_member_names(members, target=flattened)
-        for info, member in zip(members, names, strict=True):
-            basename = _basename(member)
+        for info in members:
+            member = info.filename
+            basename = member.replace("\\", "/").rsplit("/", 1)[-1]
 
             if member.startswith("__MACOSX/") or basename.startswith("."):
                 result.skipped.append((member, "system file or dotfile"))
