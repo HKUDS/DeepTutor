@@ -149,6 +149,39 @@ test("reconnect resumes from the persisted cursor through a different worker", (
   assert.equal(sockets[1].sent[0].seq, 8);
 });
 
+test("a burst of resume probes keeps one pending cursor per turn", () => {
+  const { client, scheduler, sockets } = harness();
+  client.setResumeCursor("turn-1", 5);
+  client.connect();
+  sockets[0].open();
+  sockets[0].sent.length = 0;
+
+  // The idle watchdog can probe repeatedly while a turn stays silent. Only
+  // the newest cursor still matters once the socket reconnects.
+  for (let seq = 6; seq <= 55; seq += 1) {
+    client.send({
+      type: "resume_from",
+      turn_id: "turn-1",
+      seq,
+      protocol_version: "2.0",
+    } as never);
+  }
+  assert.equal(
+    sockets[0].sent.filter((item) => item.type === "resume_from").length,
+    50,
+  );
+
+  sockets[0].close();
+  scheduler.runNext();
+  sockets[1].open();
+  const resumes = sockets[1].sent.filter(
+    (item) => item.type === "resume_from",
+  );
+  // One automatic resume for the live cursor, one coalesced probe, not 50.
+  assert.equal(resumes.length, 2);
+  assert.equal(resumes.at(-1)?.seq, 55);
+});
+
 test("duplicates are dropped and bounded out-of-order events are restored", () => {
   const { client, events, scheduler, sockets } = harness();
   client.connect();
