@@ -67,6 +67,14 @@ const ACKNOWLEDGED_COMMAND_TYPES = new Set([
   "user_input",
 ]);
 
+const ADMISSION_COMMANDS = new Set(["start_turn", "message", "regenerate"]);
+const INVALID_COMMAND_ERRORS = new Set([
+  "invalid_command",
+  "invalid_json",
+  "unsupported_protocol_version",
+  "unknown_message_type",
+]);
+
 function prepareCommand(command: ClientCommand): {
   command: ClientCommand;
   commandId: string | null;
@@ -194,21 +202,12 @@ export class TurnRuntimeClient {
     if (!Number.isInteger(afterSeq) || afterSeq < 0)
       throw new TypeError("afterSeq is invalid");
     const nextTurnId = turnId?.trim() || null;
-    if (!nextTurnId) {
-      // A cursor without a turn id has no sequence. Keeping the previous
-      // turn's lastSeq made the next start_turn's acknowledgment threshold
-      // unreachable, so it was replayed on every reconnect.
-      this.clearReplayProbe();
-      this.turnId = null;
-      this.lastSeq = 0;
-      this.buffered.clear();
-      this.terminalObserved = false;
-      return;
-    }
-    if (nextTurnId !== this.turnId) {
+    if (!nextTurnId || nextTurnId !== this.turnId) {
       this.clearReplayProbe();
       this.turnId = nextTurnId;
-      this.lastSeq = afterSeq;
+      // An empty cursor always starts at zero, even if React still has the
+      // previous turn's sequence number.
+      this.lastSeq = nextTurnId ? afterSeq : 0;
       this.buffered.clear();
       this.terminalObserved = false;
       return;
@@ -273,6 +272,10 @@ export class TurnRuntimeClient {
   }
 
   private enqueue(command: ClientCommand): PendingCommand {
+    if (this.terminalObserved && ADMISSION_COMMANDS.has(String(command.type))) {
+      // BookChat and Whisper can reuse a socket across turns.
+      this.setResumeCursor(null, 0);
+    }
     const prepared = prepareCommand(command);
     const pending: PendingCommand = {
       ...prepared,
@@ -296,7 +299,7 @@ export class TurnRuntimeClient {
     const starts = this.pending.filter(
       (item) =>
         typeof item.command.type === "string" &&
-        ["start_turn", "message", "regenerate"].includes(item.command.type),
+        ADMISSION_COMMANDS.has(item.command.type),
     );
     if (!this.turnId && !starts.some((item) => item.sentGeneration >= 0)) {
       this.pending = this.pending.filter((item) => !starts.includes(item));
@@ -431,13 +434,13 @@ export class TurnRuntimeClient {
 
   private handleMessage(socket: TurnSocket, raw: unknown): void {
     if (socket !== this.socket || this.stopped) return;
-    this.reconnectAttempt = 0;
     const parsed = parseTurnEvent(raw);
     if (!parsed.ok) {
       if (parsed.reason !== "heartbeat")
         this.options.onDiagnostic?.(parsed.diagnostic);
       return;
     }
+    this.reconnectAttempt = 0;
     const event = parsed.value;
     if (event.type === "command_ack") {
       const remaining: PendingCommand[] = [];
@@ -457,17 +460,11 @@ export class TurnRuntimeClient {
       return;
     }
     if (event.type === "protocol_error") {
-      if (!this.turnId &&
-          (event.error_code === "start_turn_rejected" || event.error_code === NO_LLM_ACCESS))
-        this.finishCancellation(true);
-      // An admission rejection is terminal for that command. Leaving it in
-      // the durable queue replays it on the next reconnect, potentially
-      // starting a turn the learner already saw fail.
-      this.settleRejectedAdmission(event.error_code);
+      const code = this.settleRejectedAdmission(event.error_code, event.turn_id);
       this.options.onDiagnostic?.(
         `turn protocol error; code=${event.error_code}; retryable=${String(event.retryable)}`,
       );
-      this.options.onEvent(event);
+      this.options.onEvent(code === event.error_code ? event : { ...event, error_code: code });
       return;
     }
     if (event.type === "active_turn_info") {
@@ -480,23 +477,25 @@ export class TurnRuntimeClient {
     this.acceptStreamEvent(event as StreamEvent);
   }
 
-  private settleRejectedAdmission(errorCode: string): void {
-    const rejectedTypes =
-      errorCode === "regenerate_rejected"
-        ? ["regenerate"]
-        : errorCode === "start_turn_rejected"
-          ? ["start_turn"]
-          : errorCode === NO_LLM_ACCESS
-            ? ["start_turn", "regenerate"]
-            : [];
-    if (rejectedTypes.length === 0) return;
-    const index = this.pending.findIndex((item) =>
-      rejectedTypes.includes(String(item.command.type)),
-    );
-    if (index === -1) return;
+  private settleRejectedAdmission(errorCode: string, eventTurnId?: string): string {
+    // Schema validation happens before the server knows the turn ID. Only
+    // attribute that error to a sent start when there is no live turn.
+    const invalidStart = !eventTurnId && !this.turnId && INVALID_COMMAND_ERRORS.has(errorCode);
+    const index = this.pending.findIndex((item) => {
+      const type = String(item.command.type);
+      if (item.sentGeneration < 0 || !ADMISSION_COMMANDS.has(type)) return false;
+      if (invalidStart || errorCode === NO_LLM_ACCESS) return true;
+      return type === "regenerate"
+        ? errorCode === "regenerate_rejected"
+        : errorCode === "start_turn_rejected";
+    });
+    if (index === -1) return errorCode;
     const [rejected] = this.pending.splice(index, 1);
     this.clearCommandTimeout(rejected);
     rejected.fail?.(new CommandDeliveryError());
+    if (!this.turnId) this.finishCancellation(true);
+    if (!invalidStart) return errorCode;
+    return rejected.command.type === "regenerate" ? "regenerate_rejected" : "start_turn_rejected";
   }
 
   private acceptStreamEvent(event: StreamEvent): void {
@@ -506,9 +505,9 @@ export class TurnRuntimeClient {
     // Deliver it, but do not move the cursor or replay the old stream.
     if (
       event.type === "session_meta" &&
-      this.turnId &&
       eventTurnId &&
-      eventTurnId !== this.turnId
+      eventTurnId !== this.turnId &&
+      (this.turnId || this.pending.some((item) => ADMISSION_COMMANDS.has(String(item.command.type))))
     ) {
       this.options.onEvent(event);
       return;

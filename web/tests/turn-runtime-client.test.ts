@@ -787,3 +787,86 @@ test("an active turn stops reconnecting after repeated handshake failures", () =
 
   assert.equal(client.state, "idle");
 });
+
+test("a malformed frame cannot reset the failed connection streak", () => {
+  const { client, scheduler, sockets } = harness();
+  client.setResumeCursor("turn-1", 0);
+  client.connect();
+  for (let i = 0; i < 12 && sockets[i]; i++) {
+    sockets[i].open();
+    sockets[i].message("not-json");
+    sockets[i].close();
+    scheduler.runNext();
+  }
+  assert.equal(sockets.length, 8);
+  assert.equal(client.state, "idle");
+  client.manualRetry();
+  sockets[8].open();
+  assert.equal(sockets[8].sent[0].turn_id, "turn-1");
+  client.stop();
+});
+
+for (const type of ["message", "start_turn", "regenerate"]) {
+  test(`a rejected ${type} is settled once even if validation precedes admission`, async () => {
+    const { client, events, scheduler, sockets } = harness();
+    client.connect();
+    sockets[0].open();
+    client.send({ type, content: "first", protocol_version: "2.0" } as never);
+    const stop = client.cancelCurrentTurn();
+    sockets[0].message({
+      type: "protocol_error",
+      protocol_version: "2.0",
+      error_code: type === "message" ? "start_turn_rejected" : "invalid_command",
+      message: "refused",
+      retryable: false,
+      turn_id: "",
+    });
+    assert.equal(await stop, true);
+    assert.equal(
+      (events[0] as { error_code: string }).error_code,
+      type === "regenerate" ? "regenerate_rejected" : "start_turn_rejected",
+    );
+    sockets[0].close();
+    scheduler.runNext();
+    sockets[1].open();
+    assert.equal(sockets[1].sent.length, 0);
+    client.stop();
+  });
+}
+
+test("a command validation failure on a live turn does not settle the turn", () => {
+  const { client, events, sockets } = harness();
+  client.setResumeCursor("turn-1", 1);
+  client.connect();
+  sockets[0].open();
+  sockets[0].message({
+    type: "protocol_error",
+    protocol_version: "2.0",
+    error_code: "invalid_command",
+    message: "bad command",
+    retryable: false,
+    turn_id: "",
+  });
+  assert.equal((events[0] as { error_code: string }).error_code, "invalid_command");
+  sockets[0].message(stream(2, "content"));
+  assert.equal(events.at(-1)?.type, "content");
+  client.stop();
+});
+
+test("a reused socket starts a new turn without the previous ACK threshold", () => {
+  const { client, scheduler, sockets } = harness();
+  client.setResumeCursor("turn-A", 120);
+  client.connect();
+  sockets[0].open();
+  sockets[0].message(streamFor("turn-A", 121, "done"));
+  client.send({ type: "start_turn", content: "next", protocol_version: "2.0" } as never);
+  sockets[0].message(streamFor("turn-A", 122, "session_meta"));
+  assert.equal(client.cursor.turnId, null);
+  sockets[0].message(streamFor("turn-B", 1, "session"));
+  sockets[0].close();
+  scheduler.runNext();
+  sockets[1].open();
+  assert.deepEqual(sockets[1].sent.map((item) => item.type), ["resume_from"]);
+  assert.equal(sockets[1].sent[0].turn_id, "turn-B");
+  client.stop();
+});
