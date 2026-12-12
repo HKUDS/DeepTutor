@@ -2142,7 +2142,10 @@ export function ChatStateAdapterProvider({
   // ``loadSession`` in source order) can trigger a server refresh after
   // a turn finishes without taking a stale closure of ``loadSession``.
   const loadSessionRef = useRef<
-    ((sessionId: string) => Promise<MessageItem[] | undefined>) | null
+    ((
+      sessionId: string,
+      options?: { signal?: AbortSignal; revalidate?: boolean },
+    ) => Promise<MessageItem[] | undefined>) | null
   >(null);
   const principalRef = useRef(recoveryPrincipal());
   const principalResolvedRef = useRef(principalRef.current !== null);
@@ -3831,7 +3834,7 @@ export function ChatStateAdapterProvider({
       remote,
     );
     if (decision.kind === "refresh") {
-      void loadSessionRef.current?.(session.sessionId);
+      void loadSessionRef.current?.(session.sessionId, { revalidate: true });
       return;
     }
     if (decision.kind === "reconcile_regenerate") {
@@ -4129,7 +4132,7 @@ export function ChatStateAdapterProvider({
           "user",
           async () =>
             session.sessionId
-              ? await loadSession(session.sessionId)
+              ? await loadSession(session.sessionId, { revalidate: true })
               : undefined,
         );
       } catch {
@@ -4255,7 +4258,7 @@ export function ChatStateAdapterProvider({
           "user",
           async () =>
             session.sessionId
-              ? await loadSession(session.sessionId)
+              ? await loadSession(session.sessionId, { revalidate: true })
               : undefined,
         );
       } catch {
