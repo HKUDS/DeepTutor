@@ -587,9 +587,11 @@ async def assign_guardian_materials(
     from deeptutor.multi_user.book_access import admin_book_catalog
     from deeptutor.multi_user.book_permission import (
         BookPermission,
+        access_grew,
         normalize_book_permission,
         public_permission_dict,
     )
+    from deeptutor.multi_user.learning_access import grant_books_surface
 
     catalog = admin_book_catalog()
     catalog_ids = {book["book_id"] for book in catalog}
@@ -612,6 +614,10 @@ async def assign_guardian_materials(
     )
     if not set_book_permission(learner_username, permission):
         raise HTTPException(status_code=404, detail="User not found")
+    # Same coordination as the admin share above: assigning a book opens the
+    # surface, and only when the assignment actually widens access.
+    if access_grew(existing, permission):
+        grant_books_surface(learner_user_id)
     result = public_permission_dict(permission)
     _log_supervisor_action(
         "guardian_material_assign",
@@ -623,7 +629,9 @@ async def assign_guardian_materials(
     return {"book_permission": result}
 
 
-def _guardian_restrictions(grant: dict[str, Any]) -> dict[str, Any]:
+def _guardian_restrictions(grant: dict[str, Any], learner_user_id: str) -> dict[str, Any]:
+    from deeptutor.multi_user.learning_access import effective_allowed_surfaces
+
     policy = grant.get("learning_policy")
     if not isinstance(policy, dict):
         raise HTTPException(status_code=409, detail="Learner account has no learning policy")
@@ -631,7 +639,9 @@ def _guardian_restrictions(grant: dict[str, Any]) -> dict[str, Any]:
     return {
         "age_band": policy.get("age_band"),
         "allow_upload": bool(reading.get("allow_upload", False)),
-        "allowed_surfaces": list(policy.get("allowed_surfaces") or ["chat", "reading"]),
+        # Report what the guard enforces, including a derived default, so the
+        # screen never claims "books off" for an account that can open one.
+        "allowed_surfaces": effective_allowed_surfaces(learner_user_id, policy),
         "extensions": list(reading.get("extensions") or []),
     }
 
@@ -651,7 +661,9 @@ async def get_guardian_restrictions(
     _learner_username, learner_record, actor_user_id, is_admin = _require_guardian_access(
         current, learner_user_id, "manage_restrictions"
     )
-    restrictions = _guardian_restrictions(_restriction_grant(learner_user_id, learner_record))
+    restrictions = _guardian_restrictions(
+        _restriction_grant(learner_user_id, learner_record), learner_user_id
+    )
     _log_supervisor_action(
         "guardian_restrictions_view",
         actor_user_id=actor_user_id,
@@ -737,7 +749,7 @@ async def put_guardian_restrictions(
                 status_code=500 if preset_error is not None else 409,
                 detail="Learner preset update failed; the prior grant was restored",
             ) from preset_error
-    restrictions = _guardian_restrictions(grant)
+    restrictions = _guardian_restrictions(grant, learner_user_id)
     _log_supervisor_action(
         "guardian_restrictions_set",
         actor_user_id=actor_user_id,
@@ -851,9 +863,14 @@ async def put_user_book_permission(
     _: object = Depends(require_admin),
 ) -> dict[str, Any]:
     from deeptutor.multi_user.book_access import shared_book_exists
-    from deeptutor.multi_user.book_permission import public_permission_dict
+    from deeptutor.multi_user.book_permission import (
+        access_grew,
+        normalize_book_permission,
+        public_permission_dict,
+    )
+    from deeptutor.multi_user.learning_access import grant_books_surface
 
-    username, _record = _require_assignable_user(user_id)
+    username, record = _require_assignable_user(user_id)
     unknown = sorted(book_id for book_id in payload.books if not shared_book_exists(book_id))
     if unknown:
         raise HTTPException(status_code=400, detail=f"Unknown book id: {unknown[0]}")
@@ -862,8 +879,14 @@ async def put_user_book_permission(
         default=payload.default,
         books=tuple(payload.books.items()),
     )
+    previous = normalize_book_permission(record.get("book_permission"))
     if not set_book_permission(username, permission):
         raise HTTPException(status_code=404, detail="User not found")
+    # The book surface follows the permission. Only a share that opens a book
+    # reconciles the stored restriction list, so a restriction saved after the
+    # share keeps deciding, and narrowing the permission never re-opens books.
+    if access_grew(previous, permission):
+        grant_books_surface(user_id)
     result = public_permission_dict(permission)
     log_admin_action(
         "book_permission_set",

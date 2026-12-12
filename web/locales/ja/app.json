@@ -6931,5 +6931,7 @@
   "No text was found in this PDF. For a scan, run OCR first.": "この PDF からテキストを抽出できませんでした。スキャンした文書は先に OCR で文字を認識してください。",
   "Code repair timeout per attempt (seconds)": "コード修正1回あたりのタイムアウト（秒）",
   "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "モデルの応答中も含め、コード修正ごとに個別に計測します。既定値は180秒、範囲は1–3600秒です。以降のレンダリング処理に適用されます。",
-  "Enter a whole number between 1 and 3600 seconds for code repair.": "コード修正の制限時間には1–3600秒の整数を入力してください。"
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "コード修正の制限時間には1–3600秒の整数を入力してください。",
+  "Books surface": "Book画面",
+  "Learner can open books shared with them": "学習者は共有された本を開けます"
 }

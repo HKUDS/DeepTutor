@@ -6931,5 +6931,7 @@
   "No text was found in this PDF. For a scan, run OCR first.": "Bu PDF içinde metin bulunamadı. Taranmış bir belgeyse önce OCR uygulayın.",
   "Code repair timeout per attempt (seconds)": "Her kod düzeltmesi için zaman aşımı (saniye)",
   "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "Model yanıt verirken de her kod düzeltmesi ayrı zamanlanır. Varsayılan: 180 saniye; aralık: 1-3600. Sonraki işleme girişimlerinde geçerlidir.",
-  "Enter a whole number between 1 and 3600 seconds for code repair.": "Kod düzeltmesi için 1 ile 3600 saniye arasında bir tam sayı girin."
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "Kod düzeltmesi için 1 ile 3600 saniye arasında bir tam sayı girin.",
+  "Books surface": "Kitaplar Alanı",
+  "Learner can open books shared with them": "Öğrenci kendisiyle paylaşılan kitapları açabilir"
 }
