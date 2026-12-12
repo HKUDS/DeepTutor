@@ -70,8 +70,8 @@ logger = logging.getLogger(__name__)
 def normalize_branch_parent(value: Any) -> tuple[bool, int | str | None]:
     """Normalize a turn parent id without discarding PocketBase record ids.
 
-    Returns ``(explicit, normalized)``. Numeric strings become integers because
-    SQLite rowids travel as strings through JSON; opaque strings stay strings.
+    Returns ``(explicit, normalized)``. Canonical decimal rowids may travel as
+    strings through JSON. Preserve other spellings, including leading zeros.
     Empty or invalid values clear the explicit flag so the store auto-appends.
     """
     if value is None:
@@ -85,9 +85,10 @@ def normalize_branch_parent(value: Any) -> tuple[bool, int | str | None]:
         if not text:
             return False, None
         try:
-            return True, int(text)
+            rowid = int(text)
         except ValueError:
             return True, text
+        return True, rowid if str(rowid) == text else text
     return False, None
 
 

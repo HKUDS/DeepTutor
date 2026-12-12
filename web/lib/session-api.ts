@@ -1,3 +1,4 @@
+import type { BranchSelections, MessageId } from "./message-branches";
 import { clearFailedSubmission } from "@/lib/failed-submissions";
 import { scopedUrl } from "@/lib/workspace-scope";
 import { notifySessionsChanged } from "@/lib/session-events";
@@ -20,7 +21,7 @@ export async function supportsSubmissionReplacement(): Promise<boolean> {
 }
 
 export interface SessionMessage {
-  id: number;
+  id: MessageId;
   session_id: string;
   role: "user" | "assistant" | "system";
   content: string;
@@ -51,7 +52,7 @@ export interface SessionMessage {
   created_at: number;
   /** Edit-branching: id of the message this row continues. `null` for the
    *  first message in a session. Siblings share the same parent. */
-  parent_message_id?: number | null;
+  parent_message_id?: MessageId | null;
 }
 
 /** A persisted failed turn with a saved user row but no assistant reply. */
@@ -122,7 +123,7 @@ export interface SessionPreferences {
   /** Edit-branching: maps a parent_message_id → the child id currently
    *  shown at that branch point. Missing keys default to the latest
    *  sibling (most recently created child). */
-  selected_branches?: Record<string, number>;
+  selected_branches?: BranchSelections;
   /** The conversation a side chat was opened beside. */
   parent_session_id?: string;
   /** ``selection_tutor`` marks a side chat (the name predates side chats). */
@@ -563,7 +564,7 @@ export async function deleteMessage(
 
 export async function updateBranchSelection(
   sessionId: string,
-  selectedBranches: Record<string, number | string>,
+  selectedBranches: BranchSelections,
 ): Promise<void> {
   const response = await apiFetch(
     apiUrl(`/api/sessions/${sessionId}/branch-selection`),
@@ -573,7 +574,7 @@ export async function updateBranchSelection(
       body: JSON.stringify({ selected_branches: selectedBranches }),
     },
   );
-  await expectJson<{ selected_branches: Record<string, number> }>(response);
+  await expectJson<{ selected_branches: BranchSelections }>(response);
 }
 
 export function sessionWorkspaceId(session?: SessionSummary): string {

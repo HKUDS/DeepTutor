@@ -72,6 +72,8 @@ import {
 import { normalizeMessageContent } from "@/lib/message-content";
 import {
   buildVisiblePath,
+  type BranchSelections,
+  type MessageId,
   normalizeBranchSelections,
   persistedBranchSelections,
   selectChildBranch,
@@ -265,7 +267,7 @@ export interface ChatState {
   replyLanguageOverride: string | null;
   /** Edit-branching: keyed by stringified parent_message_id (or "null"
    *  for the root). Empty means "default to latest sibling everywhere". */
-  selectedBranches: Record<string, number>;
+  selectedBranches: BranchSelections;
   /** True when the last turn ended in a failure (not a user cancel) and
    *  the session is no longer streaming. Drives the Resend affordance. */
   lastTurnFailed: boolean;
@@ -386,7 +388,7 @@ export interface ReadingSelectionSnapshot {
 }
 
 export interface MessageItem {
-  id?: number;
+  id?: MessageId;
   role: "user" | "assistant" | "system";
   content: string;
   /** Original model text accumulated during a live stream. Kept separate from
@@ -398,7 +400,7 @@ export interface MessageItem {
   requestSnapshot?: MessageRequestSnapshot;
   trace?: MessageTraceMetadata;
   /** Edit-branching: id of the message this row continues. */
-  parentMessageId?: number | null;
+  parentMessageId?: MessageId | null;
   /** This submission never reached the server (#1594). Rendered with an
    *  "unsent" marker; its requestSnapshot drives the retry. */
   failedSubmission?: boolean;
@@ -423,7 +425,7 @@ interface SessionEntry extends Omit<ChatState, "sessionKey"> {
   updatedAt: number;
   /** Edit-branching: maps a parent_message_id (stringified, or "null" for
    *  the session root) to the chosen child id at that branch point. */
-  selectedBranches: Record<string, number>;
+  selectedBranches: BranchSelections;
 }
 
 interface ProviderState {
@@ -458,7 +460,7 @@ interface SessionSnapshot {
   resourceSelection?: ResourceSelection;
   language?: string;
   replyLanguageOverride?: string | null;
-  selectedBranches?: Record<string, number>;
+  selectedBranches?: BranchSelections;
 }
 
 type Action =
@@ -523,8 +525,8 @@ type Action =
       type: "RECONCILE_TURN";
       key: string;
       turnId?: string | null;
-      userMessageId?: number | null;
-      assistantMessageId?: number | null;
+      userMessageId?: MessageId | null;
+      assistantMessageId?: MessageId | null;
     }
   | {
       type: "SET_MESSAGE_TRACE";
@@ -556,12 +558,12 @@ type Action =
       type: "SET_SELECTED_BRANCH";
       key: string;
       parentKey: string;
-      childId: number;
+      childId: MessageId;
     }
   | {
       type: "REPLACE_SELECTED_BRANCHES";
       key: string;
-      selectedBranches: Record<string, number>;
+      selectedBranches: BranchSelections;
     }
   | { type: "BUMP_SIDEBAR_REFRESH" };
 
@@ -635,7 +637,7 @@ function draftFailedSubmissionKey(): string {
 
 function restoredFailedMessage(
   record: FailedSubmissionRecord,
-  parentMessageId: number | null,
+  parentMessageId: MessageId | null,
 ): MessageItem {
   const stored = record.requestSnapshot;
   const base: Record<string, unknown> =
@@ -969,9 +971,7 @@ function reduce(state: ProviderState, action: Action): ProviderState {
                 role: "user",
                 content: action.content,
                 capability: action.capability || "",
-                // PocketBase keeps opaque string ids at runtime; MessageItem
-                // still describes the SQLite numeric shape.
-                parentMessageId: parentId as number | null,
+                parentMessageId: parentId,
                 ...(action.attachments?.length
                   ? { attachments: action.attachments }
                   : {}),
@@ -1845,7 +1845,7 @@ interface ChatContextValue {
   editMessage: (messageId: number | string, newContent: string) => Promise<boolean>;
   retryFailedSubmission: (messageId: number) => Promise<boolean>;
   /** Switch which sibling is currently visible at a branch point. */
-  switchBranch: (parentMessageId: number | null, childId: number) => void;
+  switchBranch: (parentMessageId: MessageId | null, childId: MessageId) => void;
   renameSessionTitle: (title: string) => Promise<void>;
   newSession: (configuration?: SessionConfiguration) => string;
   /** Apply route-owned preferences to an explicit loaded session (or the
@@ -2440,8 +2440,8 @@ export function ChatStateAdapterProvider({
         // re-rendered the entire transcript after every turn, freezing
         // the tab for seconds on long conversations.
         const doneMeta = event.metadata as {
-          user_message_id?: number;
-          assistant_message_id?: number;
+          user_message_id?: MessageId;
+          assistant_message_id?: MessageId;
         } | null;
         const userMessageId = doneMeta?.user_message_id ?? null;
         const assistantMessageId = doneMeta?.assistant_message_id ?? null;
@@ -3344,7 +3344,7 @@ export function ChatStateAdapterProvider({
       // Default the new message's parent to the tip of the currently-
       // visible path so the local chat tree stays connected during
       // streaming. The wire-level ``parent_message_id`` is computed
-      // separately further down: only persisted (positive) ids or an
+      // separately further down: only persisted ids or an
       // explicit ``null`` (root edit) are sent — optimistic negative ids
       // would be meaningless to the server.
       const visible = buildVisiblePath(
@@ -3509,15 +3509,13 @@ export function ChatStateAdapterProvider({
         memoryReferences: effectiveMemoryReferences,
         llmSelection: effectiveLLMSelection,
         capabilityConfig: finalTurnConfig,
-        // Send ``parent_message_id`` only when we have a real (positive)
+        // Send ``parent_message_id`` only when we have a persisted
         // server id to chain under, or when the caller explicitly pinned
         // a parent (incl. ``null`` for editing the session's first
         // message). When the visible tip is still an optimistic
         // negative id, omit the key and let the backend auto-append to
         // the latest persisted row.
-        // Runtime string ids are legal for PocketBase; the snapshot type still
-        // mirrors the SQLite numeric contract.
-        parentMessageId: wireParentId as number | null | undefined,
+        parentMessageId: wireParentId,
         });
       const originalRequest = replaySnapshot?.submissionRequest;
       if (!replacesSubmissionId && submissionId &&
@@ -3861,9 +3859,7 @@ export function ChatStateAdapterProvider({
         type: "RECONCILE_TURN",
         key,
         turnId: null,
-        // Runtime storage can return PocketBase string IDs; the existing
-        // reconciliation path preserves them despite its numeric legacy type.
-        userMessageId: decision.userId as number,
+        userMessageId: decision.userId,
         assistantMessageId: null,
       });
     }
@@ -4117,6 +4113,7 @@ export function ChatStateAdapterProvider({
         stateRef.current.sessions[key]?.isStreaming === false;
       const local = session.messages.find((message) => message.id === messageId && message.role === "user");
       if (local?.failedSubmission && local.failedSubmissionId && local.requestSnapshot && !local.failedSubmissionNeedsReview) {
+        if (typeof messageId !== "number" || messageId >= 0) return false;
         if (!(await supportsSubmissionReplacement()) || !canSubmitEdit()) return false;
         const rootId = local.requestSnapshot.replacementRootSubmissionId ?? local.failedSubmissionId;
         const pending = readFailedSubmissions(session.sessionId ?? draftFailedSubmissionKey()).find((record) => {
@@ -4145,7 +4142,7 @@ export function ChatStateAdapterProvider({
           retrySubmissionId: sameEdit ? pending.submissionId : undefined,
           replacesSubmissionId: sameEdit ? (pending.requestSnapshot as MessageRequestSnapshot).replacesSubmissionId : pending?.submissionId ?? local.failedSubmissionId,
           replacementRootSubmissionId: rootId,
-          replacedMessageId: messageId as number,
+          replacedMessageId: messageId,
           parentMessageId: isPersistedMessageId(local.parentMessageId)
             ? local.parentMessageId
             : null,
@@ -4218,7 +4215,7 @@ export function ChatStateAdapterProvider({
         replacesSubmissionId: message.failedSubmissionId,
         replacementRootSubmissionId: rootId,
         replacedMessageId: messageId,
-        parentMessageId: message.parentMessageId != null && message.parentMessageId > 0 ? message.parentMessageId : null,
+        parentMessageId: isPersistedMessageId(message.parentMessageId) ? message.parentMessageId : null,
       });
     }
     // Move this exact local row to the active tail while retaining its causal
@@ -4226,12 +4223,12 @@ export function ChatStateAdapterProvider({
     dispatch({ type: "DISCARD_FAILED_SUBMISSION", key, messageId, submissionId: message.failedSubmissionId });
     return sendMessage(message.content, undefined, undefined, undefined, undefined, {
       requestSnapshotOverride: message.requestSnapshot, retrySubmissionId: message.failedSubmissionId,
-      parentMessageId: message.parentMessageId != null && message.parentMessageId > 0 ? message.parentMessageId : null,
+      parentMessageId: isPersistedMessageId(message.parentMessageId) ? message.parentMessageId : null,
     });
   }, [sendMessage, editMessage]);
 
   const switchBranch = useCallback(
-    (parentMessageId: number | null, childId: number) => {
+    (parentMessageId: MessageId | null, childId: MessageId) => {
       const currentState = stateRef.current;
       const key = currentState.selectedKey;
       if (!key) return;
@@ -4246,7 +4243,7 @@ export function ChatStateAdapterProvider({
         childId,
       });
       const sessionId = session.sessionId;
-      if (!sessionId || childId < 0) return;
+      if (!sessionId || !isPersistedMessageId(childId)) return;
       const nextSelections = persistedBranchSelections({
         ...session.selectedBranches,
         [parentKey]: childId,

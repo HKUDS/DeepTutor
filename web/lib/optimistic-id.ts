@@ -34,7 +34,7 @@ export function hasMessageId(id: unknown): id is number | string {
 /** A server-persisted id: SQLite positive rowid or PocketBase opaque string. */
 export function isPersistedMessageId(id: unknown): id is number | string {
   return typeof id === "number"
-    ? Number.isInteger(id) && id >= 0
+    ? Number.isInteger(id) && id > 0
     : typeof id === "string" && id.length > 0;
 }
 

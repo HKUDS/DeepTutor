@@ -15,14 +15,20 @@
  * message.
  */
 
+import { isPersistedMessageId } from './optimistic-id'
+
+/** SQLite rowid, optimistic client id, or opaque PocketBase record id. */
+export type MessageId = number | string
+export type BranchSelections = Record<string, MessageId>
+
 export interface BranchMessage {
-  id?: number
-  parentMessageId?: number | null
+  id?: MessageId
+  parentMessageId?: MessageId | null
 }
 
 const ROOT_KEY = 'null'
 
-function parentKey(id: number | string | null | undefined): string {
+function parentKey(id: MessageId | null | undefined): string {
   return id == null ? ROOT_KEY : String(id)
 }
 
@@ -36,7 +42,7 @@ function siblingRank(message: BranchMessage): number {
   // PocketBase ids are opaque strings. The server already returns messages in
   // creation order, so a stable sort (all ranks equal) preserves it. Numeric
   // ids keep their natural order, and optimistic negative ids rank newest.
-  const id = message.id as unknown as number | string | undefined
+  const id = message.id
   if (typeof id === "string") return 0
   const numeric = id ?? 0
   return numeric < 0 ? OPTIMISTIC_RANK_OFFSET - numeric : numeric
@@ -56,7 +62,7 @@ function walkStartKey<T extends BranchMessage>(
 ): string {
   if ((childrenByParent.get(ROOT_KEY)?.length ?? 0) > 0) return ROOT_KEY
 
-  const known = new Set<number>()
+  const known = new Set<MessageId>()
   for (const msg of allMessages) {
     if (msg.id !== undefined) known.add(msg.id)
   }
@@ -77,9 +83,9 @@ export interface SiblingInfo {
   /** 1-based index of the current branch in chronological order. */
   index: number
   /** All sibling message ids in chronological (creation) order. */
-  siblingIds: number[]
+  siblingIds: MessageId[]
   /** Parent message id (``null`` if at the session root). */
-  parentId: number | null
+  parentId: MessageId | null
 }
 
 export interface VisiblePathResult<T extends BranchMessage> {
@@ -87,7 +93,7 @@ export interface VisiblePathResult<T extends BranchMessage> {
   messages: T[]
   /** Sibling info keyed by message id. Only present for messages whose
    *  parent has more than one child (i.e. branching points). */
-  siblingsByMessageId: Map<number, SiblingInfo>
+  siblingsByMessageId: Map<MessageId, SiblingInfo>
 }
 
 function downstreamDepth<T extends BranchMessage>(
@@ -135,7 +141,7 @@ function downstreamDepth<T extends BranchMessage>(
 
 export function buildVisiblePath<T extends BranchMessage>(
   allMessages: T[],
-  selectedBranches: Record<string, number> | undefined
+  selectedBranches: BranchSelections | undefined
 ): VisiblePathResult<T> {
   // Group by parent.
   const childrenByParent = new Map<string, T[]>()
@@ -152,7 +158,7 @@ export function buildVisiblePath<T extends BranchMessage>(
 
   const selection = selectedBranches ?? {}
   const visible: T[] = []
-  const siblingsByMessageId = new Map<number, SiblingInfo>()
+  const siblingsByMessageId = new Map<MessageId, SiblingInfo>()
   const depthByParent = new Map<string, number>()
   const guard = new Set<string>()
   let currentParent = walkStartKey(allMessages, childrenByParent)
@@ -211,35 +217,19 @@ export function buildVisiblePath<T extends BranchMessage>(
   return { messages: visible, siblingsByMessageId }
 }
 
-/** A persisted message id: SQLite uses positive integers, PocketBase strings. */
-function persistedBranchId(id: unknown): number | string | null {
-  if (typeof id === "number") {
-    return Number.isInteger(id) && id > 0 ? id : null
-  }
-  return typeof id === "string" && id.length > 0 ? id : null
-}
-
-/** Branch picks safe to persist — optimistic (negative) ids are client-only. */
-export function persistedBranchSelections(
-  selections: Record<string, number>
-): Record<string, number> {
-  const result: Record<string, number> = {}
-  for (const [key, id] of Object.entries(selections)) {
-    const persisted = persistedBranchId(id)
-    if (persisted !== null) result[key] = persisted as unknown as number
+/** Normalize untrusted branch maps using the same checks as outgoing writes. */
+export function normalizeBranchSelections(value: unknown): BranchSelections {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  const result: BranchSelections = {}
+  for (const [key, id] of Object.entries(value)) {
+    if (isPersistedMessageId(id)) result[key] = id
   }
   return result
 }
 
-/** Normalize the server's persisted branch map (SQLite numbers, PocketBase strings). */
-export function normalizeBranchSelections(value: unknown): Record<string, number> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return {}
-  const result: Record<string, number> = {}
-  for (const [key, id] of Object.entries(value as Record<string, unknown>)) {
-    const persisted = persistedBranchId(id)
-    if (persisted !== null) result[key] = persisted as unknown as number
-  }
-  return result
+/** Only persist real server ids. Optimistic ids are local to this tab. */
+export function persistedBranchSelections(selections: BranchSelections): BranchSelections {
+  return normalizeBranchSelections(selections)
 }
 
 /** Select a freshly-created child at a branch point.
@@ -249,36 +239,32 @@ export function normalizeBranchSelections(value: unknown): Record<string, number
  * the optimistic id also lets reconcileTurnIds remap it to the server id.
  */
 export function selectChildBranch(
-  selectedBranches: Record<string, number>,
-  parentId: number | string | null,
-  childId: number | string
-): Record<string, number> {
+  selectedBranches: BranchSelections,
+  parentId: MessageId | null,
+  childId: MessageId
+): BranchSelections {
   return {
     ...selectedBranches,
     [parentKey(parentId)]: childId,
-  } as Record<string, number>
+  }
 }
 
 /**
  * Find the most recent child id under ``parentId`` from a flat message
  * list. Used after an edit to auto-select the freshly persisted sibling.
- * Persisted (positive-id) rows only — optimistic in-flight rows aren't
+ * Persisted rows only — optimistic in-flight rows aren't
  * useful as a persisted selection target.
  */
 export function latestChildId(
   allMessages: BranchMessage[],
-  parentId: number | null
-): number | null {
+  parentId: MessageId | null
+): MessageId | null {
   const key = parentKey(parentId)
-  let best: number | null = null
-  let bestId = 0
+  let best: MessageId | null = null
   for (const m of allMessages) {
-    if (parentKey(m.parentMessageId) !== key) continue
-    if (m.id === undefined || m.id <= 0) continue
-    if (m.id > bestId) {
-      bestId = m.id
-      best = m.id
-    }
+    if (parentKey(m.parentMessageId) !== key || !isPersistedMessageId(m.id)) continue
+    // Opaque records arrive in creation order. Only SQLite ids are sortable.
+    if (typeof m.id === 'string' || typeof best !== 'number' || m.id > best) best = m.id
   }
   return best
 }
@@ -291,7 +277,7 @@ export function latestChildId(
  * when no server reload has reconciled real ids yet. ``null`` for an
  * empty session.
  */
-export function tipMessageId(visible: BranchMessage[]): number | null {
+export function tipMessageId<Id extends MessageId>(visible: { id?: Id }[]): Id | null {
   for (let i = visible.length - 1; i >= 0; i -= 1) {
     const id = visible[i].id
     if (id !== undefined) return id

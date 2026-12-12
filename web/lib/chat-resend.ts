@@ -1,6 +1,4 @@
-import { buildVisiblePath, type BranchMessage } from "./message-branches";
-
-type MessageId = number | string;
+import { buildVisiblePath, type BranchMessage, type BranchSelections, type MessageId } from "./message-branches";
 
 interface ChatBranchMessage extends BranchMessage {
   role: "user" | "assistant" | "system";
@@ -17,7 +15,7 @@ interface ChatBranchMessage extends BranchMessage {
  *  either the failed assistant reply, or a user row flagged as never sent. */
 export function isFailedTurnVisible<T extends ChatBranchMessage>(
   messages: T[],
-  selectedBranches: Record<string, number>,
+  selectedBranches: BranchSelections,
   status: string,
   isStreaming: boolean,
 ): boolean {

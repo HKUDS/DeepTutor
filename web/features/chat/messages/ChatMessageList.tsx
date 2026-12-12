@@ -87,7 +87,7 @@ import { hasVisibleMarkdownContent } from "@/lib/markdown-display";
 import type { SelectedBookReference } from "@/lib/book-references";
 import type { SessionSummary } from "@/lib/session-api";
 import MessageThreadMarker from "./MessageThreadMarker";
-import { buildVisiblePath, type SiblingInfo } from "@/lib/message-branches";
+import { buildVisiblePath, type BranchSelections, type MessageId, type SiblingInfo } from "@/lib/message-branches";
 import { hasMessageId, isPersistedMessageId } from "@/lib/optimistic-id";
 import { turnAnchorKey } from "@/lib/chat-outline";
 import { readingPassageHref } from "@/lib/reading-citations";
@@ -195,7 +195,7 @@ const VideoLessonViewer = dynamic(
 
 
 interface ChatMessageItem {
-  id?: number;
+  id?: MessageId;
   role: "user" | "assistant" | "system";
   content: string;
   capability?: string;
@@ -203,7 +203,7 @@ interface ChatMessageItem {
   trace?: MessageTraceMetadata;
   attachments?: MessageAttachment[];
   requestSnapshot?: MessageRequestSnapshot;
-  parentMessageId?: number | null;
+  parentMessageId?: MessageId | null;
   /** The server never accepted this submission (#1594) — rendered as an
    *  unsent message, not an ordinary sent one. */
   failedSubmission?: boolean;
@@ -609,7 +609,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   masteryAnswerRejections,
 }: {
   msg: {
-    id?: number;
+    id?: MessageId;
     content: string;
     capability?: string;
     events?: StreamEvent[];
@@ -632,7 +632,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   researchRequestSnapshot?: MessageRequestSnapshot | null;
   /** Notified when a persisted trace is opened or collapsed. Takes the id so
    *  the list can hand one callback to every row — see ``handleTraceToggle``. */
-  onTraceToggle?: (messageId: number, open: boolean) => void;
+  onTraceToggle?: (messageId: MessageId, open: boolean) => void;
   onConfirmOutline?: (
     outline: Array<{ title: string; overview: string }>,
     topic: string,
@@ -1023,7 +1023,7 @@ export const AssistantMessage = memo(function AssistantMessage({
         className="mb-3"
         onTraceToggle={
           msg.id != null && msg.trace?.turn_id
-            ? (open) => onTraceToggle?.(msg.id as number, open)
+            ? (open) => onTraceToggle?.(msg.id!, open)
             : undefined
         }
         // The turn's working-out, folded behind this same header. One line of
@@ -1321,7 +1321,7 @@ function BranchNavigator({
   onSwitch,
 }: {
   info: SiblingInfo;
-  onSwitch: (childId: number) => void;
+  onSwitch: (childId: MessageId) => void;
 }) {
   const { t } = useTranslation();
   const prevIdx = info.index - 2; // 0-based prev index
@@ -1419,7 +1419,7 @@ export const UserMessage = memo(function UserMessage({
   onRetryFailedSubmission?: (messageId: number) => boolean | Promise<boolean>;
   editDisabled?: boolean;
   siblingInfo?: SiblingInfo;
-  onSwitchBranch?: (parentMessageId: number | null, childId: number) => void;
+  onSwitchBranch?: (parentMessageId: MessageId | null, childId: MessageId) => void;
   /** Names of KBs confirmed to exist. Omitted when the KB list is unavailable. */
   availableKbNames?: Set<string>;
   /** Qualified KB ref -> display name from the selection catalog; the chip
@@ -1464,11 +1464,11 @@ export const UserMessage = memo(function UserMessage({
   const canEdit =
     Boolean(onEdit) && hasMessageId(msg.id) && !editDisabled && (!msg.failedSubmission || replacementAvailable);
   const discardDraft = async () => {
-    if (!onDiscardFailedSubmission || !hasMessageId(msg.id) || editDisabled || discarding) return;
+    if (!onDiscardFailedSubmission || typeof msg.id !== "number" || editDisabled || discarding) return;
     setDiscarding(true);
     setDiscardFailed(false);
     try {
-      if (!await onDiscardFailedSubmission(msg.id as number)) setDiscardFailed(true);
+      if (!await onDiscardFailedSubmission(msg.id)) setDiscardFailed(true);
     } catch {
       setDiscardFailed(true);
     } finally {
@@ -1491,7 +1491,7 @@ export const UserMessage = memo(function UserMessage({
       cancelEdit();
       return;
     }
-    if (typeof msg.id !== "number") return;
+    if (!hasMessageId(msg.id)) return;
     setSubmittingEdit(true);
     setEditFailed(false);
     try {
@@ -1914,9 +1914,9 @@ export const ChatMessageList = memo(function ChatMessageList({
   onDiscardFailedSubmission?: (messageId: number) => boolean | Promise<boolean>;
   onRetryFailedSubmission?: (messageId: number) => boolean | Promise<boolean>;
   /** Edit-branching: selected sibling at each branch point. */
-  selectedBranches?: Record<string, number>;
+  selectedBranches?: BranchSelections;
   onEditMessage?: (messageId: number | string, newContent: string) => void | boolean | Promise<void | boolean>;
-  onSwitchBranch?: (parentMessageId: number | null, childId: number) => void;
+  onSwitchBranch?: (parentMessageId: MessageId | null, childId: MessageId) => void;
   /**
    * Deliver an ``ask_user`` reply back to the backend so the agentic
    * loop resumes on the same turn. Forwarded into each
@@ -1977,7 +1977,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   const { t } = useTranslation();
   // One lookup for both bubbles; the map is memoized by the chat page, so a
   // message without threads costs a miss and no render branch.
-  const threadsForMessage = (messageId?: number) =>
+  const threadsForMessage = (messageId?: MessageId) =>
     messageId != null && threadsByMessageId
       ? threadsByMessageId.get(String(messageId))
       : undefined;
@@ -2016,7 +2016,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   // outright: every message in the conversation re-rendered on every streamed
   // delta of the turn at the bottom.
   const handleTraceToggle = useCallback(
-    (messageId: number, open: boolean) => {
+    (messageId: MessageId, open: boolean) => {
       if (open) {
         void onLoadMessageTrace?.(messageId);
       } else {

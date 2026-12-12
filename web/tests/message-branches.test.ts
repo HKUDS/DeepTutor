@@ -2,7 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   buildVisiblePath,
+  latestChildId,
   normalizeBranchSelections,
+  tipMessageId,
   persistedBranchSelections,
 } from '../lib/message-branches'
 
@@ -81,12 +83,13 @@ test("PocketBase string ids keep an explicit branch selection", () => {
     { id: 'left', role: 'assistant', content: 'left', parentMessageId: 'root' },
     { id: 'right', role: 'assistant', content: 'right', parentMessageId: 'root' },
     { id: 'tail', role: 'user', content: 'tail', parentMessageId: 'right' },
-  ] as unknown as TreeMessage[]
+  ]
 
-  const visible = buildVisiblePath(
-    messages,
-    { root: 'right' } as unknown as Record<string, number>,
-  )
+  const visible = buildVisiblePath(messages, { root: 'right' })
+  assert.equal(latestChildId(messages, 'root'), 'right')
+  assert.equal(latestChildId(messages.slice().reverse(), 'root'), 'left')
+  assert.equal(tipMessageId(visible.messages), 'tail')
+  assert.deepEqual(visible.siblingsByMessageId.get('right')?.siblingIds, ['left', 'right'])
   assert.deepEqual(
     visible.messages.map(message => message.content),
     ['root', 'right', 'tail'],
@@ -102,14 +105,14 @@ test("branch selection normalization keeps PocketBase ids and drops optimistic r
       zero: 0,
       empty: '',
     }),
-    { null: 'right', root: 'left' } as unknown as Record<string, number>,
+    { null: 'right', root: 'left' },
   )
   assert.deepEqual(
     persistedBranchSelections({
       null: 'right',
       optimistic: -4,
       zero: 0,
-    } as unknown as Record<string, number>),
-    { null: 'right' } as unknown as Record<string, number>,
+    }),
+    { null: 'right' },
   )
 })

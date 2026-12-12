@@ -1,5 +1,6 @@
 "use client";
 
+import type { MessageId } from "@/lib/message-branches";
 import { COMMAND_CONFIRMATION_FAILED } from "@/features/chat/transport/command-delivery";
 
 import { useChatPartnerChoice } from "@/features/chat/controllers/useChatPartnerChoice";
@@ -2093,14 +2094,14 @@ export default function ChatWorkspace() {
   // composer holds now, edits and all.
   const [retryingTurn, setRetryingTurn] = useState<{
     sessionKey: string;
-    parentMessageId: number | null;
+    parentMessageId: MessageId | null;
   } | null>(null);
   const retrying =
     retryingTurn?.sessionKey === state.sessionKey ? retryingTurn : null;
   const handleRetryTurn = useCallback(
     (user: {
       content: string;
-      parentMessageId?: number | null;
+      parentMessageId?: MessageId | null;
       attachments?: { type?: string; base64?: string; extracted_text?: string }[];
     }) => {
       setRetryingTurn({

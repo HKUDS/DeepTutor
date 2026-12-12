@@ -7,17 +7,16 @@
  * re-render pass that froze the UI for seconds on long chats. This module is
  * the replacement: a targeted, pure, in-place id swap.
  *
- * Ids are typed ``number`` to match ``MessageItem``, but PocketBase-backed
- * deployments deliver string record ids at runtime (the long-standing
- * convention across ``hydrateMessages`` and the session API). All comparisons
- * here are identity-based, so both shapes flow through unchanged; only the
- * "is optimistic" check (`typeof id === "number" && id < 0`) is type-aware.
+ * PocketBase uses opaque record ids and SQLite uses rowids. Only negative
+ * numeric ids can refer to provisional client-side messages.
  */
 
+import type { BranchSelections, MessageId } from "./message-branches";
+
 export interface ReconcilableMessage {
-  id?: number;
+  id?: MessageId;
   role: "user" | "assistant" | "system";
-  parentMessageId?: number | null;
+  parentMessageId?: MessageId | null;
   events?: Array<{ turn_id?: string }>;
 }
 
@@ -25,14 +24,14 @@ export interface TurnPersistedIds {
   /** Turn the ids belong to — used to locate the right assistant bubble. */
   turnId?: string | null;
   /** Persisted id of the user row, absent on regenerate turns. */
-  userMessageId?: number | null;
+  userMessageId?: MessageId | null;
   /** Persisted id of the assistant row. */
-  assistantMessageId?: number | null;
+  assistantMessageId?: MessageId | null;
 }
 
 export interface ReconcileResult<T> {
   messages: T[];
-  selectedBranches: Record<string, number>;
+  selectedBranches: BranchSelections;
   changed: boolean;
 }
 
@@ -57,7 +56,7 @@ function isOptimisticId(id: unknown): id is number {
  */
 export function reconcileTurnIds<T extends ReconcilableMessage>(
   messages: T[],
-  selectedBranches: Record<string, number>,
+  selectedBranches: BranchSelections,
   ids: TurnPersistedIds,
 ): ReconcileResult<T> {
   const unchanged: ReconcileResult<T> = {
@@ -88,7 +87,7 @@ export function reconcileTurnIds<T extends ReconcilableMessage>(
   if (assistantIndex === -1) return unchanged;
 
   // Old optimistic id → persisted id, applied to ids and parent pointers.
-  const remap = new Map<number, number>();
+  const remap = new Map<MessageId, MessageId>();
   const assistant = messages[assistantIndex];
   if (ids.assistantMessageId != null && isOptimisticId(assistant.id)) {
     remap.set(assistant.id, ids.assistantMessageId);
@@ -123,7 +122,7 @@ export function reconcileTurnIds<T extends ReconcilableMessage>(
   const branchEntries = Object.entries(selectedBranches);
   if (branchEntries.length > 0) {
     let branchesChanged = false;
-    const rebuilt: Record<string, number> = {};
+    const rebuilt: BranchSelections = {};
     for (const [parentKey, childId] of branchEntries) {
       const parentAsNumber = Number(parentKey);
       const remappedParent = Number.isNaN(parentAsNumber)
