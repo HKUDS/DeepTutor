@@ -111,6 +111,8 @@ export interface ActiveQuestionGroup {
 
 export interface NextStep {
   active_group?: ActiveQuestionGroup;
+  /** An explicit null means the topic no longer has a pending question. */
+  pending_question?: { question_id: string } | null;
   action: string;
   knowledge_point_id: string;
   knowledge_point_name: string;

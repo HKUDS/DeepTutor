@@ -7,11 +7,13 @@ import { ChatMessageList } from "@/features/chat/messages";
 import type { StreamEvent } from "@/features/chat/model/protocol";
 import { initI18n } from "@/i18n/init";
 import type { UserReplyPayload } from "@/hooks/use-card-submission";
+import type { ActiveQuestionGroup, NextStep } from "@/lib/learning-api";
 import {
   collectMasteryGrades,
   collectMasteryAnswerRejections,
   extractMasteryQuestion,
 } from "@/lib/mastery-question";
+import { manualTopic } from "./fixtures/mastery-manual";
 
 initI18n("en");
 
@@ -32,6 +34,15 @@ const group = {
   prompt: "Answer both parts.",
   questions: [leaf("part-a"), leaf("part-b")],
 };
+
+const activeTopic = (states: ActiveQuestionGroup["states"]) => ({
+  path_revision: 6,
+  next: {
+    ...manualTopic.next, action: "answer_pending", session_id: "session-1",
+    pending_question: { question_id: group.question_id },
+    active_group: { question_id: group.question_id, states },
+  },
+});
 
 const event = (payload: Record<string, unknown>): StreamEvent => ({
   type: "tool_result", source: "mastery", stage: "responding", content: "",
@@ -309,6 +320,46 @@ describe("grouped mastery assessment", () => {
     expect(screen.getByRole("button", { name: "Submit" })).toBeDisabled();
   });
 
+  it("keeps a partial receipt read-only when the reopened topic has moved on", async () => {
+    const user = userEvent.setup();
+    const onAnswer = vi.fn(() => true);
+    const partial = event({ mastery_grade: { path_revision: 5, result: {
+      question_id: group.question_id, question_type: "group", complete: false, final: false,
+      remaining_question_ids: ["part-a"], is_correct: null,
+      results: [{ question_id: "part-b", final: true, is_correct: true,
+        learner_answer: "B", explanation: "B was graded." }],
+    } } });
+    const messages = [
+      { id: 1, role: "assistant" as const, content: "", parentMessageId: null,
+        capability: "mastery_path", events: [event({ mastery_question: group })] },
+      { id: 2, role: "assistant" as const, content: "", parentMessageId: 1,
+        capability: "mastery_path", events: [partial] },
+    ];
+    const closed: NextStep = { ...manualTopic.next, pending_question: null };
+    const conversation = (revision: number, next = closed) => (
+      <ChatMessageList messages={messages} sessionId="session-1" isStreaming={false}
+        masteryTopic={{ next, path_revision: revision }}
+        onCopyAssistantMessage={async () => undefined} onRegenerateMessage={() => undefined}
+        onAnswerMasteryQuestion={onAnswer} onSkipMasteryQuestion={() => true} />
+    );
+    // A snapshot from before grading must not lock a newly posed group.
+    const { rerender, unmount } = render(conversation(4));
+    await user.click(await screen.findByRole("button", { name: /Matching description/ }));
+    expect(screen.getByRole("button", { name: "Submit" })).toBeEnabled();
+    rerender(conversation(6, activeTopic({ "part-a": "open", "part-b": "graded" }).next));
+    expect(screen.getByRole("button", { name: "Submit" })).toBeEnabled();
+    unmount();
+
+    render(conversation(6));
+    expect(await screen.findByText("B was graded.")).toBeVisible();
+    expect(screen.getByRole("button", { name: /Matching description/ })).toBeDisabled();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Submit" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Skip this one" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry grading" })).toBeNull();
+    expect(onAnswer).not.toHaveBeenCalled();
+  });
+
   it("submits C from the original chat after the outline releases A", async () => {
     const user = userEvent.setup();
     const onAnswer = vi.fn(() => true);
@@ -320,8 +371,8 @@ describe("grouped mastery assessment", () => {
       onRegenerateMessage: () => undefined, onAnswerMasteryQuestion: onAnswer };
     const { rerender } = render(<ChatMessageList {...props} />);
     await user.click(screen.getByRole("button", { name: /Matching description/ }));
-    rerender(<ChatMessageList {...props} activeGroup={{ question_id: group.question_id,
-      states: { "part-a": "skipped", "part-b": "submitted", "part-c": "open" } }} />);
+    rerender(<ChatMessageList {...props} sessionId="session-1"
+      masteryTopic={activeTopic({ "part-a": "skipped", "part-b": "submitted", "part-c": "open" })} />);
     expect(screen.getByRole("button", { name: /Matching description/ })).toBeDisabled();
     const editable = screen.getAllByRole("textbox").filter(element => !element.hasAttribute("disabled"));
     expect(editable).toHaveLength(1);
@@ -334,19 +385,22 @@ describe("grouped mastery assessment", () => {
   it("retries the only saved answer from its card after grading stops", async () => {
     const user = userEvent.setup();
     const onAnswer = vi.fn(() => true);
-    const conversation = (isStreaming: boolean) => (
+    const conversation = (isStreaming: boolean, sessionId = "session-1") => (
       <ChatMessageList
         messages={[{ id: 1, role: "assistant", content: "", parentMessageId: null,
           capability: "mastery_path", events: [event({ mastery_question: group })] }]}
-        activeGroup={{ question_id: group.question_id,
-          states: { "part-a": "skipped", "part-b": "submitted" } }}
+        sessionId={sessionId}
+        masteryTopic={activeTopic({ "part-a": "skipped", "part-b": "submitted" })}
         isStreaming={isStreaming}
         onCopyAssistantMessage={async () => undefined}
         onRegenerateMessage={() => undefined}
         onAnswerMasteryQuestion={onAnswer}
       />
     );
-    const { rerender } = render(conversation(true));
+    const { rerender } = render(conversation(false, "another-session"));
+    expect(await screen.findByRole("button", { name: /Matching description/ })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Retry grading" })).toBeNull();
+    rerender(conversation(true));
     expect(await screen.findByRole("button", { name: "Retry grading" })).toBeDisabled();
     rerender(conversation(false));
 

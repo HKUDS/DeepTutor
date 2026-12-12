@@ -870,7 +870,7 @@ export function MasteryStudy({
                       </div>
                     )}
                     <ChatMessageList
-                      activeGroup={topic.next.session_id === state.sessionId ? topic.next.active_group : undefined}
+                      masteryTopic={topic}
                       messages={state.messages}
                       isStreaming={state.isStreaming}
                       sessionId={state.sessionId}

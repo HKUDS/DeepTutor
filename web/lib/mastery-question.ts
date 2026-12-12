@@ -64,6 +64,7 @@ export interface MasteryGradeResult {
   feedback?: string;
   confidence?: number | null;
   receiptKey?: string;
+  pathRevision?: number;
   independent?: boolean;
   results?: MasteryGradeResult[];
   /** Older complete grades omit these incremental-group fields. */
@@ -237,6 +238,7 @@ export function collectMasteryGrades(
       );
       const grade = parseGrade(payload?.result);
       if (grade) {
+        if (typeof payload?.path_revision === "number") grade.pathRevision = payload.path_revision;
         grade.receiptKey = `${event.turn_id}:${event.seq}:${event.metadata?.call_id ?? ""}`;
         for (const child of grade.results ?? []) child.receiptKey = `${grade.receiptKey}:${child.questionId}`;
         grades.set(grade.questionId, grade);

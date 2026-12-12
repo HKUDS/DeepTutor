@@ -1461,6 +1461,37 @@ class TestManualObjectiveActions:
         assert store.get_active_interaction("manual") is not None
 
     @pytest.mark.parametrize("action,body", [("override", {"mastered": True}), ("defer", {})])
+    def test_releasing_last_open_leaf_closes_partially_graded_group(
+        self, client, app, action, body
+    ):
+        store = self._path(client, app, pending=True, group=True)
+        _, partial, _ = LearningService(store).grade_interaction(
+            "manual",
+            answer="",
+            question_id="manual-question",
+            answers={"other-leaf": "A second diagram is required"},
+        )
+        assert partial.result["remaining_question_ids"] == ["leaf-question"]
+        topic = "/api/mastery-paths/topics/manual"
+        before = client.get(topic).json()
+        assert before["next"]["session_id"] == "session"
+        assert before["next"]["active_group"]["states"] == {
+            "leaf-question": "open",
+            "other-leaf": "graded",
+        }
+
+        response = client.post(f"{topic}/objectives/kp1/{action}", json=body)
+        assert response.status_code == 200, response.text
+        refreshed = client.get(topic).json()
+        assert refreshed["path_revision"] > before["path_revision"]
+        assert refreshed["next"]["pending_question"] is None
+        assert "active_group" not in refreshed["next"]
+        reloaded = LearningStore(root=app.state.learning_root)
+        assert reloaded.get_active_interaction("manual") is None
+        assert reloaded.get_interaction("manual", "manual-question").status.value == "abandoned"
+        assert [a.question_id for a in reloaded.load("manual").quiz_attempts] == ["other-leaf"]
+
+    @pytest.mark.parametrize("action,body", [("override", {"mastered": True}), ("defer", {})])
     @pytest.mark.parametrize("answered_target", [False, True])
     def test_submitted_sibling_can_be_graded_after_manual_action(
         self, client, app, action, body, answered_target

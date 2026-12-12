@@ -97,6 +97,8 @@ function OptionRow({
 
 interface MasteryQuestionCardProps {
   savedStates?: ActiveQuestionGroup["states"];
+  /** The outline closed this group after its last partial grade. */
+  released?: boolean;
   canRetrySavedAnswers?: boolean;
   masteryTurnRunning?: boolean;
   question: MasteryQuestion;
@@ -369,7 +371,7 @@ const SingleMasteryQuestionCard = memo(function SingleMasteryQuestionCard({
 
 function GroupedMasteryQuestionCard({
   question, grade, answered, skipped, onSubmit, onSkip, onChallenge, rejectionKey, savedStates,
-  canRetrySavedAnswers, masteryTurnRunning,
+  canRetrySavedAnswers, masteryTurnRunning, released,
 }: MasteryQuestionCardProps) {
   const { t } = useTranslation();
   const [answers, setAnswers] = useState<Record<string, { text: string; available: boolean }>>({});
@@ -379,7 +381,8 @@ function GroupedMasteryQuestionCard({
   const questions = question.questions ?? [];
   const acknowledgementKey = grade ? grade.receiptKey ?? JSON.stringify(grade.results ?? []) : undefined;
   const { sending, failed, submit } = useCardSubmission(onSubmit, rejectionKey, acknowledgementKey);
-  const settled = ((answered || Boolean(grade)) && grade?.complete !== false && grade?.final !== false) || skipped === true;
+  const settled = released === true || skipped === true ||
+    ((answered || Boolean(grade)) && grade?.complete !== false && grade?.final !== false);
   const locked = settled || sending || skipping || retryStatus === "sending";
   const remaining = questions.filter((part) => {
     const state = savedStates?.[part.questionId];
