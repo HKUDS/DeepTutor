@@ -4061,6 +4061,7 @@
   "The model credentials were rejected.": "Die Modell-Anmeldedaten wurden abgelehnt.",
   "The model provider was rate-limiting the requests.": "Der Modellanbieter hat die Anfragen gedrosselt.",
   "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.": "Einige Blocktypen erfordern ein optionales Paket, das nicht installiert ist. Lass diese Typen aus dem Buch weg oder installiere das zusätzliche Paket.",
+  "Animation code repair exceeded the local time limit.": "Die Reparatur des Animationscodes hat das lokal festgelegte Zeitlimit überschritten.",
   "The model provider was unreachable or timed out.": "Der Modellanbieter war nicht erreichbar oder das Zeitlimit wurde überschritten.",
   "The model returned something the block could not read.": "Das Modell hat eine Antwort geliefert, die der Block nicht lesen konnte.",
   "Loading this chapter…": "Dieses Kapitel wird geladen…",

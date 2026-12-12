@@ -4047,6 +4047,7 @@
   "The model credentials were rejected.": "Model kimlik bilgileri reddedildi.",
   "The model provider was rate-limiting the requests.": "Model sağlayıcısı istekleri hız sınırına tabi tutuyordu.",
   "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.": "Bazı blok türleri, yüklü olmayan isteğe bağlı bir paket gerektirir. Bu türleri kitaba dahil etmeyin ya da ek paketi yükleyin.",
+  "Animation code repair exceeded the local time limit.": "Animasyon kodunun onarımı yerel olarak ayarlanan süre sınırını aştı.",
   "The model provider was unreachable or timed out.": "Model sağlayıcısına ulaşılamadı veya zaman aşımına uğradı.",
   "The model returned something the block could not read.": "Model, bloğun okuyamadığı bir çıktı döndürdü.",
   "Loading this chapter…": "Bu bölüm yükleniyor…",

@@ -5838,6 +5838,7 @@
   "The model credentials were rejected.": "Les identifiants du modèle ont été refusés.",
   "The model provider was rate-limiting the requests.": "Le fournisseur du modèle limitait le débit des requêtes.",
   "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.": "Certains types de blocs nécessitent un paquet optionnel non installé. Excluez ces types du livre ou installez l’extension.",
+  "Animation code repair exceeded the local time limit.": "La correction du code de l’animation a dépassé le délai fixé localement.",
   "The model provider was unreachable or timed out.": "Le fournisseur du modèle était injoignable ou a expiré.",
   "The model returned something the block could not read.": "Le modèle a renvoyé un contenu que le bloc n’a pas pu lire.",
   "Take a whole library, or open one and pick just the lessons you mean.": "Prenez une bibliothèque entière, ou ouvrez-en une et choisissez uniquement les leçons voulues.",

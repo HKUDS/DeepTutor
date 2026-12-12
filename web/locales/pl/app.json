@@ -4060,6 +4060,7 @@
   "The model credentials were rejected.": "Dane uwierzytelniające modelu zostały odrzucone.",
   "The model provider was rate-limiting the requests.": "Dostawca modelu ograniczał częstotliwość żądań.",
   "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.": "Niektóre typy bloków wymagają opcjonalnego pakietu, który nie jest zainstalowany. Nie używaj tych typów w książce albo zainstaluj wymagany dodatek.",
+  "Animation code repair exceeded the local time limit.": "Naprawa kodu animacji przekroczyła lokalny limit czasu.",
   "The model provider was unreachable or timed out.": "Dostawca modelu był niedostępny lub przekroczono limit czasu żądania.",
   "The model returned something the block could not read.": "Model zwrócił dane, których blok nie potrafił odczytać.",
   "Loading this chapter…": "Wczytywanie tego rozdziału…",

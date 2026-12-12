@@ -35,6 +35,33 @@ logger = logging.getLogger(__name__)
 class GenerationFailure(Exception):
     """Raised by a generator to mark the block as ERROR."""
 
+    def __init__(
+        self, message: str, *, kind: str = "", diagnostics: dict[str, Any] | None = None
+    ) -> None:
+        super().__init__(message)
+        self.kind = kind
+        self.diagnostics = diagnostics
+
+
+ANIMATION_REPAIR_TIMEOUT = "animation_repair_timeout"
+
+
+def block_failure_kind(block: Block) -> str:
+    """Recognize both historical local deadline messages on persisted animation blocks."""
+    failure = block.metadata.get("failure")
+    kind = str(failure.get("kind") or "") if isinstance(failure, dict) else ""
+    if (
+        block.type == BlockType.ANIMATION
+        and kind in ("", "timeout")
+        and re.fullmatch(
+            r"animation generation failed: Code repair attempt #\d+ timed out after \d+s\."
+            r"(?: This is the local overall repair deadline \(capabilities\.math_animator\.repair_timeout\)\.)?",
+            block.error,
+        )
+    ):
+        return ANIMATION_REPAIR_TIMEOUT
+    return kind
+
 
 def _classify_failure(message: str) -> str:
     """Bucket a generator failure so the UI can say whether a retry is worth it.
@@ -69,8 +96,9 @@ def _classify_failure(message: str) -> str:
 
 def _failure_metadata(exc: Exception, source: str) -> dict[str, Any]:
     message = str(exc)
-    kind = _classify_failure(message)
-    return {
+    kind = exc.kind if isinstance(exc, GenerationFailure) else ""
+    kind = kind or _classify_failure(message)
+    failure = {
         "kind": kind,
         "message": message,
         "retryable": kind
@@ -78,12 +106,16 @@ def _failure_metadata(exc: Exception, source: str) -> dict[str, Any]:
             "json_parse",
             "empty_response",
             "timeout",
+            ANIMATION_REPAIR_TIMEOUT,
             "rate_limit",
             "provider_error",
             "generator_error",
         },
         "source": source,
     }
+    if isinstance(exc, GenerationFailure) and exc.diagnostics:
+        failure["diagnostics"] = exc.diagnostics
+    return failure
 
 
 @dataclass

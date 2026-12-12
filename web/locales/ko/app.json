@@ -1,4 +1,5 @@
 {
+  "Animation code repair exceeded the local time limit.": "애니메이션 코드 수정 시간이 로컬에서 설정한 제한 시간을 초과했습니다.",
   "Retrieved figure": "검색된 그림",
   "Scheduled task": "예약된 작업",
   "{{task}} triggered": "{{task}}이 시작되었습니다",

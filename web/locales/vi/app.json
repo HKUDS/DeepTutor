@@ -4045,6 +4045,7 @@
   "The model credentials were rejected.": "Thông tin xác thực của mô hình bị từ chối.",
   "The model provider was rate-limiting the requests.": "Nhà cung cấp mô hình đang giới hạn tốc độ yêu cầu.",
   "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.": "Một số loại khối cần gói tùy chọn chưa được cài đặt. Hãy bỏ các loại đó khỏi sách, hoặc cài gói bổ sung.",
+  "Animation code repair exceeded the local time limit.": "Quá trình sửa mã hoạt ảnh đã vượt quá thời hạn đặt trên máy này.",
   "The model provider was unreachable or timed out.": "Không kết nối được nhà cung cấp mô hình hoặc đã hết thời gian chờ.",
   "The model returned something the block could not read.": "Mô hình trả về nội dung mà khối không thể đọc được.",
   "Loading this chapter…": "Đang tải chương này…",

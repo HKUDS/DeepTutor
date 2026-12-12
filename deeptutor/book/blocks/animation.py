@@ -20,7 +20,7 @@ from deeptutor.services.manim_runtime import ManimRuntimeError, require_manim_ru
 
 from ..models import BlockType, SourceAnchor
 from ._prompts import get_book_prompt, load_book_prompts
-from .base import BlockContext, BlockGenerator, GenerationFailure
+from .base import ANIMATION_REPAIR_TIMEOUT, BlockContext, BlockGenerator, GenerationFailure
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +34,8 @@ class AnimationGenerator(BlockGenerator):
         from deeptutor.modules.catalog import require_module
 
         require_module("renderer-manim")
+        from deeptutor.agents.math_animator.retry_manager import CodeRepairTimeout
+
         try:
             manim_runtime = await asyncio.to_thread(require_manim_runtime)
         except ManimRuntimeError as exc:
@@ -100,6 +102,18 @@ class AnimationGenerator(BlockGenerator):
                 request_config=request_config,
                 attachments=[],
             )
+        except CodeRepairTimeout as exc:
+            raise GenerationFailure(
+                f"animation generation failed: {exc.trigger} {exc}",
+                kind=ANIMATION_REPAIR_TIMEOUT,
+                diagnostics={
+                    "stage": "code_repair",
+                    "cause": "local_deadline",
+                    "attempt": exc.attempt,
+                    "timeout_seconds": exc.timeout_seconds,
+                    "trigger": exc.trigger,
+                },
+            ) from exc
         except Exception as exc:
             logger.warning(f"AnimationGenerator failed: {exc}", exc_info=True)
             raise GenerationFailure(f"animation generation failed: {exc}") from exc

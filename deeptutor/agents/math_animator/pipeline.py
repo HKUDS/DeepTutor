@@ -238,11 +238,16 @@ class MathAnimatorPipeline:
                     review = await geometry_review(code, runtime=runtime)
                     if review is not None and not review.passed:
                         layout_rounds["left"] -= 1
+                        count = len(review.issues)
+                        summary = "Layout check failed."
+                        if count:
+                            summary = f"Layout check failed ({count} {'issue' if count == 1 else 'issues'})."
                         raise ManimRenderError(
                             "Layout check (before rendering) failed. "
                             + review.summary
                             + " Suggested fix: "
-                            + review.suggested_fix
+                            + review.suggested_fix,
+                            summary=summary,
                         )
                 return await render_scene(code=code, output_mode=output_mode, quality=quality)
 

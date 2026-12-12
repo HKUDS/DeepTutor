@@ -4175,6 +4175,7 @@
   "The model credentials were rejected.": "A modell hitelesítő adatait elutasították.",
   "The model provider was rate-limiting the requests.": "A modellszolgáltató korlátozta a kérések számát.",
   "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.": "Egyes blokktípusokhoz olyan választható csomag kell, amely nincs telepítve. Hagyja ki ezeket a típusokat a könyvből, vagy telepítse a kiegészítőt.",
+  "Animation code repair exceeded the local time limit.": "Az animáció kódjának javítása túllépte a helyben beállított időkorlátot.",
   "The model provider was unreachable or timed out.": "A modellszolgáltató nem volt elérhető, vagy időtúllépés történt.",
   "The model returned something the block could not read.": "A modell olyat adott vissza, amit a blokk nem tudott értelmezni.",
   "Loading this chapter…": "Fejezet betöltése…",

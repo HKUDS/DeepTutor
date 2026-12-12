@@ -4196,6 +4196,7 @@
   "The model credentials were rejected.": "The model credentials were rejected.",
   "The model provider was rate-limiting the requests.": "The model provider was rate-limiting the requests.",
   "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.": "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.",
+  "Animation code repair exceeded the local time limit.": "Animation code repair exceeded the local time limit.",
   "The model provider was unreachable or timed out.": "The model provider was unreachable or timed out.",
   "The model returned something the block could not read.": "The model returned something the block could not read.",
   "Loading this chapter…": "Loading this chapter…",

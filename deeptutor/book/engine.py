@@ -54,6 +54,7 @@ from . import progress as progress_ops
 from .agents.ideation_agent import IdeationAgent
 from .agents.source_explorer import SourceExplorer
 from .agents.spine_synthesizer import SpineSynthesizer
+from .blocks.base import ANIMATION_REPAIR_TIMEOUT, block_failure_kind
 from .compiler import BookCompiler, CompilerOptions, systemic_failure_reason
 from .errors import BookPausedError
 from .event_hub import close_book_bus, get_book_bus
@@ -1940,14 +1941,15 @@ class BookEngine:
         categories: dict[str, int] = {}
         for page in pages:
             page_counts[page.status.value] += 1
-            errors = [page.error] if page.error else []
+            causes = [_generation_error_category(page.error)] if page.error else []
             for block in page.blocks:
                 if block.status == BlockStatus.ERROR:
                     failed_blocks += 1
-                    if block.error:
-                        errors.append(block.error)
-            for error in errors:
-                category = _generation_error_category(error)
+                    if block_failure_kind(block) == ANIMATION_REPAIR_TIMEOUT:
+                        causes.append(ANIMATION_REPAIR_TIMEOUT)
+                    elif block.error:
+                        causes.append(_generation_error_category(block.error))
+            for category in causes:
                 categories[category] = categories.get(category, 0) + 1
 
         overview = self.generation_overview(book)

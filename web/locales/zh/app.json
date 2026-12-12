@@ -4196,6 +4196,7 @@
   "The model credentials were rejected.": "模型凭据被拒绝。",
   "The model provider was rate-limiting the requests.": "模型服务商在限流。",
   "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.": "有些内容块类型需要额外的可选依赖，当前没有安装。可以在生成前排除这些类型，或者安装对应的扩展。",
+  "Animation code repair exceeded the local time limit.": "动画代码修复超过了本地设置的时限。",
   "The model provider was unreachable or timed out.": "模型服务商无法访问或超时。",
   "The model returned something the block could not read.": "模型返回的内容该块无法解析。",
   "Loading this chapter…": "正在载入本章…",

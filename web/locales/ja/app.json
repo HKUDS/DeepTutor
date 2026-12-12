@@ -4046,6 +4046,7 @@
   "The model credentials were rejected.": "モデルの認証情報が拒否されました。",
   "The model provider was rate-limiting the requests.": "モデルプロバイダーがリクエストをレート制限していました。",
   "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.": "一部のブロックタイプには、インストールされていないオプションのパッケージが必要です。それらのタイプをブックから除外するか、エクストラをインストールしてください。",
+  "Animation code repair exceeded the local time limit.": "アニメーションコードの修正がローカルで設定した制限時間を超えました。",
   "The model provider was unreachable or timed out.": "モデルプロバイダーに到達できないか、タイムアウトしました。",
   "The model returned something the block could not read.": "モデルがブロックで読み取れない内容を返しました。",
   "Loading this chapter…": "この章を読み込み中…",

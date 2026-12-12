@@ -4162,6 +4162,7 @@
   "The model credentials were rejected.": "模型憑證被拒絕。",
   "The model provider was rate-limiting the requests.": "模型服務商在限流。",
   "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.": "有些內容塊型別需要額外的可選依賴，目前沒有安裝。可以在生成前排除這些型別，或者安裝對應的擴充套件。",
+  "Animation code repair exceeded the local time limit.": "動畫程式碼修復超過了本機設定的時限。",
   "The model provider was unreachable or timed out.": "模型服務商無法存取或逾時。",
   "The model returned something the block could not read.": "模型返回的內容該塊無法解析。",
   "Loading this chapter…": "正在載入本章…",
