@@ -8,6 +8,7 @@ import {
   processLatexContent,
   processMarkdownContent,
 } from "../lib/latex";
+import { normalizeMarkdownForDisplay } from "../lib/markdown-display";
 
 // ---------------------------------------------------------------------------
 // hasMarkdownMath — shared Simple/Rich renderer routing
@@ -214,6 +215,17 @@ test("display math: an unclosed $$ across a blank line cannot swallow the prose"
   const result = processMarkdownContent(input);
   assert.ok(result.includes("\\$\\$x = 1"), result);
   assert.ok(result.includes("price is 5$ tomorrow"), result);
+});
+
+test("a strict inequality inside display math survives the display pipeline", () => {
+  // The rich renderer runs HTML-tag escaping before the math pass, so
+  // `P(t<T\le … T>t)` must not be wrapped in backticks and re-read as a code
+  // span holding a formula.
+  const raw =
+    "$$h_{x+t}^{(j)}=\\lim_{h\\to 0}\\frac{P(t<T\\le t+h,\\ J=j\mid T>t)}{h}$$";
+  const result = processMarkdownContent(normalizeMarkdownForDisplay(raw));
+  assert.ok(result.includes("P(t<T\\le t+h,\\ J=j\\mid T>t)"), result);
+  assert.equal(result.match(/\$/g)?.length, 4, result);
 });
 
 // ---------------------------------------------------------------------------

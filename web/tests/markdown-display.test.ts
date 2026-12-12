@@ -532,3 +532,16 @@ test("appendWithEmphasisRepair leaves non-Chinese replies untouched", () => {
     "text**bold**",
   );
 });
+
+test("comparison operators inside maths are not mistaken for HTML tags", () => {
+  // `<T\le t+h … T>` looks like an HTML element to the unknown-tag escaper.
+  // Wrapping it in backticks puts them inside the display formula, and the
+  // math pass then turns the code span into a nested `$…$`.
+  const display =
+    "$$h_{x+t}^{(j)}=\\lim_{h\\to 0}\\frac{P(t<T\\le t+h,\\ J=j\\mid T>t)}{h}$$";
+  assert.equal(normalizeMarkdownForDisplay(display), display);
+  assert.equal(escapeUnknownHtmlTagsForDisplay(display), display);
+
+  const inline = "用 $t<T$ 表示「还没到 T」。";
+  assert.equal(normalizeMarkdownForDisplay(inline), inline);
+});
