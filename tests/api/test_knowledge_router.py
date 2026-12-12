@@ -1599,14 +1599,14 @@ def _gbk_zip_upload() -> list[tuple[str, tuple[str, bytes, str]]]:
     return [("files", ("course.zip", data, "application/zip"))]
 
 
-def _cafe_zip_upload() -> list[tuple[str, tuple[str, bytes, str]]]:
+def _cafe_zip_upload(filename: str = "cafe.zip") -> list[tuple[str, tuple[str, bytes, str]]]:
     # CP437 "café.md" with a Unicode Path field: fine by default, but the bytes
     # are valid in neither GBK nor UTF-8.
     raw = b"caf\x82.md"
     data = legacy_zip_bytes(
         [("ok.md", b"ok"), (raw, b"x")], {raw: unicode_path_field(raw, "café.md")}
     )
-    return [("files", ("cafe.zip", data, "application/zip"))]
+    return [("files", (filename, data, "application/zip"))]
 
 
 def _noop_upload_processing(monkeypatch) -> None:
@@ -1668,9 +1668,54 @@ def test_upload_rejects_zip_names_invalid_in_the_chosen_encoding(
 
     assert response.status_code == 400
     detail = response.json()["detail"]
-    assert "cafe.zip" in detail and "zip_name_encoding to 'auto'" in detail
+    assert detail.startswith(f"Some file names in 'cafe.zip' are not valid {encoding}.")
+    assert "zip_name_encoding to 'auto'" in detail
     assert sorted(p.name for p in raw.iterdir()) == ["keep.md"]
     assert manager.config["knowledge_bases"]["kb"] == entry_before
+
+
+def _ready_upload(monkeypatch, tmp_path: Path) -> "_FakeKBManager":
+    manager = _ready_kb_manager(tmp_path)
+    monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)
+    monkeypatch.setattr(knowledge_router_module, "_kb_base_dir", tmp_path / "knowledge_bases")
+    _noop_upload_processing(monkeypatch)
+    return manager
+
+
+def test_upload_with_zip_name_encoding_still_reports_a_broken_zip(
+    monkeypatch, tmp_path: Path
+) -> None:
+    _ready_upload(monkeypatch, tmp_path)
+
+    with TestClient(_build_app()) as client:
+        response = client.post(
+            "/api/knowledge-bases/kb/upload",
+            files=[("files", ("broken.zip", b"not a zip", "application/zip"))],
+            data={"zip_name_encoding": "gbk"},
+        )
+
+    assert response.status_code == 400
+    assert "'broken.zip' is not a valid zip archive" in response.json()["detail"]
+
+
+def test_upload_zip_name_encoding_does_not_suggest_auto_when_the_default_fails(
+    monkeypatch, tmp_path: Path
+) -> None:
+    # A name flagged as UTF-8 whose bytes are not UTF-8 fails every choice.
+    data = legacy_zip_bytes([("badé.md", b"x")]).replace("badé.md".encode(), b"bad\xff\xff.md")
+    manager = _ready_upload(monkeypatch, tmp_path)
+
+    with TestClient(_build_app()) as client:
+        response = client.post(
+            "/api/knowledge-bases/kb/upload",
+            files=[("files", ("odd.zip", data, "application/zip"))],
+            data={"zip_name_encoding": "gbk"},
+        )
+
+    assert response.status_code == 400
+    detail = response.json()["detail"]
+    assert "can't decode" in detail and "zip_name_encoding" not in detail
+    assert list((manager.base_dir / "kb" / "raw").iterdir()) == []
 
 
 def test_upload_rejects_an_unknown_zip_name_encoding(monkeypatch, tmp_path: Path) -> None:
@@ -1688,8 +1733,10 @@ def test_upload_rejects_an_unknown_zip_name_encoding(monkeypatch, tmp_path: Path
     assert not (manager.base_dir / "kb" / "raw" / "讲义.md").exists()
 
 
+@pytest.mark.parametrize("filename", ["cafe.zip", "CAFE.ZIP"])
+@pytest.mark.parametrize("encoding", ["gbk", "utf-8"])
 def test_create_rejects_zip_names_invalid_in_the_chosen_encoding_before_registering_kb(
-    monkeypatch, tmp_path: Path
+    monkeypatch, tmp_path: Path, encoding: str, filename: str
 ) -> None:
     manager = _FakeKBManager(tmp_path / "knowledge_bases")
     monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)
@@ -1703,12 +1750,14 @@ def test_create_rejects_zip_names_invalid_in_the_chosen_encoding_before_register
     with TestClient(_build_app()) as client:
         response = client.post(
             "/api/knowledge-bases",
-            data={"name": "kb-zip", "rag_provider": "llamaindex", "zip_name_encoding": "gbk"},
-            files=_cafe_zip_upload(),
+            data={"name": "kb-zip", "rag_provider": "llamaindex", "zip_name_encoding": encoding},
+            files=_cafe_zip_upload(filename),
         )
 
     assert response.status_code == 400
-    assert "zip_name_encoding to 'auto'" in response.json()["detail"]
+    # The name is the sanitized one, whose extension is lowercase.
+    sanitized = f"{Path(filename).stem}.zip"
+    assert response.json()["detail"].startswith(f"Some file names in '{sanitized}' are not valid")
     assert "kb-zip" not in manager.config["knowledge_bases"]
     assert not (tmp_path / "knowledge_bases" / "kb-zip").exists()
 

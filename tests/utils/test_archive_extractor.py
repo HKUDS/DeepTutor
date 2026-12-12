@@ -8,6 +8,7 @@ and the zip-bomb size/count/ratio limits.
 from __future__ import annotations
 
 from pathlib import Path
+import sys
 import zipfile
 
 import pytest
@@ -356,8 +357,13 @@ def test_default_name_encoding_matches_zipfile(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("encoding", "raw"),
-    [("gbk", GBK_NAME.encode("gbk")), ("utf-8", "课程安排.md".encode())],
-    ids=["gbk", "utf-8"],
+    [
+        ("gbk", GBK_NAME.encode("gbk")),
+        # 0x5C is the second byte of 乗, not a path separator.
+        ("gbk", "笔记乗要.md".encode("gbk")),
+        ("utf-8", "课程安排.md".encode()),
+    ],
+    ids=["gbk", "gbk-0x5c", "utf-8"],
 )
 def test_name_encoding_reads_unflagged_names(tmp_path: Path, encoding: str, raw: bytes) -> None:
     src = _legacy_zip(tmp_path / "a.zip", [(raw, b"x"), ("第一章.md", b"y")])
@@ -368,6 +374,20 @@ def test_name_encoding_reads_unflagged_names(tmp_path: Path, encoding: str, raw:
     # The flagged UTF-8 name is read as UTF-8 whatever the choice.
     assert sorted(p.name for p in result.extracted) == sorted([raw.decode(encoding), "第一章.md"])
     assert (out / raw.decode(encoding)).read_bytes() == b"x"
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="zipfile reads 0x7075 from 3.12")
+def test_unicode_path_field_still_wins_over_the_chosen_encoding(tmp_path: Path) -> None:
+    raw = GBK_NAME.encode("gbk")
+    src = _legacy_zip(
+        tmp_path / "a.zip", [(raw, b"x")], {raw: unicode_path_field(raw, "第二章.md")}
+    )
+
+    result = safe_extract_zip(
+        src, tmp_path / "out", allowed_extensions=DOC_EXTS, name_encoding="gbk"
+    )
+
+    assert [p.name for p in result.extracted] == ["第二章.md"]
 
 
 @pytest.mark.parametrize("encoding", ["gbk", "utf-8"])

@@ -394,8 +394,6 @@ def _save_zip_archive(
                 allowed_extensions=allowed_extensions or set(),
                 name_encoding=name_encoding,
             )
-        except UnicodeDecodeError as exc:
-            raise _zip_name_encoding_error(sanitized_filename, name_encoding) from exc
         except ArchiveTooLargeError as exc:
             raise HTTPException(
                 status_code=400,
@@ -446,41 +444,62 @@ def _zip_metadata_encoding(choice: object) -> str | None:
     return choice if choice in ("gbk", "utf-8") else None
 
 
-def _zip_name_encoding_error(filename: str, encoding: str | None) -> HTTPException:
-    return HTTPException(
-        status_code=400,
-        detail=(
-            f"Some file names in '{filename}' are not valid {encoding or 'auto'}. "
-            "Set zip_name_encoding to 'auto' (the default) and upload it again."
-        ),
-    )
+def _zip_names_decode(file: UploadFile, encoding: str | None) -> bool:
+    """False only when ``zipfile`` cannot decode a member name with ``encoding``."""
+    import zipfile
+
+    file.file.seek(0)
+    try:
+        with zipfile.ZipFile(file.file, metadata_encoding=encoding):
+            return True
+    except UnicodeDecodeError:
+        return False
+    except Exception:
+        # Not a naming problem: extraction reports it as it always has.
+        return True
+    finally:
+        file.file.seek(0)
 
 
-def _check_zip_name_encoding(files: list[UploadFile], encoding: str | None) -> None:
+def _check_zip_name_encoding(
+    files: list[UploadFile], validated: list[dict[str, Any]], encoding: str | None
+) -> None:
     """Reject a ``.zip`` whose member names do not decode in ``encoding``.
 
-    Runs with the other batch checks, before the KB is touched. ``zipfile``
-    decodes every name when it opens the archive, so a mismatch fails there,
-    even for a member whose Unicode Path field holds the right name.
+    ``validated`` is :func:`_validate_upload_batch`'s result for ``files``.
+    This runs with those checks, before the KB is touched. ``zipfile`` decodes
+    every name when it opens the archive, so a mismatch fails there, even for
+    a member whose Unicode Path field holds the right name. An archive the
+    default reading cannot open either (a UTF-8-flagged name that is not
+    UTF-8) is left to extraction, since switching to ``auto`` would not help.
     """
     if encoding is None:
         return
-    import zipfile
-
-    for file in files:
-        filename = file.filename or "upload"
+    for file, entry in zip(files, validated, strict=True):
+        filename = str(entry["sanitized_filename"])
         if Path(filename).suffix.lower() != ".zip":
             continue
-        file.file.seek(0)
-        try:
-            with zipfile.ZipFile(file.file, metadata_encoding=encoding):
-                pass
-        except UnicodeDecodeError as exc:
-            raise _zip_name_encoding_error(filename, encoding) from exc
-        except zipfile.BadZipFile:
-            pass  # extraction reports it with the usual message
-        finally:
-            file.file.seek(0)
+        if not _zip_names_decode(file, encoding) and _zip_names_decode(file, None):
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Some file names in '{filename}' are not valid {encoding}. "
+                    "Set zip_name_encoding to 'auto' (the default) and upload it again."
+                ),
+            )
+
+
+async def _check_zip_name_encoding_off_loop(
+    files: list[UploadFile], validated: list[dict[str, Any]], encoding: str | None
+) -> None:
+    """:func:`_check_zip_name_encoding` on a worker thread.
+
+    Opening an archive parses its whole central directory, which is too slow
+    for the event loop on a large upload (#777).
+    """
+    if encoding is None:
+        return
+    await asyncio.to_thread(_check_zip_name_encoding, files, validated, encoding)
 
 
 # Folder organization is purely a human-facing layout: folders are real
@@ -3686,9 +3705,11 @@ async def upload_files(
         # validated against ``allowed_extensions`` during extraction and the
         # archive itself is never indexed (``safe_extract_zip`` skips ``.zip``).
         upload_extensions = allowed_extensions | {".zip"} if allowed_extensions else set()
-        _validate_upload_batch(files, allowed_extensions=upload_extensions, rel_paths=rel_paths)
+        validated = _validate_upload_batch(
+            files, allowed_extensions=upload_extensions, rel_paths=rel_paths
+        )
         name_encoding = _zip_metadata_encoding(zip_name_encoding)
-        _check_zip_name_encoding(files, name_encoding)
+        await _check_zip_name_encoding_off_loop(files, validated, name_encoding)
         uploaded_files, uploaded_file_paths = await _save_uploaded_files_off_loop(
             files,
             raw_dir,
@@ -3894,8 +3915,10 @@ async def _create_knowledge_base_owned(
                 )
         _enforce_provider_formats(rag_provider, files)
         allowed_extensions = FileTypeRouter.accepted_upload_extensions()
-        _validate_upload_batch(files, allowed_extensions=allowed_extensions, rel_paths=rel_paths)
-        _check_zip_name_encoding(files, zip_name_encoding)
+        validated = _validate_upload_batch(
+            files, allowed_extensions=allowed_extensions, rel_paths=rel_paths
+        )
+        await _check_zip_name_encoding_off_loop(files, validated, zip_name_encoding)
 
         logger.info(f"Creating KB: {name} (provider={rag_provider})")
         task_id = _build_unique_task_id("kb_init", name)
