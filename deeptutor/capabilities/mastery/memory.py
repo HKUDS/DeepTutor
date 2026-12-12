@@ -65,6 +65,13 @@ _REQUEST_RESERVE = 64
 _SNAPSHOT_HEADROOM = 2
 
 
+# Memory note for exchanges too large to fold into one memory request.
+_RECALL_ONLY_NOTE = (
+    "Exchanges too large to summarize; their details were not reviewed for this "
+    "memory. Use read_source with these archive IDs when they are relevant."
+)
+
+
 class MemoryTruncated(ValueError):
     """The provider cut the tutoring memory off at its output limit."""
 
@@ -153,6 +160,40 @@ def _memory_archive_ids(memory: str) -> set[str]:
         if isinstance(entry, dict)
     ]
     return {s for ids in lists if isinstance(ids, list) for s in ids if isinstance(s, str)}
+
+
+def _recall_only_memory(previous: str, exchange_id: str) -> str:
+    """Keep the prior memory and cite one exchange too large to summarize."""
+    try:
+        data = json.loads(previous) if previous else None
+    except ValueError:
+        data = None
+    if not (
+        isinstance(data, dict)
+        and data.get("version") == 1
+        and all(isinstance(data.get(section), list) for section in _SECTIONS)
+    ):
+        data = {"version": 1, **{section: [] for section in _SECTIONS}}
+        if previous:
+            # Legacy prose memory has no archive IDs to cite.
+            data["learner_state"].append({"note": previous, "archive_ids": []})
+    data["covered_archive_ids"] = [exchange_id]
+    # One shared entry, so a run of oversized exchanges adds only their IDs.
+    entry = next(
+        (
+            item
+            for item in data["teaching_history"]
+            if isinstance(item, dict)
+            and item.get("note") == _RECALL_ONLY_NOTE
+            and isinstance(item.get("archive_ids"), list)
+        ),
+        None,
+    )
+    if entry is None:
+        data["teaching_history"].append({"note": _RECALL_ONLY_NOTE, "archive_ids": [exchange_id]})
+    elif exchange_id not in entry["archive_ids"]:
+        entry["archive_ids"].append(exchange_id)
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
 
 
 def _memory_tokens(messages, summary):
@@ -244,9 +285,15 @@ class MasteryContextBuilder(ContextBuilder):
                 start = middle
             else:
                 end = middle - 1
-        # Not even the oldest exchange fits: _summarize() sends nothing, and the
-        # exchange stays in exact recall without moving the watermark.
-        self._fold_skipped = bool(groups) and start == 0
+        if groups and start == 0:
+            if groups[0] and "id" in groups[0][-1]:
+                # Not even the oldest exchange fits one memory request. Fold it
+                # alone: _summarize() cites it for exact recall instead of sending
+                # it, so it does not hold the watermark on every later turn (#3361).
+                self._fold_oversized = archive_id(groups[0])
+                start = 1
+            else:
+                self._fold_skipped = True
         folded = sum(len(group) for group in groups[:start])
         return older[:folded], older[folded:] + recent
 
@@ -263,6 +310,7 @@ class MasteryContextBuilder(ContextBuilder):
         self._fold_budget = self._history_budget(kwargs.get("llm_config"))
         self._snapshot_headroom = self._headroom(kwargs.get("llm_config"))
         self._fold_skipped = False
+        self._fold_oversized = ""
         # The store enforces the active user/session and the selected ancestor
         # chain. No filesystem path, arbitrary session selector, or global search.
         rows = without_current_message(
@@ -345,12 +393,35 @@ class MasteryContextBuilder(ContextBuilder):
             + STATE_REFERENCE_NOTICE
         )
 
+    def _bounded_recall_memory(self, exchange_id: str, summary_budget: int) -> str:
+        """Cite an oversized exchange only if the prior notes still fit with it.
+
+        The citation must never displace learner notes: build() drops a memory
+        over half the plan, and stored memory has the same hard cap as a
+        summarized one. When the citation does not fit, keep the prior memory
+        unchanged; the exchange stays reachable through read_source.
+        """
+        previous = getattr(self, "_summary_prior", "")
+        cited = _recall_only_memory(previous, exchange_id)
+        if not previous:
+            return cited
+        plan = getattr(self, "_fold_budget", None)
+        fits = count_tokens(cited) <= min(int(summary_budget * 1.5), 6144) and (
+            plan is None or self._model_tokens([], cited) <= plan // 2
+        )
+        return cited if fits else previous
+
     async def _summarize(self, *, replay_request=None, source_text, summary_budget, **kwargs):
         if getattr(self, "_fold_skipped", False):
             # Sending the exchange whole would exceed the plan, and splitting it
             # would cut tool-call/result pairs. The answer reads it through
             # exact recall; ContextBuilder keeps the watermark where it is.
             raise ValueError("Tutoring memory: oldest archived exchange exceeds the history plan")
+        oversized = getattr(self, "_fold_oversized", "")
+        if oversized:
+            # No model call: the exchange is too large to send, and its details
+            # stay available through read_source.
+            return self._bounded_recall_memory(oversized, summary_budget), []
         rows = (replay_request or {}).get("rows", getattr(self, "_summary_rows", []))
         groups = [g for g in history_groups(rows) if g and "id" in g[-1]]
         expected = {archive_id(g) for g in groups}
