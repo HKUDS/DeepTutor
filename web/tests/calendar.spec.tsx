@@ -5,7 +5,7 @@ import CalendarRuntime from '@/features/calendar/components/CalendarRuntime'
 import TaskBoardRuntime from '@/components/tasks/TaskBoardRuntime'
 import { DEFAULT_TASK_COLORS } from '@/lib/task-board-api'
 import { dateKey, addDays, addMonths, monthWeeks } from '@/features/calendar/model/dates'
-import { buildRule, parseRule } from '@/features/calendar/model/recurrence'
+import { buildRule, changeFrequency, parseRule } from '@/features/calendar/model/recurrence'
 import { layoutDay } from '@/features/calendar/model/layout'
 import { draftFromOccurrence, draftToInput } from '@/features/calendar/model/draft'
 import type { Occurrence } from '@/features/calendar/transport/api'
@@ -292,4 +292,16 @@ describe('calendar models', () => {
     }
     expect(draftToInput(draftFromOccurrence(occurrence)).tzid).toBe('Europe/Berlin')
   })
+})
+
+
+it('drops weekly BYDAY when the editor switches to monthly or yearly', () => {
+  const weekly = parseRule('FREQ=WEEKLY;BYDAY=TH')!
+  const monthly = changeFrequency(weekly, 'MONTHLY')
+  expect(monthly.byDay).toEqual([])
+  expect(buildRule(monthly, false)).toBe('FREQ=MONTHLY')
+
+  const yearly = changeFrequency(weekly, 'YEARLY')
+  expect(yearly.byDay).toEqual([])
+  expect(buildRule(yearly, false)).toBe('FREQ=YEARLY')
 })

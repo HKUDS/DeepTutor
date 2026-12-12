@@ -14,6 +14,24 @@ export type RepeatEnd =
 /** Indexed like `Date.getDay()`: Sunday first. */
 export const WEEKDAY_CODES = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'] as const
 
+/** Change frequency without leaking weekly BYDAY into monthly/yearly rules.
+ *
+ *  The editor keeps ``byDay`` when switching preset, but a MONTHLY rule with
+ *  BYDAY means "every named weekday in the month" to dateutil — not "day 10
+ *  every month". Imported rules can still carry BYDAY; only an editor change
+ *  clears it when leaving WEEKLY.
+ */
+export function changeFrequency(
+  rule: RecurrenceRule,
+  freq: Frequency,
+): RecurrenceRule {
+  return {
+    ...rule,
+    freq,
+    byDay: freq === 'WEEKLY' ? rule.byDay : [],
+  }
+}
+
 export interface RecurrenceRule {
   freq: Frequency
   interval: number
