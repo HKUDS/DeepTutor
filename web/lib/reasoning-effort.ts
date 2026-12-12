@@ -114,9 +114,16 @@ function isAnthropic(provider: string): boolean {
   return provider === "anthropic" || provider === "custom_anthropic";
 }
 
+const GLM5_MULTI_LEVEL_MODELS = new Set([
+  "glm-5.3",
+  "glm-5.3-flash",
+  "glm-5.3-flashx",
+  "glm-5.4",
+]);
+
 function isGlm53(modelName: string): boolean {
   const modelId = modelName.slice(modelName.lastIndexOf("/") + 1);
-  return modelId === "glm-5.3" || modelId === "glm-5.3-flash";
+  return GLM5_MULTI_LEVEL_MODELS.has(modelId);
 }
 
 function isMinimalOffProvider(provider: string): boolean {

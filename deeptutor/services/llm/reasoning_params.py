@@ -23,11 +23,12 @@ _THINKING_STYLE_MAP = {
 # provider-native thinking controls for backwards compatibility; OpenRouter
 # receives the canonical ``none`` value below.
 THINKING_OFF_EFFORTS = frozenset({"none", "minimal", "minimum"})
-_GLM53_MODELS = frozenset({"glm-5.3", "glm-5.3-flash"})
+_GLM53_MODELS = frozenset({"glm-5.3", "glm-5.3-flash", "glm-5.3-flashx", "glm-5.4"})
+_GLM53_EXCLUDED_PROVIDERS = frozenset({"openrouter"})
 
 
 def is_glm53_model(model_name: str) -> bool:
-    """Whether *model_name* is an exact documented GLM-5.3 always-thinking model."""
+    """Whether *model_name* is an exact documented GLM-5.3/5.4 always-thinking model."""
     model_id = model_name.strip().lower().rsplit("/", 1)[-1]
     return model_id in _GLM53_MODELS
 
@@ -229,15 +230,13 @@ def build_openai_compatible_reasoning_kwargs(
         minimax = minimax_reasoning_kwargs(model_name, (reasoning_effort or "").strip().lower())
         if minimax is not None:
             return minimax
-    if provider_name.replace("-", "_") in {
-        "zhipu",
-        "custom",
-        "openai_compatible",
-    } and is_glm53_model(model_name):
-        # GLM-5.3 / GLM-5.3-Flash always think and use multi-level reasoning_effort
-        # (low/high/max), defaulting to max when omitted. Map explicit thinking-off
-        # requests to "low" rather than omitting the field or sending
-        # thinking.type=disabled (which is rejected with HTTP 400).
+    if provider_name not in _GLM53_EXCLUDED_PROVIDERS and is_glm53_model(model_name):
+        # GLM-5.4 / GLM-5.3 / GLM-5.3-Flash / GLM-5.3-FlashX always think and use
+        # multi-level reasoning_effort (low/high/max), defaulting to max when
+        # omitted. Map explicit thinking-off requests to "low" rather than omitting
+        # the field or sending thinking.type=disabled (which is rejected with HTTP
+        # 400). Using an exclusion set (currently only openrouter) also protects
+        # custom endpoints where spec is None (provider_name == "").
         effort = (reasoning_effort or "").strip().lower()
         if effort in THINKING_OFF_EFFORTS:
             return {"reasoning_effort": "low"}
