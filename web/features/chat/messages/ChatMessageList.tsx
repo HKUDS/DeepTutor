@@ -2268,6 +2268,8 @@ export const ChatMessageList = memo(function ChatMessageList({
           Boolean(pairedUserMessage) &&
           (!pairedUserMessage?.capability ||
             pairedUserMessage?.capability === "chat") &&
+          !pairedUserMessage?.failedSubmission &&
+          !pairedUserMessage?.orphanedFailedTurn &&
           (showActions || terminalErrorRetryable);
         const showResend =
           !isStreaming &&
