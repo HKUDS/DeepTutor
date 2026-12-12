@@ -40,10 +40,24 @@ export function separateMarkdownTables(content: string): string {
   if (!content || !content.includes("|")) return content;
   const lines = String(content).split("\n");
   const out: string[] = [];
+  let fence: string | null = null;
 
   for (let i = 0; i < lines.length; i++) {
-    out.push(lines[i]);
-    if (!isTableDelimiterRow(lines[i]) || i === 0 || !lines[i - 1].includes("|"))
+    const line = lines[i];
+    const openingFence = /^\s*(`{3,}|~{3,})/.exec(line);
+    if (fence) {
+      out.push(line);
+      if (openingFence && line.trim().startsWith(fence)) fence = null;
+      continue;
+    }
+    if (openingFence) {
+      fence = openingFence[1];
+      out.push(line);
+      continue;
+    }
+
+    out.push(line);
+    if (!isTableDelimiterRow(line) || i === 0 || !lines[i - 1].includes("|"))
       continue;
 
     // Consume the body rows that visibly belong to this table.
