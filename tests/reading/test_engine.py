@@ -36,7 +36,7 @@ from deeptutor.reading.extract import (
     split_into_sections,
 )
 from deeptutor.reading.models import MAX_TEXT_SELECTOR_CHARS, parse_text_selectors
-from deeptutor.reading.search import normalise, search_units, terms_of
+from deeptutor.reading.search import locate_quote, normalise, search_units, terms_of
 from deeptutor.utils.document_images import MAX_INLINE_IMAGE_EDGE
 from tests.docx_math_fixture import (
     EXPECTED_EQUATION_PARAGRAPHS,
@@ -1121,6 +1121,26 @@ def test_search_marks_truncation_when_more_hits_exist() -> None:
 
     assert len(result.hits) == 3
     assert result.truncated is True
+
+
+def test_search_offsets_index_the_original_text_when_lowercasing_grows_it() -> None:
+    # "İ".lower() is two characters, so offsets found in the lowered text drift.
+    text = "İstanbul İzmir " * 20 + "ferry needle tail"
+    expected = text.index("needle")
+
+    assert locate_quote(text, "Needle") == expected
+    exact = search_units([(1, text)], "needle")
+    assert exact.mode == "exact"
+    assert exact.hits[0].offset == expected
+    assert "needle" in exact.hits[0].snippet
+    terms = search_units([(1, text)], "needle schedule")
+    assert terms.mode == "terms"
+    assert terms.hits[0].offset == expected
+    assert "needle" in terms.hits[0].snippet
+    loose = search_units([(1, text)], "ferry, needle")
+    assert loose.mode == "normalised"
+    assert loose.hits[0].offset == text.index("ferry")
+    assert "needle" in loose.hits[0].snippet
 
 
 # ---------------------------------------------------------------------------

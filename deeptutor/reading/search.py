@@ -136,8 +136,25 @@ def locate_quote(text: str, quote: str) -> int:
         return -1
     direct = text.lower().find(quote.lower())
     if direct >= 0:
-        return direct
+        return _original_offset(text, direct)
     return normalise(text).find(normalise(quote))
+
+
+def _original_offset(text: str, lowered_offset: int) -> int:
+    """Map an offset in ``text.lower()`` back to ``text``.
+
+    Lowercasing can lengthen a string ("İ" becomes two characters), so an
+    offset found in the lowered text overshoots the original after such a
+    character.
+    """
+    if len(text.lower()) == len(text):
+        return lowered_offset
+    consumed = 0
+    for index, char in enumerate(text):
+        if consumed >= lowered_offset:
+            return index
+        consumed += len(char.lower())
+    return len(text)
 
 
 def _literal_hits(
@@ -159,7 +176,11 @@ def _literal_hits(
         # Snippet always comes from the ORIGINAL text: a normalised offset does
         # not index the original, so for that layer we anchor on the first term
         # instead of trusting the position.
-        anchor = position if mode == "exact" else _first_term_offset(text, needle)
+        anchor = (
+            _original_offset(text, position)
+            if mode == "exact"
+            else _first_term_offset(text, needle)
+        )
         hits.append(
             SearchHit(
                 locator=locator,
@@ -188,7 +209,7 @@ def _term_hits(
         present = [term for term in query_terms if term in lowered]
         if not present:
             continue
-        anchor = min(lowered.find(term) for term in present)
+        anchor = _original_offset(text, min(lowered.find(term) for term in present))
         scored.append(
             (
                 len(present),
@@ -212,7 +233,7 @@ def _first_term_offset(text: str, needle: str) -> int:
     for term in terms_of(needle):
         found = lowered.find(term)
         if found >= 0:
-            return found
+            return _original_offset(text, found)
     return 0
 
 
