@@ -8,6 +8,7 @@ import {
   Keyboard,
   Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -18,6 +19,7 @@ import { Screen } from '../components/Screen';
 import { useTheme } from '../theme/useTheme';
 import { newCommandId } from '@/contracts/parse/turn-command';
 
+export type StudyPage = '精通之路' | '知识库管理';
 type Item = { id: string; name: string; files: string[] };
 type Store = {
   paths: Item[];
@@ -28,11 +30,31 @@ type Store = {
   listMode?: boolean;
 };
 const storageKey = 'deeptutor.local-study.v1';
-export function StudyHub({ close }: { close: () => void }) {
+
+export function StudyHub({
+  page = '知识库管理',
+  close,
+  start,
+}: {
+  page?: StudyPage;
+  close: () => void;
+  start?: (text: string) => void;
+}) {
+  const theme = useTheme();
+  const library = page === '知识库管理';
   const [store, setStore] = useState<Store>({ paths: [], folders: [] });
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
+  const [name, setName] = useState('');
+  const [creating, setCreating] = useState(false);
   const lock = useRef(false);
+  const items = store.paths;
+  const ink = { color: theme.text };
+  const card = [
+    styles.card,
+    { backgroundColor: theme.surface, borderColor: theme.border },
+  ];
+
   useEffect(() => {
     AsyncStorage.getItem(storageKey)
       .then(raw => {
@@ -41,10 +63,12 @@ export function StudyHub({ close }: { close: () => void }) {
       })
       .catch(() => setError('读取本机资料失败，请重新打开。'));
   }, []);
+
   async function save(next: Store) {
     await AsyncStorage.setItem(storageKey, JSON.stringify(next));
     setStore(next);
   }
+
   async function run(action: () => Promise<void>) {
     if (lock.current || !ready) return;
     lock.current = true;
@@ -58,26 +82,193 @@ export function StudyHub({ close }: { close: () => void }) {
     }
   }
 
+  function back() {
+    setError('');
+    if (creating) {
+      setCreating(false);
+      setName('');
+    } else close();
+  }
+
+  function add() {
+    const title = name.trim();
+    if (!title) return;
+    if (items.some(item => item.name === title)) {
+      setError('名称已存在');
+      return;
+    }
+    run(async () => {
+      const item = { id: newCommandId(), name: title, files: [] };
+      await save({ ...store, paths: [item, ...items] });
+      setCreating(false);
+      setName('');
+    });
+  }
+
+  function open(item: Item) {
+    run(async () => {
+      await save({ ...store, recent: item.id });
+      start?.(
+        '请带我学习「' + item.name + '」，从基础概念开始，结合例子讲解。',
+      );
+    });
+  }
+
+  if (library)
+    return (
+      <Library
+        store={store}
+        save={save}
+        close={close}
+        ready={ready}
+        error={error}
+        report={setError}
+        run={run}
+      />
+    );
+
   return (
-    <Library
-      store={store}
-      save={save}
-      close={close}
-      ready={ready}
-      error={error}
-      report={setError}
-      run={run}
-    />
+    <Modal visible animationType="slide" onRequestClose={back}>
+      <Screen>
+        <View style={styles.header}>
+          <Pressable
+            accessibilityLabel="返回"
+            accessibilityRole="button"
+            onPress={back}
+            style={styles.icon}
+          >
+            <StudyIcon name="back" />
+          </Pressable>
+          <Text
+            numberOfLines={1}
+            style={[styles.heading, styles.center, styles.fill, ink]}
+          >
+            {page}
+          </Text>
+          {!creating ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="新建学习路径"
+              style={styles.icon}
+              disabled={!ready}
+              onPress={() => setCreating(true)}
+            >
+              <StudyIcon name="plus" color={theme.primary} />
+            </Pressable>
+          ) : (
+            <View style={styles.icon} />
+          )}
+        </View>
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.body}
+        >
+          {error ? <Text style={{ color: theme.error }}>{error}</Text> : null}
+          {creating ? (
+            <>
+              <TextInput
+                autoFocus
+                accessibilityLabel="名称"
+                placeholder="学习主题"
+                placeholderTextColor={theme.muted}
+                maxLength={80}
+                style={[
+                  styles.input,
+                  ink,
+                  { backgroundColor: theme.secondary },
+                ]}
+                value={name}
+                onChangeText={setName}
+                onSubmitEditing={add}
+              />
+              <Pressable
+                accessibilityRole="button"
+                disabled={!name.trim()}
+                onPress={add}
+                style={card}
+              >
+                <Text
+                  style={[
+                    styles.center,
+                    { color: name.trim() ? theme.primary : theme.muted },
+                  ]}
+                >
+                  创建
+                </Text>
+              </Pressable>
+            </>
+          ) : (
+            <>
+              <Text style={[styles.heading, ink]}>学习</Text>
+              {items.map(item => (
+                <Pressable
+                  accessibilityRole="button"
+                  key={item.id}
+                  onPress={() => open(item)}
+                  style={[card, styles.row]}
+                >
+                  <View style={styles.fill}>
+                    <Text style={[styles.title, ink]}>{item.name}</Text>
+                  </View>
+                  {item.id === store.recent ? (
+                    <Text style={{ color: theme.primary }}>上次选择</Text>
+                  ) : (
+                    <StudyIcon name="next" color={theme.muted} />
+                  )}
+                </Pressable>
+              ))}
+              {!items.length && ready ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setCreating(true)}
+                  style={[card, styles.import]}
+                >
+                  <StudyIcon name="plus" color={theme.primary} />
+                  <Text style={[styles.title, ink]}>添加学习路径</Text>
+                </Pressable>
+              ) : null}
+            </>
+          )}
+        </ScrollView>
+      </Screen>
+    </Modal>
   );
 }
+
 const styles = StyleSheet.create({
+  fill: { flex: 1, gap: 8 },
+  center: { textAlign: 'center' },
+  header: {
+    paddingHorizontal: 8,
+    minHeight: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  icon: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  body: { padding: 16, gap: 14 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  heading: { fontSize: 21, fontWeight: '700' },
+  title: { fontSize: 17, fontWeight: '600' },
+  card: { borderRadius: 16, borderWidth: 1, padding: 18, gap: 20 },
   input: {
     paddingHorizontal: 18,
     minHeight: 46,
     borderRadius: 24,
     fontSize: 16,
   },
+  import: {
+    alignItems: 'center',
+    borderStyle: 'dashed',
+    gap: 10,
+    paddingVertical: 28,
+  },
 });
+
 type Entry = { id: string; name: string; parent: string; folder?: boolean };
 function Library({
   store,
