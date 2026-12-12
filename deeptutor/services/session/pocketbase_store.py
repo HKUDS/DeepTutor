@@ -1648,13 +1648,27 @@ class PocketBaseSessionStore:
         self, session_id: str, leaf_message_id: int | str | None = None
     ) -> list[dict[str, Any]]:
         messages = await self.get_messages(session_id)
-        if isinstance(leaf_message_id, str):
-            for index, message in enumerate(messages):
-                if message["id"] == leaf_message_id:
-                    messages = messages[: index + 1]
-                    break
+        if leaf_message_id is not None:
+            leaf = str(leaf_message_id)
+            if any(row.get("parent_message_id") is not None for row in messages):
+                # A chronological prefix also includes discarded edits. Follow
+                # only this session's ancestors, stopping at broken links or cycles.
+                remaining = {str(row["id"]): row for row in messages}
+                chain = []
+                current = remaining.pop(leaf, None)
+                while current is not None:
+                    chain.append(current)
+                    parent = current.get("parent_message_id")
+                    current = remaining.pop(str(parent), None) if parent is not None else None
+                messages = chain[::-1]
             else:
-                return []
+                # Older sessions recorded no parent pointers at all.
+                for index, message in enumerate(messages):
+                    if str(message["id"]) == leaf:
+                        messages = messages[: index + 1]
+                        break
+                else:
+                    return []
         return [
             {
                 "id": m["id"],

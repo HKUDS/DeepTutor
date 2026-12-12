@@ -817,6 +817,44 @@ async def test_restored_tutor_thread_does_not_keep_a_deleted_source_message(fake
         assert preferences["retained"] == "value"
 
 
+async def test_pb_context_follows_only_the_selected_branch(fake_pb) -> None:
+    store = PocketBaseSessionStore()
+    with as_user("alice"):
+        sid = "s_branches"
+        await store.create_session(session_id=sid, title=sid)
+        root = await store.add_message(sid, "user", "root")
+        answer = await store.add_message(sid, "assistant", "answer", parent_message_id=root)
+        old = await store.add_message(sid, "user", "old", parent_message_id=answer)
+        await store.add_message(sid, "assistant", "discarded", parent_message_id=old)
+        edit = await store.add_message(sid, "user", "edit", parent_message_id=answer)
+        leaf = await store.add_message(sid, "assistant", "new", parent_message_id=edit)
+
+        rows = await store.get_messages_for_context(sid, leaf)
+        assert [row["id"] for row in rows] == [root, answer, edit, leaf]
+        assert len(await store.get_messages_for_context(sid)) == 6
+        assert await store.get_messages_for_context(sid, "missing") == []
+
+        # A malformed back edge must not cause repeated context or an infinite walk.
+        fake_pb.collection("messages").update(
+            str(root), {"metadata_json": {"_parent_message_id": leaf}}
+        )
+        rows = await store.get_messages_for_context(sid, leaf)
+        assert [row["id"] for row in rows] == [root, answer, edit, leaf]
+
+
+async def test_pb_context_keeps_legacy_prefix_without_parent_links(fake_pb) -> None:
+    store = PocketBaseSessionStore()
+    with as_user("alice"):
+        sid = "s_legacy"
+        await store.create_session(session_id=sid, title=sid)
+        first = await store.add_message(sid, "user", "first")
+        second = await store.add_message(sid, "assistant", "second")
+        await store.add_message(sid, "user", "third")
+        rows = await store.get_messages_for_context(sid, second)
+        assert [row["id"] for row in rows] == [first, second]
+        assert await store.get_messages_for_context(sid, "missing") == []
+
+
 # ----------------------------------------------------------------------
 # Turn deletion (PocketBase string ids)
 # ----------------------------------------------------------------------
