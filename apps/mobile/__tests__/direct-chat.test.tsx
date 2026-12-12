@@ -353,3 +353,88 @@ test('mastery paths persist locally, mark recent selection and launch guided cha
   expect(screen.getByText('上次选择')).toBeTruthy();
   expect(askModel).not.toHaveBeenCalled();
 });
+
+test('structured practice handles single, multi and blank questions with durable resume and path ratings', async () => {
+  jest.mocked(SecureStore.getItemAsync).mockResolvedValue(
+    JSON.stringify({
+      endpoint: 'https://model.example/v1/chat/completions',
+      model: 'example-model',
+      key: 'test-secret',
+    }),
+  );
+  renderApp();
+  await act(async () => {});
+  const open = async (page: string) => {
+    fireEvent.press(screen.getByLabelText('历史会话'));
+    await act(async () => {
+      fireEvent.press(screen.getByText(page));
+    });
+  };
+  await open('精通之路');
+  fireEvent.press(screen.getByLabelText('新建学习路径'));
+  fireEvent.changeText(screen.getByLabelText('名称'), '等差数列');
+  await act(async () => {
+    fireEvent.press(screen.getByText('创建'));
+  });
+  expect(screen.getByLabelText('未测评')).toBeTruthy();
+  await act(async () => {
+    fireEvent.press(screen.getByText('练习'));
+  });
+  const questions = [
+    {
+      type: 'single',
+      stem: '若 2x + 3 = 11，求 x 的值。',
+      options: ['2', '3', '4', '5'],
+      answer: ['C'],
+      explanation: '两边同时减去 3，再除以 2，得到 x = 4。',
+    },
+    {
+      type: 'multi',
+      stem: '下列哪些数满足 x² = 9？',
+      options: ['3', '−3', '9', '0'],
+      answer: ['A', 'B'],
+      explanation: '3 和 −3 的平方都是 9。',
+    },
+    {
+      type: 'blank',
+      stem: '已知 3x = 18，则 x = ____。',
+      options: [],
+      answer: ['6'],
+      explanation: '等式两边同时除以 3，得到 x = 6。',
+    },
+  ];
+  jest
+    .mocked(askModel)
+    .mockImplementationOnce(async (_config, _messages, _signal, onText) =>
+      onText(JSON.stringify(questions)),
+    );
+  const press = async (label: string) => {
+    await act(async () => {
+      fireEvent.press(screen.getByText(label));
+    });
+  };
+  const tap = async (label: string) => {
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText(label));
+    });
+  };
+  expect(screen.getByLabelText('题目数量').props.value).toBe('10');
+  fireEvent.changeText(screen.getByLabelText('题目数量'), '3');
+  await press('等差数列');
+  expect(screen.queryByText(questions[0].explanation)).toBeNull();
+  await tap('C 4');
+  await tap('返回');
+  await press('等差数列');
+  expect(screen.getByText('2/3')).toBeTruthy();
+  await tap('A 3');
+  await tap('B −3');
+  await press('下一题');
+  fireEvent.changeText(screen.getByLabelText('填写答案'), '7');
+  await press('完成练习');
+  expect(screen.getByText('答案解析')).toBeTruthy();
+  expect(screen.getByText(/本组答对 2/)).toBeTruthy();
+  await tap('返回');
+  expect(screen.getByLabelText('3 个香蕉')).toBeTruthy();
+  expect(askModel).toHaveBeenCalledTimes(1);
+  expect(await AsyncStorage.getItem('deeptutor:direct-history:v1')).toBeNull();
+});
