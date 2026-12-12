@@ -24,6 +24,7 @@
     "expo-font": "~57.0.4",
     "expo-linking": "~57.0.14",
     "expo-router": "~57.0.32",
+    "expo-secure-store": "~57.0.4",
     "expo-status-bar": "~57.0.1",
     "highlight.js": "11.12.0",
     "markdown-it": "15.0.3",
