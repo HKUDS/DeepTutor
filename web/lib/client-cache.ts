@@ -76,3 +76,8 @@ export function invalidateClientCache(prefix: string): void {
     }
   }
 }
+
+/** Drop every cached response, e.g. when the authenticated account changes. */
+export function clearClientCache(): void {
+  clientCache.clear();
+}
