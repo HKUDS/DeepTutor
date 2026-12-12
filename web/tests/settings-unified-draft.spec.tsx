@@ -688,9 +688,16 @@ it("keeps a configured repair timeout in the draft across remounts and applies i
   expect(resources.capabilities.math_animator.repair_timeout).toBe(420);
   view.unmount();
   const restored = render(<App page="capabilities" />);
-  expect(await screen.findByRole("spinbutton", { name: "Code repair timeout per attempt (seconds)" })).toHaveValue(600);
-  await act(() => settings.applyCatalog());
-  expect(settings.draftState).toBe("clean");
+  await ready();
+  // The provider restores the draft independently of the page loading its controls.
+  await waitFor(() => {
+    expect(settings.draftState).toBe("saved");
+    expect(screen.getByRole("spinbutton", { name: "Code repair timeout per attempt (seconds)" })).toHaveValue(600);
+  });
+  fireEvent.click(screen.getByText("Apply changes"));
+  await waitFor(() => expect(settings.draftState).toBe("clean"));
+  expect(writes("/api/capabilities/settings")).toHaveLength(1);
+  expect(stored).toBeNull();
   expect(resources.capabilities.math_animator.repair_timeout).toBe(600);
   restored.unmount();
   render(<App page="capabilities" />);
