@@ -1,0 +1,213 @@
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SecureStore from 'expo-secure-store';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import type { ReactNode } from 'react';
+import { DirectChat } from '../src/screens/DirectChat';
+import { askModel } from '../src/services/directModel';
+
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
+jest.mock('expo-secure-store', () => ({
+  getItemAsync: jest.fn(),
+  setItemAsync: jest.fn(),
+  deleteItemAsync: jest.fn(),
+}));
+jest.mock('react-native-gesture-handler', () => ({
+  GestureDetector: ({ children }: { children: ReactNode }) => children,
+  GestureHandlerRootView: ({ children }: { children: ReactNode }) => children,
+  usePanGesture: jest.fn(),
+}));
+jest.mock('../src/services/directModel', () => ({
+  ...jest.requireActual('../src/services/directModel'),
+  askModel: jest.fn(),
+}));
+
+jest.setTimeout(20_000);
+
+function renderApp() {
+  return render(
+    <SafeAreaProvider
+      initialMetrics={{
+        frame: { x: 0, y: 0, width: 400, height: 800 },
+        insets: { top: 0, right: 0, bottom: 0, left: 0 },
+      }}
+    >
+      <DirectChat />
+    </SafeAreaProvider>,
+  );
+}
+
+beforeEach(async () => {
+  jest.clearAllMocks();
+  await AsyncStorage.clear();
+});
+
+test('configures a direct model and restores local history after relaunch', async () => {
+  const settings = jest.mocked(SecureStore.getItemAsync);
+  const saveSettings = jest.mocked(SecureStore.setItemAsync);
+  const provider = jest.mocked(askModel);
+  settings.mockResolvedValue(null);
+  provider.mockImplementation(async (_config, _messages, _signal, onText) => {
+    onText('## 本机');
+    onText('回复');
+  });
+  const app = renderApp();
+  await act(async () => {});
+  fireEvent.changeText(
+    screen.getByLabelText('API 地址'),
+    'https://model.example/v1',
+  );
+  fireEvent.changeText(screen.getByLabelText('模型名称'), 'example-model');
+  fireEvent.changeText(screen.getByLabelText('API Key'), 'test-secret');
+  fireEvent.press(screen.getByRole('button', { name: '保存并开始聊天' }));
+  fireEvent.changeText(await screen.findByLabelText('消息'), '第一条消息');
+  fireEvent.press(screen.getByRole('button', { name: '发送' }));
+  expect(await screen.findByText('本机回复')).toBeTruthy();
+  await waitFor(async () => {
+    expect(await AsyncStorage.getItem('deeptutor:direct-history:v1')).toContain(
+      '## 本机回复',
+    );
+  });
+  expect(
+    await AsyncStorage.getItem('deeptutor:direct-history:v1'),
+  ).not.toContain('test-secret');
+  expect(provider).toHaveBeenCalledWith(
+    {
+      endpoint: 'https://model.example/v1/chat/completions',
+      model: 'example-model',
+      key: 'test-secret',
+    },
+    [{ role: 'user', content: '第一条消息' }],
+    expect.anything(),
+    expect.any(Function),
+  );
+  app.unmount();
+  settings.mockResolvedValue(saveSettings.mock.calls[0][1]);
+  renderApp();
+  expect(await screen.findByText('本机回复')).toBeTruthy();
+  expect(provider).toHaveBeenCalledTimes(1);
+  fireEvent.press(screen.getByRole('button', { name: '历史会话' }));
+  fireEvent.press(screen.getByRole('button', { name: '新建' }));
+  provider.mockImplementationOnce(async (_config, _messages, _signal, onText) =>
+    onText('第二个回答'),
+  );
+  fireEvent.changeText(screen.getByLabelText('消息'), '第二条消息');
+  fireEvent.press(screen.getByRole('button', { name: '发送' }));
+  expect(await screen.findByText('第二个回答')).toBeTruthy();
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: '发送' })).toBeOnTheScreen(),
+  );
+  fireEvent.press(screen.getByRole('button', { name: '历史会话' }));
+  fireEvent.press(await screen.findByRole('button', { name: '第一条消息' }));
+  expect(await screen.findByText('本机回复')).toBeTruthy();
+  expect(screen.queryByText('第二个回答')).toBeNull();
+  expect(provider.mock.calls[1][1]).toEqual([
+    { role: 'user', content: '第二条消息' },
+  ]);
+  expect(provider).toHaveBeenCalledTimes(2);
+});
+
+test('the local drawer searches, pins, renames and deletes without a model request', async () => {
+  jest.mocked(SecureStore.getItemAsync).mockResolvedValue(
+    JSON.stringify({
+      endpoint: 'https://model.example/v1/chat/completions',
+      model: 'example-model',
+      key: 'test-secret',
+    }),
+  );
+  await AsyncStorage.setItem(
+    'deeptutor:direct-history:v1',
+    JSON.stringify([
+      {
+        id: '1',
+        messages: [
+          {
+            id: 'm1',
+            question: '代数课程',
+            answer: '代数内容',
+            failed: null,
+            retryable: false,
+          },
+        ],
+      },
+      {
+        id: '2',
+        messages: [
+          {
+            id: 'm2',
+            question: '几何课程',
+            answer: '几何内容',
+            failed: null,
+            retryable: false,
+          },
+        ],
+      },
+    ]),
+  );
+  const app = renderApp();
+  await act(async () => {});
+  fireEvent.press(screen.getByRole('button', { name: '历史会话' }));
+  fireEvent.press(screen.getByLabelText('搜索'));
+  const search = screen.getByLabelText('搜索历史会话');
+  fireEvent.changeText(search, '几何');
+  expect(screen.queryByLabelText('代数课程')).toBeNull();
+  const geometry = () => screen.getByRole('button', { name: '几何课程' });
+  fireEvent(geometry(), 'longPress');
+  fireEvent.press(screen.getByRole('button', { name: '置顶' }));
+  expect(await screen.findByText('已置顶')).toBeTruthy();
+  fireEvent(geometry(), 'longPress');
+  fireEvent.press(screen.getByRole('button', { name: '重命名' }));
+  fireEvent.changeText(screen.getByLabelText('标题'), '三角形');
+  await act(async () => {
+    fireEvent.press(screen.getByRole('button', { name: '保存' }));
+  });
+  fireEvent.changeText(screen.getByLabelText('搜索历史会话'), '');
+  expect(screen.getByRole('button', { name: '三角形' })).toBeTruthy();
+  app.unmount();
+
+  renderApp();
+  await act(async () => {});
+  fireEvent.press(screen.getByRole('button', { name: '历史会话' }));
+  expect(screen.getByText('已置顶')).toBeTruthy();
+  fireEvent(screen.getByRole('button', { name: '三角形' }), 'longPress');
+  fireEvent.press(screen.getByRole('button', { name: '删除' }));
+  await act(async () => {
+    fireEvent.press(screen.getByRole('button', { name: '确认删除' }));
+  });
+  expect(screen.queryByRole('button', { name: '三角形' })).toBeNull();
+  fireEvent.press(screen.getByRole('button', { name: '收起历史会话' }));
+  expect(screen.getByText('代数内容')).toBeTruthy();
+  expect(askModel).not.toHaveBeenCalled();
+});
+
+test('left pan gesture dismisses the local history drawer', async () => {
+  const { usePanGesture } = jest.requireMock(
+    'react-native-gesture-handler',
+  ) as {
+    usePanGesture: jest.Mock;
+  };
+  jest.mocked(SecureStore.getItemAsync).mockResolvedValue(
+    JSON.stringify({
+      endpoint: 'https://model.example/v1/chat/completions',
+      model: 'example-model',
+      key: 'test-secret',
+    }),
+  );
+  renderApp();
+  await act(async () => {});
+  fireEvent.press(screen.getByRole('button', { name: '历史会话' }));
+  expect(screen.getByText('暂无历史会话')).toBeTruthy();
+  const config = usePanGesture.mock.calls.at(-1)?.[0];
+  act(() => {
+    config.onDeactivate({ translationX: -60 });
+  });
+  expect(screen.queryByText('暂无历史会话')).toBeNull();
+});
