@@ -58,7 +58,7 @@ class PartnerCompanionDirectory:
         except Exception:  # noqa: BLE001
             logger.debug("companion: cannot load partner %s", companion_id, exc_info=True)
             return None
-        if config is None:
+        if config is None or not getattr(config, "is_companion", False):
             return None
         return self._info(companion_id, config)
 

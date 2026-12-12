@@ -15,7 +15,7 @@ delivery and A is never asked again.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 import sqlite3
 import time
@@ -103,6 +103,42 @@ class EventQueue:
         )
         value = rows[0]["t"] if rows else None
         return int(value) if value is not None else None
+
+    def enqueue(
+        self,
+        *,
+        event_id: str,
+        companion_id: str,
+        user_id: str,
+        prompt: str,
+        trigger_type: str = "custom",
+        scheduled_at_ms: int | None = None,
+        priority: int = 10,
+        kind: str = "cron",
+    ) -> bool:
+        """Queue a firing that does not come from an agreement (legacy cron
+        jobs, manual tests). ``False`` when ``event_id`` already exists."""
+        now = self._now_ms()
+        scheduled = scheduled_at_ms or now
+        with self._store.tx() as conn:
+            cursor = conn.execute(
+                "INSERT OR IGNORE INTO events (event_id, companion_id, user_id, kind,"
+                " trigger_type, priority, prompt, agreement_id, scheduled_at_ms, not_before_ms,"
+                " created_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)",
+                (
+                    event_id,
+                    companion_id,
+                    user_id,
+                    kind,
+                    trigger_type,
+                    priority,
+                    prompt,
+                    scheduled,
+                    max(now, scheduled),
+                    now,
+                ),
+            )
+            return cursor.rowcount == 1
 
     # ── worker transitions ──────────────────────────────────────────
 
@@ -203,8 +239,13 @@ class EventQueue:
         )
 
     def save_settings(self, settings: CompanionSettings) -> CompanionSettings:
-        parse_hhmm(settings.quiet_start)
-        parse_hhmm(settings.quiet_end)
+        start_h, start_m = parse_hhmm(settings.quiet_start)
+        end_h, end_m = parse_hhmm(settings.quiet_end)
+        settings = replace(
+            settings,
+            quiet_start=f"{start_h:02d}:{start_m:02d}",
+            quiet_end=f"{end_h:02d}:{end_m:02d}",
+        )
         if settings.timezone:
             zone(settings.timezone)
         with self._store.tx() as conn:

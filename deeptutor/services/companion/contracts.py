@@ -45,7 +45,7 @@ TriggerType = Literal["reminder", "daily_question", "weekly_summary", "custom"]
 TRIGGER_TYPES: tuple[str, ...] = ("reminder", "daily_question", "weekly_summary", "custom")
 
 # Where an event came from. Orthogonal to ``TriggerType``.
-EventKind = Literal["agreement", "daily_question", "user_message"]
+EventKind = Literal["agreement", "daily_question", "user_message", "cron"]
 AgreementKind = Literal["reminder", "daily_question", "summary"]
 ScheduleKind = Literal["once", "daily", "weekly"]
 AgreementStatus = Literal["active", "paused", "done", "deleted"]

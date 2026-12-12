@@ -18,6 +18,7 @@
     "deeptutor/capabilities/partner_group",
     "deeptutor/capabilities/handoff",
     "deeptutor_cli/partner.py",
+    "deeptutor/api/routers/companion.py",
     "deeptutor/api/routers/partner_groups.py",
     "deeptutor/api/routers/partners.py",
     "deeptutor/api/routers/_partners_channel_schema.py",
@@ -65,6 +66,17 @@
       },
       "auth": "learning",
       "order": 801
+    },
+    {
+      "reference": "deeptutor.api.routers.companion:router",
+      "options": {
+        "prefix": "/api/companion",
+        "tags": [
+          "companion"
+        ]
+      },
+      "auth": "learning",
+      "order": 802
     },
     {
       "reference": "deeptutor.api.routers.partner_groups:router",
