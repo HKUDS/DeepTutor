@@ -10,9 +10,11 @@ path. Backend selection comes from ``document_parsing.json`` via
 from __future__ import annotations
 
 from collections.abc import Callable
+from functools import lru_cache
 import logging
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 from typing import Any
@@ -144,7 +146,7 @@ def local_cli_probe(configured_path: str = "") -> dict[str, Any]:
     separate conda) without PATH games. Returns ``{found, command, path,
     source}`` where ``source`` is ``"configured"`` or ``"path"``. Cheap enough
     to run on every settings GET; the slower ``--version`` confirmation lives
-    in :func:`local_cli_version` and only runs behind the explicit Test button.
+    in :func:`local_cli_version` and runs for explicit tests and local parsing.
     """
     configured = (configured_path or "").strip()
     if configured:
@@ -187,7 +189,76 @@ def local_cli_version(command: str, timeout: float = 60.0) -> str:
     if result.returncode != 0:
         return ""
     output = (result.stdout or result.stderr or "").strip()
+    # Some installations print startup notices before Click's version line.
+    for line in output.splitlines():
+        if _VERSION_LINE.fullmatch(line.strip()):
+            return line.strip()[:120]
     return output.splitlines()[0][:120] if output else ""
+
+
+_VERSION_LINE = re.compile(
+    r"(?:mineru(?:\.exe)?(?:,\s*|\s+)version\s*:?\s*)?v?(\d+)\.\d+(?:\.\d+)?[a-z0-9.+-]*",
+    re.IGNORECASE,
+)
+# Public OCR language keys and aliases supported by the MinerU 3.4.5 CLI.
+_OCR_LANGUAGES = frozenset(
+    "ch ch_server korean ta te ka th el arabic east_slavic cyrillic devanagari".split()
+)
+_OCR_ALIASES = {
+    "zh": "ch",
+    "zh_cn": "ch",
+    "zh_tw": "ch",
+    "en": "ch",
+    "ja": "ch",
+    "japan": "ch",
+    "chinese_cht": "ch",
+    "latin": "ch",
+    "ko": "korean",
+}
+
+
+@lru_cache(maxsize=8)
+def _cli_major_version(command: str, modified_ns: int) -> int:
+    """Avoid importing the external CLI for every document in a batch."""
+    version = _VERSION_LINE.fullmatch(local_cli_version(command))
+    if not version:
+        # Do not cache transient startup failures.
+        raise ValueError("unrecognized MinerU version")
+    return int(version.group(1))
+
+
+def _local_parse_options(command: str | None, config: MinerUConfig) -> list[str]:
+    """Keep legacy and unknown CLIs on their original argument set."""
+    if not command or Path(command).name.lower() not in {"mineru", "mineru.exe"}:
+        return []
+    try:
+        major = _cli_major_version(command, Path(command).stat().st_mtime_ns)
+    except (OSError, ValueError):
+        return []
+    if major != 3:
+        return []
+    pipeline = config.model_version == "pipeline"
+    options = [
+        "-b",
+        "pipeline" if pipeline else "vlm-auto-engine",
+        "-f",
+        str(config.enable_formula).lower(),
+        "-t",
+        str(config.enable_table).lower(),
+    ]
+    if pipeline:
+        options.extend(["-m", "ocr" if config.is_ocr else "auto"])
+        lang = config.language.strip().lower().replace("-", "_")
+        if lang and lang != "auto":
+            key = _OCR_ALIASES.get(lang, lang)
+            if key not in _OCR_LANGUAGES:
+                raise MinerUError(
+                    f"Unsupported local MinerU OCR language {config.language!r}. "
+                    "Select auto or a supported pipeline language.",
+                    code="unsupported_ocr_language",
+                )
+            options.extend(["-l", key])
+    return options
 
 
 def _parse_local(
@@ -234,7 +305,6 @@ def _parse_local(
     # Only the local CLI renders pages in this process tree; cloud mode never
     # does, so the Windows render-thread guard belongs on this branch alone.
     subprocess_env = {**download_env, **render_env_overrides()}
-
     logger.info("Parsing %s via local MinerU CLI (%s)", source_path.name, cli_command or "PATH")
     result = parse_document_with_mineru_result(
         str(source_path),
@@ -242,6 +312,7 @@ def _parse_local(
         on_output=on_output,
         cli_command=cli_command,
         extra_env=subprocess_env,
+        parse_options=_local_parse_options(cli_command, config),
     )
     if not result.ok:
         reason = result.reason or LocalParseReason.EXCEPTION

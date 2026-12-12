@@ -67,6 +67,31 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def normalize_branch_parent(value: Any) -> tuple[bool, int | str | None]:
+    """Normalize a turn parent id without discarding PocketBase record ids.
+
+    Returns ``(explicit, normalized)``. Canonical decimal rowids may travel as
+    strings through JSON. Preserve other spellings, including leading zeros.
+    Empty or invalid values clear the explicit flag so the store auto-appends.
+    """
+    if value is None:
+        return True, None
+    if isinstance(value, bool):
+        return False, None
+    if isinstance(value, int):
+        return True, value
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return False, None
+        try:
+            rowid = int(text)
+        except ValueError:
+            return True, text
+        return True, rowid if str(rowid) == text else text
+    return False, None
+
+
 class TurnExecutor:
     if TYPE_CHECKING:
         store: SessionStoreProtocol
@@ -177,30 +202,45 @@ class TurnExecutor:
         # Created here (BEFORE the orchestrator runs) so the pipeline can
         # await on the awaitable we publish into ``context.metadata``.
         # Cleaned up unconditionally in the outer ``finally``.
-        reply_queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+        # One answer per pause. A second queued answer would be consumed by
+        # the next ask_user question instead of the one it was written for.
+        reply_queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue(maxsize=1)
         self._reply_queues[turn_id] = reply_queue
         inbox = TurnInbox()
         self._inboxes[turn_id] = inbox
 
+        # Stream delivery and the agent's waiter can race. Commit the pause
+        # before exposing its event, and support callers without a pause event.
+        pause_lock = asyncio.Lock()
+        parked = False
+
+        async def _park_for_reply() -> None:
+            nonlocal parked
+            async with pause_lock:
+                if parked:
+                    return
+                entered_waiting = await self.store.transition_turn(
+                    execution.turn_id,
+                    "waiting_input",
+                    expected_status="running",
+                    fencing_token=(
+                        execution.lease.fencing_token if execution.lease is not None else None
+                    ),
+                )
+                if not entered_waiting:
+                    execution.lease_lost = self.coordinator is not None
+                    raise asyncio.CancelledError
+                parked = True
+                execution.awaiting_user_reply = True
+
         async def _wait_for_user_reply() -> dict[str, Any] | None:
-            # Publish the pause so a turn that wants the same mastery path can
-            # tell "busy generating" apart from "parked, learner walked away".
-            entered_waiting = await self.store.transition_turn(
-                execution.turn_id,
-                "waiting_input",
-                expected_status="running",
-                fencing_token=(
-                    execution.lease.fencing_token if execution.lease is not None else None
-                ),
-            )
-            if not entered_waiting:
-                execution.lease_lost = self.coordinator is not None
-                raise asyncio.CancelledError
-            execution.awaiting_user_reply = True
+            nonlocal parked
+            await _park_for_reply()
             try:
                 return await reply_queue.get()
             finally:
                 execution.awaiting_user_reply = False
+                parked = False
                 # Restore the active execution state before the loop resumes or
                 # the outer cancellation handler performs its terminal CAS.
                 # A stale fencing token is rejected by the repository.
@@ -285,13 +325,9 @@ class TurnExecutor:
             if execution.replace_assistant_message_id is not None:
                 branch_parent_id = payload["regenerated_from_message_id"]
             elif branch_parent_explicit:
-                try:
-                    branch_parent_id = (
-                        int(branch_parent_raw) if branch_parent_raw is not None else None
-                    )
-                except (TypeError, ValueError):
-                    branch_parent_id = None
-                    branch_parent_explicit = False
+                branch_parent_explicit, branch_parent_id = normalize_branch_parent(
+                    branch_parent_raw
+                )
             else:
                 branch_parent_id = None
             if keep_plan_reply_variants and not branch_parent_explicit:
@@ -1168,6 +1204,8 @@ class TurnExecutor:
                             "capability_route": dict(capability_route),
                         }
                     continue
+                if event.type == StreamEventType.WAIT_FOR_INPUT:
+                    await _park_for_reply()
                 payload_event = await self._publish_live_event(execution, event)
                 if payload_event.get("type") not in {"done", "session"}:
                     # Cards and tool calls render between runs of answer

@@ -1,5 +1,6 @@
 'use client'
 
+import type { MessageId } from '@/lib/message-branches'
 import { createContext, useContext, type ReactNode } from 'react'
 import type { AnswerAttachmentPayload } from './answer-attachment'
 
@@ -9,7 +10,7 @@ import type { AnswerAttachmentPayload } from './answer-attachment'
  * in the composer it is undefined and its chip lives in the draft.
  */
 export type InlineAnswer = AnswerAttachmentPayload & {
-  messageId?: number
+  messageId?: MessageId
 }
 
 export type InlineAnswersValue = {
@@ -35,15 +36,15 @@ export function useInlineAnswers(): InlineAnswersValue | null {
   return useContext(InlineAnswersContext)
 }
 
-export function inlineAnswerKey(questionId: string, sourceMessageId?: number): string {
+export function inlineAnswerKey(questionId: string, sourceMessageId?: MessageId): string {
   return `${sourceMessageId ?? 'stream'}:${questionId}`
 }
 
-export function questionAnchorId(messageId: number | undefined, questionId: string): string {
+export function questionAnchorId(messageId: MessageId | undefined, questionId: string): string {
   return `question-${messageId ?? 'stream'}-${questionId}`
 }
 
-export function answerAnchorId(messageId: number | undefined, questionId: string): string {
+export function answerAnchorId(messageId: MessageId | undefined, questionId: string): string {
   return `answer-${messageId ?? 'draft'}-${questionId}`
 }
 

@@ -1,4 +1,5 @@
 import type { AnnotationItem, ReadingTextSelector } from "@/lib/reading-api";
+import { sliceAtCodePointBoundaries } from "@/lib/text-codepoints";
 
 export interface W3CTextAnnotation {
   "@context": "http://www.w3.org/ns/anno.jsonld";
@@ -150,11 +151,12 @@ function quoteAt(
   exact: string,
   start: number,
 ): ReadingTextSelector {
+  const end = start + exact.length;
   return {
     type: "TextQuoteSelector",
     exact,
-    prefix: text.slice(Math.max(0, start - 10), start),
-    suffix: text.slice(start + exact.length, start + exact.length + 10),
+    prefix: sliceAtCodePointBoundaries(text, Math.max(0, start - 10), start),
+    suffix: sliceAtCodePointBoundaries(text, end, end + 10),
   };
 }
 

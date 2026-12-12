@@ -1,7 +1,11 @@
 /** Same-origin routes that serve a file already referenced by a conversation. */
 export function isChatFileLink(href: string): boolean {
-  if (!href.startsWith('/files/') || /[\\\r\n\t]/.test(href)) return false
+  const isKnowledgeBaseFile = href.startsWith('/api/knowledge-bases/')
+  if ((!href.startsWith('/files/') && !isKnowledgeBaseFile) || /[\\\r\n\t]/.test(href)) return false
   const { pathname } = new URL(href, 'http://deeptutor.local')
+  if (isKnowledgeBaseFile) {
+    return /^\/api\/knowledge-bases\/[^/]+\/files\/.+\.pdf$/i.test(pathname)
+  }
   return /^\/files\/(?:workspace-items\/ws_[a-f\d]{32}\/wsi_[a-f\d]{32}|(?:outputs|attachments)\/.+)$/.test(
     pathname
   )

@@ -175,6 +175,8 @@ def main():
                 {"name": "status", "type": "text", "required": False},
                 {"name": "session_created_at", "type": "number", "required": False},
                 {"name": "session_updated_at", "type": "number", "required": False},
+                # Recycle-bin marker used by soft_delete/restore/list_deleted.
+                {"name": "deleted_at", "type": "number", "required": False},
             ],
             "listRule": "",
             "viewRule": "",

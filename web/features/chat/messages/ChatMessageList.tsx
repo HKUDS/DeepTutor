@@ -94,7 +94,8 @@ import { hasVisibleMarkdownContent } from "@/lib/markdown-display";
 import type { SelectedBookReference } from "@/lib/book-references";
 import type { SessionSummary } from "@/lib/session-api";
 import MessageThreadMarker from "./MessageThreadMarker";
-import { buildVisiblePath, type SiblingInfo } from "@/lib/message-branches";
+import { buildVisiblePath, type BranchSelections, type MessageId, type SiblingInfo } from "@/lib/message-branches";
+import { hasMessageId, isPersistedMessageId } from "@/lib/optimistic-id";
 import { turnAnchorKey } from "@/lib/chat-outline";
 import { readingPassageHref } from "@/lib/reading-citations";
 import { shouldSubmitOnEnter } from "@/lib/composer-keyboard";
@@ -201,7 +202,7 @@ const VideoLessonViewer = dynamic(
 
 
 interface ChatMessageItem {
-  id?: number;
+  id?: MessageId;
   role: "user" | "assistant" | "system";
   content: string;
   capability?: string;
@@ -209,7 +210,7 @@ interface ChatMessageItem {
   trace?: MessageTraceMetadata;
   attachments?: MessageAttachment[];
   requestSnapshot?: MessageRequestSnapshot;
-  parentMessageId?: number | null;
+  parentMessageId?: MessageId | null;
   /** The server never accepted this submission (#1594) — rendered as an
    *  unsent message, not an ordinary sent one. */
   failedSubmission?: boolean;
@@ -615,7 +616,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   masteryAnswerRejections,
 }: {
   msg: {
-    id?: number;
+    id?: MessageId;
     content: string;
     capability?: string;
     events?: StreamEvent[];
@@ -638,7 +639,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   researchRequestSnapshot?: MessageRequestSnapshot | null;
   /** Notified when a persisted trace is opened or collapsed. Takes the id so
    *  the list can hand one callback to every row — see ``handleTraceToggle``. */
-  onTraceToggle?: (messageId: number, open: boolean) => void;
+  onTraceToggle?: (messageId: MessageId, open: boolean) => void;
   onConfirmOutline?: (
     outline: Array<{ title: string; overview: string }>,
     topic: string,
@@ -1029,7 +1030,7 @@ export const AssistantMessage = memo(function AssistantMessage({
         className="mb-3"
         onTraceToggle={
           msg.id != null && msg.trace?.turn_id
-            ? (open) => onTraceToggle?.(msg.id as number, open)
+            ? (open) => onTraceToggle?.(msg.id!, open)
             : undefined
         }
         // The turn's working-out, folded behind this same header. One line of
@@ -1327,7 +1328,7 @@ function BranchNavigator({
   onSwitch,
 }: {
   info: SiblingInfo;
-  onSwitch: (childId: number) => void;
+  onSwitch: (childId: MessageId) => void;
 }) {
   const { t } = useTranslation();
   const prevIdx = info.index - 2; // 0-based prev index
@@ -1420,12 +1421,12 @@ export const UserMessage = memo(function UserMessage({
   index: number;
   onPreviewAttachment?: (attachment: MessageAttachment) => void;
   onCopy?: CopyHandler;
-  onEdit?: (messageId: number, newContent: string) => void | boolean | Promise<void | boolean>;
+  onEdit?: (messageId: number | string, newContent: string) => void | boolean | Promise<void | boolean>;
   onDiscardFailedSubmission?: (messageId: number) => boolean | Promise<boolean>;
   onRetryFailedSubmission?: (messageId: number) => boolean | Promise<boolean>;
   editDisabled?: boolean;
   siblingInfo?: SiblingInfo;
-  onSwitchBranch?: (parentMessageId: number | null, childId: number) => void;
+  onSwitchBranch?: (parentMessageId: MessageId | null, childId: MessageId) => void;
   /** Names of KBs confirmed to exist. Omitted when the KB list is unavailable. */
   availableKbNames?: Set<string>;
   /** Qualified KB ref -> display name from the selection catalog; the chip
@@ -1468,7 +1469,7 @@ export const UserMessage = memo(function UserMessage({
   }, [needsReplacement]);
   if (msg.content.startsWith("[Quiz Performance]")) return null;
   const canEdit =
-    Boolean(onEdit) && typeof msg.id === "number" && !editDisabled && (!msg.failedSubmission || replacementAvailable);
+    Boolean(onEdit) && hasMessageId(msg.id) && !editDisabled && (!msg.failedSubmission || replacementAvailable);
   const discardDraft = async () => {
     if (!onDiscardFailedSubmission || typeof msg.id !== "number" || editDisabled || discarding) return;
     setDiscarding(true);
@@ -1497,7 +1498,7 @@ export const UserMessage = memo(function UserMessage({
       cancelEdit();
       return;
     }
-    if (typeof msg.id !== "number") return;
+    if (!hasMessageId(msg.id)) return;
     setSubmittingEdit(true);
     setEditFailed(false);
     try {
@@ -1916,13 +1917,13 @@ export const ChatMessageList = memo(function ChatMessageList({
   ) => void;
   onPreviewAttachment?: (attachment: MessageAttachment) => void;
   onOpenConsultation?: (events: StreamEvent[]) => void;
-  onDeleteTurn?: (messageId: number) => void;
+  onDeleteTurn?: (messageId: number | string) => void;
   onDiscardFailedSubmission?: (messageId: number) => boolean | Promise<boolean>;
   onRetryFailedSubmission?: (messageId: number) => boolean | Promise<boolean>;
   /** Edit-branching: selected sibling at each branch point. */
-  selectedBranches?: Record<string, number>;
-  onEditMessage?: (messageId: number, newContent: string) => void | boolean | Promise<void | boolean>;
-  onSwitchBranch?: (parentMessageId: number | null, childId: number) => void;
+  selectedBranches?: BranchSelections;
+  onEditMessage?: (messageId: number | string, newContent: string) => void | boolean | Promise<void | boolean>;
+  onSwitchBranch?: (parentMessageId: MessageId | null, childId: MessageId) => void;
   /**
    * Deliver an ``ask_user`` reply back to the backend so the agentic
    * loop resumes on the same turn. Forwarded into each
@@ -1963,8 +1964,8 @@ export const ChatMessageList = memo(function ChatMessageList({
   /** Label each user bubble with its capability. Off on surfaces that run a
    *  single capability and already name it in its own chrome. */
   showModeBadge?: boolean;
-  onLoadMessageTrace?: (messageId: number) => Promise<void>;
-  onReleaseMessageTrace?: (messageId: number) => void;
+  onLoadMessageTrace?: (messageId: number | string) => Promise<void>;
+  onReleaseMessageTrace?: (messageId: number | string) => void;
   /** A surface's own actions on a finished reply, after the shared ones —
    *  the note companion's "add to the page" lives here. */
   assistantActions?: (message: ChatMessageItem) => ReactNode;
@@ -1983,7 +1984,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   const { t } = useTranslation();
   // One lookup for both bubbles; the map is memoized by the chat page, so a
   // message without threads costs a miss and no render branch.
-  const threadsForMessage = (messageId?: number) =>
+  const threadsForMessage = (messageId?: MessageId) =>
     messageId != null && threadsByMessageId
       ? threadsByMessageId.get(String(messageId))
       : undefined;
@@ -2022,7 +2023,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   // outright: every message in the conversation re-rendered on every streamed
   // delta of the turn at the bottom.
   const handleTraceToggle = useCallback(
-    (messageId: number, open: boolean) => {
+    (messageId: MessageId, open: boolean) => {
       if (open) {
         void onLoadMessageTrace?.(messageId);
       } else {
@@ -2035,7 +2036,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   const deepResearchMergeMap = useMemo(() => {
     const map = new Map<
       number,
-      { mergedEvents: StreamEvent[]; mergedContent: string }
+      { mergedEvents: StreamEvent[]; mergedContent: string; followup: ChatMessageItem }
     >();
     const followupIndices = new Set<number>();
     for (let i = 0; i < visibleMessages.length; i++) {
@@ -2059,7 +2060,7 @@ export const ChatMessageList = memo(function ChatMessageList({
         followup.events,
         followup.content || msg.content,
       );
-      map.set(i, { mergedEvents, mergedContent });
+      map.set(i, { mergedEvents, mergedContent, followup });
       followupIndices.add(absoluteFollowupIdx);
     }
     return { mergedByParent: map, followupIndices };
@@ -2269,12 +2270,18 @@ export const ChatMessageList = memo(function ChatMessageList({
             ?.retryable,
         );
         const isLastAssistant = i === lastRenderedAssistantIndex;
+        // A research row combines the outline and report into a new object.
+        // Only the underlying reply can identify the actual session tail.
+        const sourceReply = deepResearchMergeMap.mergedByParent.get(i)?.followup ?? msg;
         const showRegenerate =
           !isStreaming &&
           isLastAssistant &&
+          sourceReply === messages.at(-1) &&
           Boolean(pairedUserMessage) &&
           (!pairedUserMessage?.capability ||
             pairedUserMessage?.capability === "chat") &&
+          !pairedUserMessage?.failedSubmission &&
+          !pairedUserMessage?.orphanedFailedTurn &&
           (showActions || terminalErrorRetryable);
         const showResend =
           !isStreaming &&
@@ -2287,8 +2294,7 @@ export const ChatMessageList = memo(function ChatMessageList({
         const retryTarget =
           onRetryTurn &&
           (showRegenerate || showResend) &&
-          pairedUserMessage?.id != null &&
-          pairedUserMessage.id > 0 &&
+          isPersistedMessageId(pairedUserMessage?.id) &&
           !pairedUserMessage.failedSubmission
             ? pairedUserMessage
             : null;

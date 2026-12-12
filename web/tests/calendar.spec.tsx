@@ -5,7 +5,7 @@ import CalendarRuntime from '@/features/calendar/components/CalendarRuntime'
 import TaskBoardRuntime from '@/components/tasks/TaskBoardRuntime'
 import { DEFAULT_TASK_COLORS } from '@/lib/task-board-api'
 import { dateKey, addDays, addMonths, monthWeeks } from '@/features/calendar/model/dates'
-import { buildRule, parseRule } from '@/features/calendar/model/recurrence'
+import { buildRule, changeFrequency, detectPreset, parseRule } from '@/features/calendar/model/recurrence'
 import { layoutDay } from '@/features/calendar/model/layout'
 import { draftFromOccurrence, draftToInput } from '@/features/calendar/model/draft'
 import type { Occurrence } from '@/features/calendar/transport/api'
@@ -258,6 +258,27 @@ describe('calendar models', () => {
     expect(buildRule(rule, false)).toContain('WKST=MO')
     expect(buildRule(rule, false)).toContain('COUNT=12')
   })
+  it('preserves BYDAY for monthly and yearly rules', () => {
+    for (const text of ['FREQ=MONTHLY;BYDAY=MO,TU', 'FREQ=YEARLY;BYDAY=MO']) {
+      const rule = parseRule(text)!
+      expect(buildRule(rule, false)).toBe(text)
+    }
+    // An ordinal monthly weekday still takes the MONTHLY path.
+    const ordinal = parseRule('FREQ=MONTHLY;BYDAY=3TH')!
+    expect(buildRule(ordinal, false)).toBe('FREQ=MONTHLY;BYDAY=3TH')
+  })
+  it('preserves imported weekday constraints until the user changes frequency', () => {
+    for (const text of ['FREQ=MONTHLY;BYDAY=MO,TU', 'FREQ=YEARLY;BYDAY=1MO', 'FREQ=YEARLY;BYDAY=1MO,2WE']) {
+      const rule = parseRule(text)!
+      expect(detectPreset(text, new Date(2026, 0, 1))).toBe('custom')
+      expect(buildRule(changeFrequency(rule, rule.freq), false)).toBe(text)
+      expect(buildRule(changeFrequency(rule, 'WEEKLY'), false)).toBe('FREQ=WEEKLY')
+    }
+    const weekly = parseRule('FREQ=WEEKLY;BYDAY=MO;COUNT=2')!
+    for (const freq of ['MONTHLY', 'YEARLY'] as const) {
+      expect(buildRule(changeFrequency(weekly, freq), false)).toBe(`FREQ=${freq};COUNT=2`)
+    }
+  })
   it('preserves the event timezone when editing from another browser zone', () => {
     const occurrence: Occurrence = {
       id: 'test',
@@ -283,4 +304,15 @@ describe('calendar models', () => {
     }
     expect(draftToInput(draftFromOccurrence(occurrence)).tzid).toBe('Europe/Berlin')
   })
+})
+
+it('drops weekly BYDAY when the editor switches to monthly or yearly', () => {
+  const weekly = parseRule('FREQ=WEEKLY;BYDAY=TH')!
+  const monthly = changeFrequency(weekly, 'MONTHLY')
+  expect(monthly.byDay).toEqual([])
+  expect(buildRule(monthly, false)).toBe('FREQ=MONTHLY')
+
+  const yearly = changeFrequency(weekly, 'YEARLY')
+  expect(yearly.byDay).toEqual([])
+  expect(buildRule(yearly, false)).toBe('FREQ=YEARLY')
 })
