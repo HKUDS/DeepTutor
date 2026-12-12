@@ -477,6 +477,13 @@ class AgentLoopHost:
                     if message.get("tool_call_id") in proxied_ids and "name" in message:
                         message["name"] = "call_tool"
         self.state.sources.extend(self.dispatch.sources)
+        from deeptutor.services.workspace.linked_presentation import remember_unpresented_outputs
+
+        remember_unpresented_outputs(
+            self.state.unpresented_outputs,
+            self.state.sources,
+            self.dispatch.tool_metadata_by_id,
+        )
         self.messages.extend(self.dispatch.tool_messages)
         extend_transient_model_messages(
             self.loop._transient_model_messages, self.dispatch.model_messages
