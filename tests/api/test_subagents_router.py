@@ -10,6 +10,7 @@ from __future__ import annotations
 import importlib
 import json
 from pathlib import Path
+import sys
 
 import pytest
 
@@ -68,7 +69,7 @@ def client(monkeypatch, tmp_path):
     monkeypatch.setattr(
         subagents_module,
         "list_backend_kinds",
-        lambda: ["claude_code", "codex", "grok", "hermes_remote", "partner"],
+        lambda: ["claude_code", "codex", "grok", "hermes_remote", "kimi", "partner"],
     )
     monkeypatch.setattr("deeptutor.services.rag.linked_kb.assert_path_allowed", lambda p: Path(p))
     # Isolate settings persistence to a temp file — the PUT path otherwise
@@ -275,6 +276,45 @@ def test_message_connection_unknown_is_404(client):
         json={"chat_session_id": "x", "message": "hi"},
     )
     assert res.status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("returncode", "error"),
+    [
+        (0, None),
+        (1, "kimi exited with code 1"),
+        (75, "kimi exited with code 75 (transient provider error)"),
+    ],
+)
+def test_kimi_message_reports_exit_status_after_assistant_text(
+    client, monkeypatch, returncode, error
+):
+    from deeptutor.services.subagent.kimi import KimiBackend
+
+    text = "I started working on it."
+    line = json.dumps({"role": "assistant", "content": text})
+    script = f"print({line!r}, flush=True); raise SystemExit({returncode})"
+    monkeypatch.setattr(
+        KimiBackend, "_build_command", lambda *args, **kwargs: [sys.executable, "-c", script]
+    )
+
+    created = client.post(
+        "/api/subagents/connections", json={"name": "MyKimi", "agent_kind": "kimi"}
+    )
+    assert created.status_code == 200
+    response = client.post("/api/subagents/connections/MyKimi/message", json={"message": "hello"})
+    assert response.status_code == 200
+    lines = [json.loads(line) for line in response.text.splitlines()]
+
+    expected_events = [
+        {"channel": "user_question", "text": "hello"},
+        {"channel": "text", "text": text},
+    ]
+    if error:
+        expected_events.append({"channel": "error", "text": error})
+    assert lines[:-1] == expected_events
+    assert lines[-1]["done"] is True
+    assert lines[-1]["success"] is (error is None)
 
 
 def test_backend_sync_endpoint(client, monkeypatch):
