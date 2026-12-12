@@ -2583,3 +2583,62 @@ async def test_quiz_refuses_a_restatement_of_a_correctly_answered_question(path_
     assert refused.success is False
     assert "already answered correctly" in refused.content
     assert store.load(path_id).pending_question is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("revise", [False, True])
+async def test_new_session_after_reviewed_open_reply(path_id, session_store, revise):
+    from deeptutor.learning.service import LearningService
+
+    old_session = (await session_store.create_session(title="Original practice"))["id"]
+    new_session = (await session_store.create_session(title="Fresh practice"))["id"]
+    await _build_basic(path_id)
+    status = await MasteryStatusTool().execute(_mastery_path_id=path_id)
+    kp = json.loads(status.content)["next"]["knowledge_point_id"]
+    args = {"_mastery_path_id": path_id, "knowledge_point_id": kp, "question_type": "open"}
+    old_card = await MasteryQuizTool().execute(
+        **args,
+        _session_id=old_session,
+        question="How do plants make food?",
+        expected_answer="photosynthesis",
+    )
+    old_id = posed_card(old_card)["question_id"]
+    reply = "Please explain the task first."
+    service = LearningService()
+    service.record_question_answer(path_id, reply, interaction_id=old_id, session_id=old_session)
+    graded = await MasteryGradeTool().execute(
+        _mastery_path_id=path_id,
+        _session_id=old_session,
+        question_id=old_id,
+        _learner_message=reply,
+    )
+    assert graded.success and json.loads(graded.content)["is_correct"] is None
+    if revise:
+        service.record_question_answer(
+            path_id,
+            "photosynthesis",
+            interaction_id=old_id,
+            session_id=old_session,
+            supplements_previous_answer=False,
+        )
+    store = service.store
+    before = store.get_interaction(path_id, old_id)
+    attempts = store.load(path_id).quiz_attempts
+    fresh = await MasteryQuizTool().execute(
+        **args,
+        _session_id=new_session,
+        question="What gas do leaves take in?",
+        expected_answer="carbon dioxide",
+    )
+    if revise:
+        assert not fresh.success and "committed answers" in fresh.content
+        assert store.get_active_interaction(path_id).user_answer == "photosynthesis"
+    else:
+        assert fresh.success, fresh.content
+        assert (
+            store.get_active_interaction(path_id).interaction_id == posed_card(fresh)["question_id"]
+        )
+        archived = store.get_interaction(path_id, old_id)
+        assert archived.status == InteractionStatus.ABANDONED
+        assert archived.user_answer == reply and archived.result == before.result
+    assert store.load(path_id).quiz_attempts == attempts
