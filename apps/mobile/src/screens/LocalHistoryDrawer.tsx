@@ -38,7 +38,7 @@ type LocalHistoryDrawerProps = {
   onClose: () => void;
   onOpen: (id: string) => void;
   onNewChat: () => void;
-  navigate: (page: 'settings') => void;
+  navigate: (page: '知识库管理' | 'settings') => void;
   onRename: (id: string, title: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   onSetPinned: (id: string, pinned: boolean) => Promise<void>;
@@ -303,22 +303,30 @@ export function LocalHistoryDrawer({
                   </View>
                 ) : (
                   <View style={[styles.links, { borderColor: theme.border }]}>
-                    {(['新建对话'] as const).map((label, index) => (
-                      <Pressable
-                        key={label}
-                        style={styles.link}
-                        accessibilityRole="button"
-                        accessibilityLabel={
-                          label === '新建对话' ? '新建' : label
-                        }
-                        onPress={() => onNewChat()}
-                      >
-                        <StudyIcon name={(['edit'] as const)[index]} />
-                        <Text style={[styles.linkText, { color: theme.text }]}>
-                          {label}
-                        </Text>
-                      </Pressable>
-                    ))}
+                    {(['新建对话', '知识库管理'] as const).map(
+                      (label, index) => (
+                        <Pressable
+                          key={label}
+                          style={styles.link}
+                          accessibilityRole="button"
+                          accessibilityLabel={
+                            label === '新建对话' ? '新建' : label
+                          }
+                          onPress={() =>
+                            label === '新建对话' ? onNewChat() : navigate(label)
+                          }
+                        >
+                          <StudyIcon
+                            name={(['edit', 'books'] as const)[index]}
+                          />
+                          <Text
+                            style={[styles.linkText, { color: theme.text }]}
+                          >
+                            {label}
+                          </Text>
+                        </Pressable>
+                      ),
+                    )}
                   </View>
                 )}
                 <SectionList

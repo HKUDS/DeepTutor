@@ -1,5 +1,5 @@
 import { LocalSettings } from './LocalSettings';
-
+import { StudyHub } from './StudyHub';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { useEffect, useRef, useState } from 'react';
@@ -25,7 +25,7 @@ type Thread = {
   createdAt?: number;
   updatedAt?: number;
 };
-type Panel = 'chat' | 'history' | 'settings';
+type Panel = '知识库管理' | 'chat' | 'history' | 'settings';
 
 export function DirectChat({ openServer }: { openServer?: () => void }) {
   const [panel, setPanel] = useState<Panel>('chat');
@@ -295,6 +295,9 @@ export function DirectChat({ openServer }: { openServer?: () => void }) {
             editHistory(items => items.filter(item => item.id !== id))
           }
         />
+      ) : null}
+      {panel === '知识库管理' ? (
+        <StudyHub close={() => setPanel('chat')} />
       ) : null}
     </>
   );
