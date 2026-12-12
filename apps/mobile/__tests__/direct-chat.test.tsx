@@ -319,3 +319,37 @@ test('library keeps legacy files, searches, switches views and restores recycled
   });
   expect(askModel).not.toHaveBeenCalled();
 });
+
+test('mastery paths persist locally, mark recent selection and launch guided chat', async () => {
+  jest.mocked(SecureStore.getItemAsync).mockResolvedValue(
+    JSON.stringify({
+      endpoint: 'https://model.example/v1/chat/completions',
+      model: 'example-model',
+      key: 'test-secret',
+    }),
+  );
+  renderApp();
+  await act(async () => {});
+  const openDrawerPage = async (page: string) => {
+    fireEvent.press(screen.getByLabelText('历史会话'));
+    await act(async () => {
+      fireEvent.press(screen.getByText(page));
+    });
+  };
+  await openDrawerPage('精通之路');
+  fireEvent.press(screen.getByLabelText('新建学习路径'));
+  fireEvent.changeText(screen.getByLabelText('名称'), '等差数列');
+  await act(async () => {
+    fireEvent.press(screen.getByText('创建'));
+  });
+  expect(screen.getByText('等差数列')).toBeTruthy();
+  await act(async () => {
+    fireEvent.press(screen.getByText('等差数列'));
+  });
+  expect(screen.getByLabelText('消息').props.value).toBe(
+    '请带我学习「等差数列」，从基础概念开始，结合例子讲解。',
+  );
+  await openDrawerPage('精通之路');
+  expect(screen.getByText('上次选择')).toBeTruthy();
+  expect(askModel).not.toHaveBeenCalled();
+});
