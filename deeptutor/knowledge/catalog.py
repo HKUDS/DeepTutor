@@ -8,6 +8,7 @@ from hashlib import sha256
 import os
 from os.path import normcase
 from pathlib import Path
+import sys
 from threading import Lock, RLock
 
 from deeptutor.services.config.catalog_lock import catalog_lock
@@ -53,7 +54,7 @@ class KnowledgeBaseCatalog:
         descriptor = os.open(path, flags | getattr(os, "O_NOFOLLOW", 0), 0o600)
         with os.fdopen(descriptor, "r+b" if create else "rb") as handle:
             try:
-                if os.name == "nt":
+                if sys.platform == "win32":
                     import msvcrt
 
                     # Windows byte locks are exclusive even for probes. The
