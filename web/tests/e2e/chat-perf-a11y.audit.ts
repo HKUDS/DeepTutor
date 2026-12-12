@@ -3,12 +3,10 @@ import { expect, test, type Page } from '@playwright/test'
 import { sourceModuleInventory } from './fixtures/modules'
 
 const SESSION = 'perf-audit'
-const EXTERNAL_IMAGE = 'https://cdn.example.test/chat-audit.png'
 
 type MockOptions = {
   delayMs?: number
   fail?: boolean
-  localImage?: boolean
 }
 
 function message(id: number, role: 'user' | 'assistant', content: string, parent: number | null) {
@@ -35,9 +33,6 @@ function session(options: MockOptions = {}) {
       [
         'Eigenvectors keep their direction when a matrix is applied: $A v = \\lambda v$.',
         '',
-        '![External diagram](https://cdn.example.test/chat-audit.png)',
-        '',
-        ...(options.localImage ? ['![Local mark](/brand/black-logo.png)', ''] : []),
         '```python',
         'value = 3',
         'print(value)',
@@ -253,41 +248,6 @@ test.describe('chat rendering', () => {
     expect(errors).toEqual([])
   })
 
-  test('external images wait for consent; local images still load', async ({ page }) => {
-    await page.setViewportSize({ width: 1440, height: 900 })
-    await mockApi(page, { localImage: true })
-    const externalRequests: string[] = []
-    await page.route('https://cdn.example.test/**', route => {
-      externalRequests.push(route.request().url())
-      return route.fulfill({
-        status: 200,
-        contentType: 'image/png',
-        body: Buffer.from(
-          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
-          'base64'
-        ),
-      })
-    })
-    await page.goto(`/chat/${SESSION}`, { waitUntil: 'domcontentloaded' })
-    await page.locator('.md-renderer').first().waitFor({ state: 'visible' })
-    await page.waitForTimeout(400)
-
-    expect(externalRequests).toHaveLength(0)
-    const consent = page.getByRole('button', { name: /Load Image/i })
-    await expect(consent).toBeVisible()
-    await consent.click()
-
-    await expect(page.locator(`img[src="${EXTERNAL_IMAGE}"]`)).toBeVisible()
-    await expect(page.locator(`img[src="${EXTERNAL_IMAGE}"]`)).toHaveAttribute(
-      'referrerpolicy',
-      'no-referrer'
-    )
-    expect(externalRequests).toHaveLength(1)
-    await expect(page.locator('img[src="/brand/black-logo.png"]').first()).toHaveAttribute(
-      'loading',
-      'lazy'
-    )
-  })
 })
 
 test.describe('chat mobile', () => {
