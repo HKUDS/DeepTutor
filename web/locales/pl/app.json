@@ -7048,5 +7048,6 @@
   "Swipe horizontally to see the whole calendar": "Przesuń w poziomie, aby zobaczyć cały kalendarz",
   "{{folders}} folder · {{items}} item": "{{folders}} folder · {{items}} element",
   "{{folders}} folder · {{items}} items": "{{folders}} folder · {{items}} elementy",
-  "{{folders}} folders · {{items}} item": "{{folders}} foldery · {{items}} element"
+  "{{folders}} folders · {{items}} item": "{{folders}} foldery · {{items}} element",
+  "This turn has already finished.": "Ta runda została już zakończona."
 }

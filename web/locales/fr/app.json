@@ -7030,5 +7030,6 @@
   "{{folders}} folder · {{items}} items": "{{folders}} dossier · {{items}} éléments",
   "{{folders}} folders · {{items}} item": "{{folders}} dossiers · {{items}} élément",
   "conversation": "conversation",
-  "Swipe horizontally to see the whole calendar": "Balayez horizontalement pour voir tout le calendrier"
+  "Swipe horizontally to see the whole calendar": "Balayez horizontalement pour voir tout le calendrier",
+  "This turn has already finished.": "Ce tour est déjà terminé."
 }

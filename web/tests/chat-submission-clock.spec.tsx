@@ -7,11 +7,15 @@ import {
 import { StreamingStatus } from "@/features/chat/trace";
 import { initI18n } from "@/i18n/init";
 
+const notify = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/notifications", () => ({ notify }));
+
 initI18n("en");
 const transport = vi.hoisted(() => ({
   close: undefined as undefined | (() => void),
   emit: undefined as
     undefined | ((event: Record<string, unknown>) => void),
+  cancelResult: true,
 }));
 vi.mock("@/features/chat/transport/UnifiedTurnClient", () => ({
   UnifiedTurnClient: class {
@@ -23,7 +27,7 @@ vi.mock("@/features/chat/transport/UnifiedTurnClient", () => ({
     connect() {}
     disconnect() {}
     send() {}
-    cancelCurrentTurn() { return Promise.resolve(true); }
+    cancelCurrentTurn() { return Promise.resolve(transport.cancelResult); }
     setResumeState() {}
   },
 }));
@@ -38,6 +42,7 @@ function Harness() {
       <button onClick={cancelStreamingTurn}>Stop</button>
       <div data-testid="events">{JSON.stringify(message?.events ?? [])}</div>
       <div data-testid="last-turn-failed">{String(state.lastTurnFailed)}</div>
+      <div data-testid="streaming">{String(state.isStreaming)}</div>
       <div data-testid="last-message">{JSON.stringify({
         role: message?.role, content: message?.content,
         failedSubmission: message?.failedSubmission,
@@ -53,7 +58,11 @@ function Harness() {
     </>
   );
 }
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  transport.cancelResult = true;
+  notify.mockClear();
+});
 it("counts submission latency before the first frame, preserves it on completion, and resets on retry", async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-09-15T00:00:00Z"));
@@ -126,4 +135,29 @@ it("retains the connection error in the reply after transport closes", () => {
   fireEvent.click(screen.getByText("Send"));
   act(() => transport.close?.());
   expect(screen.getByTestId("events")).toHaveTextContent("Connection lost while generating. Please retry your message.");
+});
+
+it("treats a refused Stop as an already-finished turn, not a connection failure", async () => {
+  render(<ChatStateAdapterProvider><Harness /></ChatStateAdapterProvider>);
+  fireEvent.click(screen.getByText("Send"));
+  await act(async () =>
+    transport.emit?.({
+      type: "session",
+      session_id: "session-clock",
+      turn_id: "turn-clock",
+      metadata: {},
+    }),
+  );
+
+  transport.cancelResult = false;
+  await act(async () => fireEvent.click(screen.getByText("Stop")));
+
+  expect(notify).toHaveBeenCalledWith("This turn has already finished.", {
+    tone: "info",
+  });
+  expect(notify).not.toHaveBeenCalledWith(
+    "Couldn't reach the server. Please check your connection and retry.",
+    { tone: "error" },
+  );
+  expect(screen.getByTestId("streaming")).toHaveTextContent("false");
 });

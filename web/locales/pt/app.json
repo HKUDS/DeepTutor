@@ -7030,5 +7030,6 @@
   "Swipe horizontally to see the whole calendar": "Deslize horizontalmente para ver o calendário inteiro",
   "{{folders}} folder · {{items}} item": "{{folders}} pasta · {{items}} item",
   "{{folders}} folder · {{items}} items": "{{folders}} pasta · {{items}} itens",
-  "{{folders}} folders · {{items}} item": "{{folders}} pastas · {{items}} item"
+  "{{folders}} folders · {{items}} item": "{{folders}} pastas · {{items}} item",
+  "This turn has already finished.": "Esta interação já foi concluída."
 }

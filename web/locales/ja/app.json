@@ -7012,5 +7012,6 @@
   "Swipe horizontally to see the whole calendar": "カレンダー全体を表示するには横にスワイプしてください",
   "{{folders}} folder · {{items}} item": "{{folders}} フォルダ · {{items}} アイテム",
   "{{folders}} folder · {{items}} items": "{{folders}} フォルダ · {{items}} アイテム",
-  "{{folders}} folders · {{items}} item": "{{folders}} フォルダ · {{items}} アイテム"
+  "{{folders}} folders · {{items}} item": "{{folders}} フォルダ · {{items}} アイテム",
+  "This turn has already finished.": "このターンはすでに終了しています。"
 }

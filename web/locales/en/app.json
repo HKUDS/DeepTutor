@@ -7012,5 +7012,6 @@
   "Swipe horizontally to see the whole calendar": "Swipe horizontally to see the whole calendar",
   "{{folders}} folder · {{items}} item": "{{folders}} folder · {{items}} item",
   "{{folders}} folder · {{items}} items": "{{folders}} folder · {{items}} items",
-  "{{folders}} folders · {{items}} item": "{{folders}} folders · {{items}} item"
+  "{{folders}} folders · {{items}} item": "{{folders}} folders · {{items}} item",
+  "This turn has already finished.": "This turn has already finished."
 }
