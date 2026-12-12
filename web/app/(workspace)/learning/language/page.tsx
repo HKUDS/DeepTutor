@@ -1,39 +1,11 @@
 'use client'
 
 import Link from 'next/link'
-import { ArrowLeft, ArrowUpRight, BookOpen, Headphones, Mic, PenLine } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { pageActionClass } from '@/components/layout/FeaturePage'
 import { LearningShell } from '@/components/learning/LearningShell'
-import { LANGUAGE_LEARNING } from '@/components/learning/surfaces'
-import { LANGUAGE_HOME } from '@/lib/learning-routes'
-
-const modules = [
-  {
-    href: `${LANGUAGE_HOME}/listening`,
-    title: 'languageLearning.listening',
-    icon: Headphones,
-    accent: 'bg-sky-500/10 text-sky-700 dark:text-sky-400',
-  },
-  {
-    href: `${LANGUAGE_HOME}/speaking`,
-    title: 'languageLearning.speaking',
-    icon: Mic,
-    accent: 'bg-violet-500/10 text-violet-700 dark:text-violet-400',
-  },
-  {
-    href: `${LANGUAGE_HOME}/reading`,
-    title: 'languageLearning.reading',
-    icon: BookOpen,
-    accent: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
-  },
-  {
-    href: `${LANGUAGE_HOME}/writing`,
-    title: 'languageLearning.writing',
-    icon: PenLine,
-    accent: 'bg-amber-500/10 text-amber-700 dark:text-amber-400',
-  },
-] as const
+import { LANGUAGE_LEARNING, LANGUAGE_MODULES } from '@/components/learning/surfaces'
 
 export default function LanguageLearningPage() {
   const { t } = useTranslation()
@@ -51,7 +23,7 @@ export default function LanguageLearningPage() {
       }
     >
       <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {modules.map(({ href, title, icon: Icon, accent }) => (
+        {LANGUAGE_MODULES.map(({ href, title, icon: Icon, accent }) => (
           <li key={href}>
             <Link
               href={href}

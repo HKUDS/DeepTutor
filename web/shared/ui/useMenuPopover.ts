@@ -3,19 +3,22 @@
 import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 
 /**
- * Menu-button behaviour for a small popover: focus the first item on open,
- * close on outside pointer or Escape (returning focus to the trigger), and
- * move between `[role="menuitem"]`s with the arrow keys.
+ * Menu-button behaviour for a small popover: focus the checked or first item
+ * on open, close on outside pointer or Escape, and navigate with arrow keys.
  */
 export function useMenuPopover<T extends HTMLElement>(
   open: boolean,
   setOpen: Dispatch<SetStateAction<boolean>>,
+  itemRole: "menuitem" | "menuitemradio" = "menuitem",
 ) {
   const rootRef = useRef<T>(null);
   useEffect(() => {
     if (!open) return;
     const root = rootRef.current;
-    root?.querySelector<HTMLElement>('[role="menuitem"][aria-current="page"], [role="menuitem"]')?.focus();
+    const selector = `[role="${itemRole}"]`;
+    const initialItem = root?.querySelector<HTMLElement>(`${selector}[aria-checked="true"]`)
+      ?? root?.querySelector<HTMLElement>(selector);
+    initialItem?.focus();
     const dismiss = (event: PointerEvent) => {
       if (!root?.contains(event.target as Node)) setOpen(false);
     };
@@ -27,7 +30,7 @@ export function useMenuPopover<T extends HTMLElement>(
       }
       if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
       event.preventDefault();
-      const items = [...(root?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+      const items = [...(root?.querySelectorAll<HTMLElement>(selector) ?? [])];
       const index = items.indexOf(document.activeElement as HTMLElement);
       const next = event.key === "ArrowDown" ? index + 1 : index - 1;
       items[(next + items.length) % items.length]?.focus();
@@ -38,6 +41,6 @@ export function useMenuPopover<T extends HTMLElement>(
       document.removeEventListener("pointerdown", dismiss);
       document.removeEventListener("keydown", keys);
     };
-  }, [open, setOpen]);
+  }, [open, setOpen, itemRole]);
   return rootRef;
 }

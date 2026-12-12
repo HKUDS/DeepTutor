@@ -1147,12 +1147,17 @@ class SQLiteSessionStore:
         self,
         title: str | None = None,
         session_id: str | None = None,
+        preferences: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         with self._connect() as conn:
-            return self._insert_session(conn, title, session_id)
+            return self._insert_session(conn, title, session_id, preferences)
 
     def _insert_session(
-        self, conn: sqlite3.Connection, title: str | None = None, session_id: str | None = None
+        self,
+        conn: sqlite3.Connection,
+        title: str | None = None,
+        session_id: str | None = None,
+        preferences: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         now = time.time()
         resolved_id = session_id or f"unified_{int(now * 1000)}_{uuid.uuid4().hex[:8]}"
@@ -1160,7 +1165,9 @@ class SQLiteSessionStore:
         from deeptutor.services.workspace.context import get_workspace_scope
 
         scope = get_workspace_scope()
-        preferences = {"workspace_id": scope.workspace_id} if scope is not None else {}
+        preferences = dict(preferences or {})
+        if scope is not None:
+            preferences["workspace_id"] = scope.workspace_id
         conn.execute(
             """INSERT INTO sessions (
                 id, title, created_at, updated_at,
@@ -1183,8 +1190,10 @@ class SQLiteSessionStore:
         self,
         title: str | None = None,
         session_id: str | None = None,
+        *,
+        preferences: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        return await self._run(self._create_session_sync, title, session_id)
+        return await self._run(self._create_session_sync, title, session_id, preferences)
 
     def _reserve_submission_sync(
         self, submission_id: str, digest: str, session_id: str | None

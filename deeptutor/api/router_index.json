@@ -1,5 +1,5 @@
 {
-  "fingerprint": "54934b5232913fa09f6e6553833fc09c352f8c7e9ae6aba1f40033de848cef72",
+  "fingerprint": "d8cf40eaf68b14101b365ae64d3cda55e551e434f57a7670a9f3ca079369a5ad",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -1584,6 +1584,164 @@
         "name": "mastery_topic_websocket",
         "kind": "websocket",
         "methods": []
+      }
+    ],
+    "deeptutor.api.routers.listening.sessions:router": [
+      {
+        "path": "/resolve",
+        "name": "resolve_listening_link",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/sessions",
+        "name": "create_listening_session",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/media",
+        "name": "get_listening_media",
+        "kind": "http",
+        "methods": [
+          "HEAD"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/media",
+        "name": "get_listening_media",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      }
+    ],
+    "deeptutor.api.routers.listening.captions:router": [
+      {
+        "path": "/captions",
+        "name": "get_listening_captions",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/captions",
+        "name": "get_listening_caption_track",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/captions",
+        "name": "save_listening_caption_track",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/captions",
+        "name": "remove_listening_caption_track",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/captions/transcribe",
+        "name": "get_listening_transcription_status",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/captions/transcribe/cancel",
+        "name": "cancel_listening_transcription",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/captions/transcribe/stream",
+        "name": "subscribe_listening_transcription",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/captions/transcribe/stream",
+        "name": "stream_listening_transcription",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      }
+    ],
+    "deeptutor.api.routers.listening.analysis:router": [
+      {
+        "path": "/sessions/{session_id}/speech-analyses",
+        "name": "get_listening_speech_analyses",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/speech-analyses",
+        "name": "analyze_listening_speech",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/translations",
+        "name": "get_listening_translations",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/translations",
+        "name": "clear_listening_translations",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/translations/cancel",
+        "name": "cancel_listening_translations",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/translations/stream",
+        "name": "subscribe_listening_translations",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/translations/stream",
+        "name": "stream_listening_translations",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
       }
     ],
     "deeptutor.api.routers.co_writer:router": [

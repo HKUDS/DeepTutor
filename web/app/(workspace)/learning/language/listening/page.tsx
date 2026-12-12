@@ -1,5 +1,5 @@
-import { LanguageModulePlaceholder } from '../_components/LanguageModulePlaceholder'
+import { ListeningWorkspace } from './ListeningWorkspace'
 
 export default function ListeningPage() {
-  return <LanguageModulePlaceholder titleKey="languageLearning.listening" />
+  return <ListeningWorkspace />
 }

@@ -52,6 +52,8 @@ class SessionRepository(Protocol):
         self,
         title: str | None = None,
         session_id: str | None = None,
+        *,
+        preferences: dict[str, Any] | None = None,
     ) -> dict[str, Any]: ...
 
     async def get_session(self, session_id: str) -> dict[str, Any] | None: ...
@@ -163,6 +165,8 @@ class SessionStoreProtocol(SessionRepository, TurnRepository, MessageRepository,
         self,
         title: str | None = None,
         session_id: str | None = None,
+        *,
+        preferences: dict[str, Any] | None = None,
     ) -> dict[str, Any]: ...
 
     async def get_session(self, session_id: str) -> dict[str, Any] | None: ...

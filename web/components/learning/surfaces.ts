@@ -1,6 +1,23 @@
-import { BookOpen, BookText, ClipboardCheck, Languages, Route, type LucideIcon } from 'lucide-react'
+import {
+  BookOpen,
+  BookText,
+  ClipboardCheck,
+  Headphones,
+  Languages,
+  Mic,
+  PenLine,
+  Route,
+  type LucideIcon,
+} from 'lucide-react'
 import type { LearningKind } from '@/lib/learning-dashboard'
-import { BOOKS_HOME, LANGUAGE_HOME, MASTERY_HOME, PRACTICE_HOME, READING_HOME } from '@/lib/learning-routes'
+import {
+  BOOKS_HOME,
+  LANGUAGE_HOME,
+  LISTENING_HOME,
+  MASTERY_HOME,
+  PRACTICE_HOME,
+  READING_HOME,
+} from '@/lib/learning-routes'
 
 export interface LearningSurface {
   kind: LearningKind | "practice"
@@ -101,6 +118,33 @@ export const LANGUAGE_LEARNING = {
   icon: Languages,
   accent: 'bg-violet-500/10 text-violet-600 dark:text-violet-400',
 } as const
+
+export const LANGUAGE_MODULES = [
+  {
+    href: LISTENING_HOME,
+    title: 'languageLearning.listening',
+    icon: Headphones,
+    accent: 'bg-sky-500/10 text-sky-700 dark:text-sky-400',
+  },
+  {
+    href: `${LANGUAGE_HOME}/speaking`,
+    title: 'languageLearning.speaking',
+    icon: Mic,
+    accent: 'bg-violet-500/10 text-violet-700 dark:text-violet-400',
+  },
+  {
+    href: `${LANGUAGE_HOME}/reading`,
+    title: 'languageLearning.reading',
+    icon: BookOpen,
+    accent: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
+  },
+  {
+    href: `${LANGUAGE_HOME}/writing`,
+    title: 'languageLearning.writing',
+    icon: PenLine,
+    accent: 'bg-amber-500/10 text-amber-700 dark:text-amber-400',
+  },
+] as const
 
 export const NEW_LEARNING_OPTIONS = [...LEARNING_SURFACES, LANGUAGE_LEARNING] as const
 

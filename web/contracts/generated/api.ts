@@ -3809,6 +3809,216 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/listening/captions": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Get Listening Captions */
+    readonly post: operations["get_listening_captions_api_listening_captions_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/listening/resolve": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Resolve Listening Link */
+    readonly post: operations["resolve_listening_link_api_listening_resolve_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/listening/sessions": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Create Listening Session */
+    readonly post: operations["create_listening_session_api_listening_sessions_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/listening/sessions/{session_id}/captions": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Get Listening Caption Track */
+    readonly get: operations["get_listening_caption_track_api_listening_sessions__session_id__captions_get"];
+    /** Save Listening Caption Track */
+    readonly put: operations["save_listening_caption_track_api_listening_sessions__session_id__captions_put"];
+    readonly post?: never;
+    /** Remove Listening Caption Track */
+    readonly delete: operations["remove_listening_caption_track_api_listening_sessions__session_id__captions_delete"];
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/listening/sessions/{session_id}/captions/transcribe": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Get Listening Transcription Status */
+    readonly get: operations["get_listening_transcription_status_api_listening_sessions__session_id__captions_transcribe_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/listening/sessions/{session_id}/captions/transcribe/cancel": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Cancel Listening Transcription */
+    readonly post: operations["cancel_listening_transcription_api_listening_sessions__session_id__captions_transcribe_cancel_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/listening/sessions/{session_id}/captions/transcribe/stream": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Subscribe Listening Transcription */
+    readonly get: operations["subscribe_listening_transcription_api_listening_sessions__session_id__captions_transcribe_stream_get"];
+    readonly put?: never;
+    /** Stream Listening Transcription */
+    readonly post: operations["stream_listening_transcription_api_listening_sessions__session_id__captions_transcribe_stream_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/listening/sessions/{session_id}/media": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Get Listening Media */
+    readonly get: operations["get_listening_media_api_listening_sessions__session_id__media_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/listening/sessions/{session_id}/speech-analyses": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Get Listening Speech Analyses */
+    readonly get: operations["get_listening_speech_analyses_api_listening_sessions__session_id__speech_analyses_get"];
+    readonly put?: never;
+    /** Analyze Listening Speech */
+    readonly post: operations["analyze_listening_speech_api_listening_sessions__session_id__speech_analyses_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/listening/sessions/{session_id}/translations": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Get Listening Translations */
+    readonly get: operations["get_listening_translations_api_listening_sessions__session_id__translations_get"];
+    readonly put?: never;
+    readonly post?: never;
+    /** Clear Listening Translations */
+    readonly delete: operations["clear_listening_translations_api_listening_sessions__session_id__translations_delete"];
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/listening/sessions/{session_id}/translations/cancel": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Cancel Listening Translations */
+    readonly post: operations["cancel_listening_translations_api_listening_sessions__session_id__translations_cancel_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/listening/sessions/{session_id}/translations/stream": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Subscribe Listening Translations */
+    readonly get: operations["subscribe_listening_translations_api_listening_sessions__session_id__translations_stream_get"];
+    readonly put?: never;
+    /** Stream Listening Translations */
+    readonly post: operations["stream_listening_translations_api_listening_sessions__session_id__translations_stream_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/marginnote4/devices": {
     readonly parameters: {
       readonly query?: never;
@@ -12099,6 +12309,25 @@ export interface components {
       /** New Password */
       readonly new_password: string;
     };
+    /** AnalyzeListeningSpeechRequest */
+    readonly AnalyzeListeningSpeechRequest: {
+      /**
+       * Force
+       * @default false
+       */
+      readonly force: boolean;
+      /**
+       * Language
+       * @default zh
+       */
+      readonly language: string;
+      /** Next Sentences */
+      readonly next_sentences?: readonly string[];
+      /** Previous Sentences */
+      readonly previous_sentences?: readonly string[];
+      /** Sentence */
+      readonly sentence: string;
+    };
     /** AnchorThreadRequest */
     readonly AnchorThreadRequest: {
       /** Block Id */
@@ -12498,6 +12727,20 @@ export interface components {
       readonly search_mode: string;
       /** Storage Workspace Id */
       readonly storage_workspace_id?: string | null;
+    };
+    /** Body_create_listening_session_api_listening_sessions_post */
+    readonly Body_create_listening_session_api_listening_sessions_post: {
+      /** File */
+      readonly file?: string | null;
+      /** Kind */
+      readonly kind?: ("audio" | "video") | null;
+      /**
+       * Request Id
+       * Format: uuid
+       */
+      readonly request_id: string;
+      /** Url */
+      readonly url?: string | null;
     };
     /** Body_import_docx_api_documents_import_docx_post */
     readonly Body_import_docx_api_documents_import_docx_post: {
@@ -12956,6 +13199,15 @@ export interface components {
     readonly CalendarSearchResponse: {
       /** Events */
       readonly events: readonly components["schemas"]["CalendarSearchHit"][];
+    };
+    /** CaptionCue */
+    readonly CaptionCue: {
+      /** End Seconds */
+      readonly end_seconds?: number | null;
+      /** Start Seconds */
+      readonly start_seconds: number;
+      /** Text */
+      readonly text: string;
     };
     /** CatalogPayload */
     readonly CatalogPayload: {
@@ -14525,6 +14777,15 @@ export interface components {
       /** Name */
       readonly name: string;
     };
+    /** ImportedCaptionCue */
+    readonly ImportedCaptionCue: {
+      /** End Seconds */
+      readonly end_seconds: number;
+      /** Start Seconds */
+      readonly start_seconds: number;
+      /** Text */
+      readonly text: string;
+    };
     /** ImportedMessage */
     readonly ImportedMessage: {
       /**
@@ -14566,6 +14827,11 @@ export interface components {
     readonly ImportFromBookRequest: {
       /** Chapters */
       readonly chapters: readonly components["schemas"]["ChapterImport"][];
+    };
+    /** ImportLink */
+    readonly ImportLink: {
+      /** Url */
+      readonly url: string;
     };
     /**
      * IndexingLLMSelectionRequest
@@ -15078,6 +15344,187 @@ export interface components {
        * @default
        */
       readonly workspace_id: string;
+    };
+    /** ListeningAudioLink */
+    readonly ListeningAudioLink: {
+      /** Name */
+      readonly name: string;
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      readonly provider: "audio-link";
+      /** Url */
+      readonly url: string;
+    };
+    /** ListeningCaptions */
+    readonly ListeningCaptions: {
+      /** Cues */
+      readonly cues?: readonly components["schemas"]["CaptionCue"][];
+      /**
+       * Language
+       * @default
+       */
+      readonly language: string;
+    };
+    /** ListeningCaptionTrack */
+    readonly ListeningCaptionTrack: {
+      /** Cues */
+      readonly cues: readonly components["schemas"]["ImportedCaptionCue"][];
+      /** Name */
+      readonly name: string;
+      /**
+       * Offset Seconds
+       * @default 0
+       */
+      readonly offset_seconds: number;
+    };
+    /** ListeningLocalMedia */
+    readonly ListeningLocalMedia: {
+      /** Attachment Id */
+      readonly attachment_id: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      readonly kind: "audio" | "video";
+      /** Media Type */
+      readonly media_type: string;
+      /** Name */
+      readonly name: string;
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      readonly provider: "local";
+    };
+    /** ListeningSession */
+    readonly ListeningSession: {
+      /** Media */
+      readonly media:
+        | components["schemas"]["ListeningSource"]
+        | components["schemas"]["ListeningAudioLink"]
+        | components["schemas"]["ListeningLocalMedia"];
+      /** Session Id */
+      readonly session_id: string;
+    };
+    /** ListeningSource */
+    readonly ListeningSource: {
+      /** Original Url */
+      readonly original_url: string;
+      /**
+       * Page
+       * @default 1
+       */
+      readonly page: number;
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      readonly provider: "bilibili" | "youtube";
+      /**
+       * Start Seconds
+       * @default 0
+       */
+      readonly start_seconds: number;
+      /** Video Id */
+      readonly video_id: string;
+    };
+    /** ListeningSpeechAnalysis */
+    readonly ListeningSpeechAnalysis: {
+      /**
+       * Accent
+       * @default en-US
+       * @constant
+       */
+      readonly accent: "en-US";
+      /**
+       * Analyzed At
+       * @default
+       */
+      readonly analyzed_at: string;
+      /** Annotated Text */
+      readonly annotated_text: string;
+      /** Items */
+      readonly items?: readonly components["schemas"]["SpeechAnalysisItem"][];
+      /**
+       * Language
+       * @default zh
+       */
+      readonly language: string;
+      /**
+       * Note
+       * @default
+       */
+      readonly note: string;
+      /** Sentence */
+      readonly sentence: string;
+    };
+    /** ListeningSpeechAnalysisMap */
+    readonly ListeningSpeechAnalysisMap: {
+      /** Analyses */
+      readonly analyses?: {
+        readonly [
+          key: string
+        ]: components["schemas"]["ListeningSpeechAnalysis"];
+      };
+    };
+    /** ListeningSpeechAnalysisResult */
+    readonly ListeningSpeechAnalysisResult: {
+      readonly analysis: components["schemas"]["ListeningSpeechAnalysis"];
+      /**
+       * Cached
+       * @default false
+       */
+      readonly cached: boolean;
+      /** Key */
+      readonly key: string;
+    };
+    /** ListeningTranscriptionStatus */
+    readonly ListeningTranscriptionStatus: {
+      /**
+       * Active
+       * @default false
+       */
+      readonly active: boolean;
+      /**
+       * Completed
+       * @default 0
+       */
+      readonly completed: number;
+      /**
+       * Stage
+       * @default idle
+       * @enum {string}
+       */
+      readonly stage: "idle" | "downloading" | "extracting" | "transcribing";
+      /**
+       * Total
+       * @default 0
+       */
+      readonly total: number;
+    };
+    /** ListeningTranslationMap */
+    readonly ListeningTranslationMap: {
+      /**
+       * Active
+       * @default false
+       */
+      readonly active: boolean;
+      /**
+       * Completed
+       * @default 0
+       */
+      readonly completed: number;
+      /**
+       * Total
+       * @default 0
+       */
+      readonly total: number;
+      /** Translations */
+      readonly translations?: {
+        readonly [key: string]: string;
+      };
     };
     /** ListImaRequest */
     readonly ListImaRequest: {
@@ -17399,6 +17846,23 @@ export interface components {
       /** Content */
       readonly content: string;
     };
+    /** SpeechAnalysisItem */
+    readonly SpeechAnalysisItem: {
+      /** Explanation */
+      readonly explanation: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      readonly kind: "stress" | "linking" | "weak_form" | "elision_change";
+      /**
+       * Pronunciation
+       * @default
+       */
+      readonly pronunciation: string;
+      /** Target */
+      readonly target: string;
+    };
     /** StarterPrompt */
     readonly StarterPrompt: {
       /** Label */
@@ -17860,6 +18324,26 @@ export interface components {
       readonly test_results?: {
         readonly [key: string]: string;
       } | null;
+    };
+    /** TranscribeListeningCaptionsRequest */
+    readonly TranscribeListeningCaptionsRequest: {
+      /** Language */
+      readonly language?: string | null;
+    };
+    /** TranslateListeningCaptionsRequest */
+    readonly TranslateListeningCaptionsRequest: {
+      /**
+       * Force
+       * @default false
+       */
+      readonly force: boolean;
+      /** Sentences */
+      readonly sentences: readonly string[];
+      /**
+       * Target Language
+       * @default zh
+       */
+      readonly target_language: string;
     };
     /**
      * TTSRequest
@@ -19067,6 +19551,8 @@ export type SchemaAdminCreateUserRequest =
   components["schemas"]["AdminCreateUserRequest"];
 export type SchemaAdminResetPasswordRequest =
   components["schemas"]["AdminResetPasswordRequest"];
+export type SchemaAnalyzeListeningSpeechRequest =
+  components["schemas"]["AnalyzeListeningSpeechRequest"];
 export type SchemaAnchorThreadRequest =
   components["schemas"]["AnchorThreadRequest"];
 export type SchemaAnnotationInfo = components["schemas"]["AnnotationInfo"];
@@ -19096,6 +19582,8 @@ export type SchemaBodyAdminImportUsersApiAuthUsersImportPost =
   components["schemas"]["Body_admin_import_users_api_auth_users_import_post"];
 export type SchemaBodyCreateKnowledgeBaseApiKnowledgeBasesPost =
   components["schemas"]["Body_create_knowledge_base_api_knowledge_bases_post"];
+export type SchemaBodyCreateListeningSessionApiListeningSessionsPost =
+  components["schemas"]["Body_create_listening_session_api_listening_sessions_post"];
 export type SchemaBodyImportDocxApiDocumentsImportDocxPost =
   components["schemas"]["Body_import_docx_api_documents_import_docx_post"];
 export type SchemaBodyImportPreviewApiQuestionNotebookPracticeImportPreviewPost =
@@ -19143,6 +19631,7 @@ export type SchemaCalendarSearchHit =
   components["schemas"]["CalendarSearchHit"];
 export type SchemaCalendarSearchResponse =
   components["schemas"]["CalendarSearchResponse"];
+export type SchemaCaptionCue = components["schemas"]["CaptionCue"];
 export type SchemaCatalogPayload = components["schemas"]["CatalogPayload"];
 export type SchemaCatalogServicePayload =
   components["schemas"]["CatalogServicePayload"];
@@ -19326,10 +19815,13 @@ export type SchemaImageDescriptionModelSelection =
   components["schemas"]["ImageDescriptionModelSelection"];
 export type SchemaImaKnowledgeBaseSummary =
   components["schemas"]["ImaKnowledgeBaseSummary"];
+export type SchemaImportedCaptionCue =
+  components["schemas"]["ImportedCaptionCue"];
 export type SchemaImportedMessage = components["schemas"]["ImportedMessage"];
 export type SchemaImportedSession = components["schemas"]["ImportedSession"];
 export type SchemaImportFromBookRequest =
   components["schemas"]["ImportFromBookRequest"];
+export type SchemaImportLink = components["schemas"]["ImportLink"];
 export type SchemaIndexingLlmSelectionRequest =
   components["schemas"]["IndexingLLMSelectionRequest"];
 export type SchemaInitModulesRequest =
@@ -19383,6 +19875,26 @@ export type SchemaLinkFolderRequest =
   components["schemas"]["LinkFolderRequest"];
 export type SchemaLinkStatus = components["schemas"]["LinkStatus"];
 export type SchemaLinkTasks = components["schemas"]["LinkTasks"];
+export type SchemaListeningAudioLink =
+  components["schemas"]["ListeningAudioLink"];
+export type SchemaListeningCaptions =
+  components["schemas"]["ListeningCaptions"];
+export type SchemaListeningCaptionTrack =
+  components["schemas"]["ListeningCaptionTrack"];
+export type SchemaListeningLocalMedia =
+  components["schemas"]["ListeningLocalMedia"];
+export type SchemaListeningSession = components["schemas"]["ListeningSession"];
+export type SchemaListeningSource = components["schemas"]["ListeningSource"];
+export type SchemaListeningSpeechAnalysis =
+  components["schemas"]["ListeningSpeechAnalysis"];
+export type SchemaListeningSpeechAnalysisMap =
+  components["schemas"]["ListeningSpeechAnalysisMap"];
+export type SchemaListeningSpeechAnalysisResult =
+  components["schemas"]["ListeningSpeechAnalysisResult"];
+export type SchemaListeningTranscriptionStatus =
+  components["schemas"]["ListeningTranscriptionStatus"];
+export type SchemaListeningTranslationMap =
+  components["schemas"]["ListeningTranslationMap"];
 export type SchemaListImaRequest = components["schemas"]["ListImaRequest"];
 export type SchemaListImaResponse = components["schemas"]["ListImaResponse"];
 export type SchemaLlamaIndexConfigUpdate =
@@ -19586,6 +20098,8 @@ export type SchemaSoulSpec = components["schemas"]["SoulSpec"];
 export type SchemaSoulTemplateUpdateRequest =
   components["schemas"]["SoulTemplateUpdateRequest"];
 export type SchemaSoulUpdateBody = components["schemas"]["SoulUpdateBody"];
+export type SchemaSpeechAnalysisItem =
+  components["schemas"]["SpeechAnalysisItem"];
 export type SchemaStarterPrompt = components["schemas"]["StarterPrompt"];
 export type SchemaStatusColors = components["schemas"]["StatusColors"];
 export type SchemaSubagentMessageRequest =
@@ -19628,6 +20142,10 @@ export type SchemaTopicSourceRequest =
   components["schemas"]["TopicSourceRequest"];
 export type SchemaTourCompletePayload =
   components["schemas"]["TourCompletePayload"];
+export type SchemaTranscribeListeningCaptionsRequest =
+  components["schemas"]["TranscribeListeningCaptionsRequest"];
+export type SchemaTranslateListeningCaptionsRequest =
+  components["schemas"]["TranslateListeningCaptionsRequest"];
 export type SchemaTtsRequest = components["schemas"]["TTSRequest"];
 export type SchemaTurnFailureCode = components["schemas"]["TurnFailureCode"];
 export type SchemaTurnQueryState = components["schemas"]["TurnQueryState"];
@@ -27758,6 +28276,654 @@ export interface operations {
       };
     };
     readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_listening_captions_api_listening_captions_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["ImportLink"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["ListeningCaptions"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly resolve_listening_link_api_listening_resolve_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["ImportLink"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["ListeningSource"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly create_listening_session_api_listening_sessions_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "multipart/form-data": components["schemas"]["Body_create_listening_session_api_listening_sessions_post"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 201: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["ListeningSession"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_listening_caption_track_api_listening_sessions__session_id__captions_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly session_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json":
+            components["schemas"]["ListeningCaptionTrack"] | null;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly save_listening_caption_track_api_listening_sessions__session_id__captions_put: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly session_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["ListeningCaptionTrack"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 204: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly remove_listening_caption_track_api_listening_sessions__session_id__captions_delete: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly session_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 204: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_listening_transcription_status_api_listening_sessions__session_id__captions_transcribe_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly session_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["ListeningTranscriptionStatus"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly cancel_listening_transcription_api_listening_sessions__session_id__captions_transcribe_cancel_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly session_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 204: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly subscribe_listening_transcription_api_listening_sessions__session_id__captions_transcribe_stream_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly session_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly stream_listening_transcription_api_listening_sessions__session_id__captions_transcribe_stream_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly session_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: {
+      readonly content: {
+        readonly "application/json":
+          components["schemas"]["TranscribeListeningCaptionsRequest"] | null;
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_listening_media_api_listening_sessions__session_id__media_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly session_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_listening_speech_analyses_api_listening_sessions__session_id__speech_analyses_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly session_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["ListeningSpeechAnalysisMap"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly analyze_listening_speech_api_listening_sessions__session_id__speech_analyses_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly session_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["AnalyzeListeningSpeechRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["ListeningSpeechAnalysisResult"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_listening_translations_api_listening_sessions__session_id__translations_get: {
+    readonly parameters: {
+      readonly query?: {
+        readonly target_language?: string | null;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly session_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["ListeningTranslationMap"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly clear_listening_translations_api_listening_sessions__session_id__translations_delete: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly session_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 204: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly cancel_listening_translations_api_listening_sessions__session_id__translations_cancel_post: {
+    readonly parameters: {
+      readonly query?: {
+        readonly target_language?: string | null;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly session_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 204: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly subscribe_listening_translations_api_listening_sessions__session_id__translations_stream_get: {
+    readonly parameters: {
+      readonly query?: {
+        readonly target_language?: string | null;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly session_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly stream_listening_translations_api_listening_sessions__session_id__translations_stream_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly session_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["TranslateListeningCaptionsRequest"];
+      };
+    };
     readonly responses: {
       /** @description Successful Response */
       readonly 200: {

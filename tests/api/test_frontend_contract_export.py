@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 
-from deeptutor.api.contracts.export import render_contracts, write_contracts
+from deeptutor.api.contracts.export import DEFAULT_OUTPUT_DIR, render_contracts, write_contracts
 
 
 def _enum_values(schema: dict, name: str) -> set[str]:
@@ -54,6 +54,21 @@ def test_openapi_operation_ids_are_unique_for_type_generation() -> None:
     ]
 
     assert len(operation_ids) == len(set(operation_ids))
+
+
+def test_exported_listening_paths_match_live_openapi() -> None:
+    committed = json.loads((DEFAULT_OUTPUT_DIR / "openapi.json").read_text(encoding="utf-8"))
+    live = json.loads(render_contracts()["openapi.json"])
+
+    def listening_paths(schema: dict) -> dict:
+        return {
+            path: operations
+            for path, operations in schema["paths"].items()
+            if path.startswith("/api/listening/")
+        }
+
+    assert listening_paths(live)
+    assert listening_paths(committed) == listening_paths(live)
 
 
 def test_exported_runtime_contract_contains_no_secret_defaults() -> None:
