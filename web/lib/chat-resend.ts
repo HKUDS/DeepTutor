@@ -36,6 +36,39 @@ export function isFailedTurnVisible<T extends ChatBranchMessage>(
   return false;
 }
 
+/** Regenerate must target the turn the learner can actually see at the tail.
+ *
+ *  A plain ``messages.at(-1)`` includes a hidden branch and a user row whose
+ *  submission never reached the server. The backend regenerates the latest
+ *  persisted turn, so acting on either would rewrite a different turn (or
+ *  make an unsent row look accepted).
+ */
+export function canRegenerateVisibleTail<T extends ChatBranchMessage>(
+  messages: T[],
+  selectedBranches: Parameters<typeof buildVisiblePath>[1],
+  confirmedUser?: T,
+  visible = buildVisiblePath(messages, selectedBranches).messages,
+): boolean {
+  const tail = messages[messages.length - 1];
+  // Legacy sessions can predate parent pointers: every row is a root, and
+  // buildVisiblePath only walks one of them. Treat that flat shape as linear.
+  const flat = messages.every(message => message.parentMessageId == null);
+  const visibleTail = flat ? tail : visible[visible.length - 1];
+  if (!tail || visibleTail !== tail) return false;
+  // An orphaned failed turn kept its persisted user row and never got an
+  // assistant reply: Resend regenerates that saved turn. It is not an unsent
+  // submission, so it must stay allowed.
+  if (tail.role === "user") {
+    // Resend can just have confirmed the exact row on the server. React
+    // still holds the optimistic copy until the pending render commits.
+    return tail === confirmedUser || Boolean(tail.orphanedFailedTurn?.retryable);
+  }
+  if (tail.role !== "assistant" || tail.failedSubmission) return false;
+  const transcript = flat ? messages : visible;
+  const user = [...transcript].reverse().find(message => message.role === "user");
+  return Boolean(user && !user.failedSubmission);
+}
+
 interface LocalMessage {
   id?: MessageId;
   parentMessageId?: MessageId | null;

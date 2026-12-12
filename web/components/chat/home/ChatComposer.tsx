@@ -316,6 +316,7 @@ export default memo(function ChatComposer({
   prefillInputRef,
   focusInputRef,
   queueWhileStreaming = false,
+  inputDisabled = false,
   inputFooter,
   inputPlaceholder,
   inputPlaceholderCompletion,
@@ -453,7 +454,8 @@ export default memo(function ChatComposer({
   /** Hide the My Agents reference entry (e.g. the quiz follow-up surface). */
   agentsAvailable?: boolean;
   onToggleMemoryFile: (file: SpaceMemoryFile) => void;
-  onSend: (content: string) => void;
+  /** Return false to reject a synchronous duplicate without losing its draft. */
+  onSend: (content: string) => void | boolean | Promise<unknown>;
   onRemoveAttachment: (index: number) => void;
   onPreviewAttachment?: (index: number) => void;
   onRemoveHistory: (sessionId: string) => void;
@@ -481,6 +483,8 @@ export default memo(function ChatComposer({
   focusInputRef?: React.MutableRefObject<(() => void) | null>;
   /** Let a message be sent while a turn runs; the surface queues it. */
   queueWhileStreaming?: boolean;
+  /** Block admission while the target session is loading or failed to load. */
+  inputDisabled?: boolean;
   /** Shown just above the input, under any attachments (the queue). */
   inputFooter?: ReactNode;
   /** Override the composer placeholder (e.g. quiz follow-up). */
@@ -960,12 +964,14 @@ export default memo(function ChatComposer({
     (content: string) => {
       // Keyboard and button submissions share the same admission checks.
       // A refused submission must leave the draft in the input.
-      if (isStreaming && !awaitingUserReply) return false;
+      if (inputDisabled) return false;
+      // A surface that queues accepts a message mid-turn.
+      if (isStreaming && !awaitingUserReply && !queueWhileStreaming) return false;
       if (capabilityNeedsConfig && !capabilityConfigConfirmed) {
         onRequestConfigConfirm();
         return false;
       }
-      onSend(content);
+      if (onSend(content) === false) return false;
       if (restoredDraftRef.current && !restoreFailedRef.current) {
         const location = draftLocationRef.current ?? currentWorkspaceDraftLocation();
         void enqueueDraftWrite(() => saveWorkspaceDraft(
@@ -991,7 +997,8 @@ export default memo(function ChatComposer({
       return true;
     },
     [awaitingUserReply, capabilityConfigConfirmed, capabilityNeedsConfig,
-      cancelDraftSave, enqueueDraftWrite, focusTextarea, isStreaming, onRequestConfigConfirm, onSend],
+      cancelDraftSave, enqueueDraftWrite, focusTextarea, isStreaming, onRequestConfigConfirm, onSend,
+      inputDisabled, queueWhileStreaming],
   );
 
   const { board: taskBoard } = useTaskBoard();
@@ -1033,7 +1040,8 @@ export default memo(function ChatComposer({
   // mid-turn is sent (queued) and Stop moves to a button of its own.
   const queuing = Boolean(queueWhileStreaming) && isStreaming && !awaitingUserReply;
   const streamingBlocksSend = isStreaming && !awaitingUserReply && !(queuing && hasIntent);
-  const canSend = hasIntent && !streamingBlocksSend && !isConfigBlocked;
+  const canSend =
+    hasIntent && !streamingBlocksSend && !isConfigBlocked && !inputDisabled;
 
   // `blocked` only exists once there is intent: without it the button stays
   // `idle` so an empty composer doesn't present a live send affordance. That
@@ -1041,7 +1049,7 @@ export default memo(function ChatComposer({
   // the `blocked` state can stay clickable and surface the config card.
   const sendState: SendState = streamingBlocksSend
     ? "streaming"
-    : !hasIntent
+    : !hasIntent || inputDisabled
       ? "idle"
       : isConfigBlocked
         ? "blocked"
@@ -1495,6 +1503,7 @@ export default memo(function ChatComposer({
           <ComposerInput
             ref={inputHandleRef}
             textareaRef={textareaRef}
+            disabled={inputDisabled}
             isVisualizeMode={isVisualizeMode}
             isStreaming={streamingBlocksSend}
             canSendEmpty={hasReferences}

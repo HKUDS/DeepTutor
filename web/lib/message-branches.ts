@@ -209,6 +209,35 @@ export function buildVisiblePath<T extends BranchMessage>(
   return { messages: visible, siblingsByMessageId }
 }
 
+/** Match the server's deletion receipt. Parent links, not ID order or row
+ *  adjacency, identify the nearest surviving ancestor of a removed turn. */
+export function spliceRemovedRows<
+  T extends { id?: number | string; parentMessageId?: number | string | null }
+>(messages: T[], removedIds: Iterable<number | string>): T[] {
+  const removed = new Set(removedIds)
+  if (!removed.size) return messages
+
+  const parents = new Map<number | string, number | string | null>()
+  for (const msg of messages) {
+    if (msg.id != null && removed.has(msg.id)) {
+      parents.set(msg.id, msg.parentMessageId ?? null)
+    }
+  }
+  if (!parents.size) return messages
+
+  return messages
+    .filter(msg => msg.id == null || !removed.has(msg.id))
+    .map(msg => {
+      let parent = msg.parentMessageId
+      if (parent == null || !parents.has(parent)) return msg
+      // A malformed cycle among deleted rows must not block rendering.
+      for (let hops = 0; parent != null && parents.has(parent); hops++) {
+        parent = hops >= parents.size ? null : parents.get(parent) ?? null
+      }
+      return { ...msg, parentMessageId: parent }
+    })
+}
+
 /** Branch picks safe to persist — optimistic (negative) ids are client-only. */
 export function persistedBranchSelections(
   selections: Record<string, number>

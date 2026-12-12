@@ -643,6 +643,8 @@ export default function ChatWorkspace() {
   // separate from `sessionLoading` so the overlay can tell "still
   // arriving" apart from "never arrived".
   const [sessionLoadFailed, setSessionLoadFailed] = useState(false);
+  const [sendPreflight, setSendPreflight] = useState(false);
+  const sendInFlightRef = useRef(false);
   const loadAbortRef = useRef<AbortController | null>(null);
   // Bridge ref: ``ChatComposer`` writes a prefill function into this on
   // mount; ``ChatMessageList`` reads it via ``handlePrefillComposer`` so an
@@ -1240,10 +1242,11 @@ export default function ChatWorkspace() {
      the wider predicate for the pin and the pause-only one for routing. */
   const awaitingUserCard = hasPendingUserCard(lastMessage?.events);
   const awaitingUserReply = hasPendingAskUser(lastMessage?.events);
-  // Read inside ``handleSend`` without adding a dependency that would rebuild
-  // the callback (and so the composer) on every streamed event.
-  const awaitingUserReplyRef = useRef(awaitingUserReply);
-  awaitingUserReplyRef.current = awaitingUserReply;
+  const displayedKeyRef = useRef<string | null>(state.sessionKey);
+  useEffect(() => {
+    displayedKeyRef.current = state.sessionKey;
+    return () => { displayedKeyRef.current = null; };
+  }, [state.sessionKey]);
   useEffect(() => {
     if (!awaitingUserCard) return;
     shouldAutoScrollRef.current = true;
@@ -2112,8 +2115,12 @@ export default function ChatWorkspace() {
     [state.sessionKey],
   );
 
-  const handleSend = useCallback(
+  const prepareSend = useCallback(
     async (content: string) => {
+      const targetKey = state.sessionKey;
+      const restoreDraft = (draft: string) => {
+        if (displayedKeyRef.current === targetKey) prefillInputRef.current?.(draft);
+      };
       // An existing session saves its selector before the next turn starts.
       // The composer may be used immediately after changing the dropdown.
       if (!(await waitForReplyLanguageSave(
@@ -2121,10 +2128,10 @@ export default function ChatWorkspace() {
           ? replyLanguageSaveRef.current.pending
           : null,
         content,
-        (draft) => prefillInputRef.current?.(draft),
+        restoreDraft,
       ))) return;
       if (!state.sessionId && !state.knowledgeBasesInitialized) {
-        prefillInputRef.current?.(content);
+        restoreDraft(content);
         if (knowledgeBasesFailed) void refreshKnowledgeBases();
         notify(t(knowledgeBasesFailed ? "guidedLearning.loadKbFailed" : "Loading..."), { tone: "error" });
         return;
@@ -2133,13 +2140,13 @@ export default function ChatWorkspace() {
       // a new message. Routing it here means the card is one way to answer,
       // not the only one — and a card that never rendered no longer strands
       // the learner with a turn they can only cancel.
-      if (awaitingUserReplyRef.current) {
+      if (awaitingUserReply) {
         if (!content.trim()) return;
         try {
-          if (await submitUserReply({ text: content })) return;
+          if (await submitUserReply({ text: content }, targetKey)) return;
         } catch {
           notify(t(COMMAND_CONFIRMATION_FAILED), { tone: "error" });
-          prefillInputRef.current?.(content);
+          restoreDraft(content);
           return;
         }
         // Refused: the turn that asked is gone. Do NOT stop here. The
@@ -2256,6 +2263,7 @@ export default function ChatWorkspace() {
         notebookReferencesPayload,
         historyReferencesPayload,
         {
+          targetKey,
           bookReferences: bookReferencesPayload,
           readingReferences: readingReferencesPayload,
           ...(retrying && !state.isStreaming
@@ -2285,11 +2293,13 @@ export default function ChatWorkspace() {
           !isResearchMode &&
           !selectedPartner &&
           !selectedPartnerGroup;
-        queueMessage(messageContent, send, plainWords);
+        queueMessage(messageContent, send, plainWords, targetKey);
       } else {
         sendMessage(...send);
-        setRetryingTurn(null);
+        if (displayedKeyRef.current === targetKey) setRetryingTurn(null);
       }
+      // A different conversation may own the composer after an async save.
+      if (displayedKeyRef.current !== targetKey) return;
       setKBs(retainedKnowledgeBases(state.knowledgeBases, agentRefSet, resourceReuse.policy));
       if (!resourceReuse.policy.persona) setPersonaSelection("");
       setResourceSelection({skills: resourceReuse.policy.skills ? state.resourceSelection.skills : [], mcp: resourceReuse.policy.mcp ? state.resourceSelection.mcp : []});
@@ -2309,6 +2319,7 @@ export default function ChatWorkspace() {
       if (!resourceReuse.policy.memory) setSelectedMemoryFiles([]);
     },
     [
+      awaitingUserReply,
       draftTaskIds, state.sessionId, resourceReuse, state.knowledgeBases, state.resourceSelection, agentRefSet, setKBs, setPersonaSelection, setResourceSelection,
       attachments,
       bookReferencesPayload,
@@ -2351,6 +2362,16 @@ export default function ChatWorkspace() {
       visualizeConfig,
     ],
   );
+
+  const handleSend = useCallback((content: string) => {
+    if (sessionLoading || sessionLoadFailed || sendInFlightRef.current) return false;
+    sendInFlightRef.current = true;
+    setSendPreflight(true);
+    return prepareSend(content).finally(() => {
+      sendInFlightRef.current = false;
+      setSendPreflight(false);
+    });
+  }, [prepareSend, sessionLoading, sessionLoadFailed]);
 
   const handleConfirmOutline = useCallback(
     (
@@ -3023,6 +3044,7 @@ export default function ChatWorkspace() {
               ) : null}
               <ChatComposer
                 customizable
+                inputDisabled={sessionLoading || sessionLoadFailed || sendPreflight}
                 composerRef={composerRef}
                 capMenuRef={capMenuRef}
                 capBtnRef={capBtnRef}

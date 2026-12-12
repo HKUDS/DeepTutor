@@ -145,6 +145,32 @@ async def test_live_lease_blocks_the_reap(tmp_path, llm_and_context) -> None:
 
 
 @pytest.mark.asyncio
+async def test_replies_claim_only_the_current_pause(tmp_path, llm_and_context) -> None:
+    coordinator = MemoryCoordinator(lease_ttl_seconds=30)
+    store = SQLiteSessionStore(tmp_path / "shared.sqlite3")
+    runtime = TurnRuntimeManager(store, coordinator=coordinator, owner_id="worker-a")
+    app = _application(store, runtime, coordinator)
+    turn = await _seed_waiting_turn(store)
+    tid = turn["id"]
+    await coordinator.acquire_turn(tid, turn["session_id"], owner_id="worker-b")
+    accepted = await asyncio.gather(
+        app.submit_user_reply(tid, "a", command_id="first"),
+        app.submit_user_reply(tid, "b", command_id="second"),
+    )
+    assert sorted(accepted) == [False, True]
+    winner = "first" if accepted[0] else "second"
+    await store.update_turn_status(tid, "running")
+    assert not await app.submit_user_reply(tid, "late", command_id="stale")
+    await store.update_turn_status(tid, "waiting_input")
+    assert await app.submit_user_reply(tid, "retry", command_id=winner)
+    assert await app.submit_user_reply(tid, "next", command_id="third")
+    commands = await coordinator.read_commands(tid)
+    assert len(commands) == 2
+    assert commands[-1][1].payload["text"] == "next"
+    await runtime.close()
+
+
+@pytest.mark.asyncio
 async def test_terminal_turns_are_never_touched(tmp_path, llm_and_context) -> None:
     coordinator = MemoryCoordinator(lease_ttl_seconds=5)
     store = SQLiteSessionStore(tmp_path / "shared.sqlite3")

@@ -64,6 +64,13 @@ it("sends an answer with Enter while the streaming turn awaits the user", () => 
   expect(input).toHaveValue("");
 });
 
+it("does not admit a message while the session is loading", () => {
+  const { input, onSend } = composer({ inputDisabled: true });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(onSend).not.toHaveBeenCalled();
+  expect(input).toHaveValue("Explain limits");
+});
+
 it("preserves text while an ordinary turn is streaming", () => {
   const { input, onSend } = composer({ isStreaming: true });
   fireEvent.keyDown(input, { key: "Enter" });
@@ -77,4 +84,26 @@ it("sends confirmed configuration and keeps Shift Enter available", () => {
   expect(onSend).not.toHaveBeenCalled();
   fireEvent.keyDown(input, { key: "Enter" });
   expect(onSend).toHaveBeenCalledExactlyOnceWith("Explain limits");
+});
+
+it("queues a message with Enter while a turn streams on a surface that queues", () => {
+  const { input, onSend } = composer({ isStreaming: true, queueWhileStreaming: true });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(onSend).toHaveBeenCalledExactlyOnceWith("Explain limits");
+  expect(input).toHaveValue("");
+});
+
+it("queues a message with the Queue message button while a turn streams", () => {
+  const { input, onSend } = composer({ isStreaming: true, queueWhileStreaming: true });
+  fireEvent.click(screen.getByRole("button", { name: "Queue message" }));
+  expect(onSend).toHaveBeenCalledExactlyOnceWith("Explain limits");
+  expect(input).toHaveValue("");
+});
+
+it("preserves the draft when a second send is refused during preflight", () => {
+  const reject = vi.fn(() => false);
+  const { input } = composer({ onSend: reject });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(reject).toHaveBeenCalledOnce();
+  expect(input).toHaveValue("Explain limits");
 });
