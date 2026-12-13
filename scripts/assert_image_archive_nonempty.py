@@ -10,9 +10,9 @@ from __future__ import annotations
 import gzip
 import io
 import json
+from pathlib import Path
 import sys
 import tarfile
-from pathlib import Path
 
 IMAGE_INDEX_TYPES = {
     "application/vnd.oci.image.index.v1+json",

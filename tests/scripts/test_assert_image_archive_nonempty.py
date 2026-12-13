@@ -4,8 +4,8 @@ import gzip
 import hashlib
 import io
 import json
-import tarfile
 from pathlib import Path
+import tarfile
 
 import pytest
 
@@ -29,7 +29,9 @@ def _gzip_tar(files: dict[str, bytes]) -> bytes:
     return gzip.compress(_tar_bytes(files))
 
 
-def _oci_archive(path: Path, platforms: dict[str, list[dict[str, bytes]]], extra_manifests=None) -> None:
+def _oci_archive(
+    path: Path, platforms: dict[str, list[dict[str, bytes]]], extra_manifests=None
+) -> None:
     blobs: dict[str, bytes] = {}
 
     def add_blob(payload: bytes) -> str:
