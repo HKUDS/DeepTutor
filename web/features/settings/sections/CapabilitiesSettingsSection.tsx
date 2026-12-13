@@ -1,15 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { apiFetch, apiUrl } from "@/lib/api";
-import { EXTENSION_ENDPOINTS } from "@/lib/settings-extensions";
+import {
+  EXTENSION_ENDPOINTS,
+  normalizeSettingsExtensionPayload,
+  repairTimeoutError,
+} from "@/lib/settings-extensions";
 import {
   SettingRow,
   SettingSection,
   SettingsPageHeader,
+  inputClass,
 } from "@/components/settings/shared";
 import { useSettings } from "@/features/settings/store/SettingsStore";
 
@@ -60,7 +65,7 @@ interface CapabilitiesSettingsDTO {
   question: SimpleLLMBlock & QuestionExtras;
   co_writer: SimpleLLMBlock;
   vision_solver: SimpleLLMBlock;
-  math_animator: SimpleLLMBlock;
+  math_animator: SimpleLLMBlock & { repair_timeout?: number | string };
   visualize: SimpleLLMBlock;
 }
 
@@ -155,7 +160,7 @@ export default function CapabilitiesSettingsPage() {
     const res = await apiFetch(apiUrl(EXTENSION_ENDPOINTS.capabilities), {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(current),
+      body: JSON.stringify(normalizeSettingsExtensionPayload("capabilities", current)),
     });
     if (!res.ok) {
       throw new Error(
@@ -196,14 +201,11 @@ export default function CapabilitiesSettingsPage() {
     });
   }
 
-  function patchSimple(
-    cap:
-      | "solve"
-      | "co_writer"
-      | "vision_solver"
-      | "math_animator"
-      | "visualize",
-    value: Partial<SimpleLLMBlock>,
+  function patchSimple<
+    K extends "solve" | "co_writer" | "vision_solver" | "math_animator" | "visualize",
+  >(
+    cap: K,
+    value: Partial<CapabilitiesSettingsDTO[K]>,
   ) {
     if (!settings) return;
     setSettings({ ...settings, [cap]: { ...settings[cap], ...value } });
@@ -505,6 +507,10 @@ export default function CapabilitiesSettingsPage() {
           max={200000}
           step={100}
         />
+        <RepairTimeoutRow
+          value={settings.math_animator.repair_timeout ?? 180}
+          onChange={(value) => patchSimple("math_animator", { repair_timeout: value })}
+        />
       </SettingSection>
 
       <SettingSection
@@ -572,6 +578,52 @@ interface NumberRowProps {
   isFloat?: boolean;
 }
 
+function RepairTimeoutRow({ value, onChange }: {
+  value: number | string;
+  onChange: (value: number | string) => void;
+}) {
+  const { t } = useTranslation();
+  const id = useId();
+  const [showError, setShowError] = useState(() => !!repairTimeoutError(value));
+  const error = repairTimeoutError(value);
+  const invalid = showError && !!error;
+  return (
+    <SettingRow
+      title={t("Code repair timeout per attempt (seconds)")}
+      description={t("Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.")}
+      descriptionId={`${id}-help`}
+      control={
+        <div className="w-32 max-w-full">
+          <input
+            type="number"
+            aria-label={t("Code repair timeout per attempt (seconds)")}
+            aria-describedby={`${id}-help${invalid ? ` ${id}-error` : ""}`}
+            aria-invalid={invalid || undefined}
+            value={value}
+            min={1}
+            max={3600}
+            step={1}
+            onChange={(event) => {
+              setShowError(false);
+              onChange(event.target.value);
+            }}
+            onBlur={() => {
+              setShowError(true);
+              if (!error && typeof value === "string") onChange(Number(value));
+            }}
+            className={`${inputClass} text-right tabular-nums`}
+          />
+          {invalid && error && (
+            <p id={`${id}-error`} role="alert" className="mt-2 text-xs text-[var(--destructive)]">
+              {t(error)}
+            </p>
+          )}
+        </div>
+      }
+    />
+  );
+}
+
 function NumberRow({
   label,
   help,
@@ -582,25 +634,29 @@ function NumberRow({
   step = 1,
   isFloat = false,
 }: NumberRowProps) {
+  const descriptionId = useId();
   return (
     <SettingRow
       title={label}
       description={help}
+      descriptionId={descriptionId}
       control={
-        <input
-          type="number"
-          value={value}
-          min={min}
-          max={max}
-          step={step}
-          onChange={(e) => {
-            const raw = e.target.value;
-            if (raw === "") return;
-            const n = isFloat ? parseFloat(raw) : parseInt(raw, 10);
-            if (!Number.isNaN(n)) onChange(n);
-          }}
-          className="w-28 rounded-md border border-[var(--border)] bg-[var(--background)] px-2 py-1 text-right text-[12px] outline-none focus:border-[var(--primary)]"
-        />
+        <div className="w-32 max-w-full">
+          <input
+            type="number"
+            aria-label={label}
+            aria-describedby={help ? descriptionId : undefined}
+            value={value}
+            min={min}
+            max={max}
+            step={step}
+            onChange={(e) => {
+              const n = e.target.valueAsNumber;
+              if (Number.isFinite(n)) onChange(isFloat ? n : Math.trunc(n));
+            }}
+            className={`${inputClass} text-right tabular-nums`}
+          />
+        </div>
       }
     />
   );

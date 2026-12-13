@@ -300,6 +300,53 @@ async def test_add_documents_fails_bounded_when_new_index_stalls(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("operation", ["initialize", "add_new", "add_existing"])
+async def test_figure_publication_keeps_event_loop_responsive(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
+    """#2865: figure I/O must not prevent desktop health checks from running."""
+    pipeline_module, storage_module, _ = _llamaindex_modules()
+    pipeline = _make_pipeline(tmp_path, monkeypatch)
+    loop = asyncio.get_running_loop()
+    published = threading.Event()
+    events = []
+
+    def publish(_store, candidates, **kwargs):
+        assert candidates == []
+        assert kwargs == ({"prune_missing": True} if operation == "initialize" else {})
+        # Simulate synchronous file I/O whose completion requires the API loop
+        # to keep serving requests. An inline call cannot run this callback.
+        loop.call_soon_threadsafe(published.set)
+        assert published.wait(timeout=2), "Figure publication blocked the API event loop"
+        events.append("published")
+
+    def index(*args, **kwargs):
+        assert events == ["published"]
+        events.append("indexed")
+        return 1
+
+    monkeypatch.setattr(pipeline_module.VisualAssetStore, "publish", publish)
+    monkeypatch.setattr(storage_module, "create_resumable_index", index)
+    monkeypatch.setattr(storage_module, "create_index", index)
+    monkeypatch.setattr(storage_module, "insert_documents", index)
+    monkeypatch.setattr(storage_module, "verify_persisted_index", lambda path: None)
+    if operation == "add_existing":
+        existing = tmp_path / "kb" / "llamaindex_storage"
+        existing.mkdir(parents=True)
+        monkeypatch.setattr(
+            storage_module,
+            "resolve_add_storage_plan",
+            lambda *_: storage_module.AddStoragePlan(existing, existing),
+        )
+
+    if operation == "initialize":
+        assert await pipeline.initialize("kb", ["doc.pdf"]) is True
+    else:
+        assert await pipeline.add_documents("kb", ["doc.pdf"]) is True
+    assert events == ["published", "indexed"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["initialize", "add_new", "add_existing"])
 async def test_failed_figure_publication_does_not_modify_persisted_index(
     tmp_path, monkeypatch: pytest.MonkeyPatch, operation: str
 ) -> None:
@@ -328,6 +375,107 @@ async def test_failed_figure_publication_does_not_modify_persisted_index(
         else:
             await pipeline.add_documents("kb", ["doc.pdf"])
     assert writes == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["initialize", "add_documents"])
+@pytest.mark.parametrize("publish_fails", [False, True])
+async def test_cancelled_publication_retains_indexing_lease_until_worker_exits(
+    tmp_path, monkeypatch, operation, publish_fails
+) -> None:
+    from deeptutor.knowledge.indexing_run import IndexingBusyError, IndexingRun
+
+    pipeline_module, _storage_module, _ = _llamaindex_modules()
+    pipeline = _make_pipeline(tmp_path, monkeypatch)
+    started = threading.Event()
+    release = threading.Event()
+    indexed = []
+    monkeypatch.setattr(
+        _storage_module, "create_resumable_index", lambda *a, **k: indexed.append(True)
+    )
+    monkeypatch.setattr(_storage_module, "create_index", lambda *a, **k: indexed.append(True))
+
+    def publish(*args, **kwargs):
+        started.set()
+        assert release.wait(5)
+        if publish_fails:
+            raise OSError("late publication error")
+
+    monkeypatch.setattr(pipeline_module.VisualAssetStore, "publish", publish)
+    kb_dir = tmp_path / "kb"
+
+    async def run():
+        async with IndexingRun(kb_dir, []):
+            await getattr(pipeline, operation)("kb", ["doc.pdf"])
+
+    task = asyncio.create_task(run())
+    try:
+        assert await asyncio.to_thread(started.wait, 5)
+        task.cancel()
+        await asyncio.sleep(0)
+        task.cancel()  # Scheduler cancellation can arrive more than once.
+        await asyncio.sleep(0)
+        assert not task.done()
+        # This exercises the real OS lease, not only an in-process marker.
+        with pytest.raises(IndexingBusyError):
+            async with IndexingRun(kb_dir, []):
+                pass
+    finally:
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    assert indexed == []
+    async with IndexingRun(kb_dir, []):
+        pass
+
+
+@pytest.mark.asyncio
+async def test_stuck_publication_cancels_promptly_but_retains_worker_ownership(
+    tmp_path, monkeypatch, caplog
+):
+    from deeptutor.knowledge.indexing_run import IndexingBusyError, IndexingRun, _lease_is_held
+
+    module, _, _ = _llamaindex_modules()
+    pipeline = _make_pipeline(tmp_path, monkeypatch)
+    monkeypatch.setattr(module, "_PUBLICATION_CANCEL_GRACE_SECONDS", 0.02)
+    started = threading.Event()
+    release = threading.Event()
+    kb_dir = tmp_path / "kb"
+
+    def stuck(*args, **kwargs):
+        started.set()
+        assert release.wait(5)
+        raise OSError("late failure after cancellation")
+
+    monkeypatch.setattr(module.VisualAssetStore, "publish", stuck)
+
+    async def run():
+        async with IndexingRun(kb_dir, []):
+            await pipeline.initialize("kb", ["doc.pdf"])
+
+    task = asyncio.create_task(run())
+    try:
+        assert await asyncio.to_thread(started.wait, 3)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(asyncio.shield(task), timeout=1)
+        assert task.done()
+        with pytest.raises(IndexingBusyError):
+            async with IndexingRun(kb_dir, []):
+                pass
+        with pytest.raises(module.IndexingStallError):
+            module._ensure_index_worker_available(str(kb_dir.resolve()))
+        assert "retains KB ownership" in caplog.text
+    finally:
+        release.set()
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        deadline = asyncio.get_running_loop().time() + 3
+        while _lease_is_held(kb_dir) and asyncio.get_running_loop().time() < deadline:
+            await asyncio.sleep(0.01)
+    async with IndexingRun(kb_dir, []):
+        pass
 
 
 @pytest.mark.asyncio

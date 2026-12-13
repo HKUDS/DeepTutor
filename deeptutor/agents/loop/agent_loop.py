@@ -99,6 +99,7 @@ from deeptutor.services.llm.request_compat import (
     logged_error_text,
     without_reasoning_effort,
 )
+from deeptutor.services.llm.stream_timeout import get_stream_idle_timeout_seconds
 from deeptutor.services.llm.usage_frame import usage_breakdown
 from deeptutor.services.llm.utils import unreachable_endpoint_hint
 from deeptutor.services.model_selection.fallbacks import fallback_count
@@ -134,15 +135,15 @@ _REQUEST_ONLY_KEYS = frozenset({"_context_snapshot", "_lesson_packet", "_lesson_
 # user-visible output. Once output is visible, replay is unsafe because it can
 # duplicate prose or tool calls.
 _PROVIDER_RETRY_DELAYS = (0.5, 1.5)
-_STREAM_IDLE_TIMEOUT_SECONDS = 90.0
 
 
 async def _bounded_stream_chunks(stream: Any):
     """#1421: a connected provider that never produces a chunk must settle."""
     iterator = stream.__aiter__()
+    idle_timeout_s = get_stream_idle_timeout_seconds()
     while True:
         try:
-            yield await asyncio.wait_for(iterator.__anext__(), _STREAM_IDLE_TIMEOUT_SECONDS)
+            yield await asyncio.wait_for(iterator.__anext__(), idle_timeout_s)
         except StopAsyncIteration:
             return
         except TimeoutError:
@@ -1117,7 +1118,7 @@ class AgentLoop:
                     self._create_response_stream(
                         kwargs, trace_meta, stage, request_source=(messages, lesson_messages)
                     ),
-                    _STREAM_IDLE_TIMEOUT_SECONDS,
+                    get_stream_idle_timeout_seconds(),
                 )
                 # A declared vision capability is not evidence of delivered
                 # pixels when the provider actually falls back to text.
