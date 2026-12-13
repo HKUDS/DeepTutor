@@ -457,6 +457,22 @@ it("offers only the MinerU choices supported by the selected mode", async () => 
   expect(cloud).toHaveValue("pipeline");
 });
 
+it("shows the MinerU CLI failure in its own row below Check", async () => {
+  const message = `Could not run /very/${"long-path-".repeat(20)}mineru`;
+  resources.mineru = { settings: { mode: "local" }, api_token_set: false };
+  resources.test = { ok: false, message };
+  const user = userEvent.setup();
+  render(<App page="mineru" />);
+
+  const check = await screen.findByRole("button", { name: "Check" });
+  await user.click(check);
+
+  const result = await screen.findByText(message);
+  const resultRow = result.closest('[role="status"]');
+  expect(resultRow?.previousElementSibling).toContainElement(check);
+  expect(check).toBeEnabled();
+});
+
 it("stages MinerU credentials and restores them when revisiting the page", async () => {
   resources.mineru = {
     settings: { mode: "cloud", api_base_url: "http://mineru" },

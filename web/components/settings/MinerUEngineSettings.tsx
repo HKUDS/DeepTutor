@@ -105,6 +105,7 @@ export function MinerUEngineSettings() {
   const [loading, setLoading] = useState(true);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{
+    mode: MinerUMode;
     ok: boolean;
     message: string;
   } | null>(null);
@@ -180,12 +181,14 @@ export function MinerUEngineSettings() {
         throw new Error(data.detail || t("Connection test failed."));
       }
       setTestResult({
+        mode: draft.mode,
         ok: Boolean(data.ok),
         message:
           data.message || (data.ok ? t("OK") : t("Connection test failed.")),
       });
     } catch (err) {
       setTestResult({
+        mode: draft.mode,
         ok: false,
         message: err instanceof Error ? err.message : String(err),
       });
@@ -284,32 +287,37 @@ export function MinerUEngineSettings() {
 
   function renderTestControl(label: string) {
     return (
-      <div className="flex items-center gap-3">
-        {testResult && (
-          <span
-            className={`inline-flex max-w-[40vw] items-center gap-1 text-[12px] ${
-              testResult.ok
-                ? "text-emerald-600 dark:text-emerald-400"
-                : "text-red-600 dark:text-red-400"
-            }`}
-          >
-            {testResult.ok ? (
-              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-            ) : (
-              <XCircle className="h-3.5 w-3.5 shrink-0" />
-            )}
-            {testResult.message}
-          </span>
+      <button
+        type="button"
+        onClick={testConnection}
+        disabled={testing}
+        className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-[12px] font-medium text-[var(--foreground)] transition-opacity hover:opacity-80 disabled:opacity-40"
+      >
+        {testing && <Loader2 className="h-3 w-3 animate-spin" />}
+        {label}
+      </button>
+    );
+  }
+
+  function renderTestResult() {
+    if (!testResult || testResult.mode !== draft?.mode) return null;
+    return (
+      <div
+        role="status"
+        className={`flex min-w-0 items-start gap-1.5 pb-4 text-[12px] ${
+          testResult.ok
+            ? "text-emerald-600 dark:text-emerald-400"
+            : "text-red-600 dark:text-red-400"
+        }`}
+      >
+        {testResult.ok ? (
+          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+        ) : (
+          <XCircle className="h-3.5 w-3.5 shrink-0" />
         )}
-        <button
-          type="button"
-          onClick={testConnection}
-          disabled={testing}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-[12px] font-medium text-[var(--foreground)] transition-opacity hover:opacity-80 disabled:opacity-40"
-        >
-          {testing && <Loader2 className="h-3 w-3 animate-spin" />}
-          {label}
-        </button>
+        <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
+          {testResult.message}
+        </span>
       </div>
     );
   }
@@ -406,6 +414,7 @@ export function MinerUEngineSettings() {
             }
             control={renderTestControl(t("Check"))}
           />
+          {renderTestResult()}
           <SettingRow
             title={t("CLI path")}
             description={t(
@@ -629,6 +638,7 @@ export function MinerUEngineSettings() {
             )}
             control={renderTestControl(t("Test"))}
           />
+          {renderTestResult()}
         </SettingSection>
       )}
 
