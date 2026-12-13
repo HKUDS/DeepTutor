@@ -2624,8 +2624,21 @@ class SQLiteSessionStore:
             "detached_thread_ids": detached_thread_ids,
         }
 
-    async def delete_turn_by_message(self, session_id: str, message_id: int) -> dict[str, Any]:
-        return await self._run(self._delete_turn_by_message_sync, session_id, message_id)
+    async def delete_turn_by_message(
+        self, session_id: str, message_id: int | str
+    ) -> dict[str, Any]:
+        try:
+            normalized = int(message_id)
+        except (TypeError, ValueError):
+            # A PocketBase record id cannot address a SQLite row. Match the
+            # store's "not found" contract instead of raising a 500.
+            return {
+                "deleted": False,
+                "attachment_ids": [],
+                "turn_id": None,
+                "was_active": False,
+            }
+        return await self._run(self._delete_turn_by_message_sync, session_id, normalized)
 
     def _get_last_message_sync(
         self, session_id: str, role: str | None = None
@@ -3785,16 +3798,15 @@ class SQLiteSessionStore:
                 item = {**item, "attempt_count": count}
                 attempt = {**attempt, "attempt_count": count}
             latest = conn.execute(
-                "SELECT occurred_at, attempt_id FROM assessment_attempts "
+                "SELECT occurred_at FROM assessment_attempts "
                 "WHERE origin_type = ? AND origin_ref = ? AND turn_id = ? AND question_id = ? "
-                "ORDER BY occurred_at DESC, attempt_id DESC LIMIT 1",
+                "ORDER BY occurred_at DESC LIMIT 1",
                 (origin_type, origin_ref, turn_id, question_id),
             ).fetchone()
             occurred_at = float(attempt.get("occurred_at") or time.time())
-            is_latest = latest is None or (occurred_at, attempt_id) >= (
-                float(latest["occurred_at"]),
-                str(latest["attempt_id"]),
-            )
+            # Duplicate ids have already returned. A new event on the same
+            # clock tick comes last in the (occurred_at, rowid) replay order.
+            is_latest = latest is None or occurred_at >= float(latest["occurred_at"])
             conn.execute(
                 """
                 INSERT INTO assessment_attempts (
@@ -3876,7 +3888,7 @@ class SQLiteSessionStore:
                 "SELECT assessment_json FROM assessment_attempts WHERE linked_applied = 0 "
                 "AND mastery_path_id != '' AND knowledge_point_id != '' "
                 "AND source != 'mastery_path' AND result NOT IN ('ungraded', 'voided') "
-                "ORDER BY occurred_at, attempt_id"
+                "ORDER BY occurred_at, rowid"
             ).fetchall()
         return [
             value

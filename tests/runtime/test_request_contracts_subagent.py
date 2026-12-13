@@ -22,6 +22,11 @@ def test_turn_request_translates_legacy_subagent_consult_budget() -> None:
     assert request.config == {}
 
 
+def test_turn_request_accepts_pocketbase_parent_ids() -> None:
+    assert TurnRequest(content="branch", parent_message_id="pb0001").parent_message_id == "pb0001"
+    assert TurnRequest(content="branch", parent_message_id=12).parent_message_id == 12
+
+
 def test_chat_config_rejects_runtime_subagent_consult_budget() -> None:
     with pytest.raises(ValueError, match="Extra inputs are not permitted"):
         validate_chat_request_config({"subagent_consult_budget": 5})
