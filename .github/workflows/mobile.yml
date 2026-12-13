@@ -145,8 +145,7 @@ jobs:
           for ((attempt = 0; attempt < 24; attempt++)); do
             xcrun simctl io "$device" screenshot "$screenshot"
             visible="$("$RUNNER_TEMP/recognize-screen" "$screenshot")"
-            # Vision drops a letter in "address" once the API form is on screen.
-            if grep -qi 'DeepTutor' <<<"$visible" && grep -qiE 'Server ad+ress' <<<"$visible"; then
+            if grep -qi 'DeepTutor' <<<"$visible" && grep -qi 'Server address' <<<"$visible"; then
               echo "The iOS app rendered its server connection screen with the embedded bundle."
               exit 0
             fi
