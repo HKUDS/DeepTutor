@@ -6977,5 +6977,9 @@
   "No text was found in this PDF. For a scan, run OCR first.": "У цьому PDF не знайдено тексту. Для сканованого документа спочатку виконайте розпізнавання тексту (OCR).",
   "Code repair timeout per attempt (seconds)": "Час очікування однієї спроби виправлення коду (секунди)",
   "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "Кожне виправлення вимірюється окремо, зокрема під час відповіді моделі. Типово: 180 секунд; діапазон: 1–3600. Застосовується до наступних спроб рендерингу.",
-  "Enter a whole number between 1 and 3600 seconds for code repair.": "Введіть ціле число від 1 до 3600 секунд для виправлення коду."
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "Введіть ціле число від 1 до 3600 секунд для виправлення коду.",
+  "Flash concurrency per stage": "Паралельність Flash на етап",
+  "SDK default (64)": "Типове значення SDK (64)",
+  "Enter a whole number from 1 to 128, or leave blank.": "Введіть ціле число від 1 до 128 або залиште поле порожнім.",
+  "Flash only. Summary and expansion stages each use this limit and may run together. Leave blank for the SDK default.": "Лише Flash. Етапи підсумовування та розширення мають окремі ліміти з цим значенням і можуть виконуватися одночасно. Порожнє поле відновлює типове значення SDK."
 }

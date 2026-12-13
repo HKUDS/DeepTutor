@@ -6941,5 +6941,9 @@
   "No text was found in this PDF. For a scan, run OCR first.": "No text was found in this PDF. For a scan, run OCR first.",
   "Code repair timeout per attempt (seconds)": "Code repair timeout per attempt (seconds)",
   "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.",
-  "Enter a whole number between 1 and 3600 seconds for code repair.": "Enter a whole number between 1 and 3600 seconds for code repair."
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "Enter a whole number between 1 and 3600 seconds for code repair.",
+  "Flash concurrency per stage": "Flash concurrency per stage",
+  "SDK default (64)": "SDK default (64)",
+  "Enter a whole number from 1 to 128, or leave blank.": "Enter a whole number from 1 to 128, or leave blank.",
+  "Flash only. Summary and expansion stages each use this limit and may run together. Leave blank for the SDK default.": "Flash only. Summary and expansion stages each use this limit and may run together. Leave blank for the SDK default."
 }

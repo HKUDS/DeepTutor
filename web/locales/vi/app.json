@@ -6941,5 +6941,9 @@
   "No text was found in this PDF. For a scan, run OCR first.": "Không tìm thấy văn bản trong tệp PDF này. Với bản quét, hãy nhận dạng ký tự (OCR) trước.",
   "Code repair timeout per attempt (seconds)": "Thời gian chờ mỗi lần sửa mã (giây)",
   "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "Mỗi lần sửa mã được tính giờ riêng, kể cả khi mô hình đang phản hồi. Mặc định: 180 giây; phạm vi: 1–3600. Áp dụng cho các lần kết xuất tiếp theo.",
-  "Enter a whole number between 1 and 3600 seconds for code repair.": "Nhập số nguyên từ 1 đến 3600 giây cho thời gian sửa mã."
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "Nhập số nguyên từ 1 đến 3600 giây cho thời gian sửa mã.",
+  "Flash concurrency per stage": "Số yêu cầu đồng thời mỗi giai đoạn Flash",
+  "SDK default (64)": "Mặc định SDK (64)",
+  "Enter a whole number from 1 to 128, or leave blank.": "Nhập số nguyên từ 1 đến 128 hoặc để trống.",
+  "Flash only. Summary and expansion stages each use this limit and may run together. Leave blank for the SDK default.": "Chỉ áp dụng cho Flash. Mỗi giai đoạn tóm tắt và mở rộng dùng giới hạn này và có thể chạy cùng lúc. Để trống để dùng mặc định SDK."
 }

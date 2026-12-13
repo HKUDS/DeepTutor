@@ -6977,5 +6977,9 @@
   "No text was found in this PDF. For a scan, run OCR first.": "W tym pliku PDF nie znaleziono tekstu. W przypadku skanu najpierw wykonaj rozpoznawanie tekstu (OCR).",
   "Code repair timeout per attempt (seconds)": "Limit czasu pojedynczej poprawki kodu (sekundy)",
   "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "Każda poprawka jest mierzona osobno, również podczas odpowiedzi modelu. Domyślnie: 180 sekund; zakres: 1–3600. Dotyczy kolejnych operacji renderowania.",
-  "Enter a whole number between 1 and 3600 seconds for code repair.": "Podaj całkowity limit czasu poprawki kodu od 1 do 3600 sekund."
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "Podaj całkowity limit czasu poprawki kodu od 1 do 3600 sekund.",
+  "Flash concurrency per stage": "Współbieżność Flash na etap",
+  "SDK default (64)": "Domyślna wartość SDK (64)",
+  "Enter a whole number from 1 to 128, or leave blank.": "Wpisz liczbę całkowitą od 1 do 128 lub pozostaw puste pole.",
+  "Flash only. Summary and expansion stages each use this limit and may run together. Leave blank for the SDK default.": "Tylko Flash. Etapy podsumowania i rozszerzania mają osobne limity o tej wartości i mogą działać jednocześnie. Puste pole przywraca domyślną wartość SDK."
 }
