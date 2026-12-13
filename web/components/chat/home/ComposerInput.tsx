@@ -30,11 +30,12 @@ interface ComposerInputProps {
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   isVisualizeMode: boolean;
   isStreaming?: boolean;
+  disabled?: boolean;
   // When true, parent has attachments/references queued and will accept a
   // send even if the text body is empty. Without this, Enter would silently
   // do nothing for an attachment-only message.
   canSendEmpty: boolean;
-  onSend: (content: string) => boolean | void;
+  onSend: (content: string) => boolean | void | Promise<boolean | void>;
   onInputChange: (content: string) => void;
   onPaste: (e: React.ClipboardEvent) => void;
   selectedCounts: ChatSpaceSelectionCounts;
@@ -159,6 +160,7 @@ export const ComposerInput = memo(
   forwardRef<ComposerInputHandle, ComposerInputProps>(function ComposerInput(
     {
       textareaRef,
+      disabled = false,
       isVisualizeMode,
       isStreaming = false,
       canSendEmpty,
@@ -336,19 +338,19 @@ export const ComposerInput = memo(
       textareaRef.current?.focus();
     }, [onReplyLanguageChange, textareaRef]);
 
-    const doSend = useCallback(() => {
+    const doSend = useCallback(async () => {
+      if (disabled) return;
       const content = inputRef.current.trim();
       // Allow sending when text is empty but the parent has attachments or
       // references queued (canSendEmpty). This matches the send-button's
       // own enablement logic in ChatComposer (`canSend`).
       if (!content && !canSendEmpty) return;
-      if (onSend(content) === false) return;
-      setInputBoth("");
-      onInputChange("");
+      // The parent owns draft cleanup for both keyboard and button sends.
+      if (await onSend(content) === false || inputRef.current) return;
       setShowAtPopup(false);
       setShowSlashPopup(false);
       setShowLanguagePopup(false);
-    }, [canSendEmpty, onSend, setInputBoth, onInputChange]);
+    }, [canSendEmpty, disabled, onSend]);
 
     const clearTrailingMention = useCallback(() => {
       const next = stripTrailingAtMention(inputRef.current);
@@ -449,7 +451,7 @@ export const ComposerInput = memo(
         }
         if (shouldSubmitOnEnter(e, isComposingRef.current)) {
           e.preventDefault();
-          if (!isStreaming) doSend();
+          if (!isStreaming && !disabled) void doSend();
         } else if (e.key === "Escape") {
           setShowAtPopup(false);
           setShowSlashPopup(false);
@@ -458,6 +460,7 @@ export const ComposerInput = memo(
       },
       [
         doSend,
+        disabled,
         isStreaming,
         showSlashPopup,
         slashCommands,
@@ -747,6 +750,7 @@ export const ComposerInput = memo(
             // Hebrew lines start on the right without a setting.
             dir="auto"
             value={input}
+            readOnly={disabled}
             onChange={handleInputChange}
             onKeyDown={handleKeyDown}
             onCompositionStart={onCompositionStart}

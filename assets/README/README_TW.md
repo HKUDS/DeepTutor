@@ -295,7 +295,7 @@ Python 歷史記錄建構器也會在濃縮後執行歷史記錄預算計畫。�
 <img src="../../assets/figs/web-dev/co-writer.png" alt="學習筆記本頁面" width="900">
 </div>
 
-學習筆記本（前身為 Co-Writer）會將你自己的寫作整理成目前工作區內的頁面、子頁面與區塊。你可以匯入 Word 文件、排列頁面樹，並將 Favorites 的原始紀錄插入作為證據。頁面會明確顯示儲存狀態，並可匯出為 Markdown 或 Word；互動內容在 Word 中會轉為靜態。
+學習筆記本（前身為 Co-Writer）會將你自己的寫作整理成目前工作區內的頁面、子頁面與區塊。你可以匯入 Word 文件、Markdown 檔案或 PDF 中的文字，排列頁面樹，並將 Favorites 的原始紀錄插入作為證據。頁面會明確顯示儲存狀態，並可匯出為 Markdown 或 Word；互動內容在 Word 中會轉為靜態。
 
 **將單字卡匯出至 Anki。** 筆記本頁面可包含單字卡。在含有單字卡的頁面上，開啟頁面選單並選擇 **Export flashcards (Anki)**。若要從筆記本複習佇列匯出，請選擇 **Export all for Anki**。在 Anki 中，使用 **File → Import** 並選取下載的 `.txt` 檔案。卡片會加入名為 `DeepTutor::<note title>` 的牌組，保留正面／背面欄位、標籤與數學式。重新匯入相同檔案會更新既有卡片，而非重複建立。DeepTutor 自己的複習排程不包含在內。
 
@@ -376,7 +376,7 @@ Resources 是目前工作區中可重複使用的資源庫。在這裡保留原�
 
 原生 LightRAG 的查詢與增量索引，需要已發布索引所記錄的 embedding 設定，包括模型、維度與端點身分。若該設定有變更，請還原原始設定，或以目前的 embedding 重建索引；未記錄 embedding 身分的索引則必須重建。知識庫詳細資料與索引版本檢視會顯示恢復指引，檔案仍可正常檢視與下載。
 
-帶有明確向量索引的 OpenAI 相容 HTTP embedding 回應，會還原為輸入順序。重複、缺漏或無效的索引會在向量進入索引建立流程前遭到拒絕；不含索引的代理回應則保留位置順序。若閘道先前曾回傳順序變動且帶有索引的向量，請重建受影響的索引，以取代舊的文字／向量對應關係。既有索引檔案會予以保留。
+帶有明確向量索引的 OpenAI 相容 HTTP embedding 回應，會還原為輸入順序。若僅缺少 `index: 0`，且其他索引各出現一次，DeepTutor 會自動補上。其他缺漏、重複或無效的索引都會遭到拒絕。完全不含索引的回應則保留原始順序。若閘道先前曾回傳順序變動且帶有索引的向量，請重建受影響的索引，以取代舊的文字／向量對應關係。既有索引檔案會予以保留。
 
 **評估知識庫。** 有多種引擎可選擇時，「哪個引擎在這裡檢索得最好？」需要實際測量，而 `deeptutor kb eval` 就能回答這個問題。建立 QA 資料集（每行一個 JSON 物件，包含 `query` 與理想檢索應回傳的 `gold` 段落），再使用 `deeptutor kb eval <name> --dataset qa.jsonl --top-k 5 [--mode hybrid] [--save baseline.json]` 評估知識庫。每個案例都透過與聊天回合相同的路徑檢索，依完全相同的文字或詞彙重疊程度，將排序後的引用與標準段落配對（可用 `--min-ratio` 調整門檻；不評估語意等價性），並回報 **Recall@k／Precision@k／nDCG@k／MRR／MAP／Hit@k**。指標是依排序計算的純函式，無須模型評判輸出。使用 `deeptutor kb eval-diff baseline.json candidate.json` 比較已儲存的報告，查看各指標與各案例的變化。在 `kb eval` 中使用 `--rewrite off` 或 `--rewrite standalone`，可比較原始查詢與改寫後的查詢；報告會保留查詢改寫紀錄。搜尋失敗的案例（例如缺少索引或憑證錯誤）不會計分，而是另外回報，避免拉低平均值。PageIndex 透過推理進行檢索，不回傳已排序的區塊，因此不納入評估。
 
@@ -605,7 +605,7 @@ SID=$(deeptutor run deep_research "Survey 2026 papers on RAG" \
 deeptutor run deep_question "Quiz me on that survey" --session "$SID" --format json
 ```
 
-儲存庫根目錄附有 [`SKILL.md`](../../SKILL.md)，這是一份精簡的 CLI 交接文件。請明確要求代理程式讀取它；[代理程式設定指南](../../docs-for-dev/AGENT_SETUP.md)涵蓋安裝與設定。你也可以在 LangChain／AutoGen 迴圈中將 `deeptutor run` 包裝成工具。完整作法請參閱 [Agent Handoff](https://deeptutor.info/docs/cli/agent-handoff/)。
+儲存庫根目錄附有 [`SKILL.md`](../../SKILL.md)，這是一份精簡的 CLI 交接文件。請明確要求代理程式讀取它；[代理程式設定指南](../../docs-for-dev/AGENT_SETUP.md)涵蓋安裝與設定。你也可以在 LangChain／AutoGen 迴圈中將 `deeptutor run` 包裝成工具。完整作法請參閱 [Agent Handoff](https://deeptutor.info/docs/developers/guides/agent-handoff/)。
 
 </details>
 
@@ -631,8 +631,8 @@ deeptutor run visualize "Animate a sine wave" \
 `params={"enable_visual_review": True}`。
 
 審查會增加視覺模型呼叫，也可能增加修復呼叫與重新渲染，因而提高
-成本與延遲。它沿用既有四次重試的上限，審查逾時為 120 秒，
-修復逾時為 180 秒。若沒有可用的影格，或設定的審查模型無法檢查影像，
+成本與延遲。它沿用既有四次重試的上限，審查逾時為 120 秒。
+每次修復的逾時預設為 180 秒，可在 Math Animator 設定中調整為 1 至 3600 秒。若沒有可用的影格，或設定的審查模型無法檢查影像，
 系統會略過審查並提供摘要。所有重試後審查仍未成功時，會回傳最佳可用渲染
 及其失敗的審查結果；審查逾時則遵循既有的渲染錯誤／重試路徑。
 能力結果會公開 `render.visual_review`；書籍區塊則在 `metadata.visual_review`

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import mimetypes
 from pathlib import Path
 
 import pytest
@@ -28,6 +29,31 @@ def _workspace_service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(workspace_package, "get_content_workspace_service", lambda: service)
     monkeypatch.setattr(workspace_tools, "get_content_workspace_service", lambda: service)
     return service, binding
+
+
+def test_file_types_survive_missing_or_incorrect_registry_entries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from deeptutor.services.sandbox.artifacts import collect_public_artifact_batch
+
+    service, binding = _workspace_service(tmp_path, monkeypatch)
+    output = binding.root / "outputs"
+    expected = {
+        "lesson.DOCX": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "scores.xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "slides.pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "book.EPUB": "application/epub+zip",
+        "file.unknown": "application/octet-stream",
+        "notes.txt": "text/plain",
+    }
+    for name in expected:
+        (output / name).write_bytes(b"test")
+    registry = {"book.EPUB": "application/epub", "notes.txt": "text/plain"}
+    monkeypatch.setattr(mimetypes, "guess_type", lambda name: (registry.get(name), None))
+    batch = collect_public_artifact_batch(output, workspace_id=binding.workspace_id)
+    assert {a.filename: a.mime_type for a in batch.artifacts} == expected
+    items = service.publish(binding, [{"path": a.relative_path} for a in batch.artifacts])
+    assert {item.filename: item.mime_type for item in items} == expected
 
 
 async def _run_real_python(

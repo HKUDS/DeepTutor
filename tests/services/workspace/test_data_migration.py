@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import closing
 import json
 from pathlib import Path
 import re
@@ -482,17 +483,17 @@ def test_initialized_empty_feature_can_receive_migration(account):
     target = account.create_workspace("Empty initialized")["workspace_id"]
     source = get_path_service().get_workspace_dir() / "reading"
     source.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(source / "_catalog.sqlite3") as conn:
+    with closing(sqlite3.connect(source / "_catalog.sqlite3")) as conn, conn:
         conn.execute("CREATE TABLE materials(id TEXT PRIMARY KEY)")
         conn.execute("INSERT INTO materials VALUES ('material')")
     with workspace_context(target):
         destination = get_path_service().get_workspace_dir() / "reading"
         destination.mkdir(parents=True, exist_ok=True)
-        with sqlite3.connect(destination / "_catalog.sqlite3") as conn:
+        with closing(sqlite3.connect(destination / "_catalog.sqlite3")) as conn, conn:
             conn.execute("CREATE TABLE materials(id TEXT PRIMARY KEY)")
     assert not preview("", target, ["reading"])["blockers"]
     assert migrate_data("", target, ["reading"])["status"] == "completed"
-    with sqlite3.connect(destination / "_catalog.sqlite3") as conn:
+    with closing(sqlite3.connect(destination / "_catalog.sqlite3")) as conn:
         assert conn.execute("SELECT id FROM materials").fetchone() == ("material",)
 
 
@@ -551,7 +552,8 @@ async def test_corrupt_book_manifest_and_feature_json_are_skipped_with_warnings(
         books = get_path_service().get_book_dir()
         corrupt_book = books / "book_corrupt"
         corrupt_book.mkdir(parents=True, exist_ok=True)
-        (corrupt_book / "manifest.json").write_text("{corrupt manifest payload")
+        manifest = corrupt_book / "manifest.json"
+        manifest.write_text("{corrupt manifest payload")
         good_book = books / "book_good"
         good_book.mkdir(parents=True, exist_ok=True)
         (good_book / "inputs.json").write_text(
@@ -582,11 +584,11 @@ async def test_corrupt_book_manifest_and_feature_json_are_skipped_with_warnings(
         assert "notebook" in features
         assert cited["id"] in ids
         assert notebook_chat["id"] in ids
-        assert any("book_corrupt/manifest.json" in message for message in warnings)
+        assert any(str(manifest) in message for message in warnings)
         assert any(str(notebook_dir / "corrupt.json") in message for message in warnings)
         assert not any("payload" in message for message in warnings)
         logged = [record.getMessage() for record in caplog.records]
-        assert any("book_corrupt/manifest.json" in message for message in logged)
+        assert any(str(manifest) in message for message in logged)
         assert any(str(notebook_dir / "corrupt.json") in message for message in logged)
 
 
@@ -624,10 +626,11 @@ def test_migration_preview_returns_skip_warnings(account):
         books = get_path_service().get_book_dir()
         corrupt_book = books / "book_corrupt"
         corrupt_book.mkdir(parents=True, exist_ok=True)
-        (corrupt_book / "manifest.json").write_text("{corrupt")
+        manifest = corrupt_book / "manifest.json"
+        manifest.write_text("{corrupt")
     plan = preview("", target, ["book"])
     assert "warnings" in plan
-    assert any("book_corrupt/manifest.json" in message for message in plan["warnings"])
+    assert any(str(manifest) in message for message in plan["warnings"])
 
 
 @pytest.mark.parametrize(
