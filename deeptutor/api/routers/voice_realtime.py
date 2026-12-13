@@ -36,6 +36,8 @@ from deeptutor.services.voice.realtime.adapters import (
     RemoteOmniRealtimeAdapter,
     ReverseWorkerAdapter,
 )
+from deeptutor.services.voice.realtime.presets import FREE_WHITEBOARD_HTML
+from deeptutor.services.voice.realtime.protocol import StageSandboxAction
 from deeptutor.services.voice.realtime.worker_hub import (
     get_gpu_worker_hub,
     verify_worker_token,
@@ -578,6 +580,14 @@ async def realtime_voice_ws(ws: WebSocket) -> None:
                 ],
             )
         )
+        if not session.stage.snapshot.sandbox_mounted:
+            await session.emit_sandbox(
+                StageSandboxAction(
+                    action="mount",
+                    scene_id="free_board",
+                    html=FREE_WHITEBOARD_HTML,
+                )
+            )
 
         while not closed:
             message = await ws.receive()

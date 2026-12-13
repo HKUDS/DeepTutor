@@ -40,7 +40,7 @@ interface DesktopCompanionStatePayload {
 }
 
 interface DesktopCompanionAction {
-  type: "toggle_mic" | "barge_in" | "capture_frame" | "end_call" | "pin_changed";
+  type: "toggle_mic" | "barge_in" | "capture_frame" | "stop_share" | "end_call" | "pin_changed";
   pinned?: boolean;
 }
 
@@ -1176,12 +1176,14 @@ export function useRealtimeStage(
     toggleMic,
     triggerBargeIn,
     captureFrameToStage,
+    stopVideoCapture,
     disconnect,
   });
   actionCallbacksRef.current = {
     toggleMic,
     triggerBargeIn,
     captureFrameToStage,
+    stopVideoCapture,
     disconnect,
   };
 
@@ -1284,6 +1286,8 @@ export function useRealtimeStage(
         actionCallbacksRef.current.triggerBargeIn("companion_barge_in");
       } else if (action.type === "capture_frame") {
         actionCallbacksRef.current.captureFrameToStage();
+      } else if (action.type === "stop_share") {
+        actionCallbacksRef.current.stopVideoCapture();
       } else if (action.type === "end_call") {
         actionCallbacksRef.current.disconnect();
         optsRef.current.onSessionEnded?.();

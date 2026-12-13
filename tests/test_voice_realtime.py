@@ -221,6 +221,34 @@ class RealtimeWebSocketAndCatalogTests(unittest.TestCase):
                         break
                 self.assertTrue(any(f.get("type") == "barge_in.ack" for f in ack_frames))
 
+    def test_free_board_mounted_on_connect(self) -> None:
+        from fastapi import FastAPI
+
+        from deeptutor.api.routers.voice_realtime import router as voice_realtime_router
+
+        mini_app = FastAPI()
+        mini_app.include_router(voice_realtime_router)
+        with TestClient(mini_app) as client:
+            with client.websocket_connect("/api/v1/voice/realtime") as ws:
+                got_ready = False
+                mount_ev: dict | None = None
+                for _ in range(12):
+                    msg = ws.receive()
+                    if "text" not in msg:
+                        continue
+                    ev = json.loads(msg["text"])
+                    if ev.get("type") == "session.ready":
+                        got_ready = True
+                    elif ev.get("type") == "stage.sandbox" and ev.get("action") == "mount":
+                        mount_ev = ev
+                        if got_ready:
+                            break
+                self.assertTrue(got_ready)
+                self.assertIsNotNone(mount_ev)
+                assert mount_ev is not None
+                self.assertEqual(mount_ev.get("scene_id"), "free_board")
+                self.assertIn("free-canvas", mount_ev.get("html", ""))
+
     def test_reverse_gpu_worker_auth_and_duplex_bridge(self) -> None:
         from fastapi import FastAPI
         from starlette.websockets import WebSocketDisconnect
@@ -930,6 +958,191 @@ class GeminiLiveAdapterTests(unittest.IsolatedAsyncioTestCase):
         sess = await store.get_session(sid)
         self.assertIsNotNone(sess)
         self.assertIn("斜面倾角 θ", sess["title"])
+
+    async def test_narration_watchdog_nudges_after_silent_operate(self) -> None:
+        from deeptutor.services.voice.realtime.adapters import GeminiLiveRealtimeAdapter
+        from deeptutor.services.voice.realtime.presets import PRESET_SCENES
+
+        events: list[dict] = []
+        upstream_msgs: list[dict] = []
+
+        async def capture(ev: dict) -> None:
+            events.append(ev)
+
+        async def capture_upstream(payload: dict) -> None:
+            upstream_msgs.append(payload)
+
+        session = RealtimeVoiceSession(send_json=capture)
+        adapter = GeminiLiveRealtimeAdapter(api_key="fake-key", model="gemini-4-live")
+        adapter._send_upstream = capture_upstream  # type: ignore[method-assign]
+        adapter._narration_grace_s = 0.05
+        adapter._narration_max_wait_s = 2.0
+        session.attach_adapter(adapter)
+
+        try:
+            scene_id, html, _ = PRESET_SCENES["physics_inclined_plane"]
+            await session.emit_sandbox(
+                StageSandboxAction(
+                    action="mount",
+                    scene_id=scene_id,
+                    html=html,
+                )
+            )
+            await adapter._handle_tool_batch(
+                [
+                    {
+                        "id": "call-op-silent-1",
+                        "name": "operate_stage_control",
+                        "args": {"operation": "set_value", "target": "angle-slider", "value": 45},
+                    }
+                ],
+                session,
+            )
+            await asyncio.sleep(0.4)
+            nudges = [
+                m
+                for m in upstream_msgs
+                if "clientContent" in m
+                and m["clientContent"].get("turnComplete") is True
+                and "你刚刚在白板上执行了" in str(m)
+            ]
+            self.assertGreaterEqual(len(nudges), 1)
+        finally:
+            await session.close()
+
+    async def test_narration_watchdog_skips_when_model_spoke(self) -> None:
+        from deeptutor.services.voice.realtime.adapters import GeminiLiveRealtimeAdapter
+        from deeptutor.services.voice.realtime.presets import PRESET_SCENES
+
+        events: list[dict] = []
+        upstream_msgs: list[dict] = []
+
+        async def capture(ev: dict) -> None:
+            events.append(ev)
+
+        async def capture_upstream(payload: dict) -> None:
+            upstream_msgs.append(payload)
+
+        session = RealtimeVoiceSession(send_json=capture)
+        adapter = GeminiLiveRealtimeAdapter(api_key="fake-key", model="gemini-4-live")
+        adapter._send_upstream = capture_upstream  # type: ignore[method-assign]
+        adapter._narration_grace_s = 0.08
+        adapter._narration_max_wait_s = 2.0
+        session.attach_adapter(adapter)
+
+        try:
+            scene_id, html, _ = PRESET_SCENES["physics_inclined_plane"]
+            await session.emit_sandbox(
+                StageSandboxAction(
+                    action="mount",
+                    scene_id=scene_id,
+                    html=html,
+                )
+            )
+            await adapter._handle_tool_batch(
+                [
+                    {
+                        "id": "call-op-spoke-1",
+                        "name": "operate_stage_control",
+                        "args": {"operation": "set_value", "target": "angle-slider", "value": 45},
+                    }
+                ],
+                session,
+            )
+            await adapter._handle_server_content(
+                {"outputTranscription": {"text": "你看，θ 变大了，下滑分力明显增长"}},
+                session,
+            )
+            await asyncio.sleep(0.3)
+            nudges = [
+                m
+                for m in upstream_msgs
+                if "clientContent" in m and "你刚刚在白板上执行了" in str(m)
+            ]
+            self.assertEqual(len(nudges), 0)
+        finally:
+            await session.close()
+
+    async def test_ui_event_during_speech_is_answered_after_idle(self) -> None:
+        import time
+
+        from deeptutor.services.voice.realtime.adapters import GeminiLiveRealtimeAdapter
+
+        events: list[dict] = []
+        upstream_msgs: list[dict] = []
+
+        async def capture(ev: dict) -> None:
+            events.append(ev)
+
+        async def capture_upstream(payload: dict) -> None:
+            upstream_msgs.append(payload)
+
+        session = RealtimeVoiceSession(send_json=capture)
+        adapter = GeminiLiveRealtimeAdapter(api_key="fake-key", model="gemini-4-live")
+        adapter._send_upstream = capture_upstream  # type: ignore[method-assign]
+        session.attach_adapter(adapter)
+
+        try:
+            session.client_audio_playing = True
+            session.client_audio_until_ts = time.time() + 0.3
+            await adapter.handle_ui_event("angle_changed", {"theta": 45}, session, 1)
+            self.assertGreaterEqual(len(upstream_msgs), 1)
+            self.assertFalse(upstream_msgs[0]["clientContent"]["turnComplete"])
+
+            await asyncio.sleep(0.9)
+            followup = [
+                m
+                for m in upstream_msgs[1:]
+                if "clientContent" in m
+                and m["clientContent"].get("turnComplete") is True
+                and "白板操作" in str(m)
+            ]
+            self.assertGreaterEqual(len(followup), 1)
+        finally:
+            await session.close()
+
+    async def test_watchdog_auto_dispatch_on_free_board_subject_turn(self) -> None:
+        from deeptutor.services.voice.realtime.adapters import GeminiLiveRealtimeAdapter
+        from deeptutor.services.voice.realtime.presets import FREE_WHITEBOARD_HTML
+
+        events: list[dict] = []
+        upstream_msgs: list[dict] = []
+        captured_kwargs: list[dict] = []
+
+        async def capture(ev: dict) -> None:
+            events.append(ev)
+
+        async def capture_upstream(payload: dict) -> None:
+            upstream_msgs.append(payload)
+
+        session = RealtimeVoiceSession(send_json=capture)
+        adapter = GeminiLiveRealtimeAdapter(api_key="fake-key", model="gemini-4-live")
+        adapter._send_upstream = capture_upstream  # type: ignore[method-assign]
+        session.attach_adapter(adapter)
+
+        async def fake_orchestrate(sess, **kwargs):
+            captured_kwargs.append(kwargs)
+            return {"ok": True, "stage": {"mounted": True, "scene_id": "physics_inclined_plane"}}
+
+        session.orchestrator.orchestrate_teaching_step = fake_orchestrate  # type: ignore[method-assign]
+
+        try:
+            await session.emit_sandbox(
+                StageSandboxAction(
+                    action="mount",
+                    scene_id="free_board",
+                    html=FREE_WHITEBOARD_HTML,
+                )
+            )
+            adapter._last_user_turn_text = "我想学受力分析"
+            adapter._stage_tool_used_in_turn = False
+            await adapter._handle_server_content({"turnComplete": True}, session)
+            self.assertTrue(len(session._bg_stage_tasks) >= 1)
+            await asyncio.gather(*list(session._bg_stage_tasks))
+            self.assertEqual(len(captured_kwargs), 1)
+            self.assertEqual(captured_kwargs[0].get("preferred_scene"), "")
+        finally:
+            await session.close()
 
 
 if __name__ == "__main__":

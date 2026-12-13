@@ -5,6 +5,7 @@
   const btnMic = document.getElementById('btn-mic');
   const btnBarge = document.getElementById('btn-barge');
   const btnPin = document.getElementById('btn-pin');
+  const btnStopShare = document.getElementById('btn-stop-share');
   const btnMain = document.getElementById('btn-main');
   const btnEnd = document.getElementById('btn-end');
 
@@ -27,7 +28,11 @@
       dot.className = 'dot' + (busy ? ' busy' : state.micActive ? '' : ' muted');
     }
     if (shareBadge) {
-      shareBadge.className = 'badge' + (state.screenShareActive ? ' show' : '');
+      shareBadge.textContent = state.screenShareActive ? '正在共享屏幕' : '未共享屏幕';
+      shareBadge.className = 'badge' + (state.screenShareActive ? ' sharing' : '');
+    }
+    if (btnStopShare) {
+      btnStopShare.className = state.screenShareActive ? '' : 'hidden';
     }
     if (btnMic) {
       btnMic.textContent = state.micActive ? '闭麦' : '开麦';
@@ -45,6 +50,7 @@
   btnMic?.addEventListener('click', () => window.companionBridge?.sendAction('toggle_mic'));
   btnBarge?.addEventListener('click', () => window.companionBridge?.sendAction('barge_in'));
   btnPin?.addEventListener('click', () => window.companionBridge?.sendAction('capture_frame'));
+  btnStopShare?.addEventListener('click', () => window.companionBridge?.sendAction('stop_share'));
   btnMain?.addEventListener('click', () => window.companionBridge?.sendAction('focus_main'));
   btnEnd?.addEventListener('click', () => window.companionBridge?.sendAction('end_call'));
 

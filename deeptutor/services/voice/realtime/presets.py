@@ -807,7 +807,191 @@ MATH_FUNCTION_FAMILY_HTML = """<!doctype html>
 </body>
 </html>"""
 
+FREE_WHITEBOARD_HTML = """<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>自由白板</title>
+<style>
+  #free-canvas { width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; border-radius: 12px; }
+  .wb-colors { display: flex; align-items: center; gap: 6px; }
+  .swatch { width: 22px; height: 22px; padding: 0; border-radius: 999px; border: 2px solid var(--dt-border); }
+  .swatch.active { outline: 2px solid var(--dt-primary); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<div class="wb-shell">
+  <header class="wb-header">
+    <div class="wb-title-group">
+      <span class="wb-kicker">随堂草稿</span>
+      <h1 class="wb-title">自由白板</h1>
+    </div>
+    <div class="wb-metrics">
+      <span class="wb-chip">可直接手写画草稿，开口提问即自动切换实验台</span>
+    </div>
+  </header>
+  <main class="wb-canvas" id="canvas-host" style="padding:0;">
+    <canvas id="free-canvas" aria-label="自由手写白板"></canvas>
+  </main>
+  <footer class="wb-dock">
+    <div class="wb-colors" role="group" aria-label="画笔颜色">
+      <button type="button" class="swatch active" data-var="--dt-ink" title="主墨色" style="background:var(--dt-ink)"></button>
+      <button type="button" class="swatch" data-var="--v-coral" title="珊瑚红" style="background:var(--v-coral)"></button>
+      <button type="button" class="swatch" data-var="--v-blue" title="海蓝" style="background:var(--v-blue)"></button>
+      <button type="button" class="swatch" data-var="--v-teal" title="青绿" style="background:var(--v-teal)"></button>
+    </div>
+    <div class="wb-actions">
+      <button type="button" id="pen-btn" class="wb-btn-primary">画笔</button>
+      <button type="button" id="eraser-btn">橡皮</button>
+      <button type="button" id="undo-btn">撤销</button>
+      <button type="button" id="clear-btn">清空</button>
+      <button type="button" id="grid-btn">网格：开</button>
+    </div>
+  </footer>
+</div>
+<script>
+(function () {
+  var host = document.getElementById("canvas-host");
+  var canvas = document.getElementById("free-canvas");
+  var ctx = canvas.getContext("2d");
+  var penBtn = document.getElementById("pen-btn");
+  var eraserBtn = document.getElementById("eraser-btn");
+  var undoBtn = document.getElementById("undo-btn");
+  var clearBtn = document.getElementById("clear-btn");
+  var gridBtn = document.getElementById("grid-btn");
+  var swatches = Array.prototype.slice.call(document.querySelectorAll(".swatch"));
+
+  var strokes = [];
+  var current = null;
+  var tool = "pen";
+  var colorVar = "--dt-ink";
+  var showGrid = true;
+  var dpr = Math.max(1, window.devicePixelRatio || 1);
+
+  function cssVar(name, fallback) {
+    var val = getComputedStyle(document.documentElement).getPropertyValue(name);
+    return (val && val.trim()) || fallback;
+  }
+
+  function resize() {
+    var rect = host.getBoundingClientRect();
+    var w = Math.max(320, Math.floor(rect.width || 720));
+    var h = Math.max(220, Math.floor(rect.height || 380));
+    dpr = Math.max(1, window.devicePixelRatio || 1);
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+    redraw();
+  }
+
+  function redraw() {
+    if (!ctx) return;
+    var w = canvas.width / dpr;
+    var h = canvas.height / dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    if (showGrid) {
+      var gridColor = cssVar("--v-grid", "rgba(109,100,90,0.14)");
+      ctx.strokeStyle = gridColor;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (var gx = 28; gx < w; gx += 28) {
+        ctx.moveTo(gx, 0);
+        ctx.lineTo(gx, h);
+      }
+      for (var gy = 28; gy < h; gy += 28) {
+        ctx.moveTo(0, gy);
+        ctx.lineTo(w, gy);
+      }
+      ctx.stroke();
+    }
+
+    for (var i = 0; i < strokes.length; i += 1) {
+      var st = strokes[i];
+      if (!st.pts.length) continue;
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      if (st.tool === "eraser") {
+        ctx.globalCompositeOperation = "destination-out";
+        ctx.lineWidth = 18;
+      } else {
+        ctx.globalCompositeOperation = "source-over";
+        ctx.strokeStyle = cssVar(st.colorVar, "#1c1816");
+        ctx.lineWidth = 2.6;
+      }
+      ctx.beginPath();
+      ctx.moveTo(st.pts[0][0], st.pts[0][1]);
+      for (var j = 1; j < st.pts.length; j += 1) {
+        ctx.lineTo(st.pts[j][0], st.pts[j][1]);
+      }
+      if (st.pts.length === 1) {
+        ctx.lineTo(st.pts[0][0] + 0.1, st.pts[0][1] + 0.1);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function pointOf(ev) {
+    var r = canvas.getBoundingClientRect();
+    return [ev.clientX - r.left, ev.clientY - r.top];
+  }
+
+  canvas.addEventListener("pointerdown", function (ev) {
+    if (ev.button !== 0 && ev.pointerType === "mouse") return;
+    try { canvas.setPointerCapture(ev.pointerId); } catch (e) {}
+    current = { tool: tool, colorVar: colorVar, pts: [pointOf(ev)] };
+    strokes.push(current);
+    redraw();
+  });
+  canvas.addEventListener("pointermove", function (ev) {
+    if (!current) return;
+    current.pts.push(pointOf(ev));
+    redraw();
+  });
+  function endStroke() { current = null; }
+  canvas.addEventListener("pointerup", endStroke);
+  canvas.addEventListener("pointercancel", endStroke);
+
+  function syncToolButtons() {
+    penBtn.className = tool === "pen" ? "wb-btn-primary" : "";
+    eraserBtn.className = tool === "eraser" ? "wb-btn-primary" : "";
+    gridBtn.textContent = showGrid ? "网格：开" : "网格：关";
+  }
+
+  penBtn.addEventListener("click", function () { tool = "pen"; syncToolButtons(); });
+  eraserBtn.addEventListener("click", function () { tool = "eraser"; syncToolButtons(); });
+  undoBtn.addEventListener("click", function () { strokes.pop(); redraw(); });
+  clearBtn.addEventListener("click", function () { strokes = []; redraw(); });
+  gridBtn.addEventListener("click", function () { showGrid = !showGrid; syncToolButtons(); redraw(); });
+  swatches.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      colorVar = btn.getAttribute("data-var") || "--dt-ink";
+      tool = "pen";
+      swatches.forEach(function (b) { b.classList.toggle("active", b === btn); });
+      syncToolButtons();
+    });
+  });
+
+  if (typeof ResizeObserver !== "undefined") {
+    new ResizeObserver(resize).observe(host);
+  } else {
+    window.addEventListener("resize", resize);
+  }
+  syncToolButtons();
+  resize();
+})();
+</script>
+</body>
+</html>"""
+
 PRESET_SCENES: dict[str, tuple[str, str, list[str]]] = {
+    "free_board": (
+        "free_board",
+        FREE_WHITEBOARD_HTML,
+        ["pen-btn", "eraser-btn", "undo-btn", "clear-btn", "grid-btn"],
+    ),
     "physics_inclined_plane": (
         "physics_inclined_plane",
         PHYSICS_INCLINED_PLANE_HTML,
@@ -916,6 +1100,7 @@ def resolve_preset_scene(
 
 
 __all__ = [
+    "FREE_WHITEBOARD_HTML",
     "MATH_FUNCTION_FAMILY_HTML",
     "PHYSICS_INCLINED_PLANE_HTML",
     "PHYSICS_VECTOR_TIE_HTML",

@@ -179,6 +179,20 @@ export default function RealtimeCoControlPanel({
         </Tooltip>
       </div>
 
+      {/* 顶部居中屏幕共享显式状态指示条（仅在真正共享屏幕时出现） */}
+      {screenShareActive ? (
+        <button
+          type="button"
+          onClick={() => void toggleScreenShare()}
+          data-testid="screen-share-indicator"
+          aria-label="正在共享屏幕，点击停止共享"
+          className="absolute left-1/2 top-4 z-30 inline-flex -translate-x-1/2 items-center gap-2 rounded-full border border-red-500/40 bg-red-600/90 px-3.5 py-1.5 text-[12px] font-medium text-white shadow-sm backdrop-blur-sm transition-colors hover:bg-red-600"
+        >
+          <span className="h-2 w-2 animate-pulse rounded-full bg-white" />
+          <span>正在共享屏幕 · 停止共享</span>
+        </button>
+      ) : null}
+
       {/* 右上角完成退出按钮 */}
       <button
         type="button"
@@ -405,11 +419,22 @@ export default function RealtimeCoControlPanel({
               </button>
             </Tooltip>
 
-            <Tooltip label={screenShareActive ? "停止屏幕共享" : "共享屏幕"} side="top">
+            <Tooltip
+              label={
+                screenShareActive
+                  ? "正在共享屏幕，点击停止"
+                  : "共享屏幕（当前未共享，点击后选择窗口）"
+              }
+              side="top"
+            >
               <button
                 type="button"
                 onClick={() => void toggleScreenShare()}
-                aria-label={screenShareActive ? "停止屏幕共享" : "共享屏幕"}
+                aria-label={
+                  screenShareActive
+                    ? "正在共享屏幕，点击停止"
+                    : "共享屏幕（当前未共享，点击后选择窗口）"
+                }
                 data-testid="realtime-screen-button"
                 className={`inline-flex h-10 w-10 items-center justify-center rounded-full transition-colors ${
                   screenShareActive
@@ -422,7 +447,7 @@ export default function RealtimeCoControlPanel({
             </Tooltip>
 
             <Tooltip
-              label={companionOpen || screenShareActive ? "收起/切换置顶伴学悬浮窗" : "开启置顶伴学悬浮窗"}
+              label="置顶悬浮条（仅在共享屏幕或手动开启时显示）"
               side="top"
             >
               <button

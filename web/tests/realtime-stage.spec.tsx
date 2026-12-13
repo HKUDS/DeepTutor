@@ -206,6 +206,26 @@ describe("RealtimeCoControlPanel", () => {
     expect(controller.toggleScreenShare).toHaveBeenCalledTimes(1);
   });
 
+  it("shows explicit screen-share indicator only when screenShareActive is true", () => {
+    const inactiveCtrl = makeController({ screenShareActive: false });
+    const { rerender } = render(
+      <RealtimeCoControlPanel controller={inactiveCtrl} onClose={vi.fn()} />,
+    );
+    expect(screen.queryByTestId("screen-share-indicator")).not.toBeInTheDocument();
+
+    const fakeStream = { getTracks: () => [] } as unknown as MediaStream;
+    const activeCtrl = makeController({
+      screenShareActive: true,
+      videoStream: fakeStream,
+    });
+    rerender(<RealtimeCoControlPanel controller={activeCtrl} onClose={vi.fn()} />);
+    const indicator = screen.getByTestId("screen-share-indicator");
+    expect(indicator).toBeInTheDocument();
+    expect(indicator).toHaveTextContent("正在共享屏幕");
+    fireEvent.click(indicator);
+    expect(activeCtrl.toggleScreenShare).toHaveBeenCalledTimes(1);
+  });
+
   it("toggles floating companion window from bottom control bar", () => {
     const controller = makeController();
     render(<RealtimeCoControlPanel controller={controller} onClose={vi.fn()} />);

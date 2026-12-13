@@ -691,8 +691,7 @@ function destroyCompanionWindow() {
 
 function shouldShowCompanion() {
   if (!companionState.active || quitting || !window || window.isDestroyed()) return false;
-  if (companionState.forceVisible || companionState.screenShareActive || companionPinned) return true;
-  return !window.isFocused() || window.isMinimized();
+  return Boolean(companionState.screenShareActive || companionPinned || companionState.forceVisible);
 }
 
 function pushCompanionState() {
@@ -1216,11 +1215,11 @@ else {
         { type: 'separator' },
         { label: t('cancel'), click: () => done({}) },
       ]);
-      menu.popup({ window, callback: () => done({}) });
+      menu.popup({ window, callback: () => setTimeout(() => done({}), 80) });
     } catch {
       callback({});
     }
-  }, { useSystemPicker: true });
+  });
   const initialBounds = WINDOWS ? resolveWindowBounds(await readJSON(windowStateFile).catch(() => null)) : null;
   const size = initialBounds
     ? { x: initialBounds.x, y: initialBounds.y, width: initialBounds.width, height: initialBounds.height,

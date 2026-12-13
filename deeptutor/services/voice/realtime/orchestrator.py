@@ -82,6 +82,17 @@ _SUBJECT_KB_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 
+def match_subject(text: str) -> str | None:
+    """Return the first matched curriculum subject name for ``text``, or None."""
+    cleaned = str(text or "").strip()
+    if not cleaned:
+        return None
+    for subject, pattern in _SUBJECT_KB_PATTERNS:
+        if pattern.search(cleaned):
+            return subject
+    return None
+
+
 def _discover_ready_kb_dirs() -> dict[str, Path]:
     """Return ``{kb_name: kb_dir_path}`` for accessible ready knowledge bases."""
     ready: dict[str, Path] = {}
@@ -1006,5 +1017,6 @@ __all__ = [
     "build_document_stage_html",
     "build_image_stage_html",
     "infer_target_kbs",
+    "match_subject",
     "resolve_layer_summary",
 ]

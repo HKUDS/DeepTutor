@@ -81,16 +81,19 @@
       text-overflow: ellipsis;
     }
     .badge {
-      display: none;
+      display: inline-block;
       font-size: 11px;
       font-weight: 600;
-      padding: 2px 7px;
+      padding: 2px 8px;
       border-radius: 999px;
-      background: rgba(212, 115, 75, 0.18);
-      color: var(--primary);
+      background: var(--surface);
+      color: var(--muted);
       white-space: nowrap;
     }
-    .badge.show { display: inline-block; }
+    .badge.sharing {
+      background: rgba(216, 72, 58, 0.18);
+      color: var(--danger);
+    }
     .actions {
       display: flex;
       align-items: center;
@@ -136,12 +139,13 @@
     <div class="status" title="按住此处可拖动悬浮条">
       <span id="dot" class="dot"></span>
       <span id="label" class="label">实时伴学中</span>
-      <span id="share-badge" class="badge">共享中</span>
+      <span id="share-badge" class="badge">未共享屏幕</span>
     </div>
     <div class="actions">
       <button id="btn-mic" type="button" class="primary" title="静音或开启麦克风">闭麦</button>
       <button id="btn-barge" type="button" class="hidden" title="打断导师当前语音">打断</button>
       <button id="btn-pin" type="button" class="hidden" title="将当前课件画面定格到白板">定格</button>
+      <button id="btn-stop-share" type="button" class="hidden" title="停止共享屏幕">停止共享</button>
       <button id="btn-main" type="button" title="切回 DeepTutor 中央白板">白板</button>
       <button id="btn-end" type="button" class="danger" title="结束语音通话 (快捷键 ⌘⇧E / Ctrl+Shift+E)">结束通话</button>
     </div>

@@ -408,7 +408,8 @@ class RealtimeVoiceSession:
             return
         self._cancel_grace_timer()
         record = self.stage.ingest_ui_event(event_name, payload)
-        await self._interrupt_active_turn(notify_client=False)
+        if not getattr(self._adapter, "handles_ui_events_natively", False):
+            await self._interrupt_active_turn(notify_client=False)
         self._turn_seq += 1
         seq = self._turn_seq
         if self._adapter is not None:
