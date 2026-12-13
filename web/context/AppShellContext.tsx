@@ -179,6 +179,14 @@ export function AppShellProvider({ children }: { children: React.ReactNode }) {
   }, [learningDisplay]);
 
   useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.codeBlockTheme = codeBlockTheme;
+    return () => {
+      delete root.dataset.codeBlockTheme;
+    };
+  }, [codeBlockTheme]);
+
+  useEffect(() => {
     // Hydrate client-only preferences after SSR-safe first render.
     setSidebarCollapsedState(readStoredSidebarCollapsed());
     setCodeBlockThemeState(readStoredCodeBlockTheme());

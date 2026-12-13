@@ -111,3 +111,13 @@ def test_builtin_upload_rejects_legacy_office_but_explicit_engine_can_admit_it(e
         DocumentValidator.validate_upload_safety("old" + extension, 50, {extension})
         == "old" + extension
     )
+
+
+def test_long_unicode_filename_is_fitted_to_the_byte_limit() -> None:
+    # 200 CJK characters are 600 UTF-8 bytes; a single ext4 path component
+    # holds at most 255 bytes, so the validator must trim the stem.
+    safe_name = DocumentValidator.validate_upload_safety("课" * 200 + ".pdf", 1024)
+
+    assert len(safe_name.encode("utf-8")) <= 255
+    assert safe_name.endswith(".pdf")
+    assert safe_name.startswith("课")

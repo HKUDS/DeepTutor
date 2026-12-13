@@ -60,8 +60,11 @@ def test_objectives_are_a_non_empty_list_of_strings(language: str) -> None:
 
 
 def test_a_regional_tag_resolves_to_its_base_language() -> None:
-    assert overview_copy("zh-tw") is _COPY["zh"]
     assert overview_copy("zh-CN") is _COPY["zh"]
+    assert overview_copy("zh-tw") is _COPY["zh-tw"]
+    assert overview_copy("zh-Hant-TW") is _COPY["zh-tw"]
+    assert overview_copy("zh-HK") is _COPY["zh-tw"]
+    assert _COPY["zh-tw"] is not _COPY["zh"]
 
 
 def test_an_unknown_language_falls_back_to_english_rather_than_breaking() -> None:

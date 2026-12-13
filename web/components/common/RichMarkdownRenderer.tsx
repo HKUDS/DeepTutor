@@ -21,11 +21,13 @@ import {
 } from "@/lib/markdown-display";
 import {
   InlineFileCard,
+  ChatFileReference,
   InlineWorkspaceImage,
   makeFileLinkRemarkPlugin,
   parseAttachmentHref,
   useInlineFileCardContext,
 } from "@/components/common/InlineFileCard";
+import MarkdownImage from "@/components/common/MarkdownImage";
 import type { MarkdownRendererProps } from "./markdown-renderer-types";
 import { rehypeDirAuto } from "@/lib/rehype-dir-auto";
 import {
@@ -582,7 +584,7 @@ export default function RichMarkdownRenderer({
         );
       }
 
-      return (
+      const link = (
         <a
           href={href}
           {...(external
@@ -602,6 +604,7 @@ export default function RichMarkdownRenderer({
           {children}
         </a>
       );
+      return <ChatFileReference href={href} label={children} fallback={link} />;
     },
     img: ({ node, src, alt, ...props }: any) => {
       if (!enableImages) return null;
@@ -617,10 +620,9 @@ export default function RichMarkdownRenderer({
         );
       }
       return (
-        <img
+        <MarkdownImage
           src={src}
           alt={alt || ""}
-          loading="lazy"
           className={className}
           {...lineAttr(node)}
           {...props}

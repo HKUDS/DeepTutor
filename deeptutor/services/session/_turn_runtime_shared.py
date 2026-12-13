@@ -324,6 +324,13 @@ _TITLE_PREFIXES: tuple[str, ...] = (
     "对话标题:",
 )
 _TITLE_TRAILING_PUNCT = ".。!！?？,，;；、 \t"
+# A heading or list marker needs a space after it, so "#1 Study Tips" and
+# "-ing Suffix Rules" keep theirs.
+_TITLE_LINE_MARKER = re.compile(r"^(?:#{1,6}|[-*+])\s+")
+# Emphasis is stripped only when one run wraps the whole title and the marker
+# does not appear inside it, so "*args and **kwargs" and "Using __slots__" stay
+# intact.
+_TITLE_EMPHASIS = re.compile(r"(?:(\*{1,3})([^*]+)\1|(_{1,3})([^_]+)\3)")
 _INTERRUPTED_TURN_ERROR = "Turn interrupted by server restart. Please retry your message."
 
 #: Openings that mean the title model reported a failure instead of writing one.
@@ -384,10 +391,14 @@ def _sanitize_session_title(raw: str) -> str:
     # leftover wrappers.
     for _ in range(8):
         prev = text
-        text = text.lstrip("*_#- \t").rstrip("*_ \t")
+        text = _TITLE_LINE_MARKER.sub("", text)
+        wrapped = _TITLE_EMPHASIS.fullmatch(text)
+        if wrapped:
+            text = (wrapped.group(2) or wrapped.group(4)).strip()
         for prefix in _TITLE_PREFIXES:
-            if text.startswith(prefix):
-                text = text[len(prefix) :].strip()
+            labelled = re.match(rf"([*_]{{0,3}}){re.escape(prefix)}\1", text)
+            if labelled:
+                text = text[labelled.end() :].strip()
                 break
         for opener, closer in _TITLE_QUOTE_PAIRS:
             if len(text) >= 2 and text.startswith(opener) and text.endswith(closer):
@@ -729,16 +740,6 @@ def _timed_media_id(value: Any) -> str:
     return candidate if _TIMED_MEDIA_ID_RE.fullmatch(candidate) else ""
 
 
-def _timed_media_viewport(value: Any) -> dict[str, float]:
-    if not isinstance(value, dict):
-        return {}
-    try:
-        seconds = float(value.get("time_seconds") or 0)
-    except (TypeError, ValueError):
-        return {}
-    return {"time_seconds": min(24 * 60 * 60, max(0.0, seconds))}
-
-
 def _reading_references(value: Any) -> list[dict[str, Any]]:
     """Normalize reading units explicitly attached to an ordinary chat turn."""
 
@@ -829,6 +830,20 @@ def _note_generation(value: Any) -> dict[str, str] | None:
     return {"block_id": str(value["block_id"]), "kind": str(value.get("kind") or "")}
 
 
+def _reading_selection_snapshot(viewport: Any) -> dict[str, Any]:
+    normalized = _reading_viewport(viewport)
+    if not normalized.get("selection"):
+        return {}
+    return {"quote": normalized["selection"], "locator": normalized.get("locator", 0)}
+
+
+def _reading_selection_viewport(snapshot: dict[str, Any]) -> dict[str, Any]:
+    selection = snapshot.get("readingSelection")
+    if not isinstance(selection, dict) or not isinstance(selection.get("quote"), str):
+        return {}
+    return _reading_viewport({"selection": selection["quote"], "locator": selection.get("locator")})
+
+
 def _request_snapshot_metadata(
     *,
     payload: dict[str, Any],
@@ -917,12 +932,9 @@ def _request_snapshot_metadata(
     # The passage the question was asked about. Without it the bubble shows a
     # bare "Explain this" with nothing to say what "this" was, and a
     # regenerate re-asks it about no passage at all.
-    viewport = _reading_viewport(payload.get("reading_viewport"))
-    if reading_material_id and viewport.get("selection"):
-        snapshot["readingSelection"] = {
-            "quote": viewport["selection"],
-            "locator": viewport.get("locator", 0),
-        }
+    selection = _reading_selection_snapshot(payload.get("reading_viewport"))
+    if reading_material_id and selection:
+        snapshot["readingSelection"] = selection
     timed_media_id = _timed_media_id(payload.get("timed_media_id"))
     if timed_media_id:
         snapshot["timedMediaId"] = timed_media_id
@@ -989,44 +1001,6 @@ def _format_question_bank_entry(entry: dict[str, Any]) -> str:
         lines.append(_clip_text(explanation, limit=2000))
 
     return "\n".join(lines)
-
-
-async def _count_branch_user_turns(
-    store: SessionStoreProtocol,
-    session_id: str,
-    leaf_message_id: int | None,
-) -> int:
-    """Count user messages on the active branch's ancestor chain.
-
-    Used by the chat source inventory to assign ``first_seen_turn`` for
-    *fresh* sources (= current turn = past_user_turns + 1). When
-    ``leaf_message_id`` is ``None`` (legacy linear append) all messages
-    in the session are counted; otherwise we walk the
-    ``parent_message_id`` chain so sibling branches don't inflate the
-    count. Kept tiny and protocol-only (``get_messages``) so it stays
-    compatible with every store backend.
-    """
-    all_msgs = await store.get_messages(session_id)
-    if leaf_message_id is None:
-        return sum(1 for m in all_msgs if m.get("role") == "user")
-    by_id: dict[int, dict[str, Any]] = {}
-    for m in all_msgs:
-        mid = m.get("id")
-        if mid is not None:
-            by_id[int(mid)] = m
-    count = 0
-    current: int | None = int(leaf_message_id)
-    safety = 10_000
-    while current is not None and safety > 0:
-        m = by_id.get(int(current))
-        if m is None:
-            break
-        if m.get("role") == "user":
-            count += 1
-        parent = m.get("parent_message_id")
-        current = int(parent) if parent is not None else None
-        safety -= 1
-    return count
 
 
 async def _build_question_bank_context(
@@ -1486,6 +1460,7 @@ class _TurnExecution:
     coordination_task: asyncio.Task[None] | None = None
     lease_lost: bool = False
     shutdown_requested: bool = False
+    replace_assistant_message_id: int | str | None = None
 
 
 # Compatibility for saved requests and clients using passage-based tutoring.

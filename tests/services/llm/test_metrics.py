@@ -43,6 +43,38 @@ def test_provider_cache_dialects():
     )
 
 
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {
+            "prompt_tokens": 12000,
+            "completion_tokens": 30,
+            "prompt_tokens_details": {"cached_tokens": 4000, "cache_write_tokens": 7000},
+        },
+        NS(
+            input_tokens=12000,
+            output_tokens=30,
+            input_tokens_details=NS(cached_tokens=4000, cache_write_tokens=7000),
+        ),
+    ],
+)
+def test_nested_cache_writes_are_included_in_reported_input(payload):
+    assert usage_breakdown(payload) == {
+        "prompt_tokens": 12000,
+        "completion_tokens": 30,
+        "total_tokens": 12030,
+        "cache_read_input_tokens": 4000,
+        "cache_creation_input_tokens": 7000,
+    }
+
+
+def test_reported_zero_cache_writes_are_distinct_from_missing():
+    usage = {"prompt_tokens": 100, "cache_read_input_tokens": 60}
+    assert "cache_creation_input_tokens" not in usage_breakdown(usage)
+    usage["prompt_tokens_details"] = {"cache_write_tokens": 0}
+    assert usage_breakdown(usage)["cache_creation_input_tokens"] == 0
+
+
 @pytest.mark.asyncio
 async def test_stream_records_once_and_ignores_usage_trailer_for_generation(monkeypatch):
     now = [0.0]

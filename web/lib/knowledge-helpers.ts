@@ -563,3 +563,22 @@ export function validateFiles(
 export function knowledgeBaseRef(kb: { id?: string; name: string; assigned?: boolean }): string {
   return kb.assigned && kb.id ? kb.id : kb.id?.startsWith('account:kb:') || kb.id?.startsWith('workspace:') ? kb.id : kb.name;
 }
+
+/**
+ * Connected agents the chat can consult (partners excluded), as the composer
+ * shows them (`name`) and as the knowledge-base selection must store them
+ * (`ref`). Inside a workspace an agent lives in the account library, so its
+ * ref is `account:kb:<name>` rather than the bare name.
+ */
+export function connectedAgents(
+  kbs: {
+    id?: string;
+    name: string;
+    assigned?: boolean;
+    metadata?: { type?: string; agent_kind?: string };
+  }[],
+): { name: string; kind?: string; ref: string }[] {
+  return kbs
+    .filter((kb) => kb.metadata?.type === SUBAGENT_KB_TYPE && kb.metadata?.agent_kind !== 'partner')
+    .map((kb) => ({ name: kb.name, kind: kb.metadata?.agent_kind, ref: knowledgeBaseRef(kb) }));
+}

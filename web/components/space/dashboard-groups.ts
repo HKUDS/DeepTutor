@@ -3,6 +3,7 @@
  * its icon and live count. Shared by the hub, the sidebar shelf, the ⌘K
  * palette and the page bar, so it carries no component code.
  */
+import { capabilityAvailability } from "../../features/capabilities/availability";
 import {
   BookOpen,
   Bookmark,
@@ -289,7 +290,8 @@ export function visibleGroups(
       items: group.items.filter(
         (item) =>
           !item.requiresCapability ||
-          (isAvailable?.(item.requiresCapability) ?? false),
+          capabilityAvailability(isAvailable, item.requiresCapability) ===
+            "available",
       ),
     }))
     .filter((group) => group.items.length > 0);

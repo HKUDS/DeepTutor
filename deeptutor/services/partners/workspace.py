@@ -394,13 +394,15 @@ def remove_asset(partner_id: str, asset_type: str, name: str) -> bool:
         config_file = root / "knowledge_bases" / "kb_config.json"
         if config_file.exists():
             try:
-                config = json.loads(config_file.read_text(encoding="utf-8"))
-                if name in config.get("knowledge_bases", {}):
-                    config["knowledge_bases"].pop(name, None)
-                    config_file.write_text(
-                        json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8"
-                    )
-                    removed = True
+                from deeptutor.services.config.catalog_lock import catalog_lock
+                from deeptutor.services.file_io import atomic_write_json
+
+                with catalog_lock(config_file):
+                    config = json.loads(config_file.read_text(encoding="utf-8"))
+                    if name in config.get("knowledge_bases", {}):
+                        config["knowledge_bases"].pop(name, None)
+                        atomic_write_json(config_file, config)
+                        removed = True
             except (OSError, json.JSONDecodeError):
                 logger.warning("Could not prune kb_config entry for %s", name, exc_info=True)
         return removed

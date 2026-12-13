@@ -14,7 +14,7 @@ import { bookRoute } from '@/lib/learning-routes'
 import {
   masterySessionRoute,
   masteryOpeningMessage,
-  MASTERY_OPENING_SCOPE,
+  masteryOpeningScope,
 } from '@/lib/mastery-mode'
 import { setPendingPrompt } from '@/lib/pending-prompt'
 import {
@@ -134,7 +134,7 @@ export function ClassicLearningDashboard() {
                             .slice(0, 5)
                             .map(review => review.knowledge_point_name),
                         }),
-                        MASTERY_OPENING_SCOPE
+                        masteryOpeningScope(topic.path_id, "review", topic.content_workspace_id || "")
                       )
                     }
                   />

@@ -24,6 +24,9 @@ from deeptutor.tools.builtin import (
     WebSearchTool,
 )
 
+# The exec tool names the interpreter it will find on the host shell.
+HOST_PYTHON = "python" if sys.platform == "win32" else "python3"
+
 
 def _install_module(
     monkeypatch: pytest.MonkeyPatch, fullname: str, **attrs: Any
@@ -169,8 +172,9 @@ async def test_exec_tool_runs_python_source_by_default(
 
     assert result.success is True
     assert result.metadata["language"] == "python"
-    assert captured["request"].command.startswith("python3 .deeptutor/exec_calls/python_")
-    assert captured["request"].command.endswith("/main.py")
+    command = captured["request"].command.replace("\\", "/")
+    assert command.startswith(f"{HOST_PYTHON} .deeptutor/exec_calls/python_")
+    assert command.endswith("/main.py")
     assert captured["request"].env["PIP_TARGET"] == "/shared/python-packages"
 
 
@@ -250,7 +254,10 @@ async def test_exec_tool_hides_physical_workspace_paths(
 
 
 @pytest.mark.asyncio
-async def test_brainstorm_tool_passes_declared_arguments(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("language", [None, "ja"])
+async def test_brainstorm_tool_passes_declared_arguments(
+    monkeypatch: pytest.MonkeyPatch, language: str | None
+) -> None:
     captured: dict[str, Any] = {}
 
     async def fake_brainstorm(**kwargs: Any) -> dict[str, Any]:
@@ -262,12 +269,14 @@ async def test_brainstorm_tool_passes_declared_arguments(monkeypatch: pytest.Mon
     result = await BrainstormTool().execute(
         topic="agent-native tutoring",
         context="Focus on fast ideation",
+        _language=language,
     )
 
     assert "Test idea" in result.content
     assert captured == {
         "topic": "agent-native tutoring",
         "context": "Focus on fast ideation",
+        "language": language,
     }
 
 
@@ -464,7 +473,9 @@ async def test_exec_tool_runs_python_via_sandbox(tmp_path, monkeypatch: pytest.M
     class FakeSandboxService:
         async def run(self, request, *, user_id: str):
             assert user_id == "user-1"
-            assert request.command.startswith("python3 .deeptutor/exec_calls/python_")
+            assert request.command.replace("\\", "/").startswith(
+                f"{HOST_PYTHON} .deeptutor/exec_calls/python_"
+            )
             run_dir = Path(request.workdir)
             assert run_dir == workdir
             source = next(run_dir.glob(".deeptutor/exec_calls/python_*/main.py"))
@@ -488,7 +499,11 @@ async def test_exec_tool_runs_python_via_sandbox(tmp_path, monkeypatch: pytest.M
     assert result.success is True
     assert "4" in result.content
     assert result.metadata["language"] == "python"
-    assert result.metadata["command"].startswith("python3 .deeptutor/exec_calls/python_")
+    assert (
+        result.metadata["command"]
+        .replace("\\", "/")
+        .startswith(f"{HOST_PYTHON} .deeptutor/exec_calls/python_")
+    )
     # The program-generated file surfaces; the source file we wrote is filtered.
     artifact_names = [row["filename"] for row in result.metadata["artifacts"]]
     assert "result.txt" in artifact_names
@@ -554,8 +569,14 @@ async def test_exec_tool_compiles_cpp(tmp_path, monkeypatch: pytest.MonkeyPatch)
     )
 
     assert result.success is True
-    assert captured["command"].startswith("c++ -std=c++17 .deeptutor/exec_calls/cpp_")
-    assert " -O2 -o .deeptutor/exec_calls/cpp_" in captured["command"]
+    command = captured["command"].replace("\\", "/")
+    if sys.platform == "win32":
+        assert command.startswith("g++ -std=c++17 -O2 .deeptutor/exec_calls/cpp_")
+        assert " -o .deeptutor/exec_calls/cpp_" in command
+        assert "prog.exe" in command
+    else:
+        assert command.startswith("c++ -std=c++17 .deeptutor/exec_calls/cpp_")
+        assert " -O2 -o .deeptutor/exec_calls/cpp_" in command
 
 
 def test_exec_tool_uses_windows_shell_syntax(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -589,7 +610,10 @@ async def test_exec_tool_rejects_bad_input() -> None:
 
 
 @pytest.mark.asyncio
-async def test_reason_tool_passes_declared_arguments(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("language", [None, "ja"])
+async def test_reason_tool_passes_declared_arguments(
+    monkeypatch: pytest.MonkeyPatch, language: str | None
+) -> None:
     captured: dict[str, Any] = {}
 
     async def fake_reason(**kwargs: Any) -> dict[str, Any]:
@@ -601,10 +625,15 @@ async def test_reason_tool_passes_declared_arguments(monkeypatch: pytest.MonkeyP
     result = await ReasonTool().execute(
         query="derive the formula",
         context="prior work",
+        _language=language,
     )
 
     assert result.content == "reasoned"
-    assert captured == {"query": "derive the formula", "context": "prior work"}
+    assert captured == {
+        "query": "derive the formula",
+        "context": "prior work",
+        "language": language,
+    }
 
 
 @pytest.mark.asyncio

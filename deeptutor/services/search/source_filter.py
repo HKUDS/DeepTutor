@@ -117,13 +117,14 @@ def _domains(value: Any) -> tuple[str, ...]:
     for row in rows:
         raw = str(row or "").strip().lower().rstrip(".")
         if raw.startswith("*."):
-            raw = raw[1:]
+            raw = raw[2:]
+        raw = raw.lstrip(".")
         if not raw:
             continue
         try:
             host = raw.encode("idna").decode("ascii").lstrip(".").rstrip(".")
         except UnicodeError:
-            host = raw.lstrip(".").rstrip(".")
+            host = raw
         if host and host not in normalized:
             normalized.append(host)
     return tuple(normalized)

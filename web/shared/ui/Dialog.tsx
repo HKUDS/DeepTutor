@@ -24,6 +24,12 @@ export interface DialogProps {
   footer?: ReactNode;
   size?: "sm" | "md" | "lg" | "xl";
   closeLabel?: string;
+  /**
+   * Whether the close control shows a hover tooltip. Defaults to true so
+   * existing dialogs keep their affordance; a dialog whose close button
+   * already sits next to another labelled control can turn it off.
+   */
+  closeTooltip?: boolean;
   closeOnBackdrop?: boolean;
   closeOnEscape?: boolean;
   busy?: boolean;
@@ -47,6 +53,7 @@ export function Dialog({
   footer,
   size = "md",
   closeLabel = "Close",
+  closeTooltip = true,
   closeOnBackdrop = true,
   closeOnEscape = true,
   busy = false,
@@ -152,13 +159,29 @@ export function Dialog({
               </p>
             ) : null}
           </div>
-          <IconButton
-            label={closeLabel}
-            icon={<X aria-hidden className="h-4 w-4" />}
-            size="sm"
-            disabled={busy}
-            onClick={onClose}
-          />
+          {closeTooltip ? (
+            <IconButton
+              label={closeLabel}
+              icon={<X aria-hidden className="h-4 w-4" />}
+              size="sm"
+              disabled={busy}
+              onClick={onClose}
+            />
+          ) : (
+            <button
+              type="button"
+              aria-label={closeLabel}
+              disabled={busy}
+              onClick={onClose}
+              className={cn(
+                "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors duration-[var(--motion-fast)] hover:bg-muted hover:text-foreground",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+                "disabled:pointer-events-none disabled:opacity-45",
+              )}
+            >
+              <X aria-hidden className="h-4 w-4" />
+            </button>
+          )}
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
           {children}

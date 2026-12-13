@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "learning-coach",
+  "summary": "Production learning coach for personalized, multi-subject study planning with proactive reminders, curated resources, LLM-generated quizzes, rubric-based grading, and adaptive roadmap updates. Use when users want structured learning guidance over time, skill assessments, topic-wise progress tracking, or autonomous coaching with explicit cron consent.",
+  "category": "companions",
+  "tags": [
+    "learning-coach",
+    "study-plan",
+    "progress"
+  ],
+  "version": "0.3.3",
+  "license": "MIT-0",
+  "created_at": 1785341206495,
+  "updated_at": 1785381471298,
+  "stats": {
+    "downloads": 240,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 3
+  },
+  "registry_release": {
+    "slug": "clawhub-learning-coach",
+    "version": "0.3.2",
+    "sha256": "d961e185eef6538d767789e841ca622b1bb91b253100f76310305bb9b5ceae76",
+    "bundled": true,
+    "versions": [
+      "0.3.2",
+      "0.3.1",
+      "0.3.0"
+    ],
+    "dist_tags": {
+      "latest": "0.3.2"
+    },
+    "owner": "deeptutor"
+  }
+}
