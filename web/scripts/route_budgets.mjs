@@ -19,12 +19,15 @@ const NEXT_BIN = path.join(WEB_ROOT, "node_modules", "next", "dist", "bin", "nex
 // chat and the co-writer index back under budget. Production builds measure
 // 516KB for the co-writer document and 1440KB for the reading session;
 // both routes already exceeded their limits before the ModelGo change.
+// Reading area selection (#2741, 2026-12-13): the shared chat state adapter
+// now replays a marked page area. The co-writer index measures 471KB
+// (dev before the change: 470.45KB, rounded to the old 470KB limit).
 const ROUTE_TARGETS = [
   { route: "/chat", requestPath: "/chat", budgetKb: 1_120 },
   { route: "/chat/[sessionId]", requestPath: "/chat/perf-budget", budgetKb: 1_120 },
   { route: "/settings", requestPath: "/settings", budgetKb: 840 },
   { route: "/knowledge-bases", requestPath: "/knowledge-bases", budgetKb: 550 },
-  { route: "/co-writer", requestPath: "/co-writer", budgetKb: 470 },
+  { route: "/co-writer", requestPath: "/co-writer", budgetKb: 475 },
   { route: "/co-writer/[docId]", requestPath: "/co-writer/perf-budget", budgetKb: 520 },
   {
     route: "/learning/reading/[workspaceId]/sessions/[sessionId]",

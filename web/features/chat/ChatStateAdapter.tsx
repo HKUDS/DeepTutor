@@ -3332,42 +3332,23 @@ export function ChatStateAdapterProvider({
       const replaySelection = replaySnapshot?.readingSelection;
       // A regenerate crops the same marked area, not whatever is marked now.
       const replayRegion = replaySnapshot?.readingRegion;
-      const effectiveReadingTurnFields = exactReplay
-        ? (replaySnapshot?.readingTurnFields ?? (replaySnapshot?.readingMaterialId
-          ? {
-              reading_material_id: replaySnapshot.readingMaterialId,
-              ...(replaySnapshot.readingMaterialRevision
-                ? { reading_material_revision: replaySnapshot.readingMaterialRevision }
-                : {}),
-              ...(replaySelection || replayRegion
-                ? { reading_viewport: {
-                    ...(replaySelection
-                      ? { selection: replaySelection.quote,
-                          locator: replaySelection.locator }
-                      : {}),
-                    ...(replayRegion ? { region: replayRegion } : {}),
-                  } }
-                : {}),
-            }
-          : {}))
-        : replaySnapshot?.readingMaterialId
+      // A regenerate answers the same passage, not whatever the reader
+      // happens to have selected now.
+      const replayReadingFields: ReturnType<typeof readingTurnFields> | undefined =
+        replaySnapshot?.readingMaterialId
         ? {
             reading_material_id: replaySnapshot.readingMaterialId,
             ...(replaySnapshot.readingMaterialRevision
-              ? {
-                  reading_material_revision:
-                    replaySnapshot.readingMaterialRevision,
-                }
+              ? { reading_material_revision: replaySnapshot.readingMaterialRevision }
               : {}),
-            // A regenerate answers the same passage, not whatever the reader
-            // happens to have selected now.
             ...(replaySelection || replayRegion
               ? {
                   reading_viewport: {
                     ...(replaySelection
                       ? {
                           selection: replaySelection.quote,
-                          ...(replaySelection.locator
+                          // An exact replay keeps a zero locator as recorded.
+                          ...(exactReplay || replaySelection.locator
                             ? { locator: replaySelection.locator }
                             : {}),
                         }
@@ -3377,7 +3358,10 @@ export function ChatStateAdapterProvider({
                 }
               : {}),
           }
-        : liveReadingFields;
+        : undefined;
+      const effectiveReadingTurnFields = exactReplay
+        ? (replaySnapshot?.readingTurnFields ?? replayReadingFields ?? {})
+        : (replayReadingFields ?? liveReadingFields);
       const liveViewport = liveReadingFields.reading_viewport;
       const effectiveReadingSelection: ReadingSelectionSnapshot | undefined =
         replaySelection ??
