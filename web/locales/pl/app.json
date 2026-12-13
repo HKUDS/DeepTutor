@@ -3338,6 +3338,8 @@
   "This player does not report playback position, so the passage follows the controls below rather than the video.": "Ten odtwarzacz nie udostępnia pozycji odtwarzania, dlatego fragment jest sterowany za pomocą elementów poniżej, a nie pozycją filmu.",
   "Thinking…": "Myślę…",
   "This Partner could not answer.": "Ten partner nie mógł odpowiedzieć.",
+  "Reply to this answer": "Odpowiedz na tę wiadomość",
+  "Only the first {{limit}} characters of this answer are quoted.": "Zacytowano tylko pierwsze {{limit}} znaków tej odpowiedzi.",
   "Quote this in a reply": "Cytuj to w odpowiedzi",
   "Follow up": "Kontynuuj",
   "Shared context": "Udostępniony kontekst",
@@ -5822,8 +5824,12 @@
   "Every {{count}} weeks on {{days}}": "Co {{count}} tyg.: {{days}}",
   "Monthly on day {{day}}": "Co miesiąc, dzień {{day}}",
   "Every {{count}} months on day {{day}}": "Co {{count}} mies., dzień {{day}}",
+  "Monthly on {{days}}": "Co miesiąc: {{days}}",
+  "Every {{count}} months on {{days}}": "Co {{count}} mies.: {{days}}",
   "Annually on {{date}}": "Co rok: {{date}}",
   "Every {{count}} years on {{date}}": "Co {{count}} lat: {{date}}",
+  "Annually on {{days}}": "Co rok: {{days}}",
+  "Every {{count}} years on {{days}}": "Co {{count}} lat: {{days}}",
   "every {{count}} months": "co {{count}} mies.",
   "{{rule}}, until {{date}}": "{{rule}}, do {{date}}",
   "{{rule}}, {{count}} times": "{{rule}}, {{count}} razy",
@@ -6974,5 +6980,8 @@
   "Import document": "Importuj dokument",
   "The Markdown file is empty.": "Plik Markdown jest pusty.",
   "Choose a Word, Markdown or PDF document.": "Wybierz dokument Word, Markdown lub PDF.",
-  "No text was found in this PDF. For a scan, run OCR first.": "W tym pliku PDF nie znaleziono tekstu. W przypadku skanu najpierw wykonaj rozpoznawanie tekstu (OCR)."
+  "No text was found in this PDF. For a scan, run OCR first.": "W tym pliku PDF nie znaleziono tekstu. W przypadku skanu najpierw wykonaj rozpoznawanie tekstu (OCR).",
+  "Code repair timeout per attempt (seconds)": "Limit czasu pojedynczej poprawki kodu (sekundy)",
+  "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "Każda poprawka jest mierzona osobno, również podczas odpowiedzi modelu. Domyślnie: 180 sekund; zakres: 1–3600. Dotyczy kolejnych operacji renderowania.",
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "Podaj całkowity limit czasu poprawki kodu od 1 do 3600 sekund."
 }

@@ -3323,6 +3323,8 @@
   "This player does not report playback position, so the passage follows the controls below rather than the video.": "Trình phát này không báo vị trí phát, nên đoạn văn đi theo các nút điều khiển bên dưới thay vì theo video.",
   "Thinking…": "Đang suy nghĩ…",
   "This Partner could not answer.": "Bạn đồng hành này không thể trả lời.",
+  "Reply to this answer": "Phản hồi câu trả lời này",
+  "Only the first {{limit}} characters of this answer are quoted.": "Chỉ trích dẫn {{limit}} ký tự đầu tiên của câu trả lời này.",
   "Quote this in a reply": "Trích dẫn nội dung này trong phản hồi",
   "Follow up": "Hỏi tiếp",
   "Shared context": "Ngữ cảnh chung",
@@ -5787,8 +5789,12 @@
   "Every {{count}} weeks on {{days}}": "Mỗi {{count}} tuần vào {{days}}",
   "Monthly on day {{day}}": "Hằng tháng vào ngày {{day}}",
   "Every {{count}} months on day {{day}}": "Mỗi {{count}} tháng vào ngày {{day}}",
+  "Monthly on {{days}}": "Hằng tháng vào {{days}}",
+  "Every {{count}} months on {{days}}": "Mỗi {{count}} tháng vào {{days}}",
   "Annually on {{date}}": "Hằng năm vào {{date}}",
   "Every {{count}} years on {{date}}": "Mỗi {{count}} năm vào {{date}}",
+  "Annually on {{days}}": "Hằng năm vào {{days}}",
+  "Every {{count}} years on {{days}}": "Mỗi {{count}} năm vào {{days}}",
   "every {{count}} months": "mỗi {{count}} tháng",
   "{{rule}}, until {{date}}": "{{rule}}, đến {{date}}",
   "{{rule}}, {{count}} times": "{{rule}}, {{count}} lần",
@@ -6938,5 +6944,8 @@
   "Import document": "Nhập tài liệu",
   "The Markdown file is empty.": "Tệp Markdown trống.",
   "Choose a Word, Markdown or PDF document.": "Chọn tài liệu Word, Markdown hoặc PDF.",
-  "No text was found in this PDF. For a scan, run OCR first.": "Không tìm thấy văn bản trong tệp PDF này. Với bản quét, hãy nhận dạng ký tự (OCR) trước."
+  "No text was found in this PDF. For a scan, run OCR first.": "Không tìm thấy văn bản trong tệp PDF này. Với bản quét, hãy nhận dạng ký tự (OCR) trước.",
+  "Code repair timeout per attempt (seconds)": "Thời gian chờ mỗi lần sửa mã (giây)",
+  "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "Mỗi lần sửa mã được tính giờ riêng, kể cả khi mô hình đang phản hồi. Mặc định: 180 giây; phạm vi: 1–3600. Áp dụng cho các lần kết xuất tiếp theo.",
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "Nhập số nguyên từ 1 đến 3600 giây cho thời gian sửa mã."
 }

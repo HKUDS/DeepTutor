@@ -3474,6 +3474,8 @@
   "This player does not report playback position, so the passage follows the controls below rather than the video.": "This player does not report playback position, so the passage follows the controls below rather than the video.",
   "Thinking…": "Thinking…",
   "This Partner could not answer.": "This Partner could not answer.",
+  "Reply to this answer": "Reply to this answer",
+  "Only the first {{limit}} characters of this answer are quoted.": "Only the first {{limit}} characters of this answer are quoted.",
   "Quote this in a reply": "Quote this in a reply",
   "Follow up": "Follow up",
   "Shared context": "Shared context",
@@ -5942,8 +5944,12 @@
   "Every {{count}} weeks on {{days}}": "Every {{count}} weeks on {{days}}",
   "Monthly on day {{day}}": "Monthly on day {{day}}",
   "Every {{count}} months on day {{day}}": "Every {{count}} months on day {{day}}",
+  "Monthly on {{days}}": "Monthly on {{days}}",
+  "Every {{count}} months on {{days}}": "Every {{count}} months on {{days}}",
   "Annually on {{date}}": "Annually on {{date}}",
   "Every {{count}} years on {{date}}": "Every {{count}} years on {{date}}",
+  "Annually on {{days}}": "Annually on {{days}}",
+  "Every {{count}} years on {{days}}": "Every {{count}} years on {{days}}",
   "every {{count}} months": "every {{count}} months",
   "{{rule}}, until {{date}}": "{{rule}}, until {{date}}",
   "{{rule}}, {{count}} times": "{{rule}}, {{count}} times",
@@ -6938,5 +6944,8 @@
   "Import document": "Import document",
   "The Markdown file is empty.": "The Markdown file is empty.",
   "Choose a Word, Markdown or PDF document.": "Choose a Word, Markdown or PDF document.",
-  "No text was found in this PDF. For a scan, run OCR first.": "No text was found in this PDF. For a scan, run OCR first."
+  "No text was found in this PDF. For a scan, run OCR first.": "No text was found in this PDF. For a scan, run OCR first.",
+  "Code repair timeout per attempt (seconds)": "Code repair timeout per attempt (seconds)",
+  "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.",
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "Enter a whole number between 1 and 3600 seconds for code repair."
 }

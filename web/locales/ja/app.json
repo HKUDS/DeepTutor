@@ -3324,6 +3324,8 @@
   "This player does not report playback position, so the passage follows the controls below rather than the video.": "このプレーヤーは再生位置を報告しないため、箇所は動画ではなく下のコントロールに従って進みます。",
   "Thinking…": "考え中…",
   "This Partner could not answer.": "このパートナーは回答できませんでした。",
+  "Reply to this answer": "この回答に返信",
+  "Only the first {{limit}} characters of this answer are quoted.": "この回答の先頭 {{limit}} 文字のみを引用しました。",
   "Quote this in a reply": "返信で引用",
   "Follow up": "フォローアップ",
   "Shared context": "共有コンテキスト",
@@ -5788,8 +5790,12 @@
   "Every {{count}} weeks on {{days}}": "{{count}}週間ごとの{{days}}",
   "Monthly on day {{day}}": "毎月{{day}}日",
   "Every {{count}} months on day {{day}}": "{{count}}か月ごとの{{day}}日",
+  "Monthly on {{days}}": "毎月{{days}}",
+  "Every {{count}} months on {{days}}": "{{count}}か月ごとの{{days}}",
   "Annually on {{date}}": "毎年{{date}}",
   "Every {{count}} years on {{date}}": "{{count}}年ごとの{{date}}",
+  "Annually on {{days}}": "毎年{{days}}",
+  "Every {{count}} years on {{days}}": "{{count}}年ごとの{{days}}",
   "every {{count}} months": "{{count}}か月ごと",
   "{{rule}}, until {{date}}": "{{rule}}、{{date}}まで",
   "{{rule}}, {{count}} times": "{{rule}}、{{count}}回",
@@ -6938,5 +6944,8 @@
   "Import document": "ドキュメントをインポート",
   "The Markdown file is empty.": "Markdown ファイルが空です。",
   "Choose a Word, Markdown or PDF document.": "Word、Markdown、PDF のいずれかのファイルを選択してください。",
-  "No text was found in this PDF. For a scan, run OCR first.": "この PDF からテキストを抽出できませんでした。スキャンした文書は先に OCR で文字を認識してください。"
+  "No text was found in this PDF. For a scan, run OCR first.": "この PDF からテキストを抽出できませんでした。スキャンした文書は先に OCR で文字を認識してください。",
+  "Code repair timeout per attempt (seconds)": "コード修正1回あたりのタイムアウト（秒）",
+  "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "モデルの応答中も含め、コード修正ごとに個別に計測します。既定値は180秒、範囲は1–3600秒です。以降のレンダリング処理に適用されます。",
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "コード修正の制限時間には1–3600秒の整数を入力してください。"
 }

@@ -641,3 +641,271 @@ def test_arguments_repair_cannot_salvage_are_reported() -> None:
 
     assert parsed.tool_calls[0].arguments == {"raw": "@@@ not json @@@"}
     assert any("Could not parse tool call arguments" in message for message in warnings)
+
+
+def _to_sdk_event(event: dict) -> SimpleNamespace:
+    if "item" in event and isinstance(event["item"], dict):
+        return SimpleNamespace(**{**event, "item": SimpleNamespace(**event["item"])})
+    return SimpleNamespace(**event)
+
+
+async def _consume_responses_stream(
+    consumer: str,
+    events: list[dict],
+    *,
+    on_tool_args_delta=None,
+    on_provider_event=None,
+):
+    if consumer == "sse":
+        _, tool_calls, finish_reason = await consume_sse(
+            _SSEFixture(events),  # type: ignore[arg-type]
+            on_provider_event=on_provider_event,
+            on_tool_args_delta=on_tool_args_delta,
+        )
+        return tool_calls, finish_reason
+    _, tool_calls, finish_reason, _, _ = await consume_sdk_stream(
+        _sdk_events([_to_sdk_event(event) for event in events]),
+        on_provider_event=on_provider_event,
+        on_tool_args_delta=on_tool_args_delta,
+    )
+    return tool_calls, finish_reason
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("consumer", ["sse", "sdk"])
+async def test_partial_deltas_prefer_complete_output_item_done_arguments(consumer: str) -> None:
+    """Complete JSON arguments on output_item.done recover a truncated delta prefix."""
+    item = {
+        "type": "function_call",
+        "id": "fc_1",
+        "call_id": "call_1",
+        "name": "lookup",
+    }
+    events = [
+        {"type": "response.output_item.added", "item": item},
+        {
+            "type": "response.function_call_arguments.delta",
+            "item_id": "fc_1",
+            "delta": '{"topic":"cal',
+        },
+        {
+            "type": "response.output_item.done",
+            "item": {**item, "arguments": '{"topic":"calculus"}'},
+        },
+        {"type": "response.completed"},
+    ]
+    previews: list[tuple[str, str, str]] = []
+
+    async def _on_delta(call_id: str, name: str, arguments: str) -> None:
+        previews.append((call_id, name, arguments))
+
+    tool_calls, finish_reason = await _consume_responses_stream(
+        consumer, events, on_tool_args_delta=_on_delta
+    )
+
+    assert finish_reason == "stop"
+    assert len(tool_calls) == 1
+    assert tool_calls[0].arguments == {"topic": "calculus"}
+    assert previews == [("call_1", "lookup", '{"topic":"cal')]
+
+
+@pytest.mark.asyncio
+async def test_sdk_provider_native_replay_matches_dispatched_arguments_after_partial_deltas() -> (
+    None
+):
+    """Provider replay items and dispatched tool calls agree when deltas are truncated."""
+    from unittest.mock import AsyncMock
+
+    from deeptutor.services.llm.provider_core.openai_compat_provider import OpenAICompatProvider
+
+    reasoning_item = SimpleNamespace(
+        type="reasoning",
+        id="rs_1",
+        status="completed",
+        content=[{"type": "reasoning_text", "text": "Look up calculus."}],
+        summary=[],
+    )
+    added_call = SimpleNamespace(
+        type="function_call",
+        id="fc_1",
+        call_id="call_1",
+        name="lookup",
+        arguments="",
+    )
+    done_call = SimpleNamespace(
+        type="function_call",
+        id="fc_1",
+        call_id="call_1",
+        name="lookup",
+        arguments='{"topic":"calculus"}',
+    )
+    events = [
+        SimpleNamespace(type="response.output_item.done", item=reasoning_item),
+        SimpleNamespace(type="response.output_item.added", item=added_call),
+        SimpleNamespace(
+            type="response.function_call_arguments.delta",
+            item_id="fc_1",
+            delta='{"topic":"cal',
+        ),
+        SimpleNamespace(type="response.output_item.done", item=done_call),
+        SimpleNamespace(type="response.completed"),
+    ]
+
+    provider = OpenAICompatProvider(
+        api_key="synthetic",
+        api_base="https://provider.test/v1",
+        wire_api="responses",
+        default_model="test-model",
+    )
+    original = provider._client
+    provider._client = SimpleNamespace(
+        base_url="https://provider.test/v1",
+        api_key="synthetic",
+        responses=SimpleNamespace(create=AsyncMock(return_value=_sdk_events(events))),
+    )
+    try:
+        response = await provider.chat_stream(messages=[{"role": "user", "content": "ping"}])
+    finally:
+        await original.close()
+
+    assert len(response.tool_calls) == 1
+    assert response.tool_calls[0].arguments == {"topic": "calculus"}
+    native_items = response.provider_specific_fields["native_output_items"]
+    assert [item["type"] for item in native_items] == ["reasoning", "function_call"]
+    assert json.loads(native_items[1]["arguments"]) == response.tool_calls[0].arguments
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("consumer", ["sse", "sdk"])
+async def test_interleaved_tool_calls_preserve_identity_order_and_complete_arguments(
+    consumer: str,
+) -> None:
+    call_1 = {"type": "function_call", "id": "fc_1", "call_id": "call_1", "name": "lookup"}
+    call_2 = {"type": "function_call", "id": "fc_2", "call_id": "call_2", "name": "summarize"}
+    events = [
+        {"type": "response.output_item.added", "item": call_1},
+        {"type": "response.output_item.added", "item": call_2},
+        {"type": "response.function_call_arguments.delta", "item_id": "fc_1", "delta": '{"topic":'},
+        {
+            "type": "response.function_call_arguments.delta",
+            "item_id": "fc_2",
+            "delta": '{"text":"f',
+        },
+        {
+            "type": "response.function_call_arguments.delta",
+            "item_id": "fc_1",
+            "delta": '"calculus"}',
+        },
+        {
+            "type": "response.output_item.done",
+            "item": {**call_2, "arguments": '{"text":"full"}'},
+        },
+        {"type": "response.output_item.done", "item": call_1},
+        {"type": "response.completed"},
+    ]
+
+    tool_calls, _ = await _consume_responses_stream(consumer, events)
+
+    assert [(call.id, call.name, call.arguments) for call in tool_calls] == [
+        ("call_2|fc_2", "summarize", {"text": "full"}),
+        ("call_1|fc_1", "lookup", {"topic": "calculus"}),
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("consumer", ["sse", "sdk"])
+@pytest.mark.parametrize(
+    ("buffered_delta", "done_arguments", "expected"),
+    [
+        ('{"topic":"calculus"}', None, {"topic": "calculus"}),
+        ('{"topic":"calculus"}', "", {"topic": "calculus"}),
+        ('{"topic":"calculus"}', "   ", {"topic": "calculus"}),
+        ("", "", {}),
+        ("   ", "   ", {}),
+    ],
+)
+async def test_output_item_done_omitted_or_blank_arguments_falls_back(
+    consumer: str,
+    buffered_delta: str,
+    done_arguments: str | None,
+    expected: dict,
+) -> None:
+    item = {"type": "function_call", "id": "fc_1", "call_id": "call_1", "name": "lookup"}
+    done_item = dict(item)
+    if done_arguments is not None:
+        done_item["arguments"] = done_arguments
+    events = [
+        {"type": "response.output_item.added", "item": item},
+        {
+            "type": "response.function_call_arguments.delta",
+            "item_id": "fc_1",
+            "delta": buffered_delta,
+        },
+        {"type": "response.output_item.done", "item": done_item},
+        {"type": "response.completed"},
+    ]
+
+    tool_calls, _ = await _consume_responses_stream(consumer, events)
+
+    assert tool_calls[0].arguments == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("consumer", ["sse", "sdk"])
+@pytest.mark.parametrize(
+    "done_arguments",
+    [
+        "{}",
+        '{"topic":"cal',
+        '{"topic":"geometry"}',
+        "[]",
+        '"text"',
+        "123",
+    ],
+)
+async def test_output_item_done_conflict_preserves_buffered_arguments(
+    consumer: str,
+    done_arguments: str,
+) -> None:
+    """Non-prefix conflicts or non-object done payloads keep the buffered arguments."""
+    item = {"type": "function_call", "id": "fc_1", "call_id": "call_1", "name": "lookup"}
+    events = [
+        {"type": "response.output_item.added", "item": item},
+        {
+            "type": "response.function_call_arguments.delta",
+            "item_id": "fc_1",
+            "delta": '{"topic":"calculus"}',
+        },
+        {"type": "response.output_item.done", "item": {**item, "arguments": done_arguments}},
+        {"type": "response.completed"},
+    ]
+
+    tool_calls, _ = await _consume_responses_stream(consumer, events)
+
+    assert tool_calls[0].arguments == {"topic": "calculus"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("consumer", ["sse", "sdk"])
+async def test_arguments_done_is_not_overwritten_by_conflicting_output_item_done(
+    consumer: str,
+) -> None:
+    item = {"type": "function_call", "id": "fc_1", "call_id": "call_1", "name": "lookup"}
+    events = [
+        {"type": "response.output_item.added", "item": item},
+        {"type": "response.function_call_arguments.delta", "item_id": "fc_1", "delta": '{"topic":'},
+        {
+            "type": "response.function_call_arguments.done",
+            "item_id": "fc_1",
+            "arguments": '{"topic":"calculus"}',
+        },
+        {
+            "type": "response.output_item.done",
+            "item": {**item, "arguments": '{"topic":"geometry"}'},
+        },
+        {"type": "response.completed"},
+    ]
+
+    tool_calls, _ = await _consume_responses_stream(consumer, events)
+
+    assert tool_calls[0].arguments == {"topic": "calculus"}

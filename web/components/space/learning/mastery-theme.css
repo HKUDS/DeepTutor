@@ -38,6 +38,15 @@
    full-width minimum preserves KaTeX's centering for equations that fit. */
 .mastery-shell [data-chat-column] [data-chat-message-role="assistant"] .katex-display {
   overflow-x: auto;
+  /* A scroll container with `overflow-x: auto` computes `overflow-y: auto`
+     too. KaTeX's display box is a few pixels shorter than its own content
+     (vlist struts and baseline descent), so every fraction, integral or sum
+     grew a vertical scrollbar on the right. Reserve that height inside the
+     box instead of clipping the formula; the margin gives the same amount
+     back so the gap to the next block is unchanged where margins do not
+     collapse. */
+  padding-bottom: 0.5em;
+  margin-bottom: 0.5em;
 }
 
 .mastery-shell [data-chat-column] [data-chat-message-role="assistant"] .katex-display > .katex {

@@ -3453,6 +3453,8 @@
   "This player does not report playback position, so the passage follows the controls below rather than the video.": "Ez a lejátszó nem jelenti a lejátszási pozíciót, ezért a szakasz a lenti vezérlőket követi, nem a videót.",
   "Thinking…": "Gondolkodás…",
   "This Partner could not answer.": "Ez a partner nem tudott válaszolni.",
+  "Reply to this answer": "Válasz erre az üzenetre",
+  "Only the first {{limit}} characters of this answer are quoted.": "A válaszból csak az első {{limit}} karaktert idézzük.",
   "Quote this in a reply": "Idézze ezt egy válaszban",
   "Follow up": "Rákérdezés",
   "Shared context": "Megosztott kontextus",
@@ -5912,8 +5914,12 @@
   "Every {{count}} weeks on {{days}}": "{{count}} hetente, ekkor: {{days}}",
   "Monthly on day {{day}}": "Havonta a(z) {{day}}. napon",
   "Every {{count}} months on day {{day}}": "{{count}} havonta, {{day}}. napon",
+  "Monthly on {{days}}": "Havonta, ekkor: {{days}}",
+  "Every {{count}} months on {{days}}": "{{count}} havonta, ekkor: {{days}}",
   "Annually on {{date}}": "Évente: {{date}}",
   "Every {{count}} years on {{date}}": "{{count}} évente, ekkor: {{date}}",
+  "Annually on {{days}}": "Évente, ekkor: {{days}}",
+  "Every {{count}} years on {{days}}": "{{count}} évente, ekkor: {{days}}",
   "every {{count}} months": "{{count}} havonta",
   "{{rule}}, until {{date}}": "{{rule}}, eddig: {{date}}",
   "{{rule}}, {{count}} times": "{{rule}}, {{count}} alkalommal",
@@ -6938,5 +6944,8 @@
   "Import document": "Dokumentum importálása",
   "The Markdown file is empty.": "A Markdown-fájl üres.",
   "Choose a Word, Markdown or PDF document.": "Válassz Word-, Markdown- vagy PDF-dokumentumot.",
-  "No text was found in this PDF. For a scan, run OCR first.": "A PDF nem tartalmaz kinyerhető szöveget. Szkennelt dokumentum esetén előbb futtass szövegfelismerést (OCR)."
+  "No text was found in this PDF. For a scan, run OCR first.": "A PDF nem tartalmaz kinyerhető szöveget. Szkennelt dokumentum esetén előbb futtass szövegfelismerést (OCR).",
+  "Code repair timeout per attempt (seconds)": "Kódjavítás időkorlátja próbálkozásonként (másodperc)",
+  "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "Minden kódjavítás külön időzítést kap, a modell válasza közben is. Alapérték: 180 másodperc; tartomány: 1–3600. A következő renderelésekre érvényes.",
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "A kódjavításhoz adjon meg 1 és 3600 másodperc közötti egész számot."
 }

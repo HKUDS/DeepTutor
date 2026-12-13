@@ -3323,6 +3323,8 @@
   "This player does not report playback position, so the passage follows the controls below rather than the video.": "Este player não informa a posição de reprodução, então o trecho acompanha os controles abaixo, em vez do vídeo.",
   "Thinking…": "Pensando…",
   "This Partner could not answer.": "Este parceiro não conseguiu responder.",
+  "Reply to this answer": "Responder a esta mensagem",
+  "Only the first {{limit}} characters of this answer are quoted.": "Apenas os primeiros {{limit}} caracteres desta resposta são citados.",
   "Quote this in a reply": "Citar isto em uma resposta",
   "Follow up": "Continuar",
   "Shared context": "Contexto compartilhado",
@@ -5791,8 +5793,12 @@
   "Every {{count}} weeks on {{days}}": "A cada {{count}} semanas em {{days}}",
   "Monthly on day {{day}}": "Mensalmente no dia {{day}}",
   "Every {{count}} months on day {{day}}": "A cada {{count}} meses no dia {{day}}",
+  "Monthly on {{days}}": "Mensalmente em {{days}}",
+  "Every {{count}} months on {{days}}": "A cada {{count}} meses em {{days}}",
   "Annually on {{date}}": "Anualmente em {{date}}",
   "Every {{count}} years on {{date}}": "A cada {{count}} anos em {{date}}",
+  "Annually on {{days}}": "Anualmente em {{days}}",
+  "Every {{count}} years on {{days}}": "A cada {{count}} anos em {{days}}",
   "every {{count}} months": "a cada {{count}} meses",
   "{{rule}}, until {{date}}": "{{rule}}, até {{date}}",
   "{{rule}}, {{count}} times": "{{rule}}, {{count}} vezes",
@@ -6956,5 +6962,8 @@
   "Import document": "Importar documento",
   "The Markdown file is empty.": "O arquivo Markdown está vazio.",
   "Choose a Word, Markdown or PDF document.": "Escolha um documento Word, Markdown ou PDF.",
-  "No text was found in this PDF. For a scan, run OCR first.": "Nenhum texto foi encontrado neste PDF. Se for uma digitalização, execute primeiro o reconhecimento de texto (OCR)."
+  "No text was found in this PDF. For a scan, run OCR first.": "Nenhum texto foi encontrado neste PDF. Se for uma digitalização, execute primeiro o reconhecimento de texto (OCR).",
+  "Code repair timeout per attempt (seconds)": "Tempo limite por correção de código (segundos)",
+  "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "Cada correção é cronometrada separadamente, mesmo enquanto o modelo responde. Padrão: 180 segundos; intervalo: 1–3600. Aplica-se às renderizações seguintes.",
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "Insira um número inteiro entre 1 e 3600 segundos para a correção do código."
 }

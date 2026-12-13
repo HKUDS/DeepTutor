@@ -1,5 +1,6 @@
 "use client";
 
+import type { MessageId } from "@/lib/message-branches";
 import { COMMAND_CONFIRMATION_FAILED } from "@/features/chat/transport/command-delivery";
 
 import { useChatPartnerChoice } from "@/features/chat/controllers/useChatPartnerChoice";
@@ -17,6 +18,7 @@ import {
   type KeyboardEvent,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -29,6 +31,7 @@ import {
   AlertCircle,
   NotebookPen,
   PenLine,
+  Reply,
   RotateCcw,
   X,
 } from "lucide-react";
@@ -37,8 +40,8 @@ import type { SelectedRecord } from "@/lib/notebook-selection-types";
 import type { SelectedHistorySession } from "@/components/chat/HistorySessionPicker";
 import type { SelectedQuestionEntry } from "@/components/chat/QuestionBankPicker";
 import ChatComposer from "@/components/chat/home/ChatComposer";
-import { ChatMessageList } from "@/features/chat/messages";
-import { TurnNavigator } from "@/components/chat/home/TurnNavigator";
+import { QuotedPassage } from "@/components/chat/home/QuotedPassage";
+import { ChatMessageList, RoughActionButton } from "@/features/chat/messages";
 import SessionLoadingView from "@/components/chat/home/SessionLoadingView";
 import {
   SESSION_LOAD_TIMEOUT_MS,
@@ -180,10 +183,18 @@ import {
 import "@/features/chat/inline-answers/inline-answers.css";
 import type { SideChatResponder } from "@/lib/side-chat";
 import QueuedMessages from "@/features/chat/components/QueuedMessages";
-import SelectionActions, {
-  type SelectionAnchor,
-} from "@/features/chat/components/SelectionActions";
+import type { SelectionAnchor } from "@/features/chat/components/SelectionActions";
 import { shouldReturnToChatAfterResearch } from "@/lib/deep-research-report";
+
+const SelectionActions = dynamic(
+  () => import("@/features/chat/components/SelectionActions"),
+  { ssr: false },
+);
+
+const TurnNavigator = dynamic(
+  () => import("@/components/chat/home/TurnNavigator").then((mod) => mod.TurnNavigator),
+  { ssr: false },
+);
 
 const FilePreviewDrawer = dynamic(
   () => import("@/components/chat/preview/FilePreviewDrawer"),
@@ -347,6 +358,7 @@ export default function ChatWorkspace() {
     queueMessage,
     withdrawQueuedMessage,
     cancelStreamingTurn,
+    cancelSessionTurn,
     submitUserReply,
     regenerateLastMessage,
     resendLastMessage,
@@ -643,6 +655,8 @@ export default function ChatWorkspace() {
   // separate from `sessionLoading` so the overlay can tell "still
   // arriving" apart from "never arrived".
   const [sessionLoadFailed, setSessionLoadFailed] = useState(false);
+  const [sendPreflight, setSendPreflight] = useState(false);
+  const sendInFlightRef = useRef(false);
   const loadAbortRef = useRef<AbortController | null>(null);
   // Bridge ref: ``ChatComposer`` writes a prefill function into this on
   // mount; ``ChatMessageList`` reads it via ``handlePrefillComposer`` so an
@@ -940,11 +954,18 @@ export default function ChatWorkspace() {
     newSession({ workspaceId: state.workspaceId });
     navigateTask("/chat", router.push);
   }, [newSession, router, state.workspaceId]);
-  const handleSessionDeleted = useCallback(() => {
-    cancelStreamingTurn();
+  const sessionKeyRef = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    sessionKeyRef.current = state.sessionKey;
+    return () => { sessionKeyRef.current = null; };
+  }, [state.sessionKey]);
+  const handleSessionDeleted = useCallback((deletedSessionId: string) => {
+    // The DELETE can resolve after the learner opened another conversation.
+    if (sessionKeyRef.current !== deletedSessionId) return;
+    cancelSessionTurn(deletedSessionId);
     newSession({ workspaceId: state.workspaceId });
     navigateTask("/chat", router.push);
-  }, [cancelStreamingTurn, newSession, router, state.workspaceId]);
+  }, [cancelSessionTurn, newSession, router, state.workspaceId]);
 
   // What a side chat opened from the viewer is about: this
   // conversation up to the tip of the branch on screen. Optimistic rows have
@@ -1032,7 +1053,7 @@ export default function ChatWorkspace() {
   );
   /** Delete a turn and release any side-chat tab the server detached from it. */
   const handleDeleteTurn = useCallback(
-    async (messageId: number) => {
+    async (messageId: number | string) => {
       const { detachedThreadIds, deletedMessageIds } = await deleteTurn(messageId);
       for (const threadSessionId of detachedThreadIds) {
         // A turn delete removes a user row and its assistant row. Only forget
@@ -1240,10 +1261,11 @@ export default function ChatWorkspace() {
      the wider predicate for the pin and the pause-only one for routing. */
   const awaitingUserCard = hasPendingUserCard(lastMessage?.events);
   const awaitingUserReply = hasPendingAskUser(lastMessage?.events);
-  // Read inside ``handleSend`` without adding a dependency that would rebuild
-  // the callback (and so the composer) on every streamed event.
-  const awaitingUserReplyRef = useRef(awaitingUserReply);
-  awaitingUserReplyRef.current = awaitingUserReply;
+  const displayedKeyRef = useRef<string | null>(state.sessionKey);
+  useEffect(() => {
+    displayedKeyRef.current = state.sessionKey;
+    return () => { displayedKeyRef.current = null; };
+  }, [state.sessionKey]);
   useEffect(() => {
     if (!awaitingUserCard) return;
     shouldAutoScrollRef.current = true;
@@ -1360,9 +1382,8 @@ export default function ChatWorkspace() {
   // Initial mount — load the session from the URL.
   // Uses a ref-based flag so Strict Mode double-mount doesn't break the flow:
   // when React tears down + re-mounts in dev, we reset initialLoadRef in
-  // cleanup so the second mount restarts the load cleanly. The abort is
-  // deliberately OMITTED from cleanup — cancelSessionLoad handles
-  // user-initiated cancellation.
+  // cleanup so the second mount restarts the load cleanly. The shared
+  // adapter outlives this page, so discard any late result on unmount.
   useEffect(() => {
     if (initialLoadRef.current) return;
     initialLoadRef.current = true;
@@ -1373,6 +1394,8 @@ export default function ChatWorkspace() {
     }
     return () => {
       initialLoadRef.current = false;
+      loadAbortRef.current?.abort();
+      loadAbortRef.current = null;
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -2077,23 +2100,53 @@ export default function ChatWorkspace() {
       .catch(() => undefined);
   }, []);
 
-  // A finished turn taken back into the composer. What is sent next is a new
-  // attempt at that turn — a sibling under the same parent, so the earlier
-  // attempt stays as a version to switch back to — sent with whatever the
-  // composer holds now, edits and all.
-  const [retryingTurn, setRetryingTurn] = useState<{
-    sessionKey: string;
-    parentMessageId: number | null;
-  } | null>(null);
-  const retrying =
-    retryingTurn?.sessionKey === state.sessionKey ? retryingTurn : null;
+  // Retry creates a sibling turn. Reply quotes an answer on the current
+  // branch instead, so the two actions must never be active together.
+  const [composerTarget, setComposerTarget] = useState<
+    | { kind: "retry"; sessionKey: string; parentMessageId: MessageId | null }
+    | { kind: "reply"; sessionKey: string; quote: QuotePendingAttachment }
+    | null
+  >(null);
+  const target =
+    composerTarget?.sessionKey === state.sessionKey ? composerTarget : null;
+  const retrying = target?.kind === "retry" ? target : null;
+  const replyQuote =
+    !awaitingUserReply && target?.kind === "reply" ? target.quote : null;
+  const replyAction = useCallback(
+    ({ content }: { content: string }) => (
+      <RoughActionButton
+        icon={Reply}
+        label={t("Reply to this answer")}
+        onClick={() => {
+          const quote = quoteAttachment(content);
+          if (!quote) return;
+          if (quote.text.length < content.trim().length) {
+            notify(
+              t("Only the first {{limit}} characters of this answer are quoted.", {
+                limit: Array.from(quote.text).length,
+              }),
+            );
+          }
+          setComposerTarget({
+            kind: "reply",
+            sessionKey: state.sessionKey,
+            quote,
+          });
+          dismissSelectedPassage();
+          focusComposerRef.current?.();
+        }}
+      />
+    ),
+    [dismissSelectedPassage, state.sessionKey, t],
+  );
   const handleRetryTurn = useCallback(
     (user: {
       content: string;
-      parentMessageId?: number | null;
+      parentMessageId?: MessageId | null;
       attachments?: { type?: string; base64?: string; extracted_text?: string }[];
     }) => {
-      setRetryingTurn({
+      setComposerTarget({
+        kind: "retry",
         sessionKey: state.sessionKey,
         parentMessageId: user.parentMessageId ?? null,
       });
@@ -2112,41 +2165,34 @@ export default function ChatWorkspace() {
     [state.sessionKey],
   );
 
-  const handleSend = useCallback(
+  const prepareSend = useCallback(
     async (content: string) => {
+      const targetKey = state.sessionKey;
       // An existing session saves its selector before the next turn starts.
       // The composer may be used immediately after changing the dropdown.
       if (!(await waitForReplyLanguageSave(
         replyLanguageSaveRef.current?.key === state.sessionKey
           ? replyLanguageSaveRef.current.pending
           : null,
-        content,
-        (draft) => prefillInputRef.current?.(draft),
-      ))) return;
+      ))) return false;
       if (!state.sessionId && !state.knowledgeBasesInitialized) {
-        prefillInputRef.current?.(content);
         if (knowledgeBasesFailed) void refreshKnowledgeBases();
         notify(t(knowledgeBasesFailed ? "guidedLearning.loadKbFailed" : "Loading..."), { tone: "error" });
-        return;
+        return false;
       }
       // A turn paused on a question: what the user typed is their answer, not
       // a new message. Routing it here means the card is one way to answer,
       // not the only one — and a card that never rendered no longer strands
       // the learner with a turn they can only cancel.
-      if (awaitingUserReplyRef.current) {
-        if (!content.trim()) return;
+      if (awaitingUserReply) {
+        if (!content.trim()) return false;
         try {
-          if (await submitUserReply({ text: content })) return;
+          if (await submitUserReply({ text: content }, targetKey)) return true;
         } catch {
           notify(t(COMMAND_CONFIRMATION_FAILED), { tone: "error" });
-          prefillInputRef.current?.(content);
-          return;
+          return false;
         }
-        // Refused: the turn that asked is gone. Do NOT stop here. The
-        // composer has already cleared the box, so returning discarded what
-        // they typed — while the error told them to "send a new message",
-        // which is exactly what this branch was preventing them from doing.
-        // Fall through and send it as one.
+        // The question is gone. Route this reply as a new message in the same session.
         notify(t(REPLY_SENT_AS_NEW_MESSAGE));
       }
       if (
@@ -2159,7 +2205,7 @@ export default function ChatWorkspace() {
           !selectedQuestionEntries.length &&
           !selectedMemoryFiles.length)
       )
-        return;
+        return false;
 
       const quizPrompt = content.trim().toLowerCase();
       const isPlaceholderQuizPrompt = new Set([
@@ -2188,10 +2234,17 @@ export default function ChatWorkspace() {
           ),
         ]);
         ensureActivityPanelOpen();
-        return;
+        return false;
       }
 
       let extraAttachments = attachments.map(toOutgoingAttachment);
+      // A manually selected passage may already quote this entire answer.
+      if (
+        replyQuote &&
+        !attachments.some((a) => isQuoteAttachment(a) && a.text === replyQuote.text)
+      ) {
+        extraAttachments.unshift(toOutgoingAttachment(replyQuote));
+      }
       let config: Record<string, unknown> | undefined;
 
       if (isQuizMode) {
@@ -2213,7 +2266,7 @@ export default function ChatWorkspace() {
       }
       if (isVisualizeMode) config = buildVisualizeWSConfig(visualizeConfig);
       if (isResearchMode) {
-        if (!researchValidation.valid) return;
+        if (!researchValidation.valid) return false;
         config = buildResearchWSConfig(researchConfig);
       }
       // When a connected agent is selected, carry the per-turn consult budget
@@ -2256,6 +2309,7 @@ export default function ChatWorkspace() {
         notebookReferencesPayload,
         historyReferencesPayload,
         {
+          targetKey,
           bookReferences: bookReferencesPayload,
           readingReferences: readingReferencesPayload,
           ...(retrying && !state.isStreaming
@@ -2285,10 +2339,14 @@ export default function ChatWorkspace() {
           !isResearchMode &&
           !selectedPartner &&
           !selectedPartnerGroup;
-        queueMessage(messageContent, send, plainWords);
+        if (queueMessage(messageContent, send, plainWords, targetKey) === false) return false;
       } else {
-        sendMessage(...send);
-        setRetryingTurn(null);
+        if (await sendMessage(...send) === false) return false;
+      }
+      // A different conversation may own the composer after an async save.
+      if (displayedKeyRef.current !== targetKey) return true;
+      if (replyQuote || (retrying && !state.isStreaming)) {
+        setComposerTarget((current) => (current === target ? null : current));
       }
       setKBs(retainedKnowledgeBases(state.knowledgeBases, agentRefSet, resourceReuse.policy));
       if (!resourceReuse.policy.persona) setPersonaSelection("");
@@ -2307,8 +2365,10 @@ export default function ChatWorkspace() {
       if (!resourceReuse.policy.my_agents) setSelectedAgentSessions([]);
       if (!resourceReuse.policy.question_bank) setSelectedQuestionEntries([]);
       if (!resourceReuse.policy.memory) setSelectedMemoryFiles([]);
+      return true;
     },
     [
+      awaitingUserReply,
       draftTaskIds, state.sessionId, resourceReuse, state.knowledgeBases, state.resourceSelection, agentRefSet, setKBs, setPersonaSelection, setResourceSelection,
       attachments,
       bookReferencesPayload,
@@ -2335,7 +2395,9 @@ export default function ChatWorkspace() {
       selectedQuestionEntries.length,
       sendMessage,
       queueMessage,
+      replyQuote,
       retrying,
+      target,
       shouldAutoScrollRef,
       state.isStreaming,
       state.sessionKey,
@@ -2351,6 +2413,16 @@ export default function ChatWorkspace() {
       visualizeConfig,
     ],
   );
+
+  const handleSend = useCallback((content: string) => {
+    if (sessionLoading || sessionLoadFailed || sendInFlightRef.current) return false;
+    sendInFlightRef.current = true;
+    setSendPreflight(true);
+    return prepareSend(content).finally(() => {
+      sendInFlightRef.current = false;
+      setSendPreflight(false);
+    });
+  }, [prepareSend, sessionLoading, sessionLoadFailed]);
 
   const handleConfirmOutline = useCallback(
     (
@@ -2903,6 +2975,7 @@ export default function ChatWorkspace() {
                         sessionId={state.sessionId}
                         language={state.language}
                         onCopyAssistantMessage={copyAssistantMessage}
+                        assistantActions={awaitingUserReply ? undefined : replyAction}
                         onRegenerateMessage={handleRegenerateMessage}
                         canResendLastTurn={state.lastTurnFailed}
                         onResendLastTurn={handleResendMessage}
@@ -3023,6 +3096,7 @@ export default function ChatWorkspace() {
               ) : null}
               <ChatComposer
                 customizable
+                inputDisabled={sessionLoading || sessionLoadFailed || sendPreflight}
                 composerRef={composerRef}
                 capMenuRef={capMenuRef}
                 capBtnRef={capBtnRef}
@@ -3131,7 +3205,12 @@ export default function ChatWorkspace() {
                 focusInputRef={focusComposerRef}
                 queueWhileStreaming
                 inputHeader={
-                  retrying ? (
+                  replyQuote ? (
+                    <QuotedPassage
+                      quote={replyQuote.text}
+                      onRemove={() => setComposerTarget(null)}
+                    />
+                  ) : retrying ? (
                     <div className="flex items-center gap-2 px-4 pt-3 text-[12.5px]">
                       <RotateCcw
                         size={13}
@@ -3148,7 +3227,7 @@ export default function ChatWorkspace() {
                       <button
                         type="button"
                         aria-label={t("Cancel retry")}
-                        onClick={() => setRetryingTurn(null)}
+                        onClick={() => setComposerTarget(null)}
                         className="-mr-1 inline-flex size-5 shrink-0 items-center justify-center rounded-md text-[var(--muted-foreground)] transition hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
                       >
                         <X size={12} />

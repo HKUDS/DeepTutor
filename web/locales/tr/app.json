@@ -3325,6 +3325,8 @@
   "This player does not report playback position, so the passage follows the controls below rather than the video.": "Bu oynatıcı oynatma konumunu bildirmiyor; bu yüzden pasaj videoyu değil aşağıdaki denetimleri izler.",
   "Thinking…": "Düşünüyor…",
   "This Partner could not answer.": "Bu partner cevap veremedi.",
+  "Reply to this answer": "Bu mesaja yanıt ver",
+  "Only the first {{limit}} characters of this answer are quoted.": "Bu yanıtın yalnızca ilk {{limit}} karakteri alıntılandı.",
   "Quote this in a reply": "Cevapta alıntıla",
   "Follow up": "Takip sorusu sor",
   "Shared context": "Paylaşılan bağlam",
@@ -5789,8 +5791,12 @@
   "Every {{count}} weeks on {{days}}": "{{count}} haftada bir {{days}}",
   "Monthly on day {{day}}": "Her ayın {{day}}. günü",
   "Every {{count}} months on day {{day}}": "{{count}} ayda bir, ayın {{day}}. günü",
+  "Monthly on {{days}}": "Her ay {{days}}",
+  "Every {{count}} months on {{days}}": "{{count}} ayda bir {{days}}",
   "Annually on {{date}}": "Her yıl {{date}}",
   "Every {{count}} years on {{date}}": "{{count}} yılda bir, {{date}}",
+  "Annually on {{days}}": "Her yıl {{days}}",
+  "Every {{count}} years on {{days}}": "{{count}} yılda bir {{days}}",
   "every {{count}} months": "{{count}} ayda bir",
   "{{rule}}, until {{date}}": "{{rule}}, {{date}} tarihine kadar",
   "{{rule}}, {{count}} times": "{{rule}}, {{count}} kez",
@@ -6938,5 +6944,8 @@
   "Import document": "Belge içe aktar",
   "The Markdown file is empty.": "Markdown dosyası boş.",
   "Choose a Word, Markdown or PDF document.": "Bir Word, Markdown veya PDF belgesi seçin.",
-  "No text was found in this PDF. For a scan, run OCR first.": "Bu PDF içinde metin bulunamadı. Taranmış bir belgeyse önce OCR uygulayın."
+  "No text was found in this PDF. For a scan, run OCR first.": "Bu PDF içinde metin bulunamadı. Taranmış bir belgeyse önce OCR uygulayın.",
+  "Code repair timeout per attempt (seconds)": "Her kod düzeltmesi için zaman aşımı (saniye)",
+  "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "Model yanıt verirken de her kod düzeltmesi ayrı zamanlanır. Varsayılan: 180 saniye; aralık: 1-3600. Sonraki işleme girişimlerinde geçerlidir.",
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "Kod düzeltmesi için 1 ile 3600 saniye arasında bir tam sayı girin."
 }

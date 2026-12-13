@@ -3474,6 +3474,8 @@
   "This player does not report playback position, so the passage follows the controls below rather than the video.": "这个播放器不会回报播放进度，因此当前段落跟随下方的控件，而不是视频本身。",
   "Thinking…": "正在思考…",
   "This Partner could not answer.": "这位伙伴没能回答。",
+  "Reply to this answer": "回复该回答",
+  "Only the first {{limit}} characters of this answer are quoted.": "这条回答较长，仅引用了前 {{limit}} 个字符。",
   "Quote this in a reply": "引用这段发言追问",
   "Follow up": "追问",
   "Shared context": "共享上下文",
@@ -5942,8 +5944,12 @@
   "Every {{count}} weeks on {{days}}": "每 {{count}} 周的 {{days}}",
   "Monthly on day {{day}}": "每月 {{day}} 日",
   "Every {{count}} months on day {{day}}": "每 {{count}} 个月的 {{day}} 日",
+  "Monthly on {{days}}": "每月 {{days}}",
+  "Every {{count}} months on {{days}}": "每 {{count}} 个月的 {{days}}",
   "Annually on {{date}}": "每年的 {{date}}",
   "Every {{count}} years on {{date}}": "每 {{count}} 年的 {{date}}",
+  "Annually on {{days}}": "每年的 {{days}}",
+  "Every {{count}} years on {{days}}": "每 {{count}} 年的 {{days}}",
   "every {{count}} months": "每 {{count}} 个月",
   "{{rule}}, until {{date}}": "{{rule}}，直到 {{date}}",
   "{{rule}}, {{count}} times": "{{rule}}，共 {{count}} 次",
@@ -6938,5 +6944,8 @@
   "Import document": "导入文档",
   "The Markdown file is empty.": "Markdown 文件为空。",
   "Choose a Word, Markdown or PDF document.": "请选择 Word、Markdown 或 PDF 文档。",
-  "No text was found in this PDF. For a scan, run OCR first.": "未能从这份 PDF 中提取文字。如果是扫描件，请先进行 OCR 文字识别。"
+  "No text was found in this PDF. For a scan, run OCR first.": "未能从这份 PDF 中提取文字。如果是扫描件，请先进行 OCR 文字识别。",
+  "Code repair timeout per attempt (seconds)": "单次代码修复超时（秒）",
+  "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "每次代码修复单独计时，模型持续输出时也会计时。默认 180 秒，范围 1–3600 秒；对后续渲染流程生效。",
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "请输入 1–3600 秒之间的整数作为代码修复时限。"
 }
