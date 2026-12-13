@@ -112,9 +112,7 @@ class ChainClient:
             return kwargs
         max_tokens = kwargs.get("max_completion_tokens", kwargs.get("max_tokens"))
         temperature = (
-            self._temperature
-            if self._temperature is not None
-            else kwargs.get("temperature", 0.7)
+            self._temperature if self._temperature is not None else kwargs.get("temperature", 0.7)
         )
         retargeted = {
             key: value for key, value in kwargs.items() if key not in _MODEL_SCOPED_KWARGS

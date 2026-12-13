@@ -246,7 +246,7 @@ async def test_switched_backup_gets_its_own_request_parameters(monkeypatch) -> N
     monkeypatch.setattr(chain_module.failover, "declared_candidates", lambda owner: [backup])
     monkeypatch.setattr(chain_module, "build_openai_client", _build)
 
-    client = chain_module.build_chain_client(template, owner_id="u1", temperature=0.2)
+    client = chain_module.build_chain_client(template, owner_id="u1")
     assert isinstance(client, chain_module.ChainClient)
 
     await client.chat.completions.create(**_primary_request())
@@ -281,7 +281,7 @@ async def test_cooling_primary_sends_the_next_turn_to_the_backup_model(monkeypat
     primary = failover.Candidate("deepseek", "deepseek-reasoner", template)  # type: ignore[arg-type]
     failover.REGISTRY.record_failure("u1", primary, LLMRateLimitError("429"))
 
-    client = chain_module.build_chain_client(template, owner_id="u1", temperature=0.2)
+    client = chain_module.build_chain_client(template, owner_id="u1")
 
     assert [config.model for config in built] == ["gpt-4o-mini"]
     await client.chat.completions.create(**_primary_request())
