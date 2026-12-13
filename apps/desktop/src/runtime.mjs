@@ -133,6 +133,11 @@ export class SourceRuntime extends EventEmitter {
             DEEPTUTOR_DESKTOP_STOP_ON_STDIN_CLOSE: WINDOWS ? '1' : undefined,
           },
         });
+      // #3535: the core FIRST request triggers FastAPI lazy route-state
+      // population (pydantic schema build at C level) racing the lifespan
+      // background-init tail — an early probe segfaults the core (0xC0000005).
+      // Keep the startup tail quiet for 10s before probing.
+      await new Promise(resolve => setTimeout(resolve, 10000));
       await waitReady(`${backendURL}/health/ready`, {
         signal: this.controller.signal, alive: () => this.group.alive(this.backend),
       });
