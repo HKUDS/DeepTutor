@@ -222,6 +222,7 @@ _OCR_ALIASES = {
     "latin": "ch",
     "ko": "korean",
 }
+_LOCAL_BACKENDS = {"pipeline": "pipeline", "vlm": "vlm-engine", "hybrid": "hybrid-engine"}
 
 
 @lru_cache(maxsize=8)
@@ -244,23 +245,24 @@ def _local_parse_options(command: str | None, config: MinerUConfig) -> list[str]
             version = _cached_cli_version(command, Path(command).stat().st_mtime_ns)
         except (OSError, ValueError):
             pass
-    if not version:
+    if not version and config.model_version != "hybrid":
         return []
     if not mineru_version_is_current(version):
         raise MinerUError(
             unsupported_mineru_version_message(version), code="unsupported_cli_version"
         )
-    pipeline = config.model_version == "pipeline"
+    backend = _LOCAL_BACKENDS[config.model_version]
     options = [
         "-b",
-        "pipeline" if pipeline else "vlm-auto-engine",
+        backend,
         "-f",
         str(config.enable_formula).lower(),
         "-t",
         str(config.enable_table).lower(),
     ]
-    if pipeline:
+    if backend != "vlm-engine":
         options.extend(["-m", "ocr" if config.is_ocr else "auto"])
+    if backend == "pipeline":
         lang = config.language.strip().lower().replace("-", "_")
         if lang and lang != "auto":
             key = _OCR_ALIASES.get(lang, lang)

@@ -461,7 +461,7 @@ class MinerUSettingsUpdate(BaseModel):
     local_cli_path: str = ""
     model_download_source: Literal["huggingface", "modelscope"] = "huggingface"
     model_download_endpoint: str = ""
-    model_version: Literal["pipeline", "vlm"] = "pipeline"
+    model_version: Literal["pipeline", "vlm", "hybrid"] = "pipeline"
     language: str = "auto"
     enable_formula: bool = True
     enable_table: bool = True
@@ -469,6 +469,12 @@ class MinerUSettingsUpdate(BaseModel):
     # Off by default → a local parse fails fast rather than silently pulling
     # multi-GB model weights on first run.
     allow_local_model_download: bool = False
+
+    @model_validator(mode="after")
+    def validate_model_version(self) -> MinerUSettingsUpdate:
+        if self.mode == "cloud" and self.model_version == "hybrid":
+            raise ValueError("MinerU Cloud API supports pipeline and vlm for documents.")
+        return self
 
 
 class MinerUModelDownloadPayload(BaseModel):

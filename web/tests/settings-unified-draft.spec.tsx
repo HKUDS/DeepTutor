@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import {
@@ -433,6 +434,27 @@ it("stages parser URL edits immediately and keeps them when changing parser pane
     "http://parser-draft",
   );
   expect(resources["document-parsing"].engines).not.toHaveProperty("mineru");
+});
+
+it("offers only the MinerU choices supported by the selected mode", async () => {
+  resources.mineru = {
+    settings: { mode: "local", model_version: "hybrid" },
+    api_token_set: false,
+  };
+  const user = userEvent.setup();
+  render(<App page="mineru" />);
+
+  const local = await screen.findByRole("combobox", { name: "Backend" });
+  expect(within(local).getAllByRole("option").map(option => option.textContent))
+    .toEqual(["pipeline", "vlm-engine", "hybrid-engine"]);
+  expect(local).toHaveValue("hybrid");
+
+  await user.click(screen.getByRole("button", { name: "Cloud API" }));
+
+  const cloud = screen.getByRole("combobox", { name: "Model version" });
+  expect(within(cloud).getAllByRole("option").map(option => option.textContent))
+    .toEqual(["pipeline", "vlm"]);
+  expect(cloud).toHaveValue("pipeline");
 });
 
 it("stages MinerU credentials and restores them when revisiting the page", async () => {

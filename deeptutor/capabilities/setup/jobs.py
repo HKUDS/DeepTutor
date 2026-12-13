@@ -183,9 +183,10 @@ def _start_mineru_download() -> tuple[bool, str, Any]:
             None,
         )
     manager = get_model_download_manager()
+    model_version = str(engine_settings.get("model_version") or "pipeline")
     started = manager.start(
         downloader=str(resolved.get("path") or ""),
-        model_type=str(engine_settings.get("model_version") or "pipeline"),
+        model_type="all" if model_version == "hybrid" else model_version,
         source=str(engine_settings.get("model_download_source") or "huggingface"),
         endpoint=str(engine_settings.get("model_download_endpoint") or ""),
     )

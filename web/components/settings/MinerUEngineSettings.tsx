@@ -17,7 +17,7 @@ import { Toggle } from "@/components/settings/Toggle";
 import { apiFetch, apiUrl } from "@/lib/api";
 
 type MinerUMode = "local" | "cloud";
-type MinerUModelVersion = "pipeline" | "vlm";
+type MinerUModelVersion = "pipeline" | "vlm" | "hybrid";
 type MinerUDownloadSource = "huggingface" | "modelscope";
 type MinerUDownloadType = "pipeline" | "vlm" | "all";
 
@@ -25,7 +25,13 @@ const DEFAULT_BASE_URL = "https://mineru.net";
 const DEFAULT_HF_ENDPOINT = "https://huggingface.co";
 const LANGUAGE_AUTO = "auto";
 const TOKEN_MASK = "••••••••••••";
-const MODEL_VERSIONS: MinerUModelVersion[] = ["pipeline", "vlm"];
+const CLOUD_MODEL_VERSIONS: MinerUModelVersion[] = ["pipeline", "vlm"];
+const LOCAL_MODEL_VERSIONS: MinerUModelVersion[] = [...CLOUD_MODEL_VERSIONS, "hybrid"];
+const LOCAL_BACKENDS: Record<MinerUModelVersion, string> = {
+  pipeline: "pipeline",
+  vlm: "vlm-engine",
+  hybrid: "hybrid-engine",
+};
 const DOWNLOAD_SOURCES: MinerUDownloadSource[] = ["huggingface", "modelscope"];
 const DOWNLOAD_SOURCE_LABELS: Record<MinerUDownloadSource, string> = {
   huggingface: "HuggingFace",
@@ -74,7 +80,11 @@ function normalizeDraft(payload: MinerUPayload): MinerUSettings {
     model_download_source:
       s.model_download_source === "modelscope" ? "modelscope" : "huggingface",
     model_download_endpoint: (s.model_download_endpoint || "").replace(/\/+$/, ""),
-    model_version: s.model_version === "vlm" ? "vlm" : "pipeline",
+    model_version:
+      s.model_version === "vlm" ||
+      (s.mode !== "cloud" && s.model_version === "hybrid")
+        ? s.model_version
+        : "pipeline",
     language: s.language || "auto",
     enable_formula: Boolean(s.enable_formula),
     enable_table: Boolean(s.enable_table),
@@ -101,7 +111,10 @@ export function MinerUEngineSettings() {
   const [error, setError] = useState<string | null>(null);
   const [download, setDownload] = useState<DownloadStatus | null>(null);
   const [downloadType, setDownloadType] =
-    useState<MinerUDownloadType>("pipeline");
+    useState<MinerUDownloadType | null>(null);
+  const selectedDownloadType =
+    downloadType ??
+    (draft?.model_version === "hybrid" ? "all" : draft?.model_version ?? "pipeline");
   const [startingDownload, setStartingDownload] = useState(false);
   const downloadCursor = useRef(0);
 
@@ -226,7 +239,7 @@ export function MinerUEngineSettings() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            model_type: downloadType,
+            model_type: selectedDownloadType,
             source: draft.model_download_source,
             endpoint: draft.model_download_endpoint,
             local_cli_path: draft.local_cli_path,
@@ -266,6 +279,8 @@ export function MinerUEngineSettings() {
   const tokenSet = payload?.api_token_set ?? false;
   const isCloud = draft?.mode === "cloud";
   const localCli = payload?.local_cli;
+  const backendLabel = isCloud ? t("Model version") : t("Backend");
+  const modelVersions = isCloud ? CLOUD_MODEL_VERSIONS : LOCAL_MODEL_VERSIONS;
 
   function renderTestControl(label: string) {
     return (
@@ -346,7 +361,11 @@ export function MinerUEngineSettings() {
                   key={m}
                   type="button"
                   onClick={() => {
-                    patch({ mode: m });
+                    patch(
+                      m === "cloud" && draft.model_version === "hybrid"
+                        ? { mode: m, model_version: "pipeline" }
+                        : { mode: m },
+                    );
                     setTestResult(null);
                   }}
                   className={`rounded-md px-3 py-1 text-[12px] font-medium transition-colors ${
@@ -474,7 +493,7 @@ export function MinerUEngineSettings() {
                 <select
                   aria-label={`${t("Download models")}: ${t("Type")}`}
                   className={`${nativeSelectClass} w-28`}
-                  value={downloadType}
+                  value={selectedDownloadType}
                   onChange={(e) =>
                     setDownloadType(e.target.value as MinerUDownloadType)
                   }
@@ -618,22 +637,22 @@ export function MinerUEngineSettings() {
         description={t("Forwarded to MinerU for each document.")}
       >
         <SettingRow
-          title={t("Model version")}
-          description={t(
-            "pipeline is faster; vlm is the vision-language model.",
-          )}
+          title={backendLabel}
+          description={
+            isCloud ? t("pipeline is faster; vlm is the vision-language model.") : undefined
+          }
           control={
             <select
-              aria-label={t("Model version")}
+              aria-label={backendLabel}
               className={`${nativeSelectClass} w-40`}
               value={draft.model_version}
               onChange={(e) =>
                 patch({ model_version: e.target.value as MinerUModelVersion })
               }
             >
-              {MODEL_VERSIONS.map((v) => (
+              {modelVersions.map((v) => (
                 <option key={v} className={selectOptionClass} value={v}>
-                  {v}
+                  {isCloud ? v : LOCAL_BACKENDS[v]}
                 </option>
               ))}
             </select>

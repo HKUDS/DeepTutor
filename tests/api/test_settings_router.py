@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from deeptutor.api.routers import settings as settings_router
 from deeptutor.services.codex_auth.contracts import CodexAuthError
@@ -523,28 +524,35 @@ async def test_chat_starter_settings_keep_ask_hint_when_omitted(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("mode", "model_version"), [("cloud", "vlm"), ("local", "hybrid")])
 async def test_mineru_settings_roundtrip_redacts_token(
-    monkeypatch: pytest.MonkeyPatch, tmp_path
+    monkeypatch: pytest.MonkeyPatch, tmp_path, mode: str, model_version: str
 ) -> None:
     service = RuntimeSettingsService(tmp_path / "settings", process_env={})
     monkeypatch.setattr(settings_router, "get_runtime_settings_service", lambda: service)
 
     payload = settings_router.MinerUSettingsUpdate(
-        mode="cloud",
+        mode=mode,
         api_base_url="https://mineru.net/",
         api_token="secret-token",
-        model_version="vlm",
+        model_version=model_version,
     )
     response = await settings_router.update_mineru_settings(payload)
 
     # The raw token never leaves the backend; only a boolean flag does.
     assert response["api_token_set"] is True
     assert "api_token" not in response["settings"]
-    assert response["settings"]["mode"] == "cloud"
+    assert response["settings"]["mode"] == mode
     assert response["settings"]["api_base_url"] == "https://mineru.net"
-    assert response["settings"]["model_version"] == "vlm"
+    assert response["settings"]["model_version"] == model_version
     # Persisted on disk under the canonical key.
     assert service.load_mineru()["api_token"] == "secret-token"
+    assert service.load_mineru()["model_version"] == model_version
+
+
+def test_mineru_cloud_rejects_hybrid_backend() -> None:
+    with pytest.raises(ValidationError, match="Cloud API supports pipeline and vlm"):
+        settings_router.MinerUSettingsUpdate(mode="cloud", model_version="hybrid")
 
 
 @pytest.mark.asyncio
