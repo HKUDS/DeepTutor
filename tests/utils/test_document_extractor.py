@@ -442,18 +442,30 @@ class TestExtractEpub:
 
         assert [unit.href for unit in units] == ["OEBPS/a.xhtml"]
 
-    def _absolute_href_book(self, rootfile: str = "OEBPS/content.opf") -> bytes:
+    def _absolute_href_book(
+        self,
+        rootfile: str = "OEBPS/content.opf",
+        *,
+        wrapper: str = "",
+        with_ncx: bool = False,
+    ) -> bytes:
         """Book whose spine, nav, and container all use root-absolute hrefs."""
+        navigation_item = (
+            '<item id="toc" href="/OEBPS/toc.ncx" media-type="application/x-dtbncx+xml"/>'
+            if with_ncx
+            else '<item id="nav" href="/OEBPS/nav.xhtml" media-type="application/xhtml+xml"'
+            ' properties="nav"/>'
+        )
+        spine_attributes = ' toc="toc"' if with_ncx else ""
         opf = (
             '<?xml version="1.0"?>'
             '<package xmlns="http://www.idpf.org/2007/opf" version="3.0">'
             "<manifest>"
-            '<item id="nav" href="/OEBPS/nav.xhtml" media-type="application/xhtml+xml"'
-            ' properties="nav"/>'
+            f"{navigation_item}"
             '<item id="c1" href="/OEBPS/chap1.xhtml" media-type="application/xhtml+xml"/>'
             '<item id="c2" href="chap2.xhtml" media-type="application/xhtml+xml"/>'
             "</manifest>"
-            '<spine><itemref idref="c1"/><itemref idref="c2"/></spine>'
+            f'<spine{spine_attributes}><itemref idref="c1"/><itemref idref="c2"/></spine>'
             "</package>"
         )
         nav = (
@@ -464,19 +476,31 @@ class TestExtractEpub:
             '<li><a href="chap2.xhtml">Chapter Two</a></li>'
             "</ol></nav></body></html>"
         )
+        ncx = (
+            '<?xml version="1.0"?>'
+            '<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><navMap>'
+            '<navPoint id="one"><navLabel><text>Chapter One</text></navLabel>'
+            '<content src="/OEBPS/chap1.xhtml"/></navPoint>'
+            '<navPoint id="two"><navLabel><text>Chapter Two</text></navLabel>'
+            '<content src="chap2.xhtml"/></navPoint>'
+            "</navMap></ncx>"
+        )
+        root = f"{wrapper}/" if wrapper else ""
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w") as zf:
-            zf.writestr("mimetype", "application/epub+zip")
-            zf.writestr("META-INF/container.xml", _CONTAINER_XML.format(opf=rootfile))
-            zf.writestr("OEBPS/content.opf", opf)
-            zf.writestr("OEBPS/nav.xhtml", nav)
+            zf.writestr(f"{root}mimetype", "application/epub+zip")
+            zf.writestr(f"{root}META-INF/container.xml", _CONTAINER_XML.format(opf=rootfile))
+            zf.writestr(f"{root}OEBPS/content.opf", opf)
             zf.writestr(
-                "OEBPS/chap1.xhtml",
+                f"{root}OEBPS/{'toc.ncx' if with_ncx else 'nav.xhtml'}", ncx if with_ncx else nav
+            )
+            zf.writestr(
+                f"{root}OEBPS/chap1.xhtml",
                 '<html xmlns="http://www.w3.org/1999/xhtml"><body>'
                 "<h1>Chapter One</h1><p>Alpha text.</p></body></html>",
             )
             zf.writestr(
-                "OEBPS/chap2.xhtml",
+                f"{root}OEBPS/chap2.xhtml",
                 '<html xmlns="http://www.w3.org/1999/xhtml"><body>'
                 "<h1>Chapter Two</h1><p>Beta text.</p></body></html>",
             )
@@ -493,6 +517,30 @@ class TestExtractEpub:
 
     def test_root_absolute_nav_hrefs_keep_their_outline_rows(self) -> None:
         data = self._absolute_href_book()
+
+        _, outline = extract_epub_spine(data, "book.epub")
+
+        assert [(row.title, row.locator) for row in outline] == [
+            ("Chapter One", 1),
+            ("Chapter Two", 2),
+        ]
+
+    def test_wrapped_root_absolute_spine_and_nav_hrefs_keep_their_rows(self) -> None:
+        data = self._absolute_href_book(wrapper="Book")
+
+        units, outline = extract_epub_spine(data, "book.epub")
+
+        assert [unit.href for unit in units] == [
+            "Book/OEBPS/chap1.xhtml",
+            "Book/OEBPS/chap2.xhtml",
+        ]
+        assert [(row.title, row.locator) for row in outline] == [
+            ("Chapter One", 1),
+            ("Chapter Two", 2),
+        ]
+
+    def test_wrapped_root_absolute_ncx_hrefs_keep_their_outline_rows(self) -> None:
+        data = self._absolute_href_book(wrapper="Book", with_ncx=True)
 
         _, outline = extract_epub_spine(data, "book.epub")
 
