@@ -11,9 +11,7 @@ from deeptutor.api.routers.mastery_path import router as mastery_router
 from deeptutor.services.path_service import PathService
 
 
-def test_construct_api_diagnose_model_timeline_diff_and_revert(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_construct_api_diagnose_model_timeline_diff_and_revert(tmp_path: Path, monkeypatch) -> None:
     path_svc = PathService(workspace_root=tmp_path)
     monkeypatch.setattr("deeptutor.learning.construct.service.get_path_service", lambda: path_svc)
 

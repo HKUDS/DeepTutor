@@ -46,25 +46,60 @@ class MasteryDiagnoseGapTool(BaseTool):
             parameters=[
                 ToolParameter("gap_id", "string", "Stable gap slug identifier.", required=True),
                 ToolParameter("subject", "string", "Lowercase subject slug.", required=True),
-                ToolParameter("knowledge_id", "string", "Canonical '<subject>/<topic>/<kp>' ID.", required=True),
-                ToolParameter("situation_fingerprint", "string", "Semantic pattern fingerprint.", required=True),
-                ToolParameter("observable_problem", "string", "Observable error or difficulty.", required=True),
+                ToolParameter(
+                    "knowledge_id",
+                    "string",
+                    "Canonical '<subject>/<topic>/<kp>' ID.",
+                    required=True,
+                ),
+                ToolParameter(
+                    "situation_fingerprint",
+                    "string",
+                    "Semantic pattern fingerprint.",
+                    required=True,
+                ),
+                ToolParameter(
+                    "observable_problem", "string", "Observable error or difficulty.", required=True
+                ),
                 ToolParameter(
                     "hypotheses",
                     "array",
                     "Competing hypothesis objects with hypothesis_class, status, discriminating_evidence.",
                     required=False,
                 ),
-                ToolParameter("probe_count", "integer", "Number of discriminating probes asked.", required=False),
-                ToolParameter("shared_intervention", "boolean", "Whether remaining classes share the next teaching action.", required=False),
-                ToolParameter("write_class", "string", "Requested write class.", required=False, enum=["surface-signal", "suspected-blocker", "supported-diagnosis"]),
-                ToolParameter("user_utterance", "string", "Optional latest user message for one-turn write overrides.", required=False),
+                ToolParameter(
+                    "probe_count",
+                    "integer",
+                    "Number of discriminating probes asked.",
+                    required=False,
+                ),
+                ToolParameter(
+                    "shared_intervention",
+                    "boolean",
+                    "Whether remaining classes share the next teaching action.",
+                    required=False,
+                ),
+                ToolParameter(
+                    "write_class",
+                    "string",
+                    "Requested write class.",
+                    required=False,
+                    enum=["surface-signal", "suspected-blocker", "supported-diagnosis"],
+                ),
+                ToolParameter(
+                    "user_utterance",
+                    "string",
+                    "Optional latest user message for one-turn write overrides.",
+                    required=False,
+                ),
             ],
         )
 
     async def execute(self, **kwargs: Any) -> ToolResult:
         try:
-            hyps = [HypothesisEntry.model_validate(item) for item in (kwargs.get("hypotheses") or [])]
+            hyps = [
+                HypothesisEntry.model_validate(item) for item in (kwargs.get("hypotheses") or [])
+            ]
             gap = KnowledgeGapCard(
                 gap_id=str(kwargs["gap_id"]),
                 subject=str(kwargs["subject"]),
@@ -101,16 +136,49 @@ class MasteryPromoteModelTool(BaseTool):
                 ToolParameter("model_id", "string", "Stable model identifier.", required=True),
                 ToolParameter("title", "string", "Display title.", required=True),
                 ToolParameter("subject", "string", "Lowercase subject slug.", required=True),
-                ToolParameter("knowledge_id", "string", "Canonical '<subject>/<topic>/<kp>' ID.", required=True),
-                ToolParameter("one_sentence", "string", "One-sentence summary of the model.", required=True),
-                ToolParameter("recognition_cues", "array", "List of recognition cues.", required=False),
-                ToolParameter("answer_structure", "array", "Shortest reliable decision steps.", required=False),
-                ToolParameter("limits_and_non_examples", "array", "Boundary limits or non-examples.", required=False),
+                ToolParameter(
+                    "knowledge_id",
+                    "string",
+                    "Canonical '<subject>/<topic>/<kp>' ID.",
+                    required=True,
+                ),
+                ToolParameter(
+                    "one_sentence", "string", "One-sentence summary of the model.", required=True
+                ),
+                ToolParameter(
+                    "recognition_cues", "array", "List of recognition cues.", required=False
+                ),
+                ToolParameter(
+                    "answer_structure", "array", "Shortest reliable decision steps.", required=False
+                ),
+                ToolParameter(
+                    "limits_and_non_examples",
+                    "array",
+                    "Boundary limits or non-examples.",
+                    required=False,
+                ),
                 ToolParameter("common_traps", "array", "Common pitfalls.", required=False),
-                ToolParameter("derived_conclusions", "array", "Optional derived conclusions with conditions.", required=False),
-                ToolParameter("promotion_evidence_ids", "array", "Distinct event/review IDs supporting promotion.", required=False),
-                ToolParameter("synthesis_source", "string", "learner | teacher | source | agent-hypothesis.", required=False),
-                ToolParameter("promote", "boolean", "Attempt promotion to active status.", required=False),
+                ToolParameter(
+                    "derived_conclusions",
+                    "array",
+                    "Optional derived conclusions with conditions.",
+                    required=False,
+                ),
+                ToolParameter(
+                    "promotion_evidence_ids",
+                    "array",
+                    "Distinct event/review IDs supporting promotion.",
+                    required=False,
+                ),
+                ToolParameter(
+                    "synthesis_source",
+                    "string",
+                    "learner | teacher | source | agent-hypothesis.",
+                    required=False,
+                ),
+                ToolParameter(
+                    "promote", "boolean", "Attempt promotion to active status.", required=False
+                ),
             ],
         )
 
@@ -157,19 +225,42 @@ class MasteryTargetedVariantTool(BaseTool):
             ),
             parameters=[
                 ToolParameter("target_kp_id", "string", "Canonical KP ID.", required=True),
-                ToolParameter("original_problem", "string", "Original problem text.", required=True),
-                ToolParameter("variant_question", "string", "Fresh variant question.", required=True),
-                ToolParameter("measured_step", "string", "Single step isolated by this variant.", required=True),
-                ToolParameter("why_this_question", "string", "Explicit attribution explaining why this item was chosen.", required=True),
+                ToolParameter(
+                    "original_problem", "string", "Original problem text.", required=True
+                ),
+                ToolParameter(
+                    "variant_question", "string", "Fresh variant question.", required=True
+                ),
+                ToolParameter(
+                    "measured_step",
+                    "string",
+                    "Single step isolated by this variant.",
+                    required=True,
+                ),
+                ToolParameter(
+                    "why_this_question",
+                    "string",
+                    "Explicit attribution explaining why this item was chosen.",
+                    required=True,
+                ),
                 ToolParameter("target_gap_id", "string", "Optional gap ID.", required=False),
-                ToolParameter("discriminating_pair", "array", "Optional pair of hypothesis classes.", required=False),
-                ToolParameter("held_constant_dimensions", "array", "Dimensions held constant.", required=False),
+                ToolParameter(
+                    "discriminating_pair",
+                    "array",
+                    "Optional pair of hypothesis classes.",
+                    required=False,
+                ),
+                ToolParameter(
+                    "held_constant_dimensions", "array", "Dimensions held constant.", required=False
+                ),
             ],
         )
 
     async def execute(self, **kwargs: Any) -> ToolResult:
         try:
-            pair = [HypothesisClass(str(item)) for item in (kwargs.get("discriminating_pair") or [])]
+            pair = [
+                HypothesisClass(str(item)) for item in (kwargs.get("discriminating_pair") or [])
+            ]
             spec = TargetedVariantSpec(
                 target_kp_id=str(kwargs["target_kp_id"]),
                 target_gap_id=str(kwargs.get("target_gap_id") or ""),
@@ -198,10 +289,27 @@ class MasteryReconcileExternalTool(BaseTool):
             ),
             parameters=[
                 ToolParameter("gap_id", "string", "Existing gap identifier.", required=True),
-                ToolParameter("channel", "string", "External channel (e.g. teacher, class, peer).", required=True),
-                ToolParameter("resolution_summary", "string", "What the external source clarified.", required=True),
-                ToolParameter("evidence_id", "string", "Evidence reference identifier.", required=True),
-                ToolParameter("user_utterance", "string", "Optional learner instruction such as 'no review'.", required=False),
+                ToolParameter(
+                    "channel",
+                    "string",
+                    "External channel (e.g. teacher, class, peer).",
+                    required=True,
+                ),
+                ToolParameter(
+                    "resolution_summary",
+                    "string",
+                    "What the external source clarified.",
+                    required=True,
+                ),
+                ToolParameter(
+                    "evidence_id", "string", "Evidence reference identifier.", required=True
+                ),
+                ToolParameter(
+                    "user_utterance",
+                    "string",
+                    "Optional learner instruction such as 'no review'.",
+                    required=False,
+                ),
             ],
         )
 
@@ -233,13 +341,27 @@ class MasteryTimelineTool(BaseTool):
                 "or non-destructively revert a mistaken commit."
             ),
             parameters=[
-                ToolParameter("action", "string", "Operation to perform.", required=True, enum=["log", "diff", "blame", "retention", "revert"]),
-                ToolParameter("subject", "string", "Optional subject filter for log.", required=False),
+                ToolParameter(
+                    "action",
+                    "string",
+                    "Operation to perform.",
+                    required=True,
+                    enum=["log", "diff", "blame", "retention", "revert"],
+                ),
+                ToolParameter(
+                    "subject", "string", "Optional subject filter for log.", required=False
+                ),
                 ToolParameter("kp_id", "string", "Optional knowledge point ID.", required=False),
-                ToolParameter("commit_id", "string", "Target commit ID for diff/revert.", required=False),
+                ToolParameter(
+                    "commit_id", "string", "Target commit ID for diff/revert.", required=False
+                ),
                 ToolParameter("from_commit", "string", "Base commit ID for diff.", required=False),
-                ToolParameter("path", "string", "Logical path for blame or log filter.", required=False),
-                ToolParameter("reason", "string", "Reason when reverting a commit.", required=False),
+                ToolParameter(
+                    "path", "string", "Logical path for blame or log filter.", required=False
+                ),
+                ToolParameter(
+                    "reason", "string", "Reason when reverting a commit.", required=False
+                ),
                 ToolParameter("limit", "integer", "Max commits for log.", required=False),
             ],
         )
@@ -264,13 +386,21 @@ class MasteryTimelineTool(BaseTool):
                 target = await asyncio.to_thread(svc.engine.get_commit, commit_id)
                 base_id = kwargs.get("from_commit") or target.parent_id
                 hunks = await asyncio.to_thread(svc.engine.diff, base_id, commit_id)
-                return _ok_json({"from_commit": base_id, "to_commit": commit_id, "hunks": [h.model_dump() for h in hunks]})
+                return _ok_json(
+                    {
+                        "from_commit": base_id,
+                        "to_commit": commit_id,
+                        "hunks": [h.model_dump() for h in hunks],
+                    }
+                )
             if action == "blame":
                 logical_path = str(kwargs.get("path") or "")
                 if not logical_path:
                     return _err("path is required for blame")
                 lines = await asyncio.to_thread(svc.engine.blame, logical_path)
-                return _ok_json({"path": logical_path, "lines": [line.model_dump() for line in lines]})
+                return _ok_json(
+                    {"path": logical_path, "lines": [line.model_dump() for line in lines]}
+                )
             if action == "retention":
                 kp_id = str(kwargs.get("kp_id") or "")
                 if not kp_id:

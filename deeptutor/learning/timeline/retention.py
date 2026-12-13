@@ -46,7 +46,11 @@ def compute_kp_retention(
     target_retention = min(max(float(desired_retention), 0.7), 0.99)
 
     ordered = sorted(
-        (c for c in commits if c.action != "revert" and c.trailers.outcome in {"correct", "partial", "incorrect"}),
+        (
+            c
+            for c in commits
+            if c.action != "revert" and c.trailers.outcome in {"correct", "partial", "incorrect"}
+        ),
         key=lambda c: (c.timestamp, c.seq),
     )
     resolved_kp = kp_id or (ordered[0].kp_id if ordered else "")
@@ -94,7 +98,9 @@ def compute_kp_retention(
                 stability = min(_MAX_STABILITY_DAYS, stability * (1.05 if independent else 1.0))
             else:
                 # Delayed independent retrieval grows stability faster when retrieved near decay.
-                retrievability_at_review = math.exp(-elapsed_days / max(stability, _MIN_STABILITY_DAYS))
+                retrievability_at_review = math.exp(
+                    -elapsed_days / max(stability, _MIN_STABILITY_DAYS)
+                )
                 spacing_bonus = 1.0 + (1.0 - retrievability_at_review) * 1.4
                 gain = (1.65 if independent else 1.15) * spacing_bonus
                 stability = min(_MAX_STABILITY_DAYS, max(stability + 0.5, stability * gain))

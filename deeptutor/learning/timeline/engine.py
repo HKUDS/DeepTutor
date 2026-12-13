@@ -239,7 +239,10 @@ class LearningTimelineEngine:
             conn.execute(
                 """INSERT OR IGNORE INTO timeline_trees (tree_sha, manifest_json)
                    VALUES (?, ?)""",
-                (manifest.tree_sha, json.dumps(manifest.entries, sort_keys=True, ensure_ascii=False)),
+                (
+                    manifest.tree_sha,
+                    json.dumps(manifest.entries, sort_keys=True, ensure_ascii=False),
+                ),
             )
 
             commit_id = _compute_commit_id(

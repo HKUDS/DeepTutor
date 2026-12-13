@@ -1704,9 +1704,7 @@ async def revert_construct_commit(body: ConstructRevertRequest):
 
     svc = KnowledgeConstructService()
     try:
-        reverted = await asyncio.to_thread(
-            svc.revert_commit, body.commit_id, reason=body.reason
-        )
+        reverted = await asyncio.to_thread(svc.revert_commit, body.commit_id, reason=body.reason)
     except TimelineNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return {"ok": True, "commit": reverted.model_dump() if reverted else None}

@@ -26,7 +26,9 @@ def _render_dashboard(
         if len(parts) >= 3 and parts[0] == "subjects":
             subj = parts[1]
             bucket = parts[2]
-            subjects.setdefault(subj, {"sources": 0, "knowledge": 0, "models": 0, "knowledge-gaps": 0})
+            subjects.setdefault(
+                subj, {"sources": 0, "knowledge": 0, "models": 0, "knowledge-gaps": 0}
+            )
             if bucket in subjects[subj]:
                 subjects[subj][bucket] += 1
 

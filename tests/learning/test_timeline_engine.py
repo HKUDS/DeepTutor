@@ -87,7 +87,9 @@ def test_blob_dedup_commit_diff_blame_revert_and_projection(tmp_path: Path) -> N
     assert c3.reverts_commit_id == c2.commit_id
     restored = engine.read_file("subjects/math/models/chain-rule.md")
     assert restored == "# Chain Rule\nStep 1: outer derivative\n"
-    assert (proj_root / "subjects/math/models/chain-rule.md").read_text(encoding="utf-8") == restored
+    assert (proj_root / "subjects/math/models/chain-rule.md").read_text(
+        encoding="utf-8"
+    ) == restored
 
     # Verify blob deduplication in SQLite (c1 & c3 share the exact same blob)
     conn = sqlite3.connect(str(db_path))

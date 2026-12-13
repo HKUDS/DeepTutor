@@ -113,7 +113,9 @@ class KnowledgeConstructService:
             timestamp=timestamp,
         )
         visible_paths = [
-            p for p in (committed.changed_paths if committed else []) if not p.startswith(_STATE_PREFIX)
+            p
+            for p in (committed.changed_paths if committed else [])
+            if not p.startswith(_STATE_PREFIX)
         ]
         return WritebackReceipt(
             mode=effective_mode,
@@ -409,7 +411,9 @@ class KnowledgeConstructService:
         raw = self.engine.read_file(_json_state_path("gaps", gap_id))
         return KnowledgeGapCard.model_validate_json(raw) if raw else None
 
-    def list_cards(self, kind: Literal["knowledge", "gaps", "models", "sources", "handoffs"]) -> list[dict[str, Any]]:
+    def list_cards(
+        self, kind: Literal["knowledge", "gaps", "models", "sources", "handoffs"]
+    ) -> list[dict[str, Any]]:
         prefix = f"{_STATE_PREFIX}{kind}/"
         files = self.engine.list_files(prefix=prefix)
         out: list[dict[str, Any]] = []

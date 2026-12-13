@@ -36,8 +36,12 @@ def test_differential_diagnosis_dual_write_gates_and_falsification_log(tmp_path:
         observable_problem="Learner says: cannot find the maximum of a quadratic.",
         write_class="supported-diagnosis",
         hypotheses=[
-            HypothesisEntry(hypothesis_class=HypothesisClass.CONCEPT_UNESTABLISHED, status="active"),
-            HypothesisEntry(hypothesis_class=HypothesisClass.PROCEDURE_UNAVAILABLE, status="active"),
+            HypothesisEntry(
+                hypothesis_class=HypothesisClass.CONCEPT_UNESTABLISHED, status="active"
+            ),
+            HypothesisEntry(
+                hypothesis_class=HypothesisClass.PROCEDURE_UNAVAILABLE, status="active"
+            ),
             HypothesisEntry(hypothesis_class=HypothesisClass.CALCULATION_ERROR, status="active"),
         ],
     )
@@ -169,9 +173,7 @@ def test_reusable_model_promotion_gate_variant_contract_and_overrides(tmp_path: 
         svc.save_model_card(weak_model, promote=True)
 
     # Two distinct observations pass promotion gate
-    strong_model = weak_model.model_copy(
-        update={"promotion_evidence_ids": ["ev:1", "ev:2"]}
-    )
+    strong_model = weak_model.model_copy(update={"promotion_evidence_ids": ["ev:1", "ev:2"]})
     promoted, receipt = svc.save_model_card(strong_model, promote=True)
     assert promoted.status == "active"
     assert receipt.applied is True

@@ -114,9 +114,7 @@ class KnowledgePointCard(BaseModel):
             f"## Definition\n\n{self.definition or '_TBD_'}\n\n"
             f"## Scope & Prerequisites\n\n"
             f"- Included: {', '.join(self.included) or '-'}\n"
-            f"- Excluded: {', '.join(self.excluded) or '-'}\n\n"
-            + "\n".join(prereq_links)
-            + "\n"
+            f"- Excluded: {', '.join(self.excluded) or '-'}\n\n" + "\n".join(prereq_links) + "\n"
         )
 
 
@@ -134,9 +132,9 @@ class KnowledgeGapCard(BaseModel):
     learner_judgment: str = ""
     resolution: Literal["open", "resolved", "needs-check"] = "open"
     mastery: Literal["unknown", "learning", "demonstrated"] = "unknown"
-    diagnosis_status: Literal["unknown", "learner-reported", "agent-hypothesis", "source-supported"] = (
-        "unknown"
-    )
+    diagnosis_status: Literal[
+        "unknown", "learner-reported", "agent-hypothesis", "source-supported"
+    ] = "unknown"
     write_class: Literal["surface-signal", "suspected-blocker", "supported-diagnosis"] = (
         "surface-signal"
     )
@@ -194,9 +192,7 @@ class KnowledgeGapCard(BaseModel):
             + (f"- Barrier reason: {self.barrier_reason}\n" if self.barrier_reason else "")
             + "\n## Competing Hypotheses\n\n"
             "| Class | Status | Discriminating Evidence |\n"
-            "| --- | --- | --- |\n"
-            + "\n".join(hyp_rows)
-            + "\n\n## Falsification Log\n\n"
+            "| --- | --- | --- |\n" + "\n".join(hyp_rows) + "\n\n## Falsification Log\n\n"
             "| Recorded At | Hypothesis | Contradicting Evidence | Result |\n"
             "| --- | --- | --- | --- |\n"
             + "\n".join(fals_rows)
@@ -231,7 +227,9 @@ class ReusableModelCard(BaseModel):
     common_traps: list[str] = Field(default_factory=list)
     next_time_reaction: str = ""
     promotion_evidence_ids: list[str] = Field(default_factory=list)
-    synthesis_source: Literal["learner", "teacher", "source", "agent-hypothesis"] = "agent-hypothesis"
+    synthesis_source: Literal["learner", "teacher", "source", "agent-hypothesis"] = (
+        "agent-hypothesis"
+    )
     conflicts: list[str] = Field(default_factory=list)
     linked_gap_ids: list[str] = Field(default_factory=list)
     created_at: str = Field(default_factory=_utc_iso)
@@ -259,7 +257,10 @@ class ReusableModelCard(BaseModel):
             }
         )
         cues = "\n".join(f"- {c}" for c in self.recognition_cues) or "- _TBD_"
-        steps = "\n".join(f"{i}. {s}" for i, s in enumerate(self.answer_structure, start=1)) or "1. _TBD_"
+        steps = (
+            "\n".join(f"{i}. {s}" for i, s in enumerate(self.answer_structure, start=1))
+            or "1. _TBD_"
+        )
         limits = "\n".join(f"- {x}" for x in self.limits_and_non_examples) or "- _TBD_"
         traps = "\n".join(f"- {x}" for x in self.common_traps) or "- _None recorded_"
         concl_rows = [
@@ -298,7 +299,10 @@ class SourceRegistrationCard(BaseModel):
 
     @property
     def canonical_path(self) -> str:
-        slug = re.sub(r"[^a-z0-9_-]+", "-", self.source_id.split("/")[-1].lower()).strip("-") or "source"
+        slug = (
+            re.sub(r"[^a-z0-9_-]+", "-", self.source_id.split("/")[-1].lower()).strip("-")
+            or "source"
+        )
         return f"subjects/{self.subject}/sources/{slug}.md"
 
     def to_markdown(self) -> str:

@@ -46,7 +46,9 @@ def evaluate_diagnosis_gates(
       discriminating evidence AND every competing hypothesis that would change the
       teaching intervention has been ``ruled_out`` or ``falsified``.
     """
-    supported = [h for h in hypotheses if h.status == "supported" and h.discriminating_evidence.strip()]
+    supported = [
+        h for h in hypotheses if h.status == "supported" and h.discriminating_evidence.strip()
+    ]
     unresolved_action_changers = [
         h for h in hypotheses if h.status == "active" and h.changes_intervention
     ]

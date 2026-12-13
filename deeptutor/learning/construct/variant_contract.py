@@ -35,9 +35,22 @@ def detect_natural_language_override(utterance: str) -> str:
     text = (utterance or "").strip().lower()
     if not text:
         return "none"
-    if any(kw in text for kw in ("do not store", "don't store", "answer only", "别记", "不要记录", "只解答", "不入档")):
+    if any(
+        kw in text
+        for kw in (
+            "do not store",
+            "don't store",
+            "answer only",
+            "别记",
+            "不要记录",
+            "只解答",
+            "不入档",
+        )
+    ):
         return "do_not_store"
-    if any(kw in text for kw in ("undo the last", "revert last", "撤销上次", "撤销刚才", "回滚上次")):
+    if any(
+        kw in text for kw in ("undo the last", "revert last", "撤销上次", "撤销刚才", "回滚上次")
+    ):
         return "undo_last"
     if any(kw in text for kw in ("preview first", "先预览", "先给我看diff", "先看改动")):
         return "preview_first"
