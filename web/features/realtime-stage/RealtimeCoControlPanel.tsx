@@ -35,6 +35,7 @@ export default function RealtimeCoControlPanel({
 }) {
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const [quickPrefsOpen, setQuickPrefsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const [dismissedCaptionKey, setDismissedCaptionKey] = useState("");
@@ -58,6 +59,10 @@ export default function RealtimeCoControlPanel({
     videoStream,
     companionOpen,
     showCaptions,
+    thinkingMode,
+    proactiveVideo,
+    standbyActive,
+    solverThinking,
     layers,
     layerActivity,
     stageBuildingTopic,
@@ -75,6 +80,7 @@ export default function RealtimeCoControlPanel({
     toggleCompanion,
     captureFrameToStage,
     uploadFiles,
+    updateLivePrefs,
     refreshConfig,
   } = controller;
 
@@ -120,6 +126,10 @@ export default function RealtimeCoControlPanel({
           setSettingsOpen(false);
           return;
         }
+        if (quickPrefsOpen) {
+          setQuickPrefsOpen(false);
+          return;
+        }
         if (keyboardOpen) {
           setKeyboardOpen(false);
           return;
@@ -129,7 +139,7 @@ export default function RealtimeCoControlPanel({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [keyboardOpen, onClose, settingsOpen]);
+  }, [keyboardOpen, onClose, quickPrefsOpen, settingsOpen]);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -154,29 +164,145 @@ export default function RealtimeCoControlPanel({
       aria-label="实时语音与中央互动白板"
       className="fixed inset-0 z-[1200] overflow-hidden bg-[var(--background)] text-[var(--foreground)]"
     >
-      {/* 左上角极简三层运行状态指示徽标（不占用视野） */}
+      {/* 左上角一键快捷调节胶囊（思考开关 / 主动看画板 / 字幕 / 待机状态） */}
       <div className="absolute left-5 top-4 z-30">
         <Tooltip label={layerTooltip} side="bottom">
           <button
             type="button"
-            onClick={() => setSettingsOpen(true)}
-            aria-label="查看或调整三层实时语音模型设置"
+            data-testid="realtime-quick-prefs-trigger"
+            onClick={() => setQuickPrefsOpen((v) => !v)}
+            aria-label="快捷调节解题思考与视觉偏好"
             className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--card)]/90 px-3.5 py-1.5 text-[12px] font-medium text-[var(--muted-foreground)] backdrop-blur-sm transition-colors hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
           >
             <span
               className={`h-2 w-2 rounded-full ${
-                connecting
-                  ? "animate-pulse bg-[var(--warning)]"
-                  : connected
-                    ? isBusy || layerActivity
-                      ? "animate-pulse bg-[var(--primary)]"
-                      : "bg-[var(--success)]"
-                    : "bg-[var(--muted-foreground)]/50"
+                standbyActive
+                  ? "bg-amber-400"
+                  : connecting
+                    ? "animate-pulse bg-[var(--warning)]"
+                    : connected
+                      ? isBusy || solverThinking || layerActivity
+                        ? "animate-pulse bg-[var(--primary)]"
+                        : "bg-[var(--success)]"
+                      : "bg-[var(--muted-foreground)]/50"
               }`}
             />
             <span>{layers.talker?.model?.replace(/^models\//, "") || "Live"}</span>
+            <span className="h-3 w-px bg-[var(--border)]" />
+            <span className="text-[11px] font-semibold text-[var(--foreground)]">
+              {standbyActive
+                ? "安静待机"
+                : solverThinking
+                  ? "思考演算中…"
+                  : thinkingMode === "on"
+                    ? "思考:开启"
+                    : thinkingMode === "off"
+                      ? "思考:直答"
+                      : "思考:自动"}
+            </span>
           </button>
         </Tooltip>
+
+        {quickPrefsOpen ? (
+          <div
+            data-testid="realtime-quick-prefs-popover"
+            className="mt-2 w-64 rounded-2xl border border-[var(--border)] bg-[var(--card)]/98 p-3.5 shadow-[var(--shadow-raised)] backdrop-blur-md"
+          >
+            <div className="space-y-3">
+              <div>
+                <div className="text-[11.5px] font-semibold text-[var(--foreground)]">
+                  解题思考模式 (CoT)
+                </div>
+                <div className="mt-1.5 grid grid-cols-3 gap-1 rounded-xl bg-[var(--secondary)] p-1">
+                  {(
+                    [
+                      ["auto", "自动"],
+                      ["on", "开启"],
+                      ["off", "直答"],
+                    ] as const
+                  ).map(([mode, label]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      data-testid={`thinking-mode-${mode}`}
+                      onClick={() => updateLivePrefs({ thinkingMode: mode })}
+                      className={`rounded-lg py-1 text-[11.5px] font-medium transition-colors ${
+                        thinkingMode === mode
+                          ? "bg-[var(--card)] text-[var(--foreground)] shadow-xs"
+                          : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-1 text-[11px] leading-snug text-[var(--muted-foreground)]">
+                  自动：由语音主模型按题目难度决定是否开启思维链。
+                </p>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 border-t border-[var(--border)]/70 pt-2.5">
+                <div className="min-w-0">
+                  <div className="text-[12px] font-medium text-[var(--foreground)]">
+                    主动看画板点拨
+                  </div>
+                  <div className="text-[10.5px] text-[var(--muted-foreground)]">
+                    停笔后静默观察，必要时轻声提示
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={proactiveVideo}
+                  data-testid="toggle-proactive-video"
+                  onClick={() => updateLivePrefs({ proactiveVideo: !proactiveVideo })}
+                  className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                    proactiveVideo ? "bg-[var(--primary)]" : "bg-[var(--border)]"
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-[var(--card)] shadow-sm transition-transform ${
+                      proactiveVideo ? "translate-x-4" : "translate-x-0.5"
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[12px] font-medium text-[var(--foreground)]">
+                  底部实时字幕
+                </span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={showCaptions}
+                  data-testid="toggle-live-captions"
+                  onClick={() => updateLivePrefs({ showCaptions: !showCaptions })}
+                  className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                    showCaptions ? "bg-[var(--primary)]" : "bg-[var(--border)]"
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-[var(--card)] shadow-sm transition-transform ${
+                      showCaptions ? "translate-x-4" : "translate-x-0.5"
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setQuickPrefsOpen(false);
+                  setSettingsOpen(true);
+                }}
+                className="w-full rounded-xl border border-[var(--border)] py-1.5 text-[11.5px] font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
+              >
+                更多三层模型设置…
+              </button>
+            </div>
+          </div>
+        ) : null}
       </div>
 
       {/* 顶部居中屏幕共享显式状态指示条（仅在真正共享屏幕时出现） */}
@@ -571,6 +697,8 @@ export default function RealtimeCoControlPanel({
               onSaved={(saved) => {
                 refreshConfig({
                   showCaptions: saved.realtime_voice.show_captions,
+                  thinkingMode: saved.realtime_voice.thinking_mode,
+                  proactiveVideo: saved.realtime_voice.proactive_video,
                   layers: saved.resolved_layers,
                 });
               }}

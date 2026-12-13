@@ -931,6 +931,7 @@ FREE_WHITEBOARD_HTML = """<!doctype html>
       ctx.stroke();
       ctx.restore();
     }
+    window.__dtFreeBoardEmpty = strokes.length === 0;
   }
 
   function pointOf(ev) {

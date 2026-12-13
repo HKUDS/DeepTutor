@@ -1144,6 +1144,318 @@ class GeminiLiveAdapterTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await session.close()
 
+    async def test_solver_auto_cot_routing_and_consult_tool(self) -> None:
+        from deeptutor.services.llm.config import LLMConfig
+        from deeptutor.services.voice.realtime.adapters import GeminiLiveRealtimeAdapter
+        from deeptutor.services.voice.realtime.orchestrator import resolve_effective_thinking
+
+        self.assertFalse(
+            resolve_effective_thinking(
+                thinking_mode="auto", requested=None, text="讲讲什么是正交分解"
+            )
+        )
+        self.assertTrue(
+            resolve_effective_thinking(
+                thinking_mode="auto",
+                requested=None,
+                text="求倾角 37° 摩擦因数 0.5 时物块下滑加速度",
+            )
+        )
+        self.assertTrue(
+            resolve_effective_thinking(thinking_mode="on", requested=False, text="讲讲正交分解")
+        )
+        self.assertFalse(
+            resolve_effective_thinking(thinking_mode="off", requested=True, text="求加速度是多少")
+        )
+
+        events: list[dict] = []
+        captured_efforts: list[str | None] = []
+
+        async def capture(ev: dict) -> None:
+            events.append(ev)
+
+        async def fake_complete(cfg, **kwargs):
+            captured_efforts.append(cfg.reasoning_effort)
+            return json.dumps(
+                {
+                    "verified_points": "a = g(sin37° - μcos37°) = 2 m/s²",
+                    "common_pitfall": "忘记正压力 N = mg cosθ",
+                    "hint_ladder": [
+                        "L1: 先写出沿斜面和垂直斜面两个方向的合力",
+                        "L2: 用 f = μN 代入正压力",
+                        "L3: 列出牛顿第二定律 a = F合/m",
+                        "L4: 算得 a = 2 m/s²",
+                    ],
+                    "talker_guidance": "先引导学生列出正压力 N",
+                    "recommended_pause_grace_ms": 2400,
+                },
+                ensure_ascii=False,
+            )
+
+        session = RealtimeVoiceSession(send_json=capture)
+        adapter = GeminiLiveRealtimeAdapter(api_key="fake-key", model="gemini-4-live")
+        session.attach_adapter(adapter)
+        fake_cfg = LLMConfig(model="deepseek-v4.1-flash", api_key="k", binding="codebuddy")
+
+        from contextlib import contextmanager
+
+        @contextmanager
+        def fake_scope(_kind):
+            yield fake_cfg
+
+        try:
+            with (
+                patch(
+                    "deeptutor.services.voice.realtime.orchestrator.task_llm_scope",
+                    side_effect=fake_scope,
+                ),
+                patch(
+                    "deeptutor.services.voice.realtime.orchestrator.complete_with_config",
+                    side_effect=fake_complete,
+                ),
+            ):
+                # 1. Auto mode + enable_thinking=True -> reasoning_effort="medium"
+                session.thinking_mode = "auto"
+                res_cot = await adapter._execute_single_tool(
+                    "consult_problem_solver",
+                    {
+                        "question": "倾角 37° 摩擦因数 0.5 时物块下滑加速度是多少",
+                        "topic": "斜面牛顿第二定律",
+                        "enable_thinking": True,
+                    },
+                    session,
+                )
+                self.assertTrue(res_cot["ok"])
+                self.assertTrue(res_cot["thinking_used"])
+                self.assertEqual(captured_efforts[-1], "medium")
+                self.assertFalse(session.stage.snapshot.sandbox_mounted)
+                self.assertGreaterEqual(len(session.hint_ladder), 4)
+
+                # 2. Off mode overrides enable_thinking=True -> reasoning_effort=None
+                session.thinking_mode = "off"
+                res_fast = await adapter._execute_single_tool(
+                    "consult_problem_solver",
+                    {
+                        "question": "倾角 37° 摩擦因数 0.5 时物块下滑加速度是多少",
+                        "enable_thinking": True,
+                    },
+                    session,
+                )
+                self.assertFalse(res_fast["thinking_used"])
+                self.assertIsNone(captured_efforts[-1])
+        finally:
+            await session.close()
+
+    async def test_gemini_setup_includes_compression_resumption_and_proactive_video(self) -> None:
+        from deeptutor.services.voice.realtime.adapters import GeminiLiveRealtimeAdapter
+
+        events: list[dict] = []
+
+        async def capture(ev: dict) -> None:
+            events.append(ev)
+
+        class FakeUpstreamWS:
+            def __init__(self, incoming: list[str]) -> None:
+                self.sent: list[dict] = []
+                self._incoming = list(incoming)
+                self._closed = False
+
+            async def send(self, raw: str) -> None:
+                self.sent.append(json.loads(raw))
+
+            async def recv(self) -> str:
+                return json.dumps({"setupComplete": {}})
+
+            def __aiter__(self):
+                return self
+
+            async def __anext__(self) -> str:
+                if not self._incoming:
+                    await asyncio.sleep(5)
+                    raise StopAsyncIteration
+                return self._incoming.pop(0)
+
+            async def close(self) -> None:
+                self._closed = True
+
+        ws_list: list[FakeUpstreamWS] = []
+
+        async def fake_connect(_url: str, **kwargs):
+            if not ws_list:
+                ws = FakeUpstreamWS(
+                    [
+                        json.dumps(
+                            {
+                                "sessionResumptionUpdate": {
+                                    "resumable": True,
+                                    "newHandle": "handle_abc_123",
+                                }
+                            }
+                        )
+                    ]
+                )
+            else:
+                ws = FakeUpstreamWS([])
+            ws_list.append(ws)
+            return ws
+
+        session = RealtimeVoiceSession(send_json=capture)
+        adapter = GeminiLiveRealtimeAdapter(
+            api_key="fake-key", model="gemini-4-live", proactive_video=True
+        )
+        session.attach_adapter(adapter)
+        try:
+            with patch("websockets.connect", side_effect=fake_connect):
+                await adapter.connect(session)
+                await asyncio.sleep(0.08)
+                setup_pkt = ws_list[0].sent[0]["setup"]
+                self.assertIn("contextWindowCompression", setup_pkt)
+                self.assertIn("slidingWindow", setup_pkt["contextWindowCompression"])
+                self.assertEqual(setup_pkt["sessionResumption"], {})
+                self.assertEqual(setup_pkt["proactivity"], {"proactiveVideo": True})
+                self.assertEqual(adapter._resumption_handle, "handle_abc_123")
+
+                # Reconnect via preference toggle uses saved handle and updates proactivity
+                await session.update_live_preferences(proactive_video=False)
+                self.assertEqual(len(ws_list), 2)
+                setup2 = ws_list[1].sent[0]["setup"]
+                self.assertEqual(setup2["sessionResumption"], {"handle": "handle_abc_123"})
+                self.assertNotIn("proactivity", setup2)
+        finally:
+            await session.close()
+
+    async def test_standby_on_inactivity_and_transparent_wake(self) -> None:
+        from deeptutor.services.voice.realtime.adapters import GeminiLiveRealtimeAdapter
+
+        events: list[dict] = []
+
+        async def capture(ev: dict) -> None:
+            events.append(ev)
+
+        class IdleWS:
+            def __init__(self) -> None:
+                self.sent: list[dict] = []
+                self.closed = False
+
+            async def send(self, raw: str) -> None:
+                self.sent.append(json.loads(raw))
+
+            async def recv(self) -> str:
+                return json.dumps({"setupComplete": {}})
+
+            def __aiter__(self):
+                return self
+
+            async def __anext__(self) -> str:
+                await asyncio.sleep(5)
+                raise StopAsyncIteration
+
+            async def close(self) -> None:
+                self.closed = True
+
+        created_ws: list[IdleWS] = []
+
+        async def fake_connect(_url: str, **kwargs):
+            ws = IdleWS()
+            created_ws.append(ws)
+            return ws
+
+        session = RealtimeVoiceSession(send_json=capture)
+        adapter = GeminiLiveRealtimeAdapter(api_key="fake-key", model="gemini-4-live")
+        adapter.standby_idle_s = 0.12
+        adapter._resumption_handle = "resume_tok_99"
+        session.attach_adapter(adapter)
+        try:
+            with patch("websockets.connect", side_effect=fake_connect):
+                await adapter.connect(session)
+                await asyncio.sleep(0.32)
+                self.assertTrue(adapter._standby)
+                self.assertTrue(session.standby_active)
+                self.assertTrue(created_ws[0].closed)
+                self.assertTrue(
+                    any(
+                        pkt.get("realtimeInput", {}).get("audioStreamEnd") is True
+                        for pkt in created_ws[0].sent
+                    )
+                )
+                self.assertTrue(
+                    any(
+                        ev.get("type") == "session.standby" and ev.get("active") is True
+                        for ev in events
+                    )
+                )
+                self.assertFalse(any(ev.get("type") == "error" for ev in events))
+
+                # Transparent wake on user text resumes with saved handle
+                await adapter.handle_text("我算好了，加速度是 2", session, turn_id=2)
+                self.assertFalse(adapter._standby)
+                self.assertFalse(session.standby_active)
+                self.assertEqual(len(created_ws), 2)
+                self.assertEqual(
+                    created_ws[1].sent[0]["setup"]["sessionResumption"],
+                    {"handle": "resume_tok_99"},
+                )
+                self.assertTrue(
+                    any(
+                        ev.get("type") == "session.standby" and ev.get("active") is False
+                        for ev in events
+                    )
+                )
+        finally:
+            await session.close()
+
+    async def test_commentary_queue_coalesces_and_yields_to_user_speech(self) -> None:
+        import time
+
+        from deeptutor.services.voice.realtime.adapters import GeminiLiveRealtimeAdapter
+
+        events: list[dict] = []
+        upstream_msgs: list[dict] = []
+
+        async def capture(ev: dict) -> None:
+            events.append(ev)
+
+        async def capture_upstream(payload: dict) -> None:
+            upstream_msgs.append(payload)
+
+        session = RealtimeVoiceSession(send_json=capture)
+        adapter = GeminiLiveRealtimeAdapter(api_key="fake-key", model="gemini-4-live")
+        adapter._send_upstream = capture_upstream  # type: ignore[method-assign]
+        session.attach_adapter(adapter)
+
+        try:
+            # 1. Rapid slider events during speech coalesce into 1 single spoken follow-up with latest value
+            session.client_audio_playing = True
+            session.client_audio_until_ts = time.time() + 0.25
+            await adapter.handle_ui_event("angle_changed", {"theta": 35}, session, 1)
+            await adapter.handle_ui_event("angle_changed", {"theta": 52}, session, 2)
+            await asyncio.sleep(0.75)
+            spoken = [
+                m
+                for m in upstream_msgs
+                if "clientContent" in m and m["clientContent"].get("turnComplete") is True
+            ]
+            self.assertEqual(len(spoken), 1)
+            self.assertIn("52", str(spoken[0]))
+
+            # 2. If learner starts speaking while commentary is queued, no spoken nudge fires
+            upstream_msgs.clear()
+            session.client_audio_playing = True
+            session.client_audio_until_ts = time.time() + 0.3
+            await adapter.handle_ui_event("angle_changed", {"theta": 60}, session, 3)
+            await adapter._handle_server_content(
+                {"inputTranscription": {"text": "老师我发现角度变大后下滑力变大了"}}, session
+            )
+            await asyncio.sleep(0.6)
+            spoken_after_user = [
+                m
+                for m in upstream_msgs
+                if "clientContent" in m and m["clientContent"].get("turnComplete") is True
+            ]
+            self.assertEqual(len(spoken_after_user), 0)
+        finally:
+            await session.close()
+
 
 if __name__ == "__main__":
     unittest.main()

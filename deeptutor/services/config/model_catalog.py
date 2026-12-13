@@ -826,7 +826,12 @@ def get_realtime_voice_config(
             "api_key": "",
             "show_captions": False,
             "default_pause_grace_ms": 750,
+            "thinking_mode": "auto",
+            "proactive_video": True,
         }
+    raw_thinking_mode = str(raw.get("thinking_mode") or "auto").strip().lower()
+    thinking_mode = raw_thinking_mode if raw_thinking_mode in {"auto", "on", "off"} else "auto"
+    proactive_video = bool(raw.get("proactive_video", True))
     profiles = [p for p in raw.get("profiles", []) if isinstance(p, dict)]
     active_id = raw.get("active_profile_id")
     profile = next(
@@ -842,6 +847,8 @@ def get_realtime_voice_config(
             "api_key": "",
             "show_captions": bool(raw.get("show_captions", False)),
             "default_pause_grace_ms": max(300, int(raw.get("default_pause_grace_ms") or 750)),
+            "thinking_mode": thinking_mode,
+            "proactive_video": proactive_video,
         }
     models = [m for m in profile.get("models", []) if isinstance(m, dict)]
     active_model_id = raw.get("active_model_id")
@@ -859,6 +866,8 @@ def get_realtime_voice_config(
         "api_key": str(profile.get("api_key") or ""),
         "show_captions": bool(raw.get("show_captions", False)),
         "default_pause_grace_ms": max(300, int(raw.get("default_pause_grace_ms") or 750)),
+        "thinking_mode": thinking_mode,
+        "proactive_video": proactive_video,
     }
 
 

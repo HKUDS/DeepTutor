@@ -27,6 +27,11 @@ export default function StageOverlaySvg({
   const cy = normalizeCoordPct(overlay.target.y, 50);
   const w = normalizeSizePct(overlay.target.w ?? overlay.target.width, 36);
   const h = normalizeSizePct(overlay.target.h ?? overlay.target.height, 32);
+  const topLabelPct = cy - (overlay.action === "laser" ? 6 : h / 2 + 4);
+  const placeLabelBelow = topLabelPct < 12;
+  const labelTopPct = placeLabelBelow
+    ? Math.min(92, cy + (overlay.action === "laser" ? 6 : h / 2 + 3))
+    : Math.max(8, topLabelPct);
 
   return (
     <div
@@ -36,14 +41,16 @@ export default function StageOverlaySvg({
     >
       {overlay.action === "spotlight" ? (
         <div
+          data-testid="stage-overlay-spotlight"
           style={{
             left: `${cx}%`,
             top: `${cy}%`,
             width: `${w}%`,
             height: `${h}%`,
-            boxShadow: "0 0 0 9999px rgba(15, 23, 42, 0.05)",
+            boxShadow:
+              "0 0 0 9999px rgba(20, 18, 16, 0.28), 0 0 0 4px rgba(176, 80, 30, 0.20)",
           }}
-          className="absolute -translate-x-1/2 -translate-y-1/2 rounded-3xl border border-[var(--primary)]/35 transition-all duration-300"
+          className="absolute -translate-x-1/2 -translate-y-1/2 rounded-3xl border-2 border-[var(--primary)] transition-all duration-300"
         />
       ) : null}
 
@@ -61,13 +68,16 @@ export default function StageOverlaySvg({
 
       {overlay.action === "annotate" ? (
         <div
+          data-testid="stage-overlay-annotate"
           style={{
             left: `${cx}%`,
             top: `${cy}%`,
             width: `${w}%`,
             height: `${h}%`,
+            boxShadow:
+              "0 0 0 9999px rgba(20, 18, 16, 0.24), 0 0 0 4px rgba(176, 80, 30, 0.18)",
           }}
-          className="absolute -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-[var(--primary)]/45 bg-[var(--primary)]/[0.06] transition-all duration-300"
+          className="absolute -translate-x-1/2 -translate-y-1/2 rounded-2xl border-2 border-[var(--primary)] bg-[var(--primary)]/[0.04] transition-all duration-300"
         />
       ) : null}
 
@@ -75,9 +85,11 @@ export default function StageOverlaySvg({
         <div
           style={{
             left: `${cx}%`,
-            top: `${Math.max(8, cy - (overlay.action === "laser" ? 6 : h / 2 + 4))}%`,
+            top: `${labelTopPct}%`,
           }}
-          className="absolute -translate-x-1/2 -translate-y-full rounded-full bg-[var(--primary)] px-3 py-1 text-[12px] font-medium text-[var(--primary-foreground)] shadow-md whitespace-nowrap"
+          className={`absolute -translate-x-1/2 ${
+            placeLabelBelow ? "" : "-translate-y-full"
+          } rounded-full bg-[var(--primary)] px-3 py-1 text-[12px] font-medium text-[var(--primary-foreground)] shadow-md whitespace-nowrap`}
         >
           {overlay.label}
         </div>

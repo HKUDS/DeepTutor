@@ -6,6 +6,7 @@ import asyncio
 import base64
 from contextlib import suppress
 import copy
+from dataclasses import replace as dataclass_replace
 import html as html_lib
 import json
 import logging
@@ -80,6 +81,43 @@ _SUBJECT_KB_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("地理", re.compile(r"(地理|气候|洋流|大气|经纬|地貌|板块)")),
     ("思想政治", re.compile(r"(政治|哲学|唯物|辩证|经济生活)")),
 )
+
+
+_DEEP_THINKING_RE = re.compile(
+    r"(求解|解方程|解不等式|解题|解出|求[一这该其]?[个道]|算出|计算|证明|推导|取值范围|最大值|最小值|最值|临界|加速度|摩擦因数|不等式|单调区间|为什么错|哪一步错|错在哪|变式|综合题|方程|是多少|多大)"
+)
+_NUMERIC_EXPR_RE = re.compile(r"(\d+\s*(°|度|N|kg|m/s|m/s²|rad|cm|m)\b|=|>=|<=|≥|≤)")
+
+
+def infer_need_deep_thinking(text: str) -> bool:
+    """Heuristically decide whether a learner question warrants Chain-of-Thought."""
+    cleaned = str(text or "").strip()
+    if not cleaned:
+        return False
+    if _DEEP_THINKING_RE.search(cleaned):
+        return True
+    if _NUMERIC_EXPR_RE.search(cleaned) and any(
+        kw in cleaned for kw in ("?", "？", "怎么", "多少", "吗", "多大", "几", "求", "算")
+    ):
+        return True
+    return False
+
+
+def resolve_effective_thinking(
+    *,
+    thinking_mode: str,
+    requested: bool | None,
+    text: str,
+) -> bool:
+    """Resolve whether the problem-solving model should enable Chain-of-Thought."""
+    mode = str(thinking_mode or "auto").strip().lower()
+    if mode == "on":
+        return True
+    if mode == "off":
+        return False
+    if requested is not None:
+        return bool(requested)
+    return infer_need_deep_thinking(text)
 
 
 def match_subject(text: str) -> str | None:
@@ -631,8 +669,9 @@ class MultiLayerTeachingOrchestrator:
         learner_question: str,
         goal: str = "",
         preferred_scene: str = "",
+        enable_thinking: bool | None = None,
     ) -> dict[str, Any]:
-        """Run Layer 2 (stage dispatch) and Layer 3 (deep thinking + KB + hints) in parallel."""
+        """Run Layer 2 (stage dispatch) and Layer 3 (problem solver + KB + hints) in parallel."""
         dispatcher_task = asyncio.create_task(
             self._run_stage_dispatcher(
                 session,
@@ -648,6 +687,7 @@ class MultiLayerTeachingOrchestrator:
                 topic=topic,
                 learner_question=learner_question,
                 goal=goal,
+                enable_thinking=enable_thinking,
             )
         )
         stage_result, thinker_result = await asyncio.gather(dispatcher_task, thinker_task)
@@ -662,6 +702,26 @@ class MultiLayerTeachingOrchestrator:
         if not stage_ok and stage_result.get("error"):
             payload["error"] = stage_result["error"]
         return payload
+
+    async def solve_problem(
+        self,
+        session: RealtimeVoiceSession,
+        *,
+        question: str,
+        topic: str = "",
+        enable_thinking: bool | None = None,
+    ) -> dict[str, Any]:
+        """Consult the problem-solving model without rebuilding the central stage."""
+        clean_q = str(question or "").strip()
+        clean_topic = str(topic or clean_q[:28] or "解题验算").strip()
+        result = await self._run_deep_thinker(
+            session,
+            topic=clean_topic,
+            learner_question=clean_q or clean_topic,
+            goal="核验关键推导步骤并准备渐进式引导（不提前剧透最终答案）",
+            enable_thinking=enable_thinking,
+        )
+        return {"ok": True, **result}
 
     async def _run_stage_dispatcher(
         self,
@@ -846,7 +906,13 @@ class MultiLayerTeachingOrchestrator:
         topic: str,
         learner_question: str,
         goal: str,
+        enable_thinking: bool | None = None,
     ) -> dict[str, Any]:
+        use_cot = resolve_effective_thinking(
+            thinking_mode=getattr(session, "thinking_mode", "auto"),
+            requested=enable_thinking,
+            text=f"{topic} {learner_question}",
+        )
         media_context = ""
         doc_snippets = [
             f"[{m['filename']}]\n{m.get('extracted_text', '')[:3000]}"
@@ -868,7 +934,10 @@ class MultiLayerTeachingOrchestrator:
 
         try:
             with task_llm_scope(TaskKind.REALTIME_THINKER) as scoped_cfg:
-                cfg = scoped_cfg or get_llm_config()
+                cfg = scoped_cfg
+                if cfg is None:
+                    with task_llm_scope(TaskKind.REALTIME_DISPATCHER) as disp_cfg:
+                        cfg = disp_cfg or get_llm_config()
                 if str(cfg.model or "").strip():
                     model_name = str(cfg.model)
                     await session._send_json(
@@ -876,7 +945,8 @@ class MultiLayerTeachingOrchestrator:
                             "layer.activity",
                             layer="thinker",
                             model=model_name,
-                            action="reasoning",
+                            action="reasoning_cot" if use_cot else "reasoning_fast",
+                            thinking=use_cot,
                         )
                     )
                     prompt = (
@@ -885,24 +955,47 @@ class MultiLayerTeachingOrchestrator:
                         f"引导目标：{goal or '苏格拉底式分步引导'}\n"
                         f"{media_context}{kb_context}\n\n"
                         "【课标边界要求】严格依据上述教材知识库与中国高中对应模块课标范围回答（严禁举超出该学段的大学专业超纲例子，如高一必修一函数禁止举阻尼振荡/傅里叶级数）。\n"
-                        "请作为 DeepTutor Layer 3 深度思考与教学法大脑，严格输出 JSON：\n"
+                        "请作为 DeepTutor Layer 3 解题与教学法大脑，严格输出 JSON：\n"
                         "{\n"
-                        '  "verified_points": "教材范围内严谨知识点与核心公式摘要",\n'
+                        '  "verified_points": "教材范围内严谨知识点、关键计算验证与核心公式摘要",\n'
                         '  "common_pitfall": "学生常见易错点",\n'
                         '  "hint_ladder": ["L1: 观察切入点", "L2: 核心方法提示", "L3: 半步关键提示", "L4: 完整结论"],\n'
                         '  "talker_guidance": "给实时语音前台的当前引导建议（切勿剧透 L4 答案）",\n'
                         '  "recommended_pause_grace_ms": 1600\n'
                         "}"
                     )
-                    raw = await asyncio.wait_for(
-                        complete_with_config(
-                            cfg,
-                            prompt=prompt,
-                            system_prompt="你是严谨的高中学科深度思考模型。直接在回复正文输出合法 JSON，不要调用任何工具、不要读写本地文件。",
-                            max_retries=0,
-                        ),
-                        timeout=22.0,
+                    effective_cfg = dataclass_replace(
+                        cfg,
+                        reasoning_effort="medium" if use_cot else None,
                     )
+                    try:
+                        raw = await asyncio.wait_for(
+                            complete_with_config(
+                                effective_cfg,
+                                prompt=prompt,
+                                system_prompt="你是严谨的高中学科解题与教学法模型。直接在回复正文输出合法 JSON，不要调用任何工具、不要读写本地文件。",
+                                max_retries=0,
+                            ),
+                            timeout=26.0 if use_cot else 14.0,
+                        )
+                    except Exception:
+                        if not use_cot:
+                            raise
+                        # Fallback for gateways that reject reasoning_effort: run inline scratchpad CoT
+                        fallback_cfg = dataclass_replace(cfg, reasoning_effort=None)
+                        scratch_prompt = prompt.replace(
+                            '  "verified_points":',
+                            '  "scratchpad": "先写出关键公式推导与数值验算草稿",\n  "verified_points":',
+                        )
+                        raw = await asyncio.wait_for(
+                            complete_with_config(
+                                fallback_cfg,
+                                prompt=scratch_prompt,
+                                system_prompt="你是严谨的高中学科解题与教学法模型。先在 scratchpad 推导验算，再输出合法 JSON，不要调用任何工具。",
+                                max_retries=0,
+                            ),
+                            timeout=22.0,
+                        )
                     parsed = _extract_json_dict(raw)
         except Exception as exc:
             logger.debug("Layer 3 thinker fallback (%s): %s", model_name, exc)
@@ -937,10 +1030,12 @@ class MultiLayerTeachingOrchestrator:
                 model=model_name,
                 action="hints_prepared",
                 levels=len(hints),
+                thinking=use_cot,
             )
         )
         return {
             "model": model_name,
+            "thinking_used": use_cot,
             "verified_points": str((parsed or {}).get("verified_points") or ""),
             "common_pitfall": str((parsed or {}).get("common_pitfall") or ""),
             "unlocked_hint_l1": hints[0],
@@ -1016,7 +1111,9 @@ __all__ = [
     "MultiLayerTeachingOrchestrator",
     "build_document_stage_html",
     "build_image_stage_html",
+    "infer_need_deep_thinking",
     "infer_target_kbs",
     "match_subject",
+    "resolve_effective_thinking",
     "resolve_layer_summary",
 ]

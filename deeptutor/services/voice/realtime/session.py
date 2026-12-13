@@ -56,9 +56,13 @@ class RealtimeVoiceSession:
         self.turn_policy: TurnPolicy = TurnPolicy()
         self.hint_level: int = 1
         self.hint_ladder: list[str] = []
+        self.thinking_mode: str = "auto"
+        self.proactive_video: bool = True
+        self.standby_active: bool = False
 
         self.client_audio_playing: bool = False
         self.client_audio_until_ts: float = 0.0
+        self._last_stage_frame_ts: float = 0.0
 
         self._adapter: Any = None
         self._turn_seq: int = 0
@@ -351,10 +355,47 @@ class RealtimeVoiceSession:
             # single upstream video stream with whiteboard snapshots that overwrite their slides.
             if self.stage.snapshot.screen_share_active or self.stage.snapshot.camera_active:
                 return
+            now = time.monotonic()
+            if self._last_stage_frame_ts > 0.0 and (now - self._last_stage_frame_ts) < 2.4:
+                return
+            self._last_stage_frame_ts = now
         elif source in {"screen", "camera"}:
             self.stage.set_video_feed_status(source=source, active=True)
         if self._adapter is not None and hasattr(self._adapter, "handle_video_frame"):
             await self._adapter.handle_video_frame(clean_mime, b64_data, self)
+
+    async def update_live_preferences(
+        self,
+        *,
+        thinking_mode: str | None = None,
+        proactive_video: bool | None = None,
+        show_captions: bool | None = None,
+    ) -> dict[str, Any]:
+        """Apply live teaching preferences (CoT mode / proactive video / captions) immediately."""
+        proactive_changed = False
+        if thinking_mode is not None:
+            norm = str(thinking_mode).strip().lower()
+            if norm in {"auto", "on", "off"}:
+                self.thinking_mode = norm
+        if proactive_video is not None:
+            next_pv = bool(proactive_video)
+            if next_pv != self.proactive_video:
+                self.proactive_video = next_pv
+                proactive_changed = True
+        if (
+            proactive_changed
+            and self._adapter is not None
+            and hasattr(self._adapter, "on_preferences_updated")
+        ):
+            await self._adapter.on_preferences_updated(self, proactive_video_changed=True)
+        payload: dict[str, Any] = {
+            "thinking_mode": self.thinking_mode,
+            "proactive_video": self.proactive_video,
+        }
+        if show_captions is not None:
+            payload["show_captions"] = bool(show_captions)
+        await self._send_json(make_event("session.prefs", **payload))
+        return payload
 
     async def handle_media_upload(
         self,

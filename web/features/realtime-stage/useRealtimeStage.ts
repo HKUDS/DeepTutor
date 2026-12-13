@@ -204,6 +204,10 @@ export interface RealtimeStageController {
   companionOpen: boolean;
   showCaptions: boolean;
   setShowCaptions: (next: boolean) => void;
+  thinkingMode: "auto" | "on" | "off";
+  proactiveVideo: boolean;
+  standbyActive: boolean;
+  solverThinking: boolean;
   layers: RealtimeLayerInfo;
   layerActivity: RealtimeLayerActivity | null;
   stageBuildingTopic: string | null;
@@ -229,7 +233,17 @@ export interface RealtimeStageController {
   toggleCompanion: () => Promise<void>;
   captureFrameToStage: () => void;
   uploadFiles: (files: FileList | File[]) => Promise<void>;
-  refreshConfig: (next?: { showCaptions?: boolean; layers?: RealtimeLayerInfo }) => void;
+  updateLivePrefs: (patch: {
+    thinkingMode?: "auto" | "on" | "off";
+    proactiveVideo?: boolean;
+    showCaptions?: boolean;
+  }) => void;
+  refreshConfig: (next?: {
+    showCaptions?: boolean;
+    thinkingMode?: "auto" | "on" | "off";
+    proactiveVideo?: boolean;
+    layers?: RealtimeLayerInfo;
+  }) => void;
 }
 
 export function useRealtimeStage(
@@ -359,6 +373,10 @@ export function useRealtimeStage(
   const [videoStream, setVideoStream] = useState<MediaStream | null>(null);
   const [companionOpen, setCompanionOpen] = useState(false);
   const [showCaptions, setShowCaptions] = useState(false);
+  const [thinkingMode, setThinkingMode] = useState<"auto" | "on" | "off">("auto");
+  const [proactiveVideo, setProactiveVideo] = useState(true);
+  const [standbyActive, setStandbyActive] = useState(false);
+  const [solverThinking, setSolverThinking] = useState(false);
   const [layers, setLayers] = useState<RealtimeLayerInfo>({});
   const [layerActivity, setLayerActivity] = useState<RealtimeLayerActivity | null>(null);
   const [stageBuildingTopic, setStageBuildingTopic] = useState<string | null>(null);
@@ -465,12 +483,40 @@ export function useRealtimeStage(
         if (typeof msg.show_captions === "boolean") {
           setShowCaptions(msg.show_captions);
         }
+        if (msg.thinking_mode === "auto" || msg.thinking_mode === "on" || msg.thinking_mode === "off") {
+          setThinkingMode(msg.thinking_mode);
+        }
+        if (typeof msg.proactive_video === "boolean") {
+          setProactiveVideo(msg.proactive_video);
+        }
+        if (typeof msg.standby === "boolean") {
+          setStandbyActive(msg.standby);
+        }
         if (msg.layers && typeof msg.layers === "object") {
           setLayers(msg.layers as RealtimeLayerInfo);
         }
         if (typeof msg.session_id === "string" && msg.session_id) {
           setBoundSessionId(msg.session_id);
         }
+        return;
+      }
+
+      if (type === "session.prefs") {
+        if (msg.thinking_mode === "auto" || msg.thinking_mode === "on" || msg.thinking_mode === "off") {
+          setThinkingMode(msg.thinking_mode);
+        }
+        if (typeof msg.proactive_video === "boolean") {
+          setProactiveVideo(msg.proactive_video);
+        }
+        if (typeof msg.show_captions === "boolean") {
+          setShowCaptions(msg.show_captions);
+        }
+        return;
+      }
+
+      if (type === "session.standby") {
+        setStandbyActive(Boolean(msg.active));
+        appendLog("standby", msg.active ? "进入安静陪读待机" : "已唤醒恢复连接");
         return;
       }
 
@@ -507,6 +553,10 @@ export function useRealtimeStage(
           setStageBuildingTopic(topic || "互动演示");
         } else if (action === "stage_mounted" || action === "stage_failed") {
           setStageBuildingTopic(null);
+        } else if (layer === "thinker" && action === "reasoning_cot") {
+          setSolverThinking(true);
+        } else if (layer === "thinker" && (action === "hints_prepared" || action === "reasoning_fast")) {
+          setSolverThinking(false);
         }
         appendLog(`layer.${layer}`, `${String(msg.model || "")}: ${action}`);
         return;
@@ -1357,10 +1407,45 @@ export function useRealtimeStage(
     [sendFrame],
   );
 
+  const updateLivePrefs = useCallback(
+    (patch: {
+      thinkingMode?: "auto" | "on" | "off";
+      proactiveVideo?: boolean;
+      showCaptions?: boolean;
+    }) => {
+      const payload: Record<string, unknown> = { type: "session.prefs.update" };
+      if (patch.thinkingMode) {
+        setThinkingMode(patch.thinkingMode);
+        payload.thinking_mode = patch.thinkingMode;
+      }
+      if (typeof patch.proactiveVideo === "boolean") {
+        setProactiveVideo(patch.proactiveVideo);
+        payload.proactive_video = patch.proactiveVideo;
+      }
+      if (typeof patch.showCaptions === "boolean") {
+        setShowCaptions(patch.showCaptions);
+        payload.show_captions = patch.showCaptions;
+      }
+      sendFrame(payload);
+    },
+    [sendFrame],
+  );
+
   const refreshConfig = useCallback(
-    (next?: { showCaptions?: boolean; layers?: RealtimeLayerInfo }) => {
+    (next?: {
+      showCaptions?: boolean;
+      thinkingMode?: "auto" | "on" | "off";
+      proactiveVideo?: boolean;
+      layers?: RealtimeLayerInfo;
+    }) => {
       if (typeof next?.showCaptions === "boolean") {
         setShowCaptions(next.showCaptions);
+      }
+      if (next?.thinkingMode) {
+        setThinkingMode(next.thinkingMode);
+      }
+      if (typeof next?.proactiveVideo === "boolean") {
+        setProactiveVideo(next.proactiveVideo);
       }
       if (next?.layers) {
         setLayers(next.layers);
@@ -1406,6 +1491,10 @@ export function useRealtimeStage(
     companionOpen,
     showCaptions,
     setShowCaptions,
+    thinkingMode,
+    proactiveVideo,
+    standbyActive,
+    solverThinking,
     layers,
     layerActivity,
     stageBuildingTopic,
@@ -1427,6 +1516,7 @@ export function useRealtimeStage(
     toggleCompanion,
     captureFrameToStage,
     uploadFiles,
+    updateLivePrefs,
     refreshConfig,
   };
 }

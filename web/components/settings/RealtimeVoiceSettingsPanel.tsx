@@ -24,6 +24,8 @@ export interface RealtimeConfigPayload {
     voice: string;
     show_captions: boolean;
     default_pause_grace_ms: number;
+    thinking_mode?: "auto" | "on" | "off";
+    proactive_video?: boolean;
     models: Array<{ id: string; name: string; model: string; voice: string }>;
   };
   layer_assignments: {
@@ -67,6 +69,8 @@ export function RealtimeVoiceSettingsPanel({
   const [voice, setVoice] = useState("Aoede");
   const [showCaptions, setShowCaptions] = useState(false);
   const [pauseGraceMs, setPauseGraceMs] = useState(750);
+  const [thinkingMode, setThinkingMode] = useState<"auto" | "on" | "off">("auto");
+  const [proactiveVideo, setProactiveVideo] = useState(true);
   const [dispatcherChoice, setDispatcherChoice] = useState("inherit");
   const [thinkerChoice, setThinkerChoice] = useState("inherit");
   const [liveModels, setLiveModels] = useState(DEFAULT_GEMINI_MODELS);
@@ -84,6 +88,10 @@ export function RealtimeVoiceSettingsPanel({
     setVoice(rt.voice || "Aoede");
     setShowCaptions(Boolean(rt.show_captions));
     setPauseGraceMs(Number(rt.default_pause_grace_ms || 750));
+    setThinkingMode(
+      rt.thinking_mode === "on" || rt.thinking_mode === "off" ? rt.thinking_mode : "auto",
+    );
+    setProactiveVideo(rt.proactive_video !== false);
     setDispatcherChoice(data.layer_assignments?.dispatcher || "inherit");
     setThinkerChoice(data.layer_assignments?.thinker || "inherit");
     setLlmChoices(data.llm_choices || []);
@@ -170,6 +178,8 @@ export function RealtimeVoiceSettingsPanel({
           voice,
           show_captions: showCaptions,
           default_pause_grace_ms: pauseGraceMs,
+          thinking_mode: thinkingMode,
+          proactive_video: proactiveVideo,
           dispatcher_choice: dispatcherChoice,
           thinker_choice: thinkerChoice,
           models: liveModels,
@@ -405,6 +415,52 @@ export function RealtimeVoiceSettingsPanel({
             <span
               className={`inline-block h-4 w-4 transform rounded-full bg-[var(--background)] shadow-sm transition-transform ${
                 showCaptions ? "translate-x-4" : "translate-x-0.5"
+              }`}
+            />
+          </button>
+        </div>
+
+        <label className="block space-y-1">
+          <span className="text-[12px] font-medium text-[var(--muted-foreground)]">
+            解题模型思维链策略 (CoT)
+          </span>
+          <select
+            className={selectClass}
+            value={thinkingMode}
+            onChange={(e) =>
+              setThinkingMode(
+                e.target.value === "on" || e.target.value === "off" ? e.target.value : "auto",
+              )
+            }
+          >
+            <option value="auto">自动判断（由语音主模型按题目难度决定）</option>
+            <option value="on">始终开启思维链（深度演算优先）</option>
+            <option value="off">关闭思维链（极速直答优先）</option>
+          </select>
+        </label>
+
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0 flex-1">
+            <div className="text-[13px] font-medium text-[var(--foreground)]">
+              主动看画板点拨 (Proactive Video)
+            </div>
+            <p className="mt-0.5 text-[12px] text-[var(--muted-foreground)]">
+              在自由白板手写停笔或共享屏幕变化时静默观察，仅在必要时主动轻声提醒。
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={proactiveVideo}
+            aria-label="主动看画板点拨"
+            onClick={() => setProactiveVideo((v) => !v)}
+            className={`relative mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+              proactiveVideo ? "bg-[var(--foreground)]" : "bg-[var(--border)]"
+            }`}
+          >
+            <span
+              className={`inline-block h-4 w-4 transform rounded-full bg-[var(--background)] shadow-sm transition-transform ${
+                proactiveVideo ? "translate-x-4" : "translate-x-0.5"
               }`}
             />
           </button>

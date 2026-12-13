@@ -111,6 +111,9 @@ const BRIDGE_SCRIPT = `<script>
   var visualTimer = null;
   var sweepTimer = null;
   var emitTimer = null;
+  var strokeTimer = null;
+  var canvasDrawing = false;
+  var lastVisualPostAt = 0;
   var lastScriptError = "";
   var mountedAt = Date.now();
   var aiOperatingUntil = 0;
@@ -466,19 +469,19 @@ const BRIDGE_SCRIPT = `<script>
             try {
               ctx.drawImage(img, 24, 52, 720, 340);
               drawFooter(ctx, domState);
-              postJpeg(c);
+              postJpeg(c, domState && domState.reason);
             } catch (e) {}
           };
           img.onerror = function () {
             drawFooter(ctx, domState);
-            postJpeg(c);
+            postJpeg(c, domState && domState.reason);
           };
           img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(s);
           return;
         } catch (e) {}
       }
       drawFooter(ctx, domState);
-      postJpeg(c);
+      postJpeg(c, domState && domState.reason);
     } catch (e) {}
   }
 
@@ -493,11 +496,19 @@ const BRIDGE_SCRIPT = `<script>
     if (line2) ctx.fillText(line2.slice(0, 90), 24, 456);
   }
 
-  function postJpeg(canvas) {
+  function postJpeg(canvas, reason) {
     try {
+      if (window.__dtFreeBoardEmpty === true && reason !== "ready") {
+        return;
+      }
+      var now = Date.now();
+      if (reason !== "ready" && lastVisualPostAt > 0 && now - lastVisualPostAt < 2400) {
+        return;
+      }
       var dataUrl = canvas.toDataURL("image/jpeg", 0.68);
       var idx = dataUrl.indexOf(",");
       if (idx >= 0) {
+        lastVisualPostAt = now;
         window.parent.postMessage({ type: "deeptutor:stage:visual-frame", data: dataUrl.slice(idx + 1) }, "*");
       }
     } catch (e) {}
@@ -543,7 +554,7 @@ const BRIDGE_SCRIPT = `<script>
           ctx.fillStyle = getComputedStyle(document.body).backgroundColor || "#FDFCF9";
           ctx.fillRect(0, 0, c.width, c.height);
           ctx.drawImage(img, 0, 0, c.width, c.height);
-          postJpeg(c);
+          postJpeg(c, domState && domState.reason);
         } catch (e) {
           renderFallbackCanvas(domState);
         }
@@ -671,6 +682,24 @@ const BRIDGE_SCRIPT = `<script>
 
   document.addEventListener("input", function () { scheduleSync("user_input", 240); }, true);
   document.addEventListener("click", function () { scheduleSync("user_click", 240); }, true);
+  document.addEventListener("pointerdown", function (ev) {
+    var tgt = ev && ev.target;
+    if (tgt && tgt.tagName && tgt.tagName.toLowerCase() === "canvas") {
+      canvasDrawing = true;
+      if (strokeTimer) { clearTimeout(strokeTimer); strokeTimer = null; }
+    }
+  }, true);
+  function onCanvasStrokeUp() {
+    if (!canvasDrawing) return;
+    canvasDrawing = false;
+    if (strokeTimer) clearTimeout(strokeTimer);
+    strokeTimer = setTimeout(function () {
+      strokeTimer = null;
+      scheduleSync("canvas_stroke_pause", 80);
+    }, 1100);
+  }
+  document.addEventListener("pointerup", onCanvasStrokeUp, true);
+  document.addEventListener("pointercancel", onCanvasStrokeUp, true);
 
   function notifyReady() {
     enforceThemeContrast();

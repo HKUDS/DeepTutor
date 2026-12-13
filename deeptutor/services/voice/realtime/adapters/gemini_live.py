@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 from uuid import uuid4
 
+from ..commentary import CommentaryQueue
 from ..history_recorder import clean_voice_transcript_text, is_substantive_learner_turn
 from ..orchestrator import match_subject
 from ..presets import PRESET_SCENES, resolve_preset_scene
@@ -76,8 +77,42 @@ _GEMINI_STAGE_TOOLS: list[dict[str, Any]] = [
                         "custom（其余任意学科/生活场景，由后台 Layer 2 动态生成可交互 HTML5/SVG 实验板）"
                     ),
                 },
+                "enable_thinking": {
+                    "type": "BOOLEAN",
+                    "description": (
+                        "是否让后台解题模型开启深度思维链（CoT）：基础概念讲解或直观图像演示传 false 秒回；"
+                        "涉及多步计算、临界分析、复合函数单调区间推导、求取值范围或错因排查时传 true。"
+                    ),
+                },
             },
             "required": ["topic", "learner_question"],
+        },
+    },
+    {
+        "name": "consult_problem_solver",
+        "behavior": "NON_BLOCKING",
+        "description": (
+            "当白板已在屏幕上，学生追问具体数值计算、多步物理/数学推导、取值范围证明或“帮我看哪步算错了”时调用此工具（无需重建白板）。"
+            "后台解题模型会按 enable_thinking 开关进行快速核验或思维链深度演算，并更新渐进提示梯。"
+            "调用时可先说一句自然过渡，结果返回后结合白板引导讲解，严禁直接剧透 L4 最终答案。"
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "question": {
+                    "type": "STRING",
+                    "description": "学生提出的具体计算、推导、证明或排错问题",
+                },
+                "topic": {
+                    "type": "STRING",
+                    "description": "可选：所属知识点或当前题干主题",
+                },
+                "enable_thinking": {
+                    "type": "BOOLEAN",
+                    "description": "是否开启思维链（CoT）：多步推导/计算/证明/排错传 true，简单核验传 false",
+                },
+            },
+            "required": ["question"],
         },
     },
     {
@@ -358,18 +393,27 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
         model: str = "",
         voice: str = "",
         system_instruction: str = "",
+        proactive_video: bool = True,
     ) -> None:
         self.api_key = str(api_key or "").strip()
         self.endpoint_url = str(endpoint_url or "").strip() or DEFAULT_GEMINI_LIVE_URL
         self.model = _normalize_gemini_model(model)
         self.voice = str(voice or "").strip() or DEFAULT_GEMINI_LIVE_VOICE
         self.system_instruction = str(system_instruction or "").strip()
+        self.proactive_video = bool(proactive_video)
         self._ws: Any = None
         self._recv_task: asyncio.Task[None] | None = None
+        self._idle_watchdog_task: asyncio.Task[None] | None = None
         self._tool_tasks: dict[str, asyncio.Task[None]] = {}
         self._anon_tool_tasks: set[asyncio.Task[None]] = set()
         self._send_lock = asyncio.Lock()
+        self._wake_lock = asyncio.Lock()
         self._closing = False
+        self._standby = False
+        self._resumption_handle: str = ""
+        self._standby_audio_buf: list[bytes] = []
+        self._last_wire_uplink_ts: float = time.monotonic()
+        self.standby_idle_s: float = 90.0
         self._drop_current_model_turn = False
         self._voice_turn_seq = 0
         self._pending_user_transcript: list[str] = []
@@ -380,12 +424,10 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
         self._last_user_turn_text: str = ""
         self._last_model_output_ts: float = 0.0
         self._last_user_speech_ts: float = 0.0
-        self._narration_task: asyncio.Task[None] | None = None
-        self._auto_nudges_since_user: int = 0
         self._narration_grace_s: float = 1.6
         self._narration_max_wait_s: float = 12.0
-        self._pending_ui_task: asyncio.Task[None] | None = None
-        self._pending_ui_summary: str = ""
+        self._commentary: CommentaryQueue | None = None
+        self._session_ref: RealtimeVoiceSession | None = None
 
     def _scrub(self, text: Any) -> str:
         raw = str(text or "")
@@ -416,8 +458,9 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
             "1. **未挂载不空吹、真操控不干讲**：调用 `dispatch_teaching_stage` 时，如果返回是后台异步生成，只简短说一句引入铺垫；等收到白板已挂载的工具结果后，立即调用 `operate_stage_control`（优先用 `sweep_slider` 平滑扫动角度/参数滑块，并带 `callout_label` 和 `handoff_prompt`）边动白板边讲解。每次只讲精炼的一段话，**绝不重复同一段解释**。\n"
             "2. **真实视觉核验**：如果学生说“我什么都没看到”或“没有看到变化”，必须立刻调用 `inspect_stage_state` 核实 `mounted` 与 `visually_blank` 状态；若确实未挂载或未变化，诚实说明并重新调用 `dispatch_teaching_stage` 或明确指定 `to_value` 的 `sweep_slider`，绝不凭印象嘴硬瞎编画面。\n"
             "3. **严守高中教材课标，主动查本地知识库**：系统已内置学生的高中各科教材知识库（数学、物理、化学、英语等）。讲高一必修一等课程时严禁举大学超纲例子（如禁止在高一函数里讲“阻尼振荡”）；当学生说“看一下我的教材再说”时，**立即调用 `search_textbook_kb`** 查阅本地教材库，绝不要让学生去拿纸质书拍照。\n"
-            "4. **区分屏幕共享与中央白板**：只有收到系统通知学生开启了屏幕共享/摄像头时，视频流才是学生的桌面课件；否则只关注中央白板。\n"
-            "5. **随时帮学生一键语音挂断**：只要学生说“结束对话”“退出通话”“你可以退出它吗”“没办法结束对话了”（尤其在全屏看课件窗口时），简短温暖地道别一句并**立即调用 `end_realtime_session`** 帮学生干净退出，绝不允许回答“我只是语音助手，请你自己关窗口”。"
+            "4. **区分屏幕共享与中央白板 + 主动视觉克制观察**：只有收到系统通知学生开启了屏幕共享/摄像头时，视频流才是学生的桌面课件；否则视觉帧来自正中央白板（含自由白板手写草稿）。看到学生正在自由白板上画第一笔或草图尚未成形时，保持完全安静观察不打断；只有当学生画出较完整受力图/函数草图、出现明显方向错误或停笔等待反馈时，才简短温暖地点拨一句。\n"
+            "5. **单步脚手架与解题思维链路由**：每次操作白板只揭示 1 个变量因果关系，立刻停在一个可动手验证或口头判断的微问题上，严禁一口气剧透 L4 答案。遇到基础概念演示时调用 `dispatch_teaching_stage` 传 `enable_thinking=false`；遇到多步计算、临界分析、证明或追问数值推导时，若无需换板就直接调用 `consult_problem_solver(question=..., enable_thinking=true)` 让后台解题模型开思维链精确验算，不要靠口头硬心算。\n"
+            "6. **随时帮学生一键语音挂断**：只要学生说“结束对话”“退出通话”“你可以退出它吗”“没办法结束对话了”（尤其在全屏看课件窗口时），简短温暖地道别一句并**立即调用 `end_realtime_session`** 帮学生干净退出，绝不允许回答“我只是语音助手，请你自己关窗口”。"
         ]
         recent_ctx = session.format_recent_context()
         if recent_ctx:
@@ -444,17 +487,17 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
 
         connect_url = _build_gemini_ws_url(self.endpoint_url, self.api_key)
         instruction = self._build_system_instruction(session)
-        ws = await websockets.connect(
-            connect_url,
-            max_size=16 * 1024 * 1024,
-            open_timeout=12,
-            ping_interval=30,
-            ping_timeout=60,
-            close_timeout=5,
-        )
-        self._ws = ws
-        setup_payload = {
-            "setup": {
+
+        async def _dial(resumption_handle: str) -> Any:
+            ws = await websockets.connect(
+                connect_url,
+                max_size=16 * 1024 * 1024,
+                open_timeout=12,
+                ping_interval=30,
+                ping_timeout=60,
+                close_timeout=5,
+            )
+            setup_body: dict[str, Any] = {
                 "model": self.model,
                 "generationConfig": {
                     "responseModalities": ["AUDIO"],
@@ -468,27 +511,179 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
                 },
                 "inputAudioTranscription": {},
                 "outputAudioTranscription": {},
+                "contextWindowCompression": {"slidingWindow": {}},
+                "sessionResumption": {"handle": resumption_handle} if resumption_handle else {},
                 "systemInstruction": {
                     "parts": [{"text": instruction}],
                 },
                 "tools": [{"functionDeclarations": _GEMINI_STAGE_TOOLS}],
             }
-        }
-        await self._send_upstream(setup_payload)
-        raw_ack = await asyncio.wait_for(ws.recv(), timeout=10)
-        ack_text = (
-            raw_ack.decode("utf-8", errors="replace") if isinstance(raw_ack, bytes) else raw_ack
-        )
-        ack = json.loads(ack_text)
-        if "setupComplete" not in ack:
-            raise RuntimeError(
-                f"Unexpected Gemini Live setup response: {self._scrub(ack_text[:200])}"
+            if self.proactive_video:
+                setup_body["proactivity"] = {"proactiveVideo": True}
+            self._ws = ws
+            await self._send_upstream({"setup": setup_body})
+            raw_ack = await asyncio.wait_for(ws.recv(), timeout=10)
+            ack_text = (
+                raw_ack.decode("utf-8", errors="replace") if isinstance(raw_ack, bytes) else raw_ack
             )
+            ack = json.loads(ack_text)
+            if "setupComplete" not in ack:
+                with suppress(Exception):
+                    await ws.close()
+                self._ws = None
+                raise RuntimeError(
+                    f"Unexpected Gemini Live setup response: {self._scrub(ack_text[:200])}"
+                )
+            self._last_wire_uplink_ts = time.monotonic()
+            return ws
+
+        try:
+            await _dial(self._resumption_handle)
+        except Exception:
+            if not self._resumption_handle:
+                raise
+            logger.info("Gemini Live resumption handle rejected; retrying fresh handshake")
+            self._resumption_handle = ""
+            await _dial("")
+
+    def _get_commentary(self, session: RealtimeVoiceSession) -> CommentaryQueue:
+        if self._commentary is None:
+            self._commentary = CommentaryQueue(
+                is_busy=session.is_speaker_busy,
+                deliver_spoken=lambda text: self._send_system_turn(session, text),
+                deliver_silent=lambda text: self._send_silent_context(session, text),
+                max_wait_s=self._narration_max_wait_s,
+            )
+        else:
+            self._commentary.max_wait_s = self._narration_max_wait_s
+        return self._commentary
+
+    async def _send_silent_context(self, session: RealtimeVoiceSession, text: str) -> None:
+        if self._standby or self._ws is None:
+            return
+        await self._send_upstream(
+            {
+                "clientContent": {
+                    "turns": [{"role": "user", "parts": [{"text": text}]}],
+                    "turnComplete": False,
+                }
+            }
+        )
+
+    def _start_idle_watchdog(self, session: RealtimeVoiceSession) -> None:
+        if self._idle_watchdog_task is not None and not self._idle_watchdog_task.done():
+            return
+
+        async def _watch_idle() -> None:
+            try:
+                while not self._closing and not session._closed:
+                    interval = min(5.0, max(0.05, self.standby_idle_s / 3.0))
+                    await asyncio.sleep(interval)
+                    if self._closing or session._closed or self._standby or self._ws is None:
+                        continue
+                    if session.is_speaker_busy() or self._tool_tasks or session._bg_stage_tasks:
+                        continue
+                    idle_s = time.monotonic() - self._last_wire_uplink_ts
+                    if idle_s >= self.standby_idle_s:
+                        await self._enter_standby(session, reason="silent_thinking")
+            except asyncio.CancelledError:
+                return
+
+        self._idle_watchdog_task = asyncio.create_task(_watch_idle())
+
+    async def _enter_standby(self, session: RealtimeVoiceSession, *, reason: str) -> None:
+        async with self._wake_lock:
+            if self._standby or self._closing or session._closed:
+                return
+            self._standby = True
+            session.standby_active = True
+            ws = self._ws
+            if ws is not None:
+                with suppress(Exception):
+                    await self._send_upstream({"realtimeInput": {"audioStreamEnd": True}})
+            recv = self._recv_task
+            self._recv_task = None
+            if recv is not None and not recv.done():
+                recv.cancel()
+                with suppress(asyncio.CancelledError, Exception):
+                    await recv
+            self._ws = None
+            if ws is not None:
+                with suppress(Exception):
+                    await ws.close()
+            await session._send_json(make_event("session.standby", active=True, reason=reason))
+
+    async def _ensure_awake(self, session: RealtimeVoiceSession) -> bool:
+        if not self._standby and self._ws is not None:
+            return True
+        if self._closing or session._closed:
+            return False
+        async with self._wake_lock:
+            if not self._standby and self._ws is not None:
+                return True
+            if self._closing or session._closed:
+                return False
+            try:
+                await self._open_upstream_ws(session)
+            except Exception as exc:
+                logger.warning("Gemini Live standby resume failed: %s", self._scrub(exc))
+                return False
+            self._standby = False
+            session.standby_active = False
+            self._recv_task = asyncio.create_task(self._receive_loop(session))
+            await session._send_json(make_event("session.standby", active=False, reason="resumed"))
+            if self._standby_audio_buf:
+                buffered = list(self._standby_audio_buf)
+                self._standby_audio_buf.clear()
+                for chunk in buffered:
+                    await self._send_upstream(
+                        {
+                            "realtimeInput": {
+                                "audio": {
+                                    "mimeType": "audio/pcm;rate=16000",
+                                    "data": base64.b64encode(chunk).decode("ascii"),
+                                }
+                            }
+                        }
+                    )
+            return True
+
+    async def on_preferences_updated(
+        self, session: RealtimeVoiceSession, *, proactive_video_changed: bool = False
+    ) -> None:
+        """Apply updated live preferences; hot-refresh upstream via resumption if needed."""
+        self.proactive_video = bool(session.proactive_video)
+        if not proactive_video_changed or self._closing or session._closed:
+            return
+        if self._standby or self._ws is None or session.is_speaker_busy():
+            return
+        async with self._wake_lock:
+            if self._standby or self._ws is None or self._closing:
+                return
+            old_ws = self._ws
+            old_recv = self._recv_task
+            self._recv_task = None
+            if old_recv is not None and not old_recv.done():
+                old_recv.cancel()
+                with suppress(asyncio.CancelledError, Exception):
+                    await old_recv
+            self._ws = None
+            if old_ws is not None:
+                with suppress(Exception):
+                    await old_ws.close()
+            try:
+                await self._open_upstream_ws(session)
+                self._recv_task = asyncio.create_task(self._receive_loop(session))
+            except Exception as exc:
+                logger.warning("Gemini Live preference refresh failed: %s", self._scrub(exc))
 
     async def connect(self, session: RealtimeVoiceSession) -> None:
         if not self.api_key and "key=" not in self.endpoint_url:
             raise ValueError("gemini_live adapter requires api_key")
         self._closing = False
+        self._standby = False
+        self._session_ref = session
+        self.proactive_video = bool(getattr(session, "proactive_video", self.proactive_video))
         try:
             await self._open_upstream_ws(session)
         except Exception as exc:
@@ -496,8 +691,11 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
             raise RuntimeError(f"Gemini Live handshake failed: {self._scrub(exc)}") from None
 
         self._recv_task = asyncio.create_task(self._receive_loop(session))
+        self._start_idle_watchdog(session)
 
     async def handle_text(self, text: str, session: RealtimeVoiceSession, turn_id: int) -> None:
+        if self._standby:
+            await self._ensure_awake(session)
         self._drop_current_model_turn = False
         self._voice_turn_seq = max(self._voice_turn_seq + 1, turn_id)
         self._emitted_output_transcript_this_turn = False
@@ -506,8 +704,7 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
         self._last_flushed_assistant_text = ""
         self._last_user_turn_text = str(text or "").strip()
         self._stage_tool_used_in_turn = False
-        self._auto_nudges_since_user = 0
-        self._cancel_narration_watchdog()
+        self._get_commentary(session).reset_user_turn()
         await self._send_upstream(
             {
                 "clientContent": {
@@ -519,6 +716,11 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
 
     async def handle_audio(self, pcm_bytes: bytes, session: RealtimeVoiceSession) -> None:
         if not pcm_bytes:
+            return
+        if self._standby:
+            if len(self._standby_audio_buf) < 16:
+                self._standby_audio_buf.append(pcm_bytes)
+            await self._ensure_awake(session)
             return
         await self._send_upstream(
             {
@@ -534,6 +736,8 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
     async def handle_video_status(
         self, *, source: str, active: bool, session: RealtimeVoiceSession
     ) -> None:
+        if self._standby and active:
+            await self._ensure_awake(session)
         label = "电脑屏幕共享" if source == "screen" else "摄像头实时看题"
         if active:
             note = (
@@ -557,6 +761,8 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
     ) -> None:
         if not b64_data:
             return
+        if self._standby:
+            await self._ensure_awake(session)
         await self._send_upstream(
             {
                 "realtimeInput": {
@@ -578,6 +784,8 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
         extracted_text: str,
         session: RealtimeVoiceSession,
     ) -> None:
+        if self._standby:
+            await self._ensure_awake(session)
         self._drop_current_model_turn = False
         self._voice_turn_seq = max(self._voice_turn_seq, session.turn_seq) + 1
         self._emitted_output_transcript_this_turn = False
@@ -613,17 +821,9 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
             }
         )
 
-    def _cancel_narration_watchdog(self) -> None:
-        if self._narration_task is not None and not self._narration_task.done():
-            self._narration_task.cancel()
-        self._narration_task = None
-
-    def _cancel_pending_ui_task(self) -> None:
-        if self._pending_ui_task is not None and not self._pending_ui_task.done():
-            self._pending_ui_task.cancel()
-        self._pending_ui_task = None
-
     async def _send_system_turn(self, session: RealtimeVoiceSession, text: str) -> None:
+        if self._standby:
+            await self._ensure_awake(session)
         self._drop_current_model_turn = False
         self._voice_turn_seq = max(self._voice_turn_seq, session.turn_seq) + 1
         self._emitted_output_transcript_this_turn = False
@@ -638,32 +838,21 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
         )
 
     def _schedule_narration_watchdog(
-        self, session: RealtimeVoiceSession, *, since_ts: float, nudge_text: str
+        self,
+        session: RealtimeVoiceSession,
+        *,
+        since_ts: float,
+        nudge_text: str,
+        key: str = "narration:stage",
     ) -> None:
-        self._cancel_narration_watchdog()
-
-        async def _watch() -> None:
-            try:
-                await asyncio.sleep(self._narration_grace_s)
-                while time.monotonic() - since_ts <= self._narration_max_wait_s:
-                    if session._closed or self._closing:
-                        return
-                    if self._last_user_speech_ts > since_ts:
-                        return
-                    if self._last_model_output_ts > since_ts:
-                        return
-                    if session.is_speaker_busy():
-                        await asyncio.sleep(0.25)
-                        continue
-                    if self._auto_nudges_since_user >= 2:
-                        return
-                    self._auto_nudges_since_user += 1
-                    await self._send_system_turn(session, nudge_text)
-                    return
-            except asyncio.CancelledError:
-                return
-
-        self._narration_task = asyncio.create_task(_watch())
+        self._get_commentary(session).enqueue(
+            key=key,
+            text=nudge_text,
+            priority=1,
+            grace_s=self._narration_grace_s,
+            require_silence_since=since_ts,
+            consume_budget=True,
+        )
 
     async def handle_ui_event(
         self,
@@ -672,15 +861,17 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
         session: RealtimeVoiceSession,
         turn_id: int,
     ) -> None:
+        if self._standby:
+            await self._ensure_awake(session)
         # If AI is currently speaking, inject UI state silently (turnComplete=False) so
-        # slider adjustments never chop off active sentences, then follow up once idle.
+        # slider adjustments never chop off active sentences, then coalesce & follow up once idle.
         busy = session.is_speaker_busy()
         summary = (
             f"[学生在正中央互动白板动手操作] event={event_name} "
             f"state={json.dumps(payload, ensure_ascii=False)}"
         )
         if not busy:
-            self._cancel_pending_ui_task()
+            self._get_commentary(session).reset_user_turn()
             self._drop_current_model_turn = False
             self._voice_turn_seq = max(self._voice_turn_seq + 1, turn_id)
             self._emitted_output_transcript_this_turn = False
@@ -703,29 +894,14 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
                 }
             }
         )
-        self._pending_ui_summary = summary
-        event_ts = time.monotonic()
-        self._cancel_pending_ui_task()
-
-        async def _follow_up_after_idle() -> None:
-            try:
-                deadline = event_ts + 10.0
-                while time.monotonic() < deadline:
-                    if session._closed or self._closing:
-                        return
-                    if self._last_user_speech_ts > event_ts:
-                        return
-                    if not session.is_speaker_busy():
-                        await self._send_system_turn(
-                            session,
-                            f"{self._pending_ui_summary} 请针对学生刚才的白板操作给出简短反馈。",
-                        )
-                        return
-                    await asyncio.sleep(0.25)
-            except asyncio.CancelledError:
-                return
-
-        self._pending_ui_task = asyncio.create_task(_follow_up_after_idle())
+        self._get_commentary(session).enqueue(
+            key=f"ui:{event_name}",
+            text=f"{summary} 请针对学生刚才的白板操作给出简短反馈。",
+            priority=2,
+            grace_s=0.25,
+            require_silence_since=None,
+            consume_budget=False,
+        )
 
     def _cancel_tool_tasks(self, ids: list[str] | None = None) -> list[asyncio.Task[None]]:
         cancelled: list[asyncio.Task[None]] = []
@@ -747,8 +923,7 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
 
     async def handle_barge_in(self, session: RealtimeVoiceSession) -> None:
         self._drop_current_model_turn = True
-        self._auto_nudges_since_user = 0
-        self._cancel_narration_watchdog()
+        self._get_commentary(session).reset_user_turn()
         self._cancel_tool_tasks()
         await self._flush_assistant_transcript(session)
         self._advance_output_turn(session)
@@ -760,6 +935,7 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
         async with self._send_lock:
             if self._ws is not None:
                 await self._ws.send(encoded)
+                self._last_wire_uplink_ts = time.monotonic()
 
     async def _flush_user_transcript(self, session: RealtimeVoiceSession) -> None:
         if not self._pending_user_transcript:
@@ -799,6 +975,16 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
                         if not isinstance(msg, dict):
                             continue
 
+                        if "sessionResumptionUpdate" in msg:
+                            upd = msg.get("sessionResumptionUpdate")
+                            if (
+                                isinstance(upd, dict)
+                                and upd.get("resumable")
+                                and upd.get("newHandle")
+                            ):
+                                self._resumption_handle = str(upd["newHandle"])
+                            continue
+
                         if "goAway" in msg:
                             logger.info("Gemini Live sent GoAway; refreshing upstream session")
                             should_reconnect = True
@@ -831,6 +1017,8 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
+                    if self._standby or self._closing or session._closed:
+                        break
                     cleaned = self._scrub(exc)
                     logger.warning("Gemini Live receive loop interrupted: %s", cleaned)
                     should_reconnect = not self._closing and not session._closed
@@ -839,7 +1027,7 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
                     await self._flush_user_transcript(session)
                     await self._flush_assistant_transcript(session)
 
-                if not should_reconnect or self._closing or session._closed:
+                if not should_reconnect or self._standby or self._closing or session._closed:
                     break
 
                 reconnect_attempts += 1
@@ -894,9 +1082,7 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
         in_tx = sc.get("inputTranscription")
         if isinstance(in_tx, dict) and in_tx.get("text"):
             self._last_user_speech_ts = time.monotonic()
-            self._auto_nudges_since_user = 0
-            self._cancel_narration_watchdog()
-            self._cancel_pending_ui_task()
+            await self._get_commentary(session).on_user_speech()
             self._pending_user_transcript.append(str(in_tx["text"]))
 
         if self._drop_current_model_turn:
@@ -910,6 +1096,7 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
             text_chunk = clean_voice_transcript_text(str(out_tx["text"]))
             if text_chunk:
                 self._last_model_output_ts = time.monotonic()
+                self._get_commentary(session).mark_model_output()
                 await self._flush_user_transcript(session)
                 self._emitted_output_transcript_this_turn = True
                 self._pending_assistant_transcript.append(text_chunk)
@@ -929,6 +1116,7 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
                 inline = part.get("inlineData")
                 if isinstance(inline, dict) and inline.get("data"):
                     self._last_model_output_ts = time.monotonic()
+                    self._get_commentary(session).mark_model_output()
                     await self._flush_user_transcript(session)
                     if session.state != SessionState.SPEAKING:
                         await session.set_state(SessionState.SPEAKING, reason="gemini_audio_delta")
@@ -942,6 +1130,7 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
                     text_str = clean_voice_transcript_text(str(text_val))
                     if text_str:
                         self._last_model_output_ts = time.monotonic()
+                        self._get_commentary(session).mark_model_output()
                         await self._flush_user_transcript(session)
                         self._pending_assistant_transcript.append(text_str)
                         await session.emit_transcript(
@@ -1005,7 +1194,8 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
         # long-running background calls (dispatch_teaching_stage / search_textbook_kb) run
         # independently so they never block fast calls or voice streaming.
         has_slow = any(
-            str(c.get("name") or "") in {"dispatch_teaching_stage", "search_textbook_kb"}
+            str(c.get("name") or "")
+            in {"dispatch_teaching_stage", "search_textbook_kb", "consult_problem_solver"}
             for c in valid_calls
         )
         if not has_slow or len(valid_calls) == 1:
@@ -1104,7 +1294,19 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
                         f"[系统通知：你刚刚在白板上执行了 {act}({sc_id})，画面已经变化，当前读数：{readout_txt}。"
                         "请立刻用一两句话告诉学生这个变化说明了什么；如果你刚才已经讲过就简短承接，不要重复。]"
                     )
-                    self._schedule_narration_watchdog(session, since_ts=call_ts, nudge_text=nudge)
+                    self._schedule_narration_watchdog(
+                        session, since_ts=call_ts, nudge_text=nudge, key="narration:sandbox"
+                    )
+                elif name == "consult_problem_solver" and result.get("ok"):
+                    hint_l1 = str(result.get("unlocked_hint_l1") or "").strip()
+                    nudge = (
+                        f"[系统通知：后台解题模型已完成验算"
+                        f"{f'（L1 引导：{hint_l1}）' if hint_l1 else ''}。"
+                        "请立刻用一两句口语把关键思路或第一步启发讲给学生，不要剧透最终答案，也不要沉默。]"
+                    )
+                    self._schedule_narration_watchdog(
+                        session, since_ts=after_send_ts, nudge_text=nudge, key="narration:solver"
+                    )
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -1124,14 +1326,17 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
         learner_q = str(args.get("learner_question") or topic)
         goal = str(args.get("goal") or "")
         preferred_scene = str(args.get("preferred_scene") or "")
+        raw_enable_thinking = args.get("enable_thinking")
+        orch_kwargs: dict[str, Any] = {
+            "topic": topic,
+            "learner_question": learner_q,
+            "goal": goal,
+            "preferred_scene": preferred_scene,
+        }
+        if raw_enable_thinking is not None:
+            orch_kwargs["enable_thinking"] = bool(raw_enable_thinking)
 
-        result = await session.orchestrator.orchestrate_teaching_step(
-            session,
-            topic=topic,
-            learner_question=learner_q,
-            goal=goal,
-            preferred_scene=preferred_scene,
-        )
+        result = await session.orchestrator.orchestrate_teaching_step(session, **orch_kwargs)
         if session._closed or session._stage_build_gen != gen:
             return {"ok": False, "superseded": True}
 
@@ -1264,6 +1469,18 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
             "stage_sandbox",
         }:
             self._stage_tool_used_in_turn = True
+
+        if name == "consult_problem_solver":
+            question = str(args.get("question") or "").strip()
+            topic = str(args.get("topic") or "").strip()
+            raw_et = args.get("enable_thinking")
+            enable_thinking = bool(raw_et) if raw_et is not None else None
+            return await session.orchestrator.solve_problem(
+                session,
+                question=question,
+                topic=topic,
+                enable_thinking=enable_thinking,
+            )
 
         if name == "search_textbook_kb":
             query = str(args.get("query") or "").strip()
@@ -1522,13 +1739,15 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
 
     async def close(self) -> None:
         self._closing = True
-        for bg in (self._narration_task, self._pending_ui_task):
-            if bg is not None and not bg.done():
-                bg.cancel()
-                with suppress(asyncio.CancelledError, Exception):
-                    await bg
-        self._narration_task = None
-        self._pending_ui_task = None
+        self._standby = False
+        if self._idle_watchdog_task is not None and not self._idle_watchdog_task.done():
+            self._idle_watchdog_task.cancel()
+            with suppress(asyncio.CancelledError, Exception):
+                await self._idle_watchdog_task
+        self._idle_watchdog_task = None
+        if self._commentary is not None:
+            await self._commentary.close()
+        self._commentary = None
         cancelled_tools = self._cancel_tool_tasks()
         for task in cancelled_tools:
             with suppress(asyncio.CancelledError, Exception):

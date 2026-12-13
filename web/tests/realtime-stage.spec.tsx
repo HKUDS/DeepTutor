@@ -47,6 +47,10 @@ function makeController(
     companionOpen: false,
     showCaptions: false,
     setShowCaptions: vi.fn(),
+    thinkingMode: "auto",
+    proactiveVideo: true,
+    standbyActive: false,
+    solverThinking: false,
     layers: {
       talker: { configured: true, provider: "gemini_live", model: "models/gemini-4-live", voice: "Aoede" },
       dispatcher: { configured: true, binding: "openai", model: "hy4flash", scoped: true },
@@ -71,6 +75,7 @@ function makeController(
     toggleCompanion: vi.fn(async () => {}),
     captureFrameToStage: vi.fn(),
     uploadFiles: vi.fn(async () => {}),
+    updateLivePrefs: vi.fn(),
     refreshConfig: vi.fn(),
     ...overrides,
   };
@@ -232,6 +237,50 @@ describe("RealtimeCoControlPanel", () => {
 
     fireEvent.click(screen.getByTestId("realtime-companion-button"));
     expect(controller.toggleCompanion).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens top-left quick prefs popover to switch thinking mode and shows standby tag", () => {
+    const controller = makeController({ thinkingMode: "auto", standbyActive: false });
+    const { rerender } = render(
+      <RealtimeCoControlPanel controller={controller} onClose={vi.fn()} />,
+    );
+
+    const trigger = screen.getByTestId("realtime-quick-prefs-trigger");
+    expect(trigger).toHaveTextContent("思考:自动");
+    fireEvent.click(trigger);
+
+    expect(screen.getByTestId("realtime-quick-prefs-popover")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("thinking-mode-on"));
+    expect(controller.updateLivePrefs).toHaveBeenCalledWith({ thinkingMode: "on" });
+
+    fireEvent.click(screen.getByTestId("toggle-proactive-video"));
+    expect(controller.updateLivePrefs).toHaveBeenCalledWith({ proactiveVideo: false });
+
+    rerender(
+      <RealtimeCoControlPanel
+        controller={makeController({ standbyActive: true })}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("realtime-quick-prefs-trigger")).toHaveTextContent("安静待机");
+  });
+
+  it("injects canvas stroke-pause debounce and renders Visual Guidance dimming on annotate", () => {
+    const injected = injectStageBridge("<html><head></head><body><canvas id='free-canvas'></canvas></body></html>");
+    expect(injected).toContain("canvas_stroke_pause");
+    expect(injected).toContain("1100");
+
+    const controller = makeController({
+      overlay: {
+        action: "annotate",
+        target: { x: 48, y: 42, width: 24, height: 18 },
+        label: "看这里：θ增大",
+        duration_ms: 2000,
+      },
+    });
+    render(<RealtimeCoControlPanel controller={controller} onClose={vi.fn()} />);
+    const annotateEl = screen.getByTestId("stage-overlay-annotate");
+    expect(annotateEl.style.boxShadow).toContain("9999px");
   });
 
   it("auto-starts microphone when realtime voice stage opens", async () => {

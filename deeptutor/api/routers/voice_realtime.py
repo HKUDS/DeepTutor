@@ -63,6 +63,8 @@ class RealtimeVoiceConfigUpdate(BaseModel):
     voice: str = "Aoede"
     show_captions: bool = False
     default_pause_grace_ms: int = Field(default=750, ge=300, le=5000)
+    thinking_mode: str = "auto"
+    proactive_video: bool = True
     dispatcher_choice: str = "inherit"
     thinker_choice: str = "inherit"
     models: list[dict[str, str]] | None = None
@@ -104,6 +106,7 @@ def _select_adapter(config: dict[str, Any], override: dict[str, Any] | None = No
             endpoint_url=endpoint_url,
             model=str(merged.get("model") or ""),
             voice=str(merged.get("voice") or ""),
+            proactive_video=bool(merged.get("proactive_video", True)),
         )
     if provider == "remote_omni" and endpoint_url:
         return RemoteOmniRealtimeAdapter(
@@ -213,6 +216,8 @@ def _build_realtime_config_payload(catalog: dict[str, Any]) -> dict[str, Any]:
             "voice": str(cfg.get("voice") or "Aoede"),
             "show_captions": bool(cfg.get("show_captions", False)),
             "default_pause_grace_ms": int(cfg.get("default_pause_grace_ms") or 750),
+            "thinking_mode": str(cfg.get("thinking_mode") or "auto"),
+            "proactive_video": bool(cfg.get("proactive_video", True)),
             "models": models,
         },
         "layer_assignments": {
@@ -247,6 +252,8 @@ async def realtime_voice_status() -> dict[str, Any]:
         "voice": cfg.get("voice") or "",
         "show_captions": bool(cfg.get("show_captions", False)),
         "default_pause_grace_ms": int(cfg.get("default_pause_grace_ms") or 750),
+        "thinking_mode": str(cfg.get("thinking_mode") or "auto"),
+        "proactive_video": bool(cfg.get("proactive_video", True)),
         "layers": resolve_layer_summary(catalog),
         "gpu_worker_connected": hub.is_connected,
         "gpu_worker_info": hub.worker_info,
@@ -361,6 +368,9 @@ async def update_realtime_config_endpoint(payload: RealtimeVoiceConfigUpdate) ->
         existing_rt["active_model_id"] = active_mid
         existing_rt["show_captions"] = bool(payload.show_captions)
         existing_rt["default_pause_grace_ms"] = int(payload.default_pause_grace_ms)
+        raw_tm = str(payload.thinking_mode or "auto").strip().lower()
+        existing_rt["thinking_mode"] = raw_tm if raw_tm in {"auto", "on", "off"} else "auto"
+        existing_rt["proactive_video"] = bool(payload.proactive_video)
 
         task_svc = services.setdefault(TASK_SERVICE, {})
         overrides = task_svc.setdefault(TASK_OVERRIDES_KEY, {})
@@ -536,6 +546,8 @@ async def realtime_voice_ws(ws: WebSocket) -> None:
     cfg = get_realtime_voice_config(catalog)
     session = RealtimeVoiceSession(send_json=safe_send_json, send_audio=safe_send_audio)
     session.layer_summary = resolve_layer_summary(catalog)
+    session.thinking_mode = str(cfg.get("thinking_mode") or "auto")
+    session.proactive_video = bool(cfg.get("proactive_video", True))
     await session.bind_context(
         session_id=session_id,
         workspace_id=workspace_id,
@@ -569,6 +581,9 @@ async def realtime_voice_ws(ws: WebSocket) -> None:
                 session_id=session.history.session_id if session.history else None,
                 show_captions=bool(cfg.get("show_captions", False)),
                 default_pause_grace_ms=int(cfg.get("default_pause_grace_ms") or 750),
+                thinking_mode=session.thinking_mode,
+                proactive_video=session.proactive_video,
+                standby=session.standby_active,
                 layers=session.layer_summary,
                 features=[
                     "adaptive_turn_policy",
@@ -691,6 +706,33 @@ async def realtime_voice_ws(ws: WebSocket) -> None:
                     source=str(frame.get("source") or "screen"),
                     active=bool(frame.get("active")),
                 )
+            elif frame_type == "session.prefs.update":
+                next_tm = frame.get("thinking_mode")
+                next_pv = frame.get("proactive_video")
+                next_cap = frame.get("show_captions")
+                updated_prefs = await session.update_live_preferences(
+                    thinking_mode=str(next_tm) if next_tm is not None else None,
+                    proactive_video=bool(next_pv) if next_pv is not None else None,
+                    show_captions=bool(next_cap) if next_cap is not None else None,
+                )
+                with suppress(Exception):
+                    from deeptutor.multi_user.context import get_current_user
+
+                    if get_current_user().is_admin:
+
+                        def _persist_prefs(cat: dict[str, Any]) -> None:
+                            svcs = cat.setdefault("services", {})
+                            rt_cfg = svcs.setdefault(REALTIME_VOICE_SERVICE_NAME, {})
+                            if isinstance(rt_cfg, dict):
+                                rt_cfg["thinking_mode"] = updated_prefs["thinking_mode"]
+                                rt_cfg["proactive_video"] = updated_prefs["proactive_video"]
+                                if "show_captions" in updated_prefs:
+                                    rt_cfg["show_captions"] = bool(updated_prefs["show_captions"])
+
+                        get_model_catalog_service().update(_persist_prefs)
+            elif frame_type == "mic.status":
+                # Keep-alive metadata frame; no-op when already tracked client-side
+                pass
             elif frame_type == "hint.next":
                 await session.reveal_next_hint()
             else:
