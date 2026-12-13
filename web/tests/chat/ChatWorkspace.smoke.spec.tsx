@@ -570,6 +570,7 @@ describe('ChatWorkspace smoke', () => {
       ],
     })
     renderWorkspace()
+    await screen.findByTestId('message-list')
     const composer = within(screen.getByTestId('composer'))
     const [earlier, later] = screen.getAllByRole('button', { name: 'Reply to this answer' })
     act(() => {
@@ -602,6 +603,7 @@ describe('ChatWorkspace smoke', () => {
     const answer: MessageItem = { id: 'earlier', role: 'assistant', content: 'First answer' }
     applyState({ sessionKey: 's-1', sessionId: 's-1', messages: [answer] })
     const view = renderWorkspace()
+    await screen.findByTestId('message-list')
     const composer = within(screen.getByTestId('composer'))
     const send = composer.getByRole('button', { name: 'Send' })
     fireEvent.click(screen.getByRole('button', { name: 'Reply to this answer' }))
@@ -628,6 +630,7 @@ describe('ChatWorkspace smoke', () => {
       messages: [{ id: 1, role: 'assistant', content: 'a'.repeat(MAX_QUOTE_LENGTH + 1) }],
     })
     const view = renderWorkspace()
+    await screen.findByTestId('message-list')
     const reply = screen.getByRole('button', { name: 'Reply to this answer' })
     fireEvent.click(reply)
     expect(notify).toHaveBeenCalledWith(
