@@ -61,7 +61,7 @@ from deeptutor.reading.models import (
 from deeptutor.services.file_io import atomic_write_text as _atomic_write
 from deeptutor.services.path_service import get_path_service
 from deeptutor.services.session.selection_grounding import rendered_markdown_text
-from deeptutor.utils.filenames import fit_filename_bytes
+from deeptutor.utils.filenames import file_mime_type, fit_filename_bytes
 
 logger = logging.getLogger(__name__)
 
@@ -369,7 +369,7 @@ class ReadingStore:
                 filename=display_name,
                 unit=extraction.unit,
                 unit_count=len(extraction.units),
-                mime=_guess_mime(display_name),
+                mime=file_mime_type(display_name),
                 title=extraction.title or Path(display_name).stem,
                 source_hash=material_id,
                 extractor=extraction.extractor,
@@ -1587,13 +1587,6 @@ def _safe_filename(name: str, *, fallback: str) -> str:
     fitted = fit_filename_bytes(stem + suffix, suffix=suffix)
     head = fitted[: len(fitted) - len(suffix)] if suffix else fitted
     return head.rstrip(". ") + suffix
-
-
-def _guess_mime(filename: str) -> str:
-    import mimetypes
-
-    mime, _ = mimetypes.guess_type(filename)
-    return mime or "application/octet-stream"
 
 
 __all__ = [
