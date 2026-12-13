@@ -4,6 +4,12 @@ import { describe, expect, it, vi } from "vitest";
 import RealtimeCoControlPanel from "@/features/realtime-stage/RealtimeCoControlPanel";
 import { injectStageBridge } from "@/features/realtime-stage/LiveHtmlSandbox";
 import {
+  VIDEO_KEEPALIVE_INTERVAL_MS,
+  VIDEO_SIGNATURE_COLS,
+  VIDEO_SIGNATURE_ROWS,
+  computeRgbaLumaSignature,
+  decideVideoFrameAction,
+  measureFrameSignatureDiff,
   resolveRealtimeWsUrl,
   useRealtimeStage,
   type RealtimeStageController,
@@ -49,6 +55,8 @@ function makeController(
     setShowCaptions: vi.fn(),
     thinkingMode: "auto",
     proactiveVideo: true,
+    teachingStyle: "adaptive",
+    pauseTolerance: "balanced",
     standbyActive: false,
     solverThinking: false,
     layers: {
@@ -336,5 +344,133 @@ describe("RealtimeCoControlPanel", () => {
         value: origWebSocket,
       });
     }
+  });
+
+  it("deduplicates static screen frames, catches localized formula edits, and upgrades settled frames to 1600px HD", () => {
+    const pixelCount = VIDEO_SIGNATURE_COLS * VIDEO_SIGNATURE_ROWS;
+    const makeSolidSig = (luma: number) => {
+      const rgba = new Uint8ClampedArray(pixelCount * 4);
+      for (let i = 0; i < pixelCount; i += 1) {
+        rgba[i * 4] = luma;
+        rgba[i * 4 + 1] = luma;
+        rgba[i * 4 + 2] = luma;
+        rgba[i * 4 + 3] = 255;
+      }
+      return computeRgbaLumaSignature(rgba, pixelCount);
+    };
+
+    const pageA = makeSolidSig(240);
+    const first = decideVideoFrameAction({
+      kind: "screen",
+      nowMs: 1000,
+      currentSig: pageA,
+      prevTickSig: null,
+      lastSentSig: null,
+      lastSentAtMs: 0,
+      lastSentWasPreview: false,
+      pendingChangeSinceMs: null,
+    });
+    expect(first.action).toBe("send_hd");
+    expect(first.maxEdge).toBe(1600);
+    expect(first.quality).toBe(0.84);
+
+    // Static page stays skipped until keepalive interval
+    const staticTick1 = decideVideoFrameAction({
+      kind: "screen",
+      nowMs: 2000,
+      currentSig: pageA,
+      prevTickSig: pageA,
+      lastSentSig: pageA,
+      lastSentAtMs: 1000,
+      lastSentWasPreview: false,
+      pendingChangeSinceMs: null,
+    });
+    expect(staticTick1.action).toBe("skip");
+
+    const staticTick10s = decideVideoFrameAction({
+      kind: "screen",
+      nowMs: 11_000,
+      currentSig: pageA,
+      prevTickSig: pageA,
+      lastSentSig: pageA,
+      lastSentAtMs: 1000,
+      lastSentWasPreview: false,
+      pendingChangeSinceMs: null,
+    });
+    expect(staticTick10s.action).toBe("skip");
+
+    const keepalive = decideVideoFrameAction({
+      kind: "screen",
+      nowMs: 1000 + VIDEO_KEEPALIVE_INTERVAL_MS,
+      currentSig: pageA,
+      prevTickSig: pageA,
+      lastSentSig: pageA,
+      lastSentAtMs: 1000,
+      lastSentWasPreview: false,
+      pendingChangeSinceMs: null,
+    });
+    expect(keepalive.action).toBe("send_hd");
+
+    // Localized formula edit (~1.4% of grid cells changed, settled) triggers HD update
+    const pageAEdited = new Uint8Array(pageA);
+    for (let i = 0; i < 8; i += 1) {
+      pageAEdited[i] = 180;
+    }
+    expect(measureFrameSignatureDiff(pageA, pageAEdited).changedRatio).toBeGreaterThan(0.01);
+    const localized = decideVideoFrameAction({
+      kind: "screen",
+      nowMs: 5000,
+      currentSig: pageAEdited,
+      prevTickSig: pageAEdited,
+      lastSentSig: pageA,
+      lastSentAtMs: 1000,
+      lastSentWasPreview: false,
+      pendingChangeSinceMs: null,
+    });
+    expect(localized.action).toBe("send_hd");
+    expect(localized.maxEdge).toBe(1600);
+
+    // Fast mid-scroll frames are suppressed initially, emit a preview after >=2.4s,
+    // and upgrade to 1600px HD immediately once settled (even if signature matches preview)
+    const scrollMid1 = makeSolidSig(140);
+    const scrollMid2 = makeSolidSig(80);
+    const scrollingEarly = decideVideoFrameAction({
+      kind: "screen",
+      nowMs: 6000,
+      currentSig: scrollMid1,
+      prevTickSig: pageAEdited,
+      lastSentSig: pageAEdited,
+      lastSentAtMs: 5000,
+      lastSentWasPreview: false,
+      pendingChangeSinceMs: null,
+    });
+    expect(scrollingEarly.action).toBe("skip");
+    expect(scrollingEarly.nextPendingChangeSinceMs).toBe(6000);
+
+    const scrollingLong = decideVideoFrameAction({
+      kind: "screen",
+      nowMs: 8500,
+      currentSig: scrollMid2,
+      prevTickSig: scrollMid1,
+      lastSentSig: pageAEdited,
+      lastSentAtMs: 5000,
+      lastSentWasPreview: false,
+      pendingChangeSinceMs: 6000,
+    });
+    expect(scrollingLong.action).toBe("send_preview");
+    expect(scrollingLong.maxEdge).toBe(960);
+
+    const settledAfterPreview = decideVideoFrameAction({
+      kind: "screen",
+      nowMs: 9200,
+      currentSig: scrollMid2,
+      prevTickSig: scrollMid2,
+      lastSentSig: scrollMid2,
+      lastSentAtMs: 8500,
+      lastSentWasPreview: true,
+      pendingChangeSinceMs: 8500,
+    });
+    expect(settledAfterPreview.action).toBe("send_hd");
+    expect(settledAfterPreview.maxEdge).toBe(1600);
   });
 });

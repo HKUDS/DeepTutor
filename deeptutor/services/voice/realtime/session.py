@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
+import hashlib
 import logging
 import time
 from typing import Any
@@ -45,6 +46,13 @@ class RealtimeVoiceSession:
         self.stage = stage or StageController()
         self.orchestrator = orchestrator or MultiLayerTeachingOrchestrator()
         self.history: RealtimeHistoryRecorder | None = None
+        self.learning_journal_store: Any = None
+        self.handoff_spoken_delay_s: float | None = None
+        self.isolated_profile: bool = False
+        self.teaching_style: str = "adaptive"  # "adaptive" | "lecture_first" | "socratic"
+        self.pause_tolerance: str = "balanced"  # "fast" | "balanced" | "patient"
+        self.persona_name: str = ""
+        self.custom_instruction: str = ""
         self.knowledge_bases: list[str] = []
         self.media_items: list[dict[str, Any]] = []
         self.latest_video_frame: dict[str, str] | None = None
@@ -63,6 +71,7 @@ class RealtimeVoiceSession:
         self.client_audio_playing: bool = False
         self.client_audio_until_ts: float = 0.0
         self._last_stage_frame_ts: float = 0.0
+        self._last_video_digest_by_source: dict[str, tuple[str, float]] = {}
 
         self._adapter: Any = None
         self._turn_seq: int = 0
@@ -259,7 +268,8 @@ class RealtimeVoiceSession:
         await self._send_json(self.stage.build_sandbox_event(action))
         if action.action == "handoff":
             await self.set_state(SessionState.WAITING_HANDOFF, reason="stage_handoff")
-            self._schedule_grace_hint()
+            if not self._schedule_spoken_handoff_hint():
+                self._schedule_grace_hint()
 
     async def emit_visualizer(
         self,
@@ -323,7 +333,7 @@ class RealtimeVoiceSession:
         if not cleaned or self._closed:
             return
         self._cancel_grace_timer()
-        await self._interrupt_active_turn(notify_client=False)
+        await self._interrupt_active_turn(notify_client=False, cancel_all_tools=True)
         self._turn_seq += 1
         seq = self._turn_seq
         await self.emit_transcript(cleaned, role="user", final=True, turn_id=seq)
@@ -334,6 +344,7 @@ class RealtimeVoiceSession:
     async def handle_video_status(self, *, source: str, active: bool) -> None:
         if self._closed:
             return
+        self._last_video_digest_by_source.pop(source, None)
         self.stage.set_video_feed_status(source=source, active=active)
         if self._adapter is not None and hasattr(self._adapter, "handle_video_status"):
             await self._adapter.handle_video_status(source=source, active=active, session=self)
@@ -349,18 +360,28 @@ class RealtimeVoiceSession:
             "data": b64_data,
             "source": source,
         }
+        now = time.monotonic()
         if source == "stage":
             self.stage.mark_visual_frame()
             # While user is actively screen-sharing or showing camera, avoid flooding the
             # single upstream video stream with whiteboard snapshots that overwrite their slides.
             if self.stage.snapshot.screen_share_active or self.stage.snapshot.camera_active:
                 return
-            now = time.monotonic()
             if self._last_stage_frame_ts > 0.0 and (now - self._last_stage_frame_ts) < 2.4:
                 return
-            self._last_stage_frame_ts = now
         elif source in {"screen", "camera"}:
             self.stage.set_video_feed_status(source=source, active=True)
+
+        digest = hashlib.blake2s(
+            b64_data.encode("ascii", errors="ignore"), digest_size=12
+        ).hexdigest()
+        prev = self._last_video_digest_by_source.get(source)
+        if prev is not None and prev[0] == digest and (now - prev[1]) < 24.0:
+            return
+        self._last_video_digest_by_source[source] = (digest, now)
+        if source == "stage":
+            self._last_stage_frame_ts = now
+
         if self._adapter is not None and hasattr(self._adapter, "handle_video_frame"):
             await self._adapter.handle_video_frame(clean_mime, b64_data, self)
 
@@ -370,9 +391,13 @@ class RealtimeVoiceSession:
         thinking_mode: str | None = None,
         proactive_video: bool | None = None,
         show_captions: bool | None = None,
+        teaching_style: str | None = None,
+        pause_tolerance: str | None = None,
     ) -> dict[str, Any]:
-        """Apply live teaching preferences (CoT mode / proactive video / captions) immediately."""
+        """Apply live teaching preferences (CoT / video / captions / style / pause tolerance)."""
         proactive_changed = False
+        style_changed = False
+        pause_changed = False
         if thinking_mode is not None:
             norm = str(thinking_mode).strip().lower()
             if norm in {"auto", "on", "off"}:
@@ -382,15 +407,36 @@ class RealtimeVoiceSession:
             if next_pv != self.proactive_video:
                 self.proactive_video = next_pv
                 proactive_changed = True
+        if teaching_style is not None:
+            norm_style = str(teaching_style).strip().lower()
+            if norm_style in {"adaptive", "lecture_first", "socratic"} and (
+                norm_style != self.teaching_style
+            ):
+                self.teaching_style = norm_style
+                style_changed = True
+        if pause_tolerance is not None:
+            norm_pause = str(pause_tolerance).strip().lower()
+            if norm_pause in {"fast", "balanced", "patient"} and (
+                norm_pause != self.pause_tolerance
+            ):
+                self.pause_tolerance = norm_pause
+                pause_changed = True
         if (
-            proactive_changed
+            (proactive_changed or style_changed or pause_changed)
             and self._adapter is not None
             and hasattr(self._adapter, "on_preferences_updated")
         ):
-            await self._adapter.on_preferences_updated(self, proactive_video_changed=True)
+            await self._adapter.on_preferences_updated(
+                self,
+                proactive_video_changed=proactive_changed,
+                teaching_style_changed=style_changed,
+                pause_tolerance_changed=pause_changed,
+            )
         payload: dict[str, Any] = {
             "thinking_mode": self.thinking_mode,
             "proactive_video": self.proactive_video,
+            "teaching_style": self.teaching_style,
+            "pause_tolerance": self.pause_tolerance,
         }
         if show_captions is not None:
             payload["show_captions"] = bool(show_captions)
@@ -440,7 +486,6 @@ class RealtimeVoiceSession:
     async def handle_audio_input(self, pcm_bytes: bytes) -> None:
         if self._closed or not pcm_bytes:
             return
-        self._cancel_grace_timer()
         if self._adapter is not None and hasattr(self._adapter, "handle_audio"):
             await self._adapter.handle_audio(pcm_bytes, self)
 
@@ -450,7 +495,7 @@ class RealtimeVoiceSession:
         self._cancel_grace_timer()
         record = self.stage.ingest_ui_event(event_name, payload)
         if not getattr(self._adapter, "handles_ui_events_natively", False):
-            await self._interrupt_active_turn(notify_client=False)
+            await self._interrupt_active_turn(notify_client=False, cancel_all_tools=True)
         self._turn_seq += 1
         seq = self._turn_seq
         if self._adapter is not None:
@@ -497,7 +542,11 @@ class RealtimeVoiceSession:
             await self.set_state(SessionState.LISTENING, reason="error_recovered")
 
     async def _interrupt_active_turn(
-        self, *, notify_client: bool, reason: str = "interrupted"
+        self,
+        *,
+        notify_client: bool,
+        reason: str = "interrupted",
+        cancel_all_tools: bool = False,
     ) -> tuple[int, int]:
         if notify_client and self.state in {
             SessionState.SPEAKING,
@@ -506,13 +555,47 @@ class RealtimeVoiceSession:
         }:
             await self.set_state(SessionState.INTERRUPTED, reason=reason)
         cleared_audio = self.clear_audio_queue()
-        cancelled_tools = await self.tool_bridge.cancel_active()
+        if cancel_all_tools:
+            cancelled_tools = await self.tool_bridge.cancel_active()
+        else:
+            cancelled_tools = await self.tool_bridge.cancel_on_barge_in()
         if self._turn_task is not None and not self._turn_task.done():
             self._turn_task.cancel()
             with suppress(asyncio.CancelledError):
                 await self._turn_task
         self._turn_task = None
         return cleared_audio, cancelled_tools
+
+    def _schedule_spoken_handoff_hint(self) -> bool:
+        if not self.turn_policy.allow_proactive_hint or self._adapter is None:
+            return False
+        get_arbiter = getattr(self._adapter, "_get_commentary", None)
+        if not callable(get_arbiter):
+            return False
+        arbiter = get_arbiter(self)
+        if not hasattr(arbiter, "enter_handoff"):
+            return False
+
+        async def _supply_hint() -> str | None:
+            hint = await self.reveal_next_hint()
+            if hint is None:
+                fallback = "不着急，可以按你的直觉先拖一下滑块或说说你的想法。"
+                await self._send_json(
+                    make_event(
+                        "hint.triggered",
+                        level=1,
+                        text=fallback,
+                        pause_grace_ms=self.turn_policy.pause_grace_ms,
+                    )
+                )
+                return fallback
+            return hint
+
+        arbiter.enter_handoff(
+            hint_supplier=_supply_hint,
+            delay_s=self.handoff_spoken_delay_s,
+        )
+        return True
 
     def _cancel_grace_timer(self) -> None:
         if self._grace_task is not None and not self._grace_task.done():
@@ -570,7 +653,7 @@ class RealtimeVoiceSession:
         if self._bg_stage_tasks:
             await asyncio.gather(*list(self._bg_stage_tasks), return_exceptions=True)
             self._bg_stage_tasks.clear()
-        await self._interrupt_active_turn(notify_client=False)
+        await self._interrupt_active_turn(notify_client=False, cancel_all_tools=True)
         if self._audio_pump_task is not None and not self._audio_pump_task.done():
             self._audio_pump_task.cancel()
             with suppress(asyncio.CancelledError):

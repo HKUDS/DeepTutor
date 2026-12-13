@@ -15,6 +15,7 @@ class StageStateSnapshot:
 
     scene_id: str = ""
     owner: str = "idle"  # "ai" | "user" | "idle"
+    handoff_prompt: str = ""
     sandbox_mounted: bool = False
     params: dict[str, Any] = field(default_factory=dict)
     overlay: dict[str, Any] | None = None
@@ -45,6 +46,7 @@ class StageController:
                 self.snapshot.scene_id = action.scene_id or self.snapshot.scene_id or "default"
                 self.snapshot.sandbox_mounted = True
                 self.snapshot.owner = "ai"
+                self.snapshot.handoff_prompt = ""
                 self.snapshot.live_dom = {
                     "mounted": True,
                     "empty": False,
@@ -55,18 +57,23 @@ class StageController:
             self.snapshot.sandbox_mounted = False
             self.snapshot.live_dom = {}
             self.snapshot.owner = "idle"
+            self.snapshot.handoff_prompt = ""
         elif action.action == "operate":
             self.snapshot.owner = "ai"
+            self.snapshot.handoff_prompt = ""
         elif action.action == "patch":
             self.snapshot.owner = "ai"
+            self.snapshot.handoff_prompt = ""
             if isinstance(action.patch.get("params"), dict):
                 self.snapshot.params.update(action.patch["params"])
         elif action.action == "call":
             self.snapshot.owner = "ai"
+            self.snapshot.handoff_prompt = ""
             if isinstance(action.args, dict):
                 self.snapshot.params.update(action.args)
         elif action.action == "handoff":
             self.snapshot.owner = "user"
+            self.snapshot.handoff_prompt = str(action.prompt or "").strip()
         event = make_event("stage.sandbox", **payload)
         self._record("stage.sandbox", payload)
         return event
@@ -90,6 +97,7 @@ class StageController:
     def ingest_ui_event(self, event_name: str, payload: dict[str, Any]) -> dict[str, Any]:
         """Update local stage state when the learner interacts with the stage."""
         self.snapshot.owner = "user"
+        self.snapshot.handoff_prompt = ""
         if isinstance(payload, dict):
             for key, value in payload.items():
                 if key in {

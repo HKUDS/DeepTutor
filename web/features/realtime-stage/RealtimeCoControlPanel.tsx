@@ -39,6 +39,7 @@ export default function RealtimeCoControlPanel({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const [dismissedCaptionKey, setDismissedCaptionKey] = useState("");
+  const [dismissedHint, setDismissedHint] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const docInputRef = useRef<HTMLInputElement | null>(null);
@@ -61,12 +62,15 @@ export default function RealtimeCoControlPanel({
     showCaptions,
     thinkingMode,
     proactiveVideo,
+    teachingStyle,
+    pauseTolerance,
     standbyActive,
     solverThinking,
     layers,
     layerActivity,
     stageBuildingTopic,
     handoffPrompt,
+    activeHint,
     lastError,
     sendText,
     sendUiEvent,
@@ -241,6 +245,64 @@ export default function RealtimeCoControlPanel({
                 </p>
               </div>
 
+              <div className="border-t border-[var(--border)]/70 pt-2.5">
+                <div className="mb-1.5 text-[11px] font-medium text-[var(--muted-foreground)]">
+                  个人授课风格
+                </div>
+                <div className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--secondary)]/80 p-1">
+                  {(
+                    [
+                      ["adaptive", "自适应"],
+                      ["lecture_first", "先讲透"],
+                      ["socratic", "启发追问"],
+                    ] as const
+                  ).map(([val, label]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      data-testid={`teaching-style-${val}`}
+                      onClick={() => updateLivePrefs({ teachingStyle: val })}
+                      className={`rounded-lg py-1 text-[11.5px] font-medium transition-colors ${
+                        teachingStyle === val
+                          ? "bg-[var(--card)] text-[var(--primary)] shadow-sm"
+                          : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-1.5 text-[11px] font-medium text-[var(--muted-foreground)]">
+                  思考停顿容忍
+                </div>
+                <div className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--secondary)]/80 p-1">
+                  {(
+                    [
+                      ["fast", "灵敏快答"],
+                      ["balanced", "均衡"],
+                      ["patient", "耐心思考"],
+                    ] as const
+                  ).map(([val, label]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      data-testid={`pause-tolerance-${val}`}
+                      onClick={() => updateLivePrefs({ pauseTolerance: val })}
+                      className={`rounded-lg py-1 text-[11.5px] font-medium transition-colors ${
+                        pauseTolerance === val
+                          ? "bg-[var(--card)] text-[var(--primary)] shadow-sm"
+                          : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <div className="flex items-center justify-between gap-2 border-t border-[var(--border)]/70 pt-2.5">
                 <div className="min-w-0">
                   <div className="text-[12px] font-medium text-[var(--foreground)]">
@@ -390,6 +452,23 @@ export default function RealtimeCoControlPanel({
           onAutoOverlay={applyLocalOverlay}
         />
         <StageOverlaySvg overlay={overlay} />
+        {activeHint && dismissedHint !== activeHint ? (
+          <div
+            data-testid="stage-active-hint"
+            className="absolute bottom-14 left-1/2 z-20 flex max-w-[min(560px,calc(100%-32px))] -translate-x-1/2 items-center gap-2 rounded-full border border-amber-500/35 bg-[var(--card)]/95 px-4 py-1.5 text-[12.5px] font-medium text-[var(--foreground)] shadow-md backdrop-blur-sm"
+          >
+            <span className="shrink-0 font-semibold text-amber-600 dark:text-amber-400">小提示：</span>
+            <span className="truncate">{activeHint}</span>
+            <button
+              type="button"
+              aria-label="关闭提示"
+              onClick={() => setDismissedHint(activeHint)}
+              className="ml-1 shrink-0 rounded-full p-0.5 text-[var(--muted-foreground)] hover:bg-[var(--muted)]"
+            >
+              ×
+            </button>
+          </div>
+        ) : null}
         {handoffPrompt ? (
           <div
             data-testid="stage-handoff-banner"

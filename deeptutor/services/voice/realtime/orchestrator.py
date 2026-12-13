@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from collections.abc import Callable
 from contextlib import suppress
 import copy
 from dataclasses import replace as dataclass_replace
@@ -272,6 +273,71 @@ def _fast_local_kb_scan(kb_dir: Path, query: str, max_chars: int = 1400) -> str:
         if total >= max_chars:
             break
     return "\n".join(merged)[:max_chars]
+
+
+def build_learner_profile_snippet(session: RealtimeVoiceSession | None = None) -> str:
+    """Build a per-learner personalization snippet from journal, persona, custom note, and KBs."""
+    lines: list[str] = []
+    ui_settings: dict[str, Any] = {}
+    if session is None or not getattr(session, "isolated_profile", False):
+        with suppress(Exception):
+            from deeptutor.services.settings.interface_settings import get_ui_settings
+
+            ui_settings = get_ui_settings()
+
+    with suppress(Exception):
+        store = getattr(session, "learning_journal_store", None) if session is not None else None
+        if store is None:
+            from deeptutor.services.learning_journal import get_learning_journal_store
+
+            store = get_learning_journal_store()
+        journal = store.load()
+        if not journal.is_empty():
+            if not journal.mission.is_empty():
+                topic = journal.mission.topic
+                why = journal.mission.why
+                lines.append(f"- 当前学习目标：{topic}{f'（{why}）' if why else ''}")
+            if not journal.last_session.is_empty():
+                if journal.last_session.next_focus:
+                    lines.append(f"- 上次停在/待巩固：{journal.last_session.next_focus}")
+                elif journal.last_session.summary:
+                    lines.append(f"- 上次摘要：{journal.last_session.summary[:180]}")
+            if journal.records:
+                recent = [
+                    f"{r.title or '记录'}：{r.insight[:100]}"
+                    for r in reversed(journal.records[-4:])
+                ]
+                lines.append("- 最近学习记录：" + "；".join(recent))
+
+    persona_name = str(
+        (getattr(session, "persona_name", "") if session is not None else "")
+        or ui_settings.get("voice_persona")
+        or ""
+    ).strip()
+    if persona_name:
+        with suppress(Exception):
+            from deeptutor.services.persona.service import get_persona_service
+
+            detail = get_persona_service().get_persona(persona_name)
+            body = str(detail.content or "").strip()
+            if body:
+                lines.append(f"- 个人导师人设（{detail.name}）：{body[:480]}")
+
+    custom_note = str(
+        (getattr(session, "custom_instruction", "") if session is not None else "")
+        or ui_settings.get("voice_custom_instruction")
+        or ""
+    ).strip()
+    if custom_note:
+        lines.append(f"- 学习者自定义偏好：{custom_note[:400]}")
+
+    with suppress(Exception):
+        ready_kbs = sorted(_discover_ready_kb_dirs().keys())
+        if ready_kbs:
+            lines.append(f"- 已挂载本地知识库：{'、'.join(ready_kbs)}")
+
+    text = "\n".join(lines).strip()
+    return text[:1100]
 
 
 def resolve_layer_summary(catalog: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
@@ -670,28 +736,86 @@ class MultiLayerTeachingOrchestrator:
         goal: str = "",
         preferred_scene: str = "",
         enable_thinking: bool | None = None,
+        stale_check: Callable[[], bool] | None = None,
     ) -> dict[str, Any]:
-        """Run Layer 2 (stage dispatch) and Layer 3 (problem solver + KB + hints) in parallel."""
-        dispatcher_task = asyncio.create_task(
-            self._run_stage_dispatcher(
-                session,
-                topic=topic,
-                learner_question=learner_question,
-                goal=goal,
-                preferred_scene=preferred_scene,
+        """Mount the central stage immediately without blocking on slow Layer 3 thinking."""
+        thinker_task: asyncio.Task[dict[str, Any]] | None = None
+        if enable_thinking is True:
+            thinker_task = asyncio.create_task(
+                self._run_deep_thinker(
+                    session,
+                    topic=topic,
+                    learner_question=learner_question,
+                    goal=goal,
+                    enable_thinking=True,
+                ),
+                name=f"bg-thinker:{topic[:20]}",
             )
+
+        stage_result = await self._run_stage_dispatcher(
+            session,
+            topic=topic,
+            learner_question=learner_question,
+            goal=goal,
+            preferred_scene=preferred_scene,
+            stale_check=stale_check,
         )
-        thinker_task = asyncio.create_task(
-            self._run_deep_thinker(
-                session,
-                topic=topic,
-                learner_question=learner_question,
-                goal=goal,
-                enable_thinking=enable_thinking,
-            )
-        )
-        stage_result, thinker_result = await asyncio.gather(dispatcher_task, thinker_task)
+
+        thinker_result: dict[str, Any] = {
+            "model": "on_demand",
+            "thinking_used": False,
+            "verified_points": "",
+            "common_pitfall": "",
+            "unlocked_hint_l1": "",
+            "locked_hint_levels": 0,
+            "talker_guidance": "",
+            "kb_used": False,
+            "matched_kbs": [],
+            "kb_excerpt": "",
+        }
+        if thinker_task is not None:
+            done, _ = await asyncio.wait({thinker_task}, timeout=0.6)
+            if done:
+                with suppress(Exception):
+                    thinker_result = thinker_task.result()
+            else:
+                # Let Layer 3 finish asynchronously without delaying voice onset.
+                async def _deliver_late_thinker(task: asyncio.Task[dict[str, Any]]) -> None:
+                    try:
+                        res = await task
+                    except asyncio.CancelledError:
+                        return
+                    except Exception:  # noqa: BLE001
+                        return
+                    if session._closed or (stale_check is not None and stale_check()):
+                        return
+                    adapter = getattr(session, "_adapter", None)
+                    if adapter is not None and hasattr(adapter, "inject_silent_context"):
+                        vp = str(res.get("verified_points") or "").strip()
+                        pit = str(res.get("common_pitfall") or "").strip()
+                        if vp or pit:
+                            note = f"[后台核验补充：{vp[:220]}{f'；易错点：{pit[:120]}' if pit else ''}]"
+                            with suppress(Exception):
+                                await adapter.inject_silent_context(session, note)
+
+                bg = asyncio.create_task(_deliver_late_thinker(thinker_task))
+                session._bg_stage_tasks.add(bg)
+                bg.add_done_callback(session._bg_stage_tasks.discard)
+                thinker_result["status"] = "running_in_background"
+
         stage_ok = bool(stage_result.get("mounted"))
+        if stage_ok and len(session.hint_ladder) < 2:
+            session.set_hint_ladder(
+                [
+                    f"L1: 先观察“{topic}”白板上的核心变量，试着拖动滑块看读数怎么变。",
+                    "L2: 对比变量增大和减小时关键量的变化方向，找出转折点或临界位置。",
+                    "L3: 把你观察到的趋势和对应关系用一句话总结出来。",
+                ],
+                unlock_level=1,
+            )
+            thinker_result.setdefault("unlocked_hint_l1", session.hint_ladder[0])
+            if not thinker_result.get("unlocked_hint_l1"):
+                thinker_result["unlocked_hint_l1"] = session.hint_ladder[0]
         payload: dict[str, Any] = {
             "ok": stage_ok,
             "mounted": stage_ok,
@@ -699,6 +823,8 @@ class MultiLayerTeachingOrchestrator:
             "stage": stage_result,
             "thinker": thinker_result,
         }
+        if stage_result.get("superseded"):
+            payload["superseded"] = True
         if not stage_ok and stage_result.get("error"):
             payload["error"] = stage_result["error"]
         return payload
@@ -710,6 +836,7 @@ class MultiLayerTeachingOrchestrator:
         question: str,
         topic: str = "",
         enable_thinking: bool | None = None,
+        include_variation: bool = False,
     ) -> dict[str, Any]:
         """Consult the problem-solving model without rebuilding the central stage."""
         clean_q = str(question or "").strip()
@@ -718,8 +845,13 @@ class MultiLayerTeachingOrchestrator:
             session,
             topic=clean_topic,
             learner_question=clean_q or clean_topic,
-            goal="核验关键推导步骤并准备渐进式引导（不提前剧透最终答案）",
+            goal=(
+                "核验关键推导步骤、准备渐进式引导，并附带一道匹配当前学习者水平的同考点变式微测验（不提前剧透最终答案）"
+                if include_variation
+                else "核验关键推导步骤并准备渐进式引导（不提前剧透最终答案）"
+            ),
             enable_thinking=enable_thinking,
+            include_variation=include_variation,
         )
         return {"ok": True, **result}
 
@@ -731,6 +863,7 @@ class MultiLayerTeachingOrchestrator:
         learner_question: str,
         goal: str,
         preferred_scene: str,
+        stale_check: Callable[[], bool] | None = None,
     ) -> dict[str, Any]:
         preset_match = resolve_preset_scene(
             preferred_scene,
@@ -738,6 +871,13 @@ class MultiLayerTeachingOrchestrator:
             learner_question=learner_question,
         )
         if preset_match is not None:
+            if stale_check is not None and stale_check():
+                return {
+                    "mounted": False,
+                    "superseded": True,
+                    "scene_id": "",
+                    "visual_summary": None,
+                }
             canonical_scene_id, preset_html, controls = preset_match
             await session.emit_sandbox(
                 StageSandboxAction(action="mount", scene_id=canonical_scene_id, html=preset_html)
@@ -791,7 +931,7 @@ class MultiLayerTeachingOrchestrator:
             '1. 主文字与公式必须用 `fill="var(--dt-ink)"`，次要说明用 `fill="var(--dt-muted)"`，坐标轴/辅助虚线用 `stroke="var(--v-axis)"`，结构填充用 `var(--v-gray-fill)`；严禁硬编码 `#000`/`#333`/`#fff`/`black`/`white`；语义彩色严格用 `var(--v-coral)`、`var(--v-blue)`、`var(--v-teal)`、`var(--v-amber)`、`var(--v-purple)`；\n'
             "2. 多条曲线/矢量同图时，每条曲线标题必须与该曲线 `stroke` 使用完全相同的语义色变量并紧靠曲线；\n"
             "3. SVG 坐标严格落在 `x=24..696, y=24..376` 安全区内，带 `<defs><marker>` 矢量箭头，物理装置必须画具象轮廓（斜面楔块+物块、悬挂横梁+绳结+重物、带轮小车等），受力分解满足精确三角正交几何关系；\n"
-            "4. **所有 `<input type=\"range\">` 必须在 `<script>` 中绑定 `input` 事件实时重绘 SVG 与 `<output>` 读数**，并在 `change` 事件调用 `window.stage && window.stage.emit('control_changed', {...})`（首次初始化绘制严禁调用 `stage.emit`）；严禁外部 CDN。"
+            "4. **每个核心自变量必须提供带清晰中文 `<label>` 和 `<output>` 实时读数的 `<input type=\"range\">`，并绑定 `input` 事件实时重绘 SVG 与 `<output>` 读数**，在 `change` 事件调用 `window.stage && window.stage.emit('control_changed', {...})`（首次初始化绘制严禁调用 `stage.emit`）；严禁外部 CDN。"
         )
         system_prompt = (
             "你是 DeepTutor Layer 2 学术编辑风互动白板生成器。严格套用 `.wb-shell` / `.wb-header` / `.wb-canvas` / `.wb-dock` "
@@ -876,6 +1016,15 @@ class MultiLayerTeachingOrchestrator:
                 "visual_summary": None,
             }
 
+        if stale_check is not None and stale_check():
+            return {
+                "mounted": False,
+                "superseded": True,
+                "scene_id": "",
+                "model": model_name,
+                "visual_summary": None,
+            }
+
         self._stage_seq += 1
         scene_id = f"stage_{self._stage_seq}_{uuid4().hex[:6]}"
         visual_summary = _summarize_stage_html(generated_html)
@@ -907,6 +1056,7 @@ class MultiLayerTeachingOrchestrator:
         learner_question: str,
         goal: str,
         enable_thinking: bool | None = None,
+        include_variation: bool = False,
     ) -> dict[str, Any]:
         use_cot = resolve_effective_thinking(
             thinking_mode=getattr(session, "thinking_mode", "auto"),
@@ -949,6 +1099,12 @@ class MultiLayerTeachingOrchestrator:
                             thinking=use_cot,
                         )
                     )
+                    variation_fields = (
+                        '  "variation_question": "一道紧扣学习者当前水平与知识库范围的同考点简短口头变式练习题干",\n'
+                        '  "variation_answer_locked": "变式题的标准答案与关键一步（仅供老师核对，切勿提前剧透）",\n'
+                        if include_variation
+                        else ""
+                    )
                     prompt = (
                         f"主题：{topic}\n"
                         f"学生问题：{learner_question}\n"
@@ -961,6 +1117,7 @@ class MultiLayerTeachingOrchestrator:
                         '  "common_pitfall": "学生常见易错点",\n'
                         '  "hint_ladder": ["L1: 观察切入点", "L2: 核心方法提示", "L3: 半步关键提示", "L4: 完整结论"],\n'
                         '  "talker_guidance": "给实时语音前台的当前引导建议（切勿剧透 L4 答案）",\n'
+                        f"{variation_fields}"
                         '  "recommended_pause_grace_ms": 1600\n'
                         "}"
                     )
@@ -1033,7 +1190,7 @@ class MultiLayerTeachingOrchestrator:
                 thinking=use_cot,
             )
         )
-        return {
+        result_payload: dict[str, Any] = {
             "model": model_name,
             "thinking_used": use_cot,
             "verified_points": str((parsed or {}).get("verified_points") or ""),
@@ -1048,6 +1205,14 @@ class MultiLayerTeachingOrchestrator:
             "matched_kbs": kb_info["matched_kbs"],
             "kb_excerpt": kb_info["snippets"][:900],
         }
+        if include_variation:
+            result_payload["variation_question"] = str(
+                (parsed or {}).get("variation_question") or ""
+            )
+            result_payload["variation_answer_locked"] = str(
+                (parsed or {}).get("variation_answer_locked") or ""
+            )
+        return result_payload
 
     async def search_textbook_kb(
         self,
@@ -1111,6 +1276,7 @@ __all__ = [
     "MultiLayerTeachingOrchestrator",
     "build_document_stage_html",
     "build_image_stage_html",
+    "build_learner_profile_snippet",
     "infer_need_deep_thinking",
     "infer_target_kbs",
     "match_subject",

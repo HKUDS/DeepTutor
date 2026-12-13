@@ -184,8 +184,35 @@ def _enumerate_llm_choices(catalog: dict[str, Any]) -> list[dict[str, str]]:
     return choices
 
 
+def _read_personal_voice_prefs() -> dict[str, str]:
+    """Read per-user realtime voice tutor preferences from the caller's interface.json."""
+    teaching_style = "adaptive"
+    pause_tolerance = "balanced"
+    persona = ""
+    custom_instruction = ""
+    with suppress(Exception):
+        from deeptutor.services.settings.interface_settings import get_ui_settings
+
+        ui = get_ui_settings()
+        raw_style = str(ui.get("voice_teaching_style") or "adaptive").strip().lower()
+        if raw_style in {"adaptive", "lecture_first", "socratic"}:
+            teaching_style = raw_style
+        raw_pause = str(ui.get("voice_pause_tolerance") or "balanced").strip().lower()
+        if raw_pause in {"fast", "balanced", "patient"}:
+            pause_tolerance = raw_pause
+        persona = str(ui.get("voice_persona") or "").strip()
+        custom_instruction = str(ui.get("voice_custom_instruction") or "").strip()
+    return {
+        "teaching_style": teaching_style,
+        "pause_tolerance": pause_tolerance,
+        "persona": persona,
+        "custom_instruction": custom_instruction,
+    }
+
+
 def _build_realtime_config_payload(catalog: dict[str, Any]) -> dict[str, Any]:
     cfg = get_realtime_voice_config(catalog)
+    personal = _read_personal_voice_prefs()
     services = catalog.get("services") if isinstance(catalog, dict) else {}
     raw_rt = (services or {}).get(REALTIME_VOICE_SERVICE_NAME) or {}
     profiles = [p for p in (raw_rt.get("profiles") or []) if isinstance(p, dict)]
@@ -218,6 +245,8 @@ def _build_realtime_config_payload(catalog: dict[str, Any]) -> dict[str, Any]:
             "default_pause_grace_ms": int(cfg.get("default_pause_grace_ms") or 750),
             "thinking_mode": str(cfg.get("thinking_mode") or "auto"),
             "proactive_video": bool(cfg.get("proactive_video", True)),
+            "teaching_style": personal["teaching_style"],
+            "pause_tolerance": personal["pause_tolerance"],
             "models": models,
         },
         "layer_assignments": {
@@ -544,10 +573,15 @@ async def realtime_voice_ws(ws: WebSocket) -> None:
 
     catalog = get_model_catalog_service().load()
     cfg = get_realtime_voice_config(catalog)
+    personal = _read_personal_voice_prefs()
     session = RealtimeVoiceSession(send_json=safe_send_json, send_audio=safe_send_audio)
     session.layer_summary = resolve_layer_summary(catalog)
     session.thinking_mode = str(cfg.get("thinking_mode") or "auto")
     session.proactive_video = bool(cfg.get("proactive_video", True))
+    session.teaching_style = personal["teaching_style"]
+    session.pause_tolerance = personal["pause_tolerance"]
+    session.persona_name = personal["persona"]
+    session.custom_instruction = personal["custom_instruction"]
     await session.bind_context(
         session_id=session_id,
         workspace_id=workspace_id,
@@ -583,6 +617,8 @@ async def realtime_voice_ws(ws: WebSocket) -> None:
                 default_pause_grace_ms=int(cfg.get("default_pause_grace_ms") or 750),
                 thinking_mode=session.thinking_mode,
                 proactive_video=session.proactive_video,
+                teaching_style=session.teaching_style,
+                pause_tolerance=session.pause_tolerance,
                 standby=session.standby_active,
                 layers=session.layer_summary,
                 features=[
@@ -710,11 +746,30 @@ async def realtime_voice_ws(ws: WebSocket) -> None:
                 next_tm = frame.get("thinking_mode")
                 next_pv = frame.get("proactive_video")
                 next_cap = frame.get("show_captions")
+                next_style = frame.get("teaching_style")
+                next_pause = frame.get("pause_tolerance")
                 updated_prefs = await session.update_live_preferences(
                     thinking_mode=str(next_tm) if next_tm is not None else None,
                     proactive_video=bool(next_pv) if next_pv is not None else None,
                     show_captions=bool(next_cap) if next_cap is not None else None,
+                    teaching_style=str(next_style) if next_style is not None else None,
+                    pause_tolerance=str(next_pause) if next_pause is not None else None,
                 )
+                if next_style is not None or next_pause is not None:
+                    with suppress(Exception):
+                        from deeptutor.services.settings.interface_settings import (
+                            update_ui_settings,
+                        )
+
+                        personal_patch: dict[str, Any] = {}
+                        if next_style is not None:
+                            personal_patch["voice_teaching_style"] = updated_prefs["teaching_style"]
+                        if next_pause is not None:
+                            personal_patch["voice_pause_tolerance"] = updated_prefs[
+                                "pause_tolerance"
+                            ]
+                        if personal_patch:
+                            update_ui_settings(personal_patch)
                 with suppress(Exception):
                     from deeptutor.multi_user.context import get_current_user
 

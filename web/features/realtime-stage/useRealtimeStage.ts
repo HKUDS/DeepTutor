@@ -161,6 +161,170 @@ function readFileAsBase64(file: File): Promise<string> {
   });
 }
 
+export const VIDEO_SIGNATURE_COLS = 32;
+export const VIDEO_SIGNATURE_ROWS = 18;
+export const VIDEO_KEEPALIVE_INTERVAL_MS = 25_000;
+
+export function computeRgbaLumaSignature(
+  rgba: Uint8ClampedArray | Uint8Array,
+  pixelCount = VIDEO_SIGNATURE_COLS * VIDEO_SIGNATURE_ROWS,
+): Uint8Array {
+  const count = Math.min(pixelCount, Math.floor(rgba.length / 4));
+  const out = new Uint8Array(count);
+  for (let i = 0; i < count; i += 1) {
+    const o = i * 4;
+    out[i] = (77 * rgba[o] + 150 * rgba[o + 1] + 29 * rgba[o + 2]) >> 8;
+  }
+  return out;
+}
+
+export function measureFrameSignatureDiff(
+  a: Uint8Array,
+  b: Uint8Array,
+): { mad: number; changedRatio: number } {
+  if (a.length === 0 || a.length !== b.length) {
+    return { mad: 1, changedRatio: 1 };
+  }
+  let totalAbsDiff = 0;
+  let changedCells = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    const absDiff = Math.abs(a[i] - b[i]);
+    totalAbsDiff += absDiff;
+    if (absDiff >= 12) {
+      changedCells += 1;
+    }
+  }
+  return {
+    mad: totalAbsDiff / (a.length * 255),
+    changedRatio: changedCells / a.length,
+  };
+}
+
+export interface VideoFrameDecisionInput {
+  kind: "camera" | "screen";
+  nowMs: number;
+  currentSig: Uint8Array;
+  prevTickSig: Uint8Array | null;
+  lastSentSig: Uint8Array | null;
+  lastSentAtMs: number;
+  lastSentWasPreview: boolean;
+  pendingChangeSinceMs: number | null;
+}
+
+export interface VideoFrameDecision {
+  action: "skip" | "send_preview" | "send_hd";
+  maxEdge: number;
+  quality: number;
+  nextPendingChangeSinceMs: number | null;
+}
+
+export function decideVideoFrameAction(
+  input: VideoFrameDecisionInput,
+): VideoFrameDecision {
+  const {
+    kind,
+    nowMs,
+    currentSig,
+    prevTickSig,
+    lastSentSig,
+    lastSentAtMs,
+    lastSentWasPreview,
+    pendingChangeSinceMs,
+  } = input;
+  const hdMaxEdge = kind === "screen" ? 1600 : 1088;
+  const hdQuality = kind === "screen" ? 0.84 : 0.78;
+  const previewMaxEdge = kind === "screen" ? 960 : 768;
+  const previewQuality = kind === "screen" ? 0.7 : 0.68;
+
+  if (!lastSentSig) {
+    return {
+      action: "send_hd",
+      maxEdge: hdMaxEdge,
+      quality: hdQuality,
+      nextPendingChangeSinceMs: null,
+    };
+  }
+
+  const diffFromSent = measureFrameSignatureDiff(currentSig, lastSentSig);
+  const hasChanged = diffFromSent.mad >= 0.007 || diffFromSent.changedRatio >= 0.01;
+  const tickDiff = prevTickSig
+    ? measureFrameSignatureDiff(currentSig, prevTickSig)
+    : { mad: 0, changedRatio: 0 };
+  const isMoving =
+    kind === "screen"
+      ? tickDiff.mad >= 0.025 || tickDiff.changedRatio >= 0.08
+      : tickDiff.mad >= 0.045 || tickDiff.changedRatio >= 0.16;
+
+  if (!isMoving && lastSentWasPreview) {
+    return {
+      action: "send_hd",
+      maxEdge: hdMaxEdge,
+      quality: hdQuality,
+      nextPendingChangeSinceMs: null,
+    };
+  }
+
+  if (!hasChanged) {
+    if (nowMs - lastSentAtMs >= VIDEO_KEEPALIVE_INTERVAL_MS) {
+      return {
+        action: "send_hd",
+        maxEdge: hdMaxEdge,
+        quality: hdQuality,
+        nextPendingChangeSinceMs: null,
+      };
+    }
+    return {
+      action: "skip",
+      maxEdge: hdMaxEdge,
+      quality: hdQuality,
+      nextPendingChangeSinceMs: null,
+    };
+  }
+
+  if (!isMoving) {
+    return {
+      action: "send_hd",
+      maxEdge: hdMaxEdge,
+      quality: hdQuality,
+      nextPendingChangeSinceMs: null,
+    };
+  }
+
+  const changeStart = pendingChangeSinceMs ?? nowMs;
+  if (nowMs - changeStart >= 2400 && nowMs - lastSentAtMs >= 2400) {
+    return {
+      action: "send_preview",
+      maxEdge: previewMaxEdge,
+      quality: previewQuality,
+      nextPendingChangeSinceMs: nowMs,
+    };
+  }
+  return {
+    action: "skip",
+    maxEdge: previewMaxEdge,
+    quality: previewQuality,
+    nextPendingChangeSinceMs: changeStart,
+  };
+}
+
+function sampleVideoLumaSignature(
+  videoEl: HTMLVideoElement,
+  scratchCanvas: HTMLCanvasElement,
+): Uint8Array | null {
+  if (!videoEl.videoWidth || !videoEl.videoHeight) return null;
+  scratchCanvas.width = VIDEO_SIGNATURE_COLS;
+  scratchCanvas.height = VIDEO_SIGNATURE_ROWS;
+  const ctx = scratchCanvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return null;
+  try {
+    ctx.drawImage(videoEl, 0, 0, VIDEO_SIGNATURE_COLS, VIDEO_SIGNATURE_ROWS);
+    const img = ctx.getImageData(0, 0, VIDEO_SIGNATURE_COLS, VIDEO_SIGNATURE_ROWS);
+    return computeRgbaLumaSignature(img.data);
+  } catch {
+    return null;
+  }
+}
+
 function captureVideoStreamJpeg(
   videoEl: HTMLVideoElement,
   maxEdge = 768,
@@ -177,6 +341,8 @@ function captureVideoStreamJpeg(
   canvas.height = targetH;
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
   ctx.drawImage(videoEl, 0, 0, targetW, targetH);
   const dataUrl = canvas.toDataURL("image/jpeg", quality);
   const idx = dataUrl.indexOf(",");
@@ -206,6 +372,8 @@ export interface RealtimeStageController {
   setShowCaptions: (next: boolean) => void;
   thinkingMode: "auto" | "on" | "off";
   proactiveVideo: boolean;
+  teachingStyle: "adaptive" | "lecture_first" | "socratic";
+  pauseTolerance: "fast" | "balanced" | "patient";
   standbyActive: boolean;
   solverThinking: boolean;
   layers: RealtimeLayerInfo;
@@ -237,11 +405,15 @@ export interface RealtimeStageController {
     thinkingMode?: "auto" | "on" | "off";
     proactiveVideo?: boolean;
     showCaptions?: boolean;
+    teachingStyle?: "adaptive" | "lecture_first" | "socratic";
+    pauseTolerance?: "fast" | "balanced" | "patient";
   }) => void;
   refreshConfig: (next?: {
     showCaptions?: boolean;
     thinkingMode?: "auto" | "on" | "off";
     proactiveVideo?: boolean;
+    teachingStyle?: "adaptive" | "lecture_first" | "socratic";
+    pauseTolerance?: "fast" | "balanced" | "patient";
     layers?: RealtimeLayerInfo;
   }) => void;
 }
@@ -288,6 +460,22 @@ export function useRealtimeStage(
   const pipWindowRef = useRef<Window | null>(null);
   const seededAttachmentsRef = useRef(false);
   const lastStageVisualSentRef = useRef(0);
+  const lastStageVisualB64Ref = useRef("");
+  const videoDedupRef = useRef<{
+    scratchCanvas: HTMLCanvasElement | null;
+    prevTickSig: Uint8Array | null;
+    lastSentSig: Uint8Array | null;
+    lastSentAtMs: number;
+    lastSentWasPreview: boolean;
+    pendingChangeSinceMs: number | null;
+  }>({
+    scratchCanvas: null,
+    prevTickSig: null,
+    lastSentSig: null,
+    lastSentAtMs: 0,
+    lastSentWasPreview: false,
+    pendingChangeSinceMs: null,
+  });
   const bargeInSpeechFramesRef = useRef(0);
 
   const reportPlaybackState = useCallback((playing: boolean, remainingMs = 0) => {
@@ -375,6 +563,8 @@ export function useRealtimeStage(
   const [showCaptions, setShowCaptions] = useState(false);
   const [thinkingMode, setThinkingMode] = useState<"auto" | "on" | "off">("auto");
   const [proactiveVideo, setProactiveVideo] = useState(true);
+  const [teachingStyle, setTeachingStyle] = useState<"adaptive" | "lecture_first" | "socratic">("adaptive");
+  const [pauseTolerance, setPauseTolerance] = useState<"fast" | "balanced" | "patient">("balanced");
   const [standbyActive, setStandbyActive] = useState(false);
   const [solverThinking, setSolverThinking] = useState(false);
   const [layers, setLayers] = useState<RealtimeLayerInfo>({});
@@ -402,6 +592,11 @@ export function useRealtimeStage(
       videoStreamRef.current.getTracks().forEach((t) => t.stop());
       videoStreamRef.current = null;
     }
+    videoDedupRef.current.prevTickSig = null;
+    videoDedupRef.current.lastSentSig = null;
+    videoDedupRef.current.lastSentAtMs = 0;
+    videoDedupRef.current.lastSentWasPreview = false;
+    videoDedupRef.current.pendingChangeSinceMs = null;
     videoSourceKindRef.current = null;
     setVideoStream(null);
     setCameraActive(false);
@@ -489,6 +684,20 @@ export function useRealtimeStage(
         if (typeof msg.proactive_video === "boolean") {
           setProactiveVideo(msg.proactive_video);
         }
+        if (
+          msg.teaching_style === "adaptive" ||
+          msg.teaching_style === "lecture_first" ||
+          msg.teaching_style === "socratic"
+        ) {
+          setTeachingStyle(msg.teaching_style);
+        }
+        if (
+          msg.pause_tolerance === "fast" ||
+          msg.pause_tolerance === "balanced" ||
+          msg.pause_tolerance === "patient"
+        ) {
+          setPauseTolerance(msg.pause_tolerance);
+        }
         if (typeof msg.standby === "boolean") {
           setStandbyActive(msg.standby);
         }
@@ -510,6 +719,20 @@ export function useRealtimeStage(
         }
         if (typeof msg.show_captions === "boolean") {
           setShowCaptions(msg.show_captions);
+        }
+        if (
+          msg.teaching_style === "adaptive" ||
+          msg.teaching_style === "lecture_first" ||
+          msg.teaching_style === "socratic"
+        ) {
+          setTeachingStyle(msg.teaching_style);
+        }
+        if (
+          msg.pause_tolerance === "fast" ||
+          msg.pause_tolerance === "balanced" ||
+          msg.pause_tolerance === "patient"
+        ) {
+          setPauseTolerance(msg.pause_tolerance);
         }
         return;
       }
@@ -594,6 +817,9 @@ export function useRealtimeStage(
         const deltaText = String(msg.text || "");
         const isFinal = Boolean(msg.final);
         if (!deltaText) return;
+        if (role === "user") {
+          setActiveHint(null);
+        }
         setTranscript((prev) => {
           const idx = prev.findIndex(
             (item) => item.role === role && item.turnId === turnId && !item.final,
@@ -925,7 +1151,14 @@ export function useRealtimeStage(
       if (!b64Jpeg) return;
       const now = Date.now();
       if (now - lastStageVisualSentRef.current < 900) return;
+      if (
+        b64Jpeg === lastStageVisualB64Ref.current &&
+        now - lastStageVisualSentRef.current < VIDEO_KEEPALIVE_INTERVAL_MS
+      ) {
+        return;
+      }
       lastStageVisualSentRef.current = now;
+      lastStageVisualB64Ref.current = b64Jpeg;
       sendFrame({
         type: "video.frame",
         mime_type: "image/jpeg",
@@ -1123,7 +1356,11 @@ export function useRealtimeStage(
           ).CaptureController;
           const captureCtrl = CaptureCtrlCtor ? new CaptureCtrlCtor() : undefined;
           const displayOpts: Record<string, unknown> = {
-            video: true,
+            video: {
+              width: { ideal: 1920, max: 2560 },
+              height: { ideal: 1080, max: 1600 },
+              frameRate: { ideal: 5, max: 10 },
+            },
             audio: false,
             selfBrowserSurface: "exclude",
             surfaceSwitching: "include",
@@ -1156,9 +1393,56 @@ export function useRealtimeStage(
         videoElementRef.current = videoEl;
 
         const pushVideoSnapshot = () => {
-          if (!videoElementRef.current) return;
-          const b64 = captureVideoStreamJpeg(videoElementRef.current, 896, 0.72);
+          const el = videoElementRef.current;
+          if (!el) return;
+          const now = Date.now();
+          const state = videoDedupRef.current;
+          if (!state.scratchCanvas) {
+            state.scratchCanvas = document.createElement("canvas");
+          }
+          const sig = sampleVideoLumaSignature(el, state.scratchCanvas);
+          if (sig) {
+            const decision = decideVideoFrameAction({
+              kind,
+              nowMs: now,
+              currentSig: sig,
+              prevTickSig: state.prevTickSig,
+              lastSentSig: state.lastSentSig,
+              lastSentAtMs: state.lastSentAtMs,
+              lastSentWasPreview: state.lastSentWasPreview,
+              pendingChangeSinceMs: state.pendingChangeSinceMs,
+            });
+            state.prevTickSig = sig;
+            state.pendingChangeSinceMs = decision.nextPendingChangeSinceMs;
+            if (decision.action === "skip") {
+              return;
+            }
+            const b64 = captureVideoStreamJpeg(el, decision.maxEdge, decision.quality);
+            if (b64) {
+              state.lastSentSig = sig;
+              state.lastSentAtMs = now;
+              state.lastSentWasPreview = decision.action === "send_preview";
+              sendFrame({
+                type: "video.frame",
+                mime_type: "image/jpeg",
+                data: b64,
+                source: kind,
+              });
+            }
+            return;
+          }
+          // Fallback when canvas pixel readback is unavailable (e.g. restricted headless context).
+          if (state.lastSentAtMs > 0 && now - state.lastSentAtMs < 1000) {
+            return;
+          }
+          const b64 = captureVideoStreamJpeg(
+            el,
+            kind === "screen" ? 1600 : 1088,
+            kind === "screen" ? 0.84 : 0.78,
+          );
           if (b64) {
+            state.lastSentAtMs = now;
+            state.lastSentWasPreview = false;
             sendFrame({
               type: "video.frame",
               mime_type: "image/jpeg",
@@ -1179,7 +1463,7 @@ export function useRealtimeStage(
           };
         }
 
-        videoIntervalRef.current = setInterval(pushVideoSnapshot, 1000);
+        videoIntervalRef.current = setInterval(pushVideoSnapshot, 650);
       } catch {
         stopVideoCapture();
         setLastError(kind === "camera" ? "未获取摄像头权限" : "已取消屏幕共享");
@@ -1206,7 +1490,7 @@ export function useRealtimeStage(
 
   const captureFrameToStage = useCallback(() => {
     if (!videoElementRef.current) return;
-    const b64 = captureVideoStreamJpeg(videoElementRef.current, 1440, 0.85);
+    const b64 = captureVideoStreamJpeg(videoElementRef.current, 1920, 0.88);
     if (!b64) return;
     const label =
       videoSourceKindRef.current === "screen"
@@ -1412,6 +1696,8 @@ export function useRealtimeStage(
       thinkingMode?: "auto" | "on" | "off";
       proactiveVideo?: boolean;
       showCaptions?: boolean;
+      teachingStyle?: "adaptive" | "lecture_first" | "socratic";
+      pauseTolerance?: "fast" | "balanced" | "patient";
     }) => {
       const payload: Record<string, unknown> = { type: "session.prefs.update" };
       if (patch.thinkingMode) {
@@ -1426,6 +1712,14 @@ export function useRealtimeStage(
         setShowCaptions(patch.showCaptions);
         payload.show_captions = patch.showCaptions;
       }
+      if (patch.teachingStyle) {
+        setTeachingStyle(patch.teachingStyle);
+        payload.teaching_style = patch.teachingStyle;
+      }
+      if (patch.pauseTolerance) {
+        setPauseTolerance(patch.pauseTolerance);
+        payload.pause_tolerance = patch.pauseTolerance;
+      }
       sendFrame(payload);
     },
     [sendFrame],
@@ -1436,6 +1730,8 @@ export function useRealtimeStage(
       showCaptions?: boolean;
       thinkingMode?: "auto" | "on" | "off";
       proactiveVideo?: boolean;
+      teachingStyle?: "adaptive" | "lecture_first" | "socratic";
+      pauseTolerance?: "fast" | "balanced" | "patient";
       layers?: RealtimeLayerInfo;
     }) => {
       if (typeof next?.showCaptions === "boolean") {
@@ -1446,6 +1742,12 @@ export function useRealtimeStage(
       }
       if (typeof next?.proactiveVideo === "boolean") {
         setProactiveVideo(next.proactiveVideo);
+      }
+      if (next?.teachingStyle) {
+        setTeachingStyle(next.teachingStyle);
+      }
+      if (next?.pauseTolerance) {
+        setPauseTolerance(next.pauseTolerance);
       }
       if (next?.layers) {
         setLayers(next.layers);
@@ -1493,6 +1795,8 @@ export function useRealtimeStage(
     setShowCaptions,
     thinkingMode,
     proactiveVideo,
+    teachingStyle,
+    pauseTolerance,
     standbyActive,
     solverThinking,
     layers,

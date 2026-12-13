@@ -681,7 +681,38 @@ const BRIDGE_SCRIPT = `<script>
   });
 
   document.addEventListener("input", function () { scheduleSync("user_input", 240); }, true);
-  document.addEventListener("click", function () { scheduleSync("user_click", 240); }, true);
+  document.addEventListener("change", function (ev) {
+    scheduleSync("user_change", 120);
+    if (Date.now() < aiOperatingUntil) return;
+    var el = ev && ev.target;
+    if (!el || !el.tagName) return;
+    var tag = el.tagName.toLowerCase();
+    var isCtrl = tag === "select" || (tag === "input" && (el.type === "range" || el.type === "number" || el.type === "checkbox"));
+    if (!isCtrl) return;
+    var domState = collectLiveDom("user_control");
+    window.stage.emit("control_changed", {
+      control_id: el.id || el.name || "",
+      label: getControlLabel(el),
+      value: el.type === "checkbox" ? el.checked : el.value,
+      readouts: domState.readouts,
+      controls: domState.controls
+    });
+  }, true);
+  document.addEventListener("click", function (ev) {
+    scheduleSync("user_click", 240);
+    if (Date.now() < aiOperatingUntil) return;
+    var el = ev && ev.target && ev.target.closest ? ev.target.closest('button, [role="button"]') : null;
+    if (!el) return;
+    var btnLabel = (el.textContent || el.getAttribute("aria-label") || el.id || "").replace(/\\s+/g, " ").trim().slice(0, 40);
+    setTimeout(function () {
+      var domState = collectLiveDom("user_button");
+      window.stage.emit("button_clicked", {
+        control_id: el.id || "",
+        label: btnLabel,
+        readouts: domState.readouts
+      });
+    }, 90);
+  }, true);
   document.addEventListener("pointerdown", function (ev) {
     var tgt = ev && ev.target;
     if (tgt && tgt.tagName && tgt.tagName.toLowerCase() === "canvas") {

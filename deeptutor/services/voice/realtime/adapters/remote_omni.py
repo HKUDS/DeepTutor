@@ -9,7 +9,8 @@ import json
 import logging
 from typing import TYPE_CHECKING, Any
 
-from ..protocol import SessionState, StageOverlayAction, StageSandboxAction, TurnPolicy, make_event
+from ..capabilities import build_voice_capabilities
+from ..protocol import SessionState, make_event
 from .base import BaseRealtimeVoiceAdapter
 
 if TYPE_CHECKING:
@@ -37,6 +38,7 @@ class RemoteOmniRealtimeAdapter(BaseRealtimeVoiceAdapter):
         self.voice = voice
         self._ws: Any = None
         self._recv_task: asyncio.Task[None] | None = None
+        self._capabilities = build_voice_capabilities()
 
     async def connect(self, session: RealtimeVoiceSession) -> None:
         if not self.endpoint_url:
@@ -141,37 +143,29 @@ class RemoteOmniRealtimeAdapter(BaseRealtimeVoiceAdapter):
             args = json.loads(msg.get("arguments") or "{}")
         except json.JSONDecodeError:
             args = {}
-        if name == "stage_overlay":
-            await session.emit_overlay(
-                StageOverlayAction(
-                    action=args.get("action", "spotlight"),
-                    target=args.get("target") or {},
-                    label=str(args.get("label") or ""),
-                    duration_ms=int(args.get("duration_ms") or 1800),
-                )
+        if not isinstance(args, dict):
+            args = {}
+        cap = self._capabilities.get(name)
+        if cap is not None:
+            result = await session.tool_bridge.run(
+                name,
+                lambda: cap.execute_voice(args, session),
+                on_barge_in=cap.voice_meta.on_barge_in,
             )
-        elif name == "stage_sandbox":
-            await session.emit_sandbox(
-                StageSandboxAction(
-                    action=args.get("action", "patch"),
-                    scene_id=str(args.get("scene_id") or ""),
-                    html=str(args.get("html") or ""),
-                    patch=args.get("patch") or {},
-                    method=str(args.get("method") or ""),
-                    args=args.get("args") or {},
-                    prompt=str(args.get("prompt") or ""),
-                    focus_control=str(args.get("focus_control") or ""),
+            call_id = str(msg.get("call_id") or "")
+            if call_id and self._ws is not None:
+                await self._send_upstream(
+                    {
+                        "type": "conversation.item.create",
+                        "item": {
+                            "type": "function_call_output",
+                            "call_id": call_id,
+                            "output": json.dumps(result, ensure_ascii=False, default=str),
+                        },
+                    }
                 )
-            )
-        elif name == "set_turn_policy":
-            await session.apply_turn_policy(
-                TurnPolicy(
-                    pause_grace_ms=int(args.get("pause_grace_ms") or 750),
-                    allow_proactive_hint=bool(args.get("allow_proactive_hint", True)),
-                    scaffolding_level=int(args.get("scaffolding_level") or 1),
-                    reason=str(args.get("reason") or "remote_model_policy"),
-                )
-            )
+        else:
+            await session.tool_bridge.invoke_registry_tool(name, args)
 
     async def close(self) -> None:
         if self._recv_task is not None and not self._recv_task.done():

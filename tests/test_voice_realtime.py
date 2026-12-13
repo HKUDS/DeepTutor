@@ -668,18 +668,18 @@ class GeminiLiveAdapterTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertFalse(op_empty["ok"])
 
-        # 2. Layer 1 direct render_stage_html mounts whiteboard immediately and clears stale empty live_dom
+        # 2. Direct stage_sandbox mount mounts whiteboard immediately and clears stale empty live_dom
         rendered = await adapter._execute_single_tool(
-            "render_stage_html",
+            "stage_sandbox",
             {
-                "title": "斜面重力分解",
+                "action": "mount",
+                "scene_id": "custom_slope_1",
                 "html": "<html><body><svg></svg><button id='play'>▶ 播放</button></body></html>",
             },
             session,
         )
         self.assertTrue(rendered["ok"])
-        self.assertTrue(rendered["mounted"])
-        self.assertEqual(rendered["rendered_by"], "layer1_talker")
+        self.assertEqual(rendered["scene_id"], "custom_slope_1")
         self.assertTrue(session.stage.snapshot.sandbox_mounted)
         self.assertTrue(session.stage.describe_live_stage()["mounted"])
 
@@ -737,8 +737,20 @@ class GeminiLiveAdapterTests(unittest.IsolatedAsyncioTestCase):
         adapter._send_upstream = capture_upstream  # type: ignore[method-assign]
         session.attach_adapter(adapter)
 
-        async def fake_orchestrate(sess, *, topic, learner_question, goal="", preferred_scene=""):
+        async def fake_orchestrate(
+            sess,
+            *,
+            topic,
+            learner_question,
+            goal="",
+            preferred_scene="",
+            enable_thinking=None,
+            stale_check=None,
+        ):
+            del goal, preferred_scene, enable_thinking
             await asyncio.sleep(0.05)
+            if stale_check is not None and stale_check():
+                return {"ok": False, "mounted": False, "superseded": True}
             await sess.emit_sandbox(
                 StageSandboxAction(
                     action="mount",
@@ -748,6 +760,7 @@ class GeminiLiveAdapterTests(unittest.IsolatedAsyncioTestCase):
             )
             return {
                 "ok": True,
+                "mounted": True,
                 "stage": {
                     "mounted": True,
                     "scene_id": "stage_tie_1",
@@ -766,7 +779,7 @@ class GeminiLiveAdapterTests(unittest.IsolatedAsyncioTestCase):
         session.orchestrator.orchestrate_teaching_step = fake_orchestrate  # type: ignore[method-assign]
 
         try:
-            # 1. Custom dispatch_teaching_stage returns immediately (non-blocking)
+            # 1. Unified dispatch_teaching_stage capability mounts and returns structured result
             res = await adapter._execute_single_tool(
                 "dispatch_teaching_stage",
                 {
@@ -777,23 +790,12 @@ class GeminiLiveAdapterTests(unittest.IsolatedAsyncioTestCase):
                 session,
             )
             self.assertTrue(res["ok"])
-            self.assertEqual(res["status"], "building_async")
-            self.assertFalse(res["mounted"])
-            self.assertTrue(len(session._bg_stage_tasks) >= 1)
-
-            # Wait for background build + wakeup notification
-            await asyncio.gather(*list(session._bg_stage_tasks))
+            self.assertTrue(res["mounted"])
             self.assertTrue(session.stage.snapshot.sandbox_mounted)
-            self.assertTrue(
-                any(
-                    "领带悬挂模型" in str(msg)
-                    and "operate_stage_control" in str(msg)
-                    and "夹角越大，绳子拉力越大" in str(msg)
-                    for msg in upstream_msgs
-                )
-            )
+            self.assertIn("next_step_guidance", res)
 
             # 2. operate_stage_control supports highlight_element + callout_label + handoff_prompt
+            #    and marks must_speak_handoff so handoffs are never silent UI banners
             op_hl = await adapter._execute_single_tool(
                 "operate_stage_control",
                 {
@@ -808,6 +810,8 @@ class GeminiLiveAdapterTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertTrue(op_hl["ok"])
             self.assertEqual(op_hl["operation"], "highlight_element")
+            self.assertTrue(op_hl["must_speak_handoff"])
+            self.assertIn("亲口", op_hl["spoken_handoff_instruction"])
             self.assertTrue(
                 any(
                     ev.get("type") == "stage.sandbox"
@@ -834,14 +838,12 @@ class GeminiLiveAdapterTests(unittest.IsolatedAsyncioTestCase):
                 )
             )
 
-            # 3. Proactive turnComplete watchdog triggers async build if Layer 1 skipped stage tool
-            upstream_msgs.clear()
-            await adapter.handle_text("构建一个真实的拉行李箱场景跟我说明", session, turn_id=9)
-            self.assertFalse(adapter._stage_tool_used_in_turn)
+            # 3. Short cues like "演示一下。" on a mounted stage NEVER trigger rogue regex rebuilds
+            gen_before = session._stage_build_gen
+            await adapter.handle_text("演示一下。", session, turn_id=9)
             await adapter._handle_server_content({"turnComplete": True}, session)
-            self.assertTrue(adapter._stage_tool_used_in_turn)
-            await asyncio.gather(*list(session._bg_stage_tasks))
-            self.assertTrue(any("operate_stage_control" in str(msg) for msg in upstream_msgs))
+            self.assertEqual(session._stage_build_gen, gen_before)
+            self.assertEqual(session.stage.snapshot.scene_id, "stage_tie_1")
 
             # 4. Voice-activated end_realtime_session emits session.ended
             ended = await adapter._execute_single_tool(
@@ -908,13 +910,14 @@ class GeminiLiveAdapterTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(fn_resp["scheduling"], "WHEN_IDLE")
             self.assertTrue(fn_resp["response"]["mounted"])
 
-            # 2. Co-speech operate_stage_control schedules as SILENT (no double speaking!)
-            # and upgrades missing set_value into sweep_slider
+            # 2a. Silent tool call BEFORE speaking returns WHEN_IDLE (prevents 1008 gagging!)
+            #     and upgrades missing set_value into sweep_slider
             upstream_msgs.clear()
+            adapter._spoke_in_current_turn = False
             await adapter._handle_tool_batch(
                 [
                     {
-                        "id": "call-op-1",
+                        "id": "call-op-silent-before-speech",
                         "name": "operate_stage_control",
                         "args": {"operation": "set_value", "target": "angle-slider"},
                     }
@@ -922,8 +925,46 @@ class GeminiLiveAdapterTests(unittest.IsolatedAsyncioTestCase):
                 session,
             )
             op_resp = upstream_msgs[0]["toolResponse"]["functionResponses"][0]
-            self.assertEqual(op_resp["scheduling"], "SILENT")
+            self.assertEqual(op_resp["scheduling"], "WHEN_IDLE")
             self.assertEqual(op_resp["response"]["operation"], "sweep_slider")
+
+            # 2b. Co-speech operate_stage_control (model already spoke, no handoff) schedules SILENT
+            upstream_msgs.clear()
+            adapter._spoke_in_current_turn = True
+            await adapter._handle_tool_batch(
+                [
+                    {
+                        "id": "call-op-cospeech",
+                        "name": "operate_stage_control",
+                        "args": {"operation": "set_value", "target": "angle-slider", "value": 45},
+                    }
+                ],
+                session,
+            )
+            op_cospeech = upstream_msgs[0]["toolResponse"]["functionResponses"][0]
+            self.assertEqual(op_cospeech["scheduling"], "SILENT")
+
+            # 2c. operate_stage_control WITH handoff_prompt schedules SILENT and arms omission guard
+            upstream_msgs.clear()
+            adapter._spoke_in_current_turn = True
+            await adapter._handle_tool_batch(
+                [
+                    {
+                        "id": "call-op-handoff",
+                        "name": "operate_stage_control",
+                        "args": {
+                            "operation": "sweep_slider",
+                            "target": "angle-slider",
+                            "to_value": 50,
+                            "handoff_prompt": "试着把倾角拖到 45° 观察 G1 与 G2",
+                        },
+                    }
+                ],
+                session,
+            )
+            op_handoff = upstream_msgs[0]["toolResponse"]["functionResponses"][0]
+            self.assertEqual(op_handoff["scheduling"], "SILENT")
+            self.assertEqual(adapter._pending_handoff_prompt, "试着把倾角拖到 45° 观察 G1 与 G2")
         finally:
             await session.close()
 
@@ -988,6 +1029,9 @@ class GeminiLiveAdapterTests(unittest.IsolatedAsyncioTestCase):
                     html=html,
                 )
             )
+            # Model spoke earlier in the turn, so operate returns SILENT; if it stops silent
+            # after moving the slider (without asking a question), arbiter nudges once.
+            adapter._spoke_in_current_turn = True
             await adapter._handle_tool_batch(
                 [
                     {
@@ -1102,8 +1146,9 @@ class GeminiLiveAdapterTests(unittest.IsolatedAsyncioTestCase):
             await session.close()
 
     async def test_watchdog_auto_dispatch_on_free_board_subject_turn(self) -> None:
+        """Verify rogue keyword auto-dispatch is removed and never clobbers mounted stages."""
         from deeptutor.services.voice.realtime.adapters import GeminiLiveRealtimeAdapter
-        from deeptutor.services.voice.realtime.presets import FREE_WHITEBOARD_HTML
+        from deeptutor.services.voice.realtime.presets import PRESET_SCENES
 
         events: list[dict] = []
         upstream_msgs: list[dict] = []
@@ -1122,25 +1167,19 @@ class GeminiLiveAdapterTests(unittest.IsolatedAsyncioTestCase):
 
         async def fake_orchestrate(sess, **kwargs):
             captured_kwargs.append(kwargs)
-            return {"ok": True, "stage": {"mounted": True, "scene_id": "physics_inclined_plane"}}
+            return {"ok": True, "mounted": True, "stage": {"mounted": True, "scene_id": "custom"}}
 
         session.orchestrator.orchestrate_teaching_step = fake_orchestrate  # type: ignore[method-assign]
 
         try:
+            scene_id, html, _ = PRESET_SCENES["physics_inclined_plane"]
             await session.emit_sandbox(
-                StageSandboxAction(
-                    action="mount",
-                    scene_id="free_board",
-                    html=FREE_WHITEBOARD_HTML,
-                )
+                StageSandboxAction(action="mount", scene_id=scene_id, html=html)
             )
-            adapter._last_user_turn_text = "我想学受力分析"
-            adapter._stage_tool_used_in_turn = False
+            adapter._last_user_turn_text = "演示一下。"
             await adapter._handle_server_content({"turnComplete": True}, session)
-            self.assertTrue(len(session._bg_stage_tasks) >= 1)
-            await asyncio.gather(*list(session._bg_stage_tasks))
-            self.assertEqual(len(captured_kwargs), 1)
-            self.assertEqual(captured_kwargs[0].get("preferred_scene"), "")
+            self.assertEqual(len(captured_kwargs), 0)
+            self.assertEqual(session.stage.snapshot.scene_id, scene_id)
         finally:
             await session.close()
 
@@ -1453,6 +1492,436 @@ class GeminiLiveAdapterTests(unittest.IsolatedAsyncioTestCase):
                 if "clientContent" in m and m["clientContent"].get("turnComplete") is True
             ]
             self.assertEqual(len(spoken_after_user), 0)
+        finally:
+            await session.close()
+
+    async def test_personalization_neutral_default_and_per_user_preferences(self) -> None:
+        """Public prompt stays neutral; per-user style, pause tolerance & journal adapt cleanly."""
+        from deeptutor.services.learning_journal.store import LearningJournalStore
+        from deeptutor.services.voice.realtime.adapters import GeminiLiveRealtimeAdapter
+
+        events: list[dict] = []
+
+        async def capture(ev: dict) -> None:
+            events.append(ev)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            journal_file = Path(tmpdir) / "journal.json"
+
+            class _IsolatedJournalStore(LearningJournalStore):
+                def journal_path(self) -> Path:
+                    return journal_file
+
+            store = _IsolatedJournalStore()
+            session = RealtimeVoiceSession(send_json=capture)
+            session.isolated_profile = True
+            session.learning_journal_store = store
+            adapter = GeminiLiveRealtimeAdapter(api_key="fake-key", model="gemini-4-live")
+            session.attach_adapter(adapter)
+
+            try:
+                # 1. Default prompt is domain/grade neutral (zero hardcoded personal opinions)
+                default_prompt = adapter._build_system_instruction(session)
+                self.assertNotIn("高中 1 对 1", default_prompt)
+                self.assertNotIn("中国高中课标", default_prompt)
+                self.assertIn("自适应", default_prompt)
+                self.assertEqual(adapter._resolve_vad_silence_ms(session), 1500)
+
+                # 2. Switching per-user preferences adapts prompt & VAD cleanly
+                session.teaching_style = "socratic"
+                session.pause_tolerance = "patient"
+                session.custom_instruction = "优先用生活直觉切入，公式按自然口语念。"
+                socratic_prompt = adapter._build_system_instruction(session)
+                self.assertIn("苏格拉底启发追问", socratic_prompt)
+                self.assertIn("优先用生活直觉切入", socratic_prompt)
+                self.assertEqual(adapter._resolve_vad_silence_ms(session), 2300)
+
+                session.pause_tolerance = "fast"
+                self.assertEqual(adapter._resolve_vad_silence_ms(session), 1000)
+
+                # 3. record_learning_note writes only to the injected sandbox store
+                rec = await adapter._execute_single_tool(
+                    "record_learning_note",
+                    {
+                        "title": "复合函数定义域",
+                        "insight": "先求真数大于零再求单调区间交集",
+                        "next_focus": "对数型复合函数变式巩固",
+                    },
+                    session,
+                )
+                self.assertTrue(rec["ok"])
+                loaded = store.load()
+                self.assertEqual(len(loaded.records), 1)
+                self.assertEqual(loaded.records[0].title, "复合函数定义域")
+                self.assertIn("复合函数定义域", adapter._build_system_instruction(session))
+            finally:
+                await session.close()
+
+    async def test_harness_conformance_keep_on_barge_in_question_guard_handoff_and_low_traits(
+        self,
+    ) -> None:
+        """Verify core Harness invariants: barge-in keep, AWAITING_ANSWER guard, spoken handoff, LOW traits."""
+        from deeptutor.services.voice.realtime.adapters import GeminiLiveRealtimeAdapter
+        from deeptutor.services.voice.realtime.adapters.gemini_live import GEMINI_LOW_TRAITS
+        from deeptutor.services.voice.realtime.presets import PRESET_SCENES
+
+        events: list[dict] = []
+        upstream_msgs: list[dict] = []
+
+        async def capture(ev: dict) -> None:
+            events.append(ev)
+
+        async def capture_upstream(payload: dict) -> None:
+            upstream_msgs.append(payload)
+
+        session = RealtimeVoiceSession(send_json=capture)
+        session.handoff_spoken_delay_s = 0.08
+        adapter = GeminiLiveRealtimeAdapter(api_key="fake-key", model="gemini-4-live")
+        adapter._send_upstream = capture_upstream  # type: ignore[method-assign]
+        adapter._narration_grace_s = 0.05
+        session.attach_adapter(adapter)
+
+        try:
+            # 1. Preset board mounts immediately without calling slow Layer 3 thinker
+            thinker_called = False
+
+            async def _boom_thinker(*_args, **_kwargs):
+                nonlocal thinker_called
+                thinker_called = True
+                await asyncio.sleep(5.0)
+                return {}
+
+            session.orchestrator._run_deep_thinker = _boom_thinker  # type: ignore[method-assign]
+            res = await session.orchestrator.orchestrate_teaching_step(
+                session,
+                topic="斜面受力分析",
+                learner_question="讲一下斜面上力的分解",
+                preferred_scene="physics_inclined_plane",
+            )
+            self.assertTrue(res["mounted"])
+            self.assertFalse(thinker_called)
+
+            # 2. AWAITING_ANSWER protects learner after a question (zero self-answering nudge)
+            upstream_msgs.clear()
+            await adapter._handle_server_content(
+                {"outputTranscription": {"text": "你猜猜看，倾角超过 45° 时谁会更大呢？"}},
+                session,
+            )
+            await adapter._handle_server_content({"turnComplete": True}, session)
+            self.assertTrue(adapter._get_commentary(session).in_question_wait_window())
+            adapter._spoke_in_current_turn = True
+            await adapter._handle_tool_batch(
+                [
+                    {
+                        "id": "call-after-q",
+                        "name": "operate_stage_control",
+                        "args": {"operation": "set_value", "target": "angle-slider", "value": 50},
+                    }
+                ],
+                session,
+            )
+            await asyncio.sleep(0.2)
+            nudges = [
+                m
+                for m in upstream_msgs
+                if "clientContent" in m and m["clientContent"].get("turnComplete") is True
+            ]
+            self.assertEqual(len(nudges), 0)
+
+            # 3. WAITING_HANDOFF timeout emits visual hint AND triggers spoken L1 nudge
+            upstream_msgs.clear()
+            events.clear()
+            scene_id, html, _ = PRESET_SCENES["physics_inclined_plane"]
+            await session.emit_sandbox(
+                StageSandboxAction(action="mount", scene_id=scene_id, html=html)
+            )
+            await session.emit_sandbox(
+                StageSandboxAction(
+                    action="handoff",
+                    scene_id=scene_id,
+                    prompt="试着把倾角拖到 45°",
+                    focus_control="angle-slider",
+                )
+            )
+            # Silent audio packets must NOT cancel the handoff grace timer!
+            await session.handle_audio_input(b"\x00" * 3200)
+            await asyncio.sleep(0.25)
+            spoken_hints = [
+                m
+                for m in upstream_msgs
+                if "clientContent" in m
+                and m["clientContent"].get("turnComplete") is True
+                and "L1 小启发" in str(m)
+            ]
+            self.assertEqual(len(spoken_hints), 1)
+            self.assertTrue(any(ev.get("type") == "hint.triggered" for ev in events))
+
+            # 4. Barge-in preserves on_barge_in="keep" tasks while cancelling "cancel" tasks
+            keep_finished = asyncio.Event()
+
+            async def _slow_keep() -> dict:
+                await asyncio.sleep(0.12)
+                keep_finished.set()
+                return {"ok": True}
+
+            async def _slow_cancel() -> dict:
+                await asyncio.sleep(5.0)
+                return {"ok": True}
+
+            t_keep = asyncio.create_task(
+                session.tool_bridge.run("dispatch_teaching_stage", _slow_keep, on_barge_in="keep")
+            )
+            t_cancel = asyncio.create_task(
+                session.tool_bridge.run("operate_stage_control", _slow_cancel, on_barge_in="cancel")
+            )
+            await asyncio.sleep(0.02)
+            cancelled = await session.tool_bridge.cancel_on_barge_in()
+            self.assertEqual(cancelled, 1)
+            await asyncio.wait_for(t_keep, timeout=1.0)
+            self.assertTrue(keep_finished.is_set())
+            with self.assertRaises(asyncio.CancelledError):
+                await t_cancel
+
+            # 5. GEMINI_LOW_TRAITS omits scheduling field and waits for interactionStatus=IDLE
+            low_adapter = GeminiLiveRealtimeAdapter(
+                api_key="fake-key", model="gemini-4-live", live_thinking_level="LOW"
+            )
+            self.assertEqual(low_adapter.traits, GEMINI_LOW_TRAITS)
+            low_msgs: list[dict] = []
+
+            async def capture_low(payload: dict) -> None:
+                low_msgs.append(payload)
+
+            low_adapter._send_upstream = capture_low  # type: ignore[method-assign]
+            await low_adapter._handle_tool_batch(
+                [
+                    {
+                        "id": "call-low-1",
+                        "name": "inspect_stage_state",
+                        "args": {},
+                    }
+                ],
+                session,
+            )
+            low_fn_resp = low_msgs[0]["toolResponse"]["functionResponses"][0]
+            self.assertNotIn("scheduling", low_fn_resp)
+            await low_adapter.close()
+        finally:
+            await session.close()
+
+    async def test_tool_bridge_registry_lookup_uses_get_method(self) -> None:
+        """Regression test for RealtimeToolBridge.invoke_registry_tool calling registry.get()."""
+        from deeptutor.services.voice.realtime.tool_bridge import RealtimeToolBridge
+
+        class _FakeTool:
+            async def execute(self, **kwargs):
+                return {"echo": kwargs}
+
+        class _FakeRegistry:
+            def get(self, name: str):
+                return _FakeTool() if name == "demo_tool" else None
+
+        bridge = RealtimeToolBridge()
+        with patch(
+            "deeptutor.runtime.registry.tool_registry.get_tool_registry",
+            return_value=_FakeRegistry(),
+        ):
+            res = await bridge.invoke_registry_tool("demo_tool", {"x": 42})
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["result"], {"echo": {"x": 42}})
+
+    async def test_handoff_silent_scheduling_prevents_double_repeat_and_guards_omission(
+        self,
+    ) -> None:
+        """operate_stage_control with handoff_prompt uses SILENT scheduling, avoids duplicate speech,
+        and nudges once only if the tutor forgot to speak the handoff aloud."""
+        from deeptutor.services.voice.realtime.adapters import GeminiLiveRealtimeAdapter
+        from deeptutor.services.voice.realtime.presets import FREE_WHITEBOARD_HTML, PRESET_SCENES
+
+        events: list[dict] = []
+        upstream_msgs: list[dict] = []
+
+        async def capture(ev: dict) -> None:
+            events.append(ev)
+
+        async def capture_upstream(payload: dict) -> None:
+            upstream_msgs.append(payload)
+
+        session = RealtimeVoiceSession(send_json=capture)
+        session.handoff_spoken_delay_s = 10.0
+        adapter = GeminiLiveRealtimeAdapter(api_key="fake-key", model="gemini-4-live")
+        adapter._send_upstream = capture_upstream  # type: ignore[method-assign]
+        session.attach_adapter(adapter)
+
+        try:
+            scene_id, html, _ = PRESET_SCENES["physics_inclined_plane"]
+            await session.emit_sandbox(
+                StageSandboxAction(action="mount", scene_id=scene_id, html=html)
+            )
+
+            # Case 1: Tutor speaks handoff aloud in the same turn -> SILENT + zero extra nudge
+            upstream_msgs.clear()
+            await adapter._handle_tool_batch(
+                [
+                    {
+                        "id": "call-ho-1",
+                        "name": "operate_stage_control",
+                        "args": {
+                            "operation": "sweep_slider",
+                            "target": "angle-slider",
+                            "to_value": 45,
+                            "handoff_prompt": "试着把倾角调回三十度看看下滑分力怎么变",
+                        },
+                    }
+                ],
+                session,
+            )
+            fn_resp = upstream_msgs[0]["toolResponse"]["functionResponses"][0]
+            self.assertEqual(fn_resp["scheduling"], "SILENT")
+
+            upstream_msgs.clear()
+            await adapter._handle_server_content(
+                {
+                    "outputTranscription": {
+                        "text": "接下来轮到你试试看，把倾角调回三十度，告诉我下滑分力怎么变？"
+                    }
+                },
+                session,
+            )
+            await adapter._handle_server_content({"turnComplete": True}, session)
+            await asyncio.sleep(0.35)
+            dup_nudges = [
+                m
+                for m in upstream_msgs
+                if "clientContent" in m and m["clientContent"].get("turnComplete") is True
+            ]
+            self.assertEqual(len(dup_nudges), 0)
+
+            # Case 2: Tutor forgets to mention handoff aloud -> single spoken nudge fires
+            upstream_msgs.clear()
+            await adapter._handle_tool_batch(
+                [
+                    {
+                        "id": "call-ho-2",
+                        "name": "operate_stage_control",
+                        "args": {
+                            "operation": "set_value",
+                            "target": "angle-slider",
+                            "value": 30,
+                            "handoff_prompt": "把倾角拉到五十度观察支持力",
+                        },
+                    }
+                ],
+                session,
+            )
+            upstream_msgs.clear()
+            await adapter._handle_server_content(
+                {"outputTranscription": {"text": "好的，画面已经更新好了。"}},
+                session,
+            )
+            await adapter._handle_server_content({"turnComplete": True}, session)
+            await asyncio.sleep(0.35)
+            missing_nudges = [
+                m
+                for m in upstream_msgs
+                if "clientContent" in m
+                and m["clientContent"].get("turnComplete") is True
+                and "还没亲口邀请" in str(m)
+            ]
+            self.assertEqual(len(missing_nudges), 1)
+
+            # Case 3: Uploaded image click (owner="user", handoff_prompt="") stays LISTENING, no hint
+            events.clear()
+            await session.emit_sandbox(
+                StageSandboxAction(action="mount", scene_id="free_board", html=FREE_WHITEBOARD_HTML)
+            )
+            session.stage.ingest_ui_event("image_point_clicked", {"x_pct": 45, "y_pct": 56})
+            self.assertEqual(session.stage.snapshot.owner, "user")
+            self.assertEqual(session.stage.snapshot.handoff_prompt, "")
+            await session.set_state(SessionState.SPEAKING, reason="test_speaking")
+            await adapter._finish_model_turn(session)
+            self.assertEqual(session.state, SessionState.LISTENING)
+            await asyncio.sleep(0.15)
+            self.assertFalse(any(ev.get("type") == "hint.triggered" for ev in events))
+        finally:
+            await session.close()
+
+    async def test_video_frame_deduplication_and_gemini_high_media_resolution(self) -> None:
+        import json
+        from unittest.mock import patch
+
+        from deeptutor.services.voice.realtime.adapters import GeminiLiveRealtimeAdapter
+
+        events: list[dict] = []
+        forwarded_frames: list[tuple[str, str]] = []
+
+        async def capture(ev: dict) -> None:
+            events.append(ev)
+
+        class _RecordingAdapter:
+            name = "dummy_video"
+
+            async def handle_video_status(self, *, source: str, active: bool, session) -> None:
+                return None
+
+            async def handle_video_frame(self, mime_type: str, b64_data: str, session) -> None:
+                forwarded_frames.append((mime_type, b64_data))
+
+        session = RealtimeVoiceSession(send_json=capture)
+        session.attach_adapter(_RecordingAdapter())
+        try:
+            # 1. Identical static screen frames within 24s are dropped before upstream send
+            await session.handle_video_frame("image/jpeg", "AAAABBBBCCCC", source="screen")
+            await session.handle_video_frame("image/jpeg", "AAAABBBBCCCC", source="screen")
+            self.assertEqual(len(forwarded_frames), 1)
+
+            # 2. Changed frame forwards immediately
+            await session.handle_video_frame("image/jpeg", "DDDDDEEEEFFF", source="screen")
+            self.assertEqual(len(forwarded_frames), 2)
+
+            # 3. Toggling video status clears dedup state so restart sends first frame immediately
+            await session.handle_video_status(source="screen", active=False)
+            await session.handle_video_frame("image/jpeg", "DDDDDEEEEFFF", source="screen")
+            self.assertEqual(len(forwarded_frames), 3)
+
+            # 4. Gemini Live handshake sends MEDIA_RESOLUTION_HIGH and falls back if rejected
+            sent_setups: list[dict] = []
+            attempt = {"n": 0}
+
+            class _FakeWS:
+                def __init__(self, reject_media_res: bool = False) -> None:
+                    self._reject = reject_media_res
+
+                async def send(self, raw: str) -> None:
+                    sent_setups.append(json.loads(raw))
+
+                async def recv(self) -> str:
+                    if self._reject:
+                        raise RuntimeError("Invalid argument: unsupported mediaResolution")
+                    return json.dumps({"setupComplete": {}})
+
+                async def close(self) -> None:
+                    return None
+
+            async def fake_connect(*_args, **_kwargs):
+                attempt["n"] += 1
+                return _FakeWS(reject_media_res=(attempt["n"] == 2))
+
+            adapter = GeminiLiveRealtimeAdapter(api_key="fake-key", model="gemini-4-live")
+            with patch("websockets.connect", side_effect=fake_connect):
+                await adapter._open_upstream_ws(session)
+                self.assertEqual(
+                    sent_setups[0]["setup"]["generationConfig"].get("mediaResolution"),
+                    "MEDIA_RESOLUTION_HIGH",
+                )
+                # Second dial simulates server rejecting mediaResolution -> graceful retry without it
+                await adapter._open_upstream_ws(session)
+                self.assertEqual(len(sent_setups), 3)
+                self.assertEqual(
+                    sent_setups[1]["setup"]["generationConfig"].get("mediaResolution"),
+                    "MEDIA_RESOLUTION_HIGH",
+                )
+                self.assertNotIn("mediaResolution", sent_setups[2]["setup"]["generationConfig"])
         finally:
             await session.close()
 
