@@ -29,3 +29,50 @@ def test_braces_in_prose_before_the_body_are_skipped() -> None:
 def test_message_without_error_body_is_returned_unchanged() -> None:
     exc = RuntimeError("plain failure {not json}")
     assert format_exception_message(exc) == "plain failure {not json}"
+
+
+class _SDKError(Exception):
+    def __init__(self, message: str, body: object) -> None:
+        super().__init__(message)
+        self.body = body
+
+
+def test_structured_inner_error_body_is_preferred() -> None:
+    # openai keeps only the inner error object on exc.body.
+    exc = _SDKError(
+        "Error code: 401 - unreadable",
+        {"message": "Bad key", "type": "auth", "code": "invalid_api_key"},
+    )
+    assert format_exception_message(exc) == (
+        "Message: Bad key | Type: auth | Code: invalid_api_key"
+    )
+
+
+def test_structured_full_error_body_is_preferred() -> None:
+    # anthropic keeps the whole response body on exc.body.
+    exc = _SDKError(
+        "Error code: 529",
+        {"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}},
+    )
+    assert format_exception_message(exc) == "Message: Overloaded | Type: overloaded_error"
+
+
+def test_non_mapping_body_falls_back_to_the_message() -> None:
+    exc = _SDKError('failed: {"error": {"message": "Overloaded"}}', "raw text")
+    assert format_exception_message(exc) == "Message: Overloaded"
+
+
+def test_apostrophe_in_prose_does_not_hide_the_body() -> None:
+    exc = RuntimeError("Can't reach model: {'error': {'message': 'Timeout'}}")
+    assert format_exception_message(exc) == "Message: Timeout"
+
+
+def test_large_malformed_message_is_returned_unchanged() -> None:
+    # Retrying a tail scan from every opening brace made this quadratic.
+    message = "{" * 200_000
+    assert format_exception_message(RuntimeError(message)) == message
+
+
+def test_many_prose_blocks_are_scanned_once() -> None:
+    message = "{x} " * 20_000
+    assert format_exception_message(RuntimeError(message)) == message
