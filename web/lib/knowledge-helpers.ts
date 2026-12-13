@@ -224,6 +224,16 @@ export type ProviderConnectionStatus =
 export const providerUsesEmbeddingMetadata = (provider?: string): boolean =>
   provider !== "pageindex" && provider !== "pageindex-oss";
 
+// Older indexes can record zero when the embedding width was not specified.
+export const hasEmbeddingDimension = (value?: number): boolean =>
+  typeof value === "number" && Number.isInteger(value) && value > 0;
+
+export function kbEmbeddingLabel(kb: KnowledgeBase, t: TFunction): string {
+  const { embedding_model: model, embedding_dim: dimension } = kb.metadata ?? {};
+  if (!model) return t("Default embedding");
+  return hasEmbeddingDimension(dimension) ? `${model} · ${dimension}${t("d")}` : model;
+}
+
 export const providerConnectionStatus = (provider: {
   id: string;
   configured?: boolean;
