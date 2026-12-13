@@ -3348,6 +3348,8 @@
   "This player does not report playback position, so the passage follows the controls below rather than the video.": "Este player não informa a posição de reprodução, então o trecho acompanha os controles abaixo, em vez do vídeo.",
   "Thinking…": "Pensando…",
   "This Partner could not answer.": "Este parceiro não conseguiu responder.",
+  "Reply to this answer": "Responder a esta mensagem",
+  "Only the first {{limit}} characters of this answer are quoted.": "Apenas os primeiros {{limit}} caracteres desta resposta são citados.",
   "Quote this in a reply": "Citar isto em uma resposta",
   "Follow up": "Continuar",
   "Shared context": "Contexto compartilhado",
