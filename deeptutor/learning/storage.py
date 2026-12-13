@@ -204,11 +204,14 @@ class LearningTransaction:
         base: str,
         session_id: str,
         turn_id: str,
+        turns: list[str] | None = None,
     ) -> None:
         """Keep an explanation that needs clarification, without a new revision.
 
         ``base`` is the explanation that was already pending before this turn,
         so a retried turn can rebuild its answer instead of appending twice.
+        ``turns`` are the learner replies that make up ``explanation``, oldest
+        first; the last one belongs to this turn.
         """
         self._conn.execute(
             """INSERT INTO mastery_events
@@ -222,6 +225,7 @@ class LearningTransaction:
                         "knowledge_point_id": knowledge_point_id,
                         "explanation": explanation,
                         "base": base,
+                        **({"turns": list(turns)} if turns else {}),
                     },
                     ensure_ascii=False,
                     allow_nan=False,
@@ -241,6 +245,32 @@ class LearningTransaction:
         revision of the path. Ordering uses event ids rather than timestamps,
         so the final ``partial`` that recorded the request does not cancel it.
         """
+        found = self._pending_payload(knowledge_point_id, session_id=session_id, turn_id=turn_id)
+        if found is None:
+            return ""
+        payload, retry = found
+        return str(payload.get("base" if retry else "explanation") or "")
+
+    def pending_explanation_turns(
+        self, knowledge_point_id: str, *, session_id: str, turn_id: str
+    ) -> list[str]:
+        """The learner replies behind :meth:`pending_explanation`, oldest first.
+
+        A request recorded before turns were kept is one turn.
+        """
+        found = self._pending_payload(knowledge_point_id, session_id=session_id, turn_id=turn_id)
+        if found is None:
+            return []
+        payload, retry = found
+        turns = payload.get("turns")
+        if isinstance(turns, list) and turns and all(isinstance(t, str) for t in turns):
+            return turns[:-1] if retry else list(turns)
+        text = str(payload.get("base" if retry else "explanation") or "")
+        return [text] if text else []
+
+    def _pending_payload(
+        self, knowledge_point_id: str, *, session_id: str, turn_id: str
+    ) -> tuple[dict, bool] | None:
         row = self._conn.execute(
             """SELECT id, payload_json, turn_id, created_at FROM mastery_events
                WHERE path_id = ? AND session_id = ?
@@ -250,9 +280,9 @@ class LearningTransaction:
             (self.progress.book_id, session_id, knowledge_point_id),
         ).fetchone()
         if row is None:
-            return ""
+            return None
         if time.time() - float(row["created_at"]) > PENDING_EXPLANATION_TTL_SECONDS:
-            return ""
+            return None
         moved_on = self._conn.execute(
             """SELECT 1 FROM mastery_events
                WHERE path_id = ? AND id > ?
@@ -264,11 +294,9 @@ class LearningTransaction:
             (self.progress.book_id, int(row["id"]), knowledge_point_id),
         ).fetchone()
         if moved_on is not None:
-            return ""
+            return None
         payload = json.loads(row["payload_json"] or "{}")
-        if turn_id and (row["turn_id"] or "") == turn_id:
-            return str(payload.get("base") or "")
-        return str(payload.get("explanation") or "")
+        return payload, bool(turn_id and (row["turn_id"] or "") == turn_id)
 
     @staticmethod
     def _interaction_from_row(row: sqlite3.Row | None) -> MasteryInteraction | None:
