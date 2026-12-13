@@ -130,7 +130,13 @@ export class SourceRuntime extends EventEmitter {
           stopOnStdinClose: WINDOWS,
           env: {
             ...env, DEEPTUTOR_DESKTOP_FILE_KEY: process.env.DEEPTUTOR_DESKTOP_FILE_KEY,
-            DEEPTUTOR_DESKTOP_STOP_ON_STDIN_CLOSE: WINDOWS ? '1' : undefined,
+            // Do not pass DEEPTUTOR_DESKTOP_STOP_ON_STDIN_CLOSE on Windows:
+            // the core-side stdin watcher fires interrupt_main() when the pipe
+            // yields, racing the lazy KB-import chain at C level (import lock /
+            // LoadLibraryEx) — freezing the loop or crashing the core
+            // (0xC0000005). Single-variable bisect: #3534. Shutdown still works
+            // via the shell process-group kill.
+            DEEPTUTOR_DESKTOP_STOP_ON_STDIN_CLOSE: undefined,
           },
         });
       await waitReady(`${backendURL}/health/ready`, {
