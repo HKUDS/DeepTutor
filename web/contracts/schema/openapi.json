@@ -1541,7 +1541,14 @@
         "properties": {
           "selected_branches": {
             "additionalProperties": {
-              "type": "integer"
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "string"
+                }
+              ]
             },
             "title": "Selected Branches",
             "type": "object"
@@ -8555,10 +8562,35 @@
             "title": "Frontend Port",
             "type": "integer"
           },
+          "network_synthetic_ranges": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Network Synthetic Ranges"
+          },
           "public_api_base": {
             "default": "",
             "title": "Public Api Base",
             "type": "string"
+          },
+          "ssrf_protection_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ssrf Protection Enabled"
           }
         },
         "required": [
@@ -13550,6 +13582,9 @@
             "anyOf": [
               {
                 "type": "integer"
+              },
+              {
+                "type": "string"
               },
               {
                 "type": "null"
@@ -55145,7 +55180,7 @@
             "required": true,
             "schema": {
               "title": "Message Id",
-              "type": "integer"
+              "type": "string"
             }
           },
           {
