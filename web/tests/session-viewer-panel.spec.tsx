@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { FileText } from "lucide-react";
 import { useRef } from "react";
 import { expect, it, vi } from "vitest";
@@ -164,6 +164,45 @@ it.each([true, false])("previews a direct snapshot link with metadata from the m
     vi.unstubAllGlobals();
   }
 });
+
+it.each([
+  ["a relative URL", 405],
+  ["an absolute URL", 200],
+])(
+  "previews a knowledge-base PDF cited with %s without leaving chat",
+  async (form, status) => {
+    const url =
+      "/api/knowledge-bases/history/files/textbooks/Ancient%20History.pdf?dt_workspace=course&resource_library=true#page=14";
+    const href = form === "an absolute URL" ? new URL(url, window.location.origin).href : url;
+    const external = new URL(url, "https://example.org").href;
+    const onClose = vi.fn();
+    const fetch = vi.fn(async () => new Response(null, { status }));
+    vi.stubGlobal("fetch", fetch);
+
+    try {
+      await act(async () => {
+        render(<Conversation
+          markdown={`[Read the source](${href}) [External source](${external})`}
+          onClose={onClose}
+        />);
+      });
+      const source = screen.getByRole("link", { name: "Read the source" });
+      expect(source).toHaveAttribute("href", url);
+      expect(screen.getByRole("link", { name: "External source" })).toHaveAttribute("target", "_blank");
+      expect(fireEvent.click(source)).toBe(false);
+
+      const pdf = await screen.findByTitle("Ancient History.pdf");
+      expect(pdf).toHaveAttribute("src", url);
+      expect(fetch).toHaveBeenCalledWith(url, expect.objectContaining({ method: "HEAD" }));
+
+      fireEvent.click(await screen.findByRole("button", { name: "Close viewer" }));
+      expect(onClose).toHaveBeenCalledOnce();
+      expect(source).toBeVisible();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+);
 
 it("marks uploaded attachment rows as file links and keeps their preview callback", () => {
   const onOpen = vi.fn();

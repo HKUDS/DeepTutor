@@ -13,6 +13,17 @@ import {
 } from "../lib/message-branches";
 import type { MessageItem } from "../features/chat/ChatStateAdapter";
 
+test("a persisted PocketBase string id resolves without a refresh", async () => {
+  const messages = [{ id: "pb0001", role: "user", content: "question" }];
+  const resolved = await resolvePersistedMessage(
+    messages,
+    "pb0001",
+    "user",
+    async () => undefined,
+  );
+  assert.equal(resolved, messages[0]);
+});
+
 test("optimistic ids are negative and strictly decreasing", () => {
   const ids = Array.from({ length: 50 }, () => nextOptimisticId());
   for (const id of ids) assert.ok(id < 0, `${id} must be negative`);

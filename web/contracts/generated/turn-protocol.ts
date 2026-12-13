@@ -63,7 +63,7 @@ export type Kind = string;
 export type NotebookId = string;
 export type RecordIds = string[];
 export type NotebookReferences = NotebookReference[];
-export type ParentMessageId = number | null;
+export type ParentMessageId = number | string | null;
 export type PartnerDiscussionGroupId = string | null;
 export type PartnerGroupReferences = {
   [k: string]: unknown;

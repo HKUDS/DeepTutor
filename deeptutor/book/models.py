@@ -159,7 +159,8 @@ class ChatSelection(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     session_id: str
-    message_ids: list[int] = Field(default_factory=list)
+    # SQLite rowids are ints; PocketBase message ids are opaque strings.
+    message_ids: list[int | str] = Field(default_factory=list)
 
 
 class ChatMessageSnapshot(BaseModel):
