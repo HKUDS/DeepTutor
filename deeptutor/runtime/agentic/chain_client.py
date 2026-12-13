@@ -76,6 +76,15 @@ class ChainClient:
         return self._candidates[self._index]
 
     @property
+    def _provider(self) -> Any:
+        # The loop attaches its retry observer to the active client's provider.
+        return getattr(self._clients[self._index], "_provider", None)
+
+    @property
+    def _threads_session_id(self) -> bool:
+        return bool(getattr(self._clients[self._index], "_threads_session_id", False))
+
+    @property
     def remaining(self) -> int:
         return len(self._candidates) - self._index - 1
 
