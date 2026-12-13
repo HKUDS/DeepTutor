@@ -723,6 +723,7 @@ def register(app: typer.Typer) -> None:
         from deeptutor.services.github_source.sync import sync_source as gh_sync
         from deeptutor.services.web_source.sync import sync_source as web_sync
 
+        failed = False
         for src in gh_sources:
             if not src.get("enabled", True):
                 continue
@@ -730,6 +731,7 @@ def register(app: typer.Typer) -> None:
             try:
                 r = asyncio.run(gh_sync(kb_name=name, source=src, base_dir=str(mgr.base_dir)))
             except Exception as exc:
+                failed = True
                 console.print(f"  [red]Error: {exc}[/]")
                 continue
             if r.skipped:
@@ -737,6 +739,7 @@ def register(app: typer.Typer) -> None:
             elif r.ok:
                 console.print(f"  [green]+{r.files_added} ~{r.files_updated} -{r.files_removed}[/]")
             else:
+                failed = True
                 console.print(f"  [red]Failed: {r.error}[/]")
 
         for source in web_sources:
@@ -748,6 +751,7 @@ def register(app: typer.Typer) -> None:
                     web_sync(kb_name=name, source=source, base_dir=str(mgr.base_dir))
                 )
             except Exception as exc:
+                failed = True
                 console.print(f"  [red]Error: {exc}[/]")
                 continue
             if result.ok:
@@ -756,4 +760,8 @@ def register(app: typer.Typer) -> None:
                     f"-{result.pages_removed} ({result.pages_unchanged} unchanged)[/]"
                 )
             else:
+                failed = True
                 console.print(f"  [red]Failed: {result.error}[/]")
+
+        if failed:
+            raise typer.Exit(code=1)
