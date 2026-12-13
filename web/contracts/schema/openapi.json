@@ -4380,6 +4380,105 @@
         "title": "DeviceLoginRequest",
         "type": "object"
       },
+      "DictationAttempt": {
+        "properties": {
+          "attempts": {
+            "minimum": 0.0,
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "checked": {
+            "anyOf": [
+              {
+                "maxLength": 16384,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked"
+          },
+          "draft": {
+            "maxLength": 16384,
+            "title": "Draft",
+            "type": "string"
+          },
+          "first_score": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Score"
+          },
+          "replays": {
+            "minimum": 0.0,
+            "title": "Replays",
+            "type": "integer"
+          },
+          "revealed": {
+            "title": "Revealed",
+            "type": "boolean"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          }
+        },
+        "required": [
+          "draft",
+          "attempts",
+          "replays",
+          "revealed"
+        ],
+        "title": "DictationAttempt",
+        "type": "object"
+      },
+      "DictationProgress": {
+        "properties": {
+          "current": {
+            "minimum": 0.0,
+            "title": "Current",
+            "type": "integer"
+          },
+          "rows": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DictationAttempt"
+            },
+            "maxProperties": 50000,
+            "title": "Rows",
+            "type": "object"
+          },
+          "track": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Track",
+            "type": "string"
+          }
+        },
+        "required": [
+          "track",
+          "current",
+          "rows"
+        ],
+        "title": "DictationProgress",
+        "type": "object"
+      },
       "DisplaySettings": {
         "description": "Account-scoped learning text preferences; no interface chrome settings.",
         "properties": {
@@ -33866,6 +33965,83 @@
           }
         },
         "summary": "Stream Listening Transcription",
+        "tags": [
+          "listening"
+        ]
+      }
+    },
+    "/api/listening/sessions/{session_id}/dictation": {
+      "put": {
+        "operationId": "save_dictation_api_listening_sessions__session_id__dictation_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DictationProgress"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Dictation",
         "tags": [
           "listening"
         ]

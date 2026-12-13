@@ -1,0 +1,136 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { SchemaCaptionCue, SchemaDictationAttempt, SchemaDictationProgress } from '@/contracts/generated/api'
+import { requestVoid } from '@/shared/api/client'
+import { captionEndTime, nearestCaptionIndex } from './caption-timing'
+import type { ListeningPlayback } from './ListeningPlaybackControls'
+import type { ListeningSessionState } from './useListeningSession'
+
+export const blank: SchemaDictationAttempt = { draft: '', attempts: 0, replays: 0, revealed: false }
+
+// Use the ordered originals so timing adjustments and translation never reset practice.
+function trackKey(answers: string[]) {
+  let hash = 2166136261
+  for (const text of answers) {
+    for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619)
+    hash = Math.imul(hash, 16777619)
+  }
+  return answers.length + '-' + (hash >>> 0)
+}
+
+export function useDictation(session: ListeningSessionState | null, cues: readonly SchemaCaptionCue[],
+  source: (index: number) => string, playback: ListeningPlayback | null) {
+  const answers = useMemo(() => cues.map((_, i) => source(i)), [cues, source])
+  const track = useMemo(() => trackKey(answers), [answers])
+  const id = session?.id
+  const [local, setLocal] = useState<{ id: string; progress: SchemaDictationProgress }>()
+  const saved = local && local.id === id ? local.progress : session?.dictation
+  const progress = saved?.track === track ? saved : undefined
+  const [selected, setSelected] = useState<string>()
+  const active = Boolean(id && selected === id && progress && playback && cues.length)
+  const current = progress?.current ?? 0
+  const controller = playback?.controller
+  const [failed, setFailed] = useState(false)
+  const pending = useRef<(() => void) | null>(null)
+  const debounce = useRef<number | undefined>(undefined)
+  const queue = useRef(Promise.resolve())
+  const settling = useRef(0)
+
+  const flush = useCallback(() => pending.current?.(), [])
+  useEffect(() => {
+    window.addEventListener('pagehide', flush)
+    return () => {
+      window.removeEventListener('pagehide', flush)
+      flush()
+    }
+  }, [flush, id, track])
+
+  const save = useCallback((next: SchemaDictationProgress, immediate = false) => {
+    if (!id) return
+    setLocal({ id, progress: next })
+    const commit = () => {
+      if (pending.current !== commit) return
+      pending.current = null
+      queue.current = queue.current.then(async () => {
+        try {
+          const body = JSON.stringify(next)
+          await requestVoid('/api/listening/sessions/' + encodeURIComponent(id) + '/dictation', {
+            method: 'PUT', headers: { 'Content-Type': 'application/json' }, body,
+            keepalive: new Blob([body]).size < 60000,
+          })
+          setFailed(false)
+        } catch {
+          setFailed(true)
+        }
+      })
+    }
+    window.clearTimeout(debounce.current)
+    pending.current = commit
+    if (immediate) commit()
+    else debounce.current = window.setTimeout(commit, 450)
+  }, [id])
+
+  const select = useCallback((index: number) => {
+    if (!controller || !cues[index]) return
+    const rows = progress?.rows ?? {}
+    const row = rows[index] ?? blank
+    const replay = selected === id && current === index
+    save({ track, current: index, rows: replay ? { ...rows, [index]: { ...row, replays: row.replays + 1 } } : rows })
+    setSelected(id)
+    const start = cues[index].start_seconds
+    controller.seek(start)
+    settling.current = Math.abs(controller.currentTime() - start) < 0.01 ? 0 : performance.now() + 700
+    controller.play()
+  }, [controller, cues, current, id, progress, save, selected, track])
+
+  const update = useCallback((index: number, row: SchemaDictationAttempt, immediate = false) => {
+    save({ track, current: index, rows: { ...progress?.rows, [index]: row } }, immediate)
+  }, [progress, save, track])
+
+  const playing = playback?.playing
+  const duration = playback?.duration
+  useEffect(() => {
+    if (!active || !controller || !playing) return
+    const start = cues[current].start_seconds
+    const end = Math.min(captionEndTime(cues, current) ?? Infinity, duration || Infinity)
+    // The YouTube iframe can report the old time for several frames after a seek.
+    if (controller.currentTime() >= end && !settling.current && end > start) {
+      // Resuming via the player's play button after an automatic pause.
+      controller.seek(start)
+      settling.current = performance.now() + 700
+    }
+    let frame: number
+    const check = () => {
+      const time = controller.currentTime()
+      if (time >= start && time < end) settling.current = 0
+      if (time >= end && performance.now() >= settling.current) {
+        controller.pause()
+        return
+      }
+      frame = requestAnimationFrame(check)
+    }
+    frame = requestAnimationFrame(check)
+    const timer = window.setInterval(() => {
+      if (document.hidden && controller.currentTime() >= end && performance.now() >= settling.current) controller.pause()
+    }, 100)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.clearInterval(timer)
+    }
+  }, [active, controller, cues, current, duration, playing])
+
+  function enter() {
+    const time = controller?.currentTime() ?? 0
+    select(time === 0 && progress && cues[progress.current] ? progress.current : Math.max(0, nearestCaptionIndex(cues, time)))
+  }
+
+  function exit() {
+    flush()
+    controller?.pause()
+    setSelected(undefined)
+  }
+
+  return { active, answers, current, progress, select, enter, exit, update, failed,
+    retry: () => progress && save(progress, true),
+    seek: (time: number) => select(Math.max(0, nearestCaptionIndex(cues, time))),
+  }
+}

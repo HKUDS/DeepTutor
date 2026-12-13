@@ -15,6 +15,7 @@ from deeptutor.services.listening.media_resolver import (
     validate_upload_media,
 )
 from deeptutor.services.listening.schemas import (
+    DictationProgress,
     ImportLink,
     ListeningLocalMedia,
     ListeningSession,
@@ -22,6 +23,7 @@ from deeptutor.services.listening.schemas import (
 )
 from deeptutor.services.listening.store import (
     LISTENING_SESSION_ID_RE,
+    require_listening_session,
     resolve_local_media_path,
     saved_listening_session,
 )
@@ -110,3 +112,15 @@ async def get_listening_media(session_id: str) -> FileResponse:
         media_type=media.media_type,
         headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
     )
+
+
+@router.put("/sessions/{session_id}/dictation", status_code=204)
+async def save_dictation(session_id: str, progress: DictationProgress) -> None:
+    await require_listening_session(session_id)
+    if len(progress.model_dump_json().encode()) > 2 * 1024 * 1024:
+        raise HTTPException(413, detail="Dictation progress is too large")
+    saved = await get_session_store().update_session_preferences(
+        session_id, {"listening_dictation": progress.model_dump(mode="json")}
+    )
+    if not saved:
+        raise HTTPException(404, detail="Listening session not found")

@@ -6,6 +6,8 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FeaturePage, PageHeader, pageActionClass } from '@/components/layout/FeaturePage'
 import { LANGUAGE_HOME } from '@/lib/learning-routes'
+import { DictationList } from './DictationList'
+import { useDictation } from './useDictation'
 import { CaptionRangeEditor } from './CaptionRangeEditor'
 import { ListeningCaptionList, type CaptionHiddenMode } from './ListeningCaptionList'
 import { ListeningCaptionToolbar } from './ListeningCaptionToolbar'
@@ -92,6 +94,9 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
     onCaptionsRemoved: closeOffsetEditor,
   })
 
+  const dictation = useDictation(session, captionRows, captionSourceText, playback)
+  const writing = dictation.active
+
   const {
     loopIndex,
     rangeLoop,
@@ -104,7 +109,7 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
     skipGaps,
     canSkipGaps,
     toggleSkipGaps,
-  } = useListeningLoop(captionRows, playback)
+  } = useListeningLoop(captionRows, playback, writing)
 
   const {
     rangeTriggerRef,
@@ -152,7 +157,7 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
   }, [clearRangeDraft, offsetEditorOpen])
 
   useListeningShortcuts({
-    enabled: Boolean(media),
+    enabled: Boolean(media) && !writing,
     isBilibili: media?.provider === 'bilibili',
     playback,
     cues: captionRows,
@@ -229,7 +234,7 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
         title={title || t('languageLearning.listening')}
         meta={media && (
           <div className="flex items-center gap-1">
-            <ListeningShortcutsPopover pinned={shortcutsOpen} onPinnedChange={setShortcutsOpen} />
+            {!writing && <ListeningShortcutsPopover pinned={shortcutsOpen} onPinnedChange={setShortcutsOpen} />}
             {originalUrl && <ListeningSourceMenu url={originalUrl} />}
           </div>
         )}
@@ -277,11 +282,15 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
               playbackError={playbackError}
               onError={reportPlaybackError}
               onPlayback={reportPlayback}
-              onSeek={seek}
+              onSeek={writing ? dictation.seek : seek}
               onNativeSeek={onNativeSeek}
-              captionNavigation={captionNavigation}
-              gapSkipping={{ enabled: skipGaps, available: canSkipGaps, onToggle: toggleSkipGaps }}
-              audioPrompter={audio ? {
+              captionNavigation={writing ? {
+                canPrevious: dictation.current > 0,
+                canNext: dictation.current < captionRows.length - 1,
+                onJump: direction => dictation.select(dictation.current + (direction === 'next' ? 1 : -1)),
+              } : captionNavigation}
+              gapSkipping={{ enabled: !writing && skipGaps, available: !writing && canSkipGaps, onToggle: toggleSkipGaps }}
+              audioPrompter={audio && !writing ? {
                 cues: captionRows,
                 textHidden: captionHiddenMode,
                 translations: captionTranslations,
@@ -295,84 +304,113 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
             className="flex min-h-0 min-w-0 flex-col rounded-2xl border border-border bg-card shadow-sm"
             aria-label={t('languageLearning.listening.captions')}
           >
-            <ListeningCaptionToolbar
-              hasCaptions={hasCaptions}
-              isBilibili={isBilibili}
-              isAudio={Boolean(audio)}
-              canTranscribeMedia={canTranscribeMedia}
-              loadingCaptionTrack={loadingCaptionTrack}
-              loadingRemoteCaptions={loadingRemoteCaptions}
-              onRetryCaptions={retryCaptions}
-              remoteCaptionsFailed={Boolean(currentCaptions && !currentCaptions.captions)}
-              importedTrack={importedTrack}
-              pendingCaptionLabel={pendingCaptionLabel}
-              captionHiddenMode={captionHiddenMode}
-              onCaptionHiddenModeChange={setCaptionHiddenMode}
-              onQuickToggleCaptions={toggleCaptionsVisibility}
-              showTranslateButton={showTranslateButton}
-              translatingCaptions={translatingCaptions}
-              translateDisabled={translateDisabled}
-              translationProgress={translationProgress}
-              onTranslateClick={handleTranslateButtonClick}
-              loopActive={loopIndex !== undefined}
-              canLoop={canLoop}
-              onToggleLoop={toggleLoop}
-              rangeTriggerRef={rangeTriggerRef}
-              rangeEditorOpen={rangeEditor !== null}
-              rangeLoopActive={rangeLoop !== null}
-              showRangeBar={showRangeBar}
-              rangeEditorId={rangeEditorId}
-              hasPlayback={Boolean(playback)}
-              onToggleRangeEditor={toggleRangeEditor}
-              captionOffset={captionOffset}
-              offsetEditorOpen={offsetEditorOpen}
-              onToggleOffsetEditor={toggleOffsetEditor}
-              onUpdateCaptionOffset={updateCaptionOffset}
-              onCloseOffsetEditor={closeOffsetEditor}
-              transcribingCaptions={transcribingCaptions}
-              transcribingLabel={transcribingLabel}
-              onStartTranscription={startCaptionTranscription}
-              onCancelTranscription={cancelCaptionTranscription}
-              focusCaptionImportRef={focusCaptionImportRef}
-              onSelectCaptionFile={selectCaptionFile}
-              onRemoveCaptions={() => void changeCaptionFile()}
-              captionErrorKey={captionErrorKey}
-              translationErrorKey={translationErrorKey}
-              transcriptionErrorKey={transcriptionErrorKey}
-            />
-            {showRangeBar && (
-              <CaptionRangeEditor
-                id={rangeEditorId}
-                cues={captionRows}
-                duration={duration}
-                firstIndex={rangeEditor ? rangeEditor.firstIndex : (rangeLoop?.firstIndex ?? null)}
-                lastIndex={rangeEditor ? rangeEditor.lastIndex : (rangeLoop?.lastIndex ?? null)}
-                picking={rangeEditor?.picking ?? null}
-                active={rangeLoop !== null}
-                onChoose={chooseRangeEndpoint}
-                onStop={stopRange}
-                onCancelPicking={closeRangeEditor}
-              />
+            {hasCaptions && !isBilibili && (
+              <div className="flex items-center gap-1 border-b border-border px-3 py-2 text-sm">
+                <button type="button" aria-pressed={!writing} onClick={() => writing && dictation.exit()}
+                  className="rounded-lg px-3 py-1 aria-pressed:bg-muted aria-pressed:font-medium">
+                  {t('languageLearning.listening.listenRead')}
+                </button>
+                <button type="button" aria-pressed={writing} disabled={!playback || transcribingCaptions || loadingCaptionTrack}
+                  className="rounded-lg px-3 py-1 aria-pressed:bg-primary/10 aria-pressed:font-medium aria-pressed:text-primary disabled:opacity-50"
+                  onClick={() => {
+                    if (writing) return
+                    clearRangeDraft()
+                    stopRangeLoop()
+                    if (loopIndex !== undefined) toggleLoop()
+                    closeOffsetEditor()
+                    closeShortcutsPopover()
+                    dictation.enter()
+                  }}>
+                  {t('languageLearning.listening.dictation')}
+                </button>
+                {dictation.failed && <button type="button" className="ml-auto text-xs text-destructive" onClick={dictation.retry}>
+                  {t('languageLearning.listening.saveRetry')}
+                </button>}
+              </div>
             )}
-            {hasCaptions && (
-              <ListeningCaptionList
-                cues={captionRows}
-                textHidden={captionHiddenMode}
-                time={playback?.time}
-                playing={playback?.playing}
-                readProgressTime={playback?.controller.progressTime ?? playback?.controller.currentTime}
-                language={importedTrack ? undefined : currentCaptions?.captions?.language || undefined}
-                duration={duration}
-                loopIndex={loopIndex}
-                onSeek={playback ? seek : undefined}
-                range={rangeEditor ?? rangeLoop}
-                pickingRange={rangeEditor?.picking ?? null}
-                pickingSingleEndpoint={Boolean(rangeEditor?.singleEndpoint)}
-                onSelectRangeCaption={rangeEditor ? selectRangeCaption : undefined}
-                speechAnalysis={speechAnalysisProps}
-                translations={captionTranslations}
+            {writing && dictation.progress ? (
+              <DictationList cues={captionRows} answers={dictation.answers} progress={dictation.progress}
+                select={dictation.select} update={dictation.update} />
+            ) : <>
+              <ListeningCaptionToolbar
+                hasCaptions={hasCaptions}
+                isBilibili={isBilibili}
+                isAudio={Boolean(audio)}
+                canTranscribeMedia={canTranscribeMedia}
+                loadingCaptionTrack={loadingCaptionTrack}
+                loadingRemoteCaptions={loadingRemoteCaptions}
+                onRetryCaptions={retryCaptions}
+                remoteCaptionsFailed={Boolean(currentCaptions && !currentCaptions.captions)}
+                importedTrack={importedTrack}
+                pendingCaptionLabel={pendingCaptionLabel}
+                captionHiddenMode={captionHiddenMode}
+                onCaptionHiddenModeChange={setCaptionHiddenMode}
+                onQuickToggleCaptions={toggleCaptionsVisibility}
+                showTranslateButton={showTranslateButton}
+                translatingCaptions={translatingCaptions}
+                translateDisabled={translateDisabled}
+                translationProgress={translationProgress}
+                onTranslateClick={handleTranslateButtonClick}
+                loopActive={loopIndex !== undefined}
+                canLoop={canLoop}
+                onToggleLoop={toggleLoop}
+                rangeTriggerRef={rangeTriggerRef}
+                rangeEditorOpen={rangeEditor !== null}
+                rangeLoopActive={rangeLoop !== null}
+                showRangeBar={showRangeBar}
+                rangeEditorId={rangeEditorId}
+                hasPlayback={Boolean(playback)}
+                onToggleRangeEditor={toggleRangeEditor}
+                captionOffset={captionOffset}
+                offsetEditorOpen={offsetEditorOpen}
+                onToggleOffsetEditor={toggleOffsetEditor}
+                onUpdateCaptionOffset={updateCaptionOffset}
+                onCloseOffsetEditor={closeOffsetEditor}
+                transcribingCaptions={transcribingCaptions}
+                transcribingLabel={transcribingLabel}
+                onStartTranscription={startCaptionTranscription}
+                onCancelTranscription={cancelCaptionTranscription}
+                focusCaptionImportRef={focusCaptionImportRef}
+                onSelectCaptionFile={selectCaptionFile}
+                onRemoveCaptions={() => void changeCaptionFile()}
+                captionErrorKey={captionErrorKey}
+                translationErrorKey={translationErrorKey}
+                transcriptionErrorKey={transcriptionErrorKey}
               />
-            )}
+              {showRangeBar && (
+                <CaptionRangeEditor
+                  id={rangeEditorId}
+                  cues={captionRows}
+                  duration={duration}
+                  firstIndex={rangeEditor ? rangeEditor.firstIndex : (rangeLoop?.firstIndex ?? null)}
+                  lastIndex={rangeEditor ? rangeEditor.lastIndex : (rangeLoop?.lastIndex ?? null)}
+                  picking={rangeEditor?.picking ?? null}
+                  active={rangeLoop !== null}
+                  onChoose={chooseRangeEndpoint}
+                  onStop={stopRange}
+                  onCancelPicking={closeRangeEditor}
+                />
+              )}
+              {hasCaptions && (
+                <ListeningCaptionList
+                  cues={captionRows}
+                  textHidden={captionHiddenMode}
+                  time={playback?.time}
+                  playing={playback?.playing}
+                  readProgressTime={playback?.controller.progressTime ?? playback?.controller.currentTime}
+                  language={importedTrack ? undefined : currentCaptions?.captions?.language || undefined}
+                  duration={duration}
+                  loopIndex={loopIndex}
+                  onSeek={playback ? seek : undefined}
+                  range={rangeEditor ?? rangeLoop}
+                  pickingRange={rangeEditor?.picking ?? null}
+                  pickingSingleEndpoint={Boolean(rangeEditor?.singleEndpoint)}
+                  onSelectRangeCaption={rangeEditor ? selectRangeCaption : undefined}
+                  speechAnalysis={speechAnalysisProps}
+                  translations={captionTranslations}
+                />
+              )}
+            </>}
           </section>
         </div>
       )}

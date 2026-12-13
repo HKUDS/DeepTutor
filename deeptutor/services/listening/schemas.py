@@ -116,3 +116,19 @@ class ListeningTranscriptionStatus(BaseModel):
     stage: Literal["idle", "downloading", "extracting", "transcribing"] = "idle"
     completed: int = 0
     total: int = 0
+
+
+class DictationAttempt(BaseModel):
+    draft: str = Field(max_length=16384)
+    checked: str | None = Field(default=None, max_length=16384)
+    score: int | None = Field(default=None, ge=0, le=100)
+    first_score: int | None = Field(default=None, ge=0, le=100)
+    attempts: int = Field(ge=0)
+    replays: int = Field(ge=0)
+    revealed: bool
+
+
+class DictationProgress(BaseModel):
+    track: str = Field(min_length=1, max_length=100)
+    current: int = Field(ge=0)
+    rows: dict[int, DictationAttempt] = Field(max_length=50000)

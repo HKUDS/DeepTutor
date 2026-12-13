@@ -3931,6 +3931,23 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/listening/sessions/{session_id}/dictation": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    /** Save Dictation */
+    readonly put: operations["save_dictation_api_listening_sessions__session_id__dictation_put"];
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/listening/sessions/{session_id}/media": {
     readonly parameters: {
       readonly query?: never;
@@ -14165,6 +14182,34 @@ export interface components {
       /** Pin */
       readonly pin: string;
     };
+    /** DictationAttempt */
+    readonly DictationAttempt: {
+      /** Attempts */
+      readonly attempts: number;
+      /** Checked */
+      readonly checked?: string | null;
+      /** Draft */
+      readonly draft: string;
+      /** First Score */
+      readonly first_score?: number | null;
+      /** Replays */
+      readonly replays: number;
+      /** Revealed */
+      readonly revealed: boolean;
+      /** Score */
+      readonly score?: number | null;
+    };
+    /** DictationProgress */
+    readonly DictationProgress: {
+      /** Current */
+      readonly current: number;
+      /** Rows */
+      readonly rows: {
+        readonly [key: string]: components["schemas"]["DictationAttempt"];
+      };
+      /** Track */
+      readonly track: string;
+    };
     /**
      * DisplaySettings
      * @description Account-scoped learning text preferences; no interface chrome settings.
@@ -19752,6 +19797,9 @@ export type SchemaDeviceCredentialCreateRequest =
 export type SchemaDeviceInfo = components["schemas"]["DeviceInfo"];
 export type SchemaDeviceLoginRequest =
   components["schemas"]["DeviceLoginRequest"];
+export type SchemaDictationAttempt = components["schemas"]["DictationAttempt"];
+export type SchemaDictationProgress =
+  components["schemas"]["DictationProgress"];
 export type SchemaDisplaySettings = components["schemas"]["DisplaySettings"];
 export type SchemaDoclingRemoteTest =
   components["schemas"]["DoclingRemoteTest"];
@@ -28654,6 +28702,43 @@ export interface operations {
         content: {
           readonly "application/json": unknown;
         };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly save_dictation_api_listening_sessions__session_id__dictation_put: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly session_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["DictationProgress"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 204: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content?: never;
       };
       /** @description Validation Error */
       readonly 422: {

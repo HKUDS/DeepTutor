@@ -799,3 +799,20 @@ def test_platform_caption_errors_and_empty_results_allow_retry(client):
         assert client.post(endpoint, json=payload).json()["cues"][0]["text"] == "Retry"
         assert client.post(endpoint, json=payload).json()["cues"][0]["end_seconds"] == 2
         assert fetch.await_count == 3
+
+
+def test_dictation_progress(client: TestClient) -> None:
+    data = {"request_id": str(uuid4()), "url": "https://youtu.be/TcHeUQ0XNf4"}
+    session = client.post("/api/listening/sessions", data=data).json()
+    session_id = session["session_id"]
+    url = f"/api/listening/sessions/{session_id}/dictation"
+    row = dict(
+        draft="a", checked="b", score=0, first_score=0, attempts=1, replays=2, revealed=False
+    )
+    progress = {"current": 1, "track": "abc", "rows": {"1": row}}
+    assert client.put(url, json=progress).status_code == 204
+    prefs = client.get(f"/api/sessions/{session_id}").json()["preferences"]
+    assert prefs["listening_dictation"] == progress
+    assert prefs["listening_media"] == session["media"]
+    assert client.put(url, json={**progress, "current": -1}).status_code == 422
+    assert client.put("/api/listening/sessions/invalid/dictation", json=progress).status_code == 404

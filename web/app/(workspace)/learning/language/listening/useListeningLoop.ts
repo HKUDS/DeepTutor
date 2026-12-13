@@ -17,7 +17,7 @@ function includesTime(loop: PlaybackRange, time: number) {
   return time >= loop.start && time < loop.end
 }
 
-export function useListeningLoop(cues: readonly SchemaCaptionCue[], playback: ListeningPlayback | null) {
+export function useListeningLoop(cues: readonly SchemaCaptionCue[], playback: ListeningPlayback | null, suspended = false) {
   const [selection, setSelection] = useState<ListeningLoop | null>(null)
   const [skipGaps, setSkipGaps] = useState(false)
   const expectedSeek = useRef<{ controller: ListeningPlayerController; time: number } | null>(null)
@@ -87,7 +87,7 @@ export function useListeningLoop(cues: readonly SchemaCaptionCue[], playback: Li
   }, [])
 
   useEffect(() => {
-    if (!controller || (!loop && !(skipGaps && canSkipGaps))) return
+    if (suspended || !controller || (!loop && !(skipGaps && canSkipGaps))) return
     if (loop && ended) {
       rewind(loop)
       controller.play()
@@ -131,7 +131,7 @@ export function useListeningLoop(cues: readonly SchemaCaptionCue[], playback: Li
       window.cancelAnimationFrame(frame)
       window.clearInterval(timer)
     }
-  }, [canSkipGaps, controller, duration, ended, gaps, loop, playing, rewind, skipGaps])
+  }, [suspended, canSkipGaps, controller, duration, ended, gaps, loop, playing, rewind, skipGaps])
 
   return {
     loopIndex: loop?.kind === 'caption' ? loop.index : undefined,

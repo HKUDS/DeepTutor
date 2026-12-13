@@ -399,3 +399,68 @@
     contain: size;
   }
 }
+
+.dictationField {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+  font-size: 1rem;
+  line-height: 1.65;
+}
+
+.dictationField[data-active='true'] {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 12%, transparent);
+}
+
+.dictationField[data-correct='true'] {
+  border-color: #16a34a;
+}
+
+/* The mirror sizes the native textarea and draws decorations without modifying its text. */
+.dictationField > * {
+  padding: 0.5rem 0.75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+.dictationField > div {
+  pointer-events: none;
+  color: transparent;
+}
+
+.dictationField textarea {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  resize: none;
+  overflow: hidden;
+  background: transparent;
+  border: none;
+  outline: none;
+}
+
+.dictationField [data-mark='wrong'] {
+  text-decoration: underline wavy #ef4444;
+  text-underline-offset: 4px;
+}
+
+.dictationField [data-mark='extra'] {
+  text-decoration: line-through solid #ef4444 2px;
+}
+
+.dictationField [data-mark='missing'] {
+  position: relative;
+}
+
+.dictationField [data-mark='missing']::before {
+  content: '';
+  position: absolute;
+  bottom: -0.15em;
+  left: -0.16em;
+  border-inline: 0.2em solid transparent;
+  border-bottom: 0.4em solid #f59e0b;
+}
