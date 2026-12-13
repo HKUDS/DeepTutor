@@ -184,9 +184,8 @@ import QueuedMessages from "@/features/chat/components/QueuedMessages";
 import type { SelectionAnchor } from "@/features/chat/components/SelectionActions";
 import { shouldReturnToChatAfterResearch } from "@/lib/deep-research-report";
 
-// These controls are needed only once a conversation or selection exists.
 const TurnNavigator = dynamic(
-  () => import("@/components/chat/home/TurnNavigator").then((module) => module.TurnNavigator),
+  () => import("@/components/chat/home/TurnNavigator").then((mod) => mod.TurnNavigator),
   { ssr: false },
 );
 const SelectionActions = dynamic(
