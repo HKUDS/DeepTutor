@@ -3051,6 +3051,8 @@
   "This player does not report playback position, so the passage follows the controls below rather than the video.": "Ce lecteur ne signale pas la position de lecture : le passage suit donc les commandes ci-dessous plutôt que la vidéo.",
   "Thinking…": "Réflexion…",
   "This Partner could not answer.": "Ce partenaire n'a pas pu répondre.",
+  "Reply to this answer": "Répondre à ce message",
+  "Only the first {{limit}} characters of this answer are quoted.": "Seuls les {{limit}} premiers caractères de cette réponse sont cités.",
   "Quote this in a reply": "Citer ceci dans une réponse",
   "Follow up": "Donner suite",
   "Shared context": "Contexte partagé",

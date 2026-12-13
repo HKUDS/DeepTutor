@@ -3350,6 +3350,8 @@
   "This player does not report playback position, so the passage follows the controls below rather than the video.": "Bu oynatıcı oynatma konumunu bildirmiyor; bu yüzden pasaj videoyu değil aşağıdaki denetimleri izler.",
   "Thinking…": "Düşünüyor…",
   "This Partner could not answer.": "Bu partner cevap veremedi.",
+  "Reply to this answer": "Bu mesaja yanıt ver",
+  "Only the first {{limit}} characters of this answer are quoted.": "Bu yanıtın yalnızca ilk {{limit}} karakteri alıntılandı.",
   "Quote this in a reply": "Cevapta alıntıla",
   "Follow up": "Takip sorusu sor",
   "Shared context": "Paylaşılan bağlam",
