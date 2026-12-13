@@ -34,6 +34,13 @@ export function LocalSettings({
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
+    // First-run setup has nothing to protect. Reading the PIN here blocks that
+    // screen when the keychain is slow or unavailable, so only an existing
+    // configuration waits on SecureStore.
+    if (!configured) {
+      setEnabled(false);
+      return;
+    }
     let active = true;
     SecureStore.getItemAsync(PIN)
       .then(value => {
@@ -45,7 +52,7 @@ export function LocalSettings({
     return () => {
       active = false;
     };
-  }, [attempt]);
+  }, [attempt, configured]);
   function reset() {
     input('');
     confirm('');
@@ -77,6 +84,7 @@ export function LocalSettings({
     });
     return () => sub.remove();
   }, [enabled, configured]);
+  if (!configured && !enabled) return <>{children}</>;
   if (enabled === undefined)
     return error ? (
       <FormScreen title="设置">
