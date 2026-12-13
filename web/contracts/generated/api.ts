@@ -15357,6 +15357,13 @@ export interface components {
       /** Url */
       readonly url: string;
     };
+    /** ListeningCaptionRequest */
+    readonly ListeningCaptionRequest: {
+      /** Session Id */
+      readonly session_id?: string | null;
+      /** Url */
+      readonly url: string;
+    };
     /** ListeningCaptions */
     readonly ListeningCaptions: {
       /** Cues */
@@ -19877,6 +19884,8 @@ export type SchemaLinkStatus = components["schemas"]["LinkStatus"];
 export type SchemaLinkTasks = components["schemas"]["LinkTasks"];
 export type SchemaListeningAudioLink =
   components["schemas"]["ListeningAudioLink"];
+export type SchemaListeningCaptionRequest =
+  components["schemas"]["ListeningCaptionRequest"];
 export type SchemaListeningCaptions =
   components["schemas"]["ListeningCaptions"];
 export type SchemaListeningCaptionTrack =
@@ -28310,7 +28319,7 @@ export interface operations {
     };
     readonly requestBody: {
       readonly content: {
-        readonly "application/json": components["schemas"]["ImportLink"];
+        readonly "application/json": components["schemas"]["ListeningCaptionRequest"];
       };
     };
     readonly responses: {

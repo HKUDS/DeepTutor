@@ -39,6 +39,7 @@ export function useListeningCaptions({
   const offsetSaveTimer = useRef<number | null>(null)
   const offsetSaveRequest = useRef<AbortController | null>(null)
 
+  const [restoreAttempt, setRestoreAttempt] = useState(0)
   const [captionResult, setCaptionResult] = useState<{
     source: ListeningSource
     captions: ListeningCaptions | null
@@ -82,12 +83,20 @@ export function useListeningCaptions({
       captionRequest.current = null
       cancelPendingOffsetSave()
     }
-  }, [cancelPendingOffsetSave, sessionId])
+  }, [cancelPendingOffsetSave, restoreAttempt, sessionId])
+
+  const importedTrack = activeCaptionImport?.track
+  const needsPlatformCaptions = Boolean(
+    activeCaptionImport &&
+      activeCaptionImport.status !== 'load-error' &&
+      !importedTrack &&
+      !currentCaptions,
+  )
 
   useEffect(() => {
-    if (!remoteVideo) return
+    if (!sessionId || !remoteVideo || !needsPlatformCaptions) return
     const request = new AbortController()
-    void loadListeningCaptions(remoteVideo, request.signal).then(
+    void loadListeningCaptions(sessionId, remoteVideo, request.signal).then(
       (captions) => {
         if (!request.signal.aborted) setCaptionResult({ source: remoteVideo, captions })
       },
@@ -96,9 +105,8 @@ export function useListeningCaptions({
       },
     )
     return () => request.abort()
-  }, [remoteVideo])
+  }, [needsPlatformCaptions, remoteVideo, sessionId])
 
-  const importedTrack = activeCaptionImport?.track
   const captionCues = importedTrack?.cues ?? currentCaptions?.captions?.cues
   const captionOffset = importedTrack
     ? normalizeCaptionOffset(importedTrack.offset_seconds ?? 0)
@@ -189,7 +197,14 @@ export function useListeningCaptions({
     return splitCaptionTranslation(cue.text)?.original ?? cue.text
   }, [captionRows])
 
+  const retryCaptions = useCallback(() => {
+    setCaptionImport(null)
+    setCaptionResult(null)
+    setRestoreAttempt(attempt => attempt + 1)
+  }, [])
+
   const loadingCaptionTrack = activeCaptionImport === null
+  const loadingRemoteCaptions = Boolean(remoteVideo && needsPlatformCaptions)
   const pendingCaptionLabel = activeCaptionImport?.status === 'importing'
     ? t('languageLearning.listening.importing')
     : activeCaptionImport?.status === 'removing' ? t('Saving…') : ''
@@ -202,10 +217,12 @@ export function useListeningCaptions({
   return {
     importedTrack,
     currentCaptions,
+    retryCaptions,
     captionRows,
     captionOffset,
     hasCaptions,
     loadingCaptionTrack,
+    loadingRemoteCaptions,
     pendingCaptionLabel,
     captionErrorKey,
     focusCaptionImportRef: focusCaptionImport,

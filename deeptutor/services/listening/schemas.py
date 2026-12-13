@@ -11,6 +11,10 @@ class ImportLink(BaseModel):
     url: str = Field(min_length=1, max_length=2048)
 
 
+class ListeningCaptionRequest(ImportLink):
+    session_id: str | None = None
+
+
 class ListeningSource(BaseModel):
     provider: Literal["youtube", "bilibili"]
     video_id: str
