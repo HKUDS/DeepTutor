@@ -385,6 +385,26 @@ def _sanitize_call_kwargs(
     return extra_kwargs
 
 
+def _resolve_attempt_kwargs(
+    *,
+    active_config: LLMConfig,
+    primary_config: LLMConfig,
+    primary_spec: Any,
+    kwargs: dict[str, Any],
+) -> CallKwargs:
+    active_spec = (
+        primary_spec
+        if active_config is primary_config
+        else find_by_name(active_config.provider_name or active_config.binding)
+    )
+    active_binding = _capability_binding(active_config, active_spec)
+    return _sanitize_call_kwargs(
+        binding=active_binding,
+        model=active_config.model,
+        kwargs=kwargs,
+    )
+
+
 async def _complete_with_resolved_config(
     config: LLMConfig,
     provider_spec: Any,
@@ -420,9 +440,6 @@ async def _complete_with_resolved_config(
         # the ten-minute silence in #2693: with a fallback available, one
         # attempt per candidate and then move on.
         retry_delays = retry_delays[:1]
-    extra_kwargs = _sanitize_call_kwargs(
-        binding=capability_binding, model=config.model, kwargs=kwargs
-    )
     image_fallback_enabled = (
         not supports_vision(capability_binding, config.model)
         if allow_image_fallback is None
@@ -430,6 +447,12 @@ async def _complete_with_resolved_config(
     )
 
     async def _attempt(active_config: LLMConfig, *, raise_errors: bool = False) -> Any:
+        attempt_kwargs = _resolve_attempt_kwargs(
+            active_config=active_config,
+            primary_config=config,
+            primary_spec=provider_spec,
+            kwargs=kwargs,
+        )
         # Explicit-config callers own their isolated provider's lifecycle.
         lease = (
             contextlib.nullcontext(provider)
@@ -443,7 +466,7 @@ async def _complete_with_resolved_config(
                 reasoning_effort=active_config.reasoning_effort,
                 retry_delays=retry_delays,
                 allow_image_fallback=image_fallback_enabled,
-                **extra_kwargs,
+                **attempt_kwargs,
             )
             if raise_errors:
                 _raise_for_error_response(response, active_provider, active_config.provider_name)
@@ -644,9 +667,6 @@ async def stream(
         # the ten-minute silence in #2693: with a fallback available, one
         # attempt per candidate and then move on.
         retry_delays = retry_delays[:1]
-    extra_kwargs = _sanitize_call_kwargs(
-        binding=capability_binding, model=config.model, kwargs=kwargs
-    )
     image_fallback_enabled = (
         not supports_vision(capability_binding, config.model)
         if allow_image_fallback is None
@@ -683,6 +703,12 @@ async def stream(
         nonlocal saw_output, in_think_block
 
         async def _attempt(active_config: LLMConfig, *, raise_errors: bool = False) -> Any:
+            attempt_kwargs = _resolve_attempt_kwargs(
+                active_config=active_config,
+                primary_config=config,
+                primary_spec=provider_spec,
+                kwargs=kwargs,
+            )
             # The worker owns the lease, including cancellation by the reader.
             with acquire_runtime_provider(active_config) as provider:
                 response = await provider.chat_stream_with_retry(
@@ -693,7 +719,7 @@ async def stream(
                     on_reasoning_delta=_on_reasoning_delta,
                     retry_delays=retry_delays,
                     allow_image_fallback=image_fallback_enabled,
-                    **extra_kwargs,
+                    **attempt_kwargs,
                 )
                 # Once output reached the reader, the failure is reported below
                 # and never switched: another candidate would splice two answers.
