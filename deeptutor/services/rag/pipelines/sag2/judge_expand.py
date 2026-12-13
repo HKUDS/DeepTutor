@@ -146,7 +146,9 @@ async def _judge_candidates(
             valid_ids = {hit.passage_id for hit in candidates}
             raw_selected = data.get("selected_ids") or []
             selected = tuple(
-                int(pid) for pid in raw_selected if isinstance(pid, (int, str)) and int(pid) in valid_ids
+                int(pid)
+                for pid in raw_selected
+                if isinstance(pid, (int, str)) and int(pid) in valid_ids
             )
             raw_scores = data.get("scores") if isinstance(data.get("scores"), dict) else {}
             scores: dict[int, float] = {}
@@ -158,9 +160,7 @@ async def _judge_candidates(
                 except (TypeError, ValueError):
                     continue
             bridge = tuple(
-                str(term).strip()
-                for term in (data.get("bridge_terms") or [])
-                if str(term).strip()
+                str(term).strip() for term in (data.get("bridge_terms") or []) if str(term).strip()
             )[: config.max_bridge_terms]
             sufficient = bool(data.get("sufficient", not bridge))
             if not selected:

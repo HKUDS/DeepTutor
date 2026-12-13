@@ -313,7 +313,9 @@ def _extract_xlsx_sections(path: Path) -> list[tuple[str, str]]:
             for sheet in wb.worksheets:
                 rows: list[str] = []
                 for row in sheet.iter_rows(values_only=True):
-                    vals = [str(cell).strip() for cell in row if cell is not None and str(cell).strip()]
+                    vals = [
+                        str(cell).strip() for cell in row if cell is not None and str(cell).strip()
+                    ]
                     if vals:
                         rows.append(" | ".join(vals))
                 if rows:
@@ -367,7 +369,11 @@ class SAG2LexicalStore:
                         "SELECT sha256, file_size FROM sag2_documents WHERE document_key = ?",
                         (doc_key,),
                     ).fetchone()
-                    if existing and existing["sha256"] == sha and existing["file_size"] == stat.st_size:
+                    if (
+                        existing
+                        and existing["sha256"] == sha
+                        and existing["file_size"] == stat.st_size
+                    ):
                         skipped += 1
                         continue
 

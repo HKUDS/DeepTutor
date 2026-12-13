@@ -43,9 +43,10 @@ class SAG2Pipeline:
     def _resolve_storage_dir(self, kb_name: str, *, create: bool = False) -> Path:
         kb_dir = self._kb_dir(kb_name)
         for entry in list_kb_versions(kb_dir):
-            if str(entry.get("provider") or "").lower() == PROVIDER or str(
-                entry.get("signature") or ""
-            ).lower() == PROVIDER:
+            if (
+                str(entry.get("provider") or "").lower() == PROVIDER
+                or str(entry.get("signature") or "").lower() == PROVIDER
+            ):
                 storage_path = entry.get("storage_path")
                 if storage_path:
                     return Path(str(storage_path))

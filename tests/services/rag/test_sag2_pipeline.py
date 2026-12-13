@@ -53,8 +53,7 @@ async def test_sag2_zero_embedding_cjk_latex_and_document_scope(tmp_path: Path) 
     )
     math_doc = docs / "chain_rule.md"
     math_doc.write_text(
-        "# 复合函数求导\n"
-        "计算 \\sin(2x+1) 的导数必须先求外层导数再乘以内层导数。\n",
+        "# 复合函数求导\n计算 \\sin(2x+1) 的导数必须先求外层导数再乘以内层导数。\n",
         encoding="utf-8",
     )
     pptx_doc = docs / "chem_slides.pptx"
@@ -157,3 +156,26 @@ async def test_sag2_offline_fallback_when_judge_errors(tmp_path: Path) -> None:
     result = await pipeline.search("present perfect past participle", "eng_kb")
     assert result["sources"]
     assert result["sag2"]["judge_mode"] == "lexical_fallback"
+
+
+def test_kb_manager_ready_strips_embedding_metadata_for_sag2(tmp_path: Path) -> None:
+    from deeptutor.knowledge.manager import KnowledgeBaseManager
+
+    mgr = KnowledgeBaseManager(base_dir=str(tmp_path / "kbs"))
+    mgr.config.setdefault("knowledge_bases", {})["sag2_notes"] = {
+        "path": "sag2_notes",
+        "rag_provider": "sag2",
+        "status": "processing",
+        "embedding_model": "stale-embed-v1",
+        "embedding_dim": 1536,
+        "embedding_signature": "deadbeef",
+        "embedding_mismatch": True,
+    }
+    (tmp_path / "kbs" / "sag2_notes").mkdir(parents=True, exist_ok=True)
+
+    mgr.update_kb_status("sag2_notes", "ready")
+    entry = mgr.get_kb_entry("sag2_notes")
+    assert entry is not None
+    assert entry["status"] == "ready"
+    for key in ("embedding_model", "embedding_dim", "embedding_signature", "embedding_mismatch"):
+        assert key not in entry

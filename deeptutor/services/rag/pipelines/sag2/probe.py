@@ -14,7 +14,10 @@ def inspect_sag2_dir(storage_dir: Path) -> tuple[bool, str, int | None, dict[str
     """Return ``(ready, failure_summary, doc_count, diagnostics)`` for ``storage_dir``."""
     db_path = storage_dir / DB_FILENAME
     manifest_path = storage_dir / MANIFEST_FILENAME
-    diagnostics: dict[str, Any] = {"db_exists": db_path.is_file(), "manifest_exists": manifest_path.is_file()}
+    diagnostics: dict[str, Any] = {
+        "db_exists": db_path.is_file(),
+        "manifest_exists": manifest_path.is_file(),
+    }
     if not db_path.is_file():
         return False, "Missing SAG2 SQLite lexical index.", 0, diagnostics
     if not manifest_path.is_file():
