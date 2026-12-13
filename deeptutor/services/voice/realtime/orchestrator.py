@@ -336,8 +336,45 @@ def build_learner_profile_snippet(session: RealtimeVoiceSession | None = None) -
         if ready_kbs:
             lines.append(f"- 已挂载本地知识库：{'、'.join(ready_kbs)}")
 
+    if session is None or not getattr(session, "isolated_profile", False):
+        with suppress(Exception):
+            from deeptutor.learning.construct.service import KnowledgeConstructService
+
+            construct_svc = KnowledgeConstructService()
+            promoted_models = [
+                m
+                for m in construct_svc.list_cards("models")
+                if isinstance(m, dict) and m.get("status") in {"active", "promoted"}
+            ][:3]
+            if promoted_models:
+                model_bits: list[str] = []
+                for item in promoted_models:
+                    title_m = str(item.get("title") or item.get("model_id") or "").strip()
+                    cues = [str(c).strip() for c in (item.get("recognition_cues") or [])[:2] if c]
+                    traps = [str(tr).strip() for tr in (item.get("common_traps") or [])[:2] if tr]
+                    detail = title_m
+                    if cues:
+                        detail += f"[触发:{'/'.join(cues)}]"
+                    if traps:
+                        detail += f"[陷阱:{'/'.join(traps)}]"
+                    if detail:
+                        model_bits.append(detail)
+                if model_bits:
+                    lines.append("- 可复用解题模型卡：" + "；".join(model_bits))
+            due_gaps = [
+                g
+                for g in construct_svc.list_cards("gaps")
+                if isinstance(g, dict) and str(g.get("mastery") or "") != "demonstrated"
+            ][:3]
+            if due_gaps:
+                gap_bits = [
+                    f"{g.get('knowledge_id') or g.get('gap_id')}({str(g.get('observable_problem') or '')[:60]})"
+                    for g in due_gaps
+                ]
+                lines.append("- 待巩固知识缺口：" + "；".join(gap_bits))
+
     text = "\n".join(lines).strip()
-    return text[:1100]
+    return text[:1500]
 
 
 def resolve_layer_summary(catalog: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:

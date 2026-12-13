@@ -545,11 +545,39 @@ class RecordLearningNoteTool(VoiceCapabilityTool):
                     summary=f"{title}：{insight}" if title else insight,
                     next_focus=next_focus,
                 )
-            return {
+            timeline_commit_id: str | None = None
+            if not getattr(session, "isolated_profile", False):
+                with suppress(Exception):
+                    from deeptutor.learning.construct.service import KnowledgeConstructService
+                    from deeptutor.learning.timeline.objects import CommitTrailers
+
+                    construct_svc = KnowledgeConstructService()
+                    slug = f"voice-{int(time.time() * 1000)}"
+                    body = f"# {title or 'Voice Review'}\n\n{insight}\n"
+                    if next_focus:
+                        body += f"\n## Next Focus\n\n{next_focus}\n"
+                    committed = await asyncio.to_thread(
+                        construct_svc.engine.commit,
+                        {f"subjects/general/reviews/{slug}.md": body},
+                        subject="general",
+                        kp_id="",
+                        action="voice-review",
+                        summary=f"Voice review: {(title or insight)[:120]}",
+                        trailers=CommitTrailers(
+                            channel="ai",
+                            evidence_refs=[str(rec_res.record_id or slug)],
+                        ),
+                    )
+                    if committed is not None:
+                        timeline_commit_id = str(committed.commit_id)
+            payload: dict[str, Any] = {
                 "ok": bool(rec_res.accepted),
                 "record_id": rec_res.record_id,
                 "message": rec_res.message,
             }
+            if timeline_commit_id:
+                payload["timeline_commit_id"] = timeline_commit_id
+            return payload
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "error": str(exc) or exc.__class__.__name__}
 

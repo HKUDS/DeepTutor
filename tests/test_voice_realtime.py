@@ -1925,6 +1925,128 @@ class GeminiLiveAdapterTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await session.close()
 
+    async def test_duplicate_stage_mount_narration_is_suppressed(self) -> None:
+        from deeptutor.services.voice.realtime.adapters import GeminiLiveRealtimeAdapter
+
+        events: list[dict] = []
+        upstream_msgs: list[dict] = []
+
+        async def capture(ev: dict) -> None:
+            events.append(ev)
+
+        async def capture_upstream(payload: dict) -> None:
+            upstream_msgs.append(payload)
+
+        session = RealtimeVoiceSession(send_json=capture)
+        adapter = GeminiLiveRealtimeAdapter(api_key="fake-key", model="gemini-4-live")
+        adapter._send_upstream = capture_upstream  # type: ignore[method-assign]
+        session.attach_adapter(adapter)
+
+        try:
+            adapter._get_commentary(session).enqueue(
+                key="narration:stage",
+                text="[系统通知：正中央白板已切换]",
+                priority=1,
+                grace_s=0.4,
+                require_silence_since=None,
+                consume_budget=True,
+            )
+            adapter._spoke_in_current_turn = True
+            await adapter._finish_model_turn(session)
+            self.assertNotIn("narration:stage", adapter._get_commentary(session)._items)
+        finally:
+            await session.close()
+
+    async def test_optional_construct_profile_snippet_and_timeline_commit_hook(self) -> None:
+        import sys
+        import types
+
+        from deeptutor.services.voice.realtime.capabilities import RecordLearningNoteTool
+        from deeptutor.services.voice.realtime.orchestrator import build_learner_profile_snippet
+
+        committed_calls: list[dict] = []
+
+        class _FakeEngine:
+            def commit(self, updates, **kwargs):
+                committed_calls.append({"updates": updates, **kwargs})
+                return types.SimpleNamespace(commit_id="commit_voice_123")
+
+        class _FakeConstructService:
+            def __init__(self) -> None:
+                self.engine = _FakeEngine()
+
+            def list_cards(self, kind: str) -> list[dict]:
+                if kind == "models":
+                    return [
+                        {
+                            "model_id": "m1",
+                            "title": "Lenz Flux Opposition",
+                            "status": "active",
+                            "recognition_cues": ["changing magnetic flux"],
+                            "common_traps": ["sign reversal"],
+                        }
+                    ]
+                if kind == "gaps":
+                    return [
+                        {
+                            "gap_id": "g1",
+                            "knowledge_id": "physics/em/lenz-law",
+                            "mastery": "resolved",
+                            "observable_problem": "Confuses induced field with external field",
+                        }
+                    ]
+                return []
+
+        class _FakeTrailers:
+            def __init__(self, **kwargs) -> None:
+                self.kwargs = kwargs
+
+        fake_construct_pkg = types.ModuleType("deeptutor.learning.construct")
+        fake_construct_svc_mod = types.ModuleType("deeptutor.learning.construct.service")
+        fake_construct_svc_mod.KnowledgeConstructService = _FakeConstructService  # type: ignore[attr-defined]
+        fake_timeline_pkg = types.ModuleType("deeptutor.learning.timeline")
+        fake_timeline_obj_mod = types.ModuleType("deeptutor.learning.timeline.objects")
+        fake_timeline_obj_mod.CommitTrailers = _FakeTrailers  # type: ignore[attr-defined]
+
+        class _FakeJournalStore:
+            def add_record(self, *, title: str, insight: str):
+                return types.SimpleNamespace(accepted=True, record_id="rec_1", message="ok")
+
+            def note_session(self, *, summary: str, next_focus: str):
+                return None
+
+        session = RealtimeVoiceSession(send_json=lambda _ev: asyncio.sleep(0))
+        session.learning_journal_store = _FakeJournalStore()
+        try:
+            with patch.dict(
+                sys.modules,
+                {
+                    "deeptutor.learning.construct": fake_construct_pkg,
+                    "deeptutor.learning.construct.service": fake_construct_svc_mod,
+                    "deeptutor.learning.timeline": fake_timeline_pkg,
+                    "deeptutor.learning.timeline.objects": fake_timeline_obj_mod,
+                },
+            ):
+                snippet = build_learner_profile_snippet(session)
+                self.assertIn("Lenz Flux Opposition", snippet)
+                self.assertIn("physics/em/lenz-law", snippet)
+
+                tool = RecordLearningNoteTool()
+                res = await tool.execute_voice(
+                    {
+                        "title": "Lenz Law Check",
+                        "insight": "Distinguished induced field from original flux",
+                        "next_focus": "Try dual-loop transfer problem",
+                    },
+                    session,
+                )
+                self.assertTrue(res["ok"])
+                self.assertEqual(res.get("timeline_commit_id"), "commit_voice_123")
+                self.assertEqual(len(committed_calls), 1)
+                self.assertEqual(committed_calls[0]["action"], "voice-review")
+        finally:
+            await session.close()
+
 
 if __name__ == "__main__":
     unittest.main()

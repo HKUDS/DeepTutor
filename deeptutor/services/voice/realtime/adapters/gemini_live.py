@@ -216,6 +216,7 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
         self._last_user_speech_ts: float = 0.0
         self._narration_grace_s: float = 1.6
         self._narration_max_wait_s: float = 12.0
+        self._last_narrated_stage_key: tuple[str, int] | None = None
         self._commentary: CommentaryQueue | None = None
         self._session_ref: RealtimeVoiceSession | None = None
 
@@ -1007,6 +1008,8 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
                 await self._flush_assistant_transcript(session)
 
     async def _finish_model_turn(self, session: RealtimeVoiceSession) -> None:
+        if self._spoke_in_current_turn:
+            self._get_commentary(session).discard("narration:stage")
         if self._pending_handoff_prompt:
             prompt = self._pending_handoff_prompt
             self._pending_handoff_prompt = ""
@@ -1273,6 +1276,13 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
             for _cid, name, args, result, scheduling in executed:
                 if name == "dispatch_teaching_stage" and result.get("mounted"):
                     topic = str(args.get("topic") or "互动白板")
+                    stage_key = (
+                        str(result.get("scene_id") or session.stage.snapshot.scene_id or topic),
+                        int(getattr(session.stage.snapshot, "revision", 0) or 0),
+                    )
+                    if stage_key == self._last_narrated_stage_key:
+                        continue
+                    self._last_narrated_stage_key = stage_key
                     vs = result.get("visual_summary")
                     summary_txt = (
                         str(vs.get("summary_text") or vs.get("summary") or "")[:160]
@@ -1290,7 +1300,7 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
                             text=nudge,
                             priority=1,
                             grace_s=0.4,
-                            require_silence_since=None,
+                            require_silence_since=after_send_ts,
                             consume_budget=True,
                             respect_question_wait=True,
                         )
