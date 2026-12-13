@@ -118,6 +118,30 @@ describe('chat message feature', () => {
     expect(retry).toHaveBeenCalledWith(question)
   })
 
+  it('hides retry when a merged research report belongs to an older branch', () => {
+    const result = { type: 'result' as const, source: 'deep_research', content: '', timestamp: 1 }
+    render(
+      <ChatMessageList
+        messages={[
+          { id: 'q', role: 'user', content: 'Research', parentMessageId: null },
+          { id: 'plan', role: 'assistant', capability: 'deep_research', content: 'Outline', parentMessageId: 'q',
+            events: [{ ...result, stage: 'decomposing', metadata: { outline_preview: true } }] },
+          { id: 'go', role: 'user', content: 'Proceed', parentMessageId: 'plan' },
+          { id: 'report', role: 'assistant', capability: 'deep_research', content: 'Report', parentMessageId: 'go',
+            events: [{ ...result, stage: 'reporting', metadata: { response: 'Older report' } }] },
+          { id: 'new', role: 'assistant', content: 'Newer answer', parentMessageId: 'q' },
+        ]}
+        selectedBranches={{ q: 'plan' }}
+        isStreaming={false}
+        onRetryTurn={vi.fn()}
+        onCopyAssistantMessage={vi.fn()}
+        onRegenerateMessage={vi.fn()}
+      />,
+    )
+    expect(screen.getByText('Older report')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+  })
+
   // The snapshot stores the qualified KB ref, but the reference chip under a
   // sent message used to print that ref verbatim — while the composer chip
   // for the same resource showed its readable name. The label now resolves

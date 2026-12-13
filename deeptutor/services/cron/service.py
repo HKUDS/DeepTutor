@@ -225,7 +225,8 @@ class CronService:
         self._wake.set()
 
     def _changed(self) -> None:
-        self._loaded_revision = self.repository.revision()
+        # Only _load can advance _loaded_revision. A write increments the
+        # stored revision, possibly alongside another worker's unseen change.
         self._wake.set()
         if self.change_notifier is not None:
             self.change_notifier()
@@ -391,11 +392,11 @@ class CronService:
         return max(0.05, min(delta_s, _MAX_SLEEP_SECONDS))
 
     async def _tick(self) -> None:
-        self._load()
         now = _now_ms()
+        # list_jobs is a stable sort, so equal deadlines keep repository order.
         due_ids = [
             job.id
-            for job in self._jobs.values()
+            for job in self.list_jobs()
             if job.enabled and job.state.next_run_at_ms and job.state.next_run_at_ms <= now
         ]
         for job_id in due_ids:

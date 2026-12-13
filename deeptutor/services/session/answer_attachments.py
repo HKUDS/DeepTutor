@@ -70,7 +70,11 @@ def read_answers(records: list[dict]) -> list[dict]:
         question = str(payload.get("question") or "").strip()[: min(QUESTION_MAX_CHARS, remaining)]
         remaining -= len(question)
         source_message_id = payload.get("source_message_id")
-        if not isinstance(source_message_id, int):
+        # Inline cards link to a SQLite rowid or a PocketBase record id.
+        if isinstance(source_message_id, str):
+            if not source_message_id or len(source_message_id) > QUESTION_ID_MAX_CHARS:
+                source_message_id = None
+        elif isinstance(source_message_id, bool) or not isinstance(source_message_id, int):
             source_message_id = None
         row = {
             "question_id": question_id,

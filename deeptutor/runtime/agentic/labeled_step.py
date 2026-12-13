@@ -161,6 +161,7 @@ async def run_labeled_step(
     final_meta: dict[str, Any] | None = None,
     eager_sub_trace: bool = False,
     implicit_think_label: str | None = None,
+    use_short_final_idle_timeout: bool = True,
 ) -> LabeledStepResult:
     """Drive one streaming LLM call under the label protocol.
 
@@ -171,6 +172,9 @@ async def run_labeled_step(
     chunk-by-chunk instead of appearing in one shot at the end. When
     ``final_meta`` is ``None`` (chat's existing behavior), final-label
     text is buffered and the caller emits it after protocol validation.
+
+    Set ``use_short_final_idle_timeout=False`` to keep the configured stream
+    idle timeout after a final label and its body arrive.
 
     ``eager_sub_trace=True`` opens the iteration's sub-trace card before
     the LLM stream begins, so the trace panel renders a "running" indicator
@@ -524,7 +528,7 @@ async def run_labeled_step(
                     usage_trailer_waited = True
                 else:
                     break
-            elif label in final_labels and final_content_seen:
+            elif use_short_final_idle_timeout and label in final_labels and final_content_seen:
                 timeout = _FINAL_LABEL_IDLE_TIMEOUT_S
             try:
                 chunk = await asyncio.wait_for(stream_iter.__anext__(), timeout=timeout)
