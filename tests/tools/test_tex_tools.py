@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 from pathlib import Path
+import re
 import tarfile
 from unittest.mock import MagicMock
 import zipfile
@@ -355,37 +356,29 @@ class TestReadTexFile:
 # ---------------------------------------------------------------------------
 
 
-def _cl100k_chunker(monkeypatch: pytest.MonkeyPatch) -> TexChunker:
-    """Chunker forced onto the cl100k_base fallback, independent of local LLM config."""
-    import deeptutor.tools.tex_chunker as chunker_module
+class _StubEncoding:
+    name = "cl100k_base"
 
-    def _raise() -> None:
-        raise RuntimeError("no llm config in tests")
+    def encode(self, text: str) -> list[str]:
+        return re.findall(r"\S{1,12}\s*|\s+", text)
 
-    monkeypatch.setattr(chunker_module, "resolve_llm_runtime_config", _raise)
-    return TexChunker()
+    def decode(self, tokens: list[str]) -> str:
+        return "".join(tokens)
+
+
+def _cl100k_chunker(monkeypatch: pytest.MonkeyPatch, model: str | None = None) -> TexChunker:
+    encoding = _StubEncoding()
+    monkeypatch.setattr("deeptutor.tools.tex_chunker.get_local_encoding", lambda: encoding)
+    return TexChunker(model=model)
 
 
 class TestTexChunkerInit:
-    def test_no_model_resolves_fallback_encoding(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        chunker = _cl100k_chunker(monkeypatch)
+    @pytest.mark.parametrize("model", [None, "definitely-not-a-real-model", "gpt-4o"])
+    def test_uses_shared_local_encoding(
+        self, monkeypatch: pytest.MonkeyPatch, model: str | None
+    ) -> None:
+        chunker = _cl100k_chunker(monkeypatch, model)
         assert chunker.encoder.name == "cl100k_base"
-
-    def test_unsupported_model_falls_back_to_cl100k(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(
-            "deeptutor.tools.tex_chunker.resolve_llm_runtime_config",
-            lambda: MagicMock(model="definitely-not-a-real-model"),
-        )
-        chunker = TexChunker(model="definitely-not-a-real-model")
-        assert chunker.encoder.name == "cl100k_base"
-
-    def test_supported_model_uses_its_encoding(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(
-            "deeptutor.tools.tex_chunker.resolve_llm_runtime_config",
-            lambda: MagicMock(model="gpt-4o"),
-        )
-        chunker = TexChunker(model="gpt-4o")
-        assert chunker.encoder.name in {"o200k_base", "cl100k_base"}
 
 
 # ---------------------------------------------------------------------------

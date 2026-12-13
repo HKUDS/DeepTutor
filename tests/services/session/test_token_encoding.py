@@ -120,6 +120,64 @@ def no_network(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return attempts
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("caller", ["research_tracker", "tex_chunker"])
+async def test_consumer_falls_back_while_local_acquisition_is_stalled(
+    caller: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, acquisition: Any
+) -> None:
+    from deeptutor.agents.research.utils.token_tracker import TokenTracker
+    from deeptutor.tools.tex_chunker import TexChunker
+
+    tiktoken = pytest.importorskip("tiktoken")
+    tiktoken_load = pytest.importorskip("tiktoken.load")
+    monkeypatch.setattr(tiktoken.registry, "ENCODINGS", {})
+    monkeypatch.setenv("TIKTOKEN_CACHE_DIR", str(tmp_path))
+    loop = asyncio.get_running_loop()
+    lookup_started = asyncio.Event()
+    release_lookup = threading.Event()
+    download_attempts = []
+
+    def stalled_local_read(_cache_dir: str) -> None:
+        loop.call_soon_threadsafe(lookup_started.set)
+        release_lookup.wait(timeout=3)
+
+    def timed_out_download(*args: Any, **kwargs: Any) -> None:
+        download_attempts.append(threading.get_ident())
+        time.sleep(0.1)
+        raise TimeoutError("simulated vocabulary download timeout")
+
+    monkeypatch.setattr(acquisition, "_verified_ranks_bytes", stalled_local_read)
+    monkeypatch.setattr(tiktoken_load, "read_file", timed_out_download)
+    try:
+        if caller == "research_tracker":
+            tracker = TokenTracker()
+            tracker.add_usage(
+                "research",
+                "report",
+                "gpt-4o",
+                user_prompt="a research prompt",
+                response_text="answer",
+            )
+            record = tracker.usage_records[0]
+            assert record.prompt_tokens > 0
+            assert record.completion_tokens > 0
+            assert record.calculation_method == "estimated"
+        else:
+            chunker = TexChunker(model="gpt-4o")
+            first = "\\section{First}\nFirst section text.\\par\n"
+            second = "\\section{Second}\nSecond section text.\\par\n"
+            chunks = chunker.split_tex_into_chunks(first + second, max_tokens=15, overlap=3)
+            assert chunks == [first, first[-12:] + second]
+            assert all(0 < chunker.estimate_tokens(chunk) <= 15 for chunk in chunks)
+
+        await asyncio.wait_for(lookup_started.wait(), timeout=1)
+        assert acquisition._acquiring
+        assert not download_attempts
+    finally:
+        release_lookup.set()
+        _settle()
+
+
 @pytest.fixture()
 def registry_free_tiktoken(monkeypatch: pytest.MonkeyPatch) -> None:
     """The real tiktoken with every download-capable entry point exploding.

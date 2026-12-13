@@ -13,9 +13,7 @@ Based on: TODO.md specification
 
 import re
 
-import tiktoken
-
-from deeptutor.services.config import resolve_llm_runtime_config
+from deeptutor.services.session.token_encoding import get_local_encoding
 
 
 class TexChunker:
@@ -25,24 +23,11 @@ class TexChunker:
         """
         Initialize chunking tool
 
-        Args:
-            model: Model name for token estimation. If omitted, use the active LLM profile.
+        The model argument is retained for callers. Each instance uses the
+        shared offline cl100k_base vocabulary if ready at construction, or a
+        character estimate for consistent chunk sizes and overlap.
         """
-        if model is None:
-            try:
-                model = resolve_llm_runtime_config().model
-            except Exception:
-                model = None
-
-        try:
-            if model:
-                self.encoder = tiktoken.encoding_for_model(model)
-            else:
-                # Use cl100k_base as default encoding if no model specified
-                self.encoder = tiktoken.get_encoding("cl100k_base")
-        except Exception:
-            # If model not supported, use cl100k_base (GPT-4 encoding)
-            self.encoder = tiktoken.get_encoding("cl100k_base")
+        self.encoder = get_local_encoding()
 
     def estimate_tokens(self, text: str) -> int:
         """
@@ -54,15 +39,13 @@ class TexChunker:
         Returns:
             Token count
         """
-        try:
-            # Clean text: remove overly long repeated characters (may cause token explosion)
-            cleaned_text = self._clean_text(text)
-            tokens = self.encoder.encode(cleaned_text)
-            return len(tokens)
-        except Exception as e:
-            # If encoding fails, use rough estimate: 1 token ≈ 4 chars
-            print(f"  ⚠️ Token estimation failed, using rough estimate: {e!s}")
-            return len(text) // 4
+        cleaned_text = self._clean_text(text)
+        if self.encoder is not None:
+            try:
+                return len(self.encoder.encode(cleaned_text))
+            except Exception as e:
+                print(f"  ⚠️ Token estimation failed, using rough estimate: {e!s}")
+        return max(1, len(cleaned_text) // 4) if cleaned_text else 0
 
     def _clean_text(self, text: str) -> str:
         """
@@ -276,17 +259,17 @@ class TexChunker:
         Returns:
             Overlap text
         """
-        # Encode entire chunk
-        tokens = self.encoder.encode(previous_chunk)
-
-        # Take last overlap_tokens tokens
-        if len(tokens) <= overlap_tokens:
-            return previous_chunk
-
-        overlap_token_ids = tokens[-overlap_tokens:]
-        overlap_text = self.encoder.decode(overlap_token_ids)
-
-        return overlap_text
+        if overlap_tokens <= 0:
+            return ""
+        if self.encoder is not None:
+            try:
+                tokens = self.encoder.encode(previous_chunk)
+                if len(tokens) <= overlap_tokens:
+                    return previous_chunk
+                return self.encoder.decode(tokens[-overlap_tokens:])
+            except Exception:
+                pass
+        return previous_chunk[-overlap_tokens * 4 :]
 
 
 # ========== Usage Example ==========
