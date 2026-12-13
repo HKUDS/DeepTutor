@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 
+from deeptutor.agents._shared.capability_result import emit_capability_result
 from deeptutor.agents.research.data_structures import DynamicTopicQueue
 import deeptutor.agents.research.pipeline as pipeline_mod
 from deeptutor.agents.research.pipeline import (
@@ -29,10 +30,12 @@ from deeptutor.agents.research.pipeline import (
 )
 from deeptutor.agents.research.utils.citation_manager import CitationManager
 from deeptutor.core.context import UnifiedContext
+from deeptutor.core.stream import StreamEventType
 from deeptutor.core.tool_protocol import ToolDefinition, ToolParameter, ToolResult
 from deeptutor.runtime.agentic.tool_call_stream import ToolCallAccumulator
 from deeptutor.runtime.agentic.tool_dispatch import DispatchOutcome
 from deeptutor.runtime.stream_bus import StreamBus
+from deeptutor.services.llm.metrics import TurnUsage, current_usage, instrument_client
 
 
 class _FakeTool:
@@ -173,6 +176,8 @@ async def test_mixed_batch_skips_invalid_and_preserves_diagnostics_and_default_q
     assert len(llm_calls) == 2
     assert len(citations.get_all_citations()) == 2
     assert len(queue.blocks[0].tool_traces) == 2
+    assert pipeline.usage.calls == 2
+    assert pipeline.usage.total_tokens == 240
 
     assert msg_by_id["tc-valid"].startswith("[CIT-1-01]")
     assert msg_by_id["tc-default"].startswith("[CIT-1-02]")
@@ -855,3 +860,145 @@ async def test_b1_pageindex_empty_content_preserves_structured_sources(
     assert cit["total_sources"] == 1
     assert cit["sources"][0]["source_file"] == "paper.pdf"
     assert "Chapter 1" in (reloaded.format_citation_for_report("CIT-1-01") or "")
+
+
+@pytest.mark.asyncio
+async def test_usage_tracker_accounting_edge_cases_and_dual_ledger_alignment(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    registry = _FakeRegistry({})
+    pipeline = _make_pipeline(monkeypatch, registry)
+
+    # 1. Standard usage object + empty content still records real usage
+    client_empty, _ = _make_summary_client(
+        usage=SimpleNamespace(prompt_tokens=50, completion_tokens=10, total_tokens=60),
+        content="",
+    )
+    res_empty = await pipeline._summarise_tool_result(
+        tool_name="web_search", query="q", raw_answer="raw body", client=client_empty
+    )
+    assert res_empty == "raw body"
+    assert pipeline.usage.calls == 1
+    assert pipeline.usage.total_tokens == 60
+
+    # 2. Dict usage
+    client_dict, _ = _make_summary_client(
+        usage={"prompt_tokens": 30, "completion_tokens": 5, "total_tokens": 35},
+    )
+    await pipeline._summarise_tool_result(
+        tool_name="web_search", query="q", raw_answer="raw body", client=client_dict
+    )
+    assert pipeline.usage.calls == 2
+    assert pipeline.usage.total_tokens == 95
+
+    # 3. usage=None does not estimate
+    client_none, _ = _make_summary_client(usage=None)
+    await pipeline._summarise_tool_result(
+        tool_name="web_search", query="q", raw_answer="raw body", client=client_none
+    )
+    assert pipeline.usage.calls == 2
+
+    # 4. Provider exception does not charge
+    client_err, _ = _make_summary_client(exc=RuntimeError("provider down"))
+    fallback = await pipeline._summarise_tool_result(
+        tool_name="web_search", query="q", raw_answer="fallback body", client=client_err
+    )
+    assert fallback == "fallback body"
+    assert pipeline.usage.calls == 2
+
+    # 5. Tracker internal failure does not break summary return
+    monkeypatch.setattr(
+        pipeline.usage,
+        "add_from_response",
+        lambda _u: (_ for _ in ()).throw(RuntimeError("tracker broken")),
+    )
+    client_ok, _ = _make_summary_client(
+        usage=SimpleNamespace(prompt_tokens=10, completion_tokens=5, total_tokens=15),
+        content="``FINISH``\nGood summary despite tracker error.",
+    )
+    out = await pipeline._summarise_tool_result(
+        tool_name="web_search", query="q", raw_answer="raw", client=client_ok
+    )
+    assert out == "Good summary despite tracker error."
+
+    # 6. Dual-ledger alignment: instrument_client + TurnUsage + emit_capability_result
+    pipeline2 = _make_pipeline(monkeypatch, registry)
+    raw_client, _ = _make_summary_client(
+        usage=SimpleNamespace(prompt_tokens=200, completion_tokens=40, total_tokens=240),
+    )
+    instrumented = instrument_client(raw_client, provider="openai", model="gpt-4o-mini")
+    turn_usage = TurnUsage()
+    bus = StreamBus()
+    events = []
+    monkeypatch.setattr("deeptutor.services.llm.usage_ledger.record_call", lambda *a, **kw: None)
+
+    payload: dict[str, Any] = {"response": "ok"}
+    token = current_usage.set(turn_usage)
+    try:
+        await pipeline2._summarise_tool_result(
+            tool_name="web_search", query="q", raw_answer="raw", client=instrumented
+        )
+        await emit_capability_result(
+            bus,
+            payload,
+            source="deep_research",
+            usage=pipeline2.usage,
+        )
+    finally:
+        current_usage.reset(token)
+
+    await bus.close()
+    async for ev in bus.subscribe():
+        events.append(ev)
+
+    result_event = next(e for e in events if e.type == StreamEventType.RESULT)
+    nested_meta = result_event.metadata.get("metadata") or {}
+    cost_summary = nested_meta.get("cost_summary")
+    usage_summary = nested_meta.get("usage_summary")
+    assert cost_summary is not None
+    assert cost_summary["total_calls"] == 1
+    assert cost_summary["total_tokens"] == 240
+    assert usage_summary is not None
+    assert usage_summary["total_calls"] == 1
+    assert usage_summary["total_tokens"] == 240
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("usage", "exc"),
+    [
+        (None, None),
+        ({}, None),
+        (None, RuntimeError("upstream 503")),
+    ],
+)
+async def test_c9c_dual_ledger_expected_divergence_when_usage_missing_or_failed(
+    monkeypatch: pytest.MonkeyPatch,
+    usage: Any,
+    exc: Exception | None,
+) -> None:
+    registry = _FakeRegistry({})
+    pipeline = _make_pipeline(monkeypatch, registry)
+    raw_client, _ = _make_summary_client(usage=usage, exc=exc)
+    instrumented = instrument_client(raw_client, provider="openai", model="gpt-4o-mini")
+    turn_usage = TurnUsage()
+    monkeypatch.setattr("deeptutor.services.llm.usage_ledger.record_call", lambda *a, **kw: None)
+
+    token = current_usage.set(turn_usage)
+    try:
+        await pipeline._summarise_tool_result(
+            tool_name="web_search", query="q", raw_answer="raw", client=instrumented
+        )
+    finally:
+        current_usage.reset(token)
+
+    # UsageTracker does not fabricate estimates or charge failed calls
+    assert pipeline.usage.calls == 0
+    assert pipeline.usage.summary() is None
+    # Transport-level TurnUsage still records the attempt (estimated or failed)
+    tu_summary = turn_usage.summary()
+    assert tu_summary is not None
+    assert tu_summary["total_calls"] == 1
+    assert tu_summary["estimated_calls"] == 1
+    assert tu_summary["call_details"][0]["status"] == ("failed" if exc else "completed")
