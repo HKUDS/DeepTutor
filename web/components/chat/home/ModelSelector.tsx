@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { AlertCircle, Bot, Brain, Check, ChevronDown, ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useLingerExpand } from "@/hooks/use-linger-expand";
@@ -400,6 +407,33 @@ export default function ModelSelector({
   useEffect(() => clearFlyoutTimer, [clearFlyoutTimer]);
 
   useOutsideClick(rootRef, open, closeMenu);
+
+  // The menu is anchored to the trigger's right edge (`right-0`) at a fixed
+  // 280px width. On narrow screens where the trigger sits away from the
+  // right edge, that pushes the menu past the left viewport edge and clips
+  // the option labels (#3475). Clamp it back inside the viewport with a
+  // 16px margin; on desktop the shift stays 0.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const updateShift = () => {
+      const rootEl = rootRef.current;
+      const menuEl = menuRef.current;
+      if (!rootEl || !menuEl) return;
+      const margin = 16;
+      const menuWidth = Math.max(
+        0,
+        Math.min(280, window.innerWidth - margin * 2),
+      );
+      const menuLeft = rootEl.getBoundingClientRect().right - menuWidth;
+      const maxLeft = window.innerWidth - margin - menuWidth;
+      const clampedLeft = Math.max(margin, Math.min(menuLeft, maxLeft));
+      const shiftX = clampedLeft - menuLeft;
+      menuEl.style.transform = shiftX ? `translateX(${shiftX}px)` : "";
+    };
+    updateShift();
+    window.addEventListener("resize", updateShift);
+    return () => window.removeEventListener("resize", updateShift);
+  }, [open]);
 
   const selectedReasoningActive = useMemo(() => {
     if (!onSelectReasoning || !selectedOption) return false;
