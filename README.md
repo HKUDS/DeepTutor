@@ -88,6 +88,8 @@
 
 ### 📦 Releases
 
+> **[2026.12.12]** [v1.7.7](https://github.com/HKUDS/DeepTutor/releases/tag/v1.7.7) — Queue follow-ups, preview cited PDFs, and import Markdown or PDF text into notebooks.
+
 > **[2026.12.10]** [v1.7.6](https://github.com/HKUDS/DeepTutor/releases/tag/v1.7.6) — View knowledge-base figures in chat, edit Mastery Path sources, contribute EduHub skills by pull request, and use new speech, media, search, and parsing providers.
 
 <details>
@@ -277,7 +279,7 @@
 
 </details>
 
-> ✨ **v1.7.6 is live.** `pip install -U "deeptutor[full]"` installs the full Web app and CLI; bare `deeptutor` installs core only. See the upgrade steps below for legacy CLI installations.
+> ✨ **v1.7.7 is live.** `pip install -U "deeptutor[full]"` installs the full Web app and CLI. Bare `deeptutor` installs core only. See the upgrade steps below for legacy CLI installations.
 
 ### 📰 News
 
@@ -488,7 +490,7 @@ With the full profile, Home keeps **Chat**, **Ask Questions**, **Quiz**, **Visua
 <img src="assets/figs/web-dev/co-writer.png" alt="Learning notebook pages" width="900">
 </div>
 
-The Learning notebook, formerly Co-Writer, organizes your own writing into pages, subpages, and blocks within the active workspace. Import Word documents, arrange a page tree, and insert original records from Favorites as evidence. Pages keep their save status visible and export as Markdown or Word; interactive content becomes static in Word.
+The Learning notebook, formerly Co-Writer, organizes your own writing into pages, subpages, and blocks within the active workspace. Import Word documents, Markdown files, or text from PDFs, arrange a page tree, and insert original records from Favorites as evidence. Pages keep their save status visible and export as Markdown or Word; interactive content becomes static in Word.
 
 **Export flashcards to Anki.** Notebook pages can include Flash Cards. On a page that has them, open the page menu and choose **Export flashcards (Anki)**. From the notebook review queue, choose **Export all for Anki**. In Anki, use **File → Import** and select the downloaded `.txt` file. Cards land in a deck named `DeepTutor::<note title>` with front/back fields, tags, and math preserved. Re-importing the same file updates existing cards instead of duplicating them. DeepTutor's own review schedule is not included.
 
@@ -571,7 +573,7 @@ The built-in LightRAG engine is installed with `pip install 'deeptutor[rag-light
 
 Native LightRAG queries and incremental indexing require the embedding configuration recorded by the published index, including the model, dimension, and endpoint identity. If it changes, restore the original configuration or rebuild with the current embedding; indexes without a recorded embedding identity require a rebuild. The knowledge-base detail and index-version views show recovery guidance, while files remain available for viewing and download.
 
-OpenAI-compatible HTTP embedding responses with explicit vector indices are restored to input order. Repeated, missing, or invalid indices are rejected before the vectors reach indexing; index-free proxy responses retain positional ordering. If a gateway previously returned reordered indexed vectors, rebuild affected indexes to replace their old text/vector associations. Existing index files are preserved.
+OpenAI-compatible HTTP embedding responses with explicit vector indices are restored to input order. DeepTutor infers a single omitted `index: 0` when all other indices appear exactly once. It rejects other gaps, duplicates, and invalid indices. Responses without indices retain their original order. If a gateway previously returned reordered indexed vectors, rebuild affected indexes to replace their old text/vector associations. Existing index files are preserved.
 
 **Scoring a knowledge base.** With several engines available, "which one retrieves best here?" is an empirical question — so `deeptutor kb eval` answers it. Write a QA set (one JSON object per line: a `query` plus the `gold` passages an ideal retrieval should return), then score the KB with `deeptutor kb eval <name> --dataset qa.jsonl --top-k 5 [--mode hybrid] [--save baseline.json]`. Each case is retrieved through the same path a chat turn uses, its ranked citations are matched against the gold passages using exact text or lexical overlap (thresholds are tunable with `--min-ratio`; semantic equivalence is not assessed), and the run reports **Recall@k / Precision@k / nDCG@k / MRR / MAP / Hit@k**. Metrics are pure functions over the ranking; no model judges the output. Compare saved reports with `deeptutor kb eval-diff baseline.json candidate.json` for per-metric and per-case changes. Use `--rewrite off` or `--rewrite standalone` on `kb eval` to compare original and rewritten queries; reports retain rewrite provenance. Cases whose search failed (a missing index, bad credentials) carry no score and are reported separately rather than dragging the means down. PageIndex uses reasoning as retrieval and returns no ranked chunks, so it is excluded.
 
@@ -800,7 +802,7 @@ SID=$(deeptutor run deep_research "Survey 2026 papers on RAG" \
 deeptutor run deep_question "Quiz me on that survey" --session "$SID" --format json
 ```
 
-The repo ships a root [`SKILL.md`](SKILL.md) — a compact handover doc for the CLI. Ask your agent to read it explicitly; its [Agent Setup guide](docs-for-dev/AGENT_SETUP.md) covers installation and configuration. You can also wrap `deeptutor run` as a tool in a LangChain / AutoGen loop. Full recipes: [Agent Handoff](https://deeptutor.info/docs/cli/agent-handoff/).
+The repo ships a root [`SKILL.md`](SKILL.md) — a compact handover doc for the CLI. Ask your agent to read it explicitly; its [Agent Setup guide](docs-for-dev/AGENT_SETUP.md) covers installation and configuration. You can also wrap `deeptutor run` as a tool in a LangChain / AutoGen loop. Full recipes: [Agent Handoff](https://deeptutor.info/docs/developers/guides/agent-handoff/).
 
 </details>
 
@@ -828,7 +830,8 @@ JSON `true`. For book animation blocks, set
 
 Review adds vision model calls and may add repair calls and re-renders, increasing
 cost and latency. It uses the existing limit of four retries, with a 120-second
-review timeout and a 180-second repair timeout. If no frames are available or the
+review timeout. Each repair attempt defaults to 180 seconds, adjustable from
+1 to 3600 seconds in Math Animator settings. If no frames are available or the
 configured review model cannot inspect images, review is skipped with a summary.
 An unsuccessful review after all retries returns the best available render and its
 failed review result; a review timeout follows the existing render error/retry path.
