@@ -6,6 +6,8 @@ import json
 import re
 from typing import Any
 
+_OBJECT_LIKE_CONTENT_RE = re.compile(r"(?:[^\W\d][\w-]*|\d+)\s*:")
+
 
 def extract_json_object(text: str) -> dict[str, Any]:
     """Extract the first usable JSON object from raw model output."""
@@ -72,7 +74,10 @@ def _decode_first_json_object(text: str) -> dict[str, Any] | None:
         content_start = start + 1
         while content_start < len(stripped) and stripped[content_start].isspace():
             content_start += 1
-        object_like = content_start < len(stripped) and stripped[content_start] in "\"'"
+        object_like = content_start < len(stripped) and (
+            stripped[content_start] in "\"'"
+            or _OBJECT_LIKE_CONTENT_RE.match(stripped, content_start) is not None
+        )
 
         try:
             parsed, _end = decoder.raw_decode(stripped, start)

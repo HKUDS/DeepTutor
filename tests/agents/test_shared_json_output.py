@@ -26,14 +26,26 @@ def test_extract_json_object(text: str, expected: dict[str, int]) -> None:
     [
         'Formula f(x)={x+1}. Result: {"value": 3}',
         'We use $\\frac{1}{2}$ here.\n{"value": 3}',
-        'For the set {1, 2}, return {"value": 3}',
+        'For the set {1, 2, 3}, return {"value": 3}',
+        'For the set {x | x > 0}, return {"value": 3}',
         'Piecewise $f(x)=\\left\\{ x \\right.$ Result: {"value": 3}',
         'Length {12" board} then {"value": 3}',
     ],
-    ids=["formula", "latex-frac", "set-notation", "unclosed-latex", "prose-quote"],
+    ids=[
+        "formula",
+        "latex-frac",
+        "set-notation",
+        "set-builder-notation",
+        "unclosed-latex",
+        "prose-quote",
+    ],
 )
 def test_extract_json_object_skips_brace_prose(text: str) -> None:
     assert extract_json_object(text) == {"value": 3}
+
+
+def test_extract_json_object_skips_identifier_brace_prose_before_answer() -> None:
+    assert extract_json_object('Notation {value in R}. Answer: {"value": 3}') == {"value": 3}
 
 
 def test_extract_json_object_rejects_output_without_an_object() -> None:
@@ -85,6 +97,21 @@ def test_extract_json_object_preserves_fenced_example_inside_valid_json() -> Non
     expected = {"example": "```json {} ```", "text": "<think>literal</think>"}
 
     assert extract_json_object(json.dumps(expected)) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{value: broken, nested: {"k": 1}',
+        '{ key_1 : broken, nested: {"k": 1}',
+        '{名前: broken, nested: {"k": 1}',
+        '{1: broken, nested: {"k": 1}',
+    ],
+    ids=["reviewer-example", "spaced-bare-key", "non-ascii-bare-key", "numeric-bare-key"],
+)
+def test_extract_json_object_rejects_malformed_bare_key_answer(text: str) -> None:
+    with pytest.raises(json.JSONDecodeError, match="No JSON object found"):
+        extract_json_object(text)
 
 
 @pytest.mark.parametrize(
