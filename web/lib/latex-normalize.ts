@@ -200,15 +200,6 @@ function plausibleMathBody(body: string, tight: boolean): boolean {
     return commandsAreKnown(value) && bracesBalanced(value);
   }
 
-  // Length is evidence of prose, not of notation. A list of numbers joined by
-  // commas and control spaces (`$120,\ 145,\ …\ 340$`) has no word for
-  // `wordsAreMath` to judge and no `\word` for the structure test to settle,
-  // so the bound was the only thing rejecting a formula KaTeX renders fine.
-  // Keep it for bodies that actually contain words, in any script.
-  if (value.length > 60 && (CJK_RE.test(value) || /\p{L}/u.test(value))) {
-    return false;
-  }
-
   // `$5-$10`: the closing dollar follows the operator of a price range, not a
   // formula that was never finished.
   if (/[+\-*/]$/.test(value)) return false;
@@ -218,6 +209,41 @@ function plausibleMathBody(body: string, tight: boolean): boolean {
     // between two prices. Require the shape of an equation, tightly delimited,
     // and keep it short.
     return tight && value.length <= 40 && /[=+\-*/<>]/.test(value);
+  }
+
+  // A bare abbreviation the writer put in dollars (`$MSE$`, `$RMSE$`, `$AIC$`,
+  // `$MSE(x)$`) is notation, not prose. It has no lowercase word for
+  // `wordsAreMath` to recognise and no `\word` for the structure test to
+  // settle, so the opening dollar used to be escaped and the abbreviation
+  // reached the reader as raw source. A phrase of capitalised words still has
+  // spaces in it, which keeps `$THIS IS PROSE$` on the prose side.
+  if (/^[A-Z]{2,6}(?:\s*\([^()]*\))?$/.test(value)) return true;
+
+  // Several abbreviations joined by operators (`$SST=SSE+SSR$`,
+  // `$GDP=C+I+G+NX$`) are an identity, not a sentence. They can also sit next
+  // to one-letter variables: `$SST/(n-1)=0.148/4=0.037$` mixes an uppercase
+  // abbreviation with lowercase `n`/`k`. Check from two letters so a short
+  // lowercase connector is still prose: the three-letter word test below would
+  // skip `or` in `$5 USD + TAX or $10 USD + TAX`, and those currency dollars
+  // must stay escaped. Returning only on success lets a body made of short
+  // variables (`$xy + z$`) fall through to that ordinary word test.
+  if (
+    /[=+\-*/<>]/.test(value) &&
+    /^[A-Za-z0-9\s()[\]{}.,:;'!+\-*/=<>\\^_]+$/.test(value) &&
+    wordsAreMath(value, 2, (word) => /^[A-Z]{2,6}$/.test(word))
+  ) {
+    return true;
+  }
+
+  // Length is evidence of prose, not of notation. A list of numbers joined by
+  // commas and control spaces (`$120,\ 145,\ …\ 340$`) has no word for
+  // `wordsAreMath` to judge and no `\word` for the structure test to settle,
+  // so the bound was the only thing rejecting a formula KaTeX renders fine.
+  // Only the word fallback below still needs it: the notation branches above
+  // have already settled the question, so an identity such as
+  // `$SST=SSE+SSR+…$` is not made prose by being long.
+  if (value.length > 60 && (CJK_RE.test(value) || /\p{L}/u.test(value))) {
+    return false;
   }
 
   // Latin prose gives itself away with words. `x + y`, `f(x)` and `E = mc` are
