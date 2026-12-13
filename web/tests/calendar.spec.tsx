@@ -5,7 +5,13 @@ import CalendarRuntime from '@/features/calendar/components/CalendarRuntime'
 import TaskBoardRuntime from '@/components/tasks/TaskBoardRuntime'
 import { DEFAULT_TASK_COLORS } from '@/lib/task-board-api'
 import { dateKey, addDays, addMonths, monthWeeks } from '@/features/calendar/model/dates'
-import { buildRule, changeFrequency, detectPreset, parseRule } from '@/features/calendar/model/recurrence'
+import {
+  buildRule,
+  changeFrequency,
+  describeRule,
+  detectPreset,
+  parseRule,
+} from '@/features/calendar/model/recurrence'
 import { layoutDay } from '@/features/calendar/model/layout'
 import { draftFromOccurrence, draftToInput } from '@/features/calendar/model/draft'
 import type { Occurrence } from '@/features/calendar/transport/api'
@@ -278,6 +284,26 @@ describe('calendar models', () => {
     for (const freq of ['MONTHLY', 'YEARLY'] as const) {
       expect(buildRule(changeFrequency(weekly, freq), false)).toBe(`FREQ=${freq};COUNT=2`)
     }
+  })
+  it('describes monthly and yearly rules that keep a weekday list by their days', () => {
+    const start = new Date(2026, 11, 14)
+    expect(describeRule('FREQ=MONTHLY;BYDAY=MO,TU', start, 'en', translate)).toBe(
+      'Monthly on Monday, Tuesday'
+    )
+    expect(describeRule('FREQ=MONTHLY;INTERVAL=2;BYDAY=MO,WE,FR', start, 'en', translate)).toBe(
+      'Every 2 months on Mon, Wed, Fri'
+    )
+    expect(describeRule('FREQ=YEARLY;BYDAY=MO', start, 'en', translate)).toBe('Annually on Monday')
+    expect(describeRule('FREQ=YEARLY;INTERVAL=2;BYDAY=MO', start, 'en', translate)).toBe(
+      'Every 2 years on Monday'
+    )
+    // Rules without a weekday list keep the start-date wording.
+    expect(describeRule('FREQ=MONTHLY', start, 'en', translate)).toBe('Monthly on day 14')
+    expect(describeRule('FREQ=YEARLY', start, 'en', translate)).toBe('Annually on December 14')
+    // An ordinal monthly weekday keeps its own wording.
+    expect(describeRule('FREQ=MONTHLY;BYDAY=3TH', start, 'en', translate)).toBe(
+      'Monthly on the third Thursday'
+    )
   })
   it('preserves the event timezone when editing from another browser zone', () => {
     const occurrence: Occurrence = {
