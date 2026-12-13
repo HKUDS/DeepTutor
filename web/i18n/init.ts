@@ -101,5 +101,9 @@ export async function ensureLanguage(language: AppLanguage) {
     const huApp = (await import("@/locales/hu/app.json")).default;
     i18n.addResourceBundle("hu", "app", huApp, true, true);
   }
+  if (language === "ru") {
+    const ruApp = (await import("@/locales/ru/app.json")).default;
+    i18n.addResourceBundle("ru", "app", ruApp, true, true);
+  }
 
 }
