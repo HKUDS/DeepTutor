@@ -6931,5 +6931,10 @@
   "No text was found in this PDF. For a scan, run OCR first.": "Không tìm thấy văn bản trong tệp PDF này. Với bản quét, hãy nhận dạng ký tự (OCR) trước.",
   "Code repair timeout per attempt (seconds)": "Thời gian chờ mỗi lần sửa mã (giây)",
   "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "Mỗi lần sửa mã được tính giờ riêng, kể cả khi mô hình đang phản hồi. Mặc định: 180 giây; phạm vi: 1–3600. Áp dụng cho các lần kết xuất tiếp theo.",
-  "Enter a whole number between 1 and 3600 seconds for code repair.": "Nhập số nguyên từ 1 đến 3600 giây cho thời gian sửa mã."
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "Nhập số nguyên từ 1 đến 3600 giây cho thời gian sửa mã.",
+  "Live stage dispatcher": "Mô hình điều phối bảng trực tiếp",
+  "Builds and updates the central interactive whiteboard during live voice sessions.": "Xây dựng và cập nhật bảng tương tác trung tâm trong các buổi học giọng nói trực tiếp.",
+  "Live deep thinker": "Mô hình suy luận sâu trực tiếp",
+  "Verifies multi-step reasoning and prepares progressive hints behind live voice sessions.": "Kiểm chứng suy luận nhiều bước và chuẩn bị gợi ý từng bước ở chế độ nền.",
+  "Live voice teaching": "Giảng dạy giọng nói trực tiếp"
 }

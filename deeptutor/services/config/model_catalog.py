@@ -149,6 +149,11 @@ def _search_shell() -> dict[str, Any]:
     }
 
 
+#: Optional realtime full-duplex voice service key inside ``catalog["services"]``.
+#: Kept outside ``SERVICE_NAMES`` so existing settings-readiness and i18n
+#: matrices stay unaffected unless/until realtime_voice is configured.
+REALTIME_VOICE_SERVICE_NAME = "realtime_voice"
+
 # Every service the catalog holds, in the order the settings UI lists them.
 SERVICE_NAMES: tuple[str, ...] = (
     "llm",
@@ -677,6 +682,81 @@ class ModelCatalogService:
             changed = True
         if self._drop_retired_task_overrides(catalog):
             changed = True
+        if REALTIME_VOICE_SERVICE_NAME in services and isinstance(
+            services[REALTIME_VOICE_SERVICE_NAME], dict
+        ):
+            if self._normalize_realtime_voice(services[REALTIME_VOICE_SERVICE_NAME], connections):
+                changed = True
+        return changed
+
+    def _normalize_realtime_voice(
+        self, service: dict[str, Any], connections: dict[str, dict[str, Any]]
+    ) -> bool:
+        """Normalize the optional ``services.realtime_voice`` slot."""
+        changed = False
+        if "active_profile_id" not in service:
+            service["active_profile_id"] = None
+            changed = True
+        if "active_model_id" not in service:
+            service["active_model_id"] = None
+            changed = True
+        if "show_captions" not in service:
+            service["show_captions"] = False
+            changed = True
+        if "default_pause_grace_ms" not in service:
+            service["default_pause_grace_ms"] = 750
+            changed = True
+        profiles = service.get("profiles")
+        if not isinstance(profiles, list):
+            profiles = []
+            service["profiles"] = profiles
+            changed = True
+        for profile in profiles:
+            if not isinstance(profile, dict):
+                continue
+            if "id" not in profile:
+                profile["id"] = f"realtime_voice-profile-{uuid4().hex[:8]}"
+                changed = True
+            if self._apply_connection(profile, REALTIME_VOICE_SERVICE_NAME, connections):
+                changed = True
+            profile.setdefault("name", "Untitled Realtime Voice")
+            profile.setdefault("provider", "local_duplex")
+            profile.setdefault("binding", profile.get("provider") or "local_duplex")
+            profile.setdefault("endpoint_url", profile.get("base_url") or "")
+            profile.setdefault("base_url", profile.get("endpoint_url") or "")
+            profile.setdefault("api_key", "")
+            profile.setdefault("extra_headers", {})
+            models = profile.get("models")
+            if not isinstance(models, list):
+                models = []
+                profile["models"] = models
+                changed = True
+            for model in models:
+                if not isinstance(model, dict):
+                    continue
+                model.setdefault("id", f"realtime_voice-model-{uuid4().hex[:8]}")
+                model.setdefault("model", "")
+                model.setdefault("name", model.get("model") or "Untitled Model")
+                model.setdefault("voice", "")
+                model.setdefault("endpoint_url", "")
+        selectable = [p for p in profiles if isinstance(p, dict) and not p.get("provider_only")]
+        profile_ids = {p.get("id") for p in selectable}
+        if selectable and service.get("active_profile_id") not in profile_ids:
+            service["active_profile_id"] = selectable[0]["id"]
+            changed = True
+        active_profile = next(
+            (
+                p
+                for p in profiles
+                if isinstance(p, dict) and p.get("id") == service.get("active_profile_id")
+            ),
+            selectable[0] if selectable else None,
+        )
+        models = (active_profile or {}).get("models") or []
+        model_ids = {m.get("id") for m in models if isinstance(m, dict)}
+        if models and service.get("active_model_id") not in model_ids:
+            service["active_model_id"] = models[0]["id"]
+            changed = True
         return changed
 
     def get_active_profile(
@@ -729,6 +809,68 @@ class ModelCatalogService:
         return models[0] if models else None
 
 
+def get_realtime_voice_config(
+    catalog: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Return resolved active ``realtime_voice`` settings or safe defaults."""
+    service_catalog = catalog if catalog is not None else get_model_catalog_service().load()
+    services = service_catalog.get("services") if isinstance(service_catalog, dict) else {}
+    raw = (services or {}).get(REALTIME_VOICE_SERVICE_NAME)
+    if not isinstance(raw, dict):
+        return {
+            "configured": False,
+            "provider": "local_duplex",
+            "endpoint_url": "",
+            "model": "",
+            "voice": "",
+            "api_key": "",
+            "show_captions": False,
+            "default_pause_grace_ms": 750,
+            "thinking_mode": "auto",
+            "proactive_video": True,
+        }
+    raw_thinking_mode = str(raw.get("thinking_mode") or "auto").strip().lower()
+    thinking_mode = raw_thinking_mode if raw_thinking_mode in {"auto", "on", "off"} else "auto"
+    proactive_video = bool(raw.get("proactive_video", True))
+    profiles = [p for p in raw.get("profiles", []) if isinstance(p, dict)]
+    active_id = raw.get("active_profile_id")
+    profile = next(
+        (p for p in profiles if p.get("id") == active_id), profiles[0] if profiles else None
+    )
+    if not profile:
+        return {
+            "configured": False,
+            "provider": "local_duplex",
+            "endpoint_url": "",
+            "model": "",
+            "voice": "",
+            "api_key": "",
+            "show_captions": bool(raw.get("show_captions", False)),
+            "default_pause_grace_ms": max(300, int(raw.get("default_pause_grace_ms") or 750)),
+            "thinking_mode": thinking_mode,
+            "proactive_video": proactive_video,
+        }
+    models = [m for m in profile.get("models", []) if isinstance(m, dict)]
+    active_model_id = raw.get("active_model_id")
+    model = next((m for m in models if m.get("id") == active_model_id), models[0] if models else {})
+    endpoint_url = str(
+        model.get("endpoint_url") or profile.get("endpoint_url") or profile.get("base_url") or ""
+    ).strip()
+    provider = str(profile.get("provider") or profile.get("binding") or "local_duplex").strip()
+    return {
+        "configured": True,
+        "provider": provider,
+        "endpoint_url": endpoint_url,
+        "model": str(model.get("model") or "").strip(),
+        "voice": str(model.get("voice") or "").strip(),
+        "api_key": str(profile.get("api_key") or ""),
+        "show_captions": bool(raw.get("show_captions", False)),
+        "default_pause_grace_ms": max(300, int(raw.get("default_pause_grace_ms") or 750)),
+        "thinking_mode": thinking_mode,
+        "proactive_video": proactive_video,
+    }
+
+
 def get_model_catalog_service() -> ModelCatalogService:
     try:
         from deeptutor.multi_user.context import get_current_user
@@ -749,9 +891,11 @@ __all__ = [
     "CONNECTABLE_SERVICES",
     "LLM_SHAPED_SERVICES",
     "MODEL_CAPABILITY_KEYS",
+    "REALTIME_VOICE_SERVICE_NAME",
     "SERVICE_NAMES",
     "ModelCatalogService",
     "get_model_catalog_service",
+    "get_realtime_voice_config",
     "redact_catalog_secrets",
     "restore_catalog_secrets",
 ]

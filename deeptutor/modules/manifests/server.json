@@ -350,6 +350,16 @@
       },
       "auth": "public",
       "order": 842
+    },
+    {
+      "reference": "deeptutor.api.routers.voice_realtime:router",
+      "options": {
+        "tags": [
+          "voice-realtime"
+        ]
+      },
+      "auth": "public",
+      "order": 845
     }
   ],
   "commands": [],

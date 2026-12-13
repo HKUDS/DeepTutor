@@ -1,4 +1,4 @@
-import { app, BrowserWindow, WebContentsView, Menu, ipcMain, shell, dialog, session, nativeTheme, screen } from 'electron';
+import { app, BrowserWindow, WebContentsView, Menu, ipcMain, shell, dialog, session, nativeTheme, screen, desktopCapturer, globalShortcut } from 'electron';
 import { fork } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { watch } from 'node:fs';
@@ -18,13 +18,17 @@ app.setName('Open DeepTutor');
 if (WINDOWS) app.setAppUserModelId('org.deeptutor.open-desktop');
 const EDITION = edition();
 const desktopFileKey = WINDOWS ? randomBytes(32).toString('hex') : '';
+const DEV_WEB_URL = (process.env.DEEPTUTOR_DEV_WEB_URL || '').trim();
+const DEV_BACKEND_URL = (process.env.DEEPTUTOR_DEV_BACKEND_URL || 'http://127.0.0.1:18820').trim();
+const DEV_HOME = (process.env.DEEPTUTOR_DEV_HOME || '').trim();
 const sourceDirectory = path.dirname(fileURLToPath(import.meta.url));
 const shellURL = pathToFileURL(path.join(sourceDirectory, 'index.html')).href;
+const companionURL = pathToFileURL(path.join(sourceDirectory, 'companion.html')).href;
 // Runtimes are large and machine-specific, so Windows keeps them out of the roaming profile.
 const userRoot = process.env.OPEN_DEEPTUTOR_TEST_HOME
   || path.join(WINDOWS ? process.env.LOCALAPPDATA ?? app.getPath('appData') : app.getPath('appData'), 'Open DeepTutor');
 app.setPath('userData', userRoot);
-const runtimeHome = path.join(userRoot, 'workspace');
+const runtimeHome = DEV_HOME || path.join(userRoot, 'workspace');
 const logPath = path.join(userRoot, 'logs/runtime.log');
 const activeFile = path.join(userRoot, 'active.json');
 const windowStateFile = path.join(userRoot, 'window-state.json');
@@ -47,6 +51,20 @@ let contentZoom;
 let zoomWrite = Promise.resolve();
 let window;
 let view;
+let companionWindow;
+let companionPinned = false;
+let mediaApproved = Boolean(DEV_WEB_URL);
+let companionState = {
+  active: false,
+  forceVisible: false,
+  connected: false,
+  sessionState: 'IDLE',
+  micActive: false,
+  screenShareActive: false,
+  cameraActive: false,
+  stageBuildingTopic: null,
+  theme: 'dark',
+};
 let contentVisible = false;
 let worker;
 let state = { phase: 'starting', step: 'opening' };
@@ -574,6 +592,7 @@ async function openContent(ready, installed) {
   hideContent();
   const origin = new URL(ready.url).origin;
   const nextView = new WebContentsView({ webPreferences: {
+    preload: path.join(sourceDirectory, 'content-preload.cjs'),
     contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true,
     partition: 'persist:deeptutor',
   } });
@@ -585,8 +604,10 @@ async function openContent(ready, installed) {
     contentZoom.attach(content);
     content.on('did-finish-load', () => scheduleChromeColorSync(120));
     content.on('did-navigate-in-page', () => scheduleChromeColorSync(120));
-    const { pythonPath } = bundleConfig(installed.destination, runtimeHome, installed.manifest.runtimeId);
-    mountFileMenu(window, content, origin, desktopFileKey, t, pythonPath);
+    if (installed) {
+      const { pythonPath } = bundleConfig(installed.destination, runtimeHome, installed.manifest.runtimeId);
+      mountFileMenu(window, content, origin, desktopFileKey, t, pythonPath);
+    }
   }
   content.setWindowOpenHandler(({ url: target }) => {
     if (target.startsWith(origin + '/') || target.startsWith(`blob:${origin}/`)) {
@@ -630,6 +651,116 @@ async function openContent(ready, installed) {
 function trustedShell(event) {
   if (event.sender !== window?.webContents || event.senderFrame !== window.webContents.mainFrame
     || event.senderFrame.url !== shellURL) throw new Error('Untrusted desktop IPC caller');
+}
+
+function trustedContent(event) {
+  if (!view || view.webContents.isDestroyed() || event.sender !== view.webContents) {
+    throw new Error('Untrusted web content IPC caller');
+  }
+}
+
+const HANGUP_SHORTCUT = 'CommandOrControl+Shift+E';
+let hangupShortcutBound = false;
+
+function syncHangupShortcut(active) {
+  try {
+    if (active && !quitting) {
+      if (!hangupShortcutBound) {
+        hangupShortcutBound = globalShortcut.register(HANGUP_SHORTCUT, () => {
+          if (view && !view.webContents.isDestroyed()) {
+            view.webContents.send('deeptutor:companion-action', { type: 'end_call' });
+          }
+        });
+      }
+    } else if (hangupShortcutBound) {
+      globalShortcut.unregister(HANGUP_SHORTCUT);
+      hangupShortcutBound = false;
+    }
+  } catch {
+    hangupShortcutBound = false;
+  }
+}
+
+function destroyCompanionWindow() {
+  syncHangupShortcut(false);
+  if (companionWindow && !companionWindow.isDestroyed()) {
+    companionWindow.destroy();
+  }
+  companionWindow = undefined;
+}
+
+function shouldShowCompanion() {
+  if (!companionState.active || quitting || !window || window.isDestroyed()) return false;
+  return Boolean(companionState.screenShareActive || companionPinned || companionState.forceVisible);
+}
+
+function pushCompanionState() {
+  if (companionWindow && !companionWindow.isDestroyed() && !companionWindow.webContents.isLoading()) {
+    companionWindow.webContents.send('companion:state', companionState);
+  }
+}
+
+function ensureCompanionWindow() {
+  if (companionWindow && !companionWindow.isDestroyed()) return companionWindow;
+  const display = window && !window.isDestroyed()
+    ? screen.getDisplayMatching(window.getBounds())
+    : screen.getPrimaryDisplay();
+  const { workArea } = display;
+  const width = 468;
+  const height = 72;
+  companionWindow = new BrowserWindow({
+    width,
+    height,
+    x: Math.round(workArea.x + workArea.width - width - 20),
+    y: Math.round(workArea.y + 18),
+    title: 'DeepTutor Companion',
+    frame: false,
+    transparent: true,
+    acceptFirstMouse: true,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    hasShadow: true,
+    show: false,
+    webPreferences: {
+      preload: path.join(sourceDirectory, 'companion-preload.cjs'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+    },
+  });
+  companionWindow.setAlwaysOnTop(true, 'screen-saver');
+  if (process.platform === 'darwin') {
+    companionWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  }
+  companionWindow.webContents.on('did-finish-load', () => pushCompanionState());
+  companionWindow.on('closed', () => { companionWindow = undefined; });
+  void companionWindow.loadURL(companionURL);
+  return companionWindow;
+}
+
+function updateCompanionVisibility() {
+  if (!shouldShowCompanion()) {
+    if (companionWindow && !companionWindow.isDestroyed() && companionWindow.isVisible()) {
+      companionWindow.hide();
+    }
+    return;
+  }
+  const win = ensureCompanionWindow();
+  pushCompanionState();
+  if (!win.isVisible()) {
+    if (typeof win.showInactive === 'function') win.showInactive();
+    else win.show();
+  }
+}
+
+function focusMainWindow() {
+  if (!window || window.isDestroyed()) return;
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
 }
 
 async function stopWorker() {
@@ -727,6 +858,19 @@ async function boot() {
   let transaction;
   try {
     status({ phase: 'starting', step: 'starting' });
+    const devWebUrl = typeof process !== 'undefined' ? (process.env.DEEPTUTOR_DEV_WEB_URL || '').trim() : '';
+    if (devWebUrl) {
+      if (window && !window.isDestroyed()) {
+        window.setTitle('Open DeepTutor (Dev)');
+      }
+      const devBackendUrl = (process.env.DEEPTUTOR_DEV_BACKEND_URL || 'http://127.0.0.1:18820').trim();
+      const ready = { phase: 'ready', step: null, url: devWebUrl, backendURL: devBackendUrl };
+      watchInterface();
+      await refreshInterface();
+      await openContent(ready, null);
+      status(ready);
+      return;
+    }
     await stopWorker();
     await recoverInterruptedUpgrade();
     const { manifestFile, previous, installed, replaceUntrusted } = await startupManifest();
@@ -995,6 +1139,7 @@ else {
     event.preventDefault();
     if (quitting) return;
     quitting = true;
+    destroyCompanionWindow();
     status({ phase: 'stopping', step: 'stopping' });
     void Promise.all([persistWindowState(true), zoomWrite, stopWorker()]).finally(() => {
       exitAllowed = true;
@@ -1023,12 +1168,57 @@ else {
   const coreSession = session.fromPartition('persist:deeptutor');
   // The web UI reads this marker to name the client, e.g. "Open DeepTutor for MacOS with Apple Silicon".
   coreSession.setUserAgent(`${coreSession.getUserAgent()} ${agentMarker(app.getVersion())}`);
-  coreSession.setPermissionCheckHandler((_contents, permission) => permission === 'clipboard-sanitized-write');
+  coreSession.setPermissionCheckHandler((_contents, permission) => (
+    permission === 'clipboard-sanitized-write' || (mediaApproved && permission === 'media')
+  ));
   coreSession.setPermissionRequestHandler(async (contents, permission, callback, details) => {
     if (permission === 'clipboard-sanitized-write') return callback(true);
     if (permission !== 'media' || contents !== view?.webContents || details.requestingUrl && !details.requestingUrl.startsWith(state.url + '/')) return callback(false);
+    if (mediaApproved) return callback(true);
     const result = await dialog.showMessageBox(window, { type: 'question', message: t('mediaPrompt'), buttons: [t('deny'), t('allow')], defaultId: 0, cancelId: 0 });
-    callback(result.response === 1);
+    mediaApproved = result.response === 1;
+    callback(mediaApproved);
+  });
+  coreSession.setDisplayMediaRequestHandler(async (request, callback) => {
+    if (!view || view.webContents.isDestroyed() || request.frame?.top !== view.webContents.mainFrame) {
+      callback({});
+      return;
+    }
+    try {
+      const sources = await desktopCapturer.getSources({
+        types: ['screen', 'window'],
+        thumbnailSize: { width: 0, height: 0 },
+      });
+      const filtered = sources.filter(
+        src => !src.name.includes('Open DeepTutor') && !src.name.includes('DeepTutor Companion'),
+      );
+      const candidates = filtered.length > 0 ? filtered : sources;
+      if (candidates.length === 0) {
+        callback({});
+        return;
+      }
+      if (candidates.length === 1 || !window || window.isDestroyed()) {
+        callback({ video: candidates[0] });
+        return;
+      }
+      let settled = false;
+      const done = payload => {
+        if (settled) return;
+        settled = true;
+        callback(payload);
+      };
+      const menu = Menu.buildFromTemplate([
+        ...candidates.slice(0, 14).map(src => ({
+          label: `${src.id.startsWith('screen:') ? '🖥 ' : '🪟 '}${src.name.slice(0, 56)}`,
+          click: () => done({ video: src }),
+        })),
+        { type: 'separator' },
+        { label: t('cancel'), click: () => done({}) },
+      ]);
+      menu.popup({ window, callback: () => setTimeout(() => done({}), 80) });
+    } catch {
+      callback({});
+    }
   });
   const initialBounds = WINDOWS ? resolveWindowBounds(await readJSON(windowStateFile).catch(() => null)) : null;
   const size = initialBounds
@@ -1095,7 +1285,51 @@ else {
       window.on("leave-full-screen", layout);
     }
   }
+  window.on('blur', () => updateCompanionVisibility());
+  window.on('focus', () => updateCompanionVisibility());
+  window.on('minimize', () => updateCompanionVisibility());
+  window.on('restore', () => updateCompanionVisibility());
   window.on('close', event => { if (!exitAllowed) { event.preventDefault(); app.quit(); } });
+  ipcMain.on('deeptutor:backend-url-sync', event => {
+    try {
+      trustedContent(event);
+      event.returnValue = state.backendURL || DEV_BACKEND_URL || '';
+    } catch {
+      event.returnValue = DEV_BACKEND_URL || '';
+    }
+  });
+  ipcMain.handle('deeptutor:companion-sync', (event, nextState) => {
+    trustedContent(event);
+    companionState = {
+      ...companionState,
+      ...(nextState && typeof nextState === 'object' ? nextState : {}),
+    };
+    if (!companionState.active) {
+      companionPinned = false;
+    }
+    syncHangupShortcut(Boolean(companionState.active));
+    updateCompanionVisibility();
+  });
+  ipcMain.handle('deeptutor:companion-pin', (event, pinned) => {
+    trustedContent(event);
+    companionPinned = Boolean(pinned);
+    updateCompanionVisibility();
+  });
+  ipcMain.handle('deeptutor:focus-main', event => {
+    trustedContent(event);
+    focusMainWindow();
+  });
+  ipcMain.on('companion:action', (event, actionType) => {
+    if (!companionWindow || companionWindow.isDestroyed() || event.sender !== companionWindow.webContents) return;
+    const type = String(actionType || '');
+    if (type === 'focus_main') {
+      focusMainWindow();
+      return;
+    }
+    if (view && !view.webContents.isDestroyed()) {
+      view.webContents.send('deeptutor:companion-action', { type });
+    }
+  });
   ipcMain.on('desktop:status-sync', event => {
     trustedShell(event);
     event.returnValue = snapshot();
